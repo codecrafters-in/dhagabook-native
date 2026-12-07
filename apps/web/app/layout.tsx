@@ -1,3 +1,4 @@
+import "./globals.css";
 import type { ReactNode } from "react";
 import { Inter } from "next/font/google";
 import { cssVariables } from "@dhagabook/ui";
@@ -13,7 +14,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <style dangerouslySetInnerHTML={{ __html: cssVariables }} />
       </head>
-      <body style={{ margin: 0, background: "var(--color-bg)", color: "var(--color-text)" }}>{children}</body>
+      <body>{children}</body>
     </html>
   );
 }
