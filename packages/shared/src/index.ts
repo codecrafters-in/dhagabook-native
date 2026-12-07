@@ -5,3 +5,5 @@ export * from "./teams";
 export * from "./permissions";
 export * from "./masters";
 export * from "./numbering";
+export * from "./ean";
+export * from "./products";

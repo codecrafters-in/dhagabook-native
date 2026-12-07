@@ -42,6 +42,11 @@ export class Db implements OnModuleDestroy {
     }
   }
 
+  /** A transaction with extra settings and no user or team: used by signed public reads (one image) only. */
+  scoped<T>(settings: Record<string, string>, fn: () => Promise<T>): Promise<T> {
+    return this.inTx(async (c) => { for (const [k, v] of Object.entries(settings)) await c.query("SELECT set_config($1, $2, true)", [k, v]); }, fn);
+  }
+
   system<T>(fn: () => Promise<T>): Promise<T> {
     return this.inTx(async () => undefined, fn);
   }

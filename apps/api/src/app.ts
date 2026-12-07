@@ -17,7 +17,11 @@ export async function configureApp(app: NestFastifyApplication): Promise<void> {
     errorResponseBuilder: () => new HttpException("Too many requests. Slow down and try again shortly.", HttpStatus.TOO_MANY_REQUESTS),
     keyGenerator: (req) => `${req.ip}:${req.url.startsWith("/auth") ? "auth" : "api"}`,
   });
+  app.getHttpAdapter().getInstance().addContentTypeParser(/^image\/(jpeg|png|webp)$/, { parseAs: "buffer", bodyLimit: MAX_IMAGE_BYTES }, (_req, body, done) => done(null, body));
 }
+
+/** Product photos arrive as a raw image body (the browser shrinks them first; Vercel caps request bodies at 4.5 MB). */
+const MAX_IMAGE_BYTES = 4_500_000;
 
 /** Browsers on other origins (the web app) may call the API only from WEB_ORIGINS (comma separated). */
 export function allowedOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
