@@ -1,0 +1,55 @@
+"use client";
+import Link from "next/link";
+import { useState } from "react";
+import type { ImportResult } from "@dhagabook/shared";
+import { parseCsv } from "../../../lib/csv";
+import { ApiError, parties } from "../../../lib/api";
+import { ErrorText, Notice } from "../../../components/ui";
+import { useSession } from "../../session";
+
+const COLUMNS = ["name", "kind", "phone", "email", "gstin", "address", "city", "pincode", "creditDays", "openingAmount", "openingType", "openingDate", "book"];
+const ALIASES: Record<string, string> = { "credit days": "creditDays", credit_days: "creditDays", "opening amount": "openingAmount", opening_amount: "openingAmount", "opening type": "openingType", opening_type: "openingType", "opening date": "openingDate", opening_date: "openingDate", type: "kind" };
+
+export default function ImportParties() {
+  const s = useSession();
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [result, setResult] = useState<ImportResult | null>(null);
+  const [error, setError] = useState<string>();
+  async function onFile(file: File) {
+    setError(undefined); setResult(null);
+    const table = parseCsv(await file.text());
+    const head = (table[0] ?? []).map((h) => { const k = h.trim().toLowerCase(); return ALIASES[k] ?? COLUMNS.find((c) => c.toLowerCase() === k) ?? k; });
+    if (!head.includes("name")) return setError("The first row must have a name column.");
+    const data = table.slice(1).map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? "").trim()]).filter(([, v]) => v !== "")));
+    const total: ImportResult = { created: 0, updated: 0, variants: 0, errors: [] };
+    setProgress({ done: 0, total: data.length });
+    try {
+      for (let i = 0; i < data.length; i += 500) {
+        const r = await parties.importRows(s.team.id, data.slice(i, i + 500), i);
+        total.created += r.created; total.updated += r.updated; total.variants += r.variants; total.errors.push(...r.errors);
+        setProgress({ done: Math.min(i + 500, data.length), total: data.length });
+      }
+      setResult(total);
+    } catch (e) { setError(e instanceof ApiError ? e.message : "Upload stopped. Rows sent so far are saved."); }
+    finally { setProgress(null); }
+  }
+  const template = `data:text/csv;charset=utf-8,${encodeURIComponent(`${COLUMNS.join(",")}\nRaj Textiles,customer,9876543210,,,Ring Road,Surat,395002,30,25000,receivable,2026-03-31,gst\n`)}`;
+  return (
+    <>
+      <div className="page-h"><div><p className="muted" style={{ margin: 0 }}><Link href="/app/parties">Parties</Link></p><h1>Import parties</h1></div></div>
+      <section className="card">
+        <p style={{ marginTop: 0 }}>Upload a CSV file. Add openingAmount, openingType (receivable or payable), openingDate and book (gst or ch) to load old dues at the same time. Kind can list several types separated by a space.</p>
+        <p><a href={template} download="parties-template.csv">Download a template</a></p>
+        <label className="btn" style={{ cursor: "pointer" }}>Choose CSV file<input type="file" accept=".csv,text/csv" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void onFile(f); }} /></label>
+        <ErrorText>{error}</ErrorText>
+        {progress && <p role="status">Importing… {progress.done} of {progress.total}</p>}
+        {result && (
+          <div style={{ marginTop: 16 }}>
+            <Notice>{result.created} new, {result.updated} updated, {result.variants} opening bills added, {result.errors.length} row{result.errors.length === 1 ? "" : "s"} skipped.</Notice>
+            {result.errors.length > 0 && <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Row</th><th>Problem</th></tr></thead><tbody>{result.errors.slice(0, 200).map((e) => <tr key={`${e.row}-${e.message}`}><td>{e.row + 1}</td><td>{e.message}</td></tr>)}</tbody></table></div>}
+          </div>
+        )}
+      </section>
+    </>
+  );
+}

@@ -1,4 +1,4 @@
-import type { ImageInfo, ImportResult, ProductDetail, ProductPage, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const KEY = "dhagabook.tokens";
@@ -156,3 +156,25 @@ async function shrinkImage(file: Blob, max = 2000): Promise<Blob> {
   }
   throw new ApiError(413, "That photo is too large even after shrinking");
 }
+
+export interface PartyInput { name: string; kinds: string[]; phone: string; email: string; gstin: string; address: string; city: string; pincode: string; creditDays: number; notes: string; agentId?: string | null; pricelistId?: string | null; force?: boolean }
+export const parties = {
+  list: (tid: string, f: { q?: string; kind?: string; cursor?: string }, signal?: AbortSignal) => {
+    const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]); qs.set("limit", "50");
+    return api<PartyPage>(`/teams/${tid}/parties?${qs}`, { auth: true, signal });
+  },
+  search: (tid: string, q: string, kind?: string, signal?: AbortSignal) => api<PartyListItem[]>(`/teams/${tid}/parties/search?q=${encodeURIComponent(q)}${kind ? `&kind=${kind}` : ""}`, { auth: true, signal }),
+  get: (tid: string, id: string) => api<PartyDetail>(`/teams/${tid}/parties/${id}`, { auth: true }),
+  create: (tid: string, body: PartyInput) => api<PartyDetail>(`/teams/${tid}/parties`, { body, auth: true }),
+  update: (tid: string, id: string, body: Partial<PartyInput> & { archived?: boolean }) => api<PartyDetail>(`/teams/${tid}/parties/${id}`, { method: "PATCH", body, auth: true }),
+  remove: (tid: string, id: string) => api(`/teams/${tid}/parties/${id}`, { method: "DELETE", auth: true }),
+  addOpening: (tid: string, id: string, body: Omit<OpeningBill, "id" | "dueDate"> & { dueDate?: string | null }) => api<PartyDetail>(`/teams/${tid}/parties/${id}/openings`, { body, auth: true }),
+  removeOpening: (tid: string, id: string) => api(`/teams/${tid}/openings/${id}`, { method: "DELETE", auth: true }),
+  importRows: (tid: string, rows: unknown[], offset: number) => api<ImportResult>(`/teams/${tid}/parties/import?offset=${offset}`, { body: { rows }, auth: true }),
+  summary: (tid: string) => api<{ book: string; type: string; total: number; bills: number }[]>(`/teams/${tid}/openings/summary`, { auth: true }),
+  ageing: (tid: string, type: string, book: string, asOf: string) => api<AgeingRow[]>(`/teams/${tid}/reports/ageing?type=${type}&book=${book}&asOf=${asOf}`, { auth: true }),
+  accounts: (tid: string) => api<AccountInfo[]>(`/teams/${tid}/accounts`, { auth: true }),
+  createAccount: (tid: string, body: Record<string, unknown>) => api<AccountInfo[]>(`/teams/${tid}/accounts`, { body, auth: true }),
+  updateAccount: (tid: string, id: string, body: Record<string, unknown>) => api<AccountInfo[]>(`/teams/${tid}/accounts/${id}`, { method: "PATCH", body, auth: true }),
+  removeAccount: (tid: string, id: string) => api(`/teams/${tid}/accounts/${id}`, { method: "DELETE", auth: true }),
+};
