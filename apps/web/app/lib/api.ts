@@ -1,4 +1,4 @@
-import type { BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { SalesDoc, SalesDocPage, SalesItem, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const KEY = "dhagabook.tokens";
@@ -14,11 +14,11 @@ export const tokens = {
   clear() { localStorage.removeItem(KEY); },
 };
 
-async function raw(path: string, init: RequestInit, token?: string): Promise<Response> {
+async function raw(path: string, init: RequestInit, token?: string, extra: Record<string, string> = {}): Promise<Response> {
   return fetch(`${API_URL}${path}`, {
     ...init,
     signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),
-    headers: { ...(init.body ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: { ...extra, ...(init.body ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
   });
 }
 
@@ -47,13 +47,13 @@ function refresh(): Promise<TokenPair | null> {
   return refreshing;
 }
 
-export async function api<T = void>(path: string, opts: { method?: string; body?: unknown; auth?: boolean; signal?: AbortSignal } = {}): Promise<T> {
+export async function api<T = void>(path: string, opts: { method?: string; body?: unknown; auth?: boolean; signal?: AbortSignal; headers?: Record<string, string> } = {}): Promise<T> {
   const init: RequestInit = { method: opts.method ?? (opts.body ? "POST" : "GET"), body: opts.body ? JSON.stringify(opts.body) : undefined, signal: opts.signal };
-  if (!opts.auth) return parse<T>(await raw(path, init));
+  if (!opts.auth) return parse<T>(await raw(path, init, undefined, opts.headers));
   let t = tokens.get();
   if (!t) throw new ApiError(401, "Please sign in");
-  let r = await raw(path, init, t.accessToken);
-  if (r.status === 401 && (t = await refresh())) r = await raw(path, init, t.accessToken);
+  let r = await raw(path, init, t.accessToken, opts.headers);
+  if (r.status === 401 && (t = await refresh())) r = await raw(path, init, t.accessToken, opts.headers);
   return parse<T>(r);
 }
 
@@ -193,4 +193,20 @@ export const stock = {
   bundles: (tid: string) => api<BundleInfo[]>(`/teams/${tid}/bundles`, { auth: true }),
   createBundle: (tid: string, body: Record<string, unknown>) => api<BundleInfo[]>(`/teams/${tid}/bundles`, { body, auth: true }),
   bundleMove: (tid: string, id: string, kind: "make" | "open", body: { godownId: string; count: number }) => api<StockDoc>(`/teams/${tid}/bundles/${id}/${kind}`, { body, auth: true }),
+};
+
+export interface SalesInLine { variantId: string; qty: number; rate: number; taxPct: number }
+export const sales = {
+  list: (tid: string, f: { kind?: string; q?: string; cursor?: string }, signal?: AbortSignal) => {
+    const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]); qs.set("limit", "30");
+    return api<SalesDocPage>(`/teams/${tid}/sales/docs?${qs}`, { auth: true, signal });
+  },
+  get: (tid: string, id: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}`, { auth: true }),
+  items: (tid: string, q: string, partyId?: string, signal?: AbortSignal) => api<SalesItem[]>(`/teams/${tid}/sales/items?q=${encodeURIComponent(q)}${partyId ? `&partyId=${partyId}` : ""}`, { auth: true, signal }),
+  createDoc: (tid: string, body: Record<string, unknown>) => api<SalesDoc>(`/teams/${tid}/sales/docs`, { body, auth: true }),
+  updateDoc: (tid: string, id: string, body: Record<string, unknown>) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}`, { method: "PUT", body, auth: true }),
+  invoice: (tid: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/invoices`, { body, auth: true, headers: { "idempotency-key": key } }),
+  convert: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/convert`, { body, auth: true, headers: { "idempotency-key": key } }),
+  cancel: (tid: string, id: string, reason: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/cancel`, { body: { reason }, auth: true }),
+  creditNote: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/credit-note`, { body, auth: true, headers: { "idempotency-key": key } }),
 };
