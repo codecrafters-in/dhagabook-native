@@ -7,7 +7,7 @@ const RTL: readonly Lang[] = ["ar"];
 
 type Dict = Record<string, string>;
 const en: Dict = {
-  "nav.home": "Home", "nav.team": "Team", "nav.security": "Security", "nav.settings": "Settings", "nav.ch": "CH book", "nav.signout": "Sign out",
+  "nav.home": "Home", "nav.team": "Team", "nav.security": "Security", "nav.settings": "Settings", "nav.products": "Products", "nav.pricelists": "Price lists", "nav.ch": "CH book", "nav.signout": "Sign out",
   "home.welcome": "Welcome", "home.ready": "Your team is ready", "home.invite": "Invite teammates", "home.soon": "Soon",
   "common.save": "Save", "common.add": "Add", "common.archive": "Archive", "common.restore": "Restore", "common.delete": "Delete", "common.name": "Name", "common.showArchived": "Show archived", "common.saved": "Saved",
   "settings.title": "Settings", "settings.company": "Company", "settings.numbering": "Numbering",
@@ -16,7 +16,7 @@ const en: Dict = {
   "lang.label": "Language",
 };
 const hi: Dict = {
-  "nav.home": "होम", "nav.team": "टीम", "nav.security": "सुरक्षा", "nav.settings": "सेटिंग्स", "nav.ch": "CH बुक", "nav.signout": "साइन आउट",
+  "nav.home": "होम", "nav.team": "टीम", "nav.security": "सुरक्षा", "nav.settings": "सेटिंग्स", "nav.products": "उत्पाद", "nav.pricelists": "मूल्य सूची", "nav.ch": "CH बुक", "nav.signout": "साइन आउट",
   "home.welcome": "स्वागत है", "home.ready": "आपकी टीम तैयार है", "home.invite": "साथियों को बुलाएँ", "home.soon": "जल्द",
   "common.save": "सहेजें", "common.add": "जोड़ें", "common.archive": "संग्रहित करें", "common.restore": "वापस लाएँ", "common.delete": "हटाएँ", "common.name": "नाम", "common.showArchived": "संग्रहित दिखाएँ", "common.saved": "सहेजा गया",
   "settings.title": "सेटिंग्स", "settings.company": "कंपनी", "settings.numbering": "नंबरिंग",
@@ -25,7 +25,7 @@ const hi: Dict = {
   "lang.label": "भाषा",
 };
 const gu: Dict = {
-  "nav.home": "હોમ", "nav.team": "ટીમ", "nav.security": "સુરક્ષા", "nav.settings": "સેટિંગ્સ", "nav.ch": "CH બુક", "nav.signout": "સાઇન આઉટ",
+  "nav.home": "હોમ", "nav.team": "ટીમ", "nav.security": "સુરક્ષા", "nav.settings": "સેટિંગ્સ", "nav.products": "ઉત્પાદનો", "nav.pricelists": "ભાવ યાદી", "nav.ch": "CH બુક", "nav.signout": "સાઇન આઉટ",
   "home.welcome": "સ્વાગત છે", "home.ready": "તમારી ટીમ તૈયાર છે", "home.invite": "સાથીઓને બોલાવો", "home.soon": "જલ્દી",
   "common.save": "સાચવો", "common.add": "ઉમેરો", "common.archive": "આર્કાઇવ કરો", "common.restore": "પાછું લાવો", "common.delete": "કાઢી નાખો", "common.name": "નામ", "common.showArchived": "આર્કાઇવ બતાવો", "common.saved": "સાચવ્યું",
   "settings.title": "સેટિંગ્સ", "settings.company": "કંપની", "settings.numbering": "નંબરિંગ",
@@ -34,7 +34,7 @@ const gu: Dict = {
   "lang.label": "ભાષા",
 };
 const ar: Dict = {
-  "nav.home": "الرئيسية", "nav.team": "الفريق", "nav.security": "الأمان", "nav.settings": "الإعدادات", "nav.ch": "دفتر CH", "nav.signout": "تسجيل الخروج",
+  "nav.home": "الرئيسية", "nav.team": "الفريق", "nav.security": "الأمان", "nav.settings": "الإعدادات", "nav.products": "المنتجات", "nav.pricelists": "قوائم الأسعار", "nav.ch": "دفتر CH", "nav.signout": "تسجيل الخروج",
   "home.welcome": "مرحباً", "home.ready": "فريقك جاهز", "home.invite": "ادعُ زملاءك", "home.soon": "قريباً",
   "common.save": "حفظ", "common.add": "إضافة", "common.archive": "أرشفة", "common.restore": "استعادة", "common.delete": "حذف", "common.name": "الاسم", "common.showArchived": "إظهار المؤرشف", "common.saved": "تم الحفظ",
   "settings.title": "الإعدادات", "settings.company": "الشركة", "settings.numbering": "الترقيم",

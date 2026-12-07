@@ -11,3 +11,5 @@ playwright-report
 test-results
 .vercel
 .env*
+__pycache__/
+*.pyc

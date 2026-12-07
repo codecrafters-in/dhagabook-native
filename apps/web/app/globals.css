@@ -90,3 +90,29 @@ h1,h2,h3{margin:0;line-height:1.25}
 .swatch{display:inline-block;width:18px;height:18px;border-radius:50%;border:1px solid var(--color-border);vertical-align:middle}
 .arch{opacity:.55}
 @media(max-width:899px){.tabbar{overflow-x:auto}}
+.photo{position:relative;width:100%;background:var(--color-primary-tint) center/cover no-repeat;border-radius:10px;overflow:hidden;display:grid;place-items:center;font-size:12px}
+.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:opacity .25s}
+.pgrid{display:grid;gap:12px;grid-template-columns:repeat(2,1fr)}
+@media(min-width:700px){.pgrid{grid-template-columns:repeat(4,1fr)}}
+@media(min-width:1100px){.pgrid{grid-template-columns:repeat(5,1fr)}}
+.pcard{display:block;color:inherit;font-weight:400;background:var(--color-surface);border:1px solid var(--color-border);border-radius:12px;padding:8px}
+.pcard:hover{text-decoration:none;border-color:var(--color-primary)}
+.pcard b{display:block;margin-top:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--color-border);background:#fff;font:inherit;font-size:13px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--color-primary);color:#fff;border-color:var(--color-primary)}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th,.tbl td{padding:8px;border-top:1px solid var(--color-border);text-align:start;white-space:nowrap}
+.tbl-wrap{overflow-x:auto}
+/* labels: one label per printed page at its real size */
+.labels{display:flex;flex-wrap:wrap;gap:8px}
+.label{background:#fff;color:#000;border:1px dashed #999;padding:1.5mm;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;font-size:7pt;line-height:1.15;break-inside:avoid}
+.label svg{max-width:100%;height:auto}
+.label.piece{width:38mm;height:38mm}.label.bundle{width:75mm;height:50mm;font-size:9pt}
+.label .t{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media print{
+ body *{visibility:hidden}.labels,.labels *{visibility:visible}
+ .labels{position:absolute;inset:0;gap:0}.label{border:0;page-break-after:always}
+ @page{margin:0}
+}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
