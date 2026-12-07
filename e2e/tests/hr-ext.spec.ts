@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { boot, clean, SHOTS } from "./ext-helpers";
+import { boot, clean } from "./ext-helpers";
 
 const emp = (id: string, name: string, today: string) => ({ id, name, role: "Salesman", place: "Shop", phone: "+91 97000 00000", joinedOn: "2022-07-01", basic: 14000, advance: 0, active: true, today });
 
@@ -9,7 +9,6 @@ test("employees, attendance, leave and payroll", async ({ page }) => {
   await page.goto("/app/employees");
   await expect(page.getByTestId("emp-total")).toContainText("2");
   await expect(page.getByText("On leave").last()).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/Employees.png` });
   await clean(page);
 
   let put = "";
@@ -18,7 +17,6 @@ test("employees, attendance, leave and payroll", async ({ page }) => {
   await page.goto("/app/attendance");
   await page.getByRole("button", { name: /Ravi Patel, 1 .*Present/ }).click();
   await expect.poll(() => put).toContain('"mark":"L"');
-  await page.screenshot({ path: `${SHOTS}/Attendance.png` });
   await clean(page);
 
   await page.route("**/teams/t1/leave-requests", (r) => r.fulfill({ json: [{ id: "l1", employeeId: "e2", name: "Sunita Devi", type: "casual", fromDate: `${new Date().getFullYear()}-11-25`, toDate: `${new Date().getFullYear()}-11-27`, days: 3, reason: "Family function", status: "pending" }] }));
@@ -34,6 +32,5 @@ test("employees, attendance, leave and payroll", async ({ page }) => {
   await expect(page.getByTestId("pay-topay")).toContainText("₹11,000");
   await page.getByRole("button", { name: "View" }).click();
   await expect(page.getByRole("dialog", { name: /Salary slip/ })).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/Payroll.png` });
   await clean(page);
 });

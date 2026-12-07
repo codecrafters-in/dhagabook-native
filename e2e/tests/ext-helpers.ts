@@ -1,7 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
-export const SHOTS = "/private/tmp/claude-501/s/133161464381/scratchpad/mine";
 export async function boot(page: Page) {
   await page.addInitScript((t) => localStorage.setItem("dhagabook.tokens", JSON.stringify(t)), { accessToken: "a", refreshToken: "r", expiresIn: 900 });
   await page.route("**/auth/me", (r) => r.fulfill({ json: { userId: "u", email: "asha@example.com", emailVerified: true, teamId: "t1" } }));

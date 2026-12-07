@@ -34,7 +34,6 @@ test("stock shows KPIs, low badge, one search request, and passes axe", async ({
   await page.getByLabel("Search product or color").fill("indigo");
   await page.waitForTimeout(700);
   expect(seen).toEqual(["indigo"]);
-  await page.screenshot({ path: "/private/tmp/claude-501/s/133161464381/scratchpad/mine/Stock.png" });
   await clean(page);
 });
 
@@ -48,7 +47,6 @@ test("adjust stock sends the difference with the reason", async ({ page }) => {
   await page.getByRole("option", { name: /Cotton Poplin/ }).click();
   await page.getByLabel("Counted stock").fill("48");
   await expect(page.getByLabel("Difference")).toHaveValue("+6 m");
-  await page.screenshot({ path: "/private/tmp/claude-501/s/133161464381/scratchpad/mine/Stock-Adjust.png" });
   await page.getByRole("button", { name: "Save adjustment" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
   expect(body).toMatchObject({ godownId: "g1", reason: "Counting correction", lines: [{ variantId: "v1", qty: 6 }] });
@@ -74,7 +72,6 @@ test("transfers list, receive an on-the-way transfer, and new transfer to the sa
   await page.route("**/teams/t1/stock/transfers?*", (r) => r.fulfill({ json: [t] }));
   await page.goto("/app/transfers");
   await expect(page.getByRole("cell", { name: "TR-0044", exact: true })).toBeVisible();
-  await page.screenshot({ path: "/private/tmp/claude-501/s/133161464381/scratchpad/mine/Transfers.png" });
   await clean(page);
   await page.getByRole("button", { name: "Row actions" }).click();
   await page.getByRole("menuitem", { name: "Mark as received" }).click();
@@ -98,7 +95,6 @@ test("stock count: enter a counted quantity and apply the differences", async ({
   await page.getByLabel("Counted for Cotton Poplin Dobby, Indigo 58").fill("84");
   await page.getByLabel("Counted for Cotton Poplin Dobby, Indigo 58").blur();
   await expect(page.getByText("-6 m")).toBeVisible();
-  await page.screenshot({ path: "/private/tmp/claude-501/s/133161464381/scratchpad/mine/StockCount.png" });
   await clean(page);
   await page.getByRole("button", { name: "Apply 1 difference" }).click();
   await expect.poll(() => posted).toBe(true);
@@ -111,7 +107,6 @@ test("bundles and rolls: rolls tab lists rolls with status", async ({ page }) =>
   await page.goto("/app/bundles");
   await expect(page.getByRole("cell", { name: "R-10421", exact: true })).toBeVisible();
   await expect(page.getByText("Promised to SO-0211")).toBeVisible();
-  await page.screenshot({ path: "/private/tmp/claude-501/s/133161464381/scratchpad/mine/Bundles.png" });
   await clean(page);
   await page.getByRole("tab", { name: "Bundles" }).click();
   await expect(page.getByText("No bundles yet.")).toBeVisible();

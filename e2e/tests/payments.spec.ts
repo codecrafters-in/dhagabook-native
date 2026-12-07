@@ -5,7 +5,6 @@ import { expect, test, type Page } from "@playwright/test";
 const tokenPair = { accessToken: "a", refreshToken: "r", expiresIn: 900 };
 const bill = (id: string, ref: string, date: string, outstanding: number) => ({ target: "opening", id, ref, date, due: date, outstanding });
 const item = { id: "pm1", kind: "receipt", book: "gst", number: "RCT-0191", partyId: "p1", partyName: "Rajesh Garments", amount: 28640, deduction: 0, date: "2026-12-07", status: "confirmed", mode: "upi", reference: "", against: "INV-0450", chequeStatus: null, accountName: "Cash" };
-const shot = (n: string) => `/private/tmp/claude-501/s/133161464381/scratchpad/mine/${n}.png`;
 const acc = (id: string, name: string, kind: string, balance: number, last4 = "") => ({ id, name, kind, book: "gst", balance, last4, note: "", lastMatchedAt: null });
 
 async function boot(page: Page) {
@@ -29,7 +28,6 @@ test("payments list shows cards and rows; receive payment previews oldest-first 
   await page.goto("/app/payments");
   await expect(page.getByText("₹3,07,450")).toBeVisible();
   await expect(page.getByRole("cell", { name: "RCT-0191", exact: true })).toBeVisible();
-  await page.screenshot({ path: shot("Payments") });
   await clean(page);
   await page.getByRole("button", { name: "Receive payment" }).click();
   await page.getByLabel("Party").fill("raj");
@@ -41,7 +39,6 @@ test("payments list shows cards and rows; receive payment previews oldest-first 
   await expect(rows.nth(2)).toContainText("₹1,500");
   await page.getByLabel("Amount", { exact: true }).fill("7000");
   await expect(page.getByText("Advance (kept for later)")).toBeVisible();
-  await page.screenshot({ path: shot("Payments-New") });
   await clean(page);
 });
 
@@ -73,7 +70,6 @@ test("expenses list with cards and add expense", async ({ page }) => {
   await page.goto("/app/expenses");
   await expect(page.getByText("₹86,400")).toBeVisible();
   await expect(page.getByRole("cell", { name: "Shree Roadlines", exact: true })).toBeVisible();
-  await page.screenshot({ path: shot("Expenses") });
   await clean(page);
   await page.getByRole("button", { name: "Add expense" }).click();
   await page.getByLabel("Amount").fill("500");
@@ -90,7 +86,6 @@ test("day book lists the day's entries with totals", async ({ page }) => {
   await page.goto("/app/day-book");
   await expect(page.getByRole("cell", { name: "INV-0449", exact: true })).toBeVisible();
   await expect(page.getByRole("cell", { name: "₹1,12,000", exact: true }).last()).toBeVisible();
-  await page.screenshot({ path: shot("DayBook") });
   await clean(page);
 });
 
@@ -102,7 +97,6 @@ test("cash and bank shows balances and matches a bank entry to a payment", async
   await page.goto("/app/cash-bank");
   await expect(page.getByText("₹5,92,100")).toBeVisible();
   await expect(page.getByText("State Bank •••• 4417").first()).toBeVisible();
-  await page.screenshot({ path: shot("CashBank") });
   await clean(page);
   await page.getByLabel("Match UPI/Rajesh Garments").selectOption("pm1");
   await expect.poll(() => matched).toMatchObject({ to: "payment", id: "pm1" });

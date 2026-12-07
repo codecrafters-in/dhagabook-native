@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { boot, clean, SHOTS } from "./ext-helpers";
+import { boot, clean } from "./ext-helpers";
 
 const g1 = { month: "2026-11", due: "2026-12-11", taxable: 548300, tax: 27415, igst: 19110, cgst: 4152.5, sgst: 4152.5, invoiceCount: 41,
   issues: [{ ref: "INV-0419", title: "INV-0419 has no HSN code on one item", hint: "Add an HSN code to Khadi Check" }],
@@ -17,7 +17,6 @@ test("GSTR-1 shows totals, fixes and tabs", async ({ page }) => {
   await expect(page.getByRole("cell", { name: /Mehta Fabrics/ })).toBeVisible();
   await page.getByRole("tab", { name: "Documents" }).click();
   await expect(page.getByText("Invoices for outward supply")).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/GSTR1.png` });
   await clean(page);
 });
 
@@ -42,11 +41,9 @@ test("e-Invoice: select two, the dialog says no GSP is connected and queues them
   await page.goto("/app/e-invoice");
   await expect(page.getByTestId("einv-pending")).toContainText("2");
   await page.getByRole("checkbox", { name: "Select all" }).check();
-  await page.screenshot({ path: `${SHOTS}/EInvoice.png` });
   await page.getByRole("button", { name: "Create for 2 selected" }).click();
   const dlg = page.getByRole("dialog", { name: "Create e-invoice for 2 invoices" });
   await expect(dlg.getByText(/No provider is connected/)).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/EInvoice-Generate.png` });
   await dlg.getByRole("button", { name: "Save request" }).click();
   await expect(dlg.getByText(/stay queued/)).toBeVisible();
   expect(JSON.parse(body)).toEqual({ docIds: ["d1", "d2"] });
@@ -65,6 +62,5 @@ test("e-Way bill: list and make dialog", async ({ page }) => {
   await expect(dlg.getByLabel("Goods value")).toHaveValue("₹45,302");
   await dlg.getByLabel("Distance").fill("280");
   await expect(dlg.getByText(/This trip: 2 days/)).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/EWayBill-New.png` });
   await clean(page);
 });

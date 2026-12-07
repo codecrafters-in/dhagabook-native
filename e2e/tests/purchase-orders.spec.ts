@@ -3,7 +3,6 @@ import { expect, test, type Page } from "@playwright/test";
 
 // Purchase orders and debit notes UI. API mocked; stock, receipts and bill conversion are proven by apps/api/src/purchase-orders.int.test.ts.
 const tokenPair = { accessToken: "a", refreshToken: "r", expiresIn: 900 };
-const SHOTS = "/private/tmp/claude-501/s/133161464381/scratchpad/mine";
 const po = (o: object = {}) => ({ id: "p1", number: "PO-0092", status: "sent", partyId: "v1", partyName: "Navkar Mills", date: "2026-12-06", expectedDate: "2026-12-12", qty: 1200, receivedQty: 0, total: 141600, godownId: null, billId: null, billNumber: null, note: "", cancelReason: "", subtotal: 120000, tax: 21600, lines: [{ id: "l1", variantId: "x1", sku: "K1", label: "K-1 · 44 inch", qty: 1200, receivedQty: 0, rate: 100, taxPct: 18, taxable: 120000, tax: 21600 }], ...o });
 const dn = (o: object = {}) => ({ id: "d1", kind: "debit_note", book: "gst", number: "DN-0006", status: "confirmed", partyId: "v1", partyName: "Navkar Mills", date: "2026-11-30", total: 4720, against: "BL-0186", note: "Shade mismatch, 40 m", ...o });
 
@@ -27,7 +26,6 @@ test("purchase orders list: tabs filter by status, rows, export, no axe issues",
   await expect(page.getByText("PO-0092")).toBeVisible();
   await expect(page.getByText("₹1,41,600")).toBeVisible();
   await expect(page.getByText("06 Dec").first()).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/PurchaseOrders.png` });
   await axeClean(page);
   await page.getByRole("tab", { name: "Part received" }).click();
   await expect.poll(() => statuses).toContain("part_received");
@@ -74,7 +72,6 @@ test("debit notes list shows against and reason; new debit note picks a bill and
   await expect(page.getByRole("heading", { name: "Debit notes" })).toBeVisible();
   await expect(page.getByText("BL-0186")).toBeVisible();
   await expect(page.getByText("Shade mismatch, 40 m")).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/DebitNotes.png` });
   await axeClean(page);
   await page.getByRole("link", { name: "New debit note" }).click();
   await page.getByLabel("Vendor bill", { exact: true }).fill("bl");

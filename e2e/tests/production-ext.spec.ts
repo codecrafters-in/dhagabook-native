@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { boot, clean, SHOTS } from "./ext-helpers";
+import { boot, clean } from "./ext-helpers";
 
 test("job work list, filter tabs and create", async ({ page }) => {
   await boot(page);
@@ -13,7 +13,6 @@ test("job work list, filter tabs and create", async ({ page }) => {
   await expect(page.getByRole("cell", { name: "JW-0052" })).toHaveCount(0);
   await page.getByRole("tab", { name: "All" }).click();
   await expect(page.getByRole("cell", { name: "JW-0052" })).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/JobWork.png` });
   await page.getByRole("button", { name: "Send for job work" }).click();
   const d = page.getByRole("dialog");
   await d.getByLabel("Party").selectOption("p1");
