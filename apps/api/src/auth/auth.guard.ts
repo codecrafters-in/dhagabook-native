@@ -5,7 +5,7 @@ import { Db } from "../db/db.service";
 import { TenantInterceptor } from "../common/tenant.interceptor";
 import { verifyAccess } from "./tokens";
 
-export interface AuthInfo { userId: string; sid: string; teamId: string | null; email: string | null; verified: boolean; role: string | null }
+export interface AuthInfo { userId: string; sid: string; teamId: string | null; email: string | null; verified: boolean; role: string | null; ch?: boolean; chManager?: boolean }
 export type AuthedRequest = FastifyRequest & { auth: AuthInfo };
 
 /** Checks the bearer token AND that its session is still active (so logout takes effect immediately). */

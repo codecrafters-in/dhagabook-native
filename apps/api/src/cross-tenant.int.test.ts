@@ -45,11 +45,12 @@ afterAll(async () => { await api.app.close(); });
 
 describe("cross-tenant replay", () => {
   it("finds the tenant routes (guards against the harness silently testing nothing)", () => {
-    expect(discoverTenantRoutes(api).length).toBeGreaterThanOrEqual(6);
+    expect(discoverTenantRoutes(api).length).toBeGreaterThanOrEqual(14);
   });
 
   it("team A's token gets 404 on every tenant route when pointed at team B's ids, and B is untouched", async () => {
-    const fill: Record<string, string> = { ":id": B.teamId, ":userId": B.userId };
+    const bSize = (await api.call<{ id: string }[]>("GET", `/teams/${B.teamId}/masters/sizes`, { token: B.token })).body[0]!.id;
+    const fill: Record<string, string> = { ":id": B.teamId, ":tid": B.teamId, ":userId": B.userId, ":kind": "sizes", ":itemId": bSize };
     const before = (await api.call("GET", `/teams/${B.teamId}/members`, { token: B.token })).body;
     const failures: string[] = [];
     for (const r of discoverTenantRoutes(api)) {
@@ -57,7 +58,7 @@ describe("cross-tenant replay", () => {
       const unknown = params.filter((p) => !(p in fill));
       if (unknown.length) { failures.push(`${r.method} ${r.path}: harness has no fixture for ${unknown.join(", ")}`); continue; }
       const url = params.reduce((u, p) => u.replace(p, fill[p]!), r.path);
-      const res = await api.call(r.method, url, { token: A.token, ...(r.method === "POST" ? { body: { email: "probe@example.com", role: "staff" } } : {}) });
+      const res = await api.call(r.method, url, { token: A.token, ...(r.method !== "GET" && r.method !== "DELETE" ? { body: { email: "probe@example.com", role: "staff", name: "Probe", rate: 1, days: 1 } } : {}) });
       if (res.status !== 404) failures.push(`${r.method} ${r.path} -> ${res.status} (expected 404)`);
       const text = JSON.stringify(res.body);
       if (text.includes(B.email) || text.includes(B.teamId + "\"name")) failures.push(`${r.method} ${r.path} leaked team B data`);

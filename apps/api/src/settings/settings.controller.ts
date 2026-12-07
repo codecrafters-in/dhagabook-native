@@ -1,0 +1,56 @@
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
+import { CompanySchema, MASTER_KINDS, MASTER_SCHEMAS, NumberingPatchSchema, type MasterKind } from "@dhagabook/shared";
+import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
+import { Can, RequireCh } from "../common/permissions";
+import { TenantResource } from "../common/tenant-resource";
+import { parse } from "../common/zod";
+import { CompanyService } from "./company.service";
+import { MastersService } from "./masters.service";
+
+const uuid = new ParseUUIDPipe();
+function kindOf(k: string): MasterKind {
+  if (!(MASTER_KINDS as readonly string[]).includes(k)) throw new NotFoundException();
+  return k as MasterKind;
+}
+
+/** Every route here lives under /teams/:tid and only works for the active team (checked in TenantInterceptor). */
+@Controller("teams/:tid")
+@TeamScoped()
+export class SettingsController {
+  constructor(private readonly masters: MastersService, private readonly company: CompanyService) {}
+
+  @TenantResource() @Can("masters", "view") @Get("masters/:kind")
+  list(@Param("kind") kind: string, @Query("archived") archived?: string) { return this.masters.list(kindOf(kind), archived === "1"); }
+
+  @TenantResource() @Can("masters", "create") @Post("masters/:kind")
+  create(@Req() r: AuthedRequest, @Param("kind") kind: string, @Body() b: unknown) {
+    const k = kindOf(kind);
+    return this.masters.create(k, r.auth.teamId!, parse(MASTER_SCHEMAS[k], b));
+  }
+
+  @TenantResource() @Can("masters", "edit") @Patch("masters/:kind/:itemId")
+  update(@Param("kind") kind: string, @Param("itemId", uuid) id: string, @Body() b: unknown) {
+    const k = kindOf(kind);
+    const body = parse(MASTER_SCHEMAS[k].partial(), b);
+    if (!Object.keys(body).length) throw new BadRequestException("Nothing to change");
+    return this.masters.update(k, id, body);
+  }
+
+  @TenantResource() @Can("masters", "delete") @Delete("masters/:kind/:itemId") @HttpCode(204)
+  async remove(@Param("kind") kind: string, @Param("itemId", uuid) id: string) { await this.masters.remove(kindOf(kind), id); }
+
+  @TenantResource() @Can("settings", "view") @Get("company") getCompany() { return this.company.get(); }
+  @TenantResource() @Can("settings", "edit") @Put("company")
+  putCompany(@Req() r: AuthedRequest, @Body() b: unknown) { return this.company.put(r.auth.teamId!, parse(CompanySchema, b)); }
+
+  /** CH (cash book) numbering. Without the CH right this route looks like it does not exist (404). */
+  @TenantResource() @RequireCh() @Get("ch/numbering") async chNumbering() { return (await this.company.series()).filter((s) => s.book === "ch"); }
+
+  @TenantResource() @Can("settings", "view") @Get("numbering") numbering() { return this.company.series(); }
+  @TenantResource() @Can("settings", "edit") @Patch("numbering/:itemId")
+  async patchNumbering(@Param("itemId", uuid) id: string, @Body() b: unknown) {
+    const s = await this.company.patchSeries(id, parse(NumberingPatchSchema, b));
+    if (!s) throw new NotFoundException();
+    return s;
+  }
+}
