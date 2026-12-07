@@ -100,6 +100,17 @@ export class StockService {
     return this.doc(doc);
   }
 
+  /** Used by sales: take pieces out (sale) or put them back (return), as one stock document. Same locking order as everything else. */
+  async postSale(kind: "sale" | "return", userId: string, godownId: string, lines: { variantId: string; qty: number }[], note: string): Promise<string> {
+    await this.godown(godownId);
+    const neg = await this.allowNegative();
+    const merged = this.merge(lines, (a, b) => ({ ...a, qty: a.qty + b.qty }));
+    const doc = await this.newDoc(kind, userId, kind === "sale" ? godownId : null, kind === "return" ? godownId : null, note);
+    const lab = await this.labels(merged.map((l) => l.variantId));
+    for (const l of merged) await this.move(doc, { variantId: l.variantId }, godownId, kind === "sale" ? -l.qty : l.qty, kind === "return" || neg, null, lab.get(l.variantId));
+    return doc;
+  }
+
   async doc(id: string): Promise<StockDoc> {
     const d = await this.db.one<Omit<StockDoc, "moves">>(
       `SELECT id, kind, from_godown_id AS "fromGodownId", to_godown_id AS "toGodownId", note, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt" FROM stock_docs WHERE id = $1`, [id]);

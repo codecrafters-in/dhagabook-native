@@ -2,6 +2,12 @@ import { Injectable } from "@nestjs/common";
 import { financialYear, formatNumber, type Company, type NumberingSeries } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 
+const DEFAULT_SERIES: Record<string, { pattern: string; resetFy: boolean }> = {
+  "quotation/gst": { pattern: "FT/Q/{####}", resetFy: false }, "order/gst": { pattern: "FT/SO/{####}", resetFy: false }, "invoice/gst": { pattern: "FT/{FY}/{####}", resetFy: true },
+  "order/ch": { pattern: "CHO/{####}", resetFy: false }, "invoice/ch": { pattern: "CHB/{####}", resetFy: false },
+  "credit_note/gst": { pattern: "FT/CN/{FY}/{####}", resetFy: true }, "credit_note/ch": { pattern: "CHC/{####}", resetFy: false },
+};
+
 @Injectable()
 export class CompanyService {
   constructor(private readonly db: Db) {}
@@ -38,9 +44,17 @@ export class CompanyService {
    */
   async next(docType: string, book: "gst" | "ch", now = new Date()): Promise<string> {
     const fy = financialYear(now, (await this.get()).fyStartMonth);
-    const s = await this.db.one<{ id: string; pattern: string; reset_fy: boolean; fy: string; counter: number }>(
+    const find = () => this.db.one<{ id: string; pattern: string; reset_fy: boolean; fy: string; counter: number }>(
       "SELECT id, pattern, reset_fy, fy, counter FROM numbering_series WHERE doc_type = $1 AND book = $2 FOR UPDATE", [docType, book]);
-    if (!s) throw new Error(`No numbering series for ${docType}/${book}`);
+    let s = await find();
+    if (!s) {
+      // Teams created before a document type existed get its default series on first use.
+      const d = DEFAULT_SERIES[`${docType}/${book}`];
+      if (!d) throw new Error(`No numbering series for ${docType}/${book}`);
+      await this.db.q("INSERT INTO numbering_series (team_id, doc_type, book, pattern, reset_fy) VALUES (app_tid(), $1, $2, $3, $4) ON CONFLICT DO NOTHING", [docType, book, d.pattern, d.resetFy]);
+      s = await find();
+      if (!s) throw new Error(`No numbering series for ${docType}/${book}`);
+    }
     const counter = (s.reset_fy && s.fy !== fy ? 0 : s.counter) + 1;
     await this.db.q("UPDATE numbering_series SET counter = $2, fy = $3 WHERE id = $1", [s.id, counter, fy]);
     return formatNumber(s.pattern, counter, fy);

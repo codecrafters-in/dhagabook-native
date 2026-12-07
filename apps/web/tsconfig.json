@@ -1,6 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "lib": ["ES2023", "DOM", "DOM.Iterable"], "jsx": "preserve", "noEmit": true, "allowJs": false, "incremental": true, "plugins": [{ "name": "next" }] },
+  "compilerOptions": { "lib": ["ES2023", "DOM", "DOM.Iterable"], "jsx": "preserve", "noEmit": true, "allowJs": false, "incremental": true, "baseUrl": ".", "paths": { "@dhagabook/shared": ["../../packages/shared/src/index.ts"] }, "plugins": [{ "name": "next" }] },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
   "exclude": ["node_modules"]
 }

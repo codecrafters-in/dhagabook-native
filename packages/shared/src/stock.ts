@@ -29,6 +29,6 @@ export interface StockLevelRow { variantId: string; godownId: string; qty: numbe
 export interface StockLevelPage { items: StockLevelRow[]; nextCursor: string | null }
 export interface StockSummaryRow { godownId: string; godown: string; pieces: number; variants: number; bundles: number }
 export interface StockMoveRow { id: string; docId: string; kind: string; variantId: string | null; bundleId: string | null; godownId: string; qty: number; expected: number | null; createdAt: string; label: string }
-export interface StockDoc { id: string; kind: "adjust" | "transfer" | "count" | "make" | "open"; fromGodownId: string | null; toGodownId: string | null; note: string; createdAt: string; moves: StockMoveRow[] }
+export interface StockDoc { id: string; kind: "adjust" | "transfer" | "count" | "make" | "open" | "sale" | "return"; fromGodownId: string | null; toGodownId: string | null; note: string; createdAt: string; moves: StockMoveRow[] }
 export interface StockDocItem { id: string; kind: StockDoc["kind"]; fromGodownId: string | null; toGodownId: string | null; note: string; createdAt: string; lines: number }
 export interface BundleInfo { id: string; productId: string; designNo: string; colourId: string | null; name: string; archived: boolean; items: { sizeId: string; size: string; qty: number }[]; onHand: { godownId: string; qty: number }[] }
