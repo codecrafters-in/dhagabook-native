@@ -1,0 +1,142 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { z } from "zod";
+import { computeTotals, lineTax, lineTaxable, type PurchaseOrder, type PurchaseOrderItem, type PurchaseOrderPage } from "@dhagabook/shared";
+import { AuditService } from "../audit/audit.service";
+import { Db } from "../db/db.service";
+import { CompanyService } from "../settings/company.service";
+import { SalesService, type Ctx } from "../sales/sales.service";
+import { StockService } from "../stock/stock.service";
+
+interface InLine { variantId: string; qty: number; rate: number; taxPct: number }
+interface Input { partyId: string; date?: string; expectedDate?: string | null; godownId?: string | null; note: string; status: "draft" | "sent"; lines: InLine[] }
+interface Row { id: string; status: string; party_id: string; number: string; bill_id: string | null }
+const SEL = `o.id, o.number, o.status, o.party_id AS "partyId", p.name AS "partyName", to_char(o.po_date, 'YYYY-MM-DD') AS date, to_char(o.expected_date, 'YYYY-MM-DD') AS "expectedDate", o.total::float8 AS total,
+  coalesce((SELECT sum(l.qty) FROM purchase_order_lines l WHERE l.po_id = o.id), 0)::int AS qty, coalesce((SELECT sum(l.received_qty) FROM purchase_order_lines l WHERE l.po_id = o.id), 0)::int AS "receivedQty"`;
+const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+
+@Injectable()
+export class PurchaseOrdersService {
+  constructor(private readonly db: Db, private readonly company: CompanyService, private readonly stock: StockService, private readonly sales: SalesService, private readonly audit: AuditService) {}
+
+  private async vendor(id: string) {
+    const p = await this.db.one<{ is_vendor: boolean }>("SELECT is_vendor FROM parties WHERE id = $1 AND NOT archived", [id]);
+    if (!p) throw new BadRequestException("Unknown or archived party");
+    if (!p.is_vendor) throw new BadRequestException("Choose a party marked as a vendor");
+  }
+  private check(b: Input) {
+    if (new Set(b.lines.map((l) => l.variantId)).size !== b.lines.length) throw new BadRequestException("An item is listed twice; change its quantity instead");
+    if (b.expectedDate && b.date && b.expectedDate < b.date) throw new BadRequestException("The expected date is before the order date");
+  }
+  private async number(): Promise<string> {
+    await this.db.q("INSERT INTO numbering_series (team_id, doc_type, book, pattern, reset_fy) VALUES (app_tid(), 'purchase_order', 'gst', 'PO-{####}', false) ON CONFLICT DO NOTHING");
+    return this.company.next("purchase_order", "gst");
+  }
+  private async writeLines(ctx: Ctx, id: string, lines: InLine[]) {
+    let i = 0;
+    for (const l of lines) await this.db.q(`INSERT INTO purchase_order_lines (team_id, po_id, variant_id, qty, rate, tax_pct, taxable, tax, sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [ctx.teamId, id, l.variantId, l.qty, l.rate, l.taxPct, lineTaxable(l), lineTax(l), i++]);
+  }
+  private today = () => new Date().toISOString().slice(0, 10);
+
+  async create(ctx: Ctx, b: Input): Promise<PurchaseOrder> {
+    this.check(b); await this.vendor(b.partyId);
+    const t = computeTotals(b.lines, { book: "gst", intra: true });
+    const r = await this.db.one<{ id: string }>(
+      `INSERT INTO purchase_orders (team_id, number, status, party_id, po_date, expected_date, godown_id, note, subtotal, tax, total, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+      [ctx.teamId, await this.number(), b.status, b.partyId, b.date ?? this.today(), b.expectedDate ?? null, b.godownId ?? null, b.note, t.subtotal, t.tax, t.total, ctx.userId]);
+    await this.writeLines(ctx, r!.id, b.lines);
+    return this.get(r!.id);
+  }
+
+  async update(ctx: Ctx, id: string, b: Input): Promise<PurchaseOrder> {
+    this.check(b);
+    const o = await this.lock(id);
+    if (o.status !== "draft" && o.status !== "sent") throw new ConflictException("This order can no longer be edited");
+    await this.vendor(b.partyId);
+    const t = computeTotals(b.lines, { book: "gst", intra: true });
+    await this.db.q(`UPDATE purchase_orders SET status=$2, party_id=$3, po_date=coalesce($4::date, po_date), expected_date=$5, godown_id=$6, note=$7, subtotal=$8, tax=$9, total=$10 WHERE id=$1`,
+      [id, b.status, b.partyId, b.date ?? null, b.expectedDate ?? null, b.godownId ?? null, b.note, t.subtotal, t.tax, t.total]);
+    await this.db.q("DELETE FROM purchase_order_lines WHERE po_id = $1", [id]);
+    await this.writeLines(ctx, id, b.lines);
+    return this.get(id);
+  }
+
+  private async lock(id: string): Promise<Row> {
+    const o = await this.db.one<Row>("SELECT id, status, party_id, number, bill_id FROM purchase_orders WHERE id = $1 FOR UPDATE", [id]);
+    if (!o) throw new NotFoundException();
+    return o;
+  }
+
+  /** Goods arrive (all or part). The stock goes in once per receipt: a retried request with the same Idempotency-Key changes nothing. */
+  async receive(ctx: Ctx, id: string, key: string | undefined, b: { godownId: string; lines: { variantId: string; qty: number }[] }): Promise<PurchaseOrder> {
+    const o = await this.lock(id);
+    if (key) {
+      await this.db.q("SELECT pg_advisory_xact_lock(hashtext($1))", [`${ctx.teamId}:${key}`]);
+      if (await this.db.one("SELECT 1 FROM purchase_receipts WHERE idem_key = $1", [key])) return this.get(id);
+    }
+    if (o.status !== "sent" && o.status !== "part_received") throw new ConflictException(o.status === "draft" ? "Mark the order as sent before receiving goods" : "No goods are due on this order");
+    if (new Set(b.lines.map((l) => l.variantId)).size !== b.lines.length) throw new BadRequestException("An item is listed twice");
+    const lines = await this.db.q<{ variantId: string; qty: number; received: number }>(`SELECT variant_id AS "variantId", qty, received_qty AS received FROM purchase_order_lines WHERE po_id = $1`, [id]);
+    for (const w of b.lines) {
+      const l = lines.find((x) => x.variantId === w.variantId);
+      if (!l) throw new BadRequestException("That item is not on the order");
+      if (w.qty > l.qty - l.received) throw new BadRequestException(`Only ${l.qty - l.received} can still be received for this item`);
+    }
+    const stockDoc = await this.stock.postSale("purchase", ctx.userId, b.godownId, b.lines, `Received against ${o.number}`);
+    await this.db.q("INSERT INTO purchase_receipts (team_id, po_id, godown_id, stock_doc_id, idem_key, created_by) VALUES ($1,$2,$3,$4,$5,$6)", [ctx.teamId, id, b.godownId, stockDoc, key ?? null, ctx.userId]);
+    for (const w of b.lines) await this.db.q("UPDATE purchase_order_lines SET received_qty = received_qty + $3 WHERE po_id = $1 AND variant_id = $2", [id, w.variantId, w.qty]);
+    await this.db.q(`UPDATE purchase_orders SET status = CASE WHEN (SELECT bool_and(received_qty = qty) FROM purchase_order_lines WHERE po_id = $1) THEN 'received' ELSE 'part_received' END WHERE id = $1`, [id]);
+    return this.get(id);
+  }
+
+  /** The vendor bill for what has not arrived yet; the bill takes that stock in, so the order is then fully received. */
+  async convert(ctx: Ctx, id: string, key: string | undefined, b: { godownId: string; vendorBillNo: string }): Promise<{ billId: string; order: PurchaseOrder }> {
+    const o = await this.lock(id);
+    if (o.bill_id) throw new ConflictException("This order already has a bill");
+    if (o.status === "cancelled" || o.status === "received") throw new ConflictException(o.status === "cancelled" ? "A cancelled order cannot be billed" : "All goods are already received; enter the vendor bill from Vendor bills");
+    const lines = await this.db.q<InLine>(`SELECT variant_id AS "variantId", (qty - received_qty) AS qty, rate::float8 AS rate, tax_pct::float8 AS "taxPct" FROM purchase_order_lines WHERE po_id = $1 AND qty > received_qty ORDER BY sort`, [id]);
+    const bill = await this.sales.createBill(ctx, key, { partyId: o.party_id, note: `From ${o.number}`, book: "gst", chPercent: 0, godownId: b.godownId, vendorBillNo: b.vendorBillNo, lines });
+    await this.db.q("UPDATE purchase_order_lines SET received_qty = qty WHERE po_id = $1", [id]);
+    await this.db.q("UPDATE purchase_orders SET status = 'received', bill_id = $2 WHERE id = $1", [id, bill.id]);
+    await this.audit.log(ctx.teamId, ctx.userId, "convert", "purchase_order", id, `Bill ${bill.number}`, "gst");
+    return { billId: bill.id, order: await this.get(id) };
+  }
+
+  async cancel(ctx: Ctx, id: string, reason: string): Promise<PurchaseOrder> {
+    const o = await this.lock(id);
+    if (o.status === "cancelled") throw new ConflictException("Already cancelled");
+    if (o.status !== "draft" && o.status !== "sent") throw new ConflictException("Goods have been received against this order");
+    await this.db.q("UPDATE purchase_orders SET status = 'cancelled', cancel_reason = $2 WHERE id = $1", [id, reason]);
+    await this.audit.log(ctx.teamId, ctx.userId, "cancel", "purchase_order", id, reason, "gst");
+    return this.get(id);
+  }
+
+  async list(f: { status?: string; partyId?: string; q?: string; from?: string; to?: string; cursor?: string; limit: number }): Promise<PurchaseOrderPage> {
+    const where = ["TRUE"]; const args: unknown[] = [];
+    const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
+    if (f.status) where.push(`o.status = ${arg(f.status)}`);
+    if (f.partyId) where.push(`o.party_id = ${arg(f.partyId)}::uuid`);
+    if (f.from) where.push(`o.po_date >= ${arg(f.from)}::date`);
+    if (f.to) where.push(`o.po_date <= ${arg(f.to)}::date`);
+    if (f.q) { const n = arg(`%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); where.push(`(o.number ILIKE ${n} OR p.name ILIKE ${n})`); }
+    if (f.cursor) {
+      let c: { t: string; id: string };
+      try { c = z.object({ t: z.string(), id: z.string().uuid() }).parse(JSON.parse(Buffer.from(f.cursor, "base64url").toString())); } catch { throw new BadRequestException("Bad cursor"); }
+      where.push(`(o.created_at, o.id) < (${arg(c.t)}::timestamptz, ${arg(c.id)}::uuid)`);
+    }
+    const rows = await this.db.q<PurchaseOrderItem & { ts: string }>(
+      `SELECT ${SEL}, to_char(o.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ts FROM purchase_orders o JOIN parties p ON p.id = o.party_id WHERE ${where.join(" AND ")} ORDER BY o.created_at DESC, o.id DESC LIMIT ${f.limit + 1}`, args);
+    const page = rows.slice(0, f.limit), last = page[page.length - 1];
+    return { items: page.map(({ ts: _t, ...r }) => r), nextCursor: rows.length > f.limit && last ? enc({ t: last.ts, id: last.id }) : null };
+  }
+
+  async get(id: string): Promise<PurchaseOrder> {
+    const d = await this.db.one<Omit<PurchaseOrder, "lines">>(
+      `SELECT ${SEL}, o.godown_id AS "godownId", o.bill_id AS "billId", b.number AS "billNumber", o.note, o.cancel_reason AS "cancelReason", o.subtotal::float8, o.tax::float8
+       FROM purchase_orders o JOIN parties p ON p.id = o.party_id LEFT JOIN sales_docs b ON b.id = o.bill_id WHERE o.id = $1`, [id]);
+    if (!d) throw new NotFoundException();
+    const lines = await this.db.q<PurchaseOrder["lines"][number]>(
+      `SELECT l.id, l.variant_id AS "variantId", v.sku, pr.design_no || ' · ' || s.name || coalesce(' · ' || c.name, '') AS label, l.qty, l.received_qty AS "receivedQty", l.rate::float8 AS rate, l.tax_pct::float8 AS "taxPct", l.taxable::float8 AS taxable, l.tax::float8 AS tax
+       FROM purchase_order_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products pr ON pr.id = v.product_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id WHERE l.po_id = $1 ORDER BY l.sort`, [id]);
+    return { ...d, lines };
+  }
+}

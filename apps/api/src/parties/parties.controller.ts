@@ -8,6 +8,7 @@ import { PartiesService } from "./parties.service";
 
 const uuid = new ParseUUIDPipe();
 const date = /^\d{4}-\d{2}-\d{2}$/;
+const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Controller("teams/:tid")
 @TeamScoped()
@@ -22,25 +23,34 @@ export class PartiesController {
     return this.parties.search((q ?? "").trim().slice(0, 60), kind as PartyKind | undefined);
   }
 
-  @TenantResource() @Can("parties", "create") @Post("parties") create(@Req() r: AuthedRequest, @Body() b: unknown) { return this.parties.create(r.auth.teamId!, parse(PartySchema, b)); }
+  @TenantResource() @Can("parties", "create") @Post("parties") create(@Req() r: AuthedRequest, @Body() b: unknown) { return this.parties.create(r.auth.teamId!, parse(PartySchema, b), !!r.auth.ch); }
 
   @TenantResource() @Can("parties", "create") @Post("parties/import") @HttpCode(200)
   import(@Req() r: AuthedRequest, @Body() b: unknown, @Query("offset") offset?: string) { return this.parties.importRows(r.auth.teamId!, parse(PartyImportSchema, b).rows, Math.max(0, Number(offset) || 0), !!r.auth.ch); }
 
+  @TenantResource() @Can("parties", "view") @Get("parties/summary")
+  summary(@Query("kind") kind?: string) {
+    if (!kind || !(PARTY_KINDS as readonly string[]).includes(kind)) throw new NotFoundException();
+    return this.parties.summary(kind as PartyKind);
+  }
+
+  @TenantResource() @Can("parties", "view") @Get("parties/:partyId/items-bought") itemsBought(@Param("partyId", uuid) id: string) { return this.parties.itemsBought(id); }
+
   @TenantResource() @Can("parties", "view") @Get("parties/:partyId") get(@Param("partyId", uuid) id: string) { return this.parties.get(id); }
-  @TenantResource() @Can("parties", "edit") @Patch("parties/:partyId") update(@Param("partyId", uuid) id: string, @Body() b: unknown) { return this.parties.update(id, parse(PartyPatchSchema, b)); }
+  @TenantResource() @Can("parties", "edit") @Patch("parties/:partyId") update(@Req() r: AuthedRequest, @Param("partyId", uuid) id: string, @Body() b: unknown) { return this.parties.update(id, parse(PartyPatchSchema, b) as never, r.auth.teamId!, !!r.auth.ch); }
   @TenantResource() @Can("parties", "delete") @Delete("parties/:partyId") @HttpCode(204) async remove(@Param("partyId", uuid) id: string) { await this.parties.remove(id); }
 
   @TenantResource() @Can("parties", "create") @Post("parties/:partyId/openings")
   addOpening(@Req() r: AuthedRequest, @Param("partyId", uuid) id: string, @Body() b: unknown) { return this.parties.addOpening(r.auth.teamId!, id, parse(OpeningSchema, b), !!r.auth.ch); }
   @TenantResource() @Can("parties", "delete") @Delete("openings/:openingId") @HttpCode(204) async removeOpening(@Param("openingId", uuid) id: string) { await this.parties.removeOpening(id); }
 
-  @TenantResource() @Can("parties", "view") @Get("openings/summary") summary() { return this.parties.openingSummary(); }
+  @TenantResource() @Can("parties", "view") @Get("openings/summary") openingsSummary() { return this.parties.openingSummary(); }
 
   @TenantResource() @Can("reports", "view") @Get("reports/ageing")
-  ageing(@Req() r: AuthedRequest, @Query("type") type = "receivable", @Query("book") book = "gst", @Query("asOf") asOf?: string) {
+  ageing(@Req() r: AuthedRequest, @Query("type") type = "receivable", @Query("book") book = "gst", @Query("asOf") asOf?: string, @Query("partyId") partyId?: string, @Query("agentId") agentId?: string) {
+    if ((partyId && !uuidRe.test(partyId)) || (agentId && !uuidRe.test(agentId))) throw new NotFoundException();
     if ((type !== "receivable" && type !== "payable") || (book !== "gst" && book !== "ch") || (asOf && !date.test(asOf))) throw new NotFoundException();
-    return this.parties.ageing(type, book, asOf ?? new Date().toISOString().slice(0, 10), !!r.auth.ch);
+    return this.parties.ageing(type, book, asOf ?? new Date().toISOString().slice(0, 10), !!r.auth.ch, { partyId, agentId });
   }
 
   @TenantResource() @Can("payments", "view") @Get("accounts") accounts(@Query("archived") a?: string) { return this.parties.accounts(a === "1"); }

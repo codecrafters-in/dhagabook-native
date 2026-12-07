@@ -9,11 +9,19 @@ export const SalesLineSchema = z.object({
   qty: z.number().int().min(1).max(1_000_000),
   rate: z.number().min(0).max(100_000_000),
   taxPct: z.number().min(0).max(100).default(0),
+  discPct: z.number().min(0).max(100).default(0),
+});
+const stateCode = z.string().regex(/^\d{2}$/, "Use the 2-digit GST state code");
+/** Optional header fields of an invoice or vendor bill (design: agent, payment terms, place of supply, transporter, LR number). */
+export const DocExtraSchema = z.object({
+  agentId: uuid.nullable().optional(), agentCommissionPct: z.number().min(0).max(100).optional(),
+  termsDays: z.number().int().min(0).max(365).optional(), placeOfSupply: stateCode.nullable().optional(),
+  transporterId: uuid.nullable().optional(), lrNo: z.string().trim().max(40).default(""),
 });
 export const SalesDocSchema = z.object({
   kind: z.enum(["quotation", "order"]),
   partyId: uuid, date: date.optional(), note: z.string().trim().max(300).default(""),
-  chPercent: z.number().min(0).max(99.99).default(0),
+  chPercent: z.number().min(0).max(99.99).default(0), validTill: date.nullable().optional(),
   lines: z.array(SalesLineSchema).min(1, "Add at least one item").max(200),
 });
 export const SalesDocPatchSchema = SalesDocSchema.omit({ kind: true });
@@ -23,7 +31,16 @@ export const InvoiceSchema = z.object({
   chPercent: z.number().min(0).max(99.99).default(0),
   godownId: uuid,
   lines: z.array(SalesLineSchema).min(1, "Add at least one item").max(200),
-});
+}).merge(DocExtraSchema);
+export const BillSchema = InvoiceSchema.extend({ vendorBillNo: z.string().trim().max(60).default(""), vendorBillDate: date.nullable().optional() });
+/** A saved, unnumbered invoice or bill: the same fields, but nothing is required except a party, so half-finished work can be kept. */
+export const DraftSchema = z.object({
+  kind: z.enum(["invoice", "bill"]).default("invoice"), partyId: uuid, date: date.optional(), note: z.string().trim().max(300).default(""),
+  book: z.enum(["gst", "ch"]).default("gst"), chPercent: z.number().min(0).max(99.99).default(0), godownId: uuid.nullable().optional(),
+  vendorBillNo: z.string().trim().max(60).default(""), vendorBillDate: date.nullable().optional(),
+  lines: z.array(SalesLineSchema).max(200).default([]),
+}).merge(DocExtraSchema);
+export const FulfilSchema = z.object({ status: z.enum(["to_pack", "ready", "delivered"]) });
 export const ConvertSchema = z.object({ godownId: uuid.optional(), date: date.optional() });
 export const CancelSchema = z.object({ reason: z.string().trim().min(3, "Say why it is cancelled").max(300) });
 export const CreditNoteSchema = z.object({
@@ -32,10 +49,10 @@ export const CreditNoteSchema = z.object({
 });
 
 export interface Totals { subtotal: number; tax: number; cgst: number; sgst: number; igst: number; roundOff: number; total: number }
-export interface CalcLine { qty: number; rate: number; taxPct: number; taxable?: number }
+export interface CalcLine { qty: number; rate: number; taxPct: number; discPct?: number; taxable?: number }
 
-/** Value of one line, to the paisa. `taxable` overrides qty x rate (used for the GST share of a split). */
-export const lineTaxable = (l: CalcLine): number => r2(l.taxable ?? l.qty * l.rate);
+/** Value of one line, to the paisa, after the line discount. `taxable` overrides it (used for the GST share of a split). */
+export const lineTaxable = (l: CalcLine): number => r2(l.taxable ?? l.qty * l.rate * (1 - (l.discPct ?? 0) / 100));
 export const lineTax = (l: CalcLine): number => r2(lineTaxable(l) * l.taxPct / 100);
 
 /** Document totals. CH bills have no tax and no rounding. Intra-state tax is split evenly into CGST and SGST. */
@@ -54,9 +71,23 @@ export function splitAmount(amount: number, chPercent: number): { gst: number; c
   return { gst, ch: r2(amount - gst) };
 }
 
-export type DocKind = "quotation" | "order" | "invoice" | "credit_note";
-export interface SalesLine { id: string; variantId: string; sku: string; label: string; qty: number; rate: number; taxPct: number; taxable: number; tax: number }
-export interface SalesDocItem { id: string; kind: DocKind; book: "gst" | "ch"; number: string; status: string; partyId: string; partyName: string; date: string; total: number; pairId: string | null }
+export type DocKind = "quotation" | "order" | "invoice" | "credit_note" | "bill" | "debit_note";
+export interface SalesLine { id: string; variantId: string; sku: string; label: string; qty: number; rate: number; discPct: number; taxPct: number; taxable: number; tax: number; hsn: string; designNo: string; name: string; colour: string; size: string; hex: string | null }
+export type EinvStatus = "not_needed" | "pending" | "done";
+export interface SalesDocItem {
+  id: string; kind: DocKind; book: "gst" | "ch"; number: string; status: string; partyId: string; partyName: string; date: string; total: number; pairId: string | null;
+  /** Money paid so far and still to come (invoice: received, bill: paid), after credit/debit notes. */
+  paid: number; outstanding: number; dueDate: string | null; validTill: string | null; qty: number; agentName: string | null;
+  fulfil: "to_pack" | "ready" | "delivered"; einv: EinvStatus; note: string; against: string | null; vendorBillNo: string;
+}
 export interface SalesDocPage { items: SalesDocItem[]; nextCursor: string | null }
-export interface SalesDoc extends SalesDocItem, Totals { dueDate: string | null; placeOfSupply: string | null; chPercent: number | null; parentId: string | null; cancelReason: string; note: string; lines: SalesLine[]; related: Pick<SalesDocItem, "id" | "kind" | "book" | "number" | "status" | "total">[]; credited: Record<string, number> }
-export interface SalesItem { variantId: string; sku: string; label: string; rate: number; taxPct: number; stock: number }
+export interface SalesDoc extends SalesDocItem, Totals {
+  placeOfSupply: string | null; chPercent: number | null; parentId: string | null; cancelReason: string; lines: SalesLine[];
+  agentId: string | null; agentCommissionPct: number; termsDays: number | null; transporterId: string | null; transporterName: string | null; lrNo: string;
+  irn: string; ackNo: string; ackDate: string | null; vendorBillDate: string | null; partyGstin: string; partyAddress: string; partyCity: string; partyPhone: string; godownId: string | null; related: Pick<SalesDocItem, "id" | "kind" | "book" | "number" | "status" | "total">[]; credited: Record<string, number> }
+export interface SalesItem { variantId: string; sku: string; label: string; designNo: string; name: string; colour: string; size: string; hex: string | null; rate: number; taxPct: number; stock: number }
+/** What the invoice form needs to know about the chosen customer or vendor. */
+export interface PartyContext { id: string; name: string; gstin: string; stateCode: string | null; creditDays: number; creditLimit: number; agentId: string | null; agentName: string | null; agentCommissionPct: number; outstanding: number; phone: string }
+export interface DocSummary { billed: number; billedCount: number; unpaid: number; unpaidParties: number; einvPending: number; paid: number; paidCount: number; dueWeek: number; dueWeekCount: number; inputGst: number }
+export type DraftInput = z.infer<typeof DraftSchema>;
+export interface DraftInfo extends DraftInput { id: string; partyName: string; total: number; updatedAt: string }

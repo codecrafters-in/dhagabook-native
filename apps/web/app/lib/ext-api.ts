@@ -1,0 +1,53 @@
+import type { AttendanceGrid, BomRow, EInvoiceList, EmployeeList, EWayBillList, EWayInvoiceOption, FollowupRow, Gstr1, Gstr3b, HsnSummary, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow } from "@dhagabook/shared";
+import { api } from "./api";
+
+/** Client for the GST, production, HR and CRM modules. Every call is for the active team. */
+const t = (tid: string, p: string) => `/teams/${tid}${p}`;
+const get = <R>(tid: string, p: string) => api<R>(t(tid, p), { auth: true });
+const send = <R>(tid: string, p: string, body: unknown, method = "POST") => api<R>(t(tid, p), { auth: true, method, body: body ?? {} });
+
+export const gst = {
+  gstr1: (tid: string, month: string) => get<Gstr1>(tid, `/reports/gstr1?month=${month}`),
+  gstr1Json: (tid: string, month: string) => get<unknown>(tid, `/reports/gstr1/json?month=${month}`),
+  gstr3b: (tid: string, month: string) => get<Gstr3b>(tid, `/reports/gstr3b?month=${month}`),
+  hsn: (tid: string, month: string) => get<HsnSummary>(tid, `/reports/hsn-summary?month=${month}`),
+  einvoices: (tid: string, month: string) => get<EInvoiceList>(tid, `/e-invoices?month=${month}`),
+  requestEinvoices: (tid: string, docIds: string[]) => send<{ queued: number; gspConnected: boolean }>(tid, "/e-invoices", { docIds }),
+  eways: (tid: string) => get<EWayBillList>(tid, "/e-way-bills"),
+  ewayInvoices: (tid: string) => get<EWayInvoiceOption[]>(tid, "/e-way-bills/invoice-options"),
+  createEway: (tid: string, b: object) => send<{ id: string }>(tid, "/e-way-bills", b),
+  cancelEway: (tid: string, id: string) => send(tid, `/e-way-bills/${id}/cancel`, {}),
+};
+export const production = {
+  jobWorks: (tid: string) => get<JobWorkRow[]>(tid, "/job-works"),
+  addJobWork: (tid: string, b: object) => send(tid, "/job-works", b),
+  setJobWork: (tid: string, id: string, b: object) => send(tid, `/job-works/${id}`, b, "PATCH"),
+  boms: (tid: string) => get<BomRow[]>(tid, "/boms"),
+  addBom: (tid: string, b: object) => send(tid, "/boms", b),
+  setBom: (tid: string, id: string, b: object) => send(tid, `/boms/${id}`, b, "PATCH"),
+  plans: (tid: string) => get<PlanRow[]>(tid, "/production-plans"),
+  addPlan: (tid: string, b: object) => send(tid, "/production-plans", b),
+  setPlan: (tid: string, id: string, b: object) => send(tid, `/production-plans/${id}`, b, "PATCH"),
+};
+export const hr = {
+  employees: (tid: string) => get<EmployeeList>(tid, "/employees"),
+  addEmployee: (tid: string, b: object) => send(tid, "/employees", b),
+  setEmployee: (tid: string, id: string, b: object) => send(tid, `/employees/${id}`, b, "PATCH"),
+  attendance: (tid: string, month: string) => get<AttendanceGrid>(tid, `/attendance?month=${month}`),
+  mark: (tid: string, b: { employeeId: string; date: string; mark: string | null }) => send(tid, "/attendance", b, "PUT"),
+  markToday: (tid: string) => send<{ marked: number }>(tid, "/attendance/mark-today", {}),
+  leaves: (tid: string) => get<LeaveRow[]>(tid, "/leave-requests"),
+  addLeave: (tid: string, b: object) => send(tid, "/leave-requests", b),
+  setLeave: (tid: string, id: string, b: object) => send(tid, `/leave-requests/${id}`, b, "PATCH"),
+  decide: (tid: string, id: string, status: "approved" | "rejected") => send(tid, `/leave-requests/${id}/decision`, { status }),
+  payroll: (tid: string, month: string) => get<PayrollView>(tid, `/payroll?month=${month}`),
+  runPayroll: (tid: string, month: string) => send<PayrollView>(tid, "/payroll/run", { month }),
+};
+export const crm = {
+  leads: (tid: string) => get<LeadRow[]>(tid, "/leads"),
+  addLead: (tid: string, b: object) => send(tid, "/leads", b),
+  setLead: (tid: string, id: string, b: object) => send(tid, `/leads/${id}`, b, "PATCH"),
+  followups: (tid: string) => get<FollowupRow[]>(tid, "/followups"),
+  addFollowup: (tid: string, b: object) => send(tid, "/followups", b),
+  setFollowup: (tid: string, id: string, b: object) => send(tid, `/followups/${id}`, b, "PATCH"),
+};

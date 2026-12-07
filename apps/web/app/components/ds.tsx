@@ -1,0 +1,108 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { ICONS, type IconName } from "./icons";
+
+/** Design-system building blocks. Class names map 1:1 to globals.css; sizes and colours come from the design canvas. */
+export function Ico({ n, size = 20, className, stroke }: { n: IconName; size?: number; className?: string; stroke?: number }) {
+  return <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke ?? 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[n]} /></svg>;
+}
+
+export function PageHead({ title, sub, crumbs, children }: { title: ReactNode; sub?: ReactNode; crumbs?: { href?: string; label: string }[]; children?: ReactNode }) {
+  return (
+    <div className="ph">
+      <div className="ph-t">
+        {crumbs && <nav className="crumbs" aria-label="Breadcrumb">{crumbs.map((c, i) => <span key={i}>{c.href ? <Link href={c.href}>{c.label}</Link> : c.label}{i < crumbs.length - 1 && " / "}</span>)}</nav>}
+        <h1>{title}</h1>
+        {sub && <span className="sub">{sub}</span>}
+      </div>
+      {children && <div className="ph-a">{children}</div>}
+    </div>
+  );
+}
+
+type BtnProps = { kind?: "primary" | "secondary" | "soft" | "ghost" | "danger"; icon?: IconName; block?: boolean; busy?: boolean };
+const bcls = (k: BtnProps["kind"] = "primary", block?: boolean) => `btn ${k}${block ? " block" : ""}`;
+export function Btn({ kind, icon, block, busy, children, ...p }: BtnProps & ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" {...p} disabled={busy || p.disabled} className={`${bcls(kind, block)}${p.className ? " " + p.className : ""}`}>{icon && <Ico n={icon} size={18} />}{busy ? "Please wait…" : children}</button>;
+}
+export function LinkBtn({ kind, icon, block, href, children }: BtnProps & { href: string; children: ReactNode }) {
+  return <Link href={href} className={bcls(kind, block)}>{icon && <Ico n={icon} size={18} />}{children}</Link>;
+}
+
+export function Card({ title, sub, action, children, className, tone }: { title?: ReactNode; sub?: ReactNode; action?: ReactNode; children?: ReactNode; className?: string; tone?: string }) {
+  return (
+    <section className={`card${className ? " " + className : ""}`} data-tone={tone}>
+      {(title || action) && <div className="card-h"><div>{title && <h2>{title}</h2>}{sub && <p className="sub">{sub}</p>}</div>{action}</div>}
+      {children}
+    </section>
+  );
+}
+
+export function Kpi({ tone, label, value, note, testId }: { tone: "green" | "blue" | "orange" | "purple" | "red" | "yellow"; label: string; value: ReactNode; note?: ReactNode; testId?: string }) {
+  return <div className={`kpi ${tone}`} data-testid={testId}><span className="k-l">{label}</span><span className="k-v">{value}</span>{note && <span className="k-n">{note}</span>}</div>;
+}
+
+export function Chip({ tone = "green", children }: { tone?: "green" | "yellow" | "red" | "grey" | "blue" | "purple"; children: ReactNode }) { return <span className={`pill ${tone}`}>{children}</span>; }
+
+/** A label with an input-looking wrapper (icon slot on the right), exactly as in the design. */
+export function Fld({ label, hint, icon, children, className, error }: { label?: string; hint?: ReactNode; icon?: IconName; children: ReactNode; className?: string; error?: string }) {
+  return (
+    <label className={`fld${className ? " " + className : ""}`}>
+      {label}
+      <span className="box" data-invalid={error ? "true" : undefined}>{children}{icon && <Ico n={icon} size={16} className="box-i" />}</span>
+      {error ? <span className="hint err" role="alert">{error}</span> : hint && <span className="hint">{hint}</span>}
+    </label>
+  );
+}
+export function Input({ label, hint, icon, error, ...p }: { label?: string; hint?: ReactNode; icon?: IconName; error?: string } & InputHTMLAttributes<HTMLInputElement>) {
+  return <Fld label={label} hint={hint} icon={icon} error={error}><input {...p} aria-label={p["aria-label"] ?? label} /></Fld>;
+}
+export function Sel({ label, hint, children, ...p }: { label?: string; hint?: ReactNode } & SelectHTMLAttributes<HTMLSelectElement>) {
+  return <Fld label={label} hint={hint} icon="chevron"><select {...p} aria-label={p["aria-label"] ?? label}>{children}</select></Fld>;
+}
+export function Area({ label, hint, ...p }: { label?: string; hint?: ReactNode } & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <label className="fld">{label}<textarea className="area" {...p} aria-label={p["aria-label"] ?? label} />{hint && <span className="hint">{hint}</span>}</label>;
+}
+export function SearchBox({ value, onChange, placeholder, label, width }: { value: string; onChange: (v: string) => void; placeholder: string; label?: string; width?: number }) {
+  return <label className="searchbox" style={width ? { width } : undefined}><Ico n="search" size={18} /><input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={label ?? placeholder} /></label>;
+}
+
+export function Pills<T extends string>({ items, value, onChange, label }: { items: { id: T; label: string }[]; value: T; onChange: (v: T) => void; label?: string }) {
+  return <div className="pills" role="group" aria-label={label}>{items.map((i) => <button type="button" key={i.id} aria-pressed={value === i.id} onClick={() => onChange(i.id)}>{i.label}</button>)}</div>;
+}
+export function Seg<T extends string>({ items, value, onChange, label }: { items: { id: T; label: string }[]; value: T; onChange: (v: T) => void; label?: string }) {
+  return <div className="seg2" role="group" aria-label={label}>{items.map((i) => <button type="button" key={i.id} aria-pressed={value === i.id} onClick={() => onChange(i.id)}>{i.label}</button>)}</div>;
+}
+export function TabsBar({ items, value, onChange }: { items: { id: string; label: string }[]; value: string; onChange: (v: string) => void }) {
+  return <div className="tabsbar" role="tablist">{items.map((i) => <button type="button" role="tab" key={i.id} aria-selected={value === i.id} onClick={() => onChange(i.id)}>{i.label}</button>)}</div>;
+}
+
+export function Tbl({ head, children, min = 640, foot }: { head: { label: ReactNode; right?: boolean; w?: number }[]; children: ReactNode; min?: number; foot?: ReactNode }) {
+  return (
+    <div className="tw" tabIndex={0}>
+      <table className="tb" style={{ minWidth: min }}>
+        <thead><tr>{head.map((h, i) => <th key={i} className={h.right ? "r" : undefined} style={h.w ? { width: h.w } : undefined}>{h.label}</th>)}</tr></thead>
+        <tbody>{children}</tbody>
+        {foot}
+      </table>
+    </div>
+  );
+}
+export const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>;
+export function Avatar({ name }: { name: string }) { return <span className="av" aria-hidden="true">{name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}</span>; }
+export const Swatch = ({ hex, size = 36 }: { hex: string; size?: number }) => <span className="sw" style={{ background: hex, width: size, height: size }} aria-hidden="true" />;
+
+/** Popover that closes on outside click / Escape. */
+export function usePop() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away); document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return { open, setOpen, ref };
+}

@@ -1,0 +1,437 @@
+"use client";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CategoryRow, ImageInfo, MasterItem, OptionGroup, ProductDetail, VariantInfo } from "@dhagabook/shared";
+import { ApiError, catalog, settings, stock } from "../../lib/api";
+import { digits, plural, qtyText, rs, unitShort } from "../../lib/catalog";
+import { Btn, Card, Chip, Empty, Fld, Ico, Input, LinkBtn, PageHead, Sel, Swatch, TabsBar, Tbl } from "../../components/ds";
+import { Barcode, Qr } from "../../components/catalog-codes";
+import { Modal } from "../../components/catalog-ui";
+import { Photo } from "../../components/photo";
+import { ErrorText, Notice, Skeleton } from "../../components/ui";
+import { useSession } from "../session";
+
+const TABS = [["general", "General"], ["colors", "Colors and sizes"], ["pricing", "Pricing"], ["photos", "Photos"], ["extra", "Extra details"], ["codes", "Barcode and QR"]] as const;
+const SLOTS = [["front", "Front"], ["back", "Back"], ["draped", "Draped"], ["label", "Label"]] as const;
+type Tab = (typeof TABS)[number][0];
+type Extra = { name: string; value: string };
+type Masters = { cats: CategoryRow[]; units: MasterItem[]; taxes: MasterItem[]; sizes: MasterItem[]; colours: MasterItem[]; godowns: MasterItem[]; groups: OptionGroup[]; vendors: { id: string; name: string }[] };
+const EMPTY_M: Masters = { cats: [], units: [], taxes: [], sizes: [], colours: [], godowns: [], groups: [], vendors: [] };
+const unitWord = (short: string, name: string) => (short === "m" ? "meter" : (name || short || "unit").toLowerCase());
+const slug = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]+/g, "");
+
+type Form = { name: string; designNo: string; categoryId: string; unitId: string; bigger: string; hsn: string; taxRateId: string; vendorId: string; wholesale: string; retail: string; cost: string; lowest: string; alertBelow: string; reorderTo: string; extra: Extra[] };
+const blank: Form = { name: "", designNo: "", categoryId: "", unitId: "", bigger: "", hsn: "", taxRateId: "", vendorId: "", wholesale: "", retail: "", cost: "", lowest: "", alertBelow: "", reorderTo: "", extra: [] };
+
+function fromProduct(p: ProductDetail): Form {
+  return {
+    name: p.name, designNo: p.designNo, categoryId: p.categoryId ?? "", unitId: p.unitId ?? "", hsn: p.hsn, taxRateId: p.taxRateId ?? "", vendorId: p.vendorId ?? "",
+    bigger: p.biggerUnitName ? `1 ${p.biggerUnitName} = ${p.biggerUnitQty} ${unitShort(p.unitName, p.unitCode)}`.trim() : "",
+    wholesale: String(p.priceWholesale || ""), retail: String(p.mrp || ""), cost: String(p.cost || ""), lowest: String(p.priceLowest || ""),
+    alertBelow: String(p.alertBelow || ""), reorderTo: String(p.reorderTo || ""), extra: p.extra,
+  };
+}
+
+/** "1 thaan = 90 m" -> { name: "thaan", qty: 90 }. Empty means no bigger unit. */
+function parseBigger(v: string): { name: string; qty: number } | null | undefined {
+  if (!v.trim()) return null;
+  const m = /^\s*1\s+([^=]+?)\s*=\s*([\d.]+)\s*[A-Za-z]*\s*$/.exec(v);
+  return m ? { name: m[1]!.trim(), qty: Number(m[2]) } : undefined;
+}
+
+export function ProductForm({ id }: { id?: string }) {
+  const s = useSession();
+  const r = useRouter();
+  const tid = s.team.id;
+  const [p, setP] = useState<ProductDetail | null>(null);
+  const [m, setM] = useState<Masters>(EMPTY_M);
+  const [f, setF] = useState<Form>(blank);
+  const [tab, setTab] = useState<Tab>("general");
+  const [newSizes, setNewSizes] = useState<string[]>([]), [newColours, setNewColours] = useState<string[]>([]);
+  const [error, setError] = useState<string>(), [done, setDone] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [modal, setModal] = useState<"color" | "width" | null>(null);
+  const [sel, setSel] = useState<string>();
+  const [lists, setLists] = useState<{ id: string; name: string; priceCode: string; price: number | null }[]>([]);
+  const canEdit = id ? s.can("products", "edit") : s.can("products", "create");
+  const canCreate = s.can("products", "create"), canDelete = s.can("products", "delete");
+
+  const load = useCallback(async () => {
+    if (!id) return;
+    const d = await catalog.get(tid, id);
+    setP(d); setF(fromProduct(d));
+  }, [tid, id]);
+  useEffect(() => {
+    void load().catch((e) => setError(e instanceof ApiError ? e.message : "Could not load this product."));
+    const safe = <T,>(x: Promise<T>, d: T) => x.catch(() => d);
+    void Promise.all([
+      safe(catalog.categories(tid), [] as CategoryRow[]), safe(settings.masters(tid, "units"), []), safe(settings.masters(tid, "taxes"), []), safe(settings.masters(tid, "sizes"), []),
+      safe(settings.masters(tid, "colours"), []), safe(settings.masters(tid, "godowns"), []), safe(catalog.optionGroups(tid), [] as OptionGroup[]),
+      s.can("parties", "view") ? safe(catalog.vendors(tid).then((v) => v.items), []) : Promise.resolve([]),
+    ]).then(([cats, units, taxes, sizes, colours, godowns, groups, vendors]) => setM({ cats, units, taxes, sizes, colours, godowns, groups, vendors }));
+  }, [load, tid, s]);
+  useEffect(() => { if (id) void catalog.productPricelists(tid, id).then(setLists, () => undefined); }, [tid, id, p?.id]);
+
+  const unit = useMemo(() => m.units.find((u) => u.id === f.unitId), [m.units, f.unitId]);
+  const short = unitShort(unit?.name ?? p?.unitName, (unit?.code as string | undefined) ?? p?.unitCode);
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((o) => ({ ...o, [k]: v }));
+  const run = async (fn: () => Promise<unknown>, ok?: string) => {
+    setError(undefined); setDone(undefined); setBusy(true);
+    try { await fn(); if (id) await load(); if (ok) setDone(ok); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not reach the server."); } finally { setBusy(false); }
+  };
+
+  const body = () => {
+    const big = parseBigger(f.bigger);
+    if (big === undefined) throw new ApiError(400, "Write the bigger unit like: 1 thaan = 90 m");
+    return {
+      name: f.name, designNo: f.designNo, categoryId: f.categoryId || null, unitId: f.unitId || null, taxRateId: f.taxRateId || null, hsn: f.hsn, vendorId: f.vendorId || null,
+      priceWholesale: Number(f.wholesale) || 0, mrp: Number(f.retail) || 0, cost: Number(f.cost) || 0, priceLowest: Number(f.lowest) || 0,
+      biggerUnitName: big?.name ?? "", biggerUnitQty: big?.qty ?? 0, alertBelow: Math.floor(Number(f.alertBelow)) || 0, reorderTo: Math.floor(Number(f.reorderTo)) || 0,
+      extra: f.extra.filter((e) => e.name.trim()),
+    };
+  };
+  const save = () => run(async () => {
+    const b = body();
+    if (id) { await catalog.update(tid, id, b); return; }
+    if (!newSizes.length) throw new ApiError(400, "Pick at least one width (size).");
+    const created = await catalog.create(tid, { ...b, sizeIds: newSizes, colourIds: newColours });
+    r.push(`/app/products/${created.id}`);
+  }, id ? "Saved." : undefined);
+
+  const pickCategory = (cid: string) => {
+    const c = m.cats.find((x) => x.id === cid);
+    setF((o) => ({ ...o, categoryId: cid, hsn: o.hsn || c?.defaultHsn || "", taxRateId: o.taxRateId || c?.defaultTaxRateId || "" }));
+  };
+
+  if (id && !p) return error ? <ErrorText>{error}</ErrorText> : <div aria-busy="true"><Skeleton w={220} h={32} /><div style={{ height: 16 }} /><Skeleton h={260} /></div>;
+  const stockTotal = p?.stock ?? 0;
+  const catLabel = (c: CategoryRow) => (c.parentId ? `${m.cats.find((x) => x.id === c.parentId)?.name ?? ""} / ${c.name}` : c.name);
+
+  const photos = (
+    <Card className="pd-photos">
+      {id ? <PhotoBlock p={p!} sel={sel} setSel={setSel} canEdit={canEdit} tid={tid} run={run} /> : <p className="sub" style={{ margin: 0 }}>Save the product first, then add its photos.</p>}
+    </Card>
+  );
+  const basics = (
+    <Card title="Basics">
+      <div className="fgrid">
+        <Input label="Name" value={f.name} disabled={!canEdit} maxLength={120} onChange={(e) => set("name", e.target.value)} />
+        <Input label="Product code" value={f.designNo} disabled={!canEdit} maxLength={40} onChange={(e) => set("designNo", e.target.value)} />
+        <Sel label="Category" value={f.categoryId} disabled={!canEdit} onChange={(e) => pickCategory(e.target.value)}><option value="">None</option>{m.cats.map((c) => <option key={c.id} value={c.id}>{catLabel(c)}</option>)}</Sel>
+        <Sel label="Main unit" value={f.unitId} disabled={!canEdit} onChange={(e) => set("unitId", e.target.value)}><option value="">None</option>{m.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Sel>
+        <Input label="Bigger unit" value={f.bigger} disabled={!canEdit} placeholder="1 thaan = 90 m" onChange={(e) => set("bigger", e.target.value)} />
+        <Input label="HSN code" value={f.hsn} disabled={!canEdit} inputMode="numeric" maxLength={8} onChange={(e) => set("hsn", e.target.value.replace(/\D/g, ""))} />
+        <Sel label="GST rate" value={f.taxRateId} disabled={!canEdit} onChange={(e) => set("taxRateId", e.target.value)}><option value="">None</option>{m.taxes.map((t) => <option key={t.id} value={t.id}>{t.rate !== undefined ? `${t.rate}%` : t.name}</option>)}</Sel>
+        <Sel label="Usual vendor" value={f.vendorId} disabled={!canEdit} onChange={(e) => set("vendorId", e.target.value)}>
+          <option value="">None</option>
+          {p?.vendorId && !m.vendors.some((v) => v.id === p.vendorId) && <option value={p.vendorId}>{p.vendorName}</option>}
+          {m.vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+        </Sel>
+      </div>
+    </Card>
+  );
+  const money = (k: "wholesale" | "retail" | "cost" | "lowest", label: string) => <Input label={label} inputMode="decimal" disabled={!canEdit} value={f[k] ? `₹${f[k]}` : ""} placeholder="₹0" onChange={(e) => set(k, digits(e.target.value.replace("₹", "")))} />;
+  const prices = (
+    <Card title={`Prices per ${unitWord(short, unit?.name ?? p?.unitName ?? "")}`}>
+      <div className="fgrid c3">{money("wholesale", "Wholesale")}{money("retail", "Retail")}{money("cost", "Purchase cost")}{money("lowest", "Lowest allowed")}</div>
+    </Card>
+  );
+  const matrix = id ? <Matrix p={p!} short={short} canCreate={canCreate} onColor={() => setModal("color")} onWidth={() => setModal("width")} /> : (
+    <Card title="Colors and sizes" sub="Pick the widths and colors this product comes in. Each one gets its own stock, SKU and barcode.">
+      <Chips label="Widths" items={m.sizes} picked={newSizes} onChange={setNewSizes} />
+      <Chips label="Colors (optional)" items={m.colours} picked={newColours} onChange={setNewColours} swatch />
+      <p className="sub" style={{ margin: 0 }}>{newSizes.length ? `This creates ${plural(newSizes.length * Math.max(1, newColours.length), "variant")} (${plural(newSizes.length, "width")} × ${plural(Math.max(1, newColours.length), "color")}).` : "Pick at least one width."}</p>
+    </Card>
+  );
+  const extra = <ExtraCard f={f} set={set} groups={m.groups} canEdit={canEdit} tid={tid} />;
+  const alerts = (
+    <Card title="Alerts">
+      <div className="fgrid">
+        <Input label="Alert below" inputMode="numeric" disabled={!canEdit} value={f.alertBelow ? `${f.alertBelow}${short ? ` ${short}` : ""}` : ""} placeholder={`0${short ? ` ${short}` : ""}`} onChange={(e) => set("alertBelow", digits(e.target.value).replace(/\..*/, ""))} />
+        <Input label="Reorder to" inputMode="numeric" disabled={!canEdit} value={f.reorderTo ? `${f.reorderTo}${short ? ` ${short}` : ""}` : ""} placeholder={`0${short ? ` ${short}` : ""}`} onChange={(e) => set("reorderTo", digits(e.target.value).replace(/\..*/, ""))} />
+      </div>
+    </Card>
+  );
+
+  return (
+    <>
+      <PageHead crumbs={[{ href: "/app/products", label: "Products" }, { label: id ? p!.name : "New product" }]} title={id ? p!.name : "Add product"}
+        sub={id ? [p!.designNo, p!.categoryName, `${qtyText(stockTotal, short)} in stock`].filter(Boolean).join(" · ") : "Fill the basics, pick widths and colors, then save"}>
+        {id && <LinkBtn kind="secondary" icon="barcode" href={`/app/barcode-labels?products=${id}`}>Print labels</LinkBtn>}
+        <LinkBtn kind="secondary" href="/app/products">Discard</LinkBtn>
+        {canEdit && <Btn busy={busy} onClick={() => void save()}>Save</Btn>}
+      </PageHead>
+      <ErrorText>{error}</ErrorText>
+      <Notice>{done}</Notice>
+      <TabsBar items={TABS.map(([i, l]) => ({ id: i, label: l }))} value={tab} onChange={(v) => setTab(v as Tab)} />
+      {tab === "general" && (
+        <>
+          <div className="pd-top">{photos}<div className="pd-col">{basics}{prices}</div></div>
+          <div className="pd-bot">{matrix}<div className="pd-col">{extra}{alerts}</div></div>
+          {id && canDelete && <p style={{ margin: 0 }}><Btn kind="danger" onClick={() => { if (confirm("Delete this product and all its colors and sizes?")) void run(async () => { await catalog.remove(tid, id); r.replace("/app/products"); }); }}>Delete product</Btn></p>}
+        </>
+      )}
+      {tab === "colors" && <>{matrix}{id && <VariantList p={p!} canEdit={canEdit} canDelete={canDelete} tid={tid} run={run} />}</>}
+      {tab === "pricing" && <><div className="pd-two">{prices}{alerts}</div>{id && <ListPrices tid={tid} id={id} lists={lists} reload={() => catalog.productPricelists(tid, id).then(setLists)} canEdit={canEdit} canCreate={canCreate} />}</>}
+      {tab === "photos" && (id ? <PhotoSlots p={p!} canEdit={canEdit} tid={tid} run={run} /> : photos)}
+      {tab === "extra" && <div className="pd-two">{extra}{alerts}</div>}
+      {tab === "codes" && (id ? <Codes p={p!} /> : <Card><Empty>Barcodes are made when the product is saved.</Empty></Card>)}
+      {modal === "color" && p && <AddColor p={p} m={m} short={short} tid={tid} canStock={s.can("stock", "create")} onClose={() => setModal(null)} onDone={async () => { setModal(null); await load(); setDone("Color added."); }} />}
+      {modal === "width" && p && <AddWidth p={p} m={m} tid={tid} onClose={() => setModal(null)} onDone={async () => { setModal(null); await load(); setDone("Width added."); }} />}
+    </>
+  );
+}
+
+function Chips({ label, items, picked, onChange, swatch }: { label: string; items: MasterItem[]; picked: string[]; onChange: (v: string[]) => void; swatch?: boolean }) {
+  return (
+    <fieldset className="chipset"><legend>{label}</legend>
+      <div className="chips2">{items.map((i) => <button key={i.id} type="button" className="chip2" aria-pressed={picked.includes(i.id)} onClick={() => onChange(picked.includes(i.id) ? picked.filter((x) => x !== i.id) : [...picked, i.id])}>{swatch && <Swatch hex={(i.hex as string | null) ?? "#DCE8E1"} size={16} />}{i.name}</button>)}</div>
+    </fieldset>
+  );
+}
+
+/** Colour x width stock grid with Low badges and totals, exactly as in the design. */
+function Matrix({ p, short, canCreate, onColor, onWidth }: { p: ProductDetail; short: string; canCreate: boolean; onColor: () => void; onWidth: () => void }) {
+  const vs = p.variants.filter((v) => !v.archived);
+  const widths = [...new Map(vs.map((v) => [v.sizeId, v.size])).entries()];
+  const colours = [...new Map(vs.map((v) => [v.colourId ?? "", { name: v.colour ?? "No color", hex: v.colourHex }])).entries()];
+  const cell = (c: string, w: string): VariantInfo | undefined => vs.find((v) => (v.colourId ?? "") === c && v.sizeId === w);
+  const unitName = short === "m" ? "meters" : (p.unitName ?? short).toLowerCase();
+  const total = (list: VariantInfo[]) => list.reduce((n, v) => n + v.stock, 0);
+  const low = (v: VariantInfo) => p.alertBelow > 0 && v.stock < p.alertBelow;
+  return (
+    <Card title={`Colors and sizes, stock in ${unitName}`} sub={p.stock > 0 ? `Every color and width has its own stock. Total ${qtyText(p.stock, short)} in ${p.godowns.join(" and ")}.` : "Every color and width has its own stock. No stock yet."}>
+      {canCreate && <div className="ph-a"><Btn kind="soft" icon="plus" onClick={onColor}>Add color</Btn><Btn kind="secondary" icon="plus" onClick={onWidth}>Add width</Btn></div>}
+      {vs.length === 0 ? <Empty>No colors or widths yet.</Empty> : (
+        <Tbl min={420} head={[{ label: "Color" }, ...widths.map(([, n]) => ({ label: n, right: true })), { label: "Total", right: true }]}
+          foot={<tfoot><tr><td>All colors</td>{widths.map(([w]) => <td key={w} className="r">{total(vs.filter((v) => v.sizeId === w)).toLocaleString("en-IN")}</td>)}<td className="r">{total(vs).toLocaleString("en-IN")}</td></tr></tfoot>}>
+          {colours.map(([c, info]) => (
+            <tr key={c}>
+              <td><span className="cellp"><Swatch hex={info.hex ?? "#DCE8E1"} size={34} /><b>{info.name}</b></span></td>
+              {widths.map(([w]) => { const v = cell(c, w); return <td key={w} className="r">{!v ? "–" : low(v) ? <Chip tone="red">Low {v.stock}</Chip> : v.stock.toLocaleString("en-IN")}</td>; })}
+              <td className="r">{total(vs.filter((v) => (v.colourId ?? "") === c)).toLocaleString("en-IN")}</td>
+            </tr>
+          ))}
+        </Tbl>
+      )}
+      <span className="sub">{p.alertBelow > 0 ? `Rows marked Low are under ${qtyText(p.alertBelow, short)}, the alert level for this product.` : "Set Alert below to see Low marks here."}</span>
+    </Card>
+  );
+}
+
+function VariantList({ p, canEdit, canDelete, tid, run }: { p: ProductDetail; canEdit: boolean; canDelete: boolean; tid: string; run: (fn: () => Promise<unknown>, ok?: string) => Promise<void> }) {
+  return (
+    <Card title={`All variants (${p.variants.length})`} sub="Each color and width has its own SKU and barcode.">
+      <Tbl min={640} head={[{ label: "Color" }, { label: "Width" }, { label: "SKU" }, { label: "Barcode (EAN-13)" }, { label: "Stock", right: true }, { label: <span className="sr">Actions</span> }]}>
+        {p.variants.map((v) => (
+          <tr key={v.id} style={v.archived ? { opacity: 0.55 } : undefined}>
+            <td>{v.colour ?? "None"}</td><td>{v.size}</td><td>{v.sku}</td><td><code>{v.ean13}</code></td><td className="r">{v.stock.toLocaleString("en-IN")}</td>
+            <td><span className="ph-a">
+              {canEdit && <Btn kind="secondary" className="sm" onClick={() => void run(() => catalog.updateVariant(tid, v.id, { archived: !v.archived }))}>{v.archived ? "Restore" : "Archive"}</Btn>}
+              {canDelete && <Btn kind="danger" className="sm" aria-label={`Delete ${v.sku}`} onClick={() => void run(() => catalog.removeVariant(tid, v.id))}>Delete</Btn>}
+            </span></td>
+          </tr>
+        ))}
+      </Tbl>
+    </Card>
+  );
+}
+
+function PhotoBlock({ p, sel, setSel, canEdit, tid, run }: { p: ProductDetail; sel?: string; setSel: (v: string) => void; canEdit: boolean; tid: string; run: (fn: () => Promise<unknown>) => Promise<void> }) {
+  const main = p.images.find((i) => i.id === sel) ?? p.images[0];
+  const slotOf = (k: string) => p.images.find((i) => i.slot === k);
+  const file = useRef<HTMLInputElement>(null);
+  const nextSlot = SLOTS.find(([k]) => !slotOf(k))?.[0];
+  return (
+    <>
+      <div className="pd-main">{main ? <Photo src={main.url} lqip={main.lqip} alt={`${p.name} photo`} ratio="3 / 2" /> : <div className="pd-nophoto"><Ico n="image" size={32} /><span>No photo yet</span></div>}</div>
+      <div className="pd-thumbs">
+        {SLOTS.map(([k, label]) => { const i = slotOf(k); return (
+          <button type="button" key={k} className="pd-th" aria-pressed={!!i && main?.id === i.id} disabled={!i} onClick={() => i && setSel(i.id)} aria-label={i ? `Show ${label} photo` : `${label}: no photo`}>
+            {i ? <Photo src={i.thumbUrl} lqip={i.lqip} alt="" ratio="3 / 2" /> : <span className="pd-empty" />}<span>{label}</span>
+          </button>); })}
+      </div>
+      {canEdit && (
+        <>
+          <Btn kind="soft" block icon="camera" onClick={() => file.current?.click()}>Add photo or take one</Btn>
+          <input ref={file} type="file" accept="image/*" capture="environment" multiple hidden aria-label="Choose photos" onChange={(e) => {
+            const files = [...(e.target.files ?? [])]; e.target.value = "";
+            void run(async () => { const free = SLOTS.map(([k]) => k).filter((k) => !slotOf(k)); let n = 0; for (const f of files) await catalog.uploadImage(tid, p.id, f, free[n++]); });
+          }} />
+          {nextSlot && <span className="sub">Next photo goes to {SLOTS.find(([k]) => k === nextSlot)![1]}.</span>}
+        </>
+      )}
+    </>
+  );
+}
+
+function PhotoSlots({ p, canEdit, tid, run }: { p: ProductDetail; canEdit: boolean; tid: string; run: (fn: () => Promise<unknown>) => Promise<void> }) {
+  const extras = p.images.filter((i) => !i.slot);
+  const tile = (i: ImageInfo | undefined, key: string, label: string, slot?: string) => (
+    <Card key={key} title={label} className="pd-slot">
+      {i ? <Photo src={i.url} lqip={i.lqip} alt={`${p.name} ${label}`} ratio="3 / 2" /> : <div className="pd-nophoto"><Ico n="image" size={28} /><span>No photo</span></div>}
+      {canEdit && (
+        <div className="ph-a">
+          <label className="btn soft"><Ico n="upload" size={18} />{i ? "Replace" : "Upload"}<input type="file" accept="image/*" hidden aria-label={`${i ? "Replace" : "Upload"} ${label} photo`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void run(() => catalog.uploadImage(tid, p.id, f, slot)); }} /></label>
+          {i && <Btn kind="danger" aria-label={`Remove ${label} photo`} onClick={() => void run(() => catalog.removeImage(tid, i.id))}>Remove</Btn>}
+        </div>
+      )}
+    </Card>
+  );
+  return <div className="pd-slots">{SLOTS.map(([k, label]) => tile(p.images.find((i) => i.slot === k), k, label, k))}{extras.map((i, n) => tile(i, i.id, `Other ${n + 1}`))}</div>;
+}
+
+function ExtraCard({ f, set, groups, canEdit, tid }: { f: Form; set: <K extends keyof Form>(k: K, v: Form[K]) => void; groups: OptionGroup[]; canEdit: boolean; tid: string }) {
+  const [adding, setAdding] = useState(false);
+  const [pick, setPick] = useState(""), [custom, setCustom] = useState("");
+  const [gs, setGs] = useState(groups);
+  useEffect(() => setGs(groups), [groups]);
+  const used = new Set(f.extra.map((e) => e.name.toLowerCase()));
+  const free = gs.filter((g) => !used.has(g.name.toLowerCase()));
+  const update = (i: number, v: string) => set("extra", f.extra.map((e, j) => (j === i ? { ...e, value: v } : e)));
+  const add = async () => {
+    const name = (pick === "__custom" ? custom : pick).trim();
+    if (!name || used.has(name.toLowerCase())) return;
+    set("extra", [...f.extra, { name, value: "" }]); setAdding(false); setPick(""); setCustom("");
+  };
+  const addOption = async (g: OptionGroup, value: string) => { if (value && !g.values.some((v) => v.name === value)) setGs(await catalog.addOptionValue(tid, g.id, value).catch(() => gs)); };
+  return (
+    <Card title="Extra details" sub="Add only the fields your business uses. They also work as filters.">
+      {f.extra.map((e, i) => {
+        const g = gs.find((x) => x.name.toLowerCase() === e.name.toLowerCase());
+        return (
+          <div key={e.name} className="xrow">
+            {g
+              ? <Sel label={e.name} value={e.value} disabled={!canEdit} onChange={(ev) => update(i, ev.target.value)}><option value="">Choose</option>{!g.values.some((v) => v.name === e.value) && e.value && <option value={e.value}>{e.value}</option>}{g.values.map((v) => <option key={v.id} value={v.name}>{v.name}</option>)}</Sel>
+              : <Input label={e.name} value={e.value} disabled={!canEdit} maxLength={200} onChange={(ev) => update(i, ev.target.value)} onBlur={() => { const gg = gs.find((x) => x.name.toLowerCase() === e.name.toLowerCase()); if (gg) void addOption(gg, e.value); }} />}
+            {canEdit && <button type="button" className="iconbtn xrm" aria-label={`Remove ${e.name}`} onClick={() => set("extra", f.extra.filter((_, j) => j !== i))}><Ico n="close" size={16} /></button>}
+          </div>
+        );
+      })}
+      {f.extra.length === 0 && !adding && <span className="sub">No extra details yet.</span>}
+      {canEdit && adding && (
+        <div className="xadd">
+          <Sel label="Field" value={pick} onChange={(e) => setPick(e.target.value)}><option value="">Choose a field</option>{free.map((g) => <option key={g.id} value={g.name}>{g.name}</option>)}<option value="__custom">Another field…</option></Sel>
+          {pick === "__custom" && <Input label="Field name" value={custom} maxLength={40} onChange={(e) => setCustom(e.target.value)} />}
+          <div className="ph-a"><Btn kind="secondary" onClick={() => setAdding(false)}>Cancel</Btn><Btn onClick={() => void add()} disabled={!pick || (pick === "__custom" && !custom.trim())}>Add field</Btn></div>
+        </div>
+      )}
+      {canEdit && !adding && <Btn kind="soft" block icon="plus" onClick={() => setAdding(true)}>Add a field</Btn>}
+    </Card>
+  );
+}
+
+function ListPrices({ tid, id, lists, reload, canEdit, canCreate }: { tid: string; id: string; lists: { id: string; name: string; priceCode: string; price: number | null }[]; reload: () => Promise<unknown>; canEdit: boolean; canCreate: boolean }) {
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const [nl, setNl] = useState({ name: "", priceCode: "" });
+  const [err, setErr] = useState<string>(), [ok, setOk] = useState<string>();
+  const go = async (fn: () => Promise<unknown>, msg: string) => { setErr(undefined); setOk(undefined); try { await fn(); await reload(); setOk(msg); } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not reach the server."); } };
+  const changed = lists.filter((l) => vals[l.id] !== undefined && vals[l.id] !== "" && Number(vals[l.id]) !== l.price);
+  return (
+    <Card title="Price lists" sub="Special rates for groups of customers. Customers linked to a list get these prices on bills.">
+      {lists.length === 0 ? <Empty>No price lists yet.</Empty> : (
+        <Tbl min={420} head={[{ label: "Price list" }, { label: "Label code" }, { label: "Price", right: true, w: 160 }]}>
+          {lists.map((l) => (
+            <tr key={l.id}><td><b>{l.name}</b></td><td>{l.priceCode || "–"}</td>
+              <td className="r"><input className="plin" aria-label={`${l.name} price`} inputMode="decimal" disabled={!canEdit} placeholder={l.price === null ? "Not set" : ""} value={vals[l.id] !== undefined ? (vals[l.id] ? `₹${vals[l.id]}` : "") : l.price === null ? "" : rs(l.price)} onChange={(e) => setVals({ ...vals, [l.id]: digits(e.target.value.replace("₹", "")) })} /></td></tr>
+          ))}
+        </Tbl>
+      )}
+      <ErrorText>{err}</ErrorText><Notice>{ok}</Notice>
+      <div className="ph-a">
+        {canEdit && <Btn disabled={!changed.length} onClick={() => void go(async () => { for (const l of changed) await catalog.setPricelistItems(tid, l.id, [{ productId: id, price: Number(vals[l.id]) }]); setVals({}); }, "Prices saved.")}>Save list prices</Btn>}
+      </div>
+      {canCreate && (
+        <form className="xadd" onSubmit={(e) => { e.preventDefault(); void go(async () => { await catalog.createPricelist(tid, { name: nl.name, priceCode: nl.priceCode }); setNl({ name: "", priceCode: "" }); }, "Price list added."); }}>
+          <div className="fgrid"><Input label="New price list" value={nl.name} maxLength={60} onChange={(e) => setNl({ ...nl, name: e.target.value })} /><Input label="Label code" value={nl.priceCode} maxLength={20} hint="Printed on tags instead of the price" onChange={(e) => setNl({ ...nl, priceCode: e.target.value })} /></div>
+          <div className="ph-a"><Btn kind="secondary" type="submit" disabled={!nl.name.trim()}>Add price list</Btn></div>
+        </form>
+      )}
+    </Card>
+  );
+}
+
+function Codes({ p }: { p: ProductDetail }) {
+  const vs = p.variants.filter((v) => !v.archived);
+  return (
+    <Card title="Barcode and QR" sub="Every color and width has its own barcode and QR. Print them from Barcode labels."
+      action={<LinkBtn kind="secondary" icon="barcode" href={`/app/barcode-labels?products=${p.id}`}>Print labels</LinkBtn>}>
+      <Tbl min={640} head={[{ label: "Color" }, { label: "Width" }, { label: "SKU" }, { label: "Barcode" }, { label: "QR" }]}>
+        {vs.map((v) => <tr key={v.id}><td>{v.colour ?? "None"}</td><td>{v.size}</td><td>{v.sku}</td><td><Barcode code={v.ean13} height={30} /></td><td><Qr code={v.ean13} size={64} /></td></tr>)}
+      </Tbl>
+    </Card>
+  );
+}
+
+function AddColor({ p, m, short, tid, canStock, onClose, onDone }: { p: ProductDetail; m: Masters; short: string; tid: string; canStock: boolean; onClose: () => void; onDone: () => Promise<void> }) {
+  const [name, setName] = useState(""), [code, setCode] = useState(""), [hex, setHex] = useState("#2E8B7A");
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [open, setOpen] = useState<Record<string, string>>({});
+  const [godown, setGodown] = useState(m.godowns[0]?.id ?? "");
+  const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const widths = [...new Map(p.variants.filter((v) => !v.archived).map((v) => [v.sizeId, v.size])).entries()];
+  const file = useRef<HTMLInputElement>(null);
+  const preview = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  useEffect(() => { if (!godown && m.godowns[0]) setGodown(m.godowns[0].id); }, [m.godowns, godown]);
+  const suffix = slug(code || name);
+  const submit = async () => {
+    setErr(undefined);
+    if (!name.trim()) return setErr("Type the color name.");
+    setBusy(true);
+    try {
+      const existing = m.colours.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
+      const colourId = existing?.id ?? (await settings.addMaster(tid, "colours", { name: name.trim(), hex })).id;
+      const res = await catalog.addToMatrix(tid, p.id, { colourIds: [colourId], colourCode: code.trim() || undefined });
+      const lines = res.variants.filter((v) => v.colourId === colourId && Number(open[v.sizeId]) > 0).map((v) => ({ variantId: v.id, qty: Math.floor(Number(open[v.sizeId])) }));
+      if (lines.length && canStock && godown) await stock.post(tid, "adjust", { godownId: godown, note: `Opening stock, ${name.trim()}`, lines });
+      if (photo) await catalog.uploadImage(tid, p.id, photo);
+      await onDone();
+    } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not add the color."); setBusy(false); }
+  };
+  return (
+    <Modal title="Add a color" onClose={onClose} foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void submit()}>Add color</Btn></>}>
+      <div className="fgrid"><Input label="Color name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /><Input label="Short code" value={code} maxLength={10} onChange={(e) => setCode(e.target.value)} />
+        <Fld label="Barcode"><input readOnly aria-label="Barcode" value={`Auto, ${slug(p.designNo)}-${widths[0] ? slug(widths[0][1]) + "-" : ""}${suffix}`} /></Fld></div>
+      <div className="chiprow">
+        <span className="chipprev" style={preview ? { backgroundImage: `url(${preview})` } : { background: hex }} aria-hidden="true" />
+        <div className="chipcol">
+          <Btn kind="secondary" icon="upload" onClick={() => file.current?.click()}>Upload photo</Btn>
+          <input ref={file} type="file" accept="image/*" hidden aria-label="Color photo" onChange={(e) => { setPhoto(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+          <label className="sub">Or pick a color chip <input type="color" value={hex} onChange={(e) => { setHex(e.target.value); setPhoto(null); }} aria-label="Color chip" /></label>
+        </div>
+      </div>
+      {canStock && widths.length > 0 && (
+        <>
+          <strong>Opening stock in {short === "m" ? "meters" : (p.unitName ?? "units").toLowerCase()}</strong>
+          <div className="fgrid">{widths.map(([w, label]) => <Input key={w} label={label} inputMode="numeric" value={open[w] ?? ""} placeholder="0" onChange={(e) => setOpen({ ...open, [w]: digits(e.target.value).replace(/\..*/, "") })} />)}</div>
+          <Sel label="Godown" value={godown} onChange={(e) => setGodown(e.target.value)}>{m.godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
+        </>
+      )}
+      <ErrorText>{err}</ErrorText>
+    </Modal>
+  );
+}
+
+function AddWidth({ p, m, tid, onClose, onDone }: { p: ProductDetail; m: Masters; tid: string; onClose: () => void; onDone: () => Promise<void> }) {
+  const used = new Set(p.variants.map((v) => v.sizeId));
+  const [pick, setPick] = useState(""), [name, setName] = useState("");
+  const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setErr(undefined); setBusy(true);
+    try {
+      const id = name.trim() ? (m.sizes.find((s) => s.name.toLowerCase() === name.trim().toLowerCase())?.id ?? (await settings.addMaster(tid, "sizes", { name: name.trim() })).id) : pick;
+      if (!id) throw new ApiError(400, "Choose a width or type a new one.");
+      await catalog.addToMatrix(tid, p.id, { sizeIds: [id] });
+      await onDone();
+    } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not add the width."); setBusy(false); }
+  };
+  return (
+    <Modal title="Add a width" onClose={onClose} width={440} foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void submit()}>Add width</Btn></>}>
+      <Sel label="Width" value={pick} onChange={(e) => { setPick(e.target.value); setName(""); }}><option value="">Choose</option>{m.sizes.filter((s) => !used.has(s.id)).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Sel>
+      <Input label="Or a new width" value={name} maxLength={60} placeholder="60 inch" onChange={(e) => { setName(e.target.value); setPick(""); }} hint="Every color gets this width, with zero stock." />
+      <ErrorText>{err}</ErrorText>
+    </Modal>
+  );
+}
+

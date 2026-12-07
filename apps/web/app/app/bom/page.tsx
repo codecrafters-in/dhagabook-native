@@ -1,0 +1,76 @@
+"use client";
+import { useMemo, useState } from "react";
+import type { BomRow } from "@dhagabook/shared";
+import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, TabsBar, Tbl } from "../../components/ds";
+import { production } from "../../lib/ext-api";
+import { useSession } from "../session";
+import { CheckAll, CheckRow, Err, ExportPrint, Modal, RowMenu, errMsg, exportRows, rs, useLoad, useSelection } from "../_ext/ui";
+
+type Tab = "active" | "inactive" | "all";
+type Line = { component: string; qty: string; unit: string; rate: string };
+
+export default function Bom() {
+  const s = useSession();
+  const { data, error, reload } = useLoad(() => production.boms(s.team.id), [s.team.id]);
+  const [tab, setTab] = useState<Tab>("active"), [q, setQ] = useState("");
+  const { sel, toggle, all } = useSelection();
+  const [edit, setEdit] = useState<BomRow | "new" | null>(null);
+  const shown = useMemo(() => (data ?? []).filter((r) => (tab === "all" || (tab === "active") === r.active) && (!q || r.name.toLowerCase().includes(q.toLowerCase()))), [data, tab, q]);
+  return (
+    <>
+      <PageHead title="Bill of materials" sub="What goes into one batch of a finished item">{s.can("production", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>New bill of materials</Btn>}</PageHead>
+      <Err>{error}</Err>
+      <TabsBar items={[{ id: "active", label: "Active" }, { id: "inactive", label: "Inactive" }, { id: "all", label: "All" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
+      <div className="xt-bar"><div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search item" /></div>
+        <ExportPrint onExport={() => exportRows("bom.csv", ["Item", "Makes", "Unit", "Components", "Cost per batch"], shown.map((r) => [r.name, r.outputQty, r.unit, r.lines.length, r.cost]))} /></div>
+      {shown.length === 0 ? <Card><Empty>No bill of materials here yet.</Empty></Card> : (
+        <Tbl min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Item" }, { label: "Makes", right: true }, { label: "Components" }, { label: "Cost per batch", right: true }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
+          {shown.map((r) => (
+            <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
+              <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b">{r.name}</td><td className="r">{r.outputQty} {r.unit}</td>
+              <td>{r.lines.length === 0 ? "None" : r.lines.slice(0, 3).map((l) => l.component).join(", ") + (r.lines.length > 3 ? ` +${r.lines.length - 3}` : "")}</td>
+              <td className="r">{rs(r.cost)}</td><td><Chip tone={r.active ? "green" : "grey"}>{r.active ? "Active" : "Inactive"}</Chip></td>
+              <td className="r">{s.can("production", "edit") && <RowMenu items={[{ label: "Edit", onClick: () => setEdit(r) }, { label: r.active ? "Make inactive" : "Make active", onClick: () => void production.setBom(s.team.id, r.id, { active: !r.active }).then(reload) }]} />}</td>
+            </tr>
+          ))}
+        </Tbl>
+      )}
+      {edit && <BomForm row={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}
+    </>
+  );
+}
+
+function BomForm({ row, onClose, onSaved }: { row?: BomRow; onClose: () => void; onSaved: () => void }) {
+  const s = useSession();
+  const [f, setF] = useState({ name: row?.name ?? "", outputQty: String(row?.outputQty ?? 1), unit: row?.unit ?? "pcs", note: row?.note ?? "" });
+  const [lines, setLines] = useState<Line[]>(row?.lines.map((l) => ({ component: l.component, qty: String(l.qty), unit: l.unit, rate: String(l.rate) })) ?? [{ component: "", qty: "", unit: "m", rate: "" }]);
+  const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const set = (i: number, k: keyof Line, v: string) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
+  const save = async () => {
+    setBusy(true); setErr(undefined);
+    const b = { name: f.name, outputQty: Number(f.outputQty), unit: f.unit, note: f.note, lines: lines.filter((l) => l.component.trim()).map((l) => ({ component: l.component, qty: Number(l.qty), unit: l.unit, rate: Number(l.rate) || 0 })) };
+    try { if (row) await production.setBom(s.team.id, row.id, b); else await production.addBom(s.team.id, b); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal wide title={row ? `Edit ${row.name}` : "New bill of materials"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
+      <div className="fgrid c3">
+        <Input label="Finished item" value={f.name} maxLength={120} onChange={(e) => setF({ ...f, name: e.target.value })} />
+        <Input label="Makes" type="number" min={0} step="0.01" value={f.outputQty} onChange={(e) => setF({ ...f, outputQty: e.target.value })} />
+        <Input label="Unit" value={f.unit} maxLength={12} onChange={(e) => setF({ ...f, unit: e.target.value })} />
+      </div>
+      <strong style={{ fontSize: 14 }}>Components</strong>
+      {lines.map((l, i) => (
+        <div key={i} className="fgrid" style={{ gridTemplateColumns: "2fr 1fr 1fr 1fr auto", alignItems: "end" }}>
+          <Input label={`Component ${i + 1}`} value={l.component} onChange={(e) => set(i, "component", e.target.value)} />
+          <Input label={`Qty ${i + 1}`} type="number" min={0} step="0.01" value={l.qty} onChange={(e) => set(i, "qty", e.target.value)} />
+          <Input label={`Unit ${i + 1}`} value={l.unit} onChange={(e) => set(i, "unit", e.target.value)} />
+          <Input label={`Rate ${i + 1}`} type="number" min={0} step="0.01" value={l.rate} onChange={(e) => set(i, "rate", e.target.value)} />
+          <button type="button" className="iconbtn" aria-label={`Remove component ${i + 1}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>×</button>
+        </div>
+      ))}
+      <div><Btn kind="soft" icon="plus" onClick={() => setLines([...lines, { component: "", qty: "", unit: "m", rate: "" }])}>Add component</Btn></div>
+      <Input label="Note" value={f.note} maxLength={300} onChange={(e) => setF({ ...f, note: e.target.value })} />
+      <Err>{err}</Err>
+    </Modal>
+  );
+}

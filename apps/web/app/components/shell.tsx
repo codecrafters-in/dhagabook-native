@@ -1,0 +1,142 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import type { Module } from "@dhagabook/shared";
+import { parties as partiesApi } from "../lib/api";
+import { useSession, type Session } from "../app/session";
+import { Ico, usePop } from "./ds";
+import type { IconName } from "./icons";
+
+/** The menu, exactly as in the design (Dashboard.dc.html). `mod` gates the entry by role; the API refuses the same requests anyway. */
+type Leaf = { href: string; label: string };
+type Group = { id: string; label: string; icon: IconName; mod?: Module; items: Leaf[] } | { id: string; label: string; icon: IconName; mod?: Module; href: string };
+const MENU: Group[] = [
+  { id: "home", label: "Home", icon: "home", href: "/app" },
+  { id: "sales", label: "Sales", icon: "receipt", mod: "sales", items: [
+    { href: "/app/quotations", label: "Quotations" }, { href: "/app/sales-orders", label: "Sales orders" }, { href: "/app/invoices", label: "Invoices" },
+    { href: "/app/credit-notes", label: "Credit notes" }, { href: "/app/pos", label: "Point of sale" }] },
+  { id: "purchase", label: "Purchase", icon: "cart", mod: "purchase", items: [
+    { href: "/app/purchase-orders", label: "Purchase orders" }, { href: "/app/vendor-bills", label: "Vendor bills" }, { href: "/app/debit-notes", label: "Debit notes" }] },
+  { id: "inventory", label: "Inventory", icon: "box", mod: "products", items: [
+    { href: "/app/products", label: "Products" }, { href: "/app/categories", label: "Categories and options" }, { href: "/app/stock", label: "Stock" },
+    { href: "/app/transfers", label: "Transfers" }, { href: "/app/stock-count", label: "Stock count" }, { href: "/app/bundles", label: "Bundles and rolls" },
+    { href: "/app/barcode-labels", label: "Barcode labels" }, { href: "/app/qr-labels", label: "QR labels" }] },
+  { id: "parties", label: "Parties", icon: "users", mod: "parties", items: [
+    { href: "/app/customers", label: "Customers" }, { href: "/app/vendors", label: "Vendors" }, { href: "/app/agents", label: "Agents" }, { href: "/app/transporters", label: "Transporters" }] },
+  { id: "money", label: "Accounts", icon: "wallet", mod: "payments", items: [
+    { href: "/app/payments", label: "Payments" }, { href: "/app/expenses", label: "Expenses" }, { href: "/app/ledger", label: "Ledger" },
+    { href: "/app/day-book", label: "Day book" }, { href: "/app/cash-bank", label: "Cash and bank" }] },
+  { id: "gst", label: "GST and e-way", icon: "gst", mod: "reports", items: [
+    { href: "/app/e-invoice", label: "e-Invoice" }, { href: "/app/e-way-bill", label: "e-Way bill" }, { href: "/app/gstr-1", label: "GSTR-1" },
+    { href: "/app/gstr-3b", label: "GSTR-3B" }, { href: "/app/hsn-summary", label: "HSN summary" }] },
+  { id: "mfg", label: "Production", icon: "factory", items: [
+    { href: "/app/production-plan", label: "Production plan" }, { href: "/app/bom", label: "Bill of materials" }, { href: "/app/job-work", label: "Job work" }] },
+  { id: "hr", label: "Staff and payroll", icon: "staff", items: [
+    { href: "/app/employees", label: "Employees" }, { href: "/app/attendance", label: "Attendance" }, { href: "/app/leave", label: "Leave" }, { href: "/app/payroll", label: "Payroll" }] },
+  { id: "crm", label: "CRM", icon: "target", items: [{ href: "/app/leads", label: "Leads" }, { href: "/app/followups", label: "Follow-ups" }] },
+  { id: "wa", label: "WhatsApp", icon: "chat", href: "/app/whatsapp" },
+  { id: "store", label: "Online store", icon: "store", href: "/app/online-store" },
+  { id: "reports", label: "Reports", icon: "chart", mod: "reports", href: "/app/reports" },
+  { id: "settings", label: "Settings", icon: "settings", href: "/app/settings" },
+];
+const on = (path: string, href: string) => (href === "/app" ? path === "/app" : path === href || path.startsWith(href + "/"));
+
+export function Sidebar({ path, session, onNavigate }: { path: string; session: Session; onNavigate: () => void }) {
+  const groups = MENU.filter((g) => !g.mod || session.can(g.mod, "view"));
+  const activeGroup = groups.find((g) => "items" in g && g.items.some((i) => on(path, i.href)))?.id;
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  useEffect(() => { if (activeGroup) setOpen((o) => ({ ...o, [activeGroup]: true })); }, [activeGroup]);
+  return (
+    <aside className="side" aria-label="Main">
+      <Link href="/app" className="brand" onClick={onNavigate}>
+        <span className="lg"><Ico n="logo" size={22} stroke={2} /></span>
+        <span className="bt"><strong>dhagabook</strong><span className="s">{session.team.name}</span></span>
+      </Link>
+      <nav aria-label="Menu" style={{ display: "contents" }}>
+        {groups.map((g) => "href" in g ? (
+          <Link key={g.id} href={g.href} className="nv" aria-current={on(path, g.href) ? "page" : undefined} onClick={onNavigate}><Ico n={g.icon} /><span className="nvl">{g.label}</span></Link>
+        ) : (
+          <div key={g.id} style={{ display: "contents" }}>
+            <button type="button" className={`nv${activeGroup === g.id ? " on" : ""}`} aria-expanded={!!open[g.id]} onClick={() => setOpen((o) => ({ ...o, [g.id]: !o[g.id] }))}>
+              <Ico n={g.icon} /><span className="nvl">{g.label}</span><Ico n="chevron" size={16} className="cv" />
+            </button>
+            {open[g.id] && <div className="sub-nav">{g.items.map((i) => <Link key={i.href} href={i.href} className="sn" aria-current={on(path, i.href) ? "page" : undefined} onClick={onNavigate}>{i.label}</Link>)}</div>}
+          </div>
+        ))}
+      </nav>
+      <div className="help"><b>Need help?</b><span>Our team replies on WhatsApp in a few minutes.</span><Link href="/app/whatsapp" onClick={onNavigate}><Ico n="chat" size={18} />Chat with us</Link></div>
+    </aside>
+  );
+}
+
+const LANGS = [["en", "English"], ["gu", "ગુજરાતી"], ["hi", "हिन्दी"], ["mr", "मराठी"], ["pa", "ਪੰਜਾਬੀ"], ["bn", "বাংলা"], ["or", "ଓଡ଼ିଆ"], ["te", "తెలుగు"], ["kn", "ಕನ್ನಡ"], ["ta", "தமிழ்"], ["ml", "മലയാളം"]] as const;
+const NEW_ITEMS: { href: string; label: string; icon: IconName; mod?: Module }[] = [
+  { href: "/app/invoices/new", label: "New invoice", icon: "receipt", mod: "sales" }, { href: "/app/quotations", label: "New quotation", icon: "edit", mod: "sales" },
+  { href: "/app/vendor-bills/new", label: "New vendor bill", icon: "cart", mod: "purchase" }, { href: "/app/products/new", label: "Add product", icon: "box", mod: "products" },
+  { href: "/app/parties/new", label: "Add party", icon: "users", mod: "parties" }, { href: "/app/payments/new", label: "Receive payment", icon: "wallet", mod: "payments" },
+  { href: "/app/expenses", label: "Add expense", icon: "tag", mod: "payments" }, { href: "/app/barcode-labels", label: "Print labels", icon: "barcode", mod: "products" },
+];
+
+export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSignOut: () => void; onMenu: () => void }) {
+  const s = useSession();
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<{ id: string; name: string; sub: string }[]>([]);
+  const search = usePop(), lang = usePop(), neu = usePop(), bell = usePop(), user = usePop();
+  const [cur, setCur] = useState("en");
+  useEffect(() => {
+    if (q.trim().length < 2 || !s.can("parties", "view")) { setHits([]); return; }
+    const ac = new AbortController();
+    const h = setTimeout(() => { partiesApi.search(s.team.id, q.trim(), undefined, ac.signal).then((r) => setHits(r.slice(0, 5).map((p) => ({ id: p.id, name: p.name, sub: `${p.kinds.join(", ")}${p.city ? " · " + p.city : ""}` })))).catch(() => undefined); }, 200);
+    return () => { clearTimeout(h); ac.abort(); };
+  }, [q, s]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === "/" && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) { e.preventDefault(); document.getElementById("gsearch")?.focus(); } };
+    document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k);
+  }, []);
+  const initials = (session.email.split("@")[0] ?? "U").slice(0, 2).toUpperCase();
+  return (
+    <header className="topbar">
+      <button type="button" className="tbtn icon menu-btn" aria-label="Open menu" onClick={onMenu}><Ico n="more" /></button>
+      <div className="tsearch rel" ref={search.ref}>
+        <label><Ico n="search" size={18} /><input id="gsearch" aria-label="Search everything" placeholder="Search products, parties, invoices" value={q} onFocus={() => search.setOpen(true)} onChange={(e) => { setQ(e.target.value); search.setOpen(true); }} /><kbd>/</kbd></label>
+        {search.open && q.trim().length >= 2 && (
+          <div className="pop" style={{ insetInline: 0, padding: 12, gap: 4 }}>
+            <span className="ph2">PARTIES</span>
+            {hits.length === 0 && <span className="sub" style={{ padding: "6px 12px" }}>No match</span>}
+            {hits.map((h) => <Link key={h.id} href={`/app/parties/${h.id}`} onClick={() => search.setOpen(false)}><span className="two"><b style={{ fontWeight: 600 }}>{h.name}</b><small>{h.sub}</small></span></Link>)}
+          </div>
+        )}
+      </div>
+      <div className="spacer" />
+      <span className="fy">FY 2026-27</span>
+      <div className="rel hide-sm" ref={lang.ref}>
+        <button type="button" className="tbtn" aria-label={`${cur.toUpperCase()}, change language`} aria-expanded={lang.open} onClick={() => lang.setOpen(!lang.open)}><Ico n="globe" size={18} />{cur.toUpperCase()}<Ico n="chevron" size={16} /></button>
+        {lang.open && <div className="pop r" style={{ width: 220 }}>{LANGS.map(([c, n]) => <button type="button" key={c} className={`pi${c === cur ? " cur" : ""}`} onClick={() => { setCur(c); lang.setOpen(false); }}>{n}{c === cur && <Ico n="check" size={16} />}</button>)}</div>}
+      </div>
+      <div className="rel" ref={neu.ref}>
+        <button type="button" className="tbtn new" aria-expanded={neu.open} onClick={() => neu.setOpen(!neu.open)}><Ico n="plus" size={18} />New<Ico n="chevron" size={16} /></button>
+        {neu.open && <div className="pop r" style={{ width: 260 }}>{NEW_ITEMS.filter((i) => !i.mod || s.can(i.mod, "create")).map((i) => <Link key={i.label} href={i.href} onClick={() => neu.setOpen(false)}><Ico n={i.icon} size={18} />{i.label}</Link>)}</div>}
+      </div>
+      <div className="rel hide-sm" ref={bell.ref}>
+        <button type="button" className="tbtn icon" aria-label="Notifications" aria-expanded={bell.open} onClick={() => bell.setOpen(!bell.open)}><Ico n="bell" /></button>
+        {bell.open && <div className="pop r" style={{ width: 320 }}><div className="flex sb" style={{ padding: "6px 12px" }}><strong>Notifications</strong><Link href="/app/notifications" onClick={() => bell.setOpen(false)} style={{ minHeight: 0, padding: 0, width: "auto" }}>See all</Link></div><span className="sub" style={{ padding: "6px 12px 10px" }}>You are all caught up.</span></div>}
+      </div>
+      <div className="rel" ref={user.ref}>
+        <button type="button" className="tbtn" aria-label={`${initials}, account menu`} aria-expanded={user.open} onClick={() => user.setOpen(!user.open)} style={{ borderRadius: 999, paddingInlineStart: 6 }}><span className="avt">{initials}</span><Ico n="chevron" size={16} /></button>
+        {user.open && (
+          <div className="pop r" style={{ width: 260 }}>
+            <div className="two" style={{ padding: "8px 12px" }}><strong>{session.email.split("@")[0]}</strong><small>{session.team.role} · {session.team.name}</small></div>
+            <hr />
+            <Link href="/app/profile" onClick={() => user.setOpen(false)}><Ico n="user" size={18} />My profile</Link>
+            <Link href="/app/settings" onClick={() => user.setOpen(false)}><Ico n="settings" size={18} />Settings</Link>
+            <Link href="/app/team" onClick={() => user.setOpen(false)}><Ico n="users" size={18} />Team</Link>
+            <Link href="/app/subscription" onClick={() => user.setOpen(false)}><Ico n="star" size={18} /><span className="two"><span>Plan and billing</span><small>5 users included</small></span></Link>
+            <Link href="/app/whatsapp" onClick={() => user.setOpen(false)}><Ico n="help" size={18} />Help and support</Link>
+            <hr />
+            <button type="button" className="pi" onClick={onSignOut}><Ico n="logout" size={18} />Sign out</button>
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}

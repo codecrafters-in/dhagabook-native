@@ -1,0 +1,118 @@
+"use client";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { GST_STATES, GSTIN_MESSAGES, PARTY_KINDS, gstinProblem, type PartyDetail, type PartyKind, type PartyRow } from "@dhagabook/shared";
+import { ApiError, catalog, parties } from "../../../lib/api";
+import { Btn, Card, Input, LinkBtn, PageHead, Sel } from "../../../components/ds";
+import { useSession } from "../../session";
+
+const LABEL: Record<PartyKind, string> = { customer: "Customer", vendor: "Vendor", agent: "Agent", transporter: "Transporter" };
+const TERMS = [0, 7, 10, 15, 30, 45, 60, 90];
+const num = (v: string) => Number(v.replace(/[^\d.]/g, "")) || 0;
+
+export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKind }) {
+  const s = useSession(), r = useRouter();
+  const [kinds, setKinds] = useState<PartyKind[]>([firstKind ?? "customer"]);
+  const [f, setF] = useState({ name: "", gstin: "", pan: "", contactPerson: "", phone: "", email: "", address: "", city: "", stateCode: "", pincode: "", delivery: "same", deliveryAddress: "",
+    creditDays: "30", creditLimit: "", pricelistId: "", agentId: "", opening: "", openingType: "receivable", bankAccountName: "", bankAccountNo: "", bankIfsc: "", commissionRate: "", commissionBasis: "payment", notes: "" });
+  const [extra, setExtra] = useState<{ label: string; value: string }[]>([{ label: "Market or shop no", value: "" }]);
+  const [lists, setLists] = useState<{ id: string; name: string }[]>([]), [agents, setAgents] = useState<PartyRow[]>([]);
+  const [error, setError] = useState<string>(), [dup, setDup] = useState<string>(), [note, setNote] = useState<string>(), [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+  useEffect(() => { void catalog.pricelists(s.team.id).then(setLists, () => undefined); void parties.list(s.team.id, { kind: "agent" }).then((p) => setAgents(p.items), () => undefined); }, [s.team.id]);
+  useEffect(() => {
+    if (!id) return;
+    void parties.get(s.team.id, id).then((p: PartyDetail) => {
+      setKinds(p.kinds);
+      const open = p.openings.find((o) => o.ref === "Opening balance");
+      setF({ name: p.name, gstin: p.gstin, pan: p.pan, contactPerson: p.contactPerson, phone: p.phone, email: p.email, address: p.address, city: p.city, stateCode: p.stateCode ?? "", pincode: p.pincode, delivery: p.deliveryAddress ? "other" : "same", deliveryAddress: p.deliveryAddress,
+        creditDays: String(p.creditDays), creditLimit: p.creditLimit ? String(p.creditLimit) : "", pricelistId: p.pricelistId ?? "", agentId: p.agentId ?? "", opening: open ? String(open.amount) : "", openingType: open?.type ?? "receivable",
+        bankAccountName: p.bankAccountName, bankAccountNo: p.bankAccountNo, bankIfsc: p.bankIfsc, commissionRate: p.commissionRate ? String(p.commissionRate) : "", commissionBasis: p.commissionBasis, notes: p.notes });
+      if (p.extra.length) setExtra(p.extra);
+    }, (e) => setError(e instanceof ApiError ? e.message : "Could not load."));
+  }, [s.team.id, id]);
+  const g = f.gstin.trim().toUpperCase();
+  const gErr = g ? (g.length < 15 ? "GSTIN has 15 characters" : (() => { const p = gstinProblem(g); return p ? GSTIN_MESSAGES[p] : ""; })()) : "";
+  const fetchGst = () => {
+    if (!g || gErr) return setNote(gErr || "Type the GSTIN first.");
+    setF((x) => ({ ...x, stateCode: g.slice(0, 2), pan: g.slice(2, 12) }));
+    setNote("The GST portal is not connected yet. State and PAN were filled from the GSTIN.");
+  };
+  async function save(force = false) {
+    setBusy(true); setError(undefined); setDup(undefined);
+    const body = {
+      name: f.name.trim(), kinds, phone: f.phone, email: f.email, gstin: g, pan: f.pan.toUpperCase(), contactPerson: f.contactPerson, address: f.address, city: f.city, stateCode: f.stateCode || null, pincode: f.pincode,
+      deliveryAddress: f.delivery === "same" ? "" : f.deliveryAddress, creditDays: Number(f.creditDays) || 0, creditLimit: num(f.creditLimit), pricelistId: f.pricelistId || null, agentId: f.agentId || null,
+      bankAccountName: f.bankAccountName, bankAccountNo: f.bankAccountNo, bankIfsc: f.bankIfsc.toUpperCase(), commissionRate: num(f.commissionRate), commissionBasis: f.commissionBasis as "payment" | "billing",
+      extra: extra.filter((x) => x.label.trim()), notes: f.notes, opening: f.opening || id ? { amount: num(f.opening), type: f.openingType as "receivable", book: "gst" as const } : undefined, force,
+    };
+    try { const p = id ? await parties.update(s.team.id, id, body) : await parties.create(s.team.id, body); r.push(`/app/parties/${p.id}`); }
+    catch (e) { if (e instanceof ApiError && e.status === 409 && /phone number/.test(e.message)) setDup(e.message); else setError(e instanceof ApiError ? e.message : "Could not reach the server."); }
+    finally { setBusy(false); }
+  }
+  const back = id ? `/app/parties/${id}` : "/app/customers";
+  const isAgent = kinds.includes("agent");
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); void save(); }} style={{ display: "contents" }}>
+      <PageHead title={id ? "Edit party" : "Add party"} sub="One form for customers, vendors, agents and transporters" crumbs={[{ href: "/app/customers", label: "Parties" }, { label: id ? "Edit" : "New" }]}>
+        <LinkBtn kind="secondary" href={back}>Cancel</LinkBtn><Btn type="submit" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr}>Save party</Btn>
+      </PageHead>
+      {error && <p className="err" role="alert">{error}</p>}
+      {dup && <Card><p style={{ margin: 0 }} role="alert">{dup}</p><div><Btn kind="secondary" onClick={() => void save(true)}>Save anyway</Btn></div></Card>}
+      <div className="pr-split">
+        <div className="stack" style={{ gap: 16 }}>
+          <Card title="This party is a">
+            <div className="pills" role="group" aria-label="This party is a">{PARTY_KINDS.map((k) => <button type="button" key={k} aria-pressed={kinds.includes(k)} onClick={() => setKinds(kinds.includes(k) ? kinds.filter((x) => x !== k) : [...kinds, k])}>{LABEL[k]}</button>)}</div>
+            <p className="sub" style={{ margin: 0 }}>One party can be more than one. A customer can also be your agent.</p>
+          </Card>
+          <Card title="Business details" action={<Btn kind="soft" icon="gst" onClick={fetchGst}>Fetch from GST portal</Btn>}>
+            {note && <p className="ok" role="status">{note}</p>}
+            <div className="fgrid">
+              <Input label="Business name" required value={f.name} onChange={set("name")} maxLength={120} />
+              <Input label="GSTIN" value={f.gstin} onChange={set("gstin")} maxLength={15} error={gErr || undefined} hint="We fill name and address from the GST portal" />
+              <Input label="PAN" value={f.pan} onChange={set("pan")} maxLength={10} />
+              <Input label="Contact person" value={f.contactPerson} onChange={set("contactPerson")} maxLength={80} />
+              <Input label="Phone" icon="phone" inputMode="tel" value={f.phone} onChange={set("phone")} maxLength={30} />
+              <Input label="Email" type="email" value={f.email} onChange={set("email")} maxLength={254} />
+            </div>
+          </Card>
+          <Card title="Address">
+            <div className="fgrid">
+              <div className="span2"><Input label="Address line" value={f.address} onChange={set("address")} maxLength={300} /></div>
+              <Input label="City" value={f.city} onChange={set("city")} maxLength={80} />
+              <Sel label="State" value={f.stateCode} onChange={set("stateCode")}><option value="">Choose state</option>{Object.entries(GST_STATES).map(([c, n]) => <option key={c} value={c}>{n}</option>)}</Sel>
+              <Input label="Pincode" value={f.pincode} onChange={set("pincode")} maxLength={10} inputMode="numeric" />
+              <Sel label="Delivery address" value={f.delivery} onChange={set("delivery")}><option value="same">Same as above</option><option value="other">A different address</option></Sel>
+              {f.delivery === "other" && <div className="span2"><Input label="Delivery address line" value={f.deliveryAddress} onChange={set("deliveryAddress")} maxLength={300} /></div>}
+            </div>
+          </Card>
+        </div>
+        <div className="stack" style={{ gap: 16 }}>
+          <Card title="Money">
+            <Sel label="Payment terms" value={f.creditDays} onChange={set("creditDays")}>{TERMS.map((d) => <option key={d} value={d}>{d ? `Net ${d}` : "Immediate"}</option>)}{!TERMS.includes(Number(f.creditDays)) && <option value={f.creditDays}>Net {f.creditDays}</option>}</Sel>
+            <Input label="Credit limit" inputMode="numeric" value={f.creditLimit} onChange={set("creditLimit")} placeholder="₹5,00,000" />
+            <Sel label="Price list" value={f.pricelistId} onChange={set("pricelistId")}><option value="">None</option>{lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Sel>
+            <Sel label="Agent" value={f.agentId} onChange={set("agentId")}><option value="">Direct</option>{agents.filter((a) => a.id !== id).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
+            <Input label="Opening balance" inputMode="numeric" value={f.opening} onChange={set("opening")} placeholder="₹1,02,000" />
+            <Sel label="Balance type" value={f.openingType} onChange={set("openingType")}><option value="receivable">They owe me</option><option value="payable">I owe them</option></Sel>
+            {isAgent && <><Input label="Commission rate (%)" inputMode="decimal" value={f.commissionRate} onChange={set("commissionRate")} /><Sel label="Commission is paid" value={f.commissionBasis} onChange={set("commissionBasis")}><option value="payment">On payment received</option><option value="billing">On billing</option></Sel></>}
+          </Card>
+          <Card title="Bank (for vendors and agents)">
+            <Input label="Account name" value={f.bankAccountName} onChange={set("bankAccountName")} maxLength={80} />
+            <Input label="Account number" value={f.bankAccountNo} onChange={set("bankAccountNo")} maxLength={30} inputMode="numeric" />
+            <Input label="IFSC" value={f.bankIfsc} onChange={set("bankIfsc")} maxLength={11} />
+          </Card>
+          <Card title="Extra details">
+            {extra.map((x, i) => (
+              <div key={i} className="stack" style={{ gap: 6 }}>
+                {i === 0 && x.label === "Market or shop no" ? <Input label="Market or shop no" value={x.value} onChange={(e) => setExtra(extra.map((y, j) => (j === i ? { ...y, value: e.target.value } : y)))} />
+                  : <><Input label={`Field ${i + 1} name`} value={x.label} maxLength={40} onChange={(e) => setExtra(extra.map((y, j) => (j === i ? { ...y, label: e.target.value } : y)))} /><Input label={`Field ${i + 1} value`} value={x.value} maxLength={200} onChange={(e) => setExtra(extra.map((y, j) => (j === i ? { ...y, value: e.target.value } : y)))} /></>}
+              </div>
+            ))}
+            <Btn kind="soft" icon="plus" block onClick={() => setExtra([...extra, { label: "", value: "" }])}>Add a field</Btn>
+          </Card>
+        </div>
+      </div>
+    </form>
+  );
+}

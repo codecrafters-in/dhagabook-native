@@ -1,11 +1,12 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
-import { CompanySchema, MASTER_KINDS, MASTER_SCHEMAS, NumberingPatchSchema, type MasterKind } from "@dhagabook/shared";
+import { CompanySchema, MASTER_KINDS, MASTER_SCHEMAS, NumberingPatchSchema, PREF_SCHEMAS, UserInviteSchema, type MasterKind, type PrefSection } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can, RequireCh } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
 import { parse } from "../common/zod";
 import { CompanyService } from "./company.service";
 import { MastersService } from "./masters.service";
+import { UsersService } from "./users.service";
 
 const uuid = new ParseUUIDPipe();
 function kindOf(k: string): MasterKind {
@@ -13,11 +14,19 @@ function kindOf(k: string): MasterKind {
   return k as MasterKind;
 }
 
+function prefOf(k: string): PrefSection {
+  if (!(k in PREF_SCHEMAS)) throw new NotFoundException();
+  return k as PrefSection;
+}
+
 /** Every route here lives under /teams/:tid and only works for the active team (checked in TenantInterceptor). */
 @Controller("teams/:tid")
 @TeamScoped()
 export class SettingsController {
-  constructor(private readonly masters: MastersService, private readonly company: CompanyService) {}
+  constructor(private readonly masters: MastersService, private readonly company: CompanyService, private readonly users: UsersService) {}
+
+  @TenantResource() @Can("masters", "view") @Get("masters/:kind/usage")
+  usage(@Param("kind") kind: string) { return this.masters.usage(kindOf(kind)); }
 
   @TenantResource() @Can("masters", "view") @Get("masters/:kind")
   list(@Param("kind") kind: string, @Query("archived") archived?: string) { return this.masters.list(kindOf(kind), archived === "1"); }
@@ -53,4 +62,17 @@ export class SettingsController {
     if (!s) throw new NotFoundException();
     return s;
   }
+
+  /** Preference blocks of the Settings screens (branding, whatsapp, ...). Anything not saved yet comes back as the design's default. */
+  @TenantResource() @Can("settings", "view") @Get("prefs/:section")
+  getPref(@Param("section") section: string) { return this.company.pref(prefOf(section)); }
+  @TenantResource() @Can("settings", "edit") @Put("prefs/:section")
+  putPref(@Req() r: AuthedRequest, @Param("section") section: string, @Body() b: unknown) {
+    const k = prefOf(section);
+    return this.company.putPref(r.auth.teamId!, k, parse(PREF_SCHEMAS[k], b) as never);
+  }
+
+  @TenantResource() @Can("team", "view") @Get("users") listUsers() { return this.users.list(); }
+  @TenantResource() @Can("team", "create") @Post("users")
+  inviteUser(@Req() r: AuthedRequest, @Body() b: unknown) { return this.users.invite(r.auth, r.auth.teamId!, parse(UserInviteSchema, b)); }
 }

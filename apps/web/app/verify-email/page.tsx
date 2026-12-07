@@ -2,7 +2,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { auth } from "../lib/api";
-import { AuthLayout, Button, ErrorText, Field, Notice, TextLink } from "../components/ui";
+import { AuthLayout, Button, ErrorText, Notice, Otp, TextLink } from "../components/ui";
 import { useSubmit } from "../components/use-form";
 
 function Form() {
@@ -18,11 +18,11 @@ function Form() {
     <AuthLayout title="Verify your email" subtitle={`Enter the 6-digit code sent to ${email}.`} footer={<TextLink href="/app">Skip for now</TextLink>}>
       <form onSubmit={verify.submit}>
         {resent && <Notice>A new code is on its way.</Notice>}
-        <Field label="6-digit code" inputMode="numeric" pattern="\d{6}" maxLength={6} autoComplete="one-time-code" required value={code} onChange={(e) => setCode(e.target.value)} />
+        <Otp value={code} onChange={setCode} />
         <ErrorText>{verify.error ?? resend.error}</ErrorText>
-        <Button block busy={verify.busy} type="submit">Verify</Button>
+        <Button block busy={verify.busy} type="submit" disabled={code.length < 6}>Verify</Button>
       </form>
-      <p className="foot"><button type="button" className="btn ghost sm" onClick={() => void resend.submit()} disabled={resend.busy}>Send a new code</button></p>
+      <Button block variant="soft" type="button" onClick={() => void resend.submit()} busy={resend.busy}>Send a new code</Button>
     </AuthLayout>
   );
 }

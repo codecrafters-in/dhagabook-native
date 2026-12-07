@@ -1,0 +1,10 @@
+"use client";
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
+import { SalesForm } from "../../../components/sales-form";
+
+function Inner() {
+  const q = useSearchParams();
+  return <SalesForm kind="bill" draftId={q.get("draft")} editId={q.get("edit")} />;
+}
+export default function Page() { return <Suspense><Inner /></Suspense>; }

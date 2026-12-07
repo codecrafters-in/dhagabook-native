@@ -5,12 +5,13 @@ const note = z.string().trim().max(300).default("");
 const qty = z.number().int().min(1).max(1_000_000);
 const lines = <T extends z.ZodType>(l: T) => z.array(l).min(1, "Add at least one line").max(500);
 
+export const ADJUST_REASONS = ["Damage", "Sample given", "Counting correction", "Opening stock", "Other"] as const;
 export const AdjustSchema = z.object({
-  godownId: uuid, note,
+  godownId: uuid, note, reason: z.enum(ADJUST_REASONS).optional(),
   lines: lines(z.object({ variantId: uuid, qty: z.number().int().min(-1_000_000).max(1_000_000).refine((n) => n !== 0, "Quantity cannot be zero") })),
 });
 export const TransferSchema = z.object({
-  fromGodownId: uuid, toGodownId: uuid, note,
+  fromGodownId: uuid, toGodownId: uuid, note, inTransit: z.boolean().default(false),
   lines: lines(z.object({ variantId: uuid, qty })),
 }).refine((t) => t.fromGodownId !== t.toGodownId, { message: "Choose two different godowns", path: ["toGodownId"] });
 export const CountSchema = z.object({
@@ -29,6 +30,25 @@ export interface StockLevelRow { variantId: string; godownId: string; qty: numbe
 export interface StockLevelPage { items: StockLevelRow[]; nextCursor: string | null }
 export interface StockSummaryRow { godownId: string; godown: string; pieces: number; variants: number; bundles: number }
 export interface StockMoveRow { id: string; docId: string; kind: string; variantId: string | null; bundleId: string | null; godownId: string; qty: number; expected: number | null; createdAt: string; label: string }
-export interface StockDoc { id: string; kind: "adjust" | "transfer" | "count" | "make" | "open" | "sale" | "return"; fromGodownId: string | null; toGodownId: string | null; note: string; createdAt: string; moves: StockMoveRow[] }
+export interface StockDoc { id: string; kind: "adjust" | "transfer" | "count" | "make" | "open" | "sale" | "return" | "purchase" | "purchase_return"; fromGodownId: string | null; toGodownId: string | null; note: string; createdAt: string; moves: StockMoveRow[] }
 export interface StockDocItem { id: string; kind: StockDoc["kind"]; fromGodownId: string | null; toGodownId: string | null; note: string; createdAt: string; lines: number }
 export interface BundleInfo { id: string; productId: string; designNo: string; colourId: string | null; name: string; archived: boolean; items: { sizeId: string; size: string; qty: number }[]; onHand: { godownId: string; qty: number }[] }
+
+// ---- stock screens ----
+export const AlertSchema = z.object({ below: z.number().int().min(0).max(1_000_000) });
+export const RollSchema = z.object({
+  variantId: uuid, godownId: uuid, length: z.number().min(0.01).max(100_000), kind: z.enum(["roll", "cut"]).default("roll"),
+  number: z.string().trim().min(1).max(30).optional(), addToStock: z.boolean().default(true),
+});
+export const RollPatchSchema = z.object({ status: z.enum(["free", "promised", "sold"]), promisedTo: z.string().trim().max(60).default("") });
+export const CountStartSchema = z.object({ godownId: uuid, note });
+export const CountLineSchema = z.object({ variantId: uuid, counted: z.number().int().min(0).max(1_000_000).nullable() });
+
+export interface StockOverviewRow { variantId: string; productId: string; designNo: string; name: string; categoryId: string | null; size: string; colour: string | null; colourHex: string | null; onHand: number; promised: number; free: number; alertBelow: number; low: boolean }
+export interface StockOverview { kpis: { stockValue: number; totalOnHand: number; designs: number; belowAlert: number; slowMoving: number }; items: StockOverviewRow[]; nextOffset: number | null }
+export interface StockVariantHit { variantId: string; sku: string; label: string; qty: number }
+export interface TransferRow { id: string; docId: string; number: string; date: string; fromGodownId: string; from: string; toGodownId: string; to: string; items: number; qty: number; status: "transit" | "received" }
+export interface RollRow { id: string; number: string; kind: "roll" | "cut"; variantId: string; productId: string; designNo: string; name: string; colour: string | null; size: string; length: number; godownId: string; godown: string; status: "free" | "promised" | "sold"; promisedTo: string }
+export interface CountSummary { id: string; number: string; godownId: string; godown: string; status: "open" | "posted"; note: string; createdAt: string; counted: number; total: number }
+export interface CountLine { variantId: string; sku: string; name: string; colour: string | null; size: string; category: string; rolls: string[]; system: number; counted: number | null }
+export interface CountDetail extends CountSummary { lines: CountLine[] }

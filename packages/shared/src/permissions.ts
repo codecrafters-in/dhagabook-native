@@ -1,6 +1,6 @@
 import type { Role } from "./teams";
 
-export const MODULES = ["settings", "masters", "team", "products", "parties", "stock", "sales", "purchase", "payments", "reports"] as const;
+export const MODULES = ["settings", "masters", "team", "products", "parties", "stock", "sales", "purchase", "payments", "reports", "production", "hr", "crm"] as const;
 export type Module = (typeof MODULES)[number];
 export const ACTIONS = ["view", "create", "edit", "delete"] as const;
 export type Action = (typeof ACTIONS)[number];
@@ -17,9 +17,9 @@ const V: readonly Action[] = ["view"];
 export const ROLE_PERMISSIONS: Record<Role, Partial<Record<Module, readonly Action[]>>> = {
   owner: Object.fromEntries(MODULES.map((m) => [m, ALL])),
   manager: Object.fromEntries(MODULES.map((m) => [m, m === "team" ? (["view", "create"] as const) : ALL])),
-  salesperson: { masters: V, products: RW, parties: RW, stock: V, sales: RW, payments: ["view", "create"], reports: V },
-  accountant: { settings: V, masters: V, products: V, parties: V, stock: V, sales: V, purchase: V, payments: ALL, reports: V },
-  staff: { masters: V, products: V, parties: V, stock: RW },
+  salesperson: { masters: V, products: RW, parties: RW, stock: V, sales: RW, payments: ["view", "create"], reports: V, crm: RW },
+  accountant: { settings: V, masters: V, products: V, parties: V, stock: V, sales: V, purchase: RW, payments: ALL, reports: V, production: V, hr: RW },
+  staff: { masters: V, products: V, parties: V, stock: RW, production: V },
 };
 
 export function can(role: string | null | undefined, module: Module, action: Action): boolean {

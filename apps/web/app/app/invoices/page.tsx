@@ -1,0 +1,54 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import type { DocSummary, SalesDocItem } from "@dhagabook/shared";
+import { sales } from "../../lib/api";
+
+import { Kpi } from "../../components/ds";
+import { DocList, type ListCfg } from "../../components/doc-list";
+import { CancelDialog } from "../../components/cancel-dialog";
+import { EinvChip, PayChip, RowMenu, fmtDay, rs } from "../../components/sales-bits";
+import { useSession } from "../session";
+
+export default function Invoices() {
+  const s = useSession();
+  const [sum, setSum] = useState<DocSummary | null>(null);
+  const [cancel, setCancel] = useState<SalesDocItem | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => { void sales.summary(s.team.id, "invoice").then(setSum, () => undefined); }, [s.team.id, tick]);
+  const cfg: ListCfg = {
+    kind: "invoice", title: "Invoices", sub: "Tax invoices for business and retail customers", searchPh: "Search invoice or customer", empty: "No invoices yet. Use New invoice to make the first one.",
+    newLabel: "New invoice", newHref: "/app/invoices/new", canCreate: s.can("sales", "create"), who: "customer", agents: true, allStatus: "All status",
+    tabs: [{ id: "all", label: "All" }, { id: "draft", label: "Draft", drafts: true }, { id: "unpaid", label: "Unpaid", f: { pay: "unpaid" } }, { id: "paid", label: "Paid", f: { pay: "paid" } }, { id: "einv", label: "e-Invoice pending", f: { einv: "pending" } }],
+    status: [{ id: "due", label: "Due", f: { pay: "unpaid" } }, { id: "part", label: "Part paid", f: { pay: "part" } }, { id: "paid", label: "Paid", f: { pay: "paid" } }, { id: "cancelled", label: "Cancelled", f: { status: "cancelled" } }],
+    head: [{ label: "Invoice" }, { label: "Date" }, { label: "Customer" }, { label: "Amount", right: true }, { label: "Payment" }, { label: "e-Invoice" }],
+    csv: ["Invoice", "Date", "Customer", "Amount", "Payment"], csvRow: (d) => [d.number, d.date, d.partyName, d.total, d.status === "cancelled" ? "Cancelled" : d.outstanding <= 0 ? "Paid" : d.paid > 0 ? "Part paid" : "Due"],
+    cells: (d) => (
+      <>
+        <td><Link className="num" href={d.status === "draft" ? `/app/invoices/new?draft=${d.id}` : `/app/invoices/${d.id}`}>{d.status === "draft" ? "Draft" : d.number}</Link></td>
+        <td>{fmtDay(d.date)}</td><td>{d.partyName}</td><td className="r">{rs(d.total)}</td>
+        <td>{d.status === "draft" ? <span className="pill grey">Draft</span> : d.status === "cancelled" ? <span className="pill red">Cancelled</span> : <PayChip d={d} />}</td>
+        <td>{d.status === "draft" ? null : <EinvChip s={d.einv} />}</td>
+      </>),
+    kpis: (
+      <div className="kpis">
+        <Kpi tone="green" label="Billed this month" value={rs(sum?.billed ?? 0)} note={`${sum?.billedCount ?? 0} invoices`} />
+        <Kpi tone="blue" label="Unpaid" value={rs(sum?.unpaid ?? 0)} note={`${sum?.unpaidParties ?? 0} parties`} />
+        <Kpi tone="yellow" label="e-Invoice pending" value={sum?.einvPending ?? 0} note="Create IRN now" />
+        <Kpi tone="purple" label="Paid this month" value={rs(sum?.paid ?? 0)} note={`${sum?.paidCount ?? 0} invoices`} />
+      </div>),
+  };
+  return (
+    <>
+      <DocList cfg={cfg} renderMenu={(d, reload) => {
+        const draft = d.status === "draft";
+        return <RowMenu items={draft ? [{ label: "Edit", href: `/app/invoices/new?draft=${d.id}` }, "-", s.can("sales", "delete") && { label: "Delete draft", danger: true, onClick: () => void sales.drafts.remove(s.team.id, "invoice", d.id).then(reload) }] : [
+          { label: "View invoice", href: `/app/invoices/${d.id}` }, { label: "Duplicate", href: `/app/invoices/new?from=${d.id}` }, { label: "Print", href: `/app/invoices/${d.id}/print` },
+          { label: "Share on WhatsApp", href: `/app/invoices/${d.id}?share=1` }, d.einv === "pending" && { label: "Create e-invoice", href: "/app/e-invoice" }, { label: "Make e-way bill", href: "/app/e-way-bill" },
+          d.status !== "cancelled" && s.can("sales", "create") && { label: "Make credit note", href: `/app/credit-notes/new?invoice=${d.id}` },
+          "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Cancel invoice", danger: true, onClick: () => setCancel(d) }]} />;
+      }} />
+      {cancel && <CancelDialog doc={cancel} label="invoice" onClose={() => setCancel(null)} onDone={() => setTick((t) => t + 1)} />}
+    </>
+  );
+}

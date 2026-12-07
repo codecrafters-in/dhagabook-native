@@ -1,0 +1,18 @@
+"use client";
+import Link from "next/link";
+
+import { DocList, type ListCfg } from "../../components/doc-list";
+import { RowMenu, fmtDay, rs } from "../../components/sales-bits";
+import { useSession } from "../session";
+
+export default function CreditNotes() {
+  const s = useSession();
+  const cfg: ListCfg = {
+    kind: "credit_note", title: "Credit notes", sub: "Sales returns and price corrections", searchPh: "Search credit note", empty: "No credit notes yet. Use New credit note for a return or a price correction.",
+    newLabel: "New credit note", newHref: "/app/credit-notes/new", canCreate: s.can("sales", "create"), who: "customer",
+    head: [{ label: "Credit note" }, { label: "Date" }, { label: "Customer" }, { label: "Against" }, { label: "Reason" }, { label: "Amount", right: true }],
+    csv: ["Credit note", "Date", "Customer", "Against", "Reason", "Amount"], csvRow: (d) => [d.number, d.date, d.partyName, d.against ?? "", d.note, d.total],
+    cells: (d) => <><td><Link className="num" href={`/app/credit-notes/${d.id}`}>{d.number}</Link></td><td>{fmtDay(d.date)}</td><td>{d.partyName}</td><td>{d.against ?? ""}</td><td>{d.note}</td><td className="r">{rs(d.total)}</td></>,
+  };
+  return <DocList cfg={cfg} renderMenu={(d) => <RowMenu items={[{ label: "View credit note", href: `/app/credit-notes/${d.id}` }, { label: "Print", href: `/app/credit-notes/${d.id}?print=1` }, s.can("payments", "create") && { label: "Refund or adjust", href: "/app/payments/new" }]} />} />;
+}

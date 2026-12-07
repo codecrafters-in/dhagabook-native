@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { AgeingRow, DashboardData, SalesByRow, StockSummaryDesign } from "@dhagabook/shared";
+import type { AgeingRow, DashboardData, DashboardExtra, LedgerGroup, LedgerTotals, SalesByDesignColour, StockByCategory, SalesByRow, StockSummaryDesign } from "@dhagabook/shared";
 import { bootApi, type TestApi } from "./testing/api";
 
 let api: TestApi;
@@ -15,9 +15,9 @@ beforeAll(async () => {
   o = await api.newOwner("rep");
   const named = async (k: string) => Object.fromEntries((await get<{ id: string; name: string }[]>(`/masters/${k}`)).body.map((x) => [x.name, x.id]));
   const sizes = await named("sizes"), colours = await named("colours");
-  godown = (await named("godowns"))["Main godown"]!; red = colours.Red!; blue = colours.Blue!;
-  const p = (await post("/products", { designNo: "K-1", name: "Kurta", sizeIds: [sizes.S, sizes.M], colourIds: [red, blue] })).body;
-  vS = p.variants.find((x: { sku: string }) => x.sku.includes("-S-RED"))!.id; vM = p.variants.find((x: { sku: string }) => x.sku.includes("-M-BLUE"))!.id;
+  godown = (await named("godowns"))["Surat godown"]!; red = colours["Indigo"]!; blue = colours["Sky blue"]!;
+  const p = (await post("/products", { designNo: "K-1", name: "Kurta", sizeIds: [sizes["36 inch"], sizes["44 inch"]], colourIds: [red, blue] })).body;
+  vS = p.variants.find((x: { sku: string }) => x.sku.includes("-36INCH-INDIGO"))!.id; vM = p.variants.find((x: { sku: string }) => x.sku.includes("-44INCH-SKYBLUE"))!.id;
   await post("/stock/adjust", { godownId: godown, lines: [{ variantId: vS, qty: 100 }, { variantId: vM, qty: 100 }] });
   await post("/accounts", { name: "Cash", kind: "cash", book: "gst", openingAmount: 1000 });
   await post("/accounts", { name: "CH cash", kind: "cash", book: "ch", openingAmount: 500 });
@@ -60,7 +60,7 @@ describe("reports reconcile to the books (S12)", () => {
     expect(new Set(sums.map((x) => Math.round(x * 100))).size).toBe(1);
     expect(sums[0]).toBe(6000 + 1500 + 1000); // taxable only: GST part of invoice 1, invoice 2 net of the credit note
     const byColour = await total("colour");
-    expect(byColour.map((r) => r.label).sort()).toEqual(["Blue", "Red"]);
+    expect(byColour.map((r) => r.label).sort()).toEqual(["Indigo", "Sky blue"]);
     expect((await get(`/reports/sales-by?dim=nonsense`)).status).toBe(404);
   });
   it("stock summary per design equals the stock levels", async () => {
@@ -76,5 +76,34 @@ describe("reports reconcile to the books (S12)", () => {
     expect(d.salesToday).toBe(6300 + 3290 - 560);
     expect(d.cashAndBank).toBe(2000); // GST cash only: the CH account (500) is invisible to them
     expect((await get(`/reports/sales-by?dim=design&book=ch`, clerk)).status).toBe(403);
+  });
+});
+
+describe("home, design reports and ledger (UI rebuild)", () => {
+  it("dashboard extras: counts, stock value at cost, recent invoices and low stock from the alert level", async () => {
+    const d = (await get<DashboardData & DashboardExtra>(`/reports/dashboard?book=gst&today=${today}`)).body;
+    expect(d.invoicesToday).toBe(2);
+    expect(d.receivableParties).toBe(2); expect(d.payableParties).toBe(1);
+    expect(d.stockValue).toBe(0); // no purchase cost set on the product yet
+    expect(d.recent).toHaveLength(2);
+    expect(d.recent.map((r) => r.status).sort()).toEqual(["due", "due"]);
+    expect(d.low).toEqual([]);
+    expect(d.dueWeek.bills).toBe(0);
+  });
+  it("sales by design then colour with shares that add to about 100", async () => {
+    const r = (await get<SalesByDesignColour[]>(`/reports/sales-by-design-colour?from=${today}&to=${today}&book=gst`)).body;
+    expect(r.map((x) => x.colour).sort()).toEqual(["Indigo", "Sky blue"]);
+    expect(r.reduce((s, x) => s + x.amount, 0)).toBe(6000 + 1500 + 1000);
+    expect(r.reduce((s, x) => s + x.share, 0)).toBeGreaterThanOrEqual(99);
+  });
+  it("stock by category and the ledger screen", async () => {
+    const s = (await get<StockByCategory[]>("/reports/stock-by-category")).body;
+    expect(s.reduce((a, x) => a + x.onHand, 0)).toBe(185);
+    expect(s[0]!.sold30).toBeGreaterThan(0); expect(s[0]!.days).not.toBeNull();
+    const t = (await get<LedgerTotals>("/reports/ledger-totals?book=gst")).body;
+    expect(t.debtors).toBe(6300 + 3290 - 560 - 1000); expect(t.creditors).toBe(700); expect(t.cash).toBe(2000);
+    const g = (await get<LedgerGroup>("/reports/ledger-group?group=debtors&book=gst")).body;
+    expect(g.rows.find((x) => x.label === "Raj")!.vals).toEqual([6300, 1000, 5300]);
+    expect((await get("/reports/ledger-group?group=nope")).status).toBe(404);
   });
 });

@@ -59,14 +59,3 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 }
 export const useI18n = () => useContext(I18nCtx);
 
-export function LanguageSwitch() {
-  const { lang, setLang, t } = useI18n();
-  return (
-    <label className="field" style={{ margin: 0 }}>
-      <span className="muted" style={{ fontSize: 12 }}>{t("lang.label")}</span>
-      <select value={lang} onChange={(e) => setLang(e.target.value as Lang)} style={{ minHeight: 36, marginTop: 4 }}>
-        {Object.entries(LANGS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-      </select>
-    </label>
-  );
-}

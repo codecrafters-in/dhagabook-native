@@ -1,0 +1,95 @@
+"use client";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ApiError } from "../../lib/api";
+import { downloadCsv } from "../../lib/csv";
+import { Btn, Ico, usePop } from "../../components/ds";
+
+export const rs = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const dm = (iso: string | null | undefined) => (iso ? `${iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]}` : "");
+export const dmy = (iso: string) => `${iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
+export const monthName = (m: string) => `${FULL[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
+export const monthOpts = (n = 12) => { const d = new Date(); return Array.from({ length: n }, (_, i) => { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth() - i, 1)); const v = x.toISOString().slice(0, 7); return { v, label: monthName(v) }; }); };
+export const thisMonth = () => new Date().toISOString().slice(0, 7);
+export const todayIso = () => new Date().toISOString().slice(0, 10);
+export const errMsg = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong.");
+
+/** Loads data for a screen; `reload` refetches. Errors show as text, never as fake data. */
+export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
+  const [data, setData] = useState<T>(); const [error, setError] = useState<string>(); const [busy, setBusy] = useState(true);
+  const f = useRef(fn); f.current = fn;
+  const reload = useCallback(() => { setBusy(true); return f.current().then((d) => { setData(d); setError(undefined); }).catch((e) => setError(errMsg(e))).finally(() => setBusy(false)); }, deps);
+  useEffect(() => { void reload(); }, [reload]);
+  return { data, error, busy, reload };
+}
+
+/** Filter dropdown that looks like the design's filter buttons ("This month ▾"). */
+export function FSel({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: { v: string; label: string }[] }) {
+  return <span className="xt-fsel"><select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>{options.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}</select><Ico n="chevron" size={16} /></span>;
+}
+
+/** Export and print buttons on the right of a filter bar. */
+export function ExportPrint({ onExport }: { onExport?: () => void }) {
+  return <div className="rt"><Btn kind="secondary" icon="download" onClick={onExport} disabled={!onExport}>Export</Btn><button type="button" className="iconbtn" aria-label="Print" style={{ border: "1px solid var(--ctl)", background: "#fff" }} onClick={() => window.print()}><Ico n="print" size={18} /></button></div>;
+}
+export const exportRows = (name: string, head: string[], rows: (string | number)[][]) => downloadCsv(name, [head, ...rows]);
+
+export function RowMenu({ items }: { items: { label: string; onClick: () => void; danger?: boolean }[] }) {
+  const p = usePop();
+  if (!items.length) return null;
+  return (
+    <div className="rel" ref={p.ref} style={{ display: "inline-block" }}>
+      <button type="button" className="iconbtn" aria-label="Row actions" aria-expanded={p.open} onClick={() => p.setOpen(!p.open)}><Ico n="more" size={18} /></button>
+      {p.open && <div className="pop r" role="menu" style={{ minWidth: 190 }}>{items.map((i) => <button key={i.label} type="button" role="menuitem" className="pi" style={i.danger ? { color: "var(--red)" } : undefined} onClick={() => { p.setOpen(false); i.onClick(); }}>{i.label}</button>)}</div>}
+    </div>
+  );
+}
+
+export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    ref.current?.querySelector<HTMLElement>("input,select,textarea,button:not([aria-label=Close])")?.focus();
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("keydown", esc); prev?.focus(); };
+  }, [onClose]);
+  return (
+    <div className="xt-modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={`xt-modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
+        <header><h2>{title}</h2><button type="button" className="iconbtn" aria-label="Close" onClick={onClose}><Ico n="close" size={20} /></button></header>
+        <div className="bd">{children}</div>
+        {footer && <footer>{footer}</footer>}
+      </div>
+    </div>
+  );
+}
+
+/** Row selection for tables with a checkbox column. */
+export function useSelection() {
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const all = (ids: string[]) => setSel((s) => (ids.length > 0 && ids.every((i) => s.has(i)) ? new Set() : new Set(ids)));
+  return { sel, toggle, all, clear: () => setSel(new Set()) };
+}
+export const CheckAll = ({ ids, sel, all }: { ids: string[]; sel: Set<string>; all: (ids: string[]) => void }) => <input type="checkbox" className="xt-cb" aria-label="Select all" checked={ids.length > 0 && ids.every((i) => sel.has(i))} onChange={() => all(ids)} />;
+export const CheckRow = ({ id, sel, toggle }: { id: string; sel: Set<string>; toggle: (id: string) => void }) => <input type="checkbox" className="xt-cb" aria-label="Select row" checked={sel.has(id)} onChange={() => toggle(id)} />;
+export const Err = ({ children }: { children?: string }) => (children ? <p className="err" role="alert">{children}</p> : null);
+
+export function downloadJson(name: string, data: unknown) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  const a = document.createElement("a"); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
+}
+/** "November 2026" picker used by the GST screens, payroll and attendance. */
+export function MonthPick({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return <FSel label="Month" value={value} onChange={onChange} options={monthOpts(24).map((m) => ({ v: m.v, label: m.label }))} />;
+}
+
+import type { PartyListItem } from "@dhagabook/shared";
+import { parties } from "../../lib/api";
+export function usePartyOptions(tid: string, kind: string) {
+  const [list, setList] = useState<PartyListItem[]>([]);
+  useEffect(() => { void parties.search(tid, "", kind).then(setList).catch(() => undefined); }, [tid, kind]);
+  return list;
+}

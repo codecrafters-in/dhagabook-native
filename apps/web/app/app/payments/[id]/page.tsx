@@ -25,6 +25,7 @@ export default function PaymentView() {
         <p style={{ marginTop: 0 }}><span className="badge">{p.status}</span> <span className="badge">{p.book.toUpperCase()}</span></p>
         <p><strong>{p.partyName}</strong> · {p.date}</p>
         <p>Amount <strong data-testid="amount">{inr(p.amount)}</strong>{p.deduction > 0 && <> · {p.deductionKind} {inr(p.deduction)}</>}</p>
+        <p className="muted">{p.mode}{p.reference ? ` · ${p.reference}` : ""}{p.chequeStatus ? ` · cheque ${p.chequeStatus}` : ""}</p>
         {p.cancelReason && <p className="err">Cancelled: {p.cancelReason}</p>}
         <div className="tbl-wrap" tabIndex={0}><table className="tbl"><thead><tr><th>Applied to</th><th className="num">Amount</th></tr></thead><tbody>
           {p.allocations.map((a) => <tr key={a.id}><td>{a.ref}</td><td className="num">{inr(a.amount)}</td></tr>)}

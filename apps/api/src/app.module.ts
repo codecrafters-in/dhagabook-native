@@ -18,8 +18,11 @@ import { ProductsService } from "./catalog/products.service";
 import { CompanyService } from "./settings/company.service";
 import { MastersService } from "./settings/masters.service";
 import { SettingsController } from "./settings/settings.controller";
+import { UsersService } from "./settings/users.service";
 import { PaymentsController } from "./payments/payments.controller";
 import { PaymentsService } from "./payments/payments.service";
+import { PurchaseOrdersController } from "./purchase-orders/purchase-orders.controller";
+import { PurchaseOrdersService } from "./purchase-orders/purchase-orders.service";
 import { ReportsController } from "./reports/reports.controller";
 import { ReportsService } from "./reports/reports.service";
 import { SalesController } from "./sales/sales.controller";
@@ -28,13 +31,22 @@ import { StockController } from "./stock/stock.controller";
 import { StockService } from "./stock/stock.service";
 import { TeamsController } from "./teams/teams.controller";
 import { TeamsService } from "./teams/teams.service";
+import { GstController } from "./gst/gst.controller";
+import { GstDocsService } from "./gst/gst-docs.service";
+import { ReportsGstService } from "./gst/reports-gst.service";
+import { ProductionController } from "./production/production.controller";
+import { ProductionService } from "./production/production.service";
+import { HrController } from "./hr/hr.controller";
+import { HrService } from "./hr/hr.service";
+import { CrmController } from "./crm/crm.controller";
+import { CrmService } from "./crm/crm.service";
 
 @Module({
-  controllers: [HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController, SalesController, PaymentsController, AuditController, ReportsController],
+  controllers: [HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController, SalesController, PaymentsController, AuditController, ReportsController, PurchaseOrdersController, GstController, ProductionController, HrController, CrmController],
   providers: [
     { provide: CONFIG, useFactory: () => loadConfig() },
     { provide: MAILER, inject: [Db], useFactory: (db: Db) => (process.env.DEV_MAILBOX === "true" ? new DbMailer(db) : new ConsoleMailer()) },
-    Db, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, ProductsService, PricelistsService, PartiesService, StockService, SalesService, PaymentsService, AuditService, ReportsService,
+    Db, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, UsersService, ProductsService, PricelistsService, PartiesService, StockService, SalesService, PaymentsService, AuditService, ReportsService, PurchaseOrdersService, ReportsGstService, GstDocsService, ProductionService, HrService, CrmService,
   ],
 })
 export class AppModule {}

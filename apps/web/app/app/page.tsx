@@ -1,83 +1,95 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { auth, reports } from "../lib/api";
-import { inr } from "../lib/money";
-import type { DashboardData } from "@dhagabook/shared";
-import { Button, Icon, Notice, Skeleton } from "../components/ui";
-import { useSubmit } from "../components/use-form";
-import { useI18n } from "../lib/i18n";
+import type { DashboardData, DashboardExtra } from "@dhagabook/shared";
+import { auth, imgSrc, reports } from "../lib/api";
+import { Btn, Card, Chip, Empty, Ico, Kpi, LinkBtn, PageHead, Seg, Tbl } from "../components/ds";
+import type { IconName } from "../components/icons";
+import { rupee } from "./parties/_c/fmt";
 import { useSession } from "./session";
 
-const SOON = [
-  { icon: "box", title: "Products and stock", text: "Designs, sizes, colours, godowns and barcodes." },
-  { icon: "receipt", title: "Invoices and payments", text: "GST invoices, CH bills, receipts and ledgers." },
-  { icon: "users", title: "Parties", text: "Customers, vendors, agents and balances." },
-] as const;
+const QA: { icon: IconName; label: string; href: string }[] = [
+  { icon: "receipt", label: "New invoice", href: "/app/invoices/new" }, { icon: "box", label: "Add product", href: "/app/products/new" }, { icon: "wallet", label: "Receive money", href: "/app/payments/new" },
+  { icon: "barcode", label: "Print labels", href: "/app/barcode-labels" }, { icon: "users", label: "Add party", href: "/app/parties/new" }, { icon: "scan", label: "Scan stock", href: "/app/stock-count" },
+];
+type D = DashboardData & DashboardExtra;
+const STATUS = { paid: ["green", "Paid"], due: ["grey", "Due"], draft: ["yellow", "Draft"], cancelled: ["red", "Cancelled"] } as const;
 
-function Trend({ points }: { points: { date: string; total: number }[] }) {
-  const max = Math.max(1, ...points.map((p) => p.total));
+function Attention({ d }: { d: D }) {
+  const a: { tone: string; title: string; sub: string; go: string; href: string }[] = [];
+  if (d.overdue.amount > 0) a.push({ tone: "red", title: `${rupee(d.overdue.amount)} is overdue`, sub: `From ${d.overdue.parties} ${d.overdue.parties === 1 ? "party" : "parties"}`, go: "Open", href: "/app/reports/ageing" });
+  if (d.lowCount > 0) a.push({ tone: "orange", title: `${d.lowCount} ${d.lowCount === 1 ? "design" : "designs"} below minimum`, sub: "Reorder from vendors", go: "See list", href: "/app/stock" });
+  if (d.dueWeek.bills > 0) a.push({ tone: "yellow", title: `${rupee(d.dueWeek.amount)} to pay this week`, sub: `${d.dueWeek.bills} ${d.dueWeek.bills === 1 ? "bill" : "bills"} due`, go: "Review", href: "/app/reports/ageing?type=payable" });
+  if (d.negativeStock > 0) a.push({ tone: "blue", title: `${d.negativeStock} item(s) have negative stock`, sub: "Check the last stock entries", go: "Open", href: "/app/stock" });
   return (
-    <svg viewBox="0 0 300 60" role="img" aria-label="Sales in the last 30 days" style={{ width: "100%", height: 60 }}>
-      <polyline fill="none" stroke="var(--color-primary)" strokeWidth="2" points={points.map((p, i) => `${(i / (points.length - 1)) * 300},${58 - (Math.max(0, p.total) / max) * 54}`).join(" ")} />
-    </svg>
+    <Card title="Needs attention">
+      {a.length === 0 ? <Empty>Nothing needs attention.</Empty> : <div className="stack" style={{ gap: 12 }}>{a.map((x) => <Link key={x.title} href={x.href} className={`attn ${x.tone}`}><span><b>{x.title}</b><small>{x.sub}</small></span><span className="go">{x.go}</span></Link>)}</div>}
+    </Card>
   );
 }
 
-function Figures() {
+function Home() {
   const s = useSession();
-  const [book, setBook] = useState<"gst" | "ch" | "both">("gst");
-  const [d, setD] = useState<DashboardData | null>(null);
-  useEffect(() => { setD(null); reports.dashboard(s.team.id, book).then(setD, () => setD(null)); }, [s.team.id, book]);
-  const tile = (label: string, v: number, id: string) => <div className="card" key={id}><p className="muted" style={{ margin: 0 }}>{label}</p><p style={{ margin: "4px 0 0", fontSize: 24, fontWeight: 600 }} data-testid={id}>{inr(v)}</p></div>;
+  const [book, setBook] = useState<"gst" | "ch" | "both">("gst"), [d, setD] = useState<D | null>(null), [err, setErr] = useState(false);
+  useEffect(() => { setD(null); reports.dashboard(s.team.id, book).then(setD, () => setErr(true)); }, [s.team.id, book]);
+  if (err) return <p className="err" role="alert">Could not load your figures.</p>;
+  if (!d) return <div className="kpis" aria-busy="true">{[0, 1, 2, 3].map((i) => <div key={i} className="skel" style={{ height: 112, borderRadius: 16 }} />)}</div>;
+  const week = d.trend.slice(-7), max = Math.max(1, ...week.map((p) => p.total));
+  const wd = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" });
+  const k = (v: number) => String(Math.round(v / 100) / 10);
   return (
-    <section aria-label="Business figures" style={{ marginBottom: 16 }}>
-      {s.team.ch && <div className="seg" role="group" aria-label="Books">{(["gst", "ch", "both"] as const).map((b) => <button key={b} type="button" className="chip" aria-pressed={book === b} onClick={() => setBook(b)}>{b === "both" ? "Both" : b.toUpperCase()}</button>)}</div>}
-      {!d ? <div className="grid c3" aria-busy="true">{[0, 1, 2].map((i) => <div key={i} className="card"><Skeleton h={48} /></div>)}</div> : (
-        <>
-          <div className="grid c3">{tile("Sales today", d.salesToday, "sales-today")}{tile("Sales this month", d.salesMonth, "sales-month")}{tile("To receive", d.receivable, "receivable")}{tile("To pay", d.payable, "payable")}{tile("Cash and bank", d.cashAndBank, "cash")}
-            <div className="card"><p className="muted" style={{ margin: 0 }}>Last 30 days</p><Trend points={d.trend} /></div></div>
-          {d.negativeStock > 0 && <p className="err" role="status">{d.negativeStock} item(s) have negative stock. <Link href="/app/stock">Check stock</Link></p>}
-          {d.topDesigns.length > 0 && <div className="card" style={{ marginTop: 16 }}><h2 style={{ fontSize: 17, marginTop: 0 }}>Best sellers this month</h2><ol style={{ margin: 0, paddingInlineStart: 18 }}>{d.topDesigns.map((t) => <li key={t.designNo}>{t.designNo} {t.name} · {t.qty} pcs · {inr(t.amount)}</li>)}</ol></div>}
-          <p style={{ margin: "12px 0 0" }}><Link href="/app/reports">More reports</Link></p>
-        </>
-      )}
-    </section>
+    <>
+      {s.team.ch && <div><Seg label="Books" items={[{ id: "gst", label: "GST" }, { id: "ch", label: "CH" }, { id: "both", label: "Both" }]} value={book} onChange={setBook} /></div>}
+      <div className="kpis">
+        <Kpi tone="green" label="Sales today" value={<span data-testid="sales-today">{rupee(d.salesToday)}</span>} note={`${d.invoicesToday} ${d.invoicesToday === 1 ? "invoice" : "invoices"}`} />
+        <Kpi tone="blue" label="To receive" value={<span data-testid="receivable">{rupee(d.receivable)}</span>} note={`from ${d.receivableParties} ${d.receivableParties === 1 ? "party" : "parties"}`} />
+        <Kpi tone="orange" label="To pay" value={<span data-testid="payable">{rupee(d.payable)}</span>} note={`to ${d.payableParties} ${d.payableParties === 1 ? "vendor" : "vendors"}`} />
+        <Kpi tone="purple" label="Stock value" value={<span data-testid="stock-value">{rupee(d.stockValue)}</span>} note="at purchase cost" />
+      </div>
+      <div className="qa">{QA.map((q) => <Link key={q.label} href={q.href}><span className="ti"><Ico n={q.icon} size={20} /></span>{q.label}</Link>)}</div>
+      <div className="grid2">
+        <Card title="Sales, last 7 days" action={<Link href="/app/reports/design">Open report</Link>}>
+          <div className="pr-bars" role="img" aria-label="Sales for the last 7 days, in thousand rupees">
+            {week.map((p, i) => <div key={p.date} className={`pr-bar${i === week.length - 1 ? " today" : ""}`}><b>{k(p.total)}</b><i style={{ height: `${Math.max(1, (Math.max(0, p.total) / max) * 100)}%` }} /><span>{wd(p.date)}</span></div>)}
+          </div>
+          <span className="sub">Amounts in thousand rupees. The dark bar is today.</span>
+        </Card>
+        <Attention d={d} />
+      </div>
+      <div className="grid2">
+        <Card title="Recent invoices" action={<Link href="/app/invoices">See all</Link>}>
+          {d.recent.length === 0 ? <Empty>No invoices yet.</Empty> : (
+            <Tbl min={420} head={[{ label: "Invoice" }, { label: "Party" }, { label: "Amount", right: true }, { label: "Status" }]}>
+              {d.recent.map((r) => <tr key={r.id}><td className="b"><Link href={`/app/invoices/${r.id}`}>{r.number}</Link></td><td>{r.party}</td><td className="r">{rupee(r.total)}</td><td><Chip tone={STATUS[r.status][0]}>{STATUS[r.status][1]}</Chip></td></tr>)}
+            </Tbl>
+          )}
+        </Card>
+        <Card title="Running low" action={<Link href="/app/stock">All stock</Link>}>
+          {d.low.length === 0 ? <Empty>Nothing is running low.</Empty> : d.low.map((x) => (
+            <Link key={x.productId} href={`/app/products/${x.productId}`} className="pr-low">
+              <span className="th photo" style={{ aspectRatio: "1 / 1", backgroundImage: x.lqip ? `url(${x.lqip})` : undefined, borderRadius: 8 }}>{x.thumbUrl && <img src={imgSrc(x.thumbUrl)} alt="" />}</span>
+              <span className="nm"><span>{x.designNo} {x.name}</span><small>Alert below {x.alertBelow}</small></span><Chip tone="red">{x.qty} left</Chip>
+            </Link>
+          ))}
+        </Card>
+      </div>
+    </>
   );
 }
 
 export default function Dashboard() {
   const s = useSession();
-  const { t } = useI18n();
   const [sent, setSent] = useState(false);
-  const resend = useSubmit(async () => { await auth.resendVerification(); setSent(true); });
+  const today = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   return (
     <>
-      <div className="page-h">
-        <div><p className="muted" style={{ margin: 0 }}>{t("home.welcome")}</p><h1>{s.team.name}</h1></div>
-        <span className="badge">{s.team.role}</span>
-      </div>
+      <PageHead title="Home" sub={today}>{s.can("sales", "create") && <LinkBtn icon="plus" href="/app/invoices/new">New invoice</LinkBtn>}</PageHead>
       {!s.emailVerified && (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <b>Verify your email</b>
-          <p className="muted" style={{ margin: "4px 0 12px" }}>You need a verified email to accept team invites and reset your password.</p>
-          {sent ? <Notice>Code sent. <Link href={`/verify-email?email=${encodeURIComponent(s.email)}`}>Enter it now</Link></Notice> : <Button size="sm" busy={resend.busy} onClick={() => void resend.submit()}>Send code</Button>}
-        </div>
+        <Card title="Verify your email" sub="You need a verified email to accept team invites and reset your password.">
+          {sent ? <p className="ok">Code sent. <Link href={`/verify-email?email=${encodeURIComponent(s.email)}`}>Enter it now</Link></p> : <div><Btn onClick={() => void auth.resendVerification().then(() => setSent(true))}>Send code</Btn></div>}
+        </Card>
       )}
-      {s.can("reports", "view") && <Figures />}
-      <div className="card" style={{ marginBottom: 16 }}>
-        <h2 style={{ fontSize: 17 }}>{t("home.ready")}</h2>
-        <p className="muted" style={{ margin: "6px 0 14px" }}>Invite your people. Everything you add here is visible to your team only.</p>
-        <Link href="/app/team" className="btn">{t("home.invite")}</Link>
-      </div>
-      {!s.can("reports", "view") && <div className="grid c3">
-        {SOON.map((c) => (
-          <div key={c.title} className="card tile">
-            <span className="i"><Icon name={c.icon} /></span>
-            <div><h3>{c.title}<span className="soon">{t("home.soon")}</span></h3><p className="muted">{c.text}</p></div>
-          </div>
-        ))}
-      </div>}
+      {s.can("reports", "view") && <Home />}
     </>
   );
 }

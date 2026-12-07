@@ -1,0 +1,85 @@
+"use client";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import type { SalesDocItem } from "@dhagabook/shared";
+import { ApiError, sales, type DocFilter } from "../lib/api";
+import { downloadCsv } from "../lib/csv";
+import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, TabsBar, Tbl } from "./ds";
+import { useDebounced } from "./use-debounced";
+import { FilterMenu, PERIODS, periodRange, useParties, type Period } from "./sales-bits";
+import { useSession } from "../app/session";
+
+export interface ListCfg {
+  kind: "invoice" | "quotation" | "order" | "credit_note" | "bill";
+  title: string; sub: string; searchPh: string; empty: string;
+  newLabel?: string; newHref?: string; extra?: ReactNode;
+  tabs?: { id: string; label: string; f?: Partial<DocFilter>; drafts?: boolean }[];
+  who: "customer" | "vendor"; agents?: boolean; status?: { id: string; label: string; f?: Partial<DocFilter> }[]; allStatus?: string;
+  head: { label: string; right?: boolean }[]; csv: string[];
+  cells: (d: SalesDocItem) => ReactNode; csvRow: (d: SalesDocItem) => (string | number)[];
+  kpis?: ReactNode; canCreate: boolean;
+}
+
+/** The list screen every sales and purchase document shares: tiles, tabs, search, filters, table, row menu. */
+export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: SalesDocItem, reload: () => void) => ReactNode }) {
+  const s = useSession();
+  const [tab, setTab] = useState(cfg.tabs?.[0]?.id ?? "all");
+  const [q, setQ] = useState(""); const dq = useDebounced(q, 250);
+  const [period, setPeriod] = useState<Period>("month");
+  const [party, setParty] = useState("all"), [agent, setAgent] = useState("all"), [status, setStatus] = useState("all");
+  const people = useParties(cfg.who);
+  const agents = useParties("agent");
+  const [items, setItems] = useState<SalesDocItem[] | null>(null);
+  const [next, setNext] = useState<string | null>(null);
+  const [error, setError] = useState<string>();
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [tick, setTick] = useState(0);
+  const load = useCallback((cursor?: string) => {
+    const t = cfg.tabs?.find((x) => x.id === tab);
+    const st = cfg.status?.find((x) => x.id === status);
+    const f: DocFilter = { kind: cfg.kind, q: dq.trim() || undefined, ...periodRange(period), partyId: party === "all" ? undefined : party, agentId: agent === "all" ? undefined : agent, book: "gst", ...t?.f, ...st?.f, cursor };
+    if (t?.drafts) { delete f.from; delete f.to; }
+    const run = t?.drafts && (cfg.kind === "invoice" || cfg.kind === "bill") ? sales.drafts.list(s.team.id, cfg.kind, dq.trim()) : sales.list(s.team.id, f);
+    return run.then((p) => { setItems((c) => (cursor && c ? [...c, ...p.items] : p.items)); setNext(p.nextCursor); setError(undefined); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load. Try again."));
+  }, [s.team.id, cfg, tab, dq, period, party, agent, status]);
+  useEffect(() => { setItems(null); setSel(new Set()); void load(); }, [load, tick]);
+
+  const rows = items ?? [];
+  const allOn = rows.length > 0 && rows.every((r) => sel.has(r.id));
+  const exportCsv = () => downloadCsv(`${cfg.csv[0]!.toLowerCase()}s.csv`, [cfg.csv, ...(sel.size ? rows.filter((r) => sel.has(r.id)) : rows).map(cfg.csvRow)]);
+  const cols = cfg.head.length + 2;
+  return (
+    <>
+      <PageHead title={cfg.title} sub={cfg.sub}>
+        {cfg.extra}
+        {cfg.canCreate && cfg.newHref && <LinkBtn href={cfg.newHref} icon="plus">{cfg.newLabel}</LinkBtn>}
+      </PageHead>
+      {cfg.kpis}
+      {cfg.tabs && <TabsBar items={cfg.tabs} value={tab} onChange={setTab} />}
+      <div className="po-tools">
+        <div className="grp">
+          <SearchBox value={q} onChange={setQ} placeholder={cfg.searchPh} width={300} />
+          {!cfg.tabs?.find((x) => x.id === tab)?.drafts && <FilterMenu label="Period" value={period} options={PERIODS} onChange={(v) => setPeriod(v as Period)} />}
+          <FilterMenu label={cfg.who === "vendor" ? "All vendors" : "All customers"} value={party} options={[{ id: "all", label: cfg.who === "vendor" ? "All vendors" : "All customers" }, ...people.map((p) => ({ id: p.id, label: p.name }))]} onChange={setParty} />
+          {cfg.agents && <FilterMenu label="All agents" value={agent} options={[{ id: "all", label: "All agents" }, { id: "none", label: "Direct" }, ...agents.map((p) => ({ id: p.id, label: p.name }))]} onChange={setAgent} />}
+          {cfg.status && <FilterMenu label={cfg.allStatus ?? "All status"} value={status} options={[{ id: "all", label: cfg.allStatus ?? "All status" }, ...cfg.status.map((x) => ({ id: x.id, label: x.label }))]} onChange={setStatus} />}
+        </div>
+        <div className="grp">
+          <Btn kind="secondary" icon="download" onClick={exportCsv} disabled={rows.length === 0}>Export</Btn>
+          <button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button>
+        </div>
+      </div>
+      {error && <p className="err" role="alert">{error}</p>}
+      <Tbl min={680} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, ...cfg.head.map((h) => ({ label: h.label, right: h.right })), { label: "", w: 56 }]}>
+        {items === null && !error ? <tr><td colSpan={cols}><Empty>Loading…</Empty></td></tr>
+          : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{cfg.empty}</Empty></td></tr>
+          : rows.map((r) => (
+            <tr key={r.id}>
+              <td className="chkc"><input type="checkbox" aria-label="Select row" checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
+              {cfg.cells(r)}
+              {renderMenu(r, () => setTick((t) => t + 1))}
+            </tr>))}
+      </Tbl>
+      {next && <p style={{ textAlign: "center", margin: 0 }}><Btn kind="secondary" onClick={() => void load(next)}>Load more</Btn></p>}
+    </>
+  );
+}

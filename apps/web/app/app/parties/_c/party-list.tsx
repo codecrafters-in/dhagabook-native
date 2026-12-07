@@ -1,0 +1,87 @@
+"use client";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { PartyKind, PartyRow, PartySummary } from "@dhagabook/shared";
+import { ApiError, parties } from "../../../lib/api";
+import { downloadCsv } from "../../../lib/csv";
+import { useDebounced } from "../../../components/use-debounced";
+import { Btn, Card, Empty, Ico, Kpi, LinkBtn, PageHead, SearchBox, Sel, Tbl } from "../../../components/ds";
+import { useSession } from "../../session";
+import { maskGstin, rupee, shortDate } from "./fmt";
+
+const CFG: Record<PartyKind, { title: string; sub: string; one: string; head: string; owed: string }> = {
+  customer: { title: "Customers", sub: "Business and retail customers", one: "customer", head: "Customer", owed: "Owes you" },
+  vendor: { title: "Vendors", sub: "Mills and suppliers", one: "vendor", head: "Vendor", owed: "You owe" },
+  agent: { title: "Agents", sub: "Brokers who bring customers and earn commission", one: "agent", head: "Agent", owed: "" },
+  transporter: { title: "Transporters", sub: "Transport companies for e-way bills", one: "transporter", head: "Transporter", owed: "" },
+};
+
+export function PartyList({ kind }: { kind: PartyKind }) {
+  const c = CFG[kind], s = useSession();
+  const [q, setQ] = useState(""), [city, setCity] = useState(""), [agent, setAgent] = useState(""), [bal, setBal] = useState("");
+  const dq = useDebounced(q, 300);
+  const [items, setItems] = useState<PartyRow[] | null>(null), [next, setNext] = useState<string | null>(null);
+  const [sum, setSum] = useState<PartySummary | null>(null), [agents, setAgents] = useState<PartyRow[]>([]);
+  const [error, setError] = useState<string>();
+  const [sel, setSel] = useState<string[]>([]);
+  const ac = useRef<AbortController | null>(null);
+  const run = useCallback(async (cursor?: string) => {
+    ac.current?.abort(); const a = (ac.current = new AbortController());
+    try {
+      const p = await parties.list(s.team.id, { q: dq, kind, city, agentId: agent, hasBalance: bal, cursor }, a.signal);
+      setItems((cur) => (cursor && cur ? [...cur, ...p.items] : p.items)); setNext(p.nextCursor); setError(undefined);
+    } catch (e) { if (!a.signal.aborted) setError(e instanceof ApiError ? e.message : "Could not load."); }
+  }, [s.team.id, dq, kind, city, agent, bal]);
+  useEffect(() => { setItems(null); setSel([]); void run(); return () => ac.current?.abort(); }, [run]);
+  useEffect(() => { parties.kindSummary(s.team.id, kind).then(setSum, () => setSum(null)); }, [s.team.id, kind]);
+  useEffect(() => { if (kind === "customer") parties.list(s.team.id, { kind: "agent" }).then((p) => setAgents(p.items), () => undefined); }, [s.team.id, kind]);
+  const show = kind === "customer" || kind === "vendor";
+  const head = kind === "customer" ? ["Customer", "City", "GSTIN", "Agent", "Owes you", "Last bill"]
+    : kind === "vendor" ? ["Vendor", "City", "GSTIN", "Terms", "You owe", "Last bill"]
+    : kind === "agent" ? ["Agent", "City", "Commission", "Customers", "Sales this month", "Commission due"]
+    : ["Transporter", "City", "Transporter ID", "Phone", "Trips this month"];
+  const rightFrom = kind === "customer" || kind === "vendor" ? 4 : kind === "agent" ? 3 : 4;
+  const cells = (p: PartyRow): string[] => kind === "customer" ? [p.city || "–", maskGstin(p.gstin), p.agentName || "Direct", rupee(p.owes), shortDate(p.lastBill)]
+    : kind === "vendor" ? [p.city || "–", maskGstin(p.gstin), p.creditDays ? `Net ${p.creditDays}` : "Immediate", rupee(p.owe), shortDate(p.lastBill)]
+    : kind === "agent" ? [p.city || "–", `${p.commissionRate}% on ${p.commissionBasis === "billing" ? "billing" : "payment received"}`, String(p.customers), rupee(p.salesMonth), rupee(p.commissionDue)]
+    : [p.city || "–", maskGstin(p.gstin), p.phone || "–", "–"];
+  const exp = () => downloadCsv(`${c.title.toLowerCase()}.csv`, [head, ...(items ?? []).map((p) => [p.name, ...cells(p)])]);
+  const pick = sel.length ? (items ?? []).filter((p) => sel.includes(p.id)) : [];
+  return (
+    <>
+      <PageHead title={c.title} sub={c.sub}>
+        {s.can("parties", "create") && <><LinkBtn kind="secondary" icon="upload" href="/app/parties/import">Import</LinkBtn><LinkBtn icon="plus" href={`/app/parties/new?kind=${kind}`}>Add {c.one}</LinkBtn></>}
+      </PageHead>
+      {sum && <div className="kpis">
+        <Kpi tone="green" label={c.title} value={sum.count} note={kind === "customer" ? `${sum.business} business, ${sum.retail} retail` : kind === "vendor" ? "active this year" : kind === "agent" ? "active" : "saved"} testId="kpi-count" />
+        {kind === "customer" && <><Kpi tone="blue" label="Owe you" value={rupee(sum.owed)} note={`${sum.owedParties} parties`} /><Kpi tone="red" label="Overdue" value={rupee(sum.overdue)} note={`${sum.overdueParties} parties`} /></>}
+        {kind === "vendor" && <><Kpi tone="blue" label="You owe" value={rupee(sum.owed)} note={`${sum.owedParties} vendors`} /><Kpi tone="orange" label="Due this week" value={rupee(sum.dueWeek)} note={`${sum.dueWeekBills} ${sum.dueWeekBills === 1 ? "bill" : "bills"}`} /></>}
+        {kind === "agent" && <Kpi tone="orange" label="Commission due" value={rupee(sum.commissionDue)} note={`${sum.commissionAgents} agents`} />}
+      </div>}
+      <div className="flex sb">
+        <div className="pr-filters">
+          <SearchBox value={q} onChange={setQ} placeholder="Search name, phone or GSTIN" />
+          <Sel aria-label="All cities" value={city} onChange={(e) => setCity(e.target.value)}><option value="">All cities</option>{(sum?.cities ?? []).map((x) => <option key={x}>{x}</option>)}</Sel>
+          {kind === "customer" && <Sel aria-label="All agents" value={agent} onChange={(e) => setAgent(e.target.value)}><option value="">All agents</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>}
+          {show && <Sel aria-label="Has balance" value={bal} onChange={(e) => setBal(e.target.value)}><option value="">Has balance</option><option value="1">Has balance only</option></Sel>}
+        </div>
+        <div className="flex"><Btn kind="secondary" icon="download" onClick={exp}>Export</Btn><button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" /></button></div>
+      </div>
+      {error && <p className="err" role="alert">{error}</p>}
+      {!items ? <Card><div className="skel" style={{ height: 160 }} aria-busy="true" /></Card> : items.length === 0 ? <Card><Empty>No {c.title.toLowerCase()} found.</Empty></Card> : (
+        <Tbl min={760} head={[{ label: <input type="checkbox" aria-label="Select all" checked={sel.length === items.length} onChange={(e) => setSel(e.target.checked ? items.map((p) => p.id) : [])} />, w: 44 }, ...head.map((h, i) => ({ label: h, right: i >= rightFrom })), { label: "", w: 44 }]}>
+          {items.map((p) => (
+            <tr key={p.id}>
+              <td><input type="checkbox" aria-label="Select row" checked={sel.includes(p.id)} onChange={(e) => setSel(e.target.checked ? [...sel, p.id] : sel.filter((x) => x !== p.id))} /></td>
+              <td className="b"><Link href={`/app/parties/${p.id}`}>{p.name}</Link></td>
+              {cells(p).map((v, i) => <td key={i} className={i + 1 >= rightFrom ? "r" : undefined}>{v}</td>)}
+              <td><Link className="iconbtn" aria-label="Row actions" href={`/app/parties/${p.id}/edit`}><Ico n="more" /></Link></td>
+            </tr>
+          ))}
+        </Tbl>
+      )}
+      {pick.length > 0 && <p className="sub">{pick.length} selected</p>}
+      {next && <p style={{ textAlign: "center" }}><Btn kind="secondary" onClick={() => void run(next)}>Load more</Btn></p>}
+    </>
+  );
+}

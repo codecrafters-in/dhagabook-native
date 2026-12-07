@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants";
@@ -5,6 +6,7 @@ import { ModulesContainer, Reflector } from "@nestjs/core";
 import { RequestMethod } from "@nestjs/common";
 import { TENANT_RESOURCE } from "./common/tenant-resource";
 import { bootApi, type TestApi } from "./testing/api";
+import { extFixtures } from "./testing/ext-fixtures";
 
 /**
  * S1-AT-02 / S1.5: every route marked @TenantResource is replayed with team A's token against team B's ids.
@@ -57,8 +59,17 @@ describe("cross-tenant replay", () => {
     const bParty = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/parties`, { token: B.token, body: { name: "B Customer", kinds: ["customer"], phone: "9000000001" } })).body.id;
     const bOpen = (await api.call<{ openings: { id: string }[] }>("POST", `/teams/${B.teamId}/parties/${bParty}/openings`, { token: B.token, body: { type: "receivable", amount: 100, billDate: "2026-01-01" } })).body.openings[0]!.id;
     const bAcc = (await api.call<{ id: string }[]>("POST", `/teams/${B.teamId}/accounts`, { token: B.token, body: { name: "B Cash", kind: "cash" } })).body[0]!.id;
-    const fill: Record<string, string> = { ":partyId": bParty, ":openingId": bOpen, ":accountId": bAcc, ":id": B.teamId, ":tid": B.teamId, ":userId": B.userId, ":kind": "sizes", ":itemId": bSize, ":pid": bProd.id, ":vid": bProd.variants[0]!.id, ":imageId": bImg, ":plid": bList, ":docId": bList, ":bundleId": bList, ":payId": bList };
+    const fill: Record<string, string> = { ":partyId": bParty, ":openingId": bOpen, ":accountId": bAcc, ":id": B.teamId, ":tid": B.teamId, ":userId": B.userId, ":kind": "sizes", ":itemId": bSize, ":pid": bProd.id, ":vid": bProd.variants[0]!.id, ":imageId": bImg, ":plid": bList, ":docId": bList, ":bundleId": bList, ":payId": bList, ":poId": bList };
+    const bCat = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/categories`, { token: B.token, body: { name: "XT Category" } })).body.id;
+    const bGroup = (await api.call<{ id: string }[]>("GET", `/teams/${B.teamId}/option-groups`, { token: B.token })).body[0]!.id;
+    const bGodown = (await api.call<{ id: string }[]>("GET", `/teams/${B.teamId}/masters/godowns`, { token: B.token })).body[0]!.id;
+    const bRoll = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/rolls`, { token: B.token, body: { variantId: bProd.variants[0]!.id, godownId: bGodown, length: 50 } })).body.id;
+    // Counts, expenses and bank entries of B are not created here: a well-formed id that exists nowhere must be 404 for A as well.
+    Object.assign(fill, { ":section": "branding", ":cid": bCat, ":gid": bGroup, ":rid": bRoll, ":accId": bAcc, ":expId": randomUUID(), ":entryId": randomUUID() });
+    Object.assign(fill, await extFixtures(api, B));
     const before = (await api.call("GET", `/teams/${B.teamId}/members`, { token: B.token })).body;
+    const countOf = async (what: string) => (await api.call<{ items: unknown[] }>("GET", `/teams/${B.teamId}/${what}`, { token: B.token })).body.items.length;
+    const [prodsBefore, partiesBefore] = [await countOf("products"), await countOf("parties")];
     const failures: string[] = [];
     for (const r of discoverTenantRoutes(api)) {
       const params = r.path.match(/:\w+/g) ?? [];
@@ -72,8 +83,8 @@ describe("cross-tenant replay", () => {
     }
     expect(failures).toEqual([]);
     expect((await api.call("GET", `/teams/${B.teamId}/members`, { token: B.token })).body).toEqual(before);
-    expect((await api.call<{ items: unknown[] }>("GET", `/teams/${B.teamId}/products`, { token: B.token })).body.items).toHaveLength(1); // nothing of B's was deleted
-    expect((await api.call<{ items: unknown[] }>("GET", `/teams/${B.teamId}/parties`, { token: B.token })).body.items).toHaveLength(1);
+    expect((await api.call<{ items: unknown[] }>("GET", `/teams/${B.teamId}/products`, { token: B.token })).body.items).toHaveLength(prodsBefore); // nothing of B's was deleted
+    expect((await api.call<{ items: unknown[] }>("GET", `/teams/${B.teamId}/parties`, { token: B.token })).body.items).toHaveLength(partiesBefore);
   });
 
   it("without a token every tenant route is 401", async () => {

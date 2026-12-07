@@ -1,0 +1,160 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import type { AccountBalance, BankEntry, PartyListItem } from "@dhagabook/shared";
+import { ApiError, parties, payments } from "../../lib/api";
+import { parseCsv } from "../../lib/csv";
+import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl } from "../../components/ds";
+import { Modal, ModalActions, Pick, dmy, rs, today } from "../../components/acct-ui";
+import { useSession } from "../session";
+
+const TONES = ["green", "blue", "purple", "orange", "yellow"] as const;
+const fail = (e: unknown, d = "Something went wrong.") => (e instanceof ApiError ? e.message : d);
+const name = (a: AccountBalance) => (a.last4 ? `${a.name} •••• ${a.last4}` : a.name);
+
+function AddAccount({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const s = useSession();
+  const [f, setF] = useState({ name: "", kind: "bank", book: "gst", opening: "0", last4: "", note: "" });
+  const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
+  const up = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
+  async function save() {
+    if (!f.name.trim()) return setError("Enter a name");
+    setBusy(true); setError(undefined);
+    try {
+      const list = await parties.createAccount(s.team.id, { name: f.name.trim(), kind: f.kind, book: f.book, openingAmount: Number(f.opening) || 0 });
+      const made = list.find((a) => a.name.toLowerCase() === f.name.trim().toLowerCase());
+      if (made && (f.last4 || f.note)) await payments.setMeta(s.team.id, made.id, { last4: f.last4, note: f.note });
+      onDone();
+    } catch (e) { setError(fail(e, "Could not save.")); setBusy(false); }
+  }
+  return (
+    <Modal title="Add account" onClose={onClose} footer={<ModalActions onCancel={onClose} save="Save account" busy={busy} onSave={save} />}>
+      <div className="fgrid">
+        <Input label="Name" value={f.name} maxLength={80} onChange={(e) => up("name", e.target.value)} placeholder="State Bank" />
+        <Sel label="Type" value={f.kind} onChange={(e) => up("kind", e.target.value)}><option value="bank">Bank</option><option value="cash">Cash</option></Sel>
+        {s.team.ch && <Sel label="Book" value={f.book} onChange={(e) => up("book", e.target.value)}><option value="gst">GST</option><option value="ch">CH</option></Sel>}
+        <Input label="Opening balance" type="number" step="0.01" value={f.opening} onChange={(e) => up("opening", e.target.value)} />
+        <Input label="Last 4 digits" value={f.last4} maxLength={4} inputMode="numeric" onChange={(e) => up("last4", e.target.value.replace(/\D/g, ""))} />
+        <Input label="Note" value={f.note} maxLength={60} onChange={(e) => up("note", e.target.value)} placeholder="Shop counter" />
+      </div>
+      {error && <p className="err" role="alert">{error}</p>}
+    </Modal>
+  );
+}
+
+function Transfer({ accounts, onClose, onDone }: { accounts: AccountBalance[]; onClose: () => void; onDone: () => void }) {
+  const s = useSession();
+  const [from, setFrom] = useState(accounts[0]?.id ?? ""), [to, setTo] = useState(accounts[1]?.id ?? ""), [amount, setAmount] = useState(""), [date, setDate] = useState(today()), [note, setNote] = useState("");
+  const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
+  async function save() {
+    if (from === to) return setError("Choose two different accounts");
+    if (!(Number(amount) > 0)) return setError("Enter an amount");
+    setBusy(true); setError(undefined);
+    try { await payments.transfer(s.team.id, { fromAccountId: from, toAccountId: to, amount: Number(amount), date, note }); onDone(); } catch (e) { setError(fail(e, "Could not save.")); setBusy(false); }
+  }
+  return (
+    <Modal title="Transfer money" onClose={onClose} footer={<ModalActions onCancel={onClose} save="Transfer" busy={busy} onSave={save} />}>
+      <div className="fgrid">
+        <Sel label="From" value={from} onChange={(e) => setFrom(e.target.value)}>{accounts.map((a) => <option key={a.id} value={a.id}>{name(a)} ({rs(a.balance)})</option>)}</Sel>
+        <Sel label="To" value={to} onChange={(e) => setTo(e.target.value)}>{accounts.map((a) => <option key={a.id} value={a.id}>{name(a)}</option>)}</Sel>
+        <Input label="Amount" type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <Input label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+      </div>
+      <Input label="Note" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
+      {error && <p className="err" role="alert">{error}</p>}
+    </Modal>
+  );
+}
+
+/** Statement lines as CSV: date, text, amount (negative for money out). Dates as YYYY-MM-DD or DD/MM/YYYY. */
+function parseStatement(text: string) {
+  const out: { date: string; text: string; amount: number }[] = [];
+  for (const r of parseCsv(text)) {
+    const [d = "", t = "", a = ""] = r.map((x) => x.trim());
+    const m = d.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+    const date = m ? `${m[3]}-${m[2]!.padStart(2, "0")}-${m[1]!.padStart(2, "0")}` : d;
+    const amount = Number(a.replace(/,/g, ""));
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(amount) && amount !== 0) out.push({ date, text: t, amount });
+  }
+  return out;
+}
+
+function Import({ accounts, onClose, onDone }: { accounts: AccountBalance[]; onClose: () => void; onDone: () => void }) {
+  const s = useSession();
+  const [acc, setAcc] = useState(accounts[0]?.id ?? ""), [text, setText] = useState(""), [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
+  const rows = parseStatement(text);
+  async function save() {
+    if (!rows.length) return setError("No lines found. Use: date, text, amount");
+    setBusy(true);
+    try { await payments.importBank(s.team.id, { accountId: acc, rows }); onDone(); } catch (e) { setError(fail(e, "Could not import.")); setBusy(false); }
+  }
+  return (
+    <Modal title="Import statement" onClose={onClose} footer={<ModalActions onCancel={onClose} save={`Import ${rows.length} lines`} busy={busy} onSave={save} />}>
+      <Sel label="Bank account" value={acc} onChange={(e) => setAcc(e.target.value)}>{accounts.map((a) => <option key={a.id} value={a.id}>{name(a)}</option>)}</Sel>
+      <label className="fld">Statement file (CSV)<span className="box"><input type="file" accept=".csv,text/csv" aria-label="Statement file" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setText(await f.text()); }} /></span></label>
+      <label className="fld">Or paste lines<textarea className="area" aria-label="Statement lines" value={text} onChange={(e) => setText(e.target.value)} placeholder={"2026-12-07,UPI/Rajesh Garments,28640\n2026-12-04,DGVCL,-9860"} /><span className="hint">One line per entry: date, text, amount. Money out is negative.</span></label>
+      {error && <p className="err" role="alert">{error}</p>}
+    </Modal>
+  );
+}
+
+export default function CashBank() {
+  const s = useSession();
+  const [accs, setAccs] = useState<AccountBalance[] | null>(null), [entries, setEntries] = useState<BankEntry[]>([]), [error, setError] = useState<string>();
+  const [modal, setModal] = useState<"add" | "transfer" | "import" | null>(null), [pick, setPick] = useState<BankEntry | null>(null);
+  const load = useCallback(() => {
+    payments.balances(s.team.id).then(setAccs, (e) => setError(fail(e, "Could not load accounts.")));
+    payments.bankEntries(s.team.id).then(setEntries, () => undefined);
+  }, [s.team.id]);
+  useEffect(load, [load]);
+  const create = s.can("payments", "create"), edit = s.can("payments", "edit");
+  const banks = (accs ?? []).filter((a) => a.kind === "bank");
+  const sorted = [...(accs ?? [])].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "cash" ? -1 : 1));
+  const match = (e: BankEntry, v: string) => {
+    const done = (r: BankEntry[]) => { setEntries(r); load(); };
+    const bad = (x: unknown) => setError(fail(x, "Could not match."));
+    if (v === "party") return setPick(e);
+    if (v === "expense") return void payments.matchBank(s.team.id, e.id, { to: "expense", category: "Other" }).then(done, bad);
+    const c = e.candidates.find((x) => x.id === v);
+    if (c) void payments.matchBank(s.team.id, e.id, { to: "payment", id: c.id }).then(done, bad);
+  };
+  return (
+    <>
+      <PageHead title="Cash and bank" sub="Balances and reconciliation">
+        {edit && <Btn kind="secondary" icon="plus" onClick={() => setModal("add")}>Add account</Btn>}
+        {create && <Btn icon="swap" disabled={(accs?.length ?? 0) < 2} onClick={() => setModal("transfer")}>Transfer money</Btn>}
+      </PageHead>
+      {error && <p className="err" role="alert">{error}</p>}
+      <div className="kpis">
+        {!accs ? <Kpi tone="green" label="Loading" value="…" /> : sorted.length === 0 ? <Empty>No accounts yet. Add your cash and bank accounts.</Empty> : sorted.map((a, i) => (
+          <Kpi key={a.id} tone={TONES[i % TONES.length]!} label={name(a)} value={rs(a.balance)} note={a.kind === "cash" ? (a.note || "Cash in hand") : a.lastMatchedAt ? `Last matched ${dmy(a.lastMatchedAt)}` : "Not matched yet"} />
+        ))}
+      </div>
+      <Card title="Bank entries to match" action={create && banks.length > 0 ? <Btn kind="secondary" icon="upload" onClick={() => setModal("import")}>Import statement</Btn> : undefined}>
+        <Tbl min={640} head={[{ label: "Date" }, { label: "Bank text" }, { label: "Amount", right: true }, { label: "Match with" }]}>
+          {entries.length === 0 ? <tr><td colSpan={4}><Empty>Nothing to match. Import a bank statement to start.</Empty></td></tr> : entries.map((e) => (
+            <tr key={e.id}><td className="b">{dmy(e.date)}</td><td>{e.text}</td><td className="r">{rs(e.amount)}</td>
+              <td>{create ? <select className="cnt-in" style={{ width: 190, textAlign: "start" }} aria-label={`Match ${e.text}`} value="" onChange={(ev) => match(e, ev.target.value)}>
+                <option value="">Choose…</option>{e.candidates.map((c) => <option key={c.id} value={c.id}>{c.ref}</option>)}<option value="party">Pick a party</option>{e.amount < 0 && <option value="expense">Expense</option>}</select> : null}</td></tr>
+          ))}
+        </Tbl>
+      </Card>
+      {modal === "add" && <AddAccount onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />}
+      {modal === "transfer" && accs && <Transfer accounts={accs} onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />}
+      {modal === "import" && <Import accounts={banks} onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />}
+      {pick && <PartyMatch entry={pick} onClose={() => setPick(null)} onDone={(r) => { setPick(null); setEntries(r); load(); }} />}
+    </>
+  );
+}
+
+function PartyMatch({ entry, onClose, onDone }: { entry: BankEntry; onClose: () => void; onDone: (r: BankEntry[]) => void }) {
+  const s = useSession();
+  const [p, setP] = useState<PartyListItem | null>(null), [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
+  async function save() { if (!p) return setError("Choose a party"); setBusy(true); try { onDone(await payments.matchBank(s.team.id, entry.id, { to: "party", partyId: p.id })); } catch (e) { setError(fail(e)); setBusy(false); } }
+  return (
+    <Modal title={entry.amount > 0 ? "Record a receipt" : "Record a payment"} onClose={onClose} footer={<ModalActions onCancel={onClose} save="Save" busy={busy} onSave={save} />}>
+      <p className="sub" style={{ margin: 0 }}>{entry.text}: {rs(entry.amount)} on {dmy(entry.date)}</p>
+      <Pick label="Party" value={p?.name ?? ""} load={(q, sig) => parties.search(s.team.id, q.trim() || "a", undefined, sig)} text={(x) => x.name} onPick={setP} />
+      {error && <p className="err" role="alert">{error}</p>}
+    </Modal>
+  );
+}
