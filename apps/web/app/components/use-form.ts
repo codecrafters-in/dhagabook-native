@@ -6,8 +6,8 @@ import { ApiError } from "../lib/api";
 export function useSubmit(fn: () => Promise<void>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submit(e?: { preventDefault(): void }) {
+    e?.preventDefault();
     if (busy) return;
     setBusy(true); setError(undefined);
     try { await fn(); } catch (err) { setError(err instanceof ApiError ? err.message : "Could not reach the server. Check your connection."); }

@@ -1,42 +1,51 @@
 "use client";
 import Link from "next/link";
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
 
-export function AuthCard({ title, subtitle, children, footer }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode }) {
+export function Brand() { return <span className="brand"><span className="logo" aria-hidden="true">D</span>Dhagabook</span>; }
+
+export function AuthLayout({ title, subtitle, children, footer }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode }) {
   return (
-    <main style={{ minHeight: "100dvh", display: "grid", placeItems: "center", padding: 16 }}>
-      <div style={{ width: "100%", boxSizing: "border-box", maxWidth: 400, background: "var(--color-surface)", border: "1px solid var(--color-border)", borderRadius: 16, padding: 24 }}>
-        <p style={{ margin: 0, fontWeight: 700, color: "var(--color-primary)" }}>Dhagabook</p>
-        <h1 style={{ fontSize: 22, margin: "8px 0 4px" }}>{title}</h1>
-        {subtitle && <p style={{ margin: "0 0 16px", color: "var(--color-text-muted)", fontSize: 14 }}>{subtitle}</p>}
-        {children}
-        {footer && <div style={{ marginTop: 16, fontSize: 14, textAlign: "center", color: "var(--color-text-muted)" }}>{footer}</div>}
-      </div>
-    </main>
+    <div className="auth">
+      <aside className="auth-side" aria-hidden="true">
+        <Brand />
+        <h2>Billing, stock and parties for your textile business.</h2>
+        <p>One team, one shared set of books. Your data is private to your team.</p>
+        <ul><li>Shared with everyone on your team</li><li>Hidden from every other business</li><li>Fast on phones and slow networks</li></ul>
+      </aside>
+      <main className="auth-main">
+        <div className="card">
+          <Brand />
+          <h1>{title}</h1>
+          {subtitle && <p className="sub">{subtitle}</p>}
+          {children}
+          {footer && <div className="foot">{footer}</div>}
+        </div>
+      </main>
+    </div>
   );
 }
 
 export function Field({ label, error, ...p }: { label: string; error?: string } & InputHTMLAttributes<HTMLInputElement>) {
-  return (
-    <label style={{ display: "block", marginBottom: 12, fontSize: 13, fontWeight: 500 }}>
-      {label}
-      <input {...p} aria-invalid={!!error} style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: 4, minHeight: 44, padding: "0 12px", fontSize: 15, border: `1px solid ${error ? "var(--color-alert)" : "var(--color-border)"}`, borderRadius: 10, background: "#fff", color: "var(--color-text)" }} />
-    </label>
-  );
+  return <label className="field">{label}<input {...p} aria-invalid={!!error} /></label>;
 }
+export function Select({ label, children, ...p }: { label: string } & SelectHTMLAttributes<HTMLSelectElement>) {
+  return <label className="field">{label}<select {...p}>{children}</select></label>;
+}
+export function Button({ busy, variant, block, size, children, ...p }: { busy?: boolean; variant?: "ghost" | "danger"; block?: boolean; size?: "sm" } & ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button {...p} disabled={busy || p.disabled} className={["btn", variant, block && "block", size].filter(Boolean).join(" ")}>{busy ? "Please wait…" : children}</button>;
+}
+export function ErrorText({ children }: { children?: string }) { return children ? <p role="alert" className="err">{children}</p> : null; }
+export function Notice({ children }: { children?: ReactNode }) { return children ? <p role="status" className="ok">{children}</p> : null; }
+export function TextLink({ href, children }: { href: string; children: ReactNode }) { return <Link href={href}>{children}</Link>; }
+export function Skeleton({ w = "100%", h = 20 }: { w?: number | string; h?: number }) { return <div className="skel" style={{ width: w, height: h }} />; }
 
-export function Button({ busy, children, ...p }: { busy?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
-  return (
-    <button {...p} disabled={busy || p.disabled} style={{ width: "100%", minHeight: 44, border: 0, borderRadius: 10, fontSize: 15, fontWeight: 600, cursor: "pointer", background: "var(--color-primary)", color: "#fff", opacity: busy ? 0.7 : 1 }}>
-      {busy ? "Please wait…" : children}
-    </button>
-  );
-}
-
-export function ErrorText({ children }: { children?: string }) {
-  return children ? <p role="alert" style={{ color: "#A8324A", fontSize: 13, margin: "0 0 12px" }}>{children}</p> : null;
-}
-
-export function TextLink({ href, children }: { href: string; children: ReactNode }) {
-  return <Link href={href} style={{ color: "var(--color-primary)", fontWeight: 600 }}>{children}</Link>;
-}
+const paths = {
+  home: "M3 11l9-8 9 8M5 10v10h14V10",
+  team: "M16 19v-1a4 4 0 00-4-4H7a4 4 0 00-4 4v1M9.5 10a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM21 19v-1a4 4 0 00-3-3.9M16 3.1a3.5 3.5 0 010 6.8",
+  lock: "M6 11V8a6 6 0 1112 0v3M5 11h14v10H5z",
+  box: "M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8",
+  receipt: "M6 3h12v18l-3-2-3 2-3-2-3 2V3zM9 8h6M9 12h6",
+  users: "M17 20v-1a4 4 0 00-4-4H7a4 4 0 00-4 4v1M10 11a4 4 0 100-8 4 4 0 000 8z",
+} as const;
+export function Icon({ name }: { name: keyof typeof paths }) { return <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d={paths[name]} /></svg>; }

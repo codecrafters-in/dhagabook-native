@@ -3,7 +3,7 @@ import type { Client } from "pg";
 export interface RlsGap { table: string; problem: string }
 
 /** Identity and bookkeeping tables: not team data, no team_id, no RLS needed. */
-export const IDENTITY_TABLES = new Set(["users", "refresh_sessions", "otp_codes", "schema_migrations"]);
+export const IDENTITY_TABLES = new Set(["users", "refresh_sessions", "otp_codes", "dev_mail", "schema_migrations"]);
 /** The tenant root: has no team_id (its id is the team) but must still be protected by RLS. */
 export const TENANT_ROOT_TABLES = new Set(["teams"]);
 

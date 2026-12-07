@@ -28,6 +28,7 @@ export async function startTestDb(image = "postgres:18"): Promise<TestDb> {
     ALTER SCHEMA public OWNER TO app_owner;
     GRANT USAGE ON SCHEMA public TO app_user;
     ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_user;
+    ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO app_user;
     CREATE EXTENSION IF NOT EXISTS pg_trgm; CREATE EXTENSION IF NOT EXISTS pgcrypto;`);
   await admin.end();
   const as = (user: string, pw: string) => `postgres://${user}:${pw}@${container.getHost()}:${container.getPort()}/dhagabook_test`;
