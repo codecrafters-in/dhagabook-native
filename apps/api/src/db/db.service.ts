@@ -5,6 +5,8 @@ import { CONFIG, type AppConfig } from "../config";
 
 export interface TenantContext { userId: string; teamId: string | null; email: string | null }
 
+export interface TenantInfo { role: string | null; ch: boolean; chManager: boolean }
+
 export class TeamAccessError extends Error { constructor() { super("No access to this team"); } }
 
 const als = new AsyncLocalStorage<PoolClient>();
@@ -48,17 +50,19 @@ export class Db implements OnModuleDestroy {
    * Request transaction with row-level security context. When a team is requested, membership is verified
    * first (as the user); only then is app.team_id set. A removed member therefore loses access at once.
    */
-  tenant<T>(ctx: TenantContext, fn: (info: { role: string | null }) => Promise<T>): Promise<T> {
-    let role: string | null = null;
+  tenant<T>(ctx: TenantContext, fn: (info: TenantInfo) => Promise<T>): Promise<T> {
+    const info: TenantInfo = { role: null, ch: false, chManager: false };
     return this.inTx(async (c) => {
       await c.query("SELECT set_config('app.user_id', $1, true), set_config('app.user_email', $2, true), set_config('app.team_id', '', true)", [ctx.userId, ctx.email ?? ""]);
       if (ctx.teamId) {
-        const m = await c.query<{ role: string }>("SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2", [ctx.teamId, ctx.userId]);
-        if (!m.rows[0]) throw new TeamAccessError();
-        role = m.rows[0].role;
-        await c.query("SELECT set_config('app.team_id', $1, true)", [ctx.teamId]);
+        const m = await c.query<{ role: string; ch_access: boolean; ch_manager: boolean }>("SELECT role, ch_access, ch_manager FROM team_members WHERE team_id = $1 AND user_id = $2", [ctx.teamId, ctx.userId]);
+        const row = m.rows[0];
+        if (!row) throw new TeamAccessError();
+        const owner = row.role === "owner";
+        info.role = row.role; info.chManager = owner || row.ch_manager; info.ch = info.chManager || row.ch_access;
+        await c.query("SELECT set_config('app.team_id', $1, true), set_config('app.ch', $2, true)", [ctx.teamId, info.ch ? "on" : ""]);
       }
-    }, () => fn({ role }));
+    }, () => fn(info));
   }
 
   /** Run a query on the current request's transaction. */

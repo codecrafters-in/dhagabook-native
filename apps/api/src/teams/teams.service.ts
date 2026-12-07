@@ -5,6 +5,7 @@ import { randomToken, sha256 } from "../auth/crypto";
 import { MAILER, type Mailer } from "../auth/mailer";
 import { Db } from "../db/db.service";
 import type { AuthInfo } from "../auth/auth.guard";
+import { seedTeam } from "../settings/seed";
 
 const INVITE_DAYS = 7;
 
@@ -23,16 +24,19 @@ export class TeamsService {
   async create(a: AuthInfo, name: string): Promise<TokenPair & { team: TeamSummary }> {
     const t = await this.db.one<{ id: string }>("INSERT INTO teams (name, owner_id) VALUES ($1, $2) RETURNING id", [name, a.userId]);
     await this.db.q("INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, 'owner')", [t!.id, a.userId]);
+    // The creator is now a member, so the transaction may act as this team: copy the starting template into it.
+    await this.db.q("SELECT set_config('app.team_id', $1, true), set_config('app.ch', 'on', true)", [t!.id]);
+    await seedTeam(this.db, t!.id);
     const tokens = await this.auth.setActiveTeam(a.userId, a.sid, t!.id);
-    return { ...tokens, team: { id: t!.id, name, role: "owner" } };
+    return { ...tokens, team: { id: t!.id, name, role: "owner", ch: true, chManager: true } };
   }
 
   list(a: AuthInfo): Promise<TeamSummary[]> {
-    return this.db.q<TeamSummary>("SELECT t.id, t.name, m.role FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = $1 ORDER BY t.name", [a.userId]);
+    return this.db.q<TeamSummary>(`SELECT t.id, t.name, m.role, (m.role = 'owner' OR m.ch_access OR m.ch_manager) AS ch, (m.role = 'owner' OR m.ch_manager) AS "chManager" FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = $1 ORDER BY t.name`, [a.userId]);
   }
 
   async get(a: AuthInfo, id: string): Promise<TeamSummary> {
-    const t = await this.db.one<TeamSummary>("SELECT t.id, t.name, m.role FROM teams t JOIN team_members m ON m.team_id = t.id AND m.user_id = $2 WHERE t.id = $1", [id, a.userId]);
+    const t = await this.db.one<TeamSummary>(`SELECT t.id, t.name, m.role, (m.role = 'owner' OR m.ch_access OR m.ch_manager) AS ch, (m.role = 'owner' OR m.ch_manager) AS "chManager" FROM teams t JOIN team_members m ON m.team_id = t.id AND m.user_id = $2 WHERE t.id = $1`, [id, a.userId]);
     if (!t) throw new NotFoundException("Team not found");
     return t;
   }
@@ -45,7 +49,7 @@ export class TeamsService {
   async members(a: AuthInfo, id: string): Promise<MemberInfo[]> {
     this.requireActive(a, id);
     return this.db.q<MemberInfo>(
-      `SELECT u.id AS "userId", u.name, u.email, m.role FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 ORDER BY u.name`, [id]);
+      `SELECT u.id AS "userId", u.name, u.email, m.role, (m.role = 'owner' OR m.ch_access OR m.ch_manager) AS "chAccess", (m.role = 'owner' OR m.ch_manager) AS "chManager" FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 ORDER BY u.name`, [id]);
   }
 
   async invite(a: AuthInfo, id: string, email: string, role: Exclude<Role, "owner">): Promise<{ id: string }> {
@@ -60,6 +64,21 @@ export class TeamsService {
     const team = await this.db.one<{ name: string }>("SELECT name FROM teams WHERE id = $1", [id]);
     await this.mailer.send({ to: email, subject: `Join ${team?.name ?? "a team"} on Dhagabook`, text: `You were invited to join ${team?.name ?? "a team"} as ${role}. Accept: ${process.env.APP_URL ?? "http://localhost:3000"}/invite?token=${token}` });
     return { id: inv!.id };
+  }
+
+  /** Owner only: change a member's role and CH rights. CH Manager implies CH access. The owner's own row cannot change. */
+  async updateMember(a: AuthInfo, userId: string, p: { role?: Role; chAccess?: boolean; chManager?: boolean }): Promise<MemberInfo> {
+    if (a.role !== "owner") throw new ForbiddenException("Only the owner can change roles and CH rights");
+    const m = await this.db.one<{ role: string }>("SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2", [a.teamId, userId]);
+    if (!m) throw new NotFoundException("Member not found");
+    if (m.role === "owner") throw new ForbiddenException("The owner's role cannot be changed");
+    const chManager = p.chManager;
+    const chAccess = chManager ? true : p.chAccess;
+    await this.db.q(
+      "UPDATE team_members SET role = coalesce($3, role), ch_access = coalesce($4, ch_access) OR coalesce($5, ch_manager), ch_manager = coalesce($5, ch_manager) WHERE team_id = $1 AND user_id = $2",
+      [a.teamId, userId, p.role ?? null, chAccess ?? null, chManager ?? null]);
+    const list = await this.members(a, a.teamId!);
+    return list.find((x) => x.userId === userId)!;
   }
 
   async removeMember(a: AuthInfo, id: string, userId: string): Promise<void> {

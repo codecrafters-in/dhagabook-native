@@ -1,6 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
-import { AcceptInviteSchema, CreateTeamSchema, InviteSchema } from "@dhagabook/shared";
+import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Req } from "@nestjs/common";
+import { AcceptInviteSchema, CreateTeamSchema, InviteSchema, MemberPatchSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
+import { Can } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
 import { parse } from "../common/zod";
 import { TeamsService } from "./teams.service";
@@ -20,6 +21,10 @@ export class TeamsController {
   @TenantResource() @Get("teams/:id/members") members(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.members(r.auth, id); }
   @TenantResource() @Post("teams/:id/invites") invite(@Req() r: AuthedRequest, @Param("id", uuid) id: string, @Body() b: unknown) {
     const x = parse(InviteSchema, b); return this.teams.invite(r.auth, id, x.email, x.role);
+  }
+  @TenantResource() @Can("team", "edit") @Patch("teams/:id/members/:userId") updateMember(@Req() r: AuthedRequest, @Param("id", uuid) id: string, @Param("userId", uuid) userId: string, @Body() b: unknown) {
+    if (r.auth.teamId !== id) throw new NotFoundException("Team not found");
+    return this.teams.updateMember(r.auth, userId, parse(MemberPatchSchema, b));
   }
   @TenantResource() @Delete("teams/:id/members/:userId") @HttpCode(204) async remove(@Req() r: AuthedRequest, @Param("id", uuid) id: string, @Param("userId", uuid) userId: string) {
     await this.teams.removeMember(r.auth, id, userId);
