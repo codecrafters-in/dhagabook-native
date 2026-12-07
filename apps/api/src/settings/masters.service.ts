@@ -30,6 +30,8 @@ export class MastersService {
 
   async create(kind: MasterKind, teamId: string, body: Record<string, unknown>): Promise<MasterItem> {
     const { extra } = this.cols(kind);
+    // New items go to the end of the list unless the caller says otherwise.
+    if (body.sort === undefined) body = { ...body, sort: (await this.db.one<{ n: number }>(`SELECT coalesce(max(sort) + 1, 0)::int AS n FROM ${CFG[kind].table}`))!.n };
     const fields = ["name", "sort", ...extra.map(([f]) => f)].filter((f) => body[f] !== undefined);
     const colOf = (f: string) => (f === "name" || f === "sort" ? f : CFG[kind].extra[f]!);
     const sql = `INSERT INTO ${CFG[kind].table} (team_id, ${fields.map(colOf).join(", ")}) VALUES ($1, ${fields.map((_, i) => `$${i + 2}`).join(", ")}) RETURNING id`;

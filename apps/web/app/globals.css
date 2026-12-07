@@ -52,7 +52,7 @@ h1,h2,h3{margin:0;line-height:1.25}
 .nav a{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:10px;color:var(--color-text-muted);font-weight:500}
 .nav a:hover{background:var(--color-primary-tint);text-decoration:none}
 .nav a[aria-current=page]{background:var(--color-primary-tint);color:var(--color-primary);font-weight:600}
-.tabbar{position:fixed;inset:auto 0 0 0;display:grid;grid-template-columns:repeat(3,1fr);background:var(--color-surface);border-top:1px solid var(--color-border);padding:6px 8px calc(6px + env(safe-area-inset-bottom));z-index:5}
+.tabbar{position:fixed;inset:auto 0 0 0;display:grid;background:var(--color-surface);border-top:1px solid var(--color-border);padding:6px 8px calc(6px + env(safe-area-inset-bottom));z-index:5}
 .tabbar a{display:grid;justify-items:center;gap:2px;min-height:48px;font-size:11px;color:var(--color-text-muted);font-weight:500;border-radius:10px;align-content:center}
 .tabbar a[aria-current=page]{color:var(--color-primary);background:var(--color-primary-tint)}
 .ico{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -80,3 +80,13 @@ h1,h2,h3{margin:0;line-height:1.25}
 @media(prefers-reduced-motion:reduce){.skel{animation:none}.btn{transition:none}}
 .mail{white-space:pre-wrap;word-break:break-word;font-size:13px;background:var(--color-bg);border-radius:10px;padding:10px 12px;margin:6px 0 0}
 .code{font-size:22px;letter-spacing:.2em;font-weight:700}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+.seg a{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--color-border);background:#fff;color:var(--color-text-muted);font-size:13px;font-weight:500}
+.seg a[aria-current=page]{background:var(--color-primary-tint);color:var(--color-primary);border-color:var(--color-primary);text-decoration:none}
+.inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.inline input,.inline select{min-height:36px;padding:0 10px;font:inherit;border:1px solid var(--color-border);border-radius:8px;background:#fff;color:var(--color-text);min-width:0}
+.chk{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+.chk input{width:18px;height:18px}
+.swatch{display:inline-block;width:18px;height:18px;border-radius:50%;border:1px solid var(--color-border);vertical-align:middle}
+.arch{opacity:.55}
+@media(max-width:899px){.tabbar{overflow-x:auto}}

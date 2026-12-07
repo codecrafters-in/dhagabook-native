@@ -6,13 +6,15 @@ import type { TeamSummary } from "@dhagabook/shared";
 import { ApiError, auth, teams, tokens } from "../lib/api";
 import { AuthLayout, Brand, Button, ErrorText, Field, Icon, Skeleton } from "../components/ui";
 import { useSubmit } from "../components/use-form";
-import { SessionCtx, type Session } from "./session";
+import { canDo, SessionCtx, type Session } from "./session";
+import { LanguageSwitch, useI18n } from "../lib/i18n";
 
 type Raw = { userId: string; email: string; emailVerified: boolean; teamId: string | null; list: TeamSummary[] };
-const NAV = [{ href: "/app", label: "Home", icon: "home" }, { href: "/app/team", label: "Team", icon: "team" }, { href: "/app/security", label: "Security", icon: "lock" }] as const;
+
 
 export default function Shell({ children }: { children: ReactNode }) {
   const r = useRouter();
+  const { t } = useI18n();
   const path = usePathname();
   const [raw, setRaw] = useState<Raw | null>(null);
   const [name, setName] = useState("");
@@ -49,8 +51,17 @@ export default function Shell({ children }: { children: ReactNode }) {
     );
   }
 
-  const session: Session = { email: raw.email, emailVerified: raw.emailVerified, userId: raw.userId, team, teams: raw.list, reload: load };
-  const links = NAV.map((n) => <Link key={n.href} href={n.href} aria-current={path === n.href ? "page" : undefined}><Icon name={n.icon} />{n.label}</Link>);
+  const can: Session["can"] = (m, a) => canDo(team.role, m, a);
+  const session: Session = { email: raw.email, emailVerified: raw.emailVerified, userId: raw.userId, team, teams: raw.list, reload: load, can };
+  // Menus are hidden when the role or CH right is missing; the API refuses the same requests regardless.
+  const nav = [
+    { href: "/app", label: t("nav.home"), icon: "home" as const, show: true },
+    { href: "/app/team", label: t("nav.team"), icon: "team" as const, show: true },
+    { href: "/app/ch", label: t("nav.ch"), icon: "book" as const, show: team.ch },
+    { href: "/app/settings/company", label: t("nav.settings"), icon: "gear" as const, show: can("settings", "view") || can("masters", "edit"), match: "/app/settings" },
+    { href: "/app/security", label: t("nav.security"), icon: "lock" as const, show: true },
+  ].filter((n) => n.show);
+  const links = nav.map((n) => <Link key={n.href} href={n.href} aria-current={(n.match ?? n.href) === "/app" ? (path === "/app" ? "page" : undefined) : path.startsWith(n.match ?? n.href) ? "page" : undefined}><Icon name={n.icon} />{n.label}</Link>);
   const signOut = async () => { await auth.logOut(); r.replace("/login"); };
   return (
     <SessionCtx.Provider value={session}>
@@ -60,14 +71,15 @@ export default function Shell({ children }: { children: ReactNode }) {
           <nav className="nav" aria-label="Main">{links}</nav>
           <div style={{ marginTop: "auto" }}>
             <p className="muted" style={{ fontSize: 13, margin: "0 0 8px", overflowWrap: "anywhere" }}>{raw.email}</p>
-            <Button variant="ghost" block size="sm" onClick={signOut}>Sign out</Button>
+            <div style={{ marginBottom: 8 }}><LanguageSwitch /></div>
+            <Button variant="ghost" block size="sm" onClick={signOut}>{t("nav.signout")}</Button>
           </div>
         </aside>
         <div>
-          <header className="top"><Brand /><Button variant="ghost" size="sm" onClick={signOut}>Sign out</Button></header>
+          <header className="top"><Brand /><span style={{ display: "flex", gap: 8, alignItems: "center" }}><LanguageSwitch /><Button variant="ghost" size="sm" onClick={signOut}>{t("nav.signout")}</Button></span></header>
           <main className="content">{children}</main>
         </div>
-        <nav className="tabbar" aria-label="Main">{links}</nav>
+        <nav className="tabbar" aria-label="Main" style={{ gridTemplateColumns: `repeat(${nav.length}, 1fr)` }}>{links}</nav>
       </div>
     </SessionCtx.Provider>
   );

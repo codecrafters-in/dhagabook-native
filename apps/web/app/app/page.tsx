@@ -4,6 +4,7 @@ import { useState } from "react";
 import { auth } from "../lib/api";
 import { Button, Icon, Notice } from "../components/ui";
 import { useSubmit } from "../components/use-form";
+import { useI18n } from "../lib/i18n";
 import { useSession } from "./session";
 
 const SOON = [
@@ -14,12 +15,13 @@ const SOON = [
 
 export default function Dashboard() {
   const s = useSession();
+  const { t } = useI18n();
   const [sent, setSent] = useState(false);
   const resend = useSubmit(async () => { await auth.resendVerification(); setSent(true); });
   return (
     <>
       <div className="page-h">
-        <div><p className="muted" style={{ margin: 0 }}>Welcome</p><h1>{s.team.name}</h1></div>
+        <div><p className="muted" style={{ margin: 0 }}>{t("home.welcome")}</p><h1>{s.team.name}</h1></div>
         <span className="badge">{s.team.role}</span>
       </div>
       {!s.emailVerified && (
@@ -30,15 +32,15 @@ export default function Dashboard() {
         </div>
       )}
       <div className="card" style={{ marginBottom: 16 }}>
-        <h2 style={{ fontSize: 17 }}>Your team is ready</h2>
+        <h2 style={{ fontSize: 17 }}>{t("home.ready")}</h2>
         <p className="muted" style={{ margin: "6px 0 14px" }}>Invite your people. Everything you add here is visible to your team only.</p>
-        <Link href="/app/team" className="btn">Invite teammates</Link>
+        <Link href="/app/team" className="btn">{t("home.invite")}</Link>
       </div>
       <div className="grid c3">
         {SOON.map((c) => (
           <div key={c.title} className="card tile">
             <span className="i"><Icon name={c.icon} /></span>
-            <div><h3>{c.title}<span className="soon">Soon</span></h3><p className="muted">{c.text}</p></div>
+            <div><h3>{c.title}<span className="soon">{t("home.soon")}</span></h3><p className="muted">{c.text}</p></div>
           </div>
         ))}
       </div>
