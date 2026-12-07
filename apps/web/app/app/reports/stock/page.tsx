@@ -1,0 +1,38 @@
+"use client";
+import { useEffect, useState } from "react";
+import type { StockByCategory } from "@dhagabook/shared";
+import { ApiError, api, reports } from "../../../lib/api";
+import { downloadCsv } from "../../../lib/csv";
+import { Btn, Card, Empty, Ico, PageHead, Sel, Tbl } from "../../../components/ds";
+import { longDate, rupee } from "../../parties/_c/fmt";
+import { useSession } from "../../session";
+
+const n = (v: number) => v.toLocaleString("en-IN");
+export default function ReportStock() {
+  const s = useSession();
+  const [g, setG] = useState(""), [gs, setGs] = useState<{ id: string; name: string }[]>([]), [rows, setRows] = useState<StockByCategory[] | null>(null), [error, setError] = useState<string>();
+  useEffect(() => { api<{ id: string; name: string }[]>(`/teams/${s.team.id}/masters/godowns`, { auth: true }).then(setGs, () => undefined); }, [s.team.id]);
+  useEffect(() => { setRows(null); reports.stockByCategory(s.team.id, g || undefined).then((r) => { setRows(r); setError(undefined); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load.")); }, [s.team.id, g]);
+  const sum = (k: "onHand" | "value" | "sold30") => (rows ?? []).reduce((t, r) => t + r[k], 0);
+  const days = sum("sold30") > 0 ? Math.round((sum("onHand") / sum("sold30")) * 30) : null;
+  return (
+    <>
+      <PageHead title="Stock summary" sub="On hand, value and movement by category" crumbs={[{ href: "/app/reports", label: "Reports" }, { label: "Stock summary" }]}>
+        <Btn kind="secondary" icon="download" disabled={!rows?.length} onClick={() => rows && downloadCsv("stock-summary.csv", [["Category", "On hand (m)", "Value", "Sold last 30 days (m)", "Days of stock"], ...rows.map((r) => [r.category, r.onHand, r.value, r.sold30, r.days ?? ""])])}>Export</Btn>
+        <Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn>
+      </PageHead>
+      <div className="pr-filters">
+        <span className="tbtn"><Ico n="calendar" size={18} />As on {longDate(new Date().toISOString().slice(0, 10))}</span>
+        <Sel aria-label="All godowns" value={g} onChange={(e) => setG(e.target.value)}><option value="">All godowns</option>{gs.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel>
+        <span className="pill grey">Group by category</span>
+      </div>
+      {error && <p className="err" role="alert">{error}</p>}
+      {!rows ? <Card><div className="skel" style={{ height: 140 }} aria-busy="true" /></Card> : rows.length === 0 ? <Card><Empty>No stock yet.</Empty></Card> : (
+        <Tbl min={640} head={[{ label: "Category" }, { label: "On hand (m)", right: true }, { label: "Value", right: true }, { label: "Sold last 30 days (m)", right: true }, { label: "Days of stock", right: true }]}
+          foot={<tfoot><tr><td>All categories</td><td className="r">{n(sum("onHand"))}</td><td className="r">{rupee(sum("value"))}</td><td className="r">{n(sum("sold30"))}</td><td className="r">{days ?? "–"}</td></tr></tfoot>}>
+          {rows.map((r) => <tr key={r.category}><td className="b">{r.category}</td><td className="r">{n(r.onHand)}</td><td className="r">{rupee(r.value)}</td><td className="r">{n(r.sold30)}</td><td className="r">{r.days ?? "–"}</td></tr>)}
+        </Tbl>
+      )}
+    </>
+  );
+}

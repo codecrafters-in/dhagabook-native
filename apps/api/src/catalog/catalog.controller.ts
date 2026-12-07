@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
-import { ImportSchema, PricelistItemsSchema, PricelistSchema, ProductCreateSchema, ProductListQuerySchema, ProductPatchSchema, VariantCreateSchema, VariantPatchSchema } from "@dhagabook/shared";
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
+import { CategoryCreateSchema, CategoryPatchSchema, ImportSchema, MatrixAddSchema, OptionGroupSchema, OptionValueSchema, PHOTO_SLOTS, PricelistItemsSchema, PricelistSchema, ProductCreateSchema, ProductListQuerySchema, ProductPatchSchema, VariantCreateSchema, VariantPatchSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
@@ -45,7 +45,34 @@ export class CatalogController {
   async removeVariant(@Param("vid", uuid) id: string) { await this.products.removeVariant(id); }
 
   @TenantResource() @Can("products", "edit") @Post("products/:pid/images")
-  addImage(@Req() r: AuthedRequest, @Param("pid", uuid) id: string, @Body() body: Buffer) { return this.products.addImage(r.auth.teamId!, id, body); }
+  addImage(@Req() r: AuthedRequest, @Param("pid", uuid) id: string, @Body() body: Buffer, @Query("slot") slot?: string) {
+    if (slot && !(PHOTO_SLOTS as readonly string[]).includes(slot)) throw new BadRequestException("Slot is front, back, draped or label");
+    return this.products.addImage(r.auth.teamId!, id, body, (slot ?? "") as "" | (typeof PHOTO_SLOTS)[number]);
+  }
+
+  @TenantResource() @Can("products", "create") @Post("products/:pid/matrix")
+  addToMatrix(@Req() r: AuthedRequest, @Param("pid", uuid) id: string, @Body() b: unknown) { return this.products.addToMatrix(r.auth.teamId!, id, parse(MatrixAddSchema, b)); }
+
+  @TenantResource() @Can("products", "view") @Get("products/:pid/pricelists")
+  productPricelists(@Param("pid", uuid) id: string) { return this.products.productPricelists(id); }
+
+  @TenantResource() @Can("products", "view") @Get("categories")
+  categories() { return this.products.categories(); }
+  @TenantResource() @Can("products", "create") @Post("categories")
+  createCategory(@Req() r: AuthedRequest, @Body() b: unknown) { return this.products.createCategory(r.auth.teamId!, parse(CategoryCreateSchema, b)); }
+  @TenantResource() @Can("products", "edit") @Patch("categories/:cid")
+  updateCategory(@Param("cid", uuid) id: string, @Body() b: unknown) { return this.products.updateCategory(id, parse(CategoryPatchSchema, b)); }
+
+  @TenantResource() @Can("products", "view") @Get("option-groups")
+  optionGroups(@Req() r: AuthedRequest) { return this.products.optionGroups(r.auth.teamId!); }
+  @TenantResource() @Can("products", "create") @Post("option-groups")
+  createOptionGroup(@Req() r: AuthedRequest, @Body() b: unknown) { return this.products.createOptionGroup(r.auth.teamId!, parse(OptionGroupSchema, b)); }
+  @TenantResource() @Can("products", "edit") @Patch("option-groups/:gid")
+  updateOptionGroup(@Req() r: AuthedRequest, @Param("gid", uuid) id: string, @Body() b: unknown) { return this.products.updateOptionGroup(r.auth.teamId!, id, parse(OptionGroupSchema.partial(), b)); }
+  @TenantResource() @Can("products", "edit") @Post("option-groups/:gid/values")
+  addOptionValue(@Req() r: AuthedRequest, @Param("gid", uuid) id: string, @Body() b: unknown) { return this.products.addOptionValue(r.auth.teamId!, id, parse(OptionValueSchema, b).name); }
+  @TenantResource() @Can("products", "edit") @Delete("option-values/:vid")
+  removeOptionValue(@Req() r: AuthedRequest, @Param("vid", uuid) id: string) { return this.products.removeOptionValue(r.auth.teamId!, id); }
 
   @TenantResource() @Can("products", "edit") @Delete("images/:imageId") @HttpCode(204)
   async removeImage(@Param("imageId", uuid) id: string) { await this.products.removeImage(id); }

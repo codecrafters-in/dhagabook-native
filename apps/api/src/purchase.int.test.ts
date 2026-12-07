@@ -20,7 +20,7 @@ beforeAll(async () => {
   o = await api.newOwner("purch");
   const sizes = Object.fromEntries((await get<Named[]>("/masters/sizes")).body.map((x) => [x.name, x.id]));
   godown = (await get<Named[]>("/masters/godowns")).body[0]!.id;
-  vS = (await post("/products", { designNo: "K-1", name: "Kurta", sizeIds: [sizes.S] })).body.variants[0].id;
+  vS = (await post("/products", { designNo: "K-1", name: "Kurta", sizeIds: [sizes["44 inch"]] })).body.variants[0].id;
   vendor = (await post("/parties", { name: "Surat Mills", kinds: ["vendor"], phone: "9400000001" })).body.id;
   customer = (await post("/parties", { name: "A customer", kinds: ["customer"], phone: "9400000002" })).body.id;
   await post("/accounts", { name: "Cash", kind: "cash", book: "gst", openingAmount: 100000 });
@@ -34,8 +34,8 @@ describe("purchase bill (S10)", () => {
     const r = await bill(10);
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ kind: "bill", book: "gst", subtotal: 5000, tax: 600, total: 5600 });
-    expect(r.body.number).toMatch(/^FT\/PB\//);
-    expect(r.body.note).toContain("Vendor bill V-1");
+    expect(r.body.number).toMatch(/^PB-/);
+    expect(r.body.vendorBillNo).toBe("V-1");
     expect(await stockOf()).toBe(10);
     expect((await post("/purchase/bills", { partyId: customer, godownId: godown, lines: [{ variantId: vS, qty: 1, rate: 1, taxPct: 0 }] })).status).toBe(400);
     const clerk = await api.joinTeam(o, "pclerk", "salesperson");
@@ -63,7 +63,7 @@ describe("pay vendor, ledger, ageing (S10)", () => {
     const r = await post<PaymentInfo>("/payments", { kind: "payment", partyId: v, accountId: cash, amount: 1500 }, o, { "idempotency-key": key() });
     expect(r.status).toBe(201);
     expect(r.body.allocations.map((a) => [a.target, a.amount])).toEqual([["opening", 1000], ["invoice", 500]]);
-    expect(r.body.number).toMatch(/^FT\/PV\//);
+    expect(r.body.number).toMatch(/^PV-/);
     const open = (await get<OpenBill[]>(`/parties/${v}/open-bills?book=gst&kind=payment`)).body;
     expect(open).toHaveLength(1); expect(open[0]).toMatchObject({ outstanding: 500 });
     const l = (await get<{ rows: LedgerRow[]; closing: number }>(`/parties/${v}/ledger?book=gst`)).body;

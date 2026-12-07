@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
-import { gstinCheckChar, type AgeingRow, type ImportResult, type PartyDetail, type PartyPage } from "@dhagabook/shared";
+import { gstinCheckChar, type AgeingRow, type ImportResult, type PartyDetail, type PartyPage, type PartySummary } from "@dhagabook/shared";
 import { Db } from "./db/db.service";
 import { bootApi, type TestApi } from "./testing/api";
 
@@ -171,5 +171,38 @@ describe("who may do what", () => {
     expect(made.status).toBe(201);
     expect((await api.call("DELETE", `${T()}/parties/${made.body.id}`, { token: sales.token })).status).toBe(403);
     expect((await api.call("GET", `${T()}/reports/ageing`, { token: staff.token })).status).toBe(403);
+  });
+});
+
+describe("party profile, lists and summaries (UI rebuild)", () => {
+  it("saves every design field, the opening balance, and shows balances in the lists", async () => {
+    const t = await api.newOwner("prof");
+    const agent = (await post("/parties", { name: "Rakesh Bhai", kinds: ["agent"], phone: nextPhone(), city: "Surat", commissionRate: 2, commissionBasis: "payment" }, t)).body;
+    const made = await post("/parties", {
+      name: "Mehta Fabrics", kinds: ["customer"], gstin: gstin("27ABCDE1234F1Z"), pan: "abcde1234f", contactPerson: "Dinesh Mehta", phone: nextPhone(), email: "a@mehta.in", address: "Crawford Market", city: "Mumbai", pincode: "400003",
+      deliveryAddress: "Godown 4", creditDays: 30, creditLimit: 500000, agentId: agent.id, bankAccountName: "Mehta", bankAccountNo: "123456789", bankIfsc: "hdfc0001234",
+      extra: [{ label: "Market or shop no", value: "Block C, Shop 14" }], opening: { amount: 102000, type: "receivable" },
+    }, t);
+    expect(made.status).toBe(201);
+    const d = made.body as PartyDetail;
+    expect(d).toMatchObject({ pan: "ABCDE1234F", contactPerson: "Dinesh Mehta", deliveryAddress: "Godown 4", creditLimit: 500000, bankIfsc: "HDFC0001234", agentName: "Rakesh Bhai", owes: 102000, owe: 0, receivable: 102000 });
+    expect(d.extra).toEqual([{ label: "Market or shop no", value: "Block C, Shop 14" }]);
+    // editing the opening balance replaces the one bill instead of adding another
+    const up = await api.call<PartyDetail>("PATCH", `${T(t)}/parties/${d.id}`, { token: t.token, body: { opening: { amount: 90000, type: "receivable" } } });
+    expect(up.body).toMatchObject({ owes: 90000 }); expect(up.body.openings).toHaveLength(1);
+    expect((await api.call("PATCH", `${T(t)}/parties/${d.id}`, { token: t.token, body: { opening: { amount: 0, type: "receivable" } } })).body).toMatchObject({ owes: 0, openings: [] });
+    await api.call("PATCH", `${T(t)}/parties/${d.id}`, { token: t.token, body: { opening: { amount: 90000, type: "receivable" } } });
+    expect((await post("/parties", { name: "Bad PAN", kinds: ["customer"], pan: "123" }, t)).status).toBe(400);
+    const list = (await api.call<PartyPage>("GET", `${T(t)}/parties?kind=customer&hasBalance=1&city=mumbai`, { token: t.token })).body;
+    expect(list.items).toHaveLength(1);
+    expect(list.items[0]).toMatchObject({ name: "Mehta Fabrics", owes: 90000, agentName: "Rakesh Bhai", lastBill: null });
+    expect((await api.call<PartyPage>("GET", `${T(t)}/parties?agentId=${agent.id}`, { token: t.token })).body.items).toHaveLength(1);
+    const sum = (await api.call<PartySummary>("GET", `${T(t)}/parties/summary?kind=customer`, { token: t.token })).body;
+    expect(sum).toMatchObject({ count: 1, business: 1, retail: 0, owed: 90000, owedParties: 1, cities: ["Mumbai"] });
+    expect(sum.overdue).toBeGreaterThan(0); // the opening bill is dated at the start of the financial year
+    expect((await api.call("GET", `${T(t)}/parties/summary?kind=nonsense`, { token: t.token })).status).toBe(404);
+    const agents = (await api.call<PartyPage>("GET", `${T(t)}/parties?kind=agent`, { token: t.token })).body.items;
+    expect(agents[0]).toMatchObject({ customers: 1, commissionRate: 2 });
+    expect((await api.call("GET", `${T(t)}/parties/${d.id}/items-bought`, { token: t.token })).body).toEqual([]);
   });
 });

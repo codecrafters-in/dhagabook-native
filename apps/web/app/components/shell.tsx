@@ -10,7 +10,7 @@ import type { IconName } from "./icons";
 /** The menu, exactly as in the design (Dashboard.dc.html). `mod` gates the entry by role; the API refuses the same requests anyway. */
 type Leaf = { href: string; label: string };
 type Group = { id: string; label: string; icon: IconName; mod?: Module; items: Leaf[] } | { id: string; label: string; icon: IconName; mod?: Module; href: string };
-export const MENU: Group[] = [
+const MENU: Group[] = [
   { id: "home", label: "Home", icon: "home", href: "/app" },
   { id: "sales", label: "Sales", icon: "receipt", mod: "sales", items: [
     { href: "/app/quotations", label: "Quotations" }, { href: "/app/sales-orders", label: "Sales orders" }, { href: "/app/invoices", label: "Invoices" },
@@ -54,11 +54,11 @@ export function Sidebar({ path, session, onNavigate }: { path: string; session: 
       </Link>
       <nav aria-label="Menu" style={{ display: "contents" }}>
         {groups.map((g) => "href" in g ? (
-          <Link key={g.id} href={g.href} className="nv" aria-current={on(path, g.href) ? "page" : undefined} onClick={onNavigate}><Ico n={g.icon} /><span className="lbl">{g.label}</span></Link>
+          <Link key={g.id} href={g.href} className="nv" aria-current={on(path, g.href) ? "page" : undefined} onClick={onNavigate}><Ico n={g.icon} /><span className="nvl">{g.label}</span></Link>
         ) : (
           <div key={g.id} style={{ display: "contents" }}>
             <button type="button" className={`nv${activeGroup === g.id ? " on" : ""}`} aria-expanded={!!open[g.id]} onClick={() => setOpen((o) => ({ ...o, [g.id]: !o[g.id] }))}>
-              <Ico n={g.icon} /><span className="lbl">{g.label}</span><Ico n="chevron" size={16} className="cv" />
+              <Ico n={g.icon} /><span className="nvl">{g.label}</span><Ico n="chevron" size={16} className="cv" />
             </button>
             {open[g.id] && <div className="sub-nav">{g.items.map((i) => <Link key={i.href} href={i.href} className="sn" aria-current={on(path, i.href) ? "page" : undefined} onClick={onNavigate}>{i.label}</Link>)}</div>}
           </div>
@@ -109,20 +109,20 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
       </div>
       <div className="spacer" />
       <span className="fy">FY 2026-27</span>
-      <div className="rel" ref={lang.ref}>
-        <button type="button" className="tbtn" aria-label="Change language" aria-expanded={lang.open} onClick={() => lang.setOpen(!lang.open)}><Ico n="globe" size={18} />{cur.toUpperCase()}<Ico n="chevron" size={16} /></button>
+      <div className="rel hide-sm" ref={lang.ref}>
+        <button type="button" className="tbtn" aria-label={`${cur.toUpperCase()}, change language`} aria-expanded={lang.open} onClick={() => lang.setOpen(!lang.open)}><Ico n="globe" size={18} />{cur.toUpperCase()}<Ico n="chevron" size={16} /></button>
         {lang.open && <div className="pop r" style={{ width: 220 }}>{LANGS.map(([c, n]) => <button type="button" key={c} className={`pi${c === cur ? " cur" : ""}`} onClick={() => { setCur(c); lang.setOpen(false); }}>{n}{c === cur && <Ico n="check" size={16} />}</button>)}</div>}
       </div>
       <div className="rel" ref={neu.ref}>
         <button type="button" className="tbtn new" aria-expanded={neu.open} onClick={() => neu.setOpen(!neu.open)}><Ico n="plus" size={18} />New<Ico n="chevron" size={16} /></button>
         {neu.open && <div className="pop r" style={{ width: 260 }}>{NEW_ITEMS.filter((i) => !i.mod || s.can(i.mod, "create")).map((i) => <Link key={i.label} href={i.href} onClick={() => neu.setOpen(false)}><Ico n={i.icon} size={18} />{i.label}</Link>)}</div>}
       </div>
-      <div className="rel" ref={bell.ref}>
+      <div className="rel hide-sm" ref={bell.ref}>
         <button type="button" className="tbtn icon" aria-label="Notifications" aria-expanded={bell.open} onClick={() => bell.setOpen(!bell.open)}><Ico n="bell" /></button>
         {bell.open && <div className="pop r" style={{ width: 320 }}><div className="flex sb" style={{ padding: "6px 12px" }}><strong>Notifications</strong><Link href="/app/notifications" onClick={() => bell.setOpen(false)} style={{ minHeight: 0, padding: 0, width: "auto" }}>See all</Link></div><span className="sub" style={{ padding: "6px 12px 10px" }}>You are all caught up.</span></div>}
       </div>
       <div className="rel" ref={user.ref}>
-        <button type="button" className="tbtn" aria-label="Account menu" aria-expanded={user.open} onClick={() => user.setOpen(!user.open)} style={{ borderRadius: 999, paddingInlineStart: 6 }}><span className="avt">{initials}</span><Ico n="chevron" size={16} /></button>
+        <button type="button" className="tbtn" aria-label={`${initials}, account menu`} aria-expanded={user.open} onClick={() => user.setOpen(!user.open)} style={{ borderRadius: 999, paddingInlineStart: 6 }}><span className="avt">{initials}</span><Ico n="chevron" size={16} /></button>
         {user.open && (
           <div className="pop r" style={{ width: 260 }}>
             <div className="two" style={{ padding: "8px 12px" }}><strong>{session.email.split("@")[0]}</strong><small>{session.team.role} · {session.team.name}</small></div>

@@ -1,74 +1,162 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { MasterItem, ProductListItem } from "@dhagabook/shared";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import type { CategoryRow, MasterItem, ProductListItem } from "@dhagabook/shared";
 import { ApiError, catalog, settings } from "../../lib/api";
+import { plural, qtyText, rs, unitShort } from "../../lib/catalog";
+import { Btn, Empty, Ico, LinkBtn, PageHead, Pills, SearchBox, Seg, Swatch, Tbl, usePop } from "../../components/ds";
 import { Photo } from "../../components/photo";
 import { useDebounced } from "../../components/use-debounced";
-import { Button, ErrorText, Skeleton } from "../../components/ui";
+import { ErrorText, Skeleton } from "../../components/ui";
 import { useSession } from "../session";
+
+type Vendor = { id: string; name: string };
+const SORTS = [["newest", "Newest"], ["name", "Name"], ["code", "Code"], ["stock", "Most stock"]] as const;
+const STOCKS = [["", "All stock"], ["low", "Low stock"], ["in", "In stock"], ["out", "Out of stock"]] as const;
+
+/** A filter button with a popover, as drawn in the design. `children` gets a close function. */
+function Filter({ label, active, children, width = 260 }: { label: string; active?: boolean; children: (close: () => void) => ReactNode; width?: number }) {
+  const p = usePop();
+  return (
+    <div className="fwrap" ref={p.ref}>
+      <button type="button" className="fbtn" aria-haspopup="dialog" aria-expanded={p.open} data-on={active || undefined} onClick={() => p.setOpen(!p.open)}>{label}<Ico n="chevron" size={16} /></button>
+      {p.open && <div className="fpop" role="dialog" aria-label={label} style={{ width }}>{children(() => p.setOpen(false))}</div>}
+    </div>
+  );
+}
+
+const csvCell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
 
 export default function Products() {
   const s = useSession();
   const [q, setQ] = useState("");
   const dq = useDebounced(q, 300);
-  const [categoryId, setCategoryId] = useState(""), [colourId, setColourId] = useState("");
-  const [cats, setCats] = useState<MasterItem[]>([]), [cols, setCols] = useState<MasterItem[]>([]);
-  const [items, setItems] = useState<ProductListItem[] | null>(null);
-  const [next, setNext] = useState<string | null>(null);
+  const [categoryId, setCategoryId] = useState("");
+  const [colourIds, setColourIds] = useState<string[]>([]), [sizeIds, setSizeIds] = useState<string[]>([]);
+  const [stockLevel, setStockLevel] = useState(""), [vendorId, setVendorId] = useState(""), [sort, setSort] = useState("newest");
   const [view, setView] = useState<"grid" | "list">("grid");
+  const [cats, setCats] = useState<CategoryRow[]>([]), [cols, setCols] = useState<MasterItem[]>([]), [sizes, setSizes] = useState<MasterItem[]>([]), [vendors, setVendors] = useState<Vendor[]>([]);
+  const [items, setItems] = useState<ProductListItem[] | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
+  const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [loadingMore, setLoadingMore] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
   const abort = useRef<AbortController | null>(null);
+  const tid = s.team.id;
+  const canParties = s.can("parties", "view");
 
-  useEffect(() => { void Promise.all([settings.masters(s.team.id, "categories"), settings.masters(s.team.id, "colours")]).then(([a, b]) => { setCats(a); setCols(b); }); }, [s.team.id]);
+  useEffect(() => { const c = new URLSearchParams(window.location.search).get("category"); if (c) setCategoryId(c); }, []);
+  useEffect(() => {
+    void Promise.all([catalog.categories(tid), settings.masters(tid, "colours"), settings.masters(tid, "sizes")]).then(([c, co, sz]) => { setCats(c); setCols(co); setSizes(sz); }, () => undefined);
+    if (canParties) void catalog.vendors(tid).then((v) => setVendors(v.items), () => undefined);
+  }, [tid, canParties]);
 
   const run = useCallback(async (cursor?: string) => {
     abort.current?.abort(); // a newer search cancels the older one: no stale results, no duplicate work
     const ac = (abort.current = new AbortController());
     try {
-      const page = await catalog.list(s.team.id, { q: dq, categoryId, colourId, cursor }, ac.signal);
+      const page = await catalog.list(tid, { q: dq, categoryId, colourId: colourIds.join(","), sizeId: sizeIds.join(","), vendorId, stock: stockLevel, sort: sort === "newest" ? "" : sort, cursor }, ac.signal);
       setItems((cur) => (cursor && cur ? [...cur, ...page.items] : page.items)); setNext(page.nextCursor); setError(undefined);
+      if (!cursor) setTotal(page.total);
     } catch (e) { if (!(e instanceof DOMException && e.name === "AbortError") && !ac.signal.aborted) setError(e instanceof ApiError ? e.message : "Could not load products."); }
     finally { setLoadingMore(false); }
-  }, [s.team.id, dq, categoryId, colourId]);
-  useEffect(() => { setItems(null); void run(); return () => abort.current?.abort(); }, [run]);
+  }, [tid, dq, categoryId, colourIds, sizeIds, vendorId, stockLevel, sort]);
+  useEffect(() => { setItems(null); setPicked([]); void run(); return () => abort.current?.abort(); }, [run]);
+
+  const top = cats.filter((c) => !c.parentId);
+  const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? "All categories";
+  const opts = (p: ProductListItem) => [p.colourCount ? plural(p.colourCount, "color") : "", p.widthCount ? plural(p.widthCount, "width") : ""].filter(Boolean).join(" · ") || plural(p.variantCount, "variant");
+  const unit = (p: ProductListItem) => unitShort(p.unitName, p.unitCode);
+  const exportCsv = () => {
+    const rows = [["Product", "Code", "Category", "Wholesale", "Retail", "Stock", "Options"], ...(items ?? []).map((p) => [p.name, p.designNo, p.categoryName ?? "", p.priceWholesale, p.mrp, qtyText(p.stock, unit(p)), opts(p)])];
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(csvCell).join(",")).join("\n")], { type: "text/csv" }));
+    a.download = "products.csv"; a.click(); URL.revokeObjectURL(a.href);
+  };
+
+  const radioPop = (title: string, list: readonly (readonly [string, string])[], value: string, set: (v: string) => void) => function RadioPop(close: () => void) {
+    return <div className="fl"><strong>{title}</strong>{list.map(([id, name]) => <button type="button" key={id} className="fo" aria-pressed={value === id} onClick={() => { set(id); close(); }}>{name}{value === id && <Ico n="check" size={16} />}</button>)}</div>;
+  };
 
   return (
     <>
-      <div className="page-h">
-        <h1>Products</h1>
-        <span className="inline">
-          {s.can("products", "create") && <><Link className="btn ghost sm" href="/app/products/import">Import</Link><Link className="btn sm" href="/app/products/new">New design</Link></>}
-        </span>
-      </div>
-      <div className="inline" style={{ marginBottom: 16 }}>
-        <input type="search" aria-label="Search products" placeholder="Search design or name" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: "1 1 200px", minHeight: 44 }} />
-        <select aria-label="Category" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} style={{ minHeight: 44 }}><option value="">All categories</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-        <select aria-label="Colour" value={colourId} onChange={(e) => setColourId(e.target.value)} style={{ minHeight: 44 }}><option value="">All colours</option>{cols.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-        <Button size="sm" variant="ghost" aria-pressed={view === "list"} onClick={() => setView(view === "grid" ? "list" : "grid")}>{view === "grid" ? "List view" : "Photo grid"}</Button>
+      <PageHead title="Products" sub={view === "list" ? "List view with photo, stock and rates" : `${total ?? "…"} designs, each with its own colors, sizes and photos`}>
+        {view === "grid" && s.can("products", "create") && <LinkBtn kind="secondary" icon="upload" href="/app/products/import">Import from Excel</LinkBtn>}
+        {view === "grid" && <LinkBtn kind="secondary" icon="barcode" href="/app/barcode-labels">Print labels</LinkBtn>}
+        {s.can("products", "create") && <LinkBtn icon="plus" href="/app/products/new">Add product</LinkBtn>}
+      </PageHead>
+      {view === "grid" && <Pills label="Category" value={categoryId} onChange={setCategoryId} items={[{ id: "", label: "All" }, ...top.map((c) => ({ id: c.id, label: c.name }))]} />}
+      <div className="frow">
+        <div className="fgroup">
+          <SearchBox value={q} onChange={setQ} placeholder="Search name, code or barcode" width={300} />
+          {view === "list" && <Filter label={categoryId ? catName(categoryId) : "All categories"} active={!!categoryId}>{radioPop("Category", [["", "All categories"], ...cats.map((c) => [c.id, c.parentId ? `${catName(c.parentId)} / ${c.name}` : c.name] as const)], categoryId, setCategoryId)}</Filter>}
+          <Filter label="Color" active={colourIds.length > 0} width={300}>{(close) => <ChipPick title="Color" items={cols} value={colourIds} onApply={(v) => { setColourIds(v); close(); }} swatch />}</Filter>
+          {view === "grid" && <Filter label="Width" active={sizeIds.length > 0} width={300}>{(close) => <ChipPick title="Width" items={sizes} value={sizeIds} onApply={(v) => { setSizeIds(v); close(); }} />}</Filter>}
+          <Filter label="Stock level" active={!!stockLevel}>{radioPop("Stock level", STOCKS, stockLevel, setStockLevel)}</Filter>
+          {view === "grid" && canParties && <Filter label="Vendor" active={!!vendorId}>{radioPop("Vendor", [["", "All vendors"], ...vendors.map((v) => [v.id, v.name] as const)], vendorId, setVendorId)}</Filter>}
+        </div>
+        <div className="fgroup">
+          {view === "list" && <><Btn kind="secondary" icon="download" onClick={exportCsv} disabled={!items?.length}>Export</Btn><button type="button" className="iconbtn bordered" aria-label="Print" onClick={() => window.print()}><Ico n="print" /></button></>}
+          <Seg label="View" value={view} onChange={setView} items={[{ id: "grid", label: "Photo grid" }, { id: "list", label: "List" }]} />
+          {view === "grid" && <Filter label={`Sort: ${SORTS.find(([id]) => id === sort)![1]}`}>{radioPop("Sort by", SORTS, sort, setSort)}</Filter>}
+        </div>
       </div>
       <ErrorText>{error}</ErrorText>
       {!items ? (
-        <div className="pgrid" aria-busy="true">{Array.from({ length: 10 }, (_, i) => <div key={i} className="pcard"><Skeleton h={140} /><div style={{ height: 8 }} /><Skeleton w="70%" h={16} /></div>)}</div>
+        <div className="pcg" aria-busy="true">{Array.from({ length: 8 }, (_, i) => <div key={i} className="pcd"><Skeleton h={176} /><div className="pb"><Skeleton w="70%" h={16} /><Skeleton w="40%" h={12} /></div></div>)}</div>
       ) : items.length === 0 ? (
-        <div className="card"><p style={{ margin: 0 }}>No products found.</p></div>
+        <div className="card"><Empty>No products found.</Empty></div>
       ) : view === "grid" ? (
-        <div className="pgrid">
+        <div className="pcg">
           {items.map((p) => (
-            <Link key={p.id} href={`/app/products/${p.id}`} className="pcard">
-              <Photo src={p.thumbUrl} lqip={p.lqip} alt={`${p.designNo} ${p.name}`} />
-              <b>{p.designNo}</b><span className="muted" style={{ fontSize: 13 }}>{p.name}</span>
-              <div style={{ fontSize: 13 }}>₹{p.mrp} · {p.variantCount} variants</div>
+            <Link key={p.id} href={`/app/products/${p.id}`} className="pcd">
+              <div className="im">
+                <Photo src={p.thumbUrl} lqip={p.lqip} alt="" ratio="3 / 2" />
+                <span className={`bd${p.lowCount ? " low" : ""}`}>{p.lowCount ? `Low: ${p.lowColour}` : p.stock > 0 ? "In stock" : "Out of stock"}</span>
+              </div>
+              <div className="pb">
+                <strong>{p.name}</strong>
+                <span className="cd">{p.designNo}{p.categoryName ? ` · ${p.categoryName}` : ""}</span>
+                <div className="pr"><span className="pv">{rs(p.priceWholesale || p.mrp)}{unit(p) && <small> per {unit(p)}</small>}</span><span className="pq">{qtyText(p.stock, unit(p))}</span></div>
+                <span className="cd">{opts(p)}</span>
+              </div>
             </Link>
           ))}
         </div>
       ) : (
-        <div className="card tbl-wrap" tabIndex={0}><table className="tbl"><thead><tr><th>Design</th><th>Name</th><th>MRP</th><th>Variants</th></tr></thead><tbody>
-          {items.map((p) => <tr key={p.id}><td><Link href={`/app/products/${p.id}`}>{p.designNo}</Link></td><td>{p.name}</td><td>₹{p.mrp}</td><td>{p.variantCount}</td></tr>)}
-        </tbody></table></div>
+        <Tbl min={900} head={[{ label: <input type="checkbox" aria-label="Select all" checked={picked.length === items.length} onChange={(e) => setPicked(e.target.checked ? items.map((p) => p.id) : [])} />, w: 44 }, { label: "Product" }, { label: "Code" }, { label: "Category" }, { label: "Wholesale", right: true }, { label: "Retail", right: true }, { label: "Stock", right: true }, { label: "Options" }, { label: <span className="sr">Actions</span>, w: 48 }]}>
+          {items.map((p) => (
+            <tr key={p.id}>
+              <td><input type="checkbox" aria-label={`Select ${p.name}`} checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} /></td>
+              <td><Link href={`/app/products/${p.id}`} className="cellp"><span className="thumb"><Photo src={p.thumbUrl} lqip={p.lqip} alt="" /></span><b>{p.name}</b></Link></td>
+              <td>{p.designNo}</td><td>{p.categoryName ?? ""}</td>
+              <td className="r">{rs(p.priceWholesale)}</td><td className="r">{rs(p.mrp)}</td><td className="r">{qtyText(p.stock, unit(p))}</td><td>{opts(p)}</td>
+              <td><Link className="iconbtn" href={`/app/products/${p.id}`} aria-label={`Open ${p.name}`}><Ico n="more" /></Link></td>
+            </tr>
+          ))}
+        </Tbl>
       )}
-      {next && <p style={{ textAlign: "center" }}><Button variant="ghost" busy={loadingMore} onClick={() => { setLoadingMore(true); void run(next); }}>Load more</Button></p>}
+      {picked.length > 0 && <p style={{ margin: 0 }}><LinkBtn kind="secondary" icon="barcode" href={`/app/barcode-labels?products=${picked.join(",")}`}>Print labels for {picked.length} selected</LinkBtn></p>}
+      {next && <p style={{ textAlign: "center", margin: 0 }}><Btn kind="secondary" busy={loadingMore} onClick={() => { setLoadingMore(true); void run(next); }}>Load more</Btn></p>}
     </>
+  );
+}
+
+/** Colour / width chooser: tick any number, then Apply. */
+function ChipPick({ title, items, value, onApply, swatch }: { title: string; items: MasterItem[]; value: string[]; onApply: (v: string[]) => void; swatch?: boolean }) {
+  const [v, setV] = useState(value);
+  return (
+    <div className="fl">
+      <strong>{title}</strong>
+      <div className="fchips">
+        {items.map((c) => (
+          <button type="button" key={c.id} className="fchip" aria-pressed={v.includes(c.id)} onClick={() => setV(v.includes(c.id) ? v.filter((x) => x !== c.id) : [...v, c.id])}>
+            {swatch && <Swatch hex={(c.hex as string | null) ?? "#DCE8E1"} size={36} />}<span>{c.name}</span>
+          </button>
+        ))}
+      </div>
+      <div className="fact"><Btn kind="secondary" onClick={() => onApply([])}>Clear</Btn><Btn onClick={() => onApply(v)}>Apply</Btn></div>
+    </div>
   );
 }

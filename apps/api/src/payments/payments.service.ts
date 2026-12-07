@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
-import { r2, type AccountBalance, type DayBook, type DayBookRow, type ExpenseItem, type LedgerRow, type OpenBill, type PaymentInfo, type PaymentItem } from "@dhagabook/shared";
+import { r2, type AccountBalance, type BankEntry, type DayBook, type DayBookRow, type DayEntries, type ExpenseItem, type ExpenseReport, type LedgerRow, type OpenBill, type PaymentInfo, type PaymentItem, type PaymentSummary } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { CompanyService } from "../settings/company.service";
 import { AuditService } from "../audit/audit.service";
@@ -8,7 +8,7 @@ import type { Ctx } from "../sales/sales.service";
 
 type Book = "gst" | "ch";
 const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
-interface PayIn { kind: "receipt" | "payment"; partyId: string; accountId: string; book: Book; amount: number; deduction: number; deductionKind?: string; date?: string; note: string }
+interface PayIn { kind: "receipt" | "payment"; mode?: string; reference?: string; partyId: string; accountId: string; book: Book; amount: number; deduction: number; deductionKind?: string; date?: string; note: string }
 
 @Injectable()
 export class PaymentsService {
@@ -56,9 +56,9 @@ export class PaymentsService {
     for (const bill of bills) { if (left <= 0) break; const a = Math.min(left, r2(bill.outstanding)); allocs.push({ target: bill.target, id: bill.id, amount: r2(a) }); left = r2(left - a); }
     const number = await this.company.next(b.kind, b.book);
     const p = await this.db.one<{ id: string }>(
-      `INSERT INTO payments (team_id, kind, book, number, party_id, account_id, amount, deduction, deduction_kind, advance_left, pay_date, note, idem_key, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::date, current_date),$12,$13,$14) RETURNING id`,
-      [ctx.teamId, b.kind, b.book, number, b.partyId, b.accountId, b.amount, b.deduction, b.deduction > 0 ? b.deductionKind : "", left, b.date ?? null, b.note, key ?? null, ctx.userId]);
+      `INSERT INTO payments (team_id, kind, book, number, party_id, account_id, amount, deduction, deduction_kind, advance_left, pay_date, note, idem_key, created_by, mode, reference, cheque_status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::date, current_date),$12,$13,$14,$15,$16,CASE WHEN $15 = 'cheque' THEN 'pending' END) RETURNING id`,
+      [ctx.teamId, b.kind, b.book, number, b.partyId, b.accountId, b.amount, b.deduction, b.deduction > 0 ? b.deductionKind : "", left, b.date ?? null, b.note, key ?? null, ctx.userId, b.mode ?? "cash", b.reference ?? ""]);
     await this.insertAllocs(ctx.teamId, b.book, p!.id, allocs);
     return p!.id;
   }
@@ -93,7 +93,8 @@ export class PaymentsService {
   async get(id: string): Promise<PaymentInfo> {
     const p = await this.db.one<Omit<PaymentInfo, "allocations">>(
       `SELECT p.id, p.kind, p.book, p.number, p.party_id AS "partyId", pa.name AS "partyName", p.account_id AS "accountId", p.amount::float8 AS amount, p.deduction::float8 AS deduction,
-              p.deduction_kind AS "deductionKind", p.advance_left::float8 AS "advanceLeft", to_char(p.pay_date, 'YYYY-MM-DD') AS date, p.note, p.status, p.cancel_reason AS "cancelReason"
+              p.deduction_kind AS "deductionKind", p.advance_left::float8 AS "advanceLeft", to_char(p.pay_date, 'YYYY-MM-DD') AS date, p.note, p.status, p.cancel_reason AS "cancelReason",
+              p.mode, p.reference, p.cheque_status AS "chequeStatus"
        FROM payments p JOIN parties pa ON pa.id = p.party_id WHERE p.id = $1`, [id]);
     if (!p) throw new NotFoundException();
     const allocations = await this.db.q<PaymentInfo["allocations"][number]>(
@@ -102,22 +103,59 @@ export class PaymentsService {
     return { ...p, allocations };
   }
 
-  async list(f: { partyId?: string; kind?: string; cursor?: string; limit: number }): Promise<{ items: PaymentItem[]; nextCursor: string | null }> {
+  async list(f: { partyId?: string; kind?: string; mode?: string; from?: string; to?: string; q?: string; cheques?: boolean; cursor?: string; limit: number }): Promise<{ items: PaymentItem[]; nextCursor: string | null }> {
     const where = ["TRUE"]; const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
     if (f.partyId) where.push(`p.party_id = ${arg(f.partyId)}::uuid`);
     if (f.kind) where.push(`p.kind = ${arg(f.kind)}`);
+    if (f.mode) where.push(`p.mode = ${arg(f.mode)}`);
+    if (f.cheques) where.push(`p.mode = 'cheque'`);
+    if (f.from) where.push(`p.pay_date >= ${arg(f.from)}::date`);
+    if (f.to) where.push(`p.pay_date <= ${arg(f.to)}::date`);
+    if (f.q) { const n = arg(`%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); where.push(`(p.number ILIKE ${n} OR pa.name ILIKE ${n} OR p.reference ILIKE ${n})`); }
     if (f.cursor) {
       let c: { t: string; id: string };
       try { c = z.object({ t: z.string(), id: z.string().uuid() }).parse(JSON.parse(Buffer.from(f.cursor, "base64url").toString())); } catch { throw new BadRequestException("Bad cursor"); }
       where.push(`(p.created_at, p.id) < (${arg(c.t)}::timestamptz, ${arg(c.id)}::uuid)`);
     }
     const rows = await this.db.q<PaymentItem & { ts: string }>(
-      `SELECT p.id, p.kind, p.book, p.number, pa.name AS "partyName", p.amount::float8 AS amount, p.deduction::float8 AS deduction, to_char(p.pay_date, 'YYYY-MM-DD') AS date, p.status,
+      `SELECT p.id, p.kind, p.book, p.number, p.party_id AS "partyId", pa.name AS "partyName", p.amount::float8 AS amount, p.deduction::float8 AS deduction, to_char(p.pay_date, 'YYYY-MM-DD') AS date, p.status,
+              p.mode, p.reference, p.cheque_status AS "chequeStatus", ac.name AS "accountName",
+              CASE WHEN p.advance_left > 0 AND NOT EXISTS (SELECT 1 FROM payment_allocations a WHERE a.payment_id = p.id) THEN 'Advance'
+                   ELSE coalesce((SELECT string_agg(coalesce(d.number, nullif(o.ref, ''), 'Opening'), ', ' ORDER BY d.doc_date NULLS FIRST, a.id) FROM payment_allocations a LEFT JOIN sales_docs d ON d.id = a.invoice_id LEFT JOIN opening_bills o ON o.id = a.opening_id WHERE a.payment_id = p.id), '') ||
+                        CASE WHEN p.advance_left > 0 THEN ' + Advance' ELSE '' END END AS against,
               to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ts
-       FROM payments p JOIN parties pa ON pa.id = p.party_id WHERE ${where.join(" AND ")} ORDER BY p.created_at DESC, p.id DESC LIMIT ${f.limit + 1}`, args);
+       FROM payments p JOIN parties pa ON pa.id = p.party_id JOIN accounts ac ON ac.id = p.account_id WHERE ${where.join(" AND ")} ORDER BY p.created_at DESC, p.id DESC LIMIT ${f.limit + 1}`, args);
     const page = rows.slice(0, f.limit), last = page[page.length - 1];
     return { items: page.map(({ ts: _t, ...r }) => r), nextCursor: rows.length > f.limit && last ? enc({ t: last.ts, id: last.id }) : null };
+  }
+
+  /** Totals for the three cards on top of the Payments screen. Cancelled payments never count. */
+  async summary(from: string, to: string): Promise<PaymentSummary> {
+    const r = await this.db.one<PaymentSummary>(
+      `SELECT coalesce(sum(amount) FILTER (WHERE kind = 'receipt'), 0)::float8 AS received, count(*) FILTER (WHERE kind = 'receipt')::int AS "receivedCount",
+              coalesce(sum(amount) FILTER (WHERE kind = 'payment'), 0)::float8 AS paid, count(*) FILTER (WHERE kind = 'payment')::int AS "paidCount",
+              coalesce(sum(amount) FILTER (WHERE mode = 'cheque' AND cheque_status = 'pending'), 0)::float8 AS "chequesPending", count(*) FILTER (WHERE mode = 'cheque' AND cheque_status = 'pending')::int AS "chequesPendingCount"
+       FROM payments WHERE status = 'confirmed' AND (pay_date BETWEEN $1::date AND $2::date OR (mode = 'cheque' AND cheque_status = 'pending'))`, [from, to]);
+    // The month filter applies to received/paid only; pending cheques are counted whenever they were written.
+    const m = await this.db.one<{ received: number; receivedCount: number; paid: number; paidCount: number }>(
+      `SELECT coalesce(sum(amount) FILTER (WHERE kind = 'receipt'), 0)::float8 AS received, count(*) FILTER (WHERE kind = 'receipt')::int AS "receivedCount",
+              coalesce(sum(amount) FILTER (WHERE kind = 'payment'), 0)::float8 AS paid, count(*) FILTER (WHERE kind = 'payment')::int AS "paidCount"
+       FROM payments WHERE status = 'confirmed' AND pay_date BETWEEN $1::date AND $2::date`, [from, to]);
+    return { ...r!, ...m! };
+  }
+
+  /** A cheque clears, or bounces: a bounced cheque cancels the payment so the bills it settled are open again. */
+  async cheque(ctx: Ctx, id: string, status: "cleared" | "bounced"): Promise<PaymentInfo> {
+    const p = await this.db.one<{ book: Book; chequeStatus: string | null; status: string }>('SELECT book, cheque_status AS "chequeStatus", status FROM payments WHERE id = $1 FOR UPDATE', [id]);
+    if (!p) throw new NotFoundException();
+    if (p.chequeStatus !== "pending") throw new ConflictException("This is not a pending cheque");
+    if (status === "bounced") {
+      if (p.book === "ch" && !ctx.chManager) throw new ForbiddenException("Only a CH manager can bounce a CH cheque");
+      await this.db.q("UPDATE payments SET cheque_status = 'bounced', status = 'cancelled', cancel_reason = 'Cheque bounced', advance_left = 0 WHERE id = $1", [id]);
+      await this.audit.log(ctx.teamId, ctx.userId, "cancel", "payment", id, "Cheque bounced", p.book);
+    } else await this.db.q("UPDATE payments SET cheque_status = 'cleared' WHERE id = $1", [id]);
+    return this.get(id);
   }
 
   /** Every line that changes what the party owes, with a running balance. Positive: the party owes us. */
@@ -145,16 +183,52 @@ export class PaymentsService {
           + coalesce((SELECT sum(CASE WHEN p.kind = 'receipt' THEN p.amount ELSE -p.amount END) FROM payments p WHERE p.account_id = a.id AND p.status = 'confirmed'), 0)
           - coalesce((SELECT sum(e.amount) FROM expenses e WHERE e.account_id = a.id), 0)
           - coalesce((SELECT sum(t.amount) FROM account_transfers t WHERE t.from_account_id = a.id), 0)
-          + coalesce((SELECT sum(t.amount) FROM account_transfers t WHERE t.to_account_id = a.id), 0))::float8 AS balance
-       FROM accounts a WHERE NOT a.archived ORDER BY a.kind, lower(a.name)`);
+          + coalesce((SELECT sum(t.amount) FROM account_transfers t WHERE t.to_account_id = a.id), 0))::float8 AS balance,
+          coalesce(m.last4, '') AS last4, coalesce(m.note, '') AS note, to_char(m.last_matched_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "lastMatchedAt"
+       FROM accounts a LEFT JOIN account_meta m ON m.account_id = a.id WHERE NOT a.archived ORDER BY a.kind, lower(a.name)`);
   }
 
-  async addExpense(ctx: Ctx, b: { accountId: string; category: string; amount: number; date?: string; note: string }): Promise<ExpenseItem[]> {
+  async setMeta(ctx: Ctx, accountId: string, b: { last4: string; note: string }): Promise<AccountBalance[]> {
+    const acc = await this.db.one<{ book: Book }>("SELECT book FROM accounts WHERE id = $1", [accountId]);
+    if (!acc) throw new NotFoundException();
+    this.needBook(acc.book, ctx);
+    await this.db.q(`INSERT INTO account_meta (team_id, account_id, book, last4, note) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (team_id, account_id) DO UPDATE SET last4 = $4, note = $5`, [ctx.teamId, accountId, acc.book, b.last4, b.note]);
+    return this.balances();
+  }
+
+  async addExpense(ctx: Ctx, b: { accountId: string; category: string; amount: number; date?: string; note: string; mode?: string; paidTo?: string }): Promise<ExpenseItem[]> {
     const acc = await this.db.one<{ book: Book }>("SELECT book FROM accounts WHERE id = $1 AND NOT archived", [b.accountId]);
     if (!acc) throw new BadRequestException("Unknown or archived account");
     this.needBook(acc.book, ctx);
-    await this.db.q(`INSERT INTO expenses (team_id, book, account_id, category, amount, exp_date, note, created_by) VALUES ($1,$2,$3,$4,$5,coalesce($6::date, current_date),$7,$8)`, [ctx.teamId, acc.book, b.accountId, b.category, b.amount, b.date ?? null, b.note, ctx.userId]);
+    await this.db.q(`INSERT INTO expenses (team_id, book, account_id, category, amount, exp_date, note, created_by, mode, paid_to) VALUES ($1,$2,$3,$4,$5,coalesce($6::date, current_date),$7,$8,$9,$10)`, [ctx.teamId, acc.book, b.accountId, b.category, b.amount, b.date ?? null, b.note, ctx.userId, b.mode ?? "cash", b.paidTo ?? ""]);
     return this.expenses();
+  }
+
+  async expenseReport(f: { from?: string; to?: string; category?: string; mode?: string; q?: string }): Promise<ExpenseReport> {
+    const where = ["TRUE"]; const args: unknown[] = [];
+    const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
+    if (f.from) where.push(`e.exp_date >= ${arg(f.from)}::date`);
+    if (f.to) where.push(`e.exp_date <= ${arg(f.to)}::date`);
+    if (f.category) where.push(`e.category = ${arg(f.category)}`);
+    if (f.mode) where.push(`e.mode = ${arg(f.mode)}`);
+    if (f.q) { const n = arg(`%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); where.push(`(e.note ILIKE ${n} OR e.paid_to ILIKE ${n} OR e.category ILIKE ${n})`); }
+    const items = await this.db.q<ExpenseReport["items"][number]>(
+      `SELECT e.id, e.book, to_char(e.exp_date, 'YYYY-MM-DD') AS date, e.category, e.paid_to AS "paidTo", e.mode, e.note, e.amount::float8 AS amount, ac.name AS "accountName"
+       FROM expenses e JOIN accounts ac ON ac.id = e.account_id WHERE ${where.join(" AND ")} ORDER BY e.exp_date DESC, e.created_at DESC LIMIT 500`, args);
+    const by = new Map<string, number>();
+    for (const i of items) by.set(i.category, r2((by.get(i.category) ?? 0) + i.amount));
+    const top = [...by.entries()].sort((a, b) => b[1] - a[1])[0];
+    const cats = await this.db.q<{ category: string }>("SELECT DISTINCT category FROM expenses ORDER BY category");
+    return { items, total: r2(items.reduce((a, i) => a + i.amount, 0)), count: items.length, biggest: top ? { category: top[0], amount: top[1] } : null, categories: cats.map((c) => c.category) };
+  }
+
+  async deleteExpense(ctx: Ctx, id: string): Promise<void> {
+    const e = await this.db.one<{ book: Book }>("SELECT book FROM expenses WHERE id = $1 FOR UPDATE", [id]);
+    if (!e) throw new NotFoundException();
+    if (e.book === "ch" && !ctx.chManager) throw new ForbiddenException("Only a CH manager can delete a CH expense");
+    if (await this.db.one("SELECT 1 FROM bank_entries WHERE match_kind = 'expense' AND match_id = $1", [id])) throw new ConflictException("This expense is matched to a bank entry");
+    await this.db.q("DELETE FROM expenses WHERE id = $1", [id]);
+    await this.audit.log(ctx.teamId, ctx.userId, "delete", "expense", id, "", e.book);
   }
   expenses(): Promise<ExpenseItem[]> {
     return this.db.q<ExpenseItem>(`SELECT id, book, account_id AS "accountId", category, amount::float8 AS amount, to_char(exp_date, 'YYYY-MM-DD') AS date, note FROM expenses ORDER BY exp_date DESC, created_at DESC LIMIT 200`);
@@ -182,5 +256,79 @@ export class PaymentsService {
          UNION ALL SELECT to_char(t.tr_date, 'YYYY-MM-DD'), 'transfer', t.note, '', ac.name, ac.id, t.amount::float8, 0, ac.book, t.created_at FROM account_transfers t JOIN accounts ac ON ac.id = t.to_account_id WHERE t.tr_date BETWEEN $1::date AND $2::date
        ) x WHERE ($3::text IS NULL OR x.book = $3) ORDER BY x.date, x.ts`, [from, to, book ?? null]);
     return { rows: rows.map(({ ...r }) => r), totalIn: r2(rows.reduce((a, r) => a + r.inAmt, 0)), totalOut: r2(rows.reduce((a, r) => a + r.outAmt, 0)) };
+  }
+  /** Every entry of one day or period, in time order: sales and purchases as well as money that moved. */
+  async dayEntries(from: string, to: string, book?: Book): Promise<DayEntries> {
+    const rows = await this.db.q<DayEntries["rows"][number]>(
+      `SELECT to_char(x.dt, 'YYYY-MM-DD') AS date, to_char(x.ts AT TIME ZONE 'Asia/Kolkata', 'HH24:MI') AS time, x.kind, x.type, x.ref, x.party, x."inAmt", x."outAmt", x.book, x."docId" FROM (
+         SELECT d.doc_date AS dt, d.created_at AS ts, d.kind, CASE d.kind WHEN 'invoice' THEN 'Sale' WHEN 'bill' THEN 'Purchase' WHEN 'credit_note' THEN 'Sales return' ELSE 'Purchase return' END AS type, d.number AS ref, pa.name AS party,
+                CASE WHEN d.kind IN ('invoice', 'debit_note') THEN d.total ELSE 0 END::float8 AS "inAmt", CASE WHEN d.kind IN ('bill', 'credit_note') THEN d.total ELSE 0 END::float8 AS "outAmt", d.book, d.id AS "docId"
+           FROM sales_docs d JOIN parties pa ON pa.id = d.party_id WHERE d.kind IN ('invoice', 'bill', 'credit_note', 'debit_note') AND d.status <> 'cancelled' AND d.doc_date BETWEEN $1::date AND $2::date
+         UNION ALL SELECT p.pay_date, p.created_at, p.kind, CASE p.kind WHEN 'receipt' THEN 'Receipt' ELSE 'Payment' END, p.number, pa.name,
+                CASE WHEN p.kind = 'receipt' THEN p.amount ELSE 0 END::float8, CASE WHEN p.kind = 'payment' THEN p.amount ELSE 0 END::float8, p.book, p.id
+           FROM payments p JOIN parties pa ON pa.id = p.party_id WHERE p.status = 'confirmed' AND p.amount > 0 AND p.pay_date BETWEEN $1::date AND $2::date
+         UNION ALL SELECT e.exp_date, e.created_at, 'expense', 'Expense', e.category, e.paid_to, 0, e.amount::float8, e.book, NULL::uuid FROM expenses e WHERE e.exp_date BETWEEN $1::date AND $2::date
+         UNION ALL SELECT t.tr_date, t.created_at, 'transfer', 'Transfer', fa.name || ' to ' || ta.name, '', 0, 0, fa.book, NULL::uuid
+           FROM account_transfers t JOIN accounts fa ON fa.id = t.from_account_id JOIN accounts ta ON ta.id = t.to_account_id WHERE t.tr_date BETWEEN $1::date AND $2::date
+       ) x WHERE ($3::text IS NULL OR x.book = $3) ORDER BY x.dt, x.ts`, [from, to, book ?? null]);
+    return { rows, totalIn: r2(rows.reduce((a, r) => a + r.inAmt, 0)), totalOut: r2(rows.reduce((a, r) => a + r.outAmt, 0)) };
+  }
+
+  // ---- bank statement matching ----
+  async bankEntries(accountId: string | undefined, open: boolean): Promise<BankEntry[]> {
+    const rows = await this.db.q<BankEntry & { matchKind: string | null }>(
+      `SELECT b.id, b.account_id AS "accountId", to_char(b.entry_date, 'YYYY-MM-DD') AS date, b.text, b.amount::float8 AS amount, b.match_kind IS NOT NULL AS matched, b.match_kind AS "matchKind",
+              coalesce((SELECT p.number FROM payments p WHERE b.match_kind = 'payment' AND p.id = b.match_id), (SELECT e.category FROM expenses e WHERE b.match_kind = 'expense' AND e.id = b.match_id), '') AS "matchRef"
+       FROM bank_entries b WHERE ($1::uuid IS NULL OR b.account_id = $1) AND (NOT $2 OR b.match_kind IS NULL) ORDER BY b.entry_date DESC, b.created_at DESC LIMIT 200`, [accountId ?? null, open]);
+    for (const r of rows) {
+      r.candidates = [];
+      if (r.matched) continue;
+      const pays = await this.db.q<{ id: string; ref: string }>(
+        `SELECT p.id, p.number AS ref FROM payments p WHERE p.account_id = $1 AND p.status = 'confirmed' AND p.amount = abs($2::numeric) AND (p.kind = 'receipt') = ($2::numeric > 0)
+           AND NOT EXISTS (SELECT 1 FROM bank_entries x WHERE x.match_kind = 'payment' AND x.match_id = p.id) AND abs(p.pay_date - $3::date) <= 7 ORDER BY abs(p.pay_date - $3::date) LIMIT 3`, [r.accountId, r.amount, r.date]);
+      r.candidates.push(...pays.map((p) => ({ kind: "payment" as const, id: p.id, ref: p.ref })));
+      if (r.amount < 0) {
+        const exps = await this.db.q<{ id: string; ref: string }>(
+          `SELECT e.id, e.category AS ref FROM expenses e WHERE e.account_id = $1 AND e.amount = abs($2::numeric) AND NOT EXISTS (SELECT 1 FROM bank_entries x WHERE x.match_kind = 'expense' AND x.match_id = e.id) AND abs(e.exp_date - $3::date) <= 7 LIMIT 3`, [r.accountId, r.amount, r.date]);
+        r.candidates.push(...exps.map((e) => ({ kind: "expense" as const, id: e.id, ref: e.ref })));
+      }
+    }
+    return rows.map(({ matchKind: _k, ...r }) => r);
+  }
+
+  async importBank(ctx: Ctx, b: { accountId: string; rows: { date: string; text: string; amount: number }[] }): Promise<BankEntry[]> {
+    const acc = await this.db.one<{ book: Book; kind: string }>("SELECT book, kind FROM accounts WHERE id = $1 AND NOT archived", [b.accountId]);
+    if (!acc) throw new BadRequestException("Unknown or archived account");
+    this.needBook(acc.book, ctx);
+    for (const r of b.rows) {
+      if (await this.db.one("SELECT 1 FROM bank_entries WHERE account_id = $1 AND entry_date = $2::date AND text = $3 AND amount = $4", [b.accountId, r.date, r.text, r.amount])) continue;
+      await this.db.q("INSERT INTO bank_entries (team_id, book, account_id, entry_date, text, amount, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)", [ctx.teamId, acc.book, b.accountId, r.date, r.text, r.amount, ctx.userId]);
+    }
+    return this.bankEntries(b.accountId, true);
+  }
+
+  /** Match a statement line to a payment or expense already recorded, or record it now from a party or as an expense. */
+  async matchBank(ctx: Ctx, id: string, m: { to: "payment" | "expense" | "party"; id?: string; partyId?: string; category?: string }): Promise<BankEntry[]> {
+    const e = await this.db.one<{ accountId: string; book: Book; date: string; text: string; amount: number; matched: boolean }>(
+      `SELECT account_id AS "accountId", book, to_char(entry_date, 'YYYY-MM-DD') AS date, text, amount::float8 AS amount, match_kind IS NOT NULL AS matched FROM bank_entries WHERE id = $1 FOR UPDATE`, [id]);
+    if (!e) throw new NotFoundException();
+    if (e.matched) throw new ConflictException("Already matched");
+    let kind: "payment" | "expense", target: string;
+    if (m.to === "party") {
+      target = await this.make(ctx, undefined, { kind: e.amount > 0 ? "receipt" : "payment", mode: "bank", reference: e.text.slice(0, 60), partyId: m.partyId!, accountId: e.accountId, book: e.book, amount: Math.abs(e.amount), deduction: 0, date: e.date, note: "From bank statement" });
+      kind = "payment";
+    } else if (m.to === "expense") {
+      if (e.amount > 0) throw new BadRequestException("Money in cannot be an expense");
+      const x = await this.db.one<{ id: string }>(`INSERT INTO expenses (team_id, book, account_id, category, amount, exp_date, note, created_by, mode, paid_to) VALUES ($1,$2,$3,$4,$5,$6::date,$7,$8,'bank',$9) RETURNING id`,
+        [ctx.teamId, e.book, e.accountId, m.category || "Other", Math.abs(e.amount), e.date, "From bank statement", ctx.userId, e.text.slice(0, 80)]);
+      target = x!.id; kind = "expense";
+    } else {
+      const ok = await this.db.one("SELECT 1 FROM payments WHERE id = $1 AND account_id = $2 AND status = 'confirmed'", [m.id, e.accountId]);
+      if (!ok) throw new BadRequestException("That payment is not in this account");
+      target = m.id!; kind = "payment";
+    }
+    await this.db.q("UPDATE bank_entries SET match_kind = $2, match_id = $3, matched_at = now() WHERE id = $1", [id, kind, target]);
+    await this.db.q(`INSERT INTO account_meta (team_id, account_id, book, last_matched_at) VALUES ($1,$2,$3,now()) ON CONFLICT (team_id, account_id) DO UPDATE SET last_matched_at = now()`, [ctx.teamId, e.accountId, e.book]);
+    return this.bankEntries(e.accountId, true);
   }
 }

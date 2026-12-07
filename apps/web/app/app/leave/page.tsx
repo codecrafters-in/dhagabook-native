@@ -1,0 +1,70 @@
+"use client";
+import { useMemo, useState } from "react";
+import { LEAVE_TYPES, type LeaveRow } from "@dhagabook/shared";
+import { Btn, Card, Empty, Input, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
+import { hr } from "../../lib/ext-api";
+import { useSession } from "../session";
+import { CheckAll, CheckRow, Err, ExportPrint, FSel, Modal, RowMenu, dm, errMsg, exportRows, todayIso, useLoad, useSelection } from "../_ext/ui";
+
+type Tab = "pending" | "approved" | "rejected";
+const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+
+export default function Leave() {
+  const s = useSession();
+  const { data, error, reload } = useLoad(() => hr.leaves(s.team.id), [s.team.id]);
+  const [tab, setTab] = useState<Tab>("pending"), [q, setQ] = useState(""), [who, setWho] = useState(""), [year, setYear] = useState(todayIso().slice(0, 4)), [err, setErr] = useState<string>();
+  const { sel, toggle, all } = useSelection();
+  const [edit, setEdit] = useState<LeaveRow | "new" | null>(null);
+  const rows = data ?? [];
+  const shown = useMemo(() => rows.filter((r) => r.status === tab && (!who || r.name === who) && r.fromDate.startsWith(year) && (!q || r.name.toLowerCase().includes(q.toLowerCase()))), [rows, tab, who, year, q]);
+  const decide = async (id: string, st: "approved" | "rejected") => { try { await hr.decide(s.team.id, id, st); await reload(); } catch (e) { setErr(errMsg(e)); } };
+  const y = +todayIso().slice(0, 4);
+  return (
+    <>
+      <PageHead title="Leave" sub="Requests from your team">{s.can("hr", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>Add leave</Btn>}</PageHead>
+      <Err>{error ?? err}</Err>
+      <TabsBar items={[{ id: "pending", label: "To approve" }, { id: "approved", label: "Approved" }, { id: "rejected", label: "Rejected" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
+      <div className="xt-bar">
+        <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search name" />
+          <FSel label="Person" value={who} onChange={setWho} options={[{ v: "", label: "All people" }, ...[...new Set(rows.map((r) => r.name))].sort().map((p) => ({ v: p, label: p }))]} />
+          <FSel label="Year" value={year} onChange={setYear} options={[y, y - 1, y + 1].map((v) => ({ v: String(v), label: v === y ? "This year" : String(v) }))} /></div>
+        <ExportPrint onExport={() => exportRows("leave.csv", ["Name", "Type", "From", "To", "Days", "Reason", "Status"], shown.map((r) => [r.name, cap(r.type), r.fromDate, r.toDate, r.days, r.reason, r.status]))} />
+      </div>
+      {shown.length === 0 ? <Card><Empty>No leave requests here.</Empty></Card> : (
+        <Tbl min={860} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Type" }, { label: "From" }, { label: "To" }, { label: "Days", right: true }, { label: "Reason" }, { label: <span className="sr">Approve</span> }, { label: <span className="sr">Actions</span>, w: 56 }]}>
+          {shown.map((r) => (
+            <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
+              <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b">{r.name}</td><td>{cap(r.type)}</td><td>{dm(r.fromDate)}</td><td>{dm(r.toDate)}</td><td className="r">{r.days}</td><td>{r.reason}</td>
+              <td>{r.status === "pending" && s.can("hr", "edit") && <button type="button" className="xt-act" onClick={() => void decide(r.id, "approved")}>Approve</button>}</td>
+              <td className="r">{r.status === "pending" && s.can("hr", "edit") && <RowMenu items={[{ label: "Reject", danger: true, onClick: () => void decide(r.id, "rejected") }, { label: "Edit", onClick: () => setEdit(r) }]} />}</td>
+            </tr>
+          ))}
+        </Tbl>
+      )}
+      {edit && <LeaveForm row={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}
+    </>
+  );
+}
+
+function LeaveForm({ row, onClose, onSaved }: { row?: LeaveRow; onClose: () => void; onSaved: () => void }) {
+  const s = useSession();
+  const emps = useLoad(() => hr.employees(s.team.id), [s.team.id]);
+  const [f, setF] = useState({ employeeId: row?.employeeId ?? "", type: row?.type ?? "casual", fromDate: row?.fromDate ?? "", toDate: row?.toDate ?? "", reason: row?.reason ?? "" });
+  const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true); setErr(undefined);
+    try { if (row) await hr.setLeave(s.team.id, row.id, { type: f.type, fromDate: f.fromDate, toDate: f.toDate, reason: f.reason }); else await hr.addLeave(s.team.id, f); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={row ? "Edit leave" : "Add leave"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
+      <div className="fgrid">
+        <Sel label="Person" value={f.employeeId} disabled={!!row} onChange={(e) => setF({ ...f, employeeId: e.target.value })}><option value="">Choose a person</option>{emps.data?.rows.filter((r) => r.active || r.id === f.employeeId).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Sel>
+        <Sel label="Type" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as LeaveRow["type"] })}>{LEAVE_TYPES.map((t) => <option key={t} value={t}>{cap(t)}</option>)}</Sel>
+        <Input label="From" type="date" value={f.fromDate} onChange={(e) => setF({ ...f, fromDate: e.target.value })} />
+        <Input label="To" type="date" value={f.toDate} onChange={(e) => setF({ ...f, toDate: e.target.value })} />
+        <Input label="Reason" value={f.reason} maxLength={200} onChange={(e) => setF({ ...f, reason: e.target.value })} />
+      </div>
+      <Err>{err}</Err>
+    </Modal>
+  );
+}

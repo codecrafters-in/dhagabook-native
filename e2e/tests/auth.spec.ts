@@ -26,7 +26,8 @@ test("sign up, create a team, land in the app", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Create your team" })).toBeVisible();
   await page.getByLabel("Team name").fill("Asha Textiles");
   await page.getByRole("button", { name: "Create team" }).click();
-  await expect(page.getByRole("heading", { name: "Asha Textiles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await expect(page.locator(".side, .topbar").getByText("Asha Textiles").first()).toBeVisible();
 });
 
 test("team page lists members and sends an invite; security page lists devices", async ({ page }) => {
@@ -39,7 +40,7 @@ test("team page lists members and sends an invite; security page lists devices",
   await page.getByLabel("Team name").fill("Asha Textiles");
   await page.getByRole("button", { name: "Create team" }).click();
   await page.goto("/app/team");
-  await expect(page.locator(".list").getByText("asha@example.com")).toBeVisible();
+  await expect(page.locator("table").getByText("asha@example.com")).toBeVisible();
   await page.getByLabel("Email").fill("ravi@example.com");
   await page.getByRole("button", { name: "Send invite" }).click();
   await expect(page.getByRole("status")).toContainText("ravi@example.com");
@@ -47,20 +48,38 @@ test("team page lists members and sends an invite; security page lists devices",
   await expect(page.getByText("This device")).toBeVisible();
 });
 
+test("profile, notifications, subscription, WhatsApp and online store show honest empty states", async ({ page }) => {
+  await page.goto("/signup");
+  await page.getByLabel("Your name").fill("Asha");
+  await page.getByLabel("Email").fill("asha@example.com");
+  await page.getByLabel("Password").fill("a-long-password-1");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByLabel("Team name").fill("Asha Textiles");
+  await page.getByRole("button", { name: "Create team" }).click();
+  for (const [path, h] of [["profile", "My profile"], ["notifications", "Notifications"], ["subscription", "Plan and billing"], ["whatsapp", "WhatsApp"], ["online-store", "Online store"]] as const) {
+    await page.goto(`/app/${path}`);
+    await expect(page.getByRole("heading", { name: h, exact: true })).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+  }
+});
+
 test("email-code sign in asks for the code after the email", async ({ page }) => {
   await page.route("**/auth/otp/request", (r) => r.fulfill({ status: 204 }));
   await page.goto("/login");
-  await page.getByRole("button", { name: "Email code" }).click();
-  await page.getByLabel("Email").fill("asha@example.com");
-  await page.getByRole("button", { name: "Email me a code" }).click();
-  await expect(page.getByLabel("6-digit code")).toBeVisible();
+  await page.getByRole("button", { name: "Sign in with WhatsApp code" }).click();
+  await expect(page.getByText("WhatsApp codes are not available yet")).toBeVisible();
+  await page.getByLabel("Phone or email").fill("asha@example.com");
+  await page.getByRole("button", { name: "Send code" }).click();
+  await expect(page.getByRole("group", { name: "6-digit code" })).toBeVisible();
+  await page.getByLabel("6-digit code, digit 1").pressSequentially("123456");
+  await expect(page.getByLabel("6-digit code, digit 1")).toHaveValue("1");
 });
 
 test("wrong password shows an error, not a crash", async ({ page }) => {
   await page.goto("/login");
-  await page.getByLabel("Email").fill("asha@example.com");
+  await page.getByLabel("Phone or email").fill("asha@example.com");
   await page.getByLabel("Password").fill("nope");
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.locator("p[role=alert]")).toHaveText("Wrong email or password");
 });
 

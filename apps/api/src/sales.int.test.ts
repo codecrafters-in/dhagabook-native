@@ -20,8 +20,8 @@ beforeAll(async () => {
   o = await api.newOwner("sales");
   const sizes = Object.fromEntries((await get<Named[]>("/masters/sizes")).body.map((x) => [x.name, x.id]));
   godown = (await get<Named[]>("/masters/godowns")).body[0]!.id;
-  const p = await post("/products", { designNo: "K-1", name: "Kurta", sizeIds: [sizes.S, sizes.M] });
-  vS = p.body.variants.find((x: { sku: string }) => x.sku.includes("-S"))!.id; vM = p.body.variants.find((x: { sku: string }) => x.sku.includes("-M"))!.id;
+  const p = await post("/products", { designNo: "K-1", name: "Kurta", sizeIds: [sizes["44 inch"], sizes["58 inch"]] });
+  vS = p.body.variants.find((x: { sku: string }) => x.sku.includes("-44"))!.id; vM = p.body.variants.find((x: { sku: string }) => x.sku.includes("-58"))!.id;
   party = (await post("/parties", { name: "Raj Textiles", kinds: ["customer"], phone: "9000000001" })).body.id;
   await post("/stock/adjust", { godownId: godown, lines: [{ variantId: vS, qty: 1000 }, { variantId: vM, qty: 1000 }] });
 });
@@ -34,7 +34,7 @@ describe("GST invoice (S6-AT-01, BC1)", () => {
     expect(r.body).toMatchObject({ kind: "invoice", book: "gst", status: "confirmed", subtotal: 10999.99, tax: 620, total: 11620, roundOff: 0.01 });
     expect(r.body.total).toBe(Math.round(r.body.subtotal + r.body.tax));
     expect(r.body.cgst + r.body.sgst).toBeCloseTo(r.body.tax, 2);
-    expect(r.body.number).toMatch(/^FT\//);
+    expect(r.body.number).toMatch(/^INV-/);
     expect(await stockOf(vS)).toBe(990);
   });
   it("an item listed twice, or more than the stock, is refused and leaves nothing behind", async () => {
@@ -83,7 +83,7 @@ describe("idempotency and numbering (S6-AT-03, S6-AT-04, S6-TC-03, S6-TC-05)", (
   it("20 invoices saved at once get distinct numbers with no gaps", async () => {
     const rs = await Promise.all(Array.from({ length: 20 }, () => post<SalesDoc>("/sales/invoices", inv([line(vM, 1)]), o, { "idempotency-key": key() })));
     expect(rs.every((r) => r.status === 201)).toBe(true);
-    const nums = rs.map((r) => Number(r.body.number.split("/").pop())).sort((a, b) => a - b);
+    const nums = rs.map((r) => Number(r.body.number.match(/(\d+)$/)![1])).sort((a, b) => a - b);
     expect(new Set(nums).size).toBe(20);
     expect(nums[19]! - nums[0]!).toBe(19);
   });

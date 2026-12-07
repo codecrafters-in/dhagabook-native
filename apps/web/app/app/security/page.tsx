@@ -3,7 +3,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { SessionInfo } from "@dhagabook/shared";
 import { auth } from "../../lib/api";
-import { Button, Skeleton } from "../../components/ui";
+import { Btn, Card, Chip, Ico, PageHead, Tbl } from "../../components/ds";
+import { Skeleton } from "../../components/ui";
 import { useSubmit } from "../../components/use-form";
 
 export default function Security() {
@@ -13,20 +14,16 @@ export default function Security() {
   const all = useSubmit(async () => { await auth.logOutAll(); r.replace("/login"); });
   return (
     <>
-      <div className="page-h"><h1>Security</h1><Button variant="danger" busy={all.busy} onClick={() => void all.submit()}>Sign out everywhere</Button></div>
-      <section className="card" aria-labelledby="s">
-        <h2 id="s" style={{ fontSize: 17, marginBottom: 8 }}>Signed-in devices</h2>
+      <PageHead title="Security" sub="Devices signed in to your account"><Btn kind="danger" busy={all.busy} onClick={() => void all.submit()}><Ico n="logout" size={18} />Sign out everywhere</Btn></PageHead>
+      <Card title="Signed-in devices">
         {!list ? <Skeleton h={60} /> : (
-          <ul className="list">
+          <Tbl head={[{ label: "Device" }, { label: "Signed in" }, { label: "" }]} min={420}>
             {list.map((x) => (
-              <li key={x.id} className="row">
-                <div><b>{x.device ?? "Unknown device"}</b><div className="muted" style={{ fontSize: 13 }}>Signed in {new Date(x.createdAt).toLocaleString()}</div></div>
-                {x.current && <span className="badge">This device</span>}
-              </li>
+              <tr key={x.id}><td><strong>{x.device ?? "Unknown device"}</strong></td><td>{new Date(x.createdAt).toLocaleString()}</td><td>{x.current && <Chip>This device</Chip>}</td></tr>
             ))}
-          </ul>
+          </Tbl>
         )}
-      </section>
+      </Card>
     </>
   );
 }

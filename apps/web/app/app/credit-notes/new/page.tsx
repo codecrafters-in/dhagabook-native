@@ -1,0 +1,64 @@
+"use client";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import type { SalesDoc, SalesDocItem } from "@dhagabook/shared";
+import { ApiError, sales, settings } from "../../../lib/api";
+import { Btn, Card, Empty, Input, PageHead, Sel, Tbl } from "../../../components/ds";
+import { useDebounced } from "../../../components/use-debounced";
+import { fmtDay, rs, rs2 } from "../../../components/sales-bits";
+import { useSession } from "../../session";
+
+function Inner() {
+  const s = useSession();
+  const r = useRouter();
+  const pre = useSearchParams().get("invoice");
+  const [q, setQ] = useState(""); const dq = useDebounced(q, 250);
+  const [found, setFound] = useState<SalesDocItem[]>([]);
+  const [inv, setInv] = useState<SalesDoc | null>(null);
+  const [back, setBack] = useState<Record<string, number>>({});
+  const [reason, setReason] = useState("");
+  const [restock, setRestock] = useState(true);
+  const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]); const [godownId, setGodown] = useState("");
+  const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const key = useRef(crypto.randomUUID());
+  useEffect(() => { void settings.masters(s.team.id, "godowns").then((g) => { setGodowns(g); setGodown(g[0]?.id ?? ""); }, () => undefined); }, [s.team.id]);
+  useEffect(() => { if (pre) void sales.get(s.team.id, pre).then(setInv, () => setErr("Could not open that invoice.")); }, [pre, s.team.id]);
+  useEffect(() => { if (!dq.trim() || inv) { setFound([]); return; } void sales.list(s.team.id, { kind: "invoice", q: dq.trim(), book: "gst" }).then((p) => setFound(p.items.filter((x) => x.status !== "cancelled")), () => undefined); }, [dq, inv, s.team.id]);
+
+  const lines = inv ? inv.lines.map((l) => ({ l, left: l.qty - (inv.credited[l.variantId] ?? 0) })) : [];
+  const picked = Object.values(back).some((x) => x > 0);
+  const value = lines.reduce((a, { l }) => a + (back[l.variantId] ?? 0) * (l.taxable / l.qty), 0);
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); if (!inv) return; setBusy(true); setErr(undefined);
+    try {
+      const d = await sales.creditNote(s.team.id, inv.id, { reason, godownId: restock ? godownId : null, lines: Object.entries(back).filter(([, n]) => n > 0).map(([variantId, qty]) => ({ variantId, qty })) }, key.current);
+      r.push(`/app/credit-notes/${d.id}`);
+    } catch (x) { setErr(x instanceof ApiError ? x.message : "Could not reach the server. Press Save again: it will not make a second credit note."); setBusy(false); }
+  }
+  return (
+    <>
+      <PageHead title="New credit note" sub="Goods returned by a customer" crumbs={[{ label: "Credit notes", href: "/app/credit-notes" }, { label: "New" }]} />
+      {err && <p className="err" role="alert">{err}</p>}
+      <form onSubmit={(e) => void save(e)} className="stack">
+        <Card title="Against which invoice">
+          {inv ? <div className="sl-bar"><strong>{inv.number}</strong><span>{inv.partyName} · {fmtDay(inv.date, true)} · {rs(inv.total)}</span><Btn kind="ghost" onClick={() => { setInv(null); setBack({}); }}>Change</Btn></div> : (
+            <div className="sl-pick"><Input label="Invoice number or customer" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+              {found.length > 0 && <ul className="res" role="listbox" aria-label="Invoices">{found.map((x) => <li key={x.id} role="option" aria-selected={false} onClick={() => void sales.get(s.team.id, x.id).then(setInv)}><span>{x.number} · {x.partyName}</span><small>{fmtDay(x.date)} · {rs(x.total)}</small></li>)}</ul>}</div>)}
+        </Card>
+        {inv && (
+          <Card title="Items returned">
+            <Tbl min={520} head={[{ label: "Item" }, { label: "Sold (m)", right: true }, { label: "Already returned", right: true }, { label: "Returned now (m)", right: true }]}>
+              {lines.map(({ l, left }) => <tr key={l.id}><td>{l.name}<br /><small className="muted">{[l.colour, l.size].filter(Boolean).join(" · ")}</small></td><td className="r">{l.qty}</td><td className="r">{inv.credited[l.variantId] ?? 0}</td>
+                <td className="r"><input aria-label={`Return of ${l.name} ${l.colour}`} type="number" min={0} max={left} value={back[l.variantId] ?? ""} style={{ width: 80, minHeight: 40, textAlign: "end" }} onChange={(e) => setBack({ ...back, [l.variantId]: Math.min(left, Math.max(0, Math.floor(Number(e.target.value) || 0))) })} /></td></tr>)}
+            </Tbl>
+            <div className="fgrid"><Input label="Reason" required minLength={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} hint="For example: Colour fade, 12 m returned" />
+              {godowns.length > 0 && <Sel label="Put the goods back in" value={godownId} onChange={(e) => setGodown(e.target.value)} disabled={!restock}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}</div>
+            <label className="chk"><input type="checkbox" checked={restock} onChange={() => setRestock(!restock)} />Put the returned goods back in stock</label>
+            <div className="sl-bar" style={{ justifyContent: "space-between" }}><span>Credit before tax: <strong>{rs2(Math.round(value * 100) / 100)}</strong></span><Btn type="submit" busy={busy} disabled={!picked || reason.trim().length < 3}>Save credit note</Btn></div>
+          </Card>)}
+        {!inv && !found.length && <Empty>Search for the invoice the goods came back on.</Empty>}
+      </form>
+    </>
+  );
+}
+export default function NewCreditNote() { return <Suspense><Inner /></Suspense>; }

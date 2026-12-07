@@ -1,0 +1,135 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DEDUCTION_KINDS, PAY_MODES, r2, type AccountBalance, type OpenBill, type PartyListItem, type PaymentItem, type PaymentSummary } from "@dhagabook/shared";
+import { ApiError, parties, payments } from "../../lib/api";
+import { Btn, Chip, Empty, Ico, Input, Kpi, PageHead, SearchBox, Sel, Seg, TabsBar, Tbl } from "../../components/ds";
+import { Drop, Modal, ModalActions, PERIODS, Pick, RowMenu, Toggle, dmy, downloadCsv, range, rs, today, type Period } from "../../components/acct-ui";
+import { useDebounced } from "../../components/use-debounced";
+import { useSession } from "../session";
+
+const MODE_LABEL: Record<string, string> = { cash: "Cash", upi: "UPI", bank: "Bank transfer", cheque: "Cheque", card: "Card" };
+const MODES = PAY_MODES.map((m) => ({ id: m, label: MODE_LABEL[m]! }));
+
+function PaymentModal({ kind, onClose, onDone }: { kind: "receipt" | "payment"; onClose: () => void; onDone: () => void }) {
+  const s = useSession();
+  const [party, setParty] = useState<PartyListItem | null>(null), [book, setBook] = useState<"gst" | "ch">("gst");
+  const [accounts, setAccounts] = useState<AccountBalance[]>([]), [accountId, setAccount] = useState("");
+  const [amount, setAmount] = useState(""), [mode, setMode] = useState<string>("bank"), [date, setDate] = useState(today()), [ref, setRef] = useState("");
+  const [ded, setDed] = useState(false), [deduction, setDeduction] = useState(""), [dkind, setDkind] = useState("kasar");
+  const [bills, setBills] = useState<OpenBill[]>([]);
+  const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
+  const key = useRef(crypto.randomUUID());
+  const receipt = kind === "receipt";
+  useEffect(() => { void payments.balances(s.team.id).then(setAccounts, () => undefined); }, [s.team.id]);
+  const mine = accounts.filter((a) => a.book === book);
+  useEffect(() => { const want = mode === "cash" ? "cash" : "bank"; setAccount((cur) => (mine.some((a) => a.id === cur && a.kind === want) ? cur : (mine.find((a) => a.kind === want) ?? mine[0])?.id ?? "")); }, [mode, book, accounts]);
+  useEffect(() => { if (party) void payments.openBills(s.team.id, party.id, book, kind).then(setBills, () => setBills([])); else setBills([]); }, [party, book, kind, s.team.id]);
+  const owes = r2(bills.reduce((a, b) => a + b.outstanding, 0));
+  const settle = r2((Number(amount) || 0) + (ded ? Number(deduction) || 0 : 0));
+  const plan = useMemo(() => { let left = settle; const rows = bills.map((b) => { const a = Math.min(left, b.outstanding); left = r2(left - a); return { ...b, pay: r2(a) }; }); return { rows, advance: left > 0 ? left : 0 }; }, [bills, settle]);
+  const acc = (a: AccountBalance) => (a.last4 ? `${a.name} •••• ${a.last4}` : a.name);
+  async function save() {
+    if (!party) return setError(`Choose ${receipt ? "a customer" : "a vendor"}`);
+    if (settle <= 0) return setError("Enter an amount");
+    setBusy(true); setError(undefined);
+    try {
+      await payments.create(s.team.id, { kind, partyId: party.id, accountId, book, mode, reference: ref, amount: Number(amount) || 0, deduction: ded ? Number(deduction) || 0 : 0, deductionKind: ded && Number(deduction) > 0 ? dkind : undefined, date, note: "" }, key.current);
+      onDone();
+    } catch (x) { setError(x instanceof ApiError ? x.message : "Could not reach the server. Press Save again: it will not record the payment twice."); setBusy(false); }
+  }
+  return (
+    <Modal title={receipt ? "Receive payment" : "Pay vendor"} onClose={onClose} wide footer={<ModalActions onCancel={onClose} save="Save payment" busy={busy} onSave={save} />}>
+      {s.team.ch && <Seg label="Book" items={[{ id: "gst", label: "GST" }, { id: "ch", label: "CH" }]} value={book} onChange={(b) => { setBook(b); setParty(null); }} />}
+      <div className="fgrid">
+        <Pick key={book} label="Party" value={party?.name ?? ""} placeholder={receipt ? "Search a customer" : "Search a vendor"} load={(q, sig) => parties.search(s.team.id, q.trim() || "a", receipt ? "customer" : "vendor", sig)} text={(p) => <><span>{p.name}</span><span className="muted">{p.city}</span></>} onPick={setParty} hint={party ? `${receipt ? "Owes" : "You owe"} ${rs(owes)}` : undefined} />
+        <Input label="Amount" type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="₹0" />
+        <Sel label="Mode" value={mode} onChange={(e) => setMode(e.target.value)} hint={MODES.map((m) => m.label).join(", ")}>{MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</Sel>
+        <Input label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <Input label="Reference" value={ref} maxLength={60} onChange={(e) => setRef(e.target.value)} placeholder={mode === "cheque" ? "Cheque number" : "UTR 4021XXXXXXXX"} />
+        <Sel label={receipt ? "Deposit to" : "Pay from"} value={accountId} onChange={(e) => setAccount(e.target.value)}>{mine.map((a) => <option key={a.id} value={a.id}>{acc(a)}</option>)}</Sel>
+      </div>
+      <label className="chk"><input type="checkbox" checked={ded} onChange={(e) => setDed(e.target.checked)} />Add a deduction (kasar, vatav or discount)</label>
+      {ded && <div className="fgrid"><Input label="Deduction" type="number" min={0} step="0.01" value={deduction} onChange={(e) => setDeduction(e.target.value)} /><Sel label="Kind" value={dkind} onChange={(e) => setDkind(e.target.value)}>{DEDUCTION_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}</Sel></div>}
+      {party && (
+        <>
+          <b style={{ fontSize: 14 }}>Settle against</b>
+          <Tbl min={420} head={[{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={plan.rows.length > 0 && plan.rows.every((r) => r.pay > 0)} disabled readOnly />, w: 44 }, { label: receipt ? "Invoice" : "Bill" }, { label: "Due", right: true }, { label: "Settle", right: true }]}>
+            {plan.rows.length === 0 && !plan.advance ? <tr><td colSpan={4}><Empty>No open bills. The amount will be kept as an advance.</Empty></td></tr> : null}
+            {plan.rows.map((b) => <tr key={b.id}><td className="ck"><input type="checkbox" className="chk2" aria-label={`Settles ${b.ref}`} checked={b.pay > 0} disabled readOnly /></td><td className="b">{b.ref}</td><td className="r">{rs(b.outstanding)}</td><td className="r">{b.pay ? rs(b.pay) : ""}</td></tr>)}
+            {plan.advance > 0 && <tr><td className="ck" /><td className="b">Advance (kept for later)</td><td className="r" /><td className="r">{rs(plan.advance)}</td></tr>}
+          </Tbl>
+          <p className="sub" style={{ margin: 0 }}>The money settles the oldest bills first.</p>
+        </>
+      )}
+      <div className="tgl"><div><b>Send receipt on WhatsApp</b><small>{party ? `${party.name} will get a thank you and receipt` : "The party will get a thank you and receipt"}</small></div><Toggle on={false} onChange={() => undefined} label="Send receipt on WhatsApp" disabled /></div>
+      {error && <p className="err" role="alert">{error}</p>}
+    </Modal>
+  );
+}
+
+export function PaymentsView({ openNew }: { openNew?: "receipt" | "payment" }) {
+  const s = useSession();
+  const [tab, setTab] = useState<"receipt" | "payment" | "cheques">("receipt");
+  const [q, setQ] = useState(""), [period, setPeriod] = useState<Period>("month"), [mode, setMode] = useState(""), [partyId, setPartyId] = useState("");
+  const dq = useDebounced(q, 300);
+  const [rows, setRows] = useState<PaymentItem[] | null>(null), [next, setNext] = useState<string | null>(null), [sum, setSum] = useState<PaymentSummary | null>(null);
+  const [error, setError] = useState<string>(), [sel, setSel] = useState<Set<string>>(new Set());
+  const [modal, setModal] = useState<"receipt" | "payment" | null>(openNew ?? null);
+  const ac = useRef<AbortController | null>(null);
+  const load = useCallback(async (cursor?: string) => {
+    ac.current?.abort();
+    const c = (ac.current = new AbortController());
+    const r = range(period);
+    try {
+      const p = await payments.list(s.team.id, { kind: tab === "cheques" ? "" : tab, cheques: tab === "cheques", mode, partyId, q: dq, from: period === "all" ? "" : r.from, to: period === "all" ? "" : r.to, cursor }, c.signal);
+      setRows((cur) => (cursor && cur ? [...cur, ...p.items] : p.items)); setNext(p.nextCursor); setError(undefined);
+    } catch (e) { if (!c.signal.aborted) setError(e instanceof ApiError ? e.message : "Could not load payments."); }
+  }, [s.team.id, tab, mode, partyId, dq, period]);
+  useEffect(() => { setSel(new Set()); void load(); return () => ac.current?.abort(); }, [load]);
+  const loadSum = useCallback(() => { const m = range("month"); payments.summary(s.team.id, m.from, m.to).then(setSum, () => undefined); }, [s.team.id]);
+  useEffect(loadSum, [loadSum]);
+  const people = useMemo(() => [...new Map((rows ?? []).map((r) => [r.partyId, r.partyName])).entries()], [rows]);
+  const create = s.can("payments", "create"), edit = s.can("payments", "edit");
+  const first = tab === "receipt" ? "Receipt" : tab === "payment" ? "Payment" : "Voucher";
+  const head = [{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={!!rows?.length && sel.size === rows.length} onChange={(e) => setSel(e.target.checked ? new Set((rows ?? []).map((r) => r.id)) : new Set())} />, w: 44 }, { label: first }, { label: "Date" }, { label: "Party" }, { label: "Mode" }, { label: "Against" }, ...(tab === "cheques" ? [{ label: "Status" }] : []), { label: "Amount", right: true }, { label: "", w: 56 }];
+  const exportCsv = () => downloadCsv("payments.csv", [[first, "Date", "Party", "Mode", "Reference", "Against", "Amount"], ...(rows ?? []).filter((r) => !sel.size || sel.has(r.id)).map((r) => [r.number, r.date, r.partyName, MODE_LABEL[r.mode] ?? r.mode, r.reference, r.against, r.amount])]);
+  const chequeTone = (st: string | null, status: string) => (status === "cancelled" ? "red" : st === "cleared" ? "green" : "yellow") as "red" | "green" | "yellow";
+  const cols = head.length;
+  return (
+    <>
+      <PageHead title="Payments" sub="Money received from customers and paid to vendors">
+        {create && <Btn kind="secondary" icon="cart" onClick={() => setModal("payment")}>Pay vendor</Btn>}
+        {create && <Btn icon="plus" onClick={() => setModal("receipt")}>Receive payment</Btn>}
+      </PageHead>
+      <div className="kpis">
+        <Kpi tone="green" label="Received this month" value={sum ? rs(sum.received) : "…"} note={sum ? `${sum.receivedCount} receipt${sum.receivedCount === 1 ? "" : "s"}` : ""} />
+        <Kpi tone="blue" label="Paid this month" value={sum ? rs(sum.paid) : "…"} note={sum ? `${sum.paidCount} payment${sum.paidCount === 1 ? "" : "s"}` : ""} />
+        <Kpi tone="yellow" label="Cheques pending" value={sum ? rs(sum.chequesPending) : "…"} note={sum ? `${sum.chequesPendingCount} cheque${sum.chequesPendingCount === 1 ? "" : "s"}` : ""} />
+      </div>
+      <TabsBar items={[{ id: "receipt", label: "Received" }, { id: "payment", label: "Paid" }, { id: "cheques", label: "Cheques" }]} value={tab} onChange={(v) => setTab(v as typeof tab)} />
+      <div className="stk-bar">
+        <div>
+          <SearchBox value={q} onChange={setQ} placeholder={`Search ${first.toLowerCase()}s`} label={`Search ${first.toLowerCase()}`} />
+          <Drop label="Period" value={period} options={PERIODS} onChange={setPeriod} />
+          <Drop label="All modes" value={mode} options={[{ id: "", label: "All modes" }, ...MODES]} onChange={setMode} active={!!mode} />
+          <Drop label="All parties" value={partyId} options={[{ id: "", label: "All parties" }, ...people.map(([id, n]) => ({ id, label: n }))]} onChange={setPartyId} active={!!partyId} />
+        </div>
+        <div><Btn kind="secondary" icon="download" onClick={exportCsv}>Export</Btn><button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button></div>
+      </div>
+      {error && <p className="err" role="alert">{error}</p>}
+      <Tbl min={760} head={head}>
+        {!rows ? <tr><td colSpan={cols}><Empty>Loading…</Empty></td></tr> : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{tab === "cheques" ? "No cheques." : "No payments here yet."}</Empty></td></tr> : rows.map((r) => (
+          <tr key={r.id} style={r.status === "cancelled" ? { opacity: 0.6 } : undefined}>
+            <td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.number}`} checked={sel.has(r.id)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
+            <td className="b">{r.number}{r.book === "ch" && <> <Chip tone="purple">CH</Chip></>}</td><td>{dmy(r.date)}</td><td>{r.partyName}</td><td>{MODE_LABEL[r.mode] ?? r.mode}</td><td>{r.against || "Advance"}</td>
+            {tab === "cheques" && <td><Chip tone={chequeTone(r.chequeStatus, r.status)}>{r.status === "cancelled" ? "Bounced" : r.chequeStatus === "cleared" ? "Cleared" : "Pending"}</Chip></td>}
+            <td className="r">{rs(r.amount)}</td>
+            <td className="act"><RowMenu items={[{ label: "View", href: `/app/payments/${r.id}` }, ...(r.chequeStatus === "pending" && edit ? [{ label: "Mark cheque cleared", onClick: () => void payments.cheque(s.team.id, r.id, "cleared").then(() => { void load(); loadSum(); }, (e) => setError(e instanceof ApiError ? e.message : "Could not update.")) }, { label: "Mark cheque bounced", danger: true, onClick: () => void payments.cheque(s.team.id, r.id, "bounced").then(() => { void load(); loadSum(); }, (e) => setError(e instanceof ApiError ? e.message : "Could not update.")) }] : [])]} /></td>
+          </tr>
+        ))}
+      </Tbl>
+      {next && <p style={{ textAlign: "center", margin: 0 }}><Btn kind="secondary" onClick={() => void load(next)}>Load more</Btn></p>}
+      {modal && <PaymentModal kind={modal} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); loadSum(); }} />}
+    </>
+  );
+}

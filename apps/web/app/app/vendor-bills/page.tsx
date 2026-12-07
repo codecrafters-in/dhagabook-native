@@ -1,0 +1,56 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import type { DocSummary, SalesDocItem } from "@dhagabook/shared";
+import { sales } from "../../lib/api";
+
+import { Kpi } from "../../components/ds";
+import { DocList, type ListCfg } from "../../components/doc-list";
+import { CancelDialog } from "../../components/cancel-dialog";
+import { RowMenu, addDays, fmtDay, payState, rs, ymd } from "../../components/sales-bits";
+import { useSession } from "../session";
+
+const state = (d: SalesDocItem): [string, string] => {
+  if (d.status === "cancelled") return ["red", "Cancelled"];
+  const p = payState(d);
+  if (p === "paid") return ["green", "Paid"];
+  if (p === "part") return ["blue", "Part paid"];
+  const t = ymd(new Date());
+  return d.dueDate && d.dueDate >= t && d.dueDate <= addDays(t, 7) ? ["yellow", "Due soon"] : ["grey", "Due"];
+};
+
+export default function VendorBills() {
+  const s = useSession();
+  const [sum, setSum] = useState<DocSummary | null>(null);
+  const [cancel, setCancel] = useState<SalesDocItem | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => { void sales.summary(s.team.id, "bill").then(setSum, () => undefined); }, [s.team.id, tick]);
+  const cfg: ListCfg = {
+    kind: "bill", title: "Vendor bills", sub: "What you owe to vendors", searchPh: "Search bill or vendor", empty: "No vendor bills yet. Use New bill when goods arrive.",
+    newLabel: "New bill", newHref: "/app/vendor-bills/new", canCreate: s.can("purchase", "create"), who: "vendor", allStatus: "All status",
+    status: [{ id: "draft", label: "Draft", f: { status: "draft" } }, { id: "due", label: "Due", f: { pay: "unpaid" } }, { id: "part", label: "Part paid", f: { pay: "part" } }, { id: "paid", label: "Paid", f: { pay: "paid" } }],
+    head: [{ label: "Bill" }, { label: "Vendor bill no" }, { label: "Date" }, { label: "Vendor" }, { label: "Amount", right: true }, { label: "Due" }, { label: "Status" }],
+    csv: ["Bill", "Vendor bill no", "Date", "Vendor", "Amount", "Due", "Status"], csvRow: (d) => [d.number, d.vendorBillNo, d.date, d.partyName, d.total, d.dueDate ?? "", state(d)[1]],
+    cells: (d) => {
+      if (d.status === "draft") return <><td><Link className="num" href={`/app/vendor-bills/new?draft=${d.id}`}>Draft</Link></td><td>{d.vendorBillNo}</td><td>{fmtDay(d.date)}</td><td>{d.partyName}</td><td className="r">{rs(d.total)}</td><td /><td><span className="pill grey">Draft</span></td></>;
+      const [t, l] = state(d);
+      return <><td><Link className="num" href={`/app/vendor-bills/${d.id}`}>{d.number}</Link></td><td>{d.vendorBillNo}</td><td>{fmtDay(d.date)}</td><td>{d.partyName}</td><td className="r">{rs(d.total)}</td><td>{fmtDay(d.dueDate)}</td><td><span className={`pill ${t}`}>{l}</span></td></>;
+    },
+    tabs: undefined,
+    kpis: (
+      <div className="kpis">
+        <Kpi tone="orange" label="To pay" value={rs(sum?.unpaid ?? 0)} note={`${sum?.unpaidParties ?? 0} vendors`} />
+        <Kpi tone="yellow" label="Due this week" value={rs(sum?.dueWeek ?? 0)} note={`${sum?.dueWeekCount ?? 0} bill${sum?.dueWeekCount === 1 ? "" : "s"}`} />
+        <Kpi tone="green" label="Input GST this month" value={rs(sum?.inputGst ?? 0)} note="Ready for GSTR-3B" />
+      </div>),
+  };
+  return (
+    <>
+      <DocList cfg={cfg} renderMenu={(d) => d.status === "draft"
+        ? <RowMenu items={[{ label: "Edit", href: `/app/vendor-bills/new?draft=${d.id}` }, "-", s.can("purchase", "delete") && { label: "Delete draft", danger: true, onClick: () => void sales.drafts.remove(s.team.id, "bill", d.id).then(() => setTick((t) => t + 1)) }]} />
+        : <RowMenu items={[{ label: "View bill", href: `/app/vendor-bills/${d.id}` }, s.can("payments", "create") && { label: "Pay vendor", href: "/app/payments/new?kind=payment" }, s.can("sales", "create") && s.can("purchase", "create") && { label: "Make debit note", href: `/app/debit-notes/new?bill=${d.id}` },
+          "-", d.status !== "cancelled" && s.can("purchase", "delete") && { label: "Cancel bill", danger: true, onClick: () => setCancel(d) }]} />} />
+      {cancel && <CancelDialog doc={cancel} label="bill" onClose={() => setCancel(null)} onDone={() => setTick((t) => t + 1)} />}
+    </>
+  );
+}

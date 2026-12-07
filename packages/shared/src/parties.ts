@@ -13,6 +13,13 @@ export const GstinSchema = z.string().trim().toUpperCase().superRefine((g, ctx) 
 });
 const stateCode = z.string().refine((s) => s in GST_STATES, "Unknown state code");
 
+const panField = z.string().trim().toUpperCase().regex(/^([A-Z]{5}[0-9]{4}[A-Z])?$/, "PAN looks like AAAAA9999A");
+const ifscField = z.string().trim().toUpperCase().regex(/^([A-Z]{4}0[A-Z0-9]{6})?$/, "IFSC looks like HDFC0001234");
+export const ExtraFieldSchema = z.object({ label: z.string().trim().min(1).max(40), value: z.string().trim().max(200) });
+export const COMMISSION_BASES = ["payment", "billing"] as const;
+/** Old dues entered on the party form; saved as one dated opening bill ("Opening balance"). Amount 0 removes it. */
+export const PartyOpeningSchema = z.object({ amount: money, type: z.enum(["receivable", "payable"]), book: z.enum(["gst", "ch"]).default("gst"), billDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
+
 export const PartySchema = z.object({
   name: z.string().trim().min(1).max(120),
   kinds: z.array(z.enum(PARTY_KINDS)).min(1).max(4),
@@ -27,14 +34,30 @@ export const PartySchema = z.object({
   agentId: uuid.nullable().optional(),
   creditDays: z.number().int().min(0).max(365).default(0),
   notes: z.string().trim().max(500).default(""),
+  pan: panField.default(""),
+  contactPerson: z.string().trim().max(80).default(""),
+  deliveryAddress: z.string().trim().max(300).default(""),
+  creditLimit: money.default(0),
+  bankAccountName: z.string().trim().max(80).default(""),
+  bankAccountNo: z.string().trim().max(30).default(""),
+  bankIfsc: ifscField.default(""),
+  commissionRate: z.number().min(0).max(100).default(0),
+  commissionBasis: z.enum(COMMISSION_BASES).default("payment"),
+  extra: z.array(ExtraFieldSchema).max(20).default([]),
+  opening: PartyOpeningSchema.optional(),
   /** Set to save even though another party has the same phone number. */
   force: z.boolean().optional(),
 });
-export const PartyPatchSchema = PartySchema.partial().extend({ archived: z.boolean().optional() });
+/** A patch changes only what it names: the defaults of the create form must not reset the other fields. */
+const patchShape = Object.fromEntries(Object.entries(PartySchema.shape).map(([k, v]) => [k, v instanceof z.ZodDefault ? (v as z.ZodDefault<z.ZodType>).unwrap() : v])) as unknown as { [K in keyof typeof PartySchema.shape]: z.ZodType };
+export const PartyPatchSchema = z.object(patchShape).partial().extend({ archived: z.boolean().optional() });
 
 export const PartyListQuerySchema = z.object({
   q: z.string().trim().max(60).optional(),
   kind: z.enum(PARTY_KINDS).optional(),
+  city: z.string().trim().max(80).optional(),
+  agentId: uuid.optional(),
+  hasBalance: z.enum(["0", "1"]).optional(),
   archived: z.enum(["0", "1"]).optional(),
   cursor: z.string().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -77,9 +100,21 @@ export const PartyImportRowSchema = z.object({
 });
 export const PartyImportSchema = z.object({ rows: z.array(z.unknown()).min(1).max(500) });
 
-export interface PartyListItem { id: string; name: string; kinds: PartyKind[]; phone: string; city: string; gstin: string; archived: boolean }
-export interface PartyPage { items: PartyListItem[]; nextCursor: string | null }
 export interface OpeningBill { id: string; book: Book; type: "receivable" | "payable"; amount: number; billDate: string; dueDate: string | null; ref: string }
-export interface PartyDetail extends PartyListItem { email: string; stateCode: string | null; address: string; pincode: string; pricelistId: string | null; agentId: string | null; creditDays: number; notes: string; openings: OpeningBill[]; receivable: number; payable: number }
 export interface AgeingRow { partyId: string; name: string; notDue: number; d1_30: number; d31_60: number; d61_90: number; d90: number; total: number }
 export interface AccountInfo { id: string; name: string; kind: "cash" | "bank"; book: Book; openingAmount: number; openingDate: string; archived: boolean }
+
+export interface PartyListItem { id: string; name: string; kinds: PartyKind[]; phone: string; city: string; gstin: string; archived: boolean }
+/** One row of a Customers / Vendors / Agents / Transporters list. `owes` = they owe us (open bills), `owe` = we owe them. */
+export interface PartyRow extends PartyListItem {
+  agentName: string; creditDays: number; owes: number; owe: number; lastBill: string | null;
+  commissionRate: number; commissionBasis: "payment" | "billing"; customers: number; salesMonth: number; commissionDue: number;
+}
+export interface PartyPage { items: PartyRow[]; nextCursor: string | null }
+export interface PartyDetail extends PartyListItem {
+  email: string; stateCode: string | null; address: string; pincode: string; pricelistId: string | null; agentId: string | null; creditDays: number; notes: string; openings: OpeningBill[]; receivable: number; payable: number;
+  pan: string; contactPerson: string; deliveryAddress: string; creditLimit: number; bankAccountName: string; bankAccountNo: string; bankIfsc: string; commissionRate: number; commissionBasis: "payment" | "billing"; extra: { label: string; value: string }[];
+  pricelistName: string; agentName: string; owes: number; owe: number; lastBill: string | null; lastPayment: { amount: number; date: string } | null;
+}
+export interface PartySummary { count: number; business: number; retail: number; owed: number; owedParties: number; overdue: number; overdueParties: number; dueWeek: number; dueWeekBills: number; commissionDue: number; commissionAgents: number; cities: string[] }
+export interface ItemBought { label: string; qty: number; amount: number; last: string }

@@ -23,7 +23,7 @@ beforeAll(async () => {
   o = await api.newOwner("pay");
   const sizes = Object.fromEntries((await get<Named[]>("/masters/sizes")).body.map((x) => [x.name, x.id]));
   godown = (await get<Named[]>("/masters/godowns")).body[0]!.id;
-  const p = await post("/products", { designNo: "K-1", name: "Kurta", sizeIds: [sizes.S] });
+  const p = await post("/products", { designNo: "K-1", name: "Kurta", sizeIds: [sizes["36 inch"]] });
   vS = p.body.variants[0].id;
   await post("/stock/adjust", { godownId: godown, lines: [{ variantId: vS, qty: 1000 }] });
   const accs = (name: string, kind: string, book: string, openingAmount = 0) => post("/accounts", { name, kind, book, openingAmount });
@@ -42,7 +42,7 @@ describe("receive payment, oldest first (S7-AT-01, S7-TC-01, BC1)", () => {
     expect(r.body.allocations.map((a) => a.amount)).toEqual([2000, 1500, 1500]);
     expect(r.body.advanceLeft).toBe(0);
     expect((await bills(p)).map((b) => b.outstanding)).toEqual([1500]);
-    expect(r.body.number).toMatch(/^FT\/RC\//);
+    expect(r.body.number).toMatch(/^RC-\d{4}$/);
   });
 
   it("an invoice and an opening bill are cleared together in date order", async () => {

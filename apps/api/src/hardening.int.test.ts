@@ -15,7 +15,7 @@ beforeAll(async () => {
   o = await api.newOwner("hard");
   const sizes = Object.fromEntries((await get<{ id: string; name: string }[]>("/masters/sizes")).body.map((x) => [x.name, x.id]));
   godown = (await get<{ id: string }[]>("/masters/godowns")).body[0]!.id;
-  vS = (await post("/products", { designNo: "K-1", name: "Kurta", sizeIds: [sizes.S] })).body.variants[0].id;
+  vS = (await post("/products", { designNo: "K-1", name: "Kurta", sizeIds: [sizes["36 inch"]] })).body.variants[0].id;
   await post("/stock/adjust", { godownId: godown, lines: [{ variantId: vS, qty: 500 }] });
   partyId = (await post("/parties", { name: "Raj", kinds: ["customer"], phone: "9100000001" })).body.id;
   await post("/accounts", { name: "Cash", kind: "cash", book: "gst" });

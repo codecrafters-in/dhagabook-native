@@ -7,10 +7,10 @@ const CFG: Record<MasterKind, Cfg> = {
   sizes: { table: "sizes", extra: {} },
   colours: { table: "colours", extra: { hex: "hex" } },
   categories: { table: "categories", extra: { parentId: "parent_id" } },
-  units: { table: "units", extra: { code: "code" } },
-  godowns: { table: "godowns", extra: { kind: "kind", address: "address" } },
-  taxes: { table: "tax_rates", extra: { rate: "rate" } },
-  terms: { table: "payment_terms", extra: { days: "days" } },
+  units: { table: "units", extra: { code: "code", usedFor: "used_for", convertsTo: "converts_to" } },
+  godowns: { table: "godowns", extra: { kind: "kind", address: "address", city: "city", inCharge: "in_charge" } },
+  taxes: { table: "tax_rates", extra: { rate: "rate", hsnDefault: "hsn_default", appliesTo: "applies_to" } },
+  terms: { table: "payment_terms", extra: { days: "days", earlyDiscountPct: "early_discount_pct", earlyDiscountDays: "early_discount_days", onAgent: "on_agent" } },
 };
 
 @Injectable()
@@ -25,7 +25,27 @@ export class MastersService {
   async list(kind: MasterKind, includeArchived: boolean): Promise<MasterItem[]> {
     const { select } = this.cols(kind);
     const rows = await this.db.q<MasterItem>(`SELECT ${select} FROM ${CFG[kind].table} ${includeArchived ? "" : "WHERE NOT archived"} ORDER BY sort, lower(name)`);
-    return kind === "taxes" ? rows.map((r) => ({ ...r, rate: Number(r.rate) })) : rows;
+    return rows.map((r) => this.num(kind, r));
+  }
+
+  private num(kind: MasterKind, r: MasterItem): MasterItem {
+    if (kind === "taxes") return { ...r, rate: Number(r.rate) };
+    if (kind === "terms") return { ...r, earlyDiscountPct: Number(r.earlyDiscountPct) };
+    return r;
+  }
+
+  /** How much each item is used, for the "Used on / Used by / Stock value" columns: id -> count (godowns: stock value in rupees). */
+  async usage(kind: MasterKind): Promise<Record<string, number>> {
+    const sql: Partial<Record<MasterKind, string>> = {
+      categories: "SELECT c.id, count(p.id)::int AS n FROM categories c LEFT JOIN products p ON p.team_id = c.team_id AND p.category_id = c.id AND NOT p.archived GROUP BY c.id",
+      taxes: "SELECT t.id, count(p.id)::int AS n FROM tax_rates t LEFT JOIN products p ON p.team_id = t.team_id AND p.tax_rate_id = t.id AND NOT p.archived GROUP BY t.id",
+      units: "SELECT u.id, count(p.id)::int AS n FROM units u LEFT JOIN products p ON p.team_id = u.team_id AND p.unit_id = u.id AND NOT p.archived GROUP BY u.id",
+      terms: "SELECT t.id, count(p.id)::int AS n FROM payment_terms t LEFT JOIN parties p ON p.team_id = t.team_id AND NOT p.archived AND ((NOT t.on_agent AND p.credit_days = t.days) OR (t.on_agent AND p.agent_id IS NOT NULL)) GROUP BY t.id",
+      godowns: `SELECT g.id, coalesce(sum(l.qty * pr.cost), 0)::float AS n FROM godowns g LEFT JOIN stock_levels l ON l.team_id = g.team_id AND l.godown_id = g.id
+                LEFT JOIN product_variants v ON v.team_id = l.team_id AND v.id = l.variant_id LEFT JOIN products pr ON pr.team_id = v.team_id AND pr.id = v.product_id GROUP BY g.id`,
+    };
+    if (!sql[kind]) return {};
+    return Object.fromEntries((await this.db.q<{ id: string; n: number }>(sql[kind]!)).map((r) => [r.id, Number(r.n)]));
   }
 
   async create(kind: MasterKind, teamId: string, body: Record<string, unknown>): Promise<MasterItem> {
@@ -60,7 +80,7 @@ export class MastersService {
     const { select } = this.cols(kind);
     const r = await this.db.one<MasterItem>(`SELECT ${select} FROM ${CFG[kind].table} WHERE id = $1`, [id]);
     if (!r) throw new NotFoundException("Not found");
-    return kind === "taxes" ? { ...r, rate: Number(r.rate) } : r;
+    return this.num(kind, r);
   }
 
   /**

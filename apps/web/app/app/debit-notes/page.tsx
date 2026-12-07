@@ -1,0 +1,66 @@
+"use client";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import type { SalesDocItem } from "@dhagabook/shared";
+import { ApiError } from "../../lib/api";
+import { debitNotes } from "../../lib/api-purchase";
+import { downloadCsv } from "../../lib/csv";
+import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, Tbl } from "../../components/ds";
+import { useDebounced } from "../../components/use-debounced";
+import { useSession } from "../session";
+import { FilterMenu, PERIODS, RowMenu, fmtDay, periodRange, useVendors, type Period, rupee } from "../purchase-orders/bits";
+
+export default function DebitNotes() {
+  const s = useSession();
+  const [q, setQ] = useState(""); const dq = useDebounced(q, 250);
+  const [period, setPeriod] = useState<Period>("month");
+  const [vendor, setVendor] = useState("all");
+  const vendors = useVendors();
+  const [items, setItems] = useState<SalesDocItem[] | null>(null);
+  const [next, setNext] = useState<string | null>(null);
+  const [error, setError] = useState<string>();
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const load = useCallback((cursor?: string) =>
+    debitNotes.list(s.team.id, { q: dq.trim(), partyId: vendor === "all" ? undefined : vendor, ...periodRange(period), cursor }).then(
+      (p) => { setItems((c) => (cursor && c ? [...c, ...p.items] : p.items)); setNext(p.nextCursor); setError(undefined); },
+      (e) => setError(e instanceof ApiError ? e.message : "Could not load the debit notes.")), [s.team.id, dq, period, vendor]);
+  useEffect(() => { setItems(null); setSel(new Set()); void load(); }, [load]);
+
+  const rows = items ?? [];
+  const allOn = rows.length > 0 && rows.every((r) => sel.has(r.id));
+  const exportCsv = () => {
+    const pick = sel.size ? rows.filter((r) => sel.has(r.id)) : rows;
+    downloadCsv("debit-notes.csv", [["Debit note", "Date", "Vendor", "Against", "Reason", "Amount"], ...pick.map((r) => [r.number, r.date, r.partyName, r.against ?? "", r.note, r.total])]);
+  };
+  return (
+    <>
+      <PageHead title="Debit notes" sub="Purchase returns and claims on vendors">
+        {s.can("sales", "create") && s.can("purchase", "create") && <LinkBtn href="/app/debit-notes/new" icon="plus">New debit note</LinkBtn>}
+      </PageHead>
+      <div className="po-tools">
+        <div className="grp">
+          <SearchBox value={q} onChange={setQ} placeholder="Search debit note" width={300} />
+          <FilterMenu label="Period" value={period} options={PERIODS} onChange={(v) => setPeriod(v as Period)} />
+          <FilterMenu label="All vendors" value={vendor} options={[{ id: "all", label: "All vendors" }, ...vendors.map((v) => ({ id: v.id, label: v.name }))]} onChange={setVendor} />
+        </div>
+        <div className="grp">
+          <Btn kind="secondary" icon="download" onClick={exportCsv} disabled={rows.length === 0}>Export</Btn>
+          <button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button>
+        </div>
+      </div>
+      {error && <p className="err" role="alert">{error}</p>}
+      <Tbl min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Debit note" }, { label: "Date" }, { label: "Vendor" }, { label: "Against" }, { label: "Reason" }, { label: "Amount", right: true }, { label: "", w: 56 }]}>
+        {items === null && !error ? <tr><td colSpan={8}><Empty>Loading…</Empty></td></tr>
+          : rows.length === 0 ? <tr><td colSpan={8}><Empty>No debit notes yet. Use New debit note to return goods or claim from a vendor.</Empty></td></tr>
+          : rows.map((r) => (
+            <tr key={r.id}>
+              <td className="chkc"><input type="checkbox" aria-label="Select row" checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
+              <td><Link className="num" href={`/app/debit-notes/${r.id}`}>{r.number}</Link></td>
+              <td>{fmtDay(r.date)}</td><td>{r.partyName}</td><td>{r.against ?? ""}</td><td>{r.note}</td><td className="r">{rupee(r.total)}</td>
+              <RowMenu items={[{ label: "Open", href: `/app/debit-notes/${r.id}` }]} />
+            </tr>))}
+      </Tbl>
+      {next && <p style={{ textAlign: "center", margin: 0 }}><Btn kind="secondary" onClick={() => void load(next)}>Load more</Btn></p>}
+    </>
+  );
+}

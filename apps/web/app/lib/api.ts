@@ -1,4 +1,6 @@
-import type { DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, DayBook, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, DayBook, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
+
+import type { StockMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferRow } from "@dhagabook/shared";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const KEY = "dhagabook.tokens";
@@ -110,11 +112,11 @@ export const settings = {
 /** Image links from the API are relative; they point at the API origin. */
 export const imgSrc = (path: string) => `${API_URL}${path}`;
 
-export interface ListFilter { q?: string; categoryId?: string; colourId?: string; cursor?: string }
+export interface ListFilter { q?: string; categoryId?: string; colourId?: string; sizeId?: string; vendorId?: string; stock?: string; sort?: string; cursor?: string; archived?: string; limit?: string }
 export const catalog = {
   list: (tid: string, f: ListFilter, signal?: AbortSignal) => {
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]);
-    qs.set("limit", "50");
+    if (!qs.has("limit")) qs.set("limit", "50");
     return api<ProductPage>(`/teams/${tid}/products?${qs}`, { auth: true, signal });
   },
   get: (tid: string, id: string) => api<ProductDetail>(`/teams/${tid}/products/${id}`, { auth: true }),
@@ -125,6 +127,15 @@ export const catalog = {
   updateVariant: (tid: string, id: string, body: Record<string, unknown>) => api(`/teams/${tid}/variants/${id}`, { method: "PATCH", body, auth: true }),
   removeVariant: (tid: string, id: string) => api(`/teams/${tid}/variants/${id}`, { method: "DELETE", auth: true }),
   removeImage: (tid: string, id: string) => api(`/teams/${tid}/images/${id}`, { method: "DELETE", auth: true }),
+  addToMatrix: (tid: string, id: string, body: { colourIds?: string[]; sizeIds?: string[]; colourCode?: string }) => api<ProductDetail>(`/teams/${tid}/products/${id}/matrix`, { body, auth: true }),
+  productPricelists: (tid: string, id: string) => api<{ id: string; name: string; priceCode: string; price: number | null }[]>(`/teams/${tid}/products/${id}/pricelists`, { auth: true }),
+  categories: (tid: string) => api<CategoryRow[]>(`/teams/${tid}/categories`, { auth: true }),
+  createCategory: (tid: string, body: Record<string, unknown>) => api<CategoryRow>(`/teams/${tid}/categories`, { body, auth: true }),
+  optionGroups: (tid: string) => api<OptionGroup[]>(`/teams/${tid}/option-groups`, { auth: true }),
+  createOptionGroup: (tid: string, body: { name: string; hint?: string }) => api<OptionGroup[]>(`/teams/${tid}/option-groups`, { body, auth: true }),
+  addOptionValue: (tid: string, gid: string, name: string) => api<OptionGroup[]>(`/teams/${tid}/option-groups/${gid}/values`, { body: { name }, auth: true }),
+  removeOptionValue: (tid: string, id: string) => api<OptionGroup[]>(`/teams/${tid}/option-values/${id}`, { method: "DELETE", auth: true }),
+  vendors: (tid: string) => api<{ items: { id: string; name: string }[] }>(`/teams/${tid}/parties?kind=vendor&limit=100`, { auth: true }),
   importRows: (tid: string, rows: unknown[], offset: number) => api<ImportResult>(`/teams/${tid}/products/import?offset=${offset}`, { body: { rows }, auth: true }),
   labels: (tid: string, variantIds: string[], pricelistId?: string) => api<LabelRow[]>(`/teams/${tid}/labels?variantIds=${variantIds.join(",")}${pricelistId ? `&pricelistId=${pricelistId}` : ""}`, { auth: true }),
   pricelists: (tid: string) => api<{ id: string; name: string; priceCode: string; itemCount: number }[]>(`/teams/${tid}/pricelists`, { auth: true }),
@@ -132,9 +143,9 @@ export const catalog = {
   pricelistItems: (tid: string, id: string) => api<{ productId: string; designNo: string; name: string; price: number }[]>(`/teams/${tid}/pricelists/${id}/items`, { auth: true }),
   setPricelistItems: (tid: string, id: string, items: { productId: string; price: number }[]) => api(`/teams/${tid}/pricelists/${id}/items`, { method: "PUT", body: { items }, auth: true }),
   /** Photos are shrunk in the browser first (saves mobile data, and Vercel caps request bodies at 4.5 MB). */
-  async uploadImage(tid: string, productId: string, file: Blob): Promise<ImageInfo> {
+  async uploadImage(tid: string, productId: string, file: Blob, slot?: string): Promise<ImageInfo> {
     const shrunk = await shrinkImage(file);
-    const run = async (token: string) => fetch(`${API_URL}/teams/${tid}/products/${productId}/images`, { method: "POST", body: shrunk, headers: { "content-type": shrunk.type, authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
+    const run = async (token: string) => fetch(`${API_URL}/teams/${tid}/products/${productId}/images${slot ? `?slot=${slot}` : ""}`, { method: "POST", body: shrunk, headers: { "content-type": shrunk.type, authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
     let t = tokens.get();
     if (!t) throw new ApiError(401, "Please sign in");
     let r = await run(t.accessToken);
@@ -157,9 +168,13 @@ async function shrinkImage(file: Blob, max = 2000): Promise<Blob> {
   throw new ApiError(413, "That photo is too large even after shrinking");
 }
 
-export interface PartyInput { name: string; kinds: string[]; phone: string; email: string; gstin: string; address: string; city: string; pincode: string; creditDays: number; notes: string; agentId?: string | null; pricelistId?: string | null; force?: boolean }
+export interface PartyInput {
+  name: string; kinds: string[]; phone: string; email: string; gstin: string; address: string; city: string; pincode: string; creditDays: number; notes: string; agentId?: string | null; pricelistId?: string | null; force?: boolean;
+  pan?: string; contactPerson?: string; deliveryAddress?: string; creditLimit?: number; bankAccountName?: string; bankAccountNo?: string; bankIfsc?: string; commissionRate?: number; commissionBasis?: "payment" | "billing";
+  extra?: { label: string; value: string }[]; opening?: { amount: number; type: "receivable" | "payable"; book?: "gst" | "ch" };
+}
 export const parties = {
-  list: (tid: string, f: { q?: string; kind?: string; cursor?: string }, signal?: AbortSignal) => {
+  list: (tid: string, f: { q?: string; kind?: string; city?: string; agentId?: string; hasBalance?: string; cursor?: string }, signal?: AbortSignal) => {
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]); qs.set("limit", "50");
     return api<PartyPage>(`/teams/${tid}/parties?${qs}`, { auth: true, signal });
   },
@@ -172,7 +187,9 @@ export const parties = {
   removeOpening: (tid: string, id: string) => api(`/teams/${tid}/openings/${id}`, { method: "DELETE", auth: true }),
   importRows: (tid: string, rows: unknown[], offset: number) => api<ImportResult>(`/teams/${tid}/parties/import?offset=${offset}`, { body: { rows }, auth: true }),
   summary: (tid: string) => api<{ book: string; type: string; total: number; bills: number }[]>(`/teams/${tid}/openings/summary`, { auth: true }),
-  ageing: (tid: string, type: string, book: string, asOf: string) => api<AgeingRow[]>(`/teams/${tid}/reports/ageing?type=${type}&book=${book}&asOf=${asOf}`, { auth: true }),
+  ageing: (tid: string, type: string, book: string, asOf: string, f: { partyId?: string; agentId?: string } = {}) => api<AgeingRow[]>(`/teams/${tid}/reports/ageing?type=${type}&book=${book}&asOf=${asOf}${f.partyId ? `&partyId=${f.partyId}` : ""}${f.agentId ? `&agentId=${f.agentId}` : ""}`, { auth: true }),
+  kindSummary: (tid: string, kind: string) => api<PartySummary>(`/teams/${tid}/parties/summary?kind=${kind}`, { auth: true }),
+  itemsBought: (tid: string, id: string) => api<ItemBought[]>(`/teams/${tid}/parties/${id}/items-bought`, { auth: true }),
   accounts: (tid: string) => api<AccountInfo[]>(`/teams/${tid}/accounts`, { auth: true }),
   createAccount: (tid: string, body: Record<string, unknown>) => api<AccountInfo[]>(`/teams/${tid}/accounts`, { body, auth: true }),
   updateAccount: (tid: string, id: string, body: Record<string, unknown>) => api<AccountInfo[]>(`/teams/${tid}/accounts/${id}`, { method: "PATCH", body, auth: true }),
@@ -193,29 +210,77 @@ export const stock = {
   bundles: (tid: string) => api<BundleInfo[]>(`/teams/${tid}/bundles`, { auth: true }),
   createBundle: (tid: string, body: Record<string, unknown>) => api<BundleInfo[]>(`/teams/${tid}/bundles`, { body, auth: true }),
   bundleMove: (tid: string, id: string, kind: "make" | "open", body: { godownId: string; count: number }) => api<StockDoc>(`/teams/${tid}/bundles/${id}/${kind}`, { body, auth: true }),
+  archiveBundle: (tid: string, id: string, archived: boolean) => api<BundleInfo[]>(`/teams/${tid}/bundles/${id}`, { method: "PATCH", body: { archived }, auth: true }),
+  overview: (tid: string, f: { godownId?: string; q?: string; categoryId?: string; below?: boolean; offset?: number }, signal?: AbortSignal) => {
+    const qs = new URLSearchParams(Object.entries({ ...f, below: f.below ? "1" : "", offset: f.offset ? String(f.offset) : "" }).filter(([, v]) => v) as [string, string][]);
+    return api<StockOverview>(`/teams/${tid}/stock/overview?${qs}`, { auth: true, signal });
+  },
+  setAlert: (tid: string, variantId: string, below: number) => api(`/teams/${tid}/stock/alerts/${variantId}`, { method: "PUT", body: { below }, auth: true }),
+  variants: (tid: string, q: string, godownId?: string, signal?: AbortSignal, variantId?: string) => api<StockVariantHit[]>(`/teams/${tid}/stock/variants?q=${encodeURIComponent(q)}${godownId ? `&godownId=${godownId}` : ""}${variantId ? `&variantId=${variantId}` : ""}`, { auth: true, signal }),
+  ledger: (tid: string, variantId: string) => api<StockMoveRow[]>(`/teams/${tid}/stock/ledger/${variantId}`, { auth: true }),
+  transfers: (tid: string, f: { status?: string; from?: string; to?: string; fromDate?: string; toDate?: string; q?: string }) => {
+    const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]);
+    return api<TransferRow[]>(`/teams/${tid}/stock/transfers?${qs}`, { auth: true });
+  },
+  receiveTransfer: (tid: string, docId: string) => api<TransferRow>(`/teams/${tid}/stock/transfers/${docId}/receive`, { method: "POST", body: {}, auth: true }),
+  rolls: (tid: string, f: { kind?: string; godownId?: string; productId?: string; free?: boolean; q?: string }) => {
+    const qs = new URLSearchParams(Object.entries({ ...f, free: f.free ? "1" : "" }).filter(([, v]) => v) as [string, string][]);
+    return api<RollRow[]>(`/teams/${tid}/rolls?${qs}`, { auth: true });
+  },
+  addRoll: (tid: string, body: Record<string, unknown>) => api<RollRow>(`/teams/${tid}/rolls`, { body, auth: true }),
+  setRoll: (tid: string, id: string, body: { status: string; promisedTo?: string }) => api<RollRow>(`/teams/${tid}/rolls/${id}`, { method: "PATCH", body, auth: true }),
+  counts: (tid: string) => api<CountSummary[]>(`/teams/${tid}/stock/counts`, { auth: true }),
+  startCount: (tid: string, godownId: string) => api<CountDetail>(`/teams/${tid}/stock/counts`, { body: { godownId }, auth: true }),
+  count: (tid: string, id: string) => api<CountDetail>(`/teams/${tid}/stock/counts/${id}`, { auth: true }),
+  countLine: (tid: string, id: string, variantId: string, counted: number | null) => api<CountDetail>(`/teams/${tid}/stock/counts/${id}/line`, { method: "PUT", body: { variantId, counted }, auth: true }),
+  postCount: (tid: string, id: string) => api<CountDetail>(`/teams/${tid}/stock/counts/${id}/post`, { method: "POST", body: {}, auth: true }),
 };
 
+export interface DocFilter { kind?: string; status?: string; state?: string; q?: string; partyId?: string; agentId?: string; from?: string; to?: string; book?: string; pay?: string; einv?: string; cursor?: string }
+const qsOf = (f: Record<string, string | undefined>, limit = 30) => { const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]); qs.set("limit", String(limit)); return qs; };
+const idem = (key: string) => ({ "idempotency-key": key });
+/** Sales documents (quotation, order, invoice, credit note). Vendor bills use the same tables, read through /purchase/*. */
 export const sales = {
-  list: (tid: string, f: { kind?: string; q?: string; cursor?: string }, signal?: AbortSignal) => {
-    const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]); qs.set("limit", "30");
-    return api<SalesDocPage>(`/teams/${tid}/sales/docs?${qs}`, { auth: true, signal });
-  },
+  list: (tid: string, f: DocFilter, signal?: AbortSignal) => api<SalesDocPage>(`/teams/${tid}/${f.kind === "bill" || f.kind === "debit_note" ? "purchase/docs" : "sales/docs"}?${qsOf({ ...f }, 30)}`, { auth: true, signal }),
   get: (tid: string, id: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}`, { auth: true }),
-  items: (tid: string, q: string, partyId?: string, signal?: AbortSignal, purchase = false) => api<SalesItem[]>(`/teams/${tid}/sales/items?q=${encodeURIComponent(q)}${partyId ? `&partyId=${partyId}` : ""}${purchase ? "&purchase=1" : ""}`, { auth: true, signal }),
+  getBill: (tid: string, id: string) => api<SalesDoc>(`/teams/${tid}/purchase/docs/${id}`, { auth: true }),
+  items: (tid: string, q: string, partyId?: string, signal?: AbortSignal, purchase = false, cat?: string) => api<SalesItem[]>(`/teams/${tid}/sales/items?q=${encodeURIComponent(q)}${partyId ? `&partyId=${partyId}` : ""}${purchase ? "&purchase=1" : ""}${cat ? `&cat=${cat}` : ""}`, { auth: true, signal }),
+  summary: (tid: string, kind: "invoice" | "bill", book = "gst") => api<DocSummary>(`/teams/${tid}/${kind === "bill" ? "purchase" : "sales"}/summary?book=${book}`, { auth: true }),
+  context: (tid: string, kind: "invoice" | "bill", partyId: string) => api<PartyContext>(`/teams/${tid}/${kind === "bill" ? "purchase" : "sales"}/party-context?partyId=${partyId}`, { auth: true }),
   createDoc: (tid: string, body: Record<string, unknown>) => api<SalesDoc>(`/teams/${tid}/sales/docs`, { body, auth: true }),
   updateDoc: (tid: string, id: string, body: Record<string, unknown>) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}`, { method: "PUT", body, auth: true }),
-  invoice: (tid: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/invoices`, { body, auth: true, headers: { "idempotency-key": key } }),
-  convert: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/convert`, { body, auth: true, headers: { "idempotency-key": key } }),
-  bill: (tid: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/purchase/bills`, { body, auth: true, headers: { "idempotency-key": key } }),
+  invoice: (tid: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/invoices`, { body, auth: true, headers: idem(key) }),
+  bill: (tid: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/purchase/bills`, { body, auth: true, headers: idem(key) }),
+  convert: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/convert`, { body, auth: true, headers: idem(key) }),
+  fulfil: (tid: string, id: string, status: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/fulfil`, { body: { status }, auth: true }),
   cancel: (tid: string, id: string, reason: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/cancel`, { body: { reason }, auth: true }),
-  creditNote: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/credit-note`, { body, auth: true, headers: { "idempotency-key": key } }),
+  creditNote: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/credit-note`, { body, auth: true, headers: idem(key) }),
+  drafts: {
+    list: (tid: string, kind: "invoice" | "bill", q?: string) => api<SalesDocPage>(`/teams/${tid}/${kind === "bill" ? "purchase" : "sales"}/drafts?${qsOf({ q })}`, { auth: true }),
+    get: (tid: string, kind: "invoice" | "bill", id: string) => api<DraftInfo>(`/teams/${tid}/${kind === "bill" ? "purchase" : "sales"}/drafts/${id}`, { auth: true }),
+    save: (tid: string, kind: "invoice" | "bill", body: Record<string, unknown>, id?: string) => api<DraftInfo>(`/teams/${tid}/${kind === "bill" ? "purchase" : "sales"}/drafts${id ? `/${id}` : ""}`, { method: id ? "PUT" : "POST", body, auth: true }),
+    remove: (tid: string, kind: "invoice" | "bill", id: string) => api(`/teams/${tid}/${kind === "bill" ? "purchase" : "sales"}/drafts/${id}`, { method: "DELETE", auth: true }),
+    confirm: (tid: string, kind: "invoice" | "bill", id: string, key: string) => api<SalesDoc>(`/teams/${tid}/${kind === "bill" ? "purchase" : "sales"}/drafts/${id}/confirm`, { method: "POST", body: {}, auth: true, headers: idem(key) }),
+  },
 };
 
 export const payments = {
-  list: (tid: string, f: { partyId?: string; cursor?: string }) => {
-    const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]); qs.set("limit", "30");
-    return api<{ items: PaymentItem[]; nextCursor: string | null }>(`/teams/${tid}/payments?${qs}`, { auth: true });
+  list: (tid: string, f: { partyId?: string; kind?: string; mode?: string; from?: string; to?: string; q?: string; cheques?: boolean; cursor?: string }, signal?: AbortSignal) => {
+    const qs = new URLSearchParams(Object.entries({ ...f, cheques: f.cheques ? "1" : "" }).filter(([, v]) => v) as [string, string][]); qs.set("limit", "100");
+    return api<{ items: PaymentItem[]; nextCursor: string | null }>(`/teams/${tid}/payments?${qs}`, { auth: true, signal });
   },
+  summary: (tid: string, from: string, to: string) => api<PaymentSummary>(`/teams/${tid}/payments-summary?from=${from}&to=${to}`, { auth: true }),
+  cheque: (tid: string, id: string, status: "cleared" | "bounced") => api<PaymentInfo>(`/teams/${tid}/payments/${id}/cheque`, { method: "POST", body: { status }, auth: true }),
+  expenseReport: (tid: string, f: { from?: string; to?: string; category?: string; mode?: string; q?: string }) => {
+    const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]);
+    return api<ExpenseReport>(`/teams/${tid}/expenses-report?${qs}`, { auth: true });
+  },
+  deleteExpense: (tid: string, id: string) => api(`/teams/${tid}/expenses/${id}`, { method: "DELETE", auth: true }),
+  setMeta: (tid: string, id: string, body: { last4: string; note: string }) => api<AccountBalance[]>(`/teams/${tid}/accounts/${id}/meta`, { method: "PUT", body, auth: true }),
+  bankEntries: (tid: string, accountId?: string) => api<BankEntry[]>(`/teams/${tid}/bank-entries${accountId ? `?accountId=${accountId}` : ""}`, { auth: true }),
+  importBank: (tid: string, body: { accountId: string; rows: { date: string; text: string; amount: number }[] }) => api<BankEntry[]>(`/teams/${tid}/bank-entries/import`, { body, auth: true }),
+  matchBank: (tid: string, id: string, body: Record<string, unknown>) => api<BankEntry[]>(`/teams/${tid}/bank-entries/${id}/match`, { body, auth: true }),
+  dayEntries: (tid: string, from: string, to: string, book: string) => api<DayEntries>(`/teams/${tid}/reports/day-book?from=${from}&to=${to}${book ? `&book=${book}` : ""}`, { auth: true }),
   get: (tid: string, id: string) => api<PaymentInfo>(`/teams/${tid}/payments/${id}`, { auth: true }),
   create: (tid: string, body: Record<string, unknown>, key: string) => api<PaymentInfo>(`/teams/${tid}/payments`, { body, auth: true, headers: { "idempotency-key": key } }),
   cancel: (tid: string, id: string, reason: string) => api<PaymentInfo>(`/teams/${tid}/payments/${id}/cancel`, { body: { reason }, auth: true }),
@@ -230,7 +295,11 @@ export const payments = {
 };
 
 export const reports = {
-  dashboard: (tid: string, book: string) => api<DashboardData>(`/teams/${tid}/reports/dashboard?book=${book}`, { auth: true }),
+  dashboard: (tid: string, book: string) => api<DashboardData & DashboardExtra>(`/teams/${tid}/reports/dashboard?book=${book}`, { auth: true }),
   salesBy: (tid: string, dim: string, from: string, to: string, book: string) => api<SalesByRow[]>(`/teams/${tid}/reports/sales-by?dim=${dim}&from=${from}&to=${to}&book=${book}`, { auth: true }),
   stock: (tid: string) => api<StockSummaryDesign[]>(`/teams/${tid}/reports/stock`, { auth: true }),
+  salesByDesignColour: (tid: string, from: string, to: string, book: string, categoryId?: string) => api<SalesByDesignColour[]>(`/teams/${tid}/reports/sales-by-design-colour?from=${from}&to=${to}&book=${book}${categoryId ? `&categoryId=${categoryId}` : ""}`, { auth: true }),
+  stockByCategory: (tid: string, godownId?: string) => api<StockByCategory[]>(`/teams/${tid}/reports/stock-by-category${godownId ? `?godownId=${godownId}` : ""}`, { auth: true }),
+  ledgerTotals: (tid: string, book: string) => api<LedgerTotals>(`/teams/${tid}/reports/ledger-totals?book=${book}`, { auth: true }),
+  ledgerGroup: (tid: string, group: string, book: string) => api<LedgerGroup>(`/teams/${tid}/reports/ledger-group?group=${group}&book=${book}`, { auth: true }),
 };

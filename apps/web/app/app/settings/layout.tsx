@@ -2,28 +2,30 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { MASTER_KINDS } from "@dhagabook/shared";
-import { useI18n } from "../../lib/i18n";
+import { Ico } from "../../components/ds";
 import { useSession } from "../session";
+import { SET_GROUPS } from "./nav";
 
 export default function SettingsLayout({ children }: { children: ReactNode }) {
   const s = useSession();
-  const { t } = useI18n();
   const path = usePathname();
-  if (!s.can("settings", "view") && !s.can("masters", "edit")) {
-    return <div className="page-h"><h1>{t("settings.title")}</h1><p className="muted" role="alert">You do not have access to settings.</p></div>;
-  }
-  const tabs = [
-    ...(s.can("settings", "view") ? [{ k: "company", label: t("settings.company") }, { k: "numbering", label: t("settings.numbering") }] : []),
-    ...MASTER_KINDS.map((k) => ({ k, label: t(`kind.${k}`) })),
-  ];
+  const any = s.can("settings", "view") || s.can("masters", "edit");
+  if (!any) return <div className="ph"><div className="ph-t"><h1>Settings</h1></div><p className="muted" role="alert">You do not have access to settings.</p></div>;
+  if (path === "/app/settings") return <>{children}</>; // the hub has no side list
+  const ok = (need?: string) => !need || s.can(need as "settings", "view");
   return (
-    <>
-      <div className="page-h"><h1>{t("settings.title")}</h1></div>
-      <nav className="seg" aria-label="Settings sections">
-        {tabs.map((x) => <Link key={x.k} href={`/app/settings/${x.k}`} aria-current={path === `/app/settings/${x.k}` ? "page" : undefined}>{x.label}</Link>)}
+    <div className="set-wrap">
+      <nav className="set-nav" aria-label="Settings sections">
+        {SET_GROUPS.map((g) => (
+          <div key={g.title} style={{ display: "contents" }}>
+            <h3>{g.title}</h3>
+            {g.items.filter((i) => ok(i.need)).map((i) => (
+              <Link key={i.k} href={`/app/settings/${i.k}`} aria-current={path === `/app/settings/${i.k}` ? "page" : undefined}><Ico n={i.icon} size={18} />{i.label}</Link>
+            ))}
+          </div>
+        ))}
       </nav>
-      {children}
-    </>
+      <div className="set-body">{children}</div>
+    </div>
   );
 }

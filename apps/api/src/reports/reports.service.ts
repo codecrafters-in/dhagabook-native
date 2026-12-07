@@ -1,5 +1,7 @@
-import { ForbiddenException, Injectable } from "@nestjs/common";
-import { r2, type DashboardData, type SalesByRow, type StockSummaryDesign } from "@dhagabook/shared";
+import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { r2, type DashboardData, type DashboardExtra, type LedgerGroup, type LedgerTotals, type SalesByDesignColour, type SalesByRow, type StockByCategory, type StockSummaryDesign } from "@dhagabook/shared";
+import { signImage } from "../catalog/images";
+import { CONFIG, type AppConfig } from "../config";
 import { Db } from "../db/db.service";
 import { PaymentsService } from "../payments/payments.service";
 
@@ -8,7 +10,8 @@ const SIGN = `CASE WHEN d.kind = 'invoice' THEN 1 ELSE -1 END`;
 
 @Injectable()
 export class ReportsService {
-  constructor(private readonly db: Db, private readonly pay: PaymentsService) {}
+  constructor(private readonly db: Db, private readonly pay: PaymentsService, @Inject(CONFIG) private readonly cfg: AppConfig) {}
+  private imageUrl = (id: string) => `/img/${id}/thumb?s=${signImage(this.cfg.jwtSecret, id)}`;
 
   /** CH needs the CH right. "Both" for a member without it simply means GST (the database hides CH rows). */
   private book(b: BookSel, ch: boolean): string | null {
@@ -16,7 +19,7 @@ export class ReportsService {
     return b === "both" ? null : b;
   }
 
-  async dashboard(book: BookSel, ch: boolean, today: string): Promise<DashboardData> {
+  async dashboard(book: BookSel, ch: boolean, today: string): Promise<DashboardData & DashboardExtra> {
     const bk = this.book(book, ch);
     const month = `${today.slice(0, 7)}-01`;
     const sales = async (from: string, to: string) => (await this.db.one<{ v: number }>(
@@ -40,7 +43,122 @@ export class ReportsService {
          WHERE d.kind IN ('invoice','credit_note') AND d.status <> 'cancelled' AND d.doc_date BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR d.book = $3)
          GROUP BY p.id, p.design_no, p.name HAVING sum(${SIGN} * l.qty) > 0 ORDER BY amount DESC LIMIT 5`, [month, today, bk]);
     const visible = balances.filter((b) => !bk || b.book === bk);
-    return { salesToday, salesMonth, receivable, payable, cashAndBank: r2(visible.reduce((s, b) => s + b.balance, 0)), negativeStock: neg!.n, trend, topDesigns: top };
+    const x = await this.dashboardExtra(bk, today);
+    return { salesToday, salesMonth, receivable, payable, cashAndBank: r2(visible.reduce((s, b) => s + b.balance, 0)), negativeStock: neg!.n, trend, topDesigns: top, ...x };
+  }
+
+  /** Counts, stock value at purchase cost, the five newest invoices and designs under their alert level. */
+  private async dashboardExtra(bk: string | null, today: string): Promise<DashboardExtra> {
+    const invoicesToday = (await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM sales_docs d WHERE d.kind = 'invoice' AND d.status <> 'cancelled' AND d.doc_date = $1::date AND ($2::text IS NULL OR d.book = $2)`, [today, bk]))!.n;
+    // open bills per party, same rules as the ageing report
+    const open = await this.db.q<{ type: string; party_id: string; left: number; late: number }>(
+      `SELECT x.type, x.party_id, x.left::float8 AS left, x.late FROM (
+         SELECT o.type, o.party_id, o.amount - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments p ON p.id = a.payment_id WHERE a.opening_id = o.id AND p.status = 'confirmed'), 0) AS left, ($1::date - coalesce(o.due_date, o.bill_date)) AS late
+           FROM opening_bills o WHERE ($2::text IS NULL OR o.book = $2)
+         UNION ALL
+         SELECT CASE WHEN d.kind = 'invoice' THEN 'receivable' ELSE 'payable' END, d.party_id, d.total - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind IN ('credit_note','debit_note') AND c.status <> 'cancelled'), 0)
+                  - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments p ON p.id = a.payment_id WHERE a.invoice_id = d.id AND p.status = 'confirmed'), 0), ($1::date - coalesce(d.due_date, d.doc_date))
+           FROM sales_docs d WHERE d.kind IN ('invoice','bill') AND d.status <> 'cancelled' AND ($2::text IS NULL OR d.book = $2)) x WHERE x.left > 0`, [today, bk]);
+    const parties = (t: string, pred: (r: { late: number }) => boolean = () => true) => new Set(open.filter((r) => r.type === t && pred(r)).map((r) => r.party_id)).size;
+    const sum = (t: string, pred: (r: { late: number }) => boolean) => r2(open.filter((r) => r.type === t && pred(r)).reduce((a, r) => a + r.left, 0));
+    const week = (r: { late: number }) => r.late >= -7 && r.late <= 0;
+    const stockValue = (await this.db.one<{ v: number }>(
+      `SELECT coalesce(sum(l.qty * p.cost), 0)::float8 AS v FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id WHERE l.qty > 0`))!.v;
+    const recent = await this.db.q<DashboardExtra["recent"][number]>(
+      `SELECT d.id, d.number, pa.name AS party, d.total::float8 AS total,
+         CASE WHEN d.status = 'cancelled' THEN 'cancelled' WHEN d.status = 'draft' THEN 'draft'
+              WHEN d.total - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.invoice_id = d.id AND pm.status = 'confirmed'), 0)
+                         - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind = 'credit_note' AND c.status <> 'cancelled'), 0) <= 0 THEN 'paid' ELSE 'due' END AS status
+       FROM sales_docs d JOIN parties pa ON pa.id = d.party_id WHERE d.kind = 'invoice' AND ($1::text IS NULL OR d.book = $1) ORDER BY d.doc_date DESC, d.created_at DESC LIMIT 5`, [bk]);
+    const lowRows = await this.db.q<{ productId: string; name: string; designNo: string; qty: number; alertBelow: number; imageId: string | null; lqip: string | null }>(
+      `SELECT p.id AS "productId", p.name, p.design_no AS "designNo", coalesce(s.qty, 0)::int AS qty, p.alert_below AS "alertBelow", im.id AS "imageId", im.lqip
+       FROM products p LEFT JOIN LATERAL (SELECT sum(l.qty) AS qty FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id WHERE v.product_id = p.id) s ON TRUE
+         LEFT JOIN LATERAL (SELECT i.id, i.lqip FROM product_images i WHERE i.product_id = p.id ORDER BY i.position LIMIT 1) im ON TRUE
+       WHERE NOT p.archived AND p.alert_below > 0 AND coalesce(s.qty, 0) < p.alert_below ORDER BY coalesce(s.qty, 0)::float / p.alert_below, p.design_no`);
+    return {
+      invoicesToday, receivableParties: parties("receivable"), payableParties: parties("payable"), stockValue: r2(stockValue),
+      overdue: { amount: sum("receivable", (r) => r.late > 0), parties: parties("receivable", (r) => r.late > 0) }, dueWeek: { amount: sum("payable", week), bills: open.filter((r) => r.type === "payable" && week(r)).length },
+      recent,
+      low: lowRows.slice(0, 4).map((r) => ({ productId: r.productId, name: r.name, designNo: r.designNo, qty: r.qty, alertBelow: r.alertBelow, thumbUrl: r.imageId ? this.imageUrl(r.imageId) : null, lqip: r.lqip })),
+      lowCount: lowRows.length,
+    };
+  }
+
+  /** Sales by design then colour, with each line's share of the period total. */
+  async salesByDesignColour(from: string, to: string, book: BookSel, ch: boolean, categoryId?: string): Promise<SalesByDesignColour[]> {
+    const bk = this.book(book, ch);
+    const rows = await this.db.q<Omit<SalesByDesignColour, "share">>(
+      `SELECT p.id AS "designId", p.design_no || ' · ' || p.name AS label, coalesce(c.name, '') AS colour, c.hex, sum(${SIGN} * l.qty)::int AS qty, sum(${SIGN} * l.taxable)::float8 AS amount
+       FROM sales_lines l JOIN sales_docs d ON d.id = l.doc_id JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id LEFT JOIN colours c ON c.id = v.colour_id
+       WHERE d.kind IN ('invoice','credit_note') AND d.status <> 'cancelled' AND d.doc_date BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR d.book = $3) AND ($4::uuid IS NULL OR p.category_id = $4)
+       GROUP BY p.id, p.design_no, p.name, c.id, c.name, c.hex HAVING sum(${SIGN} * l.qty) <> 0 ORDER BY p.design_no, c.name LIMIT 1000`, [from, to, bk, categoryId ?? null]);
+    const total = rows.reduce((a, r) => a + r.amount, 0);
+    return rows.map((r) => ({ ...r, share: total > 0 ? Math.round((r.amount / total) * 100) : 0 }));
+  }
+
+  /** On hand, value at purchase cost, last-30-day sales and days of stock per category. */
+  async stockByCategory(today: string, godownId?: string): Promise<StockByCategory[]> {
+    const rows = await this.db.q<{ category: string; onHand: number; value: number; sold30: number }>(
+      `WITH st AS (SELECT v.product_id, sum(l.qty)::int AS qty FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id WHERE ($1::uuid IS NULL OR l.godown_id = $1) GROUP BY v.product_id),
+            sold AS (SELECT v.product_id, sum(${SIGN} * l.qty)::int AS qty FROM sales_lines l JOIN sales_docs d ON d.id = l.doc_id JOIN product_variants v ON v.id = l.variant_id
+                     WHERE d.kind IN ('invoice','credit_note') AND d.status <> 'cancelled' AND d.doc_date BETWEEN $2::date - 29 AND $2::date GROUP BY v.product_id)
+       SELECT coalesce(c.name, 'No category') AS category, coalesce(sum(st.qty), 0)::int AS "onHand", coalesce(sum(st.qty * p.cost), 0)::float8 AS value, coalesce(sum(sold.qty), 0)::int AS sold30
+       FROM products p LEFT JOIN categories c ON c.id = p.category_id LEFT JOIN st ON st.product_id = p.id LEFT JOIN sold ON sold.product_id = p.id
+       WHERE NOT p.archived GROUP BY c.id, c.name HAVING coalesce(sum(st.qty), 0) <> 0 OR coalesce(sum(sold.qty), 0) <> 0 ORDER BY lower(coalesce(c.name, 'zzz'))`, [godownId ?? null, today]);
+    return rows.map((r) => ({ ...r, value: r2(r.value), days: r.sold30 > 0 ? Math.round((r.onHand / r.sold30) * 30) : null }));
+  }
+
+  /** The totals on the Ledger screen: what each kind of account stands at today. */
+  async ledgerTotals(book: BookSel, ch: boolean): Promise<LedgerTotals> {
+    const bk = this.book(book, ch);
+    const q = async (sql: string) => (await this.db.one<{ v: number }>(sql, [bk]))!.v;
+    const dash = await this.dashboard(book, ch, new Date().toISOString().slice(0, 10));
+    const bal = (await this.pay.balances()).filter((b) => !bk || b.book === bk);
+    const sales = await q(`SELECT coalesce(sum(CASE WHEN d.kind = 'invoice' THEN d.subtotal ELSE -d.subtotal END), 0)::float8 AS v FROM sales_docs d WHERE d.kind IN ('invoice','credit_note') AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1)`);
+    const purchases = await q(`SELECT coalesce(sum(CASE WHEN d.kind = 'bill' THEN d.subtotal ELSE -d.subtotal END), 0)::float8 AS v FROM sales_docs d WHERE d.kind IN ('bill','debit_note') AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1)`);
+    const expenses = await q(`SELECT coalesce(sum(e.amount), 0)::float8 AS v FROM expenses e WHERE ($1::text IS NULL OR e.book = $1)`);
+    const tax = (kinds: string, plus: string) => q(`SELECT coalesce(sum(CASE WHEN d.kind = '${plus}' THEN d.cgst + d.sgst + d.igst ELSE -(d.cgst + d.sgst + d.igst) END), 0)::float8 AS v FROM sales_docs d WHERE d.kind IN (${kinds}) AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1)`);
+    const gst = r2((await tax("'invoice','credit_note'", "invoice")) - (await tax("'bill','debit_note'", "bill")));
+    return { debtors: dash.receivable, creditors: dash.payable, cash: r2(bal.filter((b) => b.kind === "cash").reduce((a, b) => a + b.balance, 0)), bank: r2(bal.filter((b) => b.kind === "bank").reduce((a, b) => a + b.balance, 0)), sales: r2(sales), purchases: r2(purchases), expenses: r2(expenses), gst };
+  }
+
+  /** The table under the Ledger screen for one kind of account. */
+  async ledgerGroup(group: string, book: BookSel, ch: boolean): Promise<LedgerGroup> {
+    const bk = this.book(book, ch);
+    if (group === "debtors" || group === "creditors") {
+      const cust = group === "debtors";
+      const rows = await this.db.q<{ id: string; name: string; billed: number; paid: number }>(
+        `SELECT pa.id, pa.name,
+           (coalesce((SELECT sum(o.amount) FROM opening_bills o WHERE o.party_id = pa.id AND o.type = $2 AND ($1::text IS NULL OR o.book = $1)), 0)
+            + coalesce((SELECT sum(CASE WHEN d.kind IN ('invoice','bill') THEN d.total ELSE -d.total END) FROM sales_docs d WHERE d.party_id = pa.id AND d.kind IN (${cust ? "'invoice','credit_note'" : "'bill','debit_note'"}) AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1)), 0))::float8 AS billed,
+           coalesce((SELECT sum(p.amount + p.deduction) FROM payments p WHERE p.party_id = pa.id AND p.kind = $3 AND p.status = 'confirmed' AND ($1::text IS NULL OR p.book = $1)), 0)::float8 AS paid
+         FROM parties pa WHERE ${cust ? "pa.is_customer" : "pa.is_vendor"} AND NOT pa.archived ORDER BY lower(pa.name) LIMIT 500`, [bk, cust ? "receivable" : "payable", cust ? "receipt" : "payment"]);
+      return { head: ["Party", cust ? "Billed" : "Billed to you", cust ? "Received" : "Paid", "Balance"], rows: rows.filter((r) => r.billed !== 0 || r.paid !== 0).map((r) => ({ label: r.name, href: `/app/parties/${r.id}`, vals: [r2(r.billed), r2(r.paid), r2(r.billed - r.paid)] })) };
+    }
+    if (group === "cash" || group === "bank") {
+      const bal = (await this.pay.balances()).filter((b) => b.kind === group && (!bk || b.book === bk));
+      return { head: ["Account", "Balance"], rows: bal.map((b) => ({ label: b.name, vals: [b.balance] })) };
+    }
+    if (group === "sales" || group === "purchases") {
+      const kinds = group === "sales" ? ["'invoice','credit_note'", "invoice"] : ["'bill','debit_note'", "bill"];
+      const rows = await this.db.q<{ m: string; v: number; t: number }>(
+        `SELECT to_char(date_trunc('month', d.doc_date), 'Mon YYYY') AS m, sum(CASE WHEN d.kind = '${kinds[1]}' THEN d.subtotal ELSE -d.subtotal END)::float8 AS v, sum(CASE WHEN d.kind = '${kinds[1]}' THEN d.total ELSE -d.total END)::float8 AS t
+         FROM sales_docs d WHERE d.kind IN (${kinds[0]}) AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1) GROUP BY date_trunc('month', d.doc_date) ORDER BY date_trunc('month', d.doc_date) DESC LIMIT 24`, [bk]);
+      return { head: ["Month", "Before tax", "With tax"], rows: rows.map((r) => ({ label: r.m, vals: [r2(r.v), r2(r.t)] })) };
+    }
+    if (group === "expenses") {
+      const rows = await this.db.q<{ c: string; v: number }>(`SELECT coalesce(nullif(e.category, ''), 'Other') AS c, sum(e.amount)::float8 AS v FROM expenses e WHERE ($1::text IS NULL OR e.book = $1) GROUP BY 1 ORDER BY v DESC LIMIT 100`, [bk]);
+      return { head: ["Category", "Amount"], rows: rows.map((r) => ({ label: r.c, vals: [r2(r.v)] })) };
+    }
+    if (group === "gst") {
+      const rows = await this.db.q<{ m: string; out: number; inp: number }>(
+        `SELECT to_char(date_trunc('month', d.doc_date), 'Mon YYYY') AS m,
+           sum(CASE WHEN d.kind = 'invoice' THEN d.cgst + d.sgst + d.igst WHEN d.kind = 'credit_note' THEN -(d.cgst + d.sgst + d.igst) ELSE 0 END)::float8 AS out,
+           sum(CASE WHEN d.kind = 'bill' THEN d.cgst + d.sgst + d.igst WHEN d.kind = 'debit_note' THEN -(d.cgst + d.sgst + d.igst) ELSE 0 END)::float8 AS inp
+         FROM sales_docs d WHERE d.kind IN ('invoice','credit_note','bill','debit_note') AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1) GROUP BY date_trunc('month', d.doc_date) ORDER BY date_trunc('month', d.doc_date) DESC LIMIT 24`, [bk]);
+      return { head: ["Month", "Tax on sales", "Tax on purchases", "Payable"], rows: rows.map((r) => ({ label: r.m, vals: [r2(r.out), r2(r.inp), r2(r.out - r.inp)] })) };
+    }
+    throw new NotFoundException();
   }
 
   salesBy(dim: "design" | "colour" | "size" | "customer", from: string, to: string, book: BookSel, ch: boolean): Promise<SalesByRow[]> {

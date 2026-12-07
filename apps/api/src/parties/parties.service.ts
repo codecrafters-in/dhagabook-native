@@ -1,14 +1,32 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { PartyImportRowSchema, stateOfGstin, type AccountInfo, type AgeingRow, type Book, type ImportResult, type OpeningBill, type PartyDetail, type PartyKind, type PartyListItem, type PartyPage } from "@dhagabook/shared";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { PartyImportRowSchema, stateOfGstin, type AccountInfo, type AgeingRow, type Book, type ImportResult, type OpeningBill, type PartyDetail, type PartyKind, type PartyListItem, type PartyPage, type PartyRow, type PartySummary, type ItemBought } from "@dhagabook/shared";
 import { z } from "zod";
 import { Db } from "../db/db.service";
 
 type Row = Record<string, unknown>;
-interface Party { name: string; kinds: PartyKind[]; phone: string; email: string; gstin: string; stateCode?: string | null; address: string; city: string; pincode: string; pricelistId?: string | null; agentId?: string | null; creditDays: number; notes: string; force?: boolean }
+interface Party { pan?: string; contactPerson?: string; deliveryAddress?: string; creditLimit?: number; bankAccountName?: string; bankAccountNo?: string; bankIfsc?: string; commissionRate?: number; commissionBasis?: string; extra?: { label: string; value: string }[]; opening?: { amount: number; type: "receivable" | "payable"; book: Book; billDate?: string }; name: string; kinds: PartyKind[]; phone: string; email: string; gstin: string; stateCode?: string | null; address: string; city: string; pincode: string; pricelistId?: string | null; agentId?: string | null; creditDays: number; notes: string; force?: boolean }
 const like = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const KIND_COL: Record<PartyKind, string> = { customer: "is_customer", vendor: "is_vendor", agent: "is_agent", transporter: "is_transporter" };
 const SELECT = `p.id, p.name, p.phone, p.city, p.gstin, p.archived,
   array_remove(ARRAY[CASE WHEN p.is_customer THEN 'customer' END, CASE WHEN p.is_vendor THEN 'vendor' END, CASE WHEN p.is_agent THEN 'agent' END, CASE WHEN p.is_transporter THEN 'transporter' END], NULL) AS kinds`;
+/** Every open bill (old dues and invoices/bills) with what is still unpaid and how many days past due it is today. */
+const BILLS = `b AS (
+  SELECT o.party_id, o.type, o.amount - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.opening_id = o.id AND pm.status = 'confirmed'), 0) AS amount, (current_date - coalesce(o.due_date, o.bill_date)) AS late
+    FROM opening_bills o
+  UNION ALL
+  SELECT d.party_id, CASE WHEN d.kind = 'invoice' THEN 'receivable' ELSE 'payable' END, d.total - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind IN ('credit_note','debit_note') AND c.status <> 'cancelled'), 0)
+           - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.invoice_id = d.id AND pm.status = 'confirmed'), 0), (current_date - coalesce(d.due_date, d.doc_date))
+    FROM sales_docs d WHERE d.kind IN ('invoice','bill') AND d.status <> 'cancelled')`;
+const BAL = `${BILLS}, bal AS (
+  SELECT party_id, coalesce(sum(amount) FILTER (WHERE type = 'receivable'), 0)::float8 AS owes, coalesce(sum(amount) FILTER (WHERE type = 'payable'), 0)::float8 AS owe,
+         coalesce(sum(amount) FILTER (WHERE type = 'receivable' AND late > 0), 0)::float8 AS owes_late, coalesce(sum(amount) FILTER (WHERE type = 'payable' AND late BETWEEN -7 AND 0), 0)::float8 AS owe_week,
+         count(*) FILTER (WHERE type = 'payable' AND late BETWEEN -7 AND 0)::int AS owe_week_n
+  FROM b WHERE amount > 0 GROUP BY party_id)`;
+const MONTH = `date_trunc('month', current_date)`;
+/** What an agent's customers were billed this month, and the commission on it (on billing: of the invoices; on payment: of the receipts). */
+const AGENT_SALES = `CASE WHEN p.is_agent THEN coalesce((SELECT sum(d.total) FROM sales_docs d JOIN parties c ON c.id = d.party_id WHERE c.agent_id = p.id AND d.kind = 'invoice' AND d.status <> 'cancelled' AND d.doc_date >= ${MONTH}), 0) ELSE 0 END::float8`;
+const AGENT_COMMISSION = `CASE WHEN p.is_agent THEN round((p.commission_rate / 100 * (CASE WHEN p.commission_basis = 'billing' THEN ${AGENT_SALES}
+  ELSE coalesce((SELECT sum(pm.amount) FROM payments pm JOIN parties c ON c.id = pm.party_id WHERE c.agent_id = p.id AND pm.kind = 'receipt' AND pm.status = 'confirmed' AND pm.pay_date >= ${MONTH}), 0) END))::numeric, 2) ELSE 0 END::float8`;
 const phoneKey = (p: string) => p.replace(/\D/g, "").slice(-10);
 const iso = (d: unknown) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));
 
@@ -27,7 +45,7 @@ export class PartiesService {
     if (agentId && !(await this.db.one("SELECT 1 FROM parties WHERE id = $1 AND is_agent", [agentId]))) throw new BadRequestException("The agent must be a party marked as an agent");
   }
 
-  async list(f: { q?: string; kind?: PartyKind; archived?: string; cursor?: string; limit: number }): Promise<PartyPage> {
+  async list(f: { q?: string; kind?: PartyKind; city?: string; agentId?: string; hasBalance?: string; archived?: string; cursor?: string; limit: number }): Promise<PartyPage> {
     const where: string[] = [f.archived === "1" ? "TRUE" : "NOT p.archived"];
     const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
@@ -38,10 +56,37 @@ export class PartiesService {
       try { c = z.object({ t: z.string(), id: z.string().uuid() }).parse(JSON.parse(Buffer.from(f.cursor, "base64url").toString())); } catch { throw new BadRequestException("Bad cursor"); }
       where.push(`(p.created_at, p.id) < (${arg(c.t)}::timestamptz, ${arg(c.id)}::uuid)`);
     }
-    const rows = await this.db.q<PartyListItem & { createdAt: string }>(
-      `SELECT ${SELECT}, to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt" FROM parties p WHERE ${where.join(" AND ")} ORDER BY p.created_at DESC, p.id DESC LIMIT ${f.limit + 1}`, args);
+    if (f.city) where.push(`lower(p.city) = lower(${arg(f.city)})`);
+    if (f.agentId) where.push(`p.agent_id = ${arg(f.agentId)}::uuid`);
+    if (f.hasBalance === "1") where.push("(coalesce(bal.owes, 0) + coalesce(bal.owe, 0)) > 0");
+    const rows = await this.db.q<PartyRow & { createdAt: string }>(
+      `WITH ${BAL}
+       SELECT ${SELECT}, coalesce(ag.name, '') AS "agentName", p.credit_days AS "creditDays", coalesce(bal.owes, 0) AS owes, coalesce(bal.owe, 0) AS owe,
+         to_char((SELECT max(d.doc_date) FROM sales_docs d WHERE d.party_id = p.id AND d.kind IN ('invoice','bill') AND d.status <> 'cancelled'), 'YYYY-MM-DD') AS "lastBill",
+         p.commission_rate::float8 AS "commissionRate", p.commission_basis AS "commissionBasis",
+         CASE WHEN p.is_agent THEN (SELECT count(*) FROM parties c WHERE c.agent_id = p.id AND NOT c.archived) ELSE 0 END::int AS customers,
+         ${AGENT_SALES} AS "salesMonth",
+         ${AGENT_COMMISSION} AS "commissionDue",
+         to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt"
+       FROM parties p LEFT JOIN bal ON bal.party_id = p.id LEFT JOIN parties ag ON ag.id = p.agent_id WHERE ${where.join(" AND ")} ORDER BY p.created_at DESC, p.id DESC LIMIT ${f.limit + 1}`, args);
     const page = rows.slice(0, f.limit), last = page[page.length - 1];
     return { items: page.map(({ createdAt: _c, ...r }) => r), nextCursor: rows.length > f.limit && last ? Buffer.from(JSON.stringify({ t: last.createdAt, id: last.id })).toString("base64url") : null };
+  }
+
+  /** The cards above a list: counts and money for one kind of party. Commission is worked out for the current month. */
+  async summary(kind: PartyKind): Promise<PartySummary> {
+    const col = `p.${KIND_COL[kind]}`;
+    const r = await this.db.one<PartySummary>(
+      `WITH ${BAL}
+       SELECT count(*)::int AS count, count(*) FILTER (WHERE p.gstin <> '')::int AS business, count(*) FILTER (WHERE p.gstin = '')::int AS retail,
+         coalesce(sum(CASE WHEN ${kind === "vendor" ? "TRUE" : "FALSE"} THEN bal.owe ELSE bal.owes END), 0)::float8 AS owed,
+         count(*) FILTER (WHERE (CASE WHEN ${kind === "vendor" ? "TRUE" : "FALSE"} THEN bal.owe ELSE bal.owes END) > 0)::int AS "owedParties",
+         coalesce(sum(bal.owes_late), 0)::float8 AS overdue, count(*) FILTER (WHERE bal.owes_late > 0)::int AS "overdueParties",
+         coalesce(sum(bal.owe_week), 0)::float8 AS "dueWeek", coalesce(sum(bal.owe_week_n), 0)::int AS "dueWeekBills",
+         coalesce(sum(${AGENT_COMMISSION}), 0)::float8 AS "commissionDue", count(*) FILTER (WHERE ${AGENT_COMMISSION} > 0)::int AS "commissionAgents",
+         coalesce(array_agg(DISTINCT p.city) FILTER (WHERE p.city <> ''), '{}') AS cities
+       FROM parties p LEFT JOIN bal ON bal.party_id = p.id WHERE NOT p.archived AND ${col}`);
+    return r!;
   }
 
   /** The picker used by every document: the best 10 matches by name, phone or GSTIN. */
@@ -54,7 +99,15 @@ export class PartiesService {
 
   async get(id: string): Promise<PartyDetail> {
     const p = await this.db.one<Row>(
-      `SELECT ${SELECT}, p.email, p.state_code AS "stateCode", p.address, p.pincode, p.pricelist_id AS "pricelistId", p.agent_id AS "agentId", p.credit_days AS "creditDays", p.notes FROM parties p WHERE p.id = $1`, [id]);
+      `WITH ${BAL}
+       SELECT ${SELECT}, p.email, p.state_code AS "stateCode", p.address, p.pincode, p.pricelist_id AS "pricelistId", p.agent_id AS "agentId", p.credit_days AS "creditDays", p.notes,
+         p.pan, p.contact_person AS "contactPerson", p.delivery_address AS "deliveryAddress", p.credit_limit::float8 AS "creditLimit", p.bank_account_name AS "bankAccountName", p.bank_account_no AS "bankAccountNo", p.bank_ifsc AS "bankIfsc",
+         p.commission_rate::float8 AS "commissionRate", p.commission_basis AS "commissionBasis", p.extra,
+         coalesce((SELECT pl.name FROM pricelists pl WHERE pl.id = p.pricelist_id), '') AS "pricelistName", coalesce(ag.name, '') AS "agentName",
+         coalesce(bal.owes, 0) AS owes, coalesce(bal.owe, 0) AS owe,
+         to_char((SELECT max(d.doc_date) FROM sales_docs d WHERE d.party_id = p.id AND d.kind IN ('invoice','bill') AND d.status <> 'cancelled'), 'YYYY-MM-DD') AS "lastBill",
+         (SELECT jsonb_build_object('amount', pm.amount::float8, 'date', to_char(pm.pay_date, 'YYYY-MM-DD')) FROM payments pm WHERE pm.party_id = p.id AND pm.status = 'confirmed' AND pm.amount > 0 ORDER BY pm.pay_date DESC, pm.created_at DESC LIMIT 1) AS "lastPayment"
+       FROM parties p LEFT JOIN bal ON bal.party_id = p.id LEFT JOIN parties ag ON ag.id = p.agent_id WHERE p.id = $1`, [id]);
     if (!p) throw new NotFoundException("Party not found");
     const openings = await this.db.q<OpeningBill & { amount: string }>(
       `SELECT id, book, type, amount, bill_date AS "billDate", due_date AS "dueDate", ref FROM opening_bills WHERE party_id = $1 ORDER BY bill_date, created_at`, [id]);
@@ -64,11 +117,21 @@ export class PartiesService {
     return { ...(p as unknown as PartyDetail), openings: bills, receivable: Math.round(sum("receivable") * 100) / 100, payable: Math.round(sum("payable") * 100) / 100 };
   }
 
+  /** What this party bought (or, for a vendor, what we bought from them), by design and colour. */
+  itemsBought(id: string): Promise<ItemBought[]> {
+    return this.db.q<ItemBought>(
+      `SELECT p.design_no || ' · ' || p.name || coalesce(' · ' || c.name, '') AS label, sum(CASE WHEN d.kind IN ('invoice','bill') THEN l.qty ELSE -l.qty END)::int AS qty,
+              sum(CASE WHEN d.kind IN ('invoice','bill') THEN l.taxable ELSE -l.taxable END)::float8 AS amount, to_char(max(d.doc_date), 'YYYY-MM-DD') AS last
+       FROM sales_lines l JOIN sales_docs d ON d.id = l.doc_id JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id LEFT JOIN colours c ON c.id = v.colour_id
+       WHERE d.party_id = $1 AND d.kind IN ('invoice','bill','credit_note','debit_note') AND d.status <> 'cancelled' GROUP BY p.id, p.design_no, p.name, c.name ORDER BY max(d.doc_date) DESC, 1 LIMIT 200`, [id]);
+  }
+
   private cols(b: Partial<Party>) {
     const m: Row = {};
     if (b.name !== undefined) m.name = b.name;
     if (b.kinds) for (const [k, c] of Object.entries(KIND_COL)) m[c] = b.kinds.includes(k as PartyKind);
-    for (const [k, c] of [["phone", "phone"], ["email", "email"], ["gstin", "gstin"], ["address", "address"], ["city", "city"], ["pincode", "pincode"], ["pricelistId", "pricelist_id"], ["agentId", "agent_id"], ["creditDays", "credit_days"], ["notes", "notes"]] as const) if ((b as Row)[k] !== undefined) m[c] = (b as Row)[k];
+    for (const [k, c] of [["phone", "phone"], ["email", "email"], ["gstin", "gstin"], ["address", "address"], ["city", "city"], ["pincode", "pincode"], ["pricelistId", "pricelist_id"], ["agentId", "agent_id"], ["creditDays", "credit_days"], ["notes", "notes"], ["pan", "pan"], ["contactPerson", "contact_person"], ["deliveryAddress", "delivery_address"], ["creditLimit", "credit_limit"], ["bankAccountName", "bank_account_name"], ["bankAccountNo", "bank_account_no"], ["bankIfsc", "bank_ifsc"], ["commissionRate", "commission_rate"], ["commissionBasis", "commission_basis"]] as const) if ((b as Row)[k] !== undefined) m[c] = (b as Row)[k];
+    if (b.extra !== undefined) m.extra = JSON.stringify(b.extra);
     if (b.gstin !== undefined || b.stateCode !== undefined) m.state_code = (b.gstin ? stateOfGstin(b.gstin) : null) ?? b.stateCode ?? null;
     return m;
   }
@@ -79,7 +142,18 @@ export class PartiesService {
     return this.db.q<{ id: string; name: string }>("SELECT id, name FROM parties WHERE phone_key = $1 AND ($2::uuid IS NULL OR id <> $2) LIMIT 5", [key, exceptId ?? null]);
   }
 
-  async create(teamId: string, b: Party): Promise<PartyDetail> {
+  /** The old dues typed on the party form live in one bill called "Opening balance", dated at the start of the financial year. Amount 0 removes it. */
+  private async setOpening(teamId: string, partyId: string, o: NonNullable<Party["opening"]>, ch: boolean) {
+    this.requireBook(o.book, ch);
+    const ex = await this.db.one<{ id: string }>("SELECT id FROM opening_bills WHERE party_id = $1 AND ref = 'Opening balance' AND book = $2 LIMIT 1", [partyId, o.book]);
+    if (o.amount <= 0) { if (ex) await this.db.q("DELETE FROM opening_bills WHERE id = $1", [ex.id]); return; }
+    const now = new Date(), fy = now.getUTCMonth() >= 3 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+    const date = o.billDate ?? `${fy}-04-01`;
+    if (ex) await this.db.q("UPDATE opening_bills SET type = $2, amount = $3, bill_date = $4 WHERE id = $1", [ex.id, o.type, o.amount, date]);
+    else await this.db.q("INSERT INTO opening_bills (team_id, party_id, book, type, amount, bill_date, ref) VALUES ($1,$2,$3,$4,$5,$6,'Opening balance')", [teamId, partyId, o.book, o.type, o.amount, date]);
+  }
+
+  async create(teamId: string, b: Party, ch = false): Promise<PartyDetail> {
     await this.checkLinks(b.agentId);
     if (!b.force) {
       const dup = await this.duplicatePhone(b.phone);
@@ -88,11 +162,12 @@ export class PartiesService {
     const m = this.cols(b);
     try {
       const r = await this.db.one<{ id: string }>(`INSERT INTO parties (team_id, ${Object.keys(m).join(", ")}) VALUES ($1, ${Object.keys(m).map((_, i) => `$${i + 2}`).join(", ")}) RETURNING id`, [teamId, ...Object.values(m)]);
+      if (b.opening) await this.setOpening(teamId, r!.id, b.opening, ch);
       return this.get(r!.id);
     } catch (e) { this.fail(e); }
   }
 
-  async update(id: string, b: Partial<Party> & { archived?: boolean }): Promise<PartyDetail> {
+  async update(id: string, b: Partial<Party> & { archived?: boolean }, teamId = "", ch = false): Promise<PartyDetail> {
     await this.checkLinks(b.agentId);
     if (b.phone && !b.force) {
       const dup = await this.duplicatePhone(b.phone, id);
@@ -101,10 +176,12 @@ export class PartiesService {
     const m = this.cols(b);
     if (b.archived !== undefined) m.archived = b.archived;
     const keys = Object.keys(m);
-    if (!keys.length) throw new BadRequestException("Nothing to change");
+    if (!keys.length && !b.opening) throw new BadRequestException("Nothing to change");
     try {
-      if (!(await this.db.one(`UPDATE parties SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(", ")}, updated_at = now() WHERE id = $1 RETURNING id`, [id, ...Object.values(m)]))) throw new NotFoundException("Party not found");
-    } catch (e) { if (e instanceof NotFoundException) throw e; this.fail(e); }
+      if (!keys.length) { if (!(await this.db.one("SELECT 1 FROM parties WHERE id = $1", [id]))) throw new NotFoundException("Party not found"); }
+      else if (!(await this.db.one(`UPDATE parties SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(", ")}, updated_at = now() WHERE id = $1 RETURNING id`, [id, ...Object.values(m)]))) throw new NotFoundException("Party not found");
+      if (b.opening) await this.setOpening(teamId, id, b.opening, ch);
+    } catch (e) { if (e instanceof NotFoundException || e instanceof ForbiddenException) throw e; this.fail(e); }
     return this.get(id);
   }
 
@@ -132,7 +209,7 @@ export class PartiesService {
   }
 
   /** Who owes what and for how long, from the dated opening bills (later joined by invoices). Buckets run from the due date, or the bill date if there is none. */
-  async ageing(type: "receivable" | "payable", book: Book, asOf: string, ch: boolean): Promise<AgeingRow[]> {
+  async ageing(type: "receivable" | "payable", book: Book, asOf: string, ch: boolean, f: { partyId?: string; agentId?: string } = {}): Promise<AgeingRow[]> {
     this.requireBook(book, ch);
     const rows = await this.db.q<AgeingRow>(
       `WITH b AS (
@@ -146,7 +223,7 @@ export class PartiesService {
          coalesce(sum(b.amount) FILTER (WHERE b.late <= 0), 0)::float AS "notDue", coalesce(sum(b.amount) FILTER (WHERE b.late BETWEEN 1 AND 30), 0)::float AS "d1_30",
          coalesce(sum(b.amount) FILTER (WHERE b.late BETWEEN 31 AND 60), 0)::float AS "d31_60", coalesce(sum(b.amount) FILTER (WHERE b.late BETWEEN 61 AND 90), 0)::float AS "d61_90",
          coalesce(sum(b.amount) FILTER (WHERE b.late > 90), 0)::float AS d90, sum(b.amount)::float AS total
-       FROM b JOIN parties p ON p.id = b.party_id WHERE b.amount > 0 GROUP BY p.id, p.name ORDER BY sum(b.amount) DESC, lower(p.name)`, [type, book, asOf]);
+       FROM b JOIN parties p ON p.id = b.party_id WHERE b.amount > 0 AND ($4::uuid IS NULL OR p.id = $4) AND ($5::uuid IS NULL OR p.agent_id = $5) GROUP BY p.id, p.name ORDER BY sum(b.amount) DESC, lower(p.name)`, [type, book, asOf, f.partyId ?? null, f.agentId ?? null]);
     return rows;
   }
 

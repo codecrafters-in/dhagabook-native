@@ -1,0 +1,181 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { gstinCheckChar, type AttendanceGrid, type EInvoiceList, type EmployeeList, type EWayBillList, type Gstr1, type Gstr3b, type HsnSummary, type PayrollView } from "@dhagabook/shared";
+import { bootApi, type TestApi } from "./testing/api";
+
+let api: TestApi;
+let o: Awaited<ReturnType<TestApi["newOwner"]>>, other: Awaited<ReturnType<TestApi["newOwner"]>>, staff: Awaited<ReturnType<TestApi["joinTeam"]>>, sales: Awaited<ReturnType<TestApi["joinTeam"]>>;
+const T = (t: { teamId?: string } = o) => `/teams/${t.teamId ?? o.teamId}`;
+const call = <R = any>(method: string, path: string, body?: unknown, t: { token: string; teamId?: string } = o) => api.call<R>(method, `${T(t)}${path}`, { token: t.token, body }); // eslint-disable-line @typescript-eslint/no-explicit-any
+const month = new Date().toISOString().slice(0, 7);
+const gstin = (b14: string) => b14 + gstinCheckChar(b14);
+let b2bDoc: string, b2cDoc: string, vendorParty: string;
+
+beforeAll(async () => {
+  api = await bootApi();
+  o = await api.newOwner("ext"); other = await api.newOwner("extother");
+  staff = await api.joinTeam(o, "extstaff", "staff"); sales = await api.joinTeam(o, "extsales", "salesperson");
+  const sizes = (await call("GET", "/masters/sizes")).body as { id: string }[];
+  const godown = (await call("GET", "/masters/godowns")).body[0].id;
+  const mk = async (designNo: string, hsn: string) => (await call("POST", "/products", { designNo, name: `Item ${designNo}`, hsn, sizeIds: [sizes[0]!.id] })).body.variants[0].id as string;
+  const v1 = await mk("E-1", "6204"), v2 = await mk("E-2", "");
+  await call("POST", "/stock/adjust", { godownId: godown, lines: [{ variantId: v1, qty: 1000 }, { variantId: v2, qty: 1000 }] });
+  const buyer = (await call("POST", "/parties", { name: "Mehta Fabrics", kinds: ["customer"], phone: "9100000001", gstin: gstin("27ABCDE1234F1Z"), stateCode: "27" })).body.id;
+  const retail = (await call("POST", "/parties", { name: "Walk-in", kinds: ["customer"], phone: "9100000002" })).body.id;
+  vendorParty = (await call("POST", "/parties", { name: "Sahyog Dyeing", kinds: ["vendor", "transporter"], phone: "9100000003" })).body.id;
+  b2bDoc = (await call("POST", "/sales/invoices", { partyId: buyer, godownId: godown, lines: [{ variantId: v1, qty: 10, rate: 1000, taxPct: 12 }] })).body.id;
+  b2cDoc = (await call("POST", "/sales/invoices", { partyId: retail, godownId: godown, chPercent: 40, lines: [{ variantId: v2, qty: 10, rate: 1000, taxPct: 5 }] })).body.id;
+  await call("POST", "/purchase/bills", { partyId: vendorParty, godownId: godown, vendorBillNo: "V-1", lines: [{ variantId: v1, qty: 10, rate: 500, taxPct: 12 }] });
+});
+afterAll(async () => { await api.app.close(); });
+
+describe("GSTR-1, GSTR-3B and HSN summary from the GST book", () => {
+  it("GSTR-1 splits B2B and B2C, leaves the CH part out, and flags the item with no HSN", async () => {
+    const g = (await call<Gstr1>("GET", `/reports/gstr1?month=${month}`)).body;
+    expect(g.invoiceCount).toBe(2);
+    expect(g.taxable).toBe(16000);                   // 10,000 + the 60% GST part of 10,000
+    expect(g.tax).toBe(1500);                        // 1,200 + 300
+    expect(g.igst + g.cgst + g.sgst).toBe(1500);
+    expect(g.b2b).toHaveLength(1);
+    expect(g.b2b[0]).toMatchObject({ name: "Mehta Fabrics", invoices: 1, taxable: 10000 });
+    expect(g.b2c.reduce((s, r) => s + r.taxable, 0)).toBe(6000);
+    expect(g.issues.some((i) => /no HSN/.test(i.title))).toBe(true);
+    expect(g.due).toBe(new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 11)).toISOString().slice(0, 10));
+    expect(g.documents[0]).toMatchObject({ total: 2, cancelled: 0 });
+  });
+  it("JSON export has the GSTN sections; HSN and 3B reconcile with GSTR-1", async () => {
+    const j = (await call("GET", `/reports/gstr1/json?month=${month}`)).body;
+    expect(j.fp).toBe(month.slice(5) + month.slice(0, 4));
+    expect(j.b2b[0].inv).toHaveLength(1);
+    const h = (await call<HsnSummary>("GET", `/reports/hsn-summary?month=${month}`)).body;
+    expect(h.totals.taxable).toBe(16000);
+    expect(h.rows.map((r) => r.hsn).sort()).toEqual(["", "6204"]);
+    const b = (await call<Gstr3b>("GET", `/reports/gstr3b?month=${month}`)).body;
+    expect(b.outward.taxable).toBe(16000);
+    expect(b.itc.taxable).toBe(5000);                // purchase bill 10 x 500
+    expect(b.payable.total).toBe(Math.round((1500 - 600) * 100) / 100);
+  });
+  it("another month is empty, a bad month is 404, and a team only sees its own books", async () => {
+    expect((await call<Gstr1>("GET", "/reports/gstr1?month=2020-01")).body.invoiceCount).toBe(0);
+    expect((await call("GET", "/reports/gstr1?month=2020-13")).status).toBe(404);
+    expect((await call<Gstr1>("GET", `/reports/gstr1?month=${month}`, undefined, other)).body.invoiceCount).toBe(0);
+  });
+  it("staff cannot read GST reports", async () => { expect((await call("GET", `/reports/gstr1?month=${month}`, undefined, staff)).status).toBe(403); });
+});
+
+describe("e-Invoice and e-Way bill records (no GSP connected)", () => {
+  it("lists invoices of GSTIN customers as pending and queues a request without inventing an IRN", async () => {
+    const l = (await call<EInvoiceList>("GET", `/e-invoices?month=${month}`)).body;
+    expect(l.gspConnected).toBe(false);
+    expect(l.rows.map((r) => r.number)).toHaveLength(1);   // the walk-in has no GSTIN
+    expect(l.rows[0]!.status).toBe("pending");
+    const q = await call("POST", "/e-invoices", { docIds: [b2bDoc] });
+    expect(q.body).toMatchObject({ queued: 1, gspConnected: false });
+    const after = (await call<EInvoiceList>("GET", `/e-invoices?month=${month}`)).body;
+    expect(after.rows[0]).toMatchObject({ status: "queued", irn: "" });
+    expect(after.doneThisMonth).toBe(0);
+  });
+  it("refuses an invoice without a GSTIN buyer", async () => { expect((await call("POST", "/e-invoices", { docIds: [b2cDoc] })).status).toBe(400); });
+  it("stores an e-way bill draft with no bill number, and can cancel it", async () => {
+    const c = await call("POST", "/e-way-bills", { docId: b2bDoc, vehicleNo: "gj 05 ab 4412", distanceKm: 280, fromPlace: "Surat 395002", toPlace: "Mumbai 400003", transporterId: vendorParty });
+    expect(c.status).toBe(201);
+    const l = (await call<EWayBillList>("GET", "/e-way-bills")).body;
+    expect(l.rows[0]).toMatchObject({ status: "draft", billNo: "", transporter: "Sahyog Dyeing", distanceKm: 280 });
+    expect((await call("POST", `/e-way-bills/${c.body.id}/cancel`)).status).toBe(200);
+    expect((await call<EWayBillList>("GET", "/e-way-bills")).body.rows[0]!.status).toBe("cancelled");
+    expect((await call("POST", "/e-way-bills", { docId: b2bDoc, transporterId: other.userId })).status).toBe(400);
+  });
+});
+
+describe("production", () => {
+  it("job work: numbered, status follows received metres, edit and receive", async () => {
+    const a = await call("POST", "/job-works", { partyId: vendorParty, workType: "Dyeing", sentM: 600, dueDate: "2026-12-12" });
+    expect(a.status).toBe(201);
+    let l = (await call("GET", "/job-works")).body;
+    expect(l[0]).toMatchObject({ number: "JW-0001", status: "with_party", party: "Sahyog Dyeing" });
+    await call("PATCH", `/job-works/${a.body.id}`, { receivedM: 250 });
+    expect((await call("GET", "/job-works")).body[0].status).toBe("part");
+    await call("PATCH", `/job-works/${a.body.id}`, { receivedM: 600 });
+    l = (await call("GET", "/job-works")).body;
+    expect(l[0].status).toBe("received");
+    expect((await call("POST", "/job-works", { partyId: other.userId, workType: "x", sentM: 1 })).status).toBe(400);
+    expect((await call("POST", "/job-works", { partyId: vendorParty, workType: "Print", sentM: 10 })).body.id).toBeTruthy();
+    expect((await call("GET", "/job-works")).body[0].number).toBe("JW-0002");
+  });
+  it("BOM cost and production plan linked to it", async () => {
+    const b = await call("POST", "/boms", { name: "Cotton kurta", outputQty: 10, lines: [{ component: "Cotton", qty: 25, unit: "m", rate: 120 }, { component: "Buttons", qty: 30, unit: "pcs", rate: 2 }] });
+    expect((await call("GET", "/boms")).body[0]).toMatchObject({ name: "Cotton kurta", cost: 3060 });
+    const p = await call("POST", "/production-plans", { item: "Cotton kurta", bomId: b.body.id, qty: 100, dueDate: "2026-12-20" });
+    expect((await call("GET", "/production-plans")).body[0]).toMatchObject({ number: "PP-0001", bom: "Cotton kurta", status: "planned" });
+    await call("PATCH", `/production-plans/${p.body.id}`, { status: "in_progress" });
+    expect((await call("GET", "/production-plans")).body[0].status).toBe("in_progress");
+    expect((await call("POST", "/production-plans", { item: "x", qty: 1, bomId: "00000000-0000-4000-8000-000000000000" })).status).toBe(400);
+  });
+  it("staff read, only roles with the right write; salesperson has no production access", async () => {
+    expect((await call("GET", "/job-works", undefined, staff)).status).toBe(200);
+    expect((await call("POST", "/boms", { name: "x" }, staff)).status).toBe(403);
+    expect((await call("GET", "/boms", undefined, sales)).status).toBe(403);
+  });
+});
+
+describe("HR", () => {
+  const emp: string[] = [];
+  it("employees, attendance grid, leave approval writes L marks, payroll nets the advance", async () => {
+    for (const [name, basic, advance] of [["Anita Shah", 18000, 0], ["Ravi Patel", 14000, 3000]] as const) emp.push((await call("POST", "/employees", { name, role: "Accountant", basic, advance, joinedOn: "2021-04-01" })).body.id);
+    const m = "2026-11";
+    for (let d = 1; d <= 26; d++) await call("PUT", "/attendance", { employeeId: emp[0], date: `${m}-${String(d).padStart(2, "0")}`, mark: "P" });
+    for (let d = 1; d <= 26; d++) await call("PUT", "/attendance", { employeeId: emp[1], date: `${m}-${String(d).padStart(2, "0")}`, mark: d > 24 ? "L" : "P" });
+    const g = (await call<AttendanceGrid>("GET", `/attendance?month=${m}`)).body;
+    expect(g.days).toBe(30);
+    expect(g.employees.find((e) => e.name === "Anita Shah")).toMatchObject({ total: 26 });
+    await call("PUT", "/attendance", { employeeId: emp[1], date: `${m}-25`, mark: null });
+    expect((await call<AttendanceGrid>("GET", `/attendance?month=${m}`)).body.employees.find((e) => e.name === "Ravi Patel")!.marks["25"]).toBeUndefined();
+    const run = (await call<PayrollView>("POST", "/payroll/run", { month: m })).body;
+    const a = run.rows.find((r) => r.name === "Anita Shah")!, r = run.rows.find((x) => x.name === "Ravi Patel")!;
+    expect(a).toMatchObject({ daysPaid: 26, netPay: 18000 });
+    expect(r).toMatchObject({ daysPaid: 24, advance: 3000 });
+    expect(r.netPay).toBe(Math.round((14000 * 24 / 26 - 3000) * 100) / 100);
+    expect(run.advance).toBe(3000);
+    expect(run.toPay).toBe(a.netPay + r.netPay);
+    expect((await call("POST", "/payroll/run", { month: "2026-13" })).status).toBe(400);
+  });
+  it("leave: validates dates, approve marks attendance L, a decided request cannot change", async () => {
+    expect((await call("POST", "/leave-requests", { employeeId: emp[0], fromDate: "2026-12-05", toDate: "2026-12-01" })).status).toBe(400);
+    const l = await call("POST", "/leave-requests", { employeeId: emp[0], type: "sick", fromDate: "2026-12-10", toDate: "2026-12-11", reason: "Fever" });
+    expect((await call("GET", "/leave-requests")).body[0]).toMatchObject({ name: "Anita Shah", days: 2, status: "pending" });
+    expect((await call("POST", `/leave-requests/${l.body.id}/decision`, { status: "approved" })).status).toBe(200);
+    expect((await call<AttendanceGrid>("GET", "/attendance?month=2026-12")).body.employees.find((e) => e.name === "Anita Shah")!.marks).toMatchObject({ "10": "L", "11": "L" });
+    expect((await call("POST", `/leave-requests/${l.body.id}/decision`, { status: "rejected" })).status).toBe(409);
+    expect((await call("PATCH", `/leave-requests/${l.body.id}`, { reason: "x" })).status).toBe(409);
+  });
+  it("employee list counts present and on leave today; Mark today fills the gaps", async () => {
+    const day = "2026-12-10";
+    const l = (await call<EmployeeList>("GET", `/employees?today=${day}`)).body;
+    expect(l.total).toBe(2);
+    expect(l.rows.find((r) => r.name === "Anita Shah")!.today).toBe("leave");
+    expect(l.onLeaveToday).toBe(1);
+    expect((await call("POST", "/attendance/mark-today")).body.marked).toBeGreaterThanOrEqual(1);
+    expect((await call("PATCH", `/employees/${emp[0]}`, { active: false })).status).toBe(200);
+    expect((await call<EmployeeList>("GET", "/employees")).body.total).toBe(1);
+  });
+  it("only hr roles read it: salesperson 403, other team sees nothing", async () => {
+    expect((await call("GET", "/employees", undefined, sales)).status).toBe(403);
+    expect((await call<EmployeeList>("GET", "/employees", undefined, other)).body.rows).toEqual([]);
+  });
+});
+
+describe("CRM", () => {
+  it("leads and follow-ups: create, edit stage, mark done; follow-up needs a real lead", async () => {
+    const lead = await call("POST", "/leads", { name: "Fashion Hub", phone: "9876500000", source: "Walk-in", interest: "Poplin 2,000 m" }, sales);
+    expect(lead.status).toBe(201);
+    expect((await call("PATCH", `/leads/${lead.body.id}`, { stage: "quote" }, sales)).status).toBe(200);
+    expect((await call("GET", "/leads")).body[0]).toMatchObject({ name: "Fashion Hub", stage: "quote" });
+    const f = await call("POST", "/followups", { partyName: "Fashion Hub", leadId: lead.body.id, dueAt: "2026-12-08T15:00:00Z", about: "Send quotation", ownerName: "Ravi" });
+    expect(f.status).toBe(201);
+    expect((await call("POST", "/followups", { partyName: "x", leadId: "00000000-0000-4000-8000-000000000000", dueAt: "2026-12-08T15:00:00Z" })).status).toBe(400);
+    expect((await call("PATCH", `/followups/${f.body.id}`, { done: true })).status).toBe(200);
+    expect((await call("GET", "/followups")).body[0]).toMatchObject({ about: "Send quotation", done: true, dueAt: "2026-12-08T15:00:00Z" });
+    expect((await call("GET", "/leads", undefined, staff)).status).toBe(403);
+    expect((await call("GET", "/leads", undefined, other)).body).toEqual([]);
+    expect((await call("PATCH", `/leads/${lead.body.id}`, { stage: "won" }, other)).status).toBe(404);
+  });
+});

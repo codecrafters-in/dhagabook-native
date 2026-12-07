@@ -1,41 +1,61 @@
-import { Injectable } from "@nestjs/common";
-import { financialYear, formatNumber, type Company, type NumberingSeries } from "@dhagabook/shared";
+import { BadRequestException, Injectable } from "@nestjs/common";
+import { CompanySchema, financialYear, formatNumber, type Company, type NumberingSeries } from "@dhagabook/shared";
+import { PREF_DEFAULTS, PREF_SCHEMAS, type PrefSection, type Prefs } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
+import { NUMBERING } from "./seed";
 
-const DEFAULT_SERIES: Record<string, { pattern: string; resetFy: boolean }> = {
-  "quotation/gst": { pattern: "FT/Q/{####}", resetFy: false }, "order/gst": { pattern: "FT/SO/{####}", resetFy: false }, "invoice/gst": { pattern: "FT/{FY}/{####}", resetFy: true },
-  "order/ch": { pattern: "CHO/{####}", resetFy: false }, "invoice/ch": { pattern: "CHB/{####}", resetFy: false },
-  "receipt/gst": { pattern: "FT/RC/{####}", resetFy: false }, "receipt/ch": { pattern: "CHR/{####}", resetFy: false }, "payment/gst": { pattern: "FT/PV/{####}", resetFy: false }, "payment/ch": { pattern: "CHP/{####}", resetFy: false },
-  "bill/gst": { pattern: "FT/PB/{FY}/{####}", resetFy: true }, "bill/ch": { pattern: "CHPB/{####}", resetFy: false }, "debit_note/gst": { pattern: "FT/DN/{FY}/{####}", resetFy: true }, "debit_note/ch": { pattern: "CHD/{####}", resetFy: false },
-  "credit_note/gst": { pattern: "FT/CN/{FY}/{####}", resetFy: true }, "credit_note/ch": { pattern: "CHC/{####}", resetFy: false },
-};
+const DEFAULT_SERIES: Record<string, { pattern: string; resetFy: boolean }> = Object.fromEntries(NUMBERING.map((n) => [`${n.docType}/${n.book}`, { pattern: n.pattern, resetFy: n.resetFy }]));
+
+const COMPANY_SELECT = `legal_name AS "legalName", gstin, address, city, state, pincode, phone, email, fy_start_month AS "fyStartMonth", trade_name AS "tradeName", pan,
+  bank_name AS "bankName", bank_holder AS "bankHolder", bank_account AS "bankAccount", bank_ifsc AS "bankIfsc", upi_id AS "upiId", coalesce(to_char(books_locked_till, 'YYYY-MM-DD'), '') AS "booksLockedTill"`;
 
 @Injectable()
 export class CompanyService {
   constructor(private readonly db: Db) {}
 
   async get(): Promise<Company> {
-    const r = await this.db.one<Company>(
-      `SELECT legal_name AS "legalName", gstin, address, city, state, pincode, phone, email, fy_start_month AS "fyStartMonth" FROM team_company`);
-    return r ?? { legalName: "", gstin: "", address: "", city: "", state: "", pincode: "", phone: "", email: "", fyStartMonth: 4 };
+    const r = await this.db.one<Company>(`SELECT ${COMPANY_SELECT} FROM team_company`);
+    return r ?? CompanySchema.parse({});
   }
 
   async put(teamId: string, c: Company): Promise<Company> {
     await this.db.q(
-      `INSERT INTO team_company (team_id, legal_name, gstin, address, city, state, pincode, phone, email, fy_start_month) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-       ON CONFLICT (team_id) DO UPDATE SET legal_name=$2, gstin=$3, address=$4, city=$5, state=$6, pincode=$7, phone=$8, email=$9, fy_start_month=$10, updated_at=now()`,
-      [teamId, c.legalName, c.gstin, c.address, c.city, c.state, c.pincode, c.phone, c.email, c.fyStartMonth]);
+      `INSERT INTO team_company (team_id, legal_name, gstin, address, city, state, pincode, phone, email, fy_start_month, trade_name, pan, bank_name, bank_holder, bank_account, bank_ifsc, upi_id, books_locked_till)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+       ON CONFLICT (team_id) DO UPDATE SET legal_name=$2, gstin=$3, address=$4, city=$5, state=$6, pincode=$7, phone=$8, email=$9, fy_start_month=$10, trade_name=$11, pan=$12,
+         bank_name=$13, bank_holder=$14, bank_account=$15, bank_ifsc=$16, upi_id=$17, books_locked_till=$18, updated_at=now()`,
+      [teamId, c.legalName, c.gstin, c.address, c.city, c.state, c.pincode, c.phone, c.email, c.fyStartMonth, c.tradeName, c.pan, c.bankName, c.bankHolder, c.bankAccount, c.bankIfsc, c.upiId, c.booksLockedTill || null]);
     return this.get();
+  }
+
+  /** One preference block (branding, whatsapp, ...) with the design's defaults filled in for anything not saved yet. */
+  async pref<K extends PrefSection>(section: K): Promise<Prefs[K]> {
+    const row = await this.db.one<{ v: Partial<Prefs[K]> | null }>("SELECT prefs -> $1 AS v FROM team_company", [section]);
+    const merged = { ...PREF_DEFAULTS[section], ...(row?.v ?? {}) };
+    const ok = PREF_SCHEMAS[section].safeParse(merged);
+    return (ok.success ? ok.data : PREF_DEFAULTS[section]) as Prefs[K];
+  }
+
+  async putPref<K extends PrefSection>(teamId: string, section: K, value: Prefs[K]): Promise<Prefs[K]> {
+    await this.db.q("INSERT INTO team_company (team_id, prefs) VALUES ($1, jsonb_build_object($2::text, $3::jsonb)) ON CONFLICT (team_id) DO UPDATE SET prefs = team_company.prefs || jsonb_build_object($2::text, $3::jsonb), updated_at = now()", [teamId, section, JSON.stringify(value)]);
+    return this.pref(section);
   }
 
   async series(now = new Date()): Promise<NumberingSeries[]> {
     const fy = financialYear(now, (await this.get()).fyStartMonth);
     const rows = await this.db.q<{ id: string; docType: string; book: "gst" | "ch"; pattern: string; resetFy: boolean; fy: string; counter: number }>(
       `SELECT id, doc_type AS "docType", book, pattern, reset_fy AS "resetFy", fy, counter FROM numbering_series ORDER BY doc_type, book`);
-    return rows.map((r) => ({ id: r.id, docType: r.docType, book: r.book, pattern: r.pattern, resetFy: r.resetFy, preview: formatNumber(r.pattern, (r.resetFy && r.fy !== fy ? 0 : r.counter) + 1, fy) }));
+    return rows.map((r) => ({ id: r.id, docType: r.docType, book: r.book, pattern: r.pattern, resetFy: r.resetFy, next: (r.resetFy && r.fy !== fy ? 0 : r.counter) + 1, preview: formatNumber(r.pattern, (r.resetFy && r.fy !== fy ? 0 : r.counter) + 1, fy) }));
   }
 
-  async patchSeries(id: string, p: { pattern?: string; resetFy?: boolean }): Promise<NumberingSeries | undefined> {
+  async patchSeries(id: string, p: { pattern?: string; resetFy?: boolean; next?: number }): Promise<NumberingSeries | undefined> {
+    if (p.next !== undefined) {
+      // Only forward: moving the counter back could issue a number twice. Fine to skip ahead (e.g. when switching from paper books).
+      const cur = (await this.series()).find((s) => s.id === id);
+      if (!cur) return undefined;
+      if (p.next < cur.next) throw new BadRequestException(`The next number cannot go back below ${cur.next}. Numbers are never reused.`);
+      await this.db.q("UPDATE numbering_series SET counter = $2, fy = $3 WHERE id = $1", [id, p.next - 1, financialYear(new Date(), (await this.get()).fyStartMonth)]);
+    }
     await this.db.q("UPDATE numbering_series SET pattern = coalesce($2, pattern), reset_fy = coalesce($3, reset_fy) WHERE id = $1", [id, p.pattern ?? null, p.resetFy ?? null]);
     return (await this.series()).find((s) => s.id === id);
   }

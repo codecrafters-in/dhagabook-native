@@ -1,0 +1,82 @@
+import { z } from "zod";
+
+/** GST filing views, e-invoice / e-way records, production, HR and CRM (design modules built on simple tenant tables). */
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
+export const MonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use YYYY-MM");
+const text = (n: number) => z.string().trim().max(n);
+const name = z.string().trim().min(1, "Required").max(120);
+const qty = z.number().min(0).max(99_999_999);
+/** All fields optional and NO defaults, so a PATCH only changes what it names (zod's .partial() would still fill defaults and overwrite saved values). */
+const patchOf = <T extends z.ZodRawShape>(s: z.ZodObject<T>): z.ZodType<Partial<z.output<z.ZodObject<T>>>> =>
+  z.object(Object.fromEntries(Object.entries(s.shape).map(([k, v]) => [k, ((v instanceof z.ZodDefault ? v.removeDefault() : v) as z.ZodType).optional()]))) as never;
+
+// ---- GST views (read-only, from confirmed GST-book documents) ----
+export interface Gstr1Issue { ref: string; title: string; hint: string }
+export interface Gstr1B2bRow { gstin: string; name: string; invoices: number; taxable: number; igst: number; cgst: number; sgst: number }
+export interface Gstr1B2cRow { place: string; rate: number; invoices: number; taxable: number; igst: number; cgst: number; sgst: number }
+export interface Gstr1NoteRow { number: string; date: string; party: string; gstin: string; against: string; taxable: number; igst: number; cgst: number; sgst: number; total: number }
+export interface HsnRow { hsn: string; description: string; qty: number; taxable: number; rate: number; igst: number; cgst: number; sgst: number }
+export interface Gstr1Docs { type: string; from: string; to: string; total: number; cancelled: number }
+export interface Gstr1 {
+  month: string; due: string; taxable: number; tax: number; igst: number; cgst: number; sgst: number; invoiceCount: number;
+  issues: Gstr1Issue[]; b2b: Gstr1B2bRow[]; b2c: Gstr1B2cRow[]; creditNotes: Gstr1NoteRow[]; hsn: HsnRow[]; documents: Gstr1Docs[];
+  invoices: { number: string; date: string; party: string; gstin: string; place: string; taxable: number; igst: number; cgst: number; sgst: number; total: number }[];
+}
+export interface Gstr3b {
+  month: string; due: string;
+  outward: { taxable: number; igst: number; cgst: number; sgst: number };
+  itc: { taxable: number; igst: number; cgst: number; sgst: number };
+  payable: { igst: number; cgst: number; sgst: number; total: number };
+}
+export interface HsnSummary { month: string; rows: HsnRow[]; totals: { qty: number; taxable: number; igst: number; cgst: number; sgst: number } }
+
+// ---- e-Invoice / e-Way bill (records only: IRN and e-way numbers need a GSP, not connected) ----
+export const GSP_NOTE = "IRN, QR code and e-way bill numbers come from the GST portal through a GSP provider. No provider is connected yet, so these records are saved but not sent.";
+export const EInvoiceRequestSchema = z.object({ docIds: z.array(z.string().uuid()).min(1).max(100) });
+export interface EInvoiceRow { docId: string; number: string; date: string; party: string; gstin: string; total: number; status: "pending" | "queued" | "done" | "failed" | "cancelled"; irn: string }
+export interface EInvoiceList { rows: EInvoiceRow[]; pending: number; doneThisMonth: number; failed: number; gspConnected: boolean }
+export const EWAY_MODES = ["road", "rail", "air", "ship"] as const;
+export const EWayBillSchema = z.object({
+  docId: z.string().uuid(), mode: z.enum(EWAY_MODES).default("road"), transporterId: z.string().uuid().nullable().optional(),
+  vehicleNo: text(20).default(""), distanceKm: z.number().int().min(0).max(4000).default(0), fromPlace: text(80).default(""), toPlace: text(80).default(""),
+});
+export interface EWayBillRow { id: string; billNo: string; docId: string; invoice: string; party: string; vehicleNo: string; validTill: string | null; status: "draft" | "active" | "done" | "cancelled"; transporter: string; mode: string; distanceKm: number; fromPlace: string; toPlace: string; total: number; madeOn: string }
+export interface EWayBillList { rows: EWayBillRow[]; active: number; endingToday: number; madeThisMonth: number; gspConnected: boolean }
+export interface EWayInvoiceOption { id: string; number: string; party: string; total: number }
+
+// ---- Production ----
+export const JobWorkSchema = z.object({ partyId: z.string().uuid(), workType: name.max(60), sentM: qty.positive(), receivedM: qty.default(0), dueDate: date.nullable().optional(), note: text(300).default("") });
+export const JobWorkUpdateSchema = patchOf(JobWorkSchema);
+export interface JobWorkRow { id: string; number: string; partyId: string; party: string; workType: string; sentM: number; receivedM: number; dueDate: string | null; note: string; status: "with_party" | "part" | "received" }
+export const BomLineSchema = z.object({ component: name, qty: qty.positive(), unit: text(12).default("m"), rate: qty.default(0) });
+export const BomSchema = z.object({ name, outputQty: qty.positive().default(1), unit: text(12).default("pcs"), lines: z.array(BomLineSchema).max(60).default([]), note: text(300).default(""), active: z.boolean().default(true) });
+export const BomUpdateSchema = patchOf(BomSchema);
+export interface BomRow { id: string; name: string; outputQty: number; unit: string; lines: z.infer<typeof BomLineSchema>[]; note: string; active: boolean; cost: number }
+export const PLAN_STATUSES = ["planned", "in_progress", "done", "cancelled"] as const;
+export const PlanSchema = z.object({ item: name, bomId: z.string().uuid().nullable().optional(), qty: qty.positive(), startDate: date.nullable().optional(), dueDate: date.nullable().optional(), status: z.enum(PLAN_STATUSES).default("planned"), note: text(300).default("") });
+export const PlanUpdateSchema = patchOf(PlanSchema);
+export interface PlanRow { id: string; number: string; item: string; bomId: string | null; bom: string; qty: number; startDate: string | null; dueDate: string | null; status: (typeof PLAN_STATUSES)[number]; note: string }
+
+// ---- HR ----
+export const EmployeeSchema = z.object({ name, role: text(60).default(""), place: text(80).default(""), phone: text(20).default(""), joinedOn: date.nullable().optional(), basic: qty.default(0), advance: qty.default(0), active: z.boolean().default(true) });
+export const EmployeeUpdateSchema = patchOf(EmployeeSchema);
+export interface EmployeeRow { id: string; name: string; role: string; place: string; phone: string; joinedOn: string | null; basic: number; advance: number; active: boolean; today: "present" | "leave" | "absent" | "off" | "unmarked" }
+export interface EmployeeList { rows: EmployeeRow[]; total: number; presentToday: number; onLeaveToday: number }
+export const MARKS = ["P", "L", "W", "A"] as const;
+export const AttendanceMarkSchema = z.object({ employeeId: z.string().uuid(), date, mark: z.enum(MARKS).nullable() });
+export interface AttendanceGrid { month: string; days: number; employees: { id: string; name: string; marks: Record<string, string>; total: number }[] }
+export const LEAVE_TYPES = ["casual", "sick", "earned", "unpaid"] as const;
+export const LeaveSchema = z.object({ employeeId: z.string().uuid(), type: z.enum(LEAVE_TYPES).default("casual"), fromDate: date, toDate: date, reason: text(200).default("") }).refine((v) => v.toDate >= v.fromDate, { message: "End date is before the start date", path: ["toDate"] });
+export interface LeaveRow { id: string; employeeId: string; name: string; type: string; fromDate: string; toDate: string; days: number; reason: string; status: "pending" | "approved" | "rejected" }
+export const PayrollRunSchema = z.object({ month: MonthSchema });
+export interface PayrollRow { id: string; employeeId: string; name: string; basic: number; daysPaid: number; advance: number; netPay: number; paidOn: string | null }
+export interface PayrollView { month: string; rows: PayrollRow[]; total: number; advance: number; toPay: number }
+
+// ---- CRM ----
+export const LEAD_STAGES = ["new", "contacted", "quote", "won", "lost"] as const;
+export const LeadSchema = z.object({ name, phone: text(20).default(""), source: text(60).default(""), interest: text(120).default(""), stage: z.enum(LEAD_STAGES).default("new"), ownerName: text(60).default(""), note: text(300).default("") });
+export const LeadUpdateSchema = patchOf(LeadSchema);
+export interface LeadRow { id: string; name: string; phone: string; source: string; interest: string; stage: (typeof LEAD_STAGES)[number]; ownerName: string; note: string; createdAt: string }
+export const FollowupSchema = z.object({ partyName: name, leadId: z.string().uuid().nullable().optional(), dueAt: z.string().min(10).max(40), about: text(200).default(""), ownerName: text(60).default(""), kind: z.enum(["call", "reminder"]).default("call") });
+export const FollowupUpdateSchema = patchOf(FollowupSchema.extend({ done: z.boolean() }));
+export interface FollowupRow { id: string; partyName: string; leadId: string | null; dueAt: string; about: string; ownerName: string; kind: "call" | "reminder"; done: boolean }

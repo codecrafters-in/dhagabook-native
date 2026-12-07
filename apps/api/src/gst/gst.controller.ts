@@ -1,0 +1,33 @@
+import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req } from "@nestjs/common";
+import { EInvoiceRequestSchema, EWayBillSchema, MonthSchema } from "@dhagabook/shared";
+import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
+import { Can } from "../common/permissions";
+import { must } from "../common/rows";
+import { TenantResource } from "../common/tenant-resource";
+import { parse } from "../common/zod";
+import { Db } from "../db/db.service";
+import { GstDocsService } from "./gst-docs.service";
+import { ReportsGstService } from "./reports-gst.service";
+
+const month = (m?: string) => { const v = m ?? new Date().toISOString().slice(0, 7); if (!MonthSchema.safeParse(v).success) throw new NotFoundException(); return v; };
+
+@Controller("teams/:tid")
+@TeamScoped()
+export class GstController {
+  constructor(private readonly rep: ReportsGstService, private readonly docs: GstDocsService, private readonly db: Db) {}
+
+  @TenantResource() @Can("reports", "view") @Get("reports/gstr1") gstr1(@Query("month") m?: string) { return this.rep.gstr1(month(m)); }
+  @TenantResource() @Can("reports", "view") @Get("reports/gstr1/json") async gstr1Json(@Query("month") m?: string) {
+    const c = await this.db.one<{ gstin: string }>("SELECT gstin FROM team_company LIMIT 1");
+    return this.rep.gstr1Json(month(m), c?.gstin ?? "");
+  }
+  @TenantResource() @Can("reports", "view") @Get("reports/gstr3b") gstr3b(@Query("month") m?: string) { return this.rep.gstr3b(month(m)); }
+  @TenantResource() @Can("reports", "view") @Get("reports/hsn-summary") hsn(@Query("month") m?: string) { return this.rep.hsn(month(m)); }
+
+  @TenantResource() @Can("sales", "view") @Get("e-invoices") einvoices(@Query("month") m?: string) { return this.docs.einvoices(month(m)); }
+  @TenantResource() @Can("sales", "create") @Post("e-invoices") @HttpCode(200) requestEinvoices(@Req() r: AuthedRequest, @Body() b: unknown) { return this.docs.requestEinvoices(r.auth.teamId!, r.auth.userId, parse(EInvoiceRequestSchema, b).docIds); }
+  @TenantResource() @Can("sales", "view") @Get("e-way-bills") eways() { return this.docs.eways(); }
+  @TenantResource() @Can("sales", "view") @Get("e-way-bills/invoice-options") options() { return this.docs.invoiceOptions(); }
+  @TenantResource() @Can("sales", "create") @Post("e-way-bills") async addEway(@Req() r: AuthedRequest, @Body() b: unknown) { return { id: await this.docs.createEway(r.auth.teamId!, r.auth.userId, parse(EWayBillSchema, b)) }; }
+  @TenantResource() @Can("sales", "edit") @Post("e-way-bills/:ewayId/cancel") @HttpCode(200) async cancelEway(@Param("ewayId", new ParseUUIDPipe()) id: string) { await must(this.db, "eway_bills", id); await this.docs.cancelEway(id); return { id }; }
+}

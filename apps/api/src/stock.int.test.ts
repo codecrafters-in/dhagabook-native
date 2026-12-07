@@ -21,10 +21,10 @@ beforeAll(async () => {
   sizes = await idsOf("sizes"); colours = await idsOf("colours");
   const g = await post<Named>("/masters/godowns", { name: "Shop", kind: "shop" });
   shop = g.body.id;
-  main = (await idsOf("godowns"))["Main godown"]!;
-  const p = await post<{ id: string; variants: { id: string; sku: string }[] }>("/products", { designNo: "K-1", name: "Kurta", sizeIds: [sizes.S, sizes.M, sizes.L], colourIds: [colours.Red] });
+  main = (await idsOf("godowns"))["Surat godown"]!;
+  const p = await post<{ id: string; variants: { id: string; sku: string }[] }>("/products", { designNo: "K-1", name: "Kurta", sizeIds: [sizes["36 inch"], sizes["44 inch"], sizes["58 inch"]], colourIds: [colours["Indigo"]] });
   productId = p.body.id;
-  v = { S: p.body.variants.find((x) => x.sku.includes("-S-"))!.id, M: p.body.variants.find((x) => x.sku.includes("-M-"))!.id, L: p.body.variants.find((x) => x.sku.includes("-L-"))!.id };
+  v = { S: p.body.variants.find((x) => x.sku.includes("-36INCH-"))!.id, M: p.body.variants.find((x) => x.sku.includes("-44INCH-"))!.id, L: p.body.variants.find((x) => x.sku.includes("-58INCH-"))!.id };
 });
 afterAll(async () => { await api.app.close(); });
 
@@ -112,12 +112,12 @@ describe("stock count (S5-TC / BC2)", () => {
 describe("bundles (S5-TC-03, BC3)", () => {
   let b: BundleInfo;
   it("a bundle needs real variants; make uses pieces, open gives them back", async () => {
-    const bad = await post("/bundles", { productId, colourId: colours.Blue, name: "Bad", items: [{ sizeId: sizes.S, qty: 1 }] });
+    const bad = await post("/bundles", { productId, colourId: colours["Sky blue"], name: "Bad", items: [{ sizeId: sizes["36 inch"], qty: 1 }] });
     expect(bad.status).toBe(400);
-    const made = await post<BundleInfo[]>("/bundles", { productId, colourId: colours.Red, name: "Kurta Red set of 3", items: [{ sizeId: sizes.S, qty: 1 }, { sizeId: sizes.M, qty: 1 }, { sizeId: sizes.L, qty: 1 }] });
+    const made = await post<BundleInfo[]>("/bundles", { productId, colourId: colours["Indigo"], name: "Kurta Red set of 3", items: [{ sizeId: sizes["36 inch"], qty: 1 }, { sizeId: sizes["44 inch"], qty: 1 }, { sizeId: sizes["58 inch"], qty: 1 }] });
     expect(made.status).toBe(201);
     b = made.body.find((x) => x.name === "Kurta Red set of 3")!;
-    expect((await post("/bundles", { productId, colourId: colours.Red, name: "kurta red SET of 3", items: [{ sizeId: sizes.S, qty: 1 }] })).status).toBe(400);
+    expect((await post("/bundles", { productId, colourId: colours["Indigo"], name: "kurta red SET of 3", items: [{ sizeId: sizes["36 inch"], qty: 1 }] })).status).toBe(400);
 
     const s0 = await level(v.S!, main), m0 = await level(v.M!, main), l0 = await level(v.L!, main);
     const n = Math.min(s0, m0, l0);
