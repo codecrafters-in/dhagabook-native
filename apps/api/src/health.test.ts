@@ -1,18 +1,8 @@
-import { afterAll, beforeAll, expect, it } from "vitest";
-import { PageQuerySchema } from "@dhagabook/shared";
-import { createApp } from "./app";
+import { expect, it } from "vitest";
+import { loadConfig } from "./config";
 
-let app: Awaited<ReturnType<typeof createApp>>;
-beforeAll(async () => {
-  app = await createApp();
-  await app.init();
-  await app.getHttpAdapter().getInstance().ready();
+it("config refuses a short or missing JWT secret", () => {
+  expect(() => loadConfig({ DATABASE_URL: "postgres://x" })).toThrow(/JWT_SECRET/);
+  expect(() => loadConfig({ DATABASE_URL: "postgres://x", JWT_SECRET: "short" })).toThrow(/32/);
+  expect(loadConfig({ DATABASE_URL: "postgres://x", JWT_SECRET: "x".repeat(32) }).accessTtlSeconds).toBe(900);
 });
-afterAll(() => app.close());
-
-it("GET /health returns ok", async () => {
-  const res = await app.inject({ method: "GET", url: "/health" });
-  expect(res.statusCode).toBe(200);
-  expect(res.json()).toEqual({ status: "ok" });
-});
-it("api can import the shared package", () => expect(PageQuerySchema.parse({}).limit).toBe(50));

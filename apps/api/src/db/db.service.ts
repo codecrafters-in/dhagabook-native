@@ -1,0 +1,74 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { Inject, Injectable, OnModuleDestroy } from "@nestjs/common";
+import { Pool, type PoolClient, type QueryResultRow } from "pg";
+import { CONFIG, type AppConfig } from "../config";
+
+export interface TenantContext { userId: string; teamId: string | null; email: string | null }
+
+export class TeamAccessError extends Error { constructor() { super("No access to this team"); } }
+
+const als = new AsyncLocalStorage<PoolClient>();
+
+/**
+ * The only way the API touches the database. Two modes:
+ *  - system(): no tenant context. For identity tables (users, sessions, OTP) used by the auth flow.
+ *  - tenant(): one transaction per request with app.user_id / app.team_id / app.user_email set via
+ *    SET LOCAL semantics (set_config(..., true)), so row-level security applies. q() outside either mode throws.
+ */
+@Injectable()
+export class Db implements OnModuleDestroy {
+  readonly pool: Pool;
+  constructor(@Inject(CONFIG) config: AppConfig) {
+    this.pool = new Pool({ connectionString: config.databaseUrl, max: 20 });
+  }
+
+  async onModuleDestroy() { await this.pool.end(); }
+
+  private async inTx<T>(setup: (c: PoolClient) => Promise<void>, fn: () => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await setup(client);
+      const out = await als.run(client, fn);
+      await client.query("COMMIT");
+      return out;
+    } catch (e) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw e;
+    } finally {
+      client.release();
+    }
+  }
+
+  system<T>(fn: () => Promise<T>): Promise<T> {
+    return this.inTx(async () => undefined, fn);
+  }
+
+  /**
+   * Request transaction with row-level security context. When a team is requested, membership is verified
+   * first (as the user); only then is app.team_id set. A removed member therefore loses access at once.
+   */
+  tenant<T>(ctx: TenantContext, fn: (info: { role: string | null }) => Promise<T>): Promise<T> {
+    let role: string | null = null;
+    return this.inTx(async (c) => {
+      await c.query("SELECT set_config('app.user_id', $1, true), set_config('app.user_email', $2, true), set_config('app.team_id', '', true)", [ctx.userId, ctx.email ?? ""]);
+      if (ctx.teamId) {
+        const m = await c.query<{ role: string }>("SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2", [ctx.teamId, ctx.userId]);
+        if (!m.rows[0]) throw new TeamAccessError();
+        role = m.rows[0].role;
+        await c.query("SELECT set_config('app.team_id', $1, true)", [ctx.teamId]);
+      }
+    }, () => fn({ role }));
+  }
+
+  /** Run a query on the current request's transaction. */
+  async q<R extends QueryResultRow = QueryResultRow>(sql: string, params: unknown[] = []): Promise<R[]> {
+    const client = als.getStore();
+    if (!client) throw new Error("No database context: wrap the call in db.system() or db.tenant()");
+    return (await client.query<R>(sql, params)).rows;
+  }
+
+  async one<R extends QueryResultRow = QueryResultRow>(sql: string, params: unknown[] = []): Promise<R | undefined> {
+    return (await this.q<R>(sql, params))[0];
+  }
+}

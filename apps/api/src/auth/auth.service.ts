@@ -1,0 +1,188 @@
+import { ConflictException, HttpException, HttpStatus, Inject, Injectable, UnauthorizedException } from "@nestjs/common";
+import type { SessionInfo, TokenPair } from "@dhagabook/shared";
+import { CONFIG, type AppConfig } from "../config";
+import { Db } from "../db/db.service";
+import { DUMMY_HASH_PROMISE, hashPassword, randomOtp, randomToken, safeEqual, sha256, verifyPassword } from "./crypto";
+import { MAILER, type Mailer } from "./mailer";
+import { signAccess } from "./tokens";
+
+type Purpose = "login" | "verify_email" | "reset_password";
+const MAX_FAILED_LOGINS = 5;
+const LOCK_MINUTES = 15;
+const OTP_MINUTES = 10;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_MAX_PER_HOUR = 5;
+
+interface UserRow { id: string; email: string; name: string; password_hash: string; email_verified_at: Date | null; failed_logins: number; locked_until: Date | null }
+
+@Injectable()
+export class AuthService {
+  constructor(private readonly db: Db, @Inject(CONFIG) private readonly cfg: AppConfig, @Inject(MAILER) private readonly mailer: Mailer) {}
+
+  // ---------- sessions ----------
+  private async issue(userId: string, opts: { device?: string | undefined; familyId?: string; teamId?: string | null }): Promise<TokenPair> {
+    const familyId = opts.familyId ?? crypto.randomUUID();
+    const refreshToken = randomToken();
+    await this.db.q(
+      `INSERT INTO refresh_sessions (user_id, family_id, token_hash, device, active_team_id, expires_at)
+       VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6))`,
+      [userId, familyId, sha256(refreshToken), opts.device ?? null, opts.teamId ?? null, this.cfg.refreshTtlDays],
+    );
+    return { accessToken: await signAccess(this.cfg.jwtSecret, { sub: userId, sid: familyId, tid: opts.teamId ?? null }, this.cfg.accessTtlSeconds), refreshToken, expiresIn: this.cfg.accessTtlSeconds };
+  }
+
+  async refresh(refreshToken: string): Promise<TokenPair> {
+    // Revoking a stolen family must commit, so the outcome is returned and the error thrown after the transaction.
+    const out = await this.db.system(async (): Promise<TokenPair | "invalid" | "reused" | "expired"> => {
+      const row = await this.db.one<{ id: string; user_id: string; family_id: string; device: string | null; active_team_id: string | null; revoked: boolean; expired: boolean }>(
+        "SELECT id, user_id, family_id, device, active_team_id, revoked_at IS NOT NULL AS revoked, expires_at < now() AS expired FROM refresh_sessions WHERE token_hash = $1 FOR UPDATE",
+        [sha256(refreshToken)]);
+      if (!row) return "invalid";
+      if (row.revoked) {
+        // A rotated token was presented again: assume theft and end the whole session family.
+        await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL", [row.family_id]);
+        return "reused";
+      }
+      if (row.expired) return "expired";
+      await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE id = $1", [row.id]);
+      return this.issue(row.user_id, { device: row.device ?? undefined, familyId: row.family_id, teamId: row.active_team_id });
+    });
+    if (out === "invalid") throw new UnauthorizedException("Invalid refresh token");
+    if (out === "reused") throw new UnauthorizedException("Refresh token already used");
+    if (out === "expired") throw new UnauthorizedException("Refresh token expired");
+    return out;
+  }
+
+  logout(sid: string) {
+    return this.db.system(async () => void (await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL", [sid])));
+  }
+  logoutAll(userId: string) {
+    return this.db.system(async () => void (await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL", [userId])));
+  }
+  sessions(userId: string, currentSid: string): Promise<SessionInfo[]> {
+    return this.db.system(async () => {
+      const rows = await this.db.q<{ family_id: string; device: string | null; created_at: Date }>(
+        `SELECT DISTINCT ON (family_id) family_id, device, created_at FROM refresh_sessions
+         WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now() ORDER BY family_id, created_at DESC`, [userId]);
+      return rows.map((r) => ({ id: r.family_id, device: r.device, createdAt: r.created_at.toISOString(), current: r.family_id === currentSid }));
+    });
+  }
+
+  /** Point the session at another team and mint an access token for it (membership is checked on every request). */
+  async setActiveTeam(userId: string, sid: string, teamId: string | null): Promise<TokenPair> {
+    await this.db.q("UPDATE refresh_sessions SET active_team_id = $1 WHERE family_id = $2 AND revoked_at IS NULL", [teamId, sid]);
+    // New refresh token in the same family so the client holds a pair that matches the new team.
+    await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL", [sid]);
+    const dev = await this.db.one<{ device: string | null }>("SELECT device FROM refresh_sessions WHERE family_id = $1 ORDER BY created_at DESC LIMIT 1", [sid]);
+    return this.issue(userId, { familyId: sid, teamId, device: dev?.device ?? undefined });
+  }
+
+  // ---------- sign up / login ----------
+  async signUp(email: string, password: string, name: string): Promise<TokenPair> {
+    const hash = await hashPassword(password);
+    return this.db.system(async () => {
+      const exists = await this.db.one("SELECT 1 FROM users WHERE lower(email) = $1", [email]);
+      if (exists) throw new ConflictException("An account with this email already exists");
+      const u = await this.db.one<{ id: string }>("INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3) RETURNING id", [email, name, hash]);
+      await this.createOtp(email, "verify_email");
+      return this.issue(u!.id, {});
+    }).catch((e: unknown) => {
+      if ((e as { code?: string }).code === "23505") throw new ConflictException("An account with this email already exists");
+      throw e;
+    });
+  }
+
+  async login(email: string, password: string, device?: string): Promise<TokenPair> {
+    // Failure counters must persist even though we then throw, so the check and the update commit separately.
+    const user = await this.db.system(() => this.db.one<UserRow>("SELECT * FROM users WHERE lower(email) = $1", [email]));
+    const hash = user?.password_hash ?? (await DUMMY_HASH_PROMISE);
+    if (user?.locked_until && user.locked_until > new Date()) throw new HttpException("Account locked. Try again later.", HttpStatus.TOO_MANY_REQUESTS);
+    const ok = await verifyPassword(hash, password);
+    if (!user || !ok) {
+      if (user) {
+        await this.db.system(() => this.db.q(
+          `UPDATE users SET
+             locked_until = CASE WHEN failed_logins + 1 >= $2 THEN now() + make_interval(mins => $3) ELSE locked_until END,
+             failed_logins = CASE WHEN failed_logins + 1 >= $2 THEN 0 ELSE failed_logins + 1 END
+           WHERE id = $1`, [user.id, MAX_FAILED_LOGINS, LOCK_MINUTES]));
+      }
+      throw new UnauthorizedException("Wrong email or password");
+    }
+    return this.db.system(async () => {
+      await this.db.q("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1", [user.id]);
+      return this.issue(user.id, { device });
+    });
+  }
+
+  // ---------- one-time codes ----------
+  private async createOtp(email: string, purpose: Purpose): Promise<void> {
+    const recent = await this.db.one<{ n: string }>("SELECT count(*) AS n FROM otp_codes WHERE lower(email) = $1 AND created_at > now() - interval '1 hour'", [email]);
+    if (Number(recent?.n ?? 0) >= OTP_MAX_PER_HOUR) return; // silently stop: no enumeration, no spam
+    await this.db.q("UPDATE otp_codes SET used_at = now() WHERE lower(email) = $1 AND purpose = $2 AND used_at IS NULL", [email, purpose]);
+    const code = randomOtp();
+    await this.db.q("INSERT INTO otp_codes (email, purpose, code_hash, expires_at) VALUES ($1, $2, $3, now() + make_interval(mins => $4))", [email, purpose, sha256(code), OTP_MINUTES]);
+    await this.mailer.send({ to: email, subject: "Your Dhagabook code", text: `Your code is ${code}. It expires in ${OTP_MINUTES} minutes. If you did not ask for it, ignore this message.` });
+  }
+
+  /** Always resolves, whether or not the email has an account. */
+  async requestOtp(email: string, purpose: "login" | "reset_password"): Promise<void> {
+    await this.db.system(async () => {
+      const u = await this.db.one("SELECT 1 FROM users WHERE lower(email) = $1", [email]);
+      if (u) await this.createOtp(email, purpose);
+    });
+  }
+
+  /** Verifies and consumes a code. Wrong guesses count; five wrong guesses kill the code. */
+  private async consumeOtp(email: string, purpose: Purpose, code: string): Promise<boolean> {
+    const row = await this.db.one<{ id: string; code_hash: string; attempts: number }>(
+      `SELECT id, code_hash, attempts FROM otp_codes WHERE lower(email) = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > now()
+       ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, [email, purpose]);
+    if (!row || row.attempts >= OTP_MAX_ATTEMPTS) return false;
+    if (!safeEqual(row.code_hash, sha256(code))) {
+      await this.db.q("UPDATE otp_codes SET attempts = attempts + 1 WHERE id = $1", [row.id]);
+      return false;
+    }
+    await this.db.q("UPDATE otp_codes SET used_at = now() WHERE id = $1", [row.id]);
+    return true;
+  }
+
+  async verifyOtpLogin(email: string, code: string, device?: string): Promise<TokenPair> {
+    // Wrong-guess counting must commit even when we reject, so verification is its own transaction.
+    const user = await this.db.system(async () => {
+      const ok = await this.consumeOtp(email, "login", code);
+      if (!ok) return null;
+      const u = await this.db.one<{ id: string }>("UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()), failed_logins = 0, locked_until = NULL WHERE lower(email) = $1 RETURNING id", [email]);
+      return u ?? null;
+    });
+    if (!user) throw new UnauthorizedException("Invalid or expired code");
+    return this.db.system(() => this.issue(user.id, { device }));
+  }
+
+  async verifyEmail(email: string, code: string): Promise<void> {
+    const ok = await this.db.system(async () => {
+      if (!(await this.consumeOtp(email, "verify_email", code))) return false;
+      await this.db.q("UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()) WHERE lower(email) = $1", [email]);
+      return true;
+    });
+    if (!ok) throw new UnauthorizedException("Invalid or expired code");
+  }
+
+  async resendVerification(userId: string): Promise<void> {
+    await this.db.system(async () => {
+      const u = await this.db.one<{ email: string; email_verified_at: Date | null }>("SELECT email, email_verified_at FROM users WHERE id = $1", [userId]);
+      if (u && !u.email_verified_at) await this.createOtp(u.email.toLowerCase(), "verify_email");
+    });
+  }
+
+  async resetPassword(email: string, code: string, newPassword: string): Promise<void> {
+    const hash = await hashPassword(newPassword);
+    const ok = await this.db.system(async () => {
+      if (!(await this.consumeOtp(email, "reset_password", code))) return false;
+      const u = await this.db.one<{ id: string }>(
+        "UPDATE users SET password_hash = $2, failed_logins = 0, locked_until = NULL, email_verified_at = COALESCE(email_verified_at, now()) WHERE lower(email) = $1 RETURNING id", [email, hash]);
+      if (u) await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL", [u.id]);
+      return true;
+    });
+    if (!ok) throw new UnauthorizedException("Invalid or expired code");
+  }
+}

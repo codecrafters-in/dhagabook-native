@@ -1,0 +1,94 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { MemberInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
+import { bootApi, type TestApi } from "./testing/api";
+
+let api: TestApi;
+beforeAll(async () => { api = await bootApi(); });
+afterAll(async () => { await api.app.close(); });
+
+describe("teams", () => {
+  it("a new user has no team; creating one makes them owner and scopes the token", async () => {
+    const u = await api.newUser("fresh");
+    expect((await api.call<TeamSummary[]>("GET", "/teams", { token: u.token })).body).toEqual([]);
+    const t = await api.call<TokenPair & { team: TeamSummary }>("POST", "/teams", { token: u.token, body: { name: "Tulsi Textiles" } });
+    expect(t.status).toBe(201);
+    expect(t.body.team.role).toBe("owner");
+    expect((await api.call("GET", "/auth/me", { token: t.body.accessToken })).body.teamId).toBe(t.body.team.id);
+  });
+
+  it("S1-UAT-02: a second owner sees an empty workspace, nothing from the first", async () => {
+    const a = await api.newOwner("tulsi");
+    const b = await api.newOwner("rangoli");
+    const mine = (await api.call<TeamSummary[]>("GET", "/teams", { token: b.token })).body;
+    expect(mine.map((t) => t.id)).toEqual([b.teamId]);
+    expect((await api.call<MemberInfo[]>("GET", `/teams/${b.teamId}/members`, { token: b.token })).body).toHaveLength(1);
+    expect(a.teamId).not.toBe(b.teamId);
+  });
+
+  it("S1-UAT-01: owner invites the clerk, who accepts and sees the team", async () => {
+    const owner = await api.newOwner("o1");
+    const clerk = await api.joinTeam(owner, "clerk", "salesperson");
+    const members = (await api.call<MemberInfo[]>("GET", `/teams/${owner.teamId}/members`, { token: clerk.token })).body;
+    expect(members.map((m) => m.role).sort()).toEqual(["owner", "salesperson"]);
+  });
+
+  it("S1-TC-05: an invite cannot be accepted by a different email, by an unverified email, twice, or after it expires", async () => {
+    const owner = await api.newOwner("o2");
+    const invitee = api.uniqueEmail("invitee");
+    await api.call("POST", `/teams/${owner.teamId}/invites`, { token: owner.token, body: { email: invitee, role: "staff" } });
+    const token = api.mailer.token(invitee)!;
+
+    const stranger = await api.newUser("stranger");
+    expect((await api.call("POST", "/invites/accept", { token: stranger.token, body: { token } })).status).toBe(404);
+
+    // Someone who signs up with the invited email but never proves it cannot use the invite.
+    const su = await api.call<TokenPair>("POST", "/auth/signup", { body: { email: invitee, password: "correct-horse-battery", name: "Imposter" } });
+    expect((await api.call("POST", "/invites/accept", { token: su.body.accessToken, body: { token } })).status).toBe(403);
+
+    await api.call("POST", "/auth/verify-email", { body: { email: invitee, code: api.mailer.code(invitee) } });
+    expect((await api.call("POST", "/invites/accept", { token: su.body.accessToken, body: { token } })).status).toBe(200);
+    expect((await api.call("POST", "/invites/accept", { token: su.body.accessToken, body: { token } })).status).toBe(410);
+  });
+
+  it("S1-TC-06: a removed member's token stops working at once; they can no longer read the team", async () => {
+    const owner = await api.newOwner("o3");
+    const clerk = await api.joinTeam(owner, "removed");
+    expect((await api.call("GET", `/teams/${owner.teamId}/members`, { token: clerk.token })).status).toBe(200);
+    expect((await api.call("DELETE", `/teams/${owner.teamId}/members/${clerk.userId}`, { token: owner.token })).status).toBe(204);
+    const after = await api.call("GET", `/teams/${owner.teamId}/members`, { token: clerk.token });
+    expect(after.status).toBe(403);
+    expect(JSON.stringify(after.body)).not.toContain(owner.email);
+  });
+
+  it("S1-TC-07: a user in two teams sees only the active team's data until they switch", async () => {
+    const a = await api.newOwner("two-a");
+    const b = await api.newOwner("two-b");
+    const bothMember = await api.joinTeam(b, "both"); // member of B
+    const inv = await api.call("POST", `/teams/${a.teamId}/invites`, { token: a.token, body: { email: bothMember.email, role: "staff" } });
+    expect(inv.status).toBe(201);
+    const acc = await api.call<TokenPair>("POST", "/invites/accept", { token: bothMember.token, body: { token: api.mailer.token(bothMember.email) } });
+    expect(acc.status).toBe(200); // now in A and B, active team A
+    expect((await api.call<TeamSummary[]>("GET", "/teams", { token: acc.body.accessToken })).body).toHaveLength(2);
+    expect((await api.call("GET", `/teams/${a.teamId}/members`, { token: acc.body.accessToken })).status).toBe(200);
+    expect((await api.call("GET", `/teams/${b.teamId}/members`, { token: acc.body.accessToken })).status).toBe(404); // B is not active
+    const sw = await api.call<TokenPair>("POST", `/teams/${b.teamId}/switch`, { token: acc.body.accessToken });
+    expect(sw.status).toBe(200);
+    expect((await api.call("GET", `/teams/${b.teamId}/members`, { token: sw.body.accessToken })).status).toBe(200);
+    expect((await api.call("GET", `/teams/${a.teamId}/members`, { token: sw.body.accessToken })).status).toBe(404);
+  });
+
+  it("roles: staff cannot invite or remove; the owner cannot be removed or leave", async () => {
+    const owner = await api.newOwner("o4");
+    const staff = await api.joinTeam(owner, "staffer", "staff");
+    expect((await api.call("POST", `/teams/${owner.teamId}/invites`, { token: staff.token, body: { email: api.uniqueEmail(), role: "staff" } })).status).toBe(403);
+    expect((await api.call("DELETE", `/teams/${owner.teamId}/members/${owner.userId}`, { token: staff.token })).status).toBe(403);
+    expect((await api.call("DELETE", `/teams/${owner.teamId}/members/${owner.userId}`, { token: owner.token })).status).toBe(403);
+    expect((await api.call("POST", `/teams/${owner.teamId}/leave`, { token: owner.token })).status).toBe(409);
+    expect((await api.call("POST", `/teams/${owner.teamId}/leave`, { token: staff.token })).status).toBe(204);
+  });
+
+  it("an invite cannot make someone an owner", async () => {
+    const owner = await api.newOwner("o5");
+    expect((await api.call("POST", `/teams/${owner.teamId}/invites`, { token: owner.token, body: { email: api.uniqueEmail(), role: "owner" } })).status).toBe(400);
+  });
+});

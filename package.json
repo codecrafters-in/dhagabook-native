@@ -21,7 +21,7 @@
     "knip": "knip",
     "audit:prod": "npm audit --omit=dev --audit-level=high",
     "ci": "npm run lint && npm run typecheck && npm test && npm run build",
-    "test:int": "npm run test:int -w @dhagabook/testing",
+    "test:int": "npm run test:int --workspaces --if-present",
     "e2e": "npm run e2e -w @dhagabook/e2e",
     "k6": "npm run k6 -w @dhagabook/e2e",
     "qa:register": "python3 scripts/build_register.py"

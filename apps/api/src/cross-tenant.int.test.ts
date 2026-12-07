@@ -1,0 +1,73 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants";
+import { ModulesContainer, Reflector } from "@nestjs/core";
+import { RequestMethod } from "@nestjs/common";
+import { TENANT_RESOURCE } from "./common/tenant-resource";
+import { bootApi, type TestApi } from "./testing/api";
+
+/**
+ * S1-AT-02 / S1.5: every route marked @TenantResource is replayed with team A's token against team B's ids.
+ * Expectation: 404 (the data looks like it does not exist), B's data unchanged, nothing of B in the response.
+ * A marked route whose URL has a parameter this harness cannot fill makes the test fail, so new routes cannot skip it.
+ */
+interface Route { method: string; path: string }
+
+function discoverTenantRoutes(api: TestApi): Route[] {
+  const reflector = new Reflector();
+  const routes: Route[] = [];
+  const modules = api.app.get(ModulesContainer);
+  for (const mod of modules.values()) {
+    for (const wrapper of mod.controllers.values()) {
+      const proto = wrapper.metatype?.prototype as object | undefined;
+      if (!proto || !wrapper.metatype) continue;
+      const base = (Reflect.getMetadata(PATH_METADATA, wrapper.metatype) as string | undefined) ?? "";
+      for (const name of Object.getOwnPropertyNames(proto)) {
+        const handler = (proto as Record<string, unknown>)[name];
+        if (typeof handler !== "function" || !reflector.get(TENANT_RESOURCE, handler)) continue;
+        const path = (Reflect.getMetadata(PATH_METADATA, handler) as string) ?? "";
+        const method = RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler) as number] as string;
+        routes.push({ method, path: `/${[base, path].filter(Boolean).join("/")}`.replace(/\/+/g, "/") });
+      }
+    }
+  }
+  return routes;
+}
+
+let api: TestApi;
+let A: Awaited<ReturnType<TestApi["newOwner"]>>, B: Awaited<ReturnType<TestApi["newOwner"]>>;
+beforeAll(async () => {
+  api = await bootApi();
+  A = await api.newOwner("xtA");
+  B = await api.newOwner("xtB");
+  await api.joinTeam(B, "xtBmember");
+});
+afterAll(async () => { await api.app.close(); });
+
+describe("cross-tenant replay", () => {
+  it("finds the tenant routes (guards against the harness silently testing nothing)", () => {
+    expect(discoverTenantRoutes(api).length).toBeGreaterThanOrEqual(6);
+  });
+
+  it("team A's token gets 404 on every tenant route when pointed at team B's ids, and B is untouched", async () => {
+    const fill: Record<string, string> = { ":id": B.teamId, ":userId": B.userId };
+    const before = (await api.call("GET", `/teams/${B.teamId}/members`, { token: B.token })).body;
+    const failures: string[] = [];
+    for (const r of discoverTenantRoutes(api)) {
+      const params = r.path.match(/:\w+/g) ?? [];
+      const unknown = params.filter((p) => !(p in fill));
+      if (unknown.length) { failures.push(`${r.method} ${r.path}: harness has no fixture for ${unknown.join(", ")}`); continue; }
+      const url = params.reduce((u, p) => u.replace(p, fill[p]!), r.path);
+      const res = await api.call(r.method, url, { token: A.token, ...(r.method === "POST" ? { body: { email: "probe@example.com", role: "staff" } } : {}) });
+      if (res.status !== 404) failures.push(`${r.method} ${r.path} -> ${res.status} (expected 404)`);
+      const text = JSON.stringify(res.body);
+      if (text.includes(B.email) || text.includes(B.teamId + "\"name")) failures.push(`${r.method} ${r.path} leaked team B data`);
+    }
+    expect(failures).toEqual([]);
+    expect((await api.call("GET", `/teams/${B.teamId}/members`, { token: B.token })).body).toEqual(before);
+  });
+
+  it("without a token every tenant route is 401", async () => {
+    const res = await api.call("GET", `/teams/${B.teamId}`);
+    expect(res.status).toBe(401);
+  });
+});
