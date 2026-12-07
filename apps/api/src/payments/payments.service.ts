@@ -18,12 +18,13 @@ export class PaymentsService {
 
   /** Everything the party still owes (receipts) or we still owe the party (payments), oldest first. Cancelled documents never count. */
   async openBills(partyId: string, book: Book, kind: "receipt" | "payment"): Promise<OpenBill[]> {
-    const inv = kind === "receipt" ? `
+    const docKind = kind === "receipt" ? "invoice" : "bill", noteKind = kind === "receipt" ? "credit_note" : "debit_note";
+    const inv = `
       SELECT d.id, 'invoice' AS target, d.number AS ref, d.doc_date AS dt, coalesce(d.due_date, d.doc_date) AS due, d.created_at AS ts,
-        d.total - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind = 'credit_note' AND c.status <> 'cancelled'), 0)
+        d.total - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind = '${noteKind}' AND c.status <> 'cancelled'), 0)
                 - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments p ON p.id = a.payment_id WHERE a.invoice_id = d.id AND p.status = 'confirmed'), 0) AS left
-      FROM sales_docs d WHERE d.kind = 'invoice' AND d.status <> 'cancelled' AND d.party_id = $1 AND d.book = $2
-      UNION ALL` : "";
+      FROM sales_docs d WHERE d.kind = '${docKind}' AND d.status <> 'cancelled' AND d.party_id = $1 AND d.book = $2
+      UNION ALL`;
     return this.db.q<OpenBill>(
       `SELECT target, id, ref, to_char(dt, 'YYYY-MM-DD') AS date, to_char(due, 'YYYY-MM-DD') AS due, "left"::float8 AS outstanding FROM (${inv}
         SELECT o.id, 'opening' AS target, coalesce(nullif(o.ref, ''), 'Opening') AS ref, o.bill_date AS dt, coalesce(o.due_date, o.bill_date) AS due, o.created_at AS ts,
@@ -127,8 +128,8 @@ export class PaymentsService {
       `WITH r AS (
          SELECT o.bill_date AS dt, o.created_at AS ts, 'opening' AS kind, coalesce(nullif(o.ref, ''), 'Opening') AS ref, CASE WHEN o.type = 'receivable' THEN o.amount ELSE 0 END AS dr, CASE WHEN o.type = 'payable' THEN o.amount ELSE 0 END AS cr
            FROM opening_bills o WHERE o.party_id = $1 AND o.book = $2
-         UNION ALL SELECT d.doc_date, d.created_at, d.kind, d.number, CASE WHEN d.kind = 'invoice' THEN d.total ELSE 0 END, CASE WHEN d.kind = 'credit_note' THEN d.total ELSE 0 END
-           FROM sales_docs d WHERE d.party_id = $1 AND d.book = $2 AND d.kind IN ('invoice', 'credit_note') AND d.status <> 'cancelled'
+         UNION ALL SELECT d.doc_date, d.created_at, d.kind, d.number, CASE WHEN d.kind IN ('invoice', 'debit_note') THEN d.total ELSE 0 END, CASE WHEN d.kind IN ('credit_note', 'bill') THEN d.total ELSE 0 END
+           FROM sales_docs d WHERE d.party_id = $1 AND d.book = $2 AND d.kind IN ('invoice', 'credit_note', 'bill', 'debit_note') AND d.status <> 'cancelled'
          UNION ALL SELECT p.pay_date, p.created_at, p.kind, p.number, CASE WHEN p.kind = 'payment' THEN p.amount ELSE 0 END, CASE WHEN p.kind = 'receipt' THEN p.amount ELSE 0 END
            FROM payments p WHERE p.party_id = $1 AND p.book = $2 AND p.status = 'confirmed' AND p.amount > 0
          UNION ALL SELECT p.pay_date, p.created_at + interval '1 microsecond', p.deduction_kind, p.number, CASE WHEN p.kind = 'payment' THEN p.deduction ELSE 0 END, CASE WHEN p.kind = 'receipt' THEN p.deduction ELSE 0 END

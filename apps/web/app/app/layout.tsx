@@ -59,6 +59,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     { href: "/app/products", label: t("nav.products"), icon: "box" as const, show: can("products", "view"), match: "/app/products" },
     { href: "/app/pricelists", label: t("nav.pricelists"), icon: "receipt" as const, show: can("products", "view") },
     { href: "/app/sales", label: "Sales", icon: "receipt" as const, show: can("sales", "view"), match: "/app/sales" },
+    { href: "/app/purchase", label: "Purchase", icon: "receipt" as const, show: can("purchase", "view"), match: "/app/purchase" },
     { href: "/app/payments", label: "Payments", icon: "receipt" as const, show: can("payments", "view"), match: "/app/payments" },
     { href: "/app/reports", label: "Reports", icon: "book" as const, show: can("reports", "view"), match: "/app/reports" },
     { href: "/app/stock", label: "Stock", icon: "box" as const, show: can("stock", "view"), match: "/app/stock" },

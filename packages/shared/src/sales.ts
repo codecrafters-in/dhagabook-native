@@ -24,6 +24,7 @@ export const InvoiceSchema = z.object({
   godownId: uuid,
   lines: z.array(SalesLineSchema).min(1, "Add at least one item").max(200),
 });
+export const BillSchema = InvoiceSchema.extend({ vendorBillNo: z.string().trim().max(60).default("") });
 export const ConvertSchema = z.object({ godownId: uuid.optional(), date: date.optional() });
 export const CancelSchema = z.object({ reason: z.string().trim().min(3, "Say why it is cancelled").max(300) });
 export const CreditNoteSchema = z.object({
@@ -54,7 +55,7 @@ export function splitAmount(amount: number, chPercent: number): { gst: number; c
   return { gst, ch: r2(amount - gst) };
 }
 
-export type DocKind = "quotation" | "order" | "invoice" | "credit_note";
+export type DocKind = "quotation" | "order" | "invoice" | "credit_note" | "bill" | "debit_note";
 export interface SalesLine { id: string; variantId: string; sku: string; label: string; qty: number; rate: number; taxPct: number; taxable: number; tax: number }
 export interface SalesDocItem { id: string; kind: DocKind; book: "gst" | "ch"; number: string; status: string; partyId: string; partyName: string; date: string; total: number; pairId: string | null }
 export interface SalesDocPage { items: SalesDocItem[]; nextCursor: string | null }

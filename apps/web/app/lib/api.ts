@@ -201,11 +201,12 @@ export const sales = {
     return api<SalesDocPage>(`/teams/${tid}/sales/docs?${qs}`, { auth: true, signal });
   },
   get: (tid: string, id: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}`, { auth: true }),
-  items: (tid: string, q: string, partyId?: string, signal?: AbortSignal) => api<SalesItem[]>(`/teams/${tid}/sales/items?q=${encodeURIComponent(q)}${partyId ? `&partyId=${partyId}` : ""}`, { auth: true, signal }),
+  items: (tid: string, q: string, partyId?: string, signal?: AbortSignal, purchase = false) => api<SalesItem[]>(`/teams/${tid}/sales/items?q=${encodeURIComponent(q)}${partyId ? `&partyId=${partyId}` : ""}${purchase ? "&purchase=1" : ""}`, { auth: true, signal }),
   createDoc: (tid: string, body: Record<string, unknown>) => api<SalesDoc>(`/teams/${tid}/sales/docs`, { body, auth: true }),
   updateDoc: (tid: string, id: string, body: Record<string, unknown>) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}`, { method: "PUT", body, auth: true }),
   invoice: (tid: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/invoices`, { body, auth: true, headers: { "idempotency-key": key } }),
   convert: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/convert`, { body, auth: true, headers: { "idempotency-key": key } }),
+  bill: (tid: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/purchase/bills`, { body, auth: true, headers: { "idempotency-key": key } }),
   cancel: (tid: string, id: string, reason: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/cancel`, { body: { reason }, auth: true }),
   creditNote: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/credit-note`, { body, auth: true, headers: { "idempotency-key": key } }),
 };

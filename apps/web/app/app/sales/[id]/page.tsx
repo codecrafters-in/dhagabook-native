@@ -8,7 +8,7 @@ import { inr } from "../../../lib/money";
 import { Button, ErrorText, Field, Notice, Select, Skeleton } from "../../../components/ui";
 import { useSession } from "../../session";
 
-const KIND: Record<string, string> = { quotation: "Quotation", order: "Order", invoice: "Invoice", credit_note: "Credit note" };
+const KIND: Record<string, string> = { quotation: "Quotation", order: "Order", invoice: "Invoice", credit_note: "Credit note", bill: "Purchase bill", debit_note: "Debit note" };
 
 export default function SaleView() {
   const { id } = useParams<{ id: string }>();
@@ -33,12 +33,12 @@ export default function SaleView() {
   };
   const editable = (d.kind === "quotation" && d.status === "draft") || (d.kind === "order" && d.status === "confirmed");
   const canConvert = (d.kind === "quotation" && d.status === "draft") || (d.kind === "order" && d.status === "confirmed");
-  const canCancel = d.status !== "cancelled" && d.kind !== "credit_note" && d.status !== "converted" && d.status !== "invoiced" && s.can("sales", "delete");
-  const canCredit = d.kind === "invoice" && d.status !== "cancelled" && s.can("sales", "create");
+  const canCancel = d.status !== "cancelled" && d.kind !== "credit_note" && d.kind !== "debit_note" && d.status !== "converted" && d.status !== "invoiced" && s.can("sales", "delete");
+  const canCredit = (d.kind === "invoice" || d.kind === "bill") && d.status !== "cancelled" && s.can("sales", "create");
   const share = `${KIND[d.kind]} ${d.number} for ${d.partyName}: ₹${inr(d.total)}`;
   return (
     <>
-      <div className="page-h"><div><p className="muted" style={{ margin: 0 }}><Link href="/app/sales">Sales</Link></p><h1>{KIND[d.kind]} {d.number}</h1></div>
+      <div className="page-h"><div><p className="muted" style={{ margin: 0 }}><Link href={d.kind === "bill" || d.kind === "debit_note" ? "/app/purchase" : "/app/sales"}>{d.kind === "bill" || d.kind === "debit_note" ? "Purchase" : "Sales"}</Link></p><h1>{KIND[d.kind]} {d.number}</h1></div>
         <span className="inline">
           <Link className="btn ghost sm" href={`/app/sales/${d.id}/print`}>Print</Link>
           <a className="btn ghost sm" href={`https://wa.me/?text=${encodeURIComponent(share)}`} target="_blank" rel="noreferrer">WhatsApp</a>
@@ -65,7 +65,7 @@ export default function SaleView() {
       {d.related.length > 0 && <section className="card" style={{ marginTop: 16 }}><h2 style={{ marginTop: 0 }}>Linked documents</h2><ul style={{ margin: 0, paddingInlineStart: 18 }}>{d.related.map((r) => <li key={r.id}><Link href={`/app/sales/${r.id}`}>{KIND[r.kind]} {r.number}</Link> · {r.book.toUpperCase()} · {r.status} · {inr(r.total)}</li>)}</ul></section>}
       <div className="inline" style={{ marginTop: 16 }}>
         {canConvert && s.can("sales", "create") && <Button onClick={() => (d.kind === "quotation" ? void run(() => sales.convert(s.team.id, d.id, {}, key.current), "Order created.") : setMode("convert"))}>{d.kind === "quotation" ? "Convert to order" : "Make invoice"}</Button>}
-        {canCredit && <Button variant="ghost" onClick={() => setMode(mode === "credit" ? "" : "credit")}>Credit note</Button>}
+        {canCredit && <Button variant="ghost" onClick={() => setMode(mode === "credit" ? "" : "credit")}>{d.kind === "bill" ? "Debit note" : "Credit note"}</Button>}
         {canCancel && <Button variant="danger" onClick={() => setMode(mode === "cancel" ? "" : "cancel")}>Cancel {(KIND[d.kind] ?? "").toLowerCase()}</Button>}
       </div>
       {mode === "convert" && (
@@ -81,12 +81,12 @@ export default function SaleView() {
         </form>
       )}
       {mode === "credit" && (
-        <form className="card" style={{ marginTop: 12 }} onSubmit={(e) => { e.preventDefault(); const lines = Object.entries(back).filter(([, q]) => q > 0).map(([variantId, qty]) => ({ variantId, qty })); void run(() => sales.creditNote(s.team.id, d.id, { reason, godownId: restock ? godownId : null, lines }, key.current), "Credit note issued."); }}>
+        <form className="card" style={{ marginTop: 12 }} onSubmit={(e) => { e.preventDefault(); const lines = Object.entries(back).filter(([, q]) => q > 0).map(([variantId, qty]) => ({ variantId, qty })); void run(() => sales.creditNote(s.team.id, d.id, { reason, godownId: restock ? godownId : null, lines }, key.current), "Note issued."); }}>
           <div className="tbl-wrap" tabIndex={0}><table className="tbl"><thead><tr><th>Item</th><th className="num">Sold</th><th className="num">Returned</th></tr></thead><tbody>
             {d.lines.map((l) => { const left = l.qty - (d.credited[l.variantId] ?? 0); return <tr key={l.id}><td>{l.label}</td><td className="num">{l.qty}</td><td className="num"><input aria-label={`Return of ${l.sku}`} type="number" min={0} max={left} value={back[l.variantId] ?? ""} onChange={(e) => setBack({ ...back, [l.variantId]: Number(e.target.value) })} style={{ width: 70, minHeight: 36, textAlign: "end" }} /></td></tr>; })}
           </tbody></table></div>
           <Field label="Reason" required minLength={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
-          <label className="inline"><input type="checkbox" checked={restock} onChange={() => setRestock(!restock)} /> Put the pieces back in stock ({godowns.find((g) => g.id === godownId)?.name})</label>
+          <label className="inline"><input type="checkbox" checked={restock} onChange={() => setRestock(!restock)} /> {d.kind === "bill" ? "Take the pieces out of stock" : "Put the pieces back in stock"} ({godowns.find((g) => g.id === godownId)?.name})</label>
           <Button type="submit" disabled={!Object.values(back).some((q) => q > 0)}>Issue credit note</Button>
         </form>
       )}

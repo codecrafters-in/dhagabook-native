@@ -102,14 +102,15 @@ export class StockService {
     return this.doc(doc);
   }
 
-  /** Used by sales: take pieces out (sale) or put them back (return), as one stock document. Same locking order as everything else. */
-  async postSale(kind: "sale" | "return", userId: string, godownId: string, lines: { variantId: string; qty: number }[], note: string): Promise<string> {
+  /** Used by sales and purchase: pieces out (sale, purchase_return) or in (return, purchase), as one stock document. Same locking order as everything else. */
+  async postSale(kind: "sale" | "return" | "purchase" | "purchase_return", userId: string, godownId: string, lines: { variantId: string; qty: number }[], note: string): Promise<string> {
     await this.godown(godownId);
     const neg = await this.allowNegative();
+    const out = kind === "sale" || kind === "purchase_return";
     const merged = this.merge(lines, (a, b) => ({ ...a, qty: a.qty + b.qty }));
-    const doc = await this.newDoc(kind, userId, kind === "sale" ? godownId : null, kind === "return" ? godownId : null, note);
+    const doc = await this.newDoc(kind, userId, out ? godownId : null, out ? null : godownId, note);
     const lab = await this.labels(merged.map((l) => l.variantId));
-    for (const l of merged) await this.move(doc, { variantId: l.variantId }, godownId, kind === "sale" ? -l.qty : l.qty, kind === "return" || neg, null, lab.get(l.variantId));
+    for (const l of merged) await this.move(doc, { variantId: l.variantId }, godownId, out ? -l.qty : l.qty, !out || neg, null, lab.get(l.variantId));
     return doc;
   }
 

@@ -26,9 +26,9 @@ export class ReportsService {
          SELECT o.amount - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments p ON p.id = a.payment_id WHERE a.opening_id = o.id AND p.status = 'confirmed'), 0) AS left
            FROM opening_bills o WHERE o.type = $1 AND ($2::text IS NULL OR o.book = $2)
          UNION ALL
-         SELECT d.total - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind = 'credit_note' AND c.status <> 'cancelled'), 0)
+         SELECT d.total - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind IN ('credit_note','debit_note') AND c.status <> 'cancelled'), 0)
                   - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments p ON p.id = a.payment_id WHERE a.invoice_id = d.id AND p.status = 'confirmed'), 0)
-           FROM sales_docs d WHERE $1 = 'receivable' AND d.kind = 'invoice' AND d.status <> 'cancelled' AND ($2::text IS NULL OR d.book = $2)) x WHERE x.left > 0`, [type, bk]))!.v;
+           FROM sales_docs d WHERE d.kind = CASE WHEN $1 = 'receivable' THEN 'invoice' ELSE 'bill' END AND d.status <> 'cancelled' AND ($2::text IS NULL OR d.book = $2)) x WHERE x.left > 0`, [type, bk]))!.v;
     const salesToday = await sales(today, today), salesMonth = await sales(month, today), receivable = await owed("receivable"), payable = await owed("payable"), balances = await this.pay.balances();
     const neg = await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM stock_levels WHERE qty < 0");
     const trend = await this.db.q<{ date: string; total: number }>(

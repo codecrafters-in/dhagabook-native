@@ -18,7 +18,7 @@ export const ROLE_PERMISSIONS: Record<Role, Partial<Record<Module, readonly Acti
   owner: Object.fromEntries(MODULES.map((m) => [m, ALL])),
   manager: Object.fromEntries(MODULES.map((m) => [m, m === "team" ? (["view", "create"] as const) : ALL])),
   salesperson: { masters: V, products: RW, parties: RW, stock: V, sales: RW, payments: ["view", "create"], reports: V },
-  accountant: { settings: V, masters: V, products: V, parties: V, stock: V, sales: V, purchase: V, payments: ALL, reports: V },
+  accountant: { settings: V, masters: V, products: V, parties: V, stock: V, sales: V, purchase: RW, payments: ALL, reports: V },
   staff: { masters: V, products: V, parties: V, stock: RW },
 };
 
