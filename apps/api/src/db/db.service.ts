@@ -10,6 +10,10 @@ export interface TenantInfo { role: string | null; ch: boolean; chManager: boole
 export class TeamAccessError extends Error { constructor() { super("No access to this team"); } }
 
 const als = new AsyncLocalStorage<PoolClient>();
+const counts = new WeakMap<PoolClient, number>();
+const SLOW_MS = Number(process.env.SLOW_QUERY_MS ?? 500);
+/** Number of queries in the last finished request transaction; read by the query-budget tests (QUERY_BUDGET=1). */
+export const budget = { last: 0 };
 
 /**
  * The only way the API touches the database. Two modes:
@@ -30,9 +34,12 @@ export class Db implements OnModuleDestroy {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
+      await client.query(`SET LOCAL statement_timeout = ${Number(process.env.STATEMENT_TIMEOUT_MS ?? 15000)}`);
+      counts.set(client, 0);
       await setup(client);
       const out = await als.run(client, fn);
       await client.query("COMMIT");
+      if (process.env.QUERY_BUDGET) budget.last = counts.get(client) ?? 0;
       return out;
     } catch (e) {
       await client.query("ROLLBACK").catch(() => undefined);
@@ -74,7 +81,10 @@ export class Db implements OnModuleDestroy {
   async q<R extends QueryResultRow = QueryResultRow>(sql: string, params: unknown[] = []): Promise<R[]> {
     const client = als.getStore();
     if (!client) throw new Error("No database context: wrap the call in db.system() or db.tenant()");
-    return (await client.query<R>(sql, params)).rows;
+    counts.set(client, (counts.get(client) ?? 0) + 1);
+    const t = Date.now();
+    try { return (await client.query<R>(sql, params)).rows; }
+    finally { const ms = Date.now() - t; if (ms >= SLOW_MS) console.warn(`slow query ${ms}ms: ${sql.replace(/\s+/g, " ").slice(0, 160)}`); }
   }
 
   async one<R extends QueryResultRow = QueryResultRow>(sql: string, params: unknown[] = []): Promise<R | undefined> {

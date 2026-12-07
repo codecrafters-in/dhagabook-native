@@ -26,7 +26,7 @@ export class StockController {
   @TenantResource() @Can("stock", "create") @Post("stock/count") count(@Req() r: AuthedRequest, @Body() b: unknown) { return this.stock.count(r.auth.userId, parse(CountSchema, b)); }
 
   @TenantResource() @Can("settings", "view") @Get("stock/settings") async settings() { return { allowNegative: await this.stock.allowNegative() }; }
-  @TenantResource() @Can("settings", "edit") @Put("stock/settings") putSettings(@Req() r: AuthedRequest, @Body() b: unknown) { return this.stock.setAllowNegative(r.auth.teamId!, parse(StockSettingsSchema, b).allowNegative); }
+  @TenantResource() @Can("settings", "edit") @Put("stock/settings") putSettings(@Req() r: AuthedRequest, @Body() b: unknown) { return this.stock.setAllowNegative(r.auth.teamId!, r.auth.userId, parse(StockSettingsSchema, b).allowNegative); }
 
   @TenantResource() @Can("stock", "view") @Get("bundles") bundles() { return this.stock.bundles(); }
   @TenantResource() @Can("stock", "create") @Post("bundles") createBundle(@Body() b: unknown) { return this.stock.createBundle(parse(BundleSchema, b)); }

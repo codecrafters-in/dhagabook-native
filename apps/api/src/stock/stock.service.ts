@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { z } from "zod";
 import type { BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockLevelRow, StockMoveRow, StockSummaryRow } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
+import { AuditService } from "../audit/audit.service";
 
 type Kind = StockDoc["kind"];
 const like = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -12,10 +13,11 @@ function dec<T extends z.ZodType>(s: string, schema: T): z.output<T> {
 
 @Injectable()
 export class StockService {
-  constructor(private readonly db: Db) {}
+  constructor(private readonly db: Db, private readonly audit: AuditService) {}
 
   async allowNegative(): Promise<boolean> { return (await this.db.one<{ v: boolean }>("SELECT allow_negative_stock AS v FROM team_company"))?.v ?? false; }
-  async setAllowNegative(teamId: string, v: boolean) {
+  async setAllowNegative(teamId: string, userId: string, v: boolean) {
+    await this.audit.log(teamId, userId, "setting", "allow_negative_stock", "", String(v));
     await this.db.q(`INSERT INTO team_company (team_id, allow_negative_stock) VALUES ($1, $2) ON CONFLICT (team_id) DO UPDATE SET allow_negative_stock = $2, updated_at = now()`, [teamId, v]);
     return { allowNegative: v };
   }
