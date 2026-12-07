@@ -135,12 +135,18 @@ export class PartiesService {
   async ageing(type: "receivable" | "payable", book: Book, asOf: string, ch: boolean): Promise<AgeingRow[]> {
     this.requireBook(book, ch);
     const rows = await this.db.q<AgeingRow>(
-      `WITH b AS (SELECT party_id, amount, ($3::date - coalesce(due_date, bill_date)) AS late FROM opening_bills WHERE type = $1 AND book = $2)
+      `WITH b AS (
+         SELECT o.party_id, o.amount - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.opening_id = o.id AND pm.status = 'confirmed'), 0) AS amount, ($3::date - coalesce(o.due_date, o.bill_date)) AS late
+           FROM opening_bills o WHERE o.type = $1 AND o.book = $2
+         UNION ALL
+         SELECT d.party_id, d.total - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind = 'credit_note' AND c.status <> 'cancelled'), 0)
+                  - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.invoice_id = d.id AND pm.status = 'confirmed'), 0), ($3::date - coalesce(d.due_date, d.doc_date))
+           FROM sales_docs d WHERE $1 = 'receivable' AND d.kind = 'invoice' AND d.status <> 'cancelled' AND d.book = $2)
        SELECT p.id AS "partyId", p.name,
          coalesce(sum(b.amount) FILTER (WHERE b.late <= 0), 0)::float AS "notDue", coalesce(sum(b.amount) FILTER (WHERE b.late BETWEEN 1 AND 30), 0)::float AS "d1_30",
          coalesce(sum(b.amount) FILTER (WHERE b.late BETWEEN 31 AND 60), 0)::float AS "d31_60", coalesce(sum(b.amount) FILTER (WHERE b.late BETWEEN 61 AND 90), 0)::float AS "d61_90",
          coalesce(sum(b.amount) FILTER (WHERE b.late > 90), 0)::float AS d90, sum(b.amount)::float AS total
-       FROM b JOIN parties p ON p.id = b.party_id GROUP BY p.id, p.name ORDER BY sum(b.amount) DESC, lower(p.name)`, [type, book, asOf]);
+       FROM b JOIN parties p ON p.id = b.party_id WHERE b.amount > 0 GROUP BY p.id, p.name ORDER BY sum(b.amount) DESC, lower(p.name)`, [type, book, asOf]);
     return rows;
   }
 
