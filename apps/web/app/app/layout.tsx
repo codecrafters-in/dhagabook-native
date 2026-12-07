@@ -56,6 +56,8 @@ export default function Shell({ children }: { children: ReactNode }) {
   // Menus are hidden when the role or CH right is missing; the API refuses the same requests regardless.
   const nav = [
     { href: "/app", label: t("nav.home"), icon: "home" as const, show: true },
+    { href: "/app/products", label: t("nav.products"), icon: "box" as const, show: can("products", "view"), match: "/app/products" },
+    { href: "/app/pricelists", label: t("nav.pricelists"), icon: "receipt" as const, show: can("products", "view") },
     { href: "/app/team", label: t("nav.team"), icon: "team" as const, show: true },
     { href: "/app/ch", label: t("nav.ch"), icon: "book" as const, show: team.ch },
     { href: "/app/settings/company", label: t("nav.settings"), icon: "gear" as const, show: can("settings", "view") || can("masters", "edit"), match: "/app/settings" },

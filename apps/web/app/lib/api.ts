@@ -1,4 +1,4 @@
-import type { Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { ImageInfo, ImportResult, ProductDetail, ProductPage, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const KEY = "dhagabook.tokens";
@@ -17,7 +17,7 @@ export const tokens = {
 async function raw(path: string, init: RequestInit, token?: string): Promise<Response> {
   return fetch(`${API_URL}${path}`, {
     ...init,
-    signal: AbortSignal.timeout(15_000),
+    signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),
     headers: { ...(init.body ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
   });
 }
@@ -47,8 +47,8 @@ function refresh(): Promise<TokenPair | null> {
   return refreshing;
 }
 
-export async function api<T = void>(path: string, opts: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
-  const init = { method: opts.method ?? (opts.body ? "POST" : "GET"), body: opts.body ? JSON.stringify(opts.body) : undefined };
+export async function api<T = void>(path: string, opts: { method?: string; body?: unknown; auth?: boolean; signal?: AbortSignal } = {}): Promise<T> {
+  const init: RequestInit = { method: opts.method ?? (opts.body ? "POST" : "GET"), body: opts.body ? JSON.stringify(opts.body) : undefined, signal: opts.signal };
   if (!opts.auth) return parse<T>(await raw(path, init));
   let t = tokens.get();
   if (!t) throw new ApiError(401, "Please sign in");
@@ -106,3 +106,53 @@ export const settings = {
   patchNumbering: (tid: string, id: string, body: { pattern?: string; resetFy?: boolean }) => api<NumberingSeries>(`/teams/${tid}/numbering/${id}`, { method: "PATCH", body, auth: true }),
   chNumbering: (tid: string) => api<NumberingSeries[]>(`/teams/${tid}/ch/numbering`, { auth: true }),
 };
+
+/** Image links from the API are relative; they point at the API origin. */
+export const imgSrc = (path: string) => `${API_URL}${path}`;
+
+export interface ListFilter { q?: string; categoryId?: string; colourId?: string; cursor?: string }
+export const catalog = {
+  list: (tid: string, f: ListFilter, signal?: AbortSignal) => {
+    const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]);
+    qs.set("limit", "50");
+    return api<ProductPage>(`/teams/${tid}/products?${qs}`, { auth: true, signal });
+  },
+  get: (tid: string, id: string) => api<ProductDetail>(`/teams/${tid}/products/${id}`, { auth: true }),
+  create: (tid: string, body: Record<string, unknown>) => api<ProductDetail>(`/teams/${tid}/products`, { body, auth: true }),
+  update: (tid: string, id: string, body: Record<string, unknown>) => api<ProductDetail>(`/teams/${tid}/products/${id}`, { method: "PATCH", body, auth: true }),
+  remove: (tid: string, id: string) => api(`/teams/${tid}/products/${id}`, { method: "DELETE", auth: true }),
+  addVariant: (tid: string, id: string, body: Record<string, unknown>) => api<ProductDetail>(`/teams/${tid}/products/${id}/variants`, { body, auth: true }),
+  updateVariant: (tid: string, id: string, body: Record<string, unknown>) => api(`/teams/${tid}/variants/${id}`, { method: "PATCH", body, auth: true }),
+  removeVariant: (tid: string, id: string) => api(`/teams/${tid}/variants/${id}`, { method: "DELETE", auth: true }),
+  removeImage: (tid: string, id: string) => api(`/teams/${tid}/images/${id}`, { method: "DELETE", auth: true }),
+  importRows: (tid: string, rows: unknown[], offset: number) => api<ImportResult>(`/teams/${tid}/products/import?offset=${offset}`, { body: { rows }, auth: true }),
+  labels: (tid: string, variantIds: string[], pricelistId?: string) => api<LabelRow[]>(`/teams/${tid}/labels?variantIds=${variantIds.join(",")}${pricelistId ? `&pricelistId=${pricelistId}` : ""}`, { auth: true }),
+  pricelists: (tid: string) => api<{ id: string; name: string; priceCode: string; itemCount: number }[]>(`/teams/${tid}/pricelists`, { auth: true }),
+  createPricelist: (tid: string, body: { name: string; priceCode?: string }) => api(`/teams/${tid}/pricelists`, { body, auth: true }),
+  pricelistItems: (tid: string, id: string) => api<{ productId: string; designNo: string; name: string; price: number }[]>(`/teams/${tid}/pricelists/${id}/items`, { auth: true }),
+  setPricelistItems: (tid: string, id: string, items: { productId: string; price: number }[]) => api(`/teams/${tid}/pricelists/${id}/items`, { method: "PUT", body: { items }, auth: true }),
+  /** Photos are shrunk in the browser first (saves mobile data, and Vercel caps request bodies at 4.5 MB). */
+  async uploadImage(tid: string, productId: string, file: Blob): Promise<ImageInfo> {
+    const shrunk = await shrinkImage(file);
+    const run = async (token: string) => fetch(`${API_URL}/teams/${tid}/products/${productId}/images`, { method: "POST", body: shrunk, headers: { "content-type": shrunk.type, authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
+    let t = tokens.get();
+    if (!t) throw new ApiError(401, "Please sign in");
+    let r = await run(t.accessToken);
+    if (r.status === 401 && (t = await refresh())) r = await run(t.accessToken);
+    return parse<ImageInfo>(r);
+  },
+};
+export interface LabelRow { variantId: string; sku: string; ean13: string; designNo: string; name: string; size: string; colour: string | null; price: number; priceCode: string }
+
+async function shrinkImage(file: Blob, max = 2000): Promise<Blob> {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+  for (const q of [0.85, 0.7, 0.55]) {
+    const b = await new Promise<Blob | null>((res) => c.toBlob(res, "image/webp", q));
+    if (b && b.size < 4_000_000) return b;
+  }
+  throw new ApiError(413, "That photo is too large even after shrinking");
+}
