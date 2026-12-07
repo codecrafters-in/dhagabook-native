@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Dhagabook",
+    "slug": "dhagabook",
+    "scheme": "dhagabook",
+    "version": "0.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "plugins": [
+      "expo-router",
+      "expo-status-bar"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "ios": {
+      "bundleIdentifier": "in.codecrafters.dhagabook"
+    },
+    "android": {
+      "package": "in.codecrafters.dhagabook"
+    }
+  }
+}

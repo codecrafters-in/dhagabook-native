@@ -1,0 +1,900 @@
+{
+ "cases": [
+  {
+   "id": "S0-TC-01",
+   "sprint": "S0",
+   "sprintName": "Setup",
+   "type": "TC",
+   "label": "Test case",
+   "title": "fresh clone → docker compose up → all healthy"
+  },
+  {
+   "id": "S0-TC-02",
+   "sprint": "S0",
+   "sprintName": "Setup",
+   "type": "TC",
+   "label": "Test case",
+   "title": "app_user cannot disable RLS or read without a team"
+  },
+  {
+   "id": "S0-TC-03",
+   "sprint": "S0",
+   "sprintName": "Setup",
+   "type": "TC",
+   "label": "Test case",
+   "title": "PR with a secret is blocked by gitleaks"
+  },
+  {
+   "id": "S0-UAT-01",
+   "sprint": "S0",
+   "sprintName": "Setup",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "(developer) a new teammate sets up the project from the README in under 30 minutes"
+  },
+  {
+   "id": "S0-AT-01",
+   "sprint": "S0",
+   "sprintName": "Setup",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[ci.yml] lint/type/build"
+  },
+  {
+   "id": "S0-AT-02",
+   "sprint": "S0",
+   "sprintName": "Setup",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[infra/healthcheck.test] services reachable"
+  },
+  {
+   "id": "S0-AT-03",
+   "sprint": "S0",
+   "sprintName": "Setup",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[rls-coverage.test] fails if a table lacks team_id + policy (empty set passes)"
+  },
+  {
+   "id": "S1-TC-01",
+   "sprint": "S1",
+   "sprintName": "Auth, teams, isolation",
+   "type": "TC",
+   "label": "Test case",
+   "title": "sign up with valid/invalid/duplicate email"
+  },
+  {
+   "id": "S1-TC-02",
+   "sprint": "S1",
+   "sprintName": "Auth, teams, isolation",
+   "type": "TC",
+   "label": "Test case",
+   "title": "wrong password ×5 locks account"
+  },
+  {
+   "id": "S1-TC-03",
+   "sprint": "S1",
+   "sprintName": "Auth, teams, isolation",
+   "type": "TC",
+   "label": "Test case",
+   "title": "OTP expiry and reuse refused"
+  },
+  {
+   "id": "S1-TC-04",
+   "sprint": "S1",
+   "sprintName": "Auth, teams, isolation",
+   "type": "TC",
+   "label": "Test case",
+   "title": "refresh token rotation: old token rejected"
+  },
+  {
+   "id": "S1-TC-05",
+   "sprint": "S1",
+   "sprintName": "Auth, teams, isolation",
+   "type": "TC",
+   "label": "Test case",
+   "title": "invite for a different email cannot be accepted by another user"
+  },
+  {
+   "id": "S1-TC-06",
+   "sprint": "S1",
+   "sprintName": "Auth, teams, isolation",
+   "type": "TC",
+   "label": "Test case",
+   "title": "removed member's token stops working"
+  },
+  {
+   "id": "S1-TC-07",
+   "sprint": "S1",
+   "sprintName": "Auth, teams, isolation",
+   "type": "TC",
+   "label": "Test case",
+   "title": "user in two teams sees only the active team's data"
+  },
+  {
+   "id": "S1-UAT-01",
+   "sprint": "S1",
+   "sprintName": "Auth, teams, isolation",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "Owner signs up, creates \"Tulsi Textiles\", invites the clerk, clerk accepts on mobile"
+  },
+  {
+   "id": "S1-UAT-02",
+   "sprint": "S1",
+   "sprintName": "Auth, teams, isolation",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "Owner of Rangoli signs up and sees an empty workspace (nothing from Tulsi)"
+  },
+  {
+   "id": "S1-AT-01",
+   "sprint": "S1",
+   "sprintName": "Auth, teams, isolation",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/auth.e2e] flows"
+  },
+  {
+   "id": "S1-AT-02",
+   "sprint": "S1",
+   "sprintName": "Auth, teams, isolation",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/rls.cross-tenant.e2e] A-token vs B-ID returns 404 on every route (auto-discovered from the router)"
+  },
+  {
+   "id": "S1-AT-03",
+   "sprint": "S1",
+   "sprintName": "Auth, teams, isolation",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[db/rls.sql.test] raw SQL as app_user without app.team_id returns 0 rows and cannot insert"
+  },
+  {
+   "id": "S1-AT-04",
+   "sprint": "S1",
+   "sprintName": "Auth, teams, isolation",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[security/idor.test],"
+  },
+  {
+   "id": "S1-AT-05",
+   "sprint": "S1",
+   "sprintName": "Auth, teams, isolation",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[security/rate-limit.test],"
+  },
+  {
+   "id": "S1-AT-06",
+   "sprint": "S1",
+   "sprintName": "Auth, teams, isolation",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[web/auth.spec.ts Playwright]"
+  },
+  {
+   "id": "S2-TC-01",
+   "sprint": "S2",
+   "sprintName": "Roles, settings, masters",
+   "type": "TC",
+   "label": "Test case",
+   "title": "Staff cannot open Settings"
+  },
+  {
+   "id": "S2-TC-02",
+   "sprint": "S2",
+   "sprintName": "Roles, settings, masters",
+   "type": "TC",
+   "label": "Test case",
+   "title": "user without CH right: CH menu hidden, CH API returns 404 not 403"
+  },
+  {
+   "id": "S2-TC-03",
+   "sprint": "S2",
+   "sprintName": "Roles, settings, masters",
+   "type": "TC",
+   "label": "Test case",
+   "title": "new team gets the seed; changing it does not touch other teams or the template"
+  },
+  {
+   "id": "S2-TC-04",
+   "sprint": "S2",
+   "sprintName": "Roles, settings, masters",
+   "type": "TC",
+   "label": "Test case",
+   "title": "delete size \"M\" unused → gone; used → blocked with message, archive works"
+  },
+  {
+   "id": "S2-TC-05",
+   "sprint": "S2",
+   "sprintName": "Roles, settings, masters",
+   "type": "TC",
+   "label": "Test case",
+   "title": "numbering continues after delete, resets on 1 April"
+  },
+  {
+   "id": "S2-TC-06",
+   "sprint": "S2",
+   "sprintName": "Roles, settings, masters",
+   "type": "TC",
+   "label": "Test case",
+   "title": "switch to RTL, check Dashboard, Invoice form, tables"
+  },
+  {
+   "id": "S2-UAT-01",
+   "sprint": "S2",
+   "sprintName": "Roles, settings, masters",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "Owner of a women's-wear shop deletes the Male category and sizes 40/42 and adds size 3XL, in under 5 minutes"
+  },
+  {
+   "id": "S2-UAT-02",
+   "sprint": "S2",
+   "sprintName": "Roles, settings, masters",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "Owner gives the clerk CH rights but not CH Manager"
+  },
+  {
+   "id": "S2-AT-01",
+   "sprint": "S2",
+   "sprintName": "Roles, settings, masters",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/permissions.matrix.test] every route × every role"
+  },
+  {
+   "id": "S2-AT-02",
+   "sprint": "S2",
+   "sprintName": "Roles, settings, masters",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/ch-visibility.e2e] CH rows invisible without the right (API + RLS policy)"
+  },
+  {
+   "id": "S2-AT-03",
+   "sprint": "S2",
+   "sprintName": "Roles, settings, masters",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/seed.test] idempotent seed"
+  },
+  {
+   "id": "S2-AT-04",
+   "sprint": "S2",
+   "sprintName": "Roles, settings, masters",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/masters-delete.test]"
+  },
+  {
+   "id": "S2-AT-05",
+   "sprint": "S2",
+   "sprintName": "Roles, settings, masters",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[web/rtl.spec.ts] screenshot diff,"
+  },
+  {
+   "id": "S2-AT-06",
+   "sprint": "S2",
+   "sprintName": "Roles, settings, masters",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[shared/numbering.test]"
+  },
+  {
+   "id": "S3-TC-01",
+   "sprint": "S3",
+   "sprintName": "Products, designs, variants, images, labels",
+   "type": "TC",
+   "label": "Test case",
+   "title": "duplicate SKU in same team refused, allowed in another team"
+  },
+  {
+   "id": "S3-TC-02",
+   "sprint": "S3",
+   "sprintName": "Products, designs, variants, images, labels",
+   "type": "TC",
+   "label": "Test case",
+   "title": "EAN-13 check digit valid and unique"
+  },
+  {
+   "id": "S3-TC-03",
+   "sprint": "S3",
+   "sprintName": "Products, designs, variants, images, labels",
+   "type": "TC",
+   "label": "Test case",
+   "title": "upload 8 MB JPG: original archived, WebP/AVIF served, page weight under budget"
+  },
+  {
+   "id": "S3-TC-04",
+   "sprint": "S3",
+   "sprintName": "Products, designs, variants, images, labels",
+   "type": "TC",
+   "label": "Test case",
+   "title": "search \"kur\" returns within 300 ms, one request per pause"
+  },
+  {
+   "id": "S3-TC-05",
+   "sprint": "S3",
+   "sprintName": "Products, designs, variants, images, labels",
+   "type": "TC",
+   "label": "Test case",
+   "title": "list with 10,000 products scrolls smoothly, 50 per page"
+  },
+  {
+   "id": "S3-TC-06",
+   "sprint": "S3",
+   "sprintName": "Products, designs, variants, images, labels",
+   "type": "TC",
+   "label": "Test case",
+   "title": "print 20 labels; text fits"
+  },
+  {
+   "id": "S3-UAT-01",
+   "sprint": "S3",
+   "sprintName": "Products, designs, variants, images, labels",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "Clerk adds a new kurta design with photos from phone and prints piece labels"
+  },
+  {
+   "id": "S3-UAT-02",
+   "sprint": "S3",
+   "sprintName": "Products, designs, variants, images, labels",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "Owner filters products by colour and category and shares a photo catalogue"
+  },
+  {
+   "id": "S3-AT-01",
+   "sprint": "S3",
+   "sprintName": "Products, designs, variants, images, labels",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/products.e2e] CRUD, cursor pagination"
+  },
+  {
+   "id": "S3-AT-02",
+   "sprint": "S3",
+   "sprintName": "Products, designs, variants, images, labels",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/n-plus-one.test] list endpoint ≤ 3 queries"
+  },
+  {
+   "id": "S3-AT-03",
+   "sprint": "S3",
+   "sprintName": "Products, designs, variants, images, labels",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/image-worker.test] WebP/AVIF produced"
+  },
+  {
+   "id": "S3-AT-04",
+   "sprint": "S3",
+   "sprintName": "Products, designs, variants, images, labels",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[web/catalog.spec.ts] skeleton, lazy images, virtual list"
+  },
+  {
+   "id": "S3-AT-05",
+   "sprint": "S3",
+   "sprintName": "Products, designs, variants, images, labels",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[lighthouse-ci] LCP/CLS budget"
+  },
+  {
+   "id": "S3-AT-06",
+   "sprint": "S3",
+   "sprintName": "Products, designs, variants, images, labels",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/import.test] 5k rows, errors reported per row"
+  },
+  {
+   "id": "S4-TC-01",
+   "sprint": "S4",
+   "sprintName": "Parties and opening balances",
+   "type": "TC",
+   "label": "Test case",
+   "title": "invalid GSTIN refused (format and state code)"
+  },
+  {
+   "id": "S4-TC-02",
+   "sprint": "S4",
+   "sprintName": "Parties and opening balances",
+   "type": "TC",
+   "label": "Test case",
+   "title": "merge/duplicate warning on same phone"
+  },
+  {
+   "id": "S4-TC-03",
+   "sprint": "S4",
+   "sprintName": "Parties and opening balances",
+   "type": "TC",
+   "label": "Test case",
+   "title": "opening dues appear on the right dates in ageing"
+  },
+  {
+   "id": "S4-TC-04",
+   "sprint": "S4",
+   "sprintName": "Parties and opening balances",
+   "type": "TC",
+   "label": "Test case",
+   "title": "CH opening hidden from users without CH"
+  },
+  {
+   "id": "S4-UAT-01",
+   "sprint": "S4",
+   "sprintName": "Parties and opening balances",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "Owner imports 200 customers with old dues and checks totals against the old book"
+  },
+  {
+   "id": "S4-AT-01",
+   "sprint": "S4",
+   "sprintName": "Parties and opening balances",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/parties.e2e]"
+  },
+  {
+   "id": "S4-AT-02",
+   "sprint": "S4",
+   "sprintName": "Parties and opening balances",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[shared/gstin.test]"
+  },
+  {
+   "id": "S4-AT-03",
+   "sprint": "S4",
+   "sprintName": "Parties and opening balances",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/opening.test] totals tie to ledger"
+  },
+  {
+   "id": "S4-AT-04",
+   "sprint": "S4",
+   "sprintName": "Parties and opening balances",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[cross-tenant auto suite covers new routes]"
+  },
+  {
+   "id": "S5-TC-01",
+   "sprint": "S5",
+   "sprintName": "Stock",
+   "type": "TC",
+   "label": "Test case",
+   "title": "negative stock blocked (setting)"
+  },
+  {
+   "id": "S5-TC-02",
+   "sprint": "S5",
+   "sprintName": "Stock",
+   "type": "TC",
+   "label": "Test case",
+   "title": "two clerks adjust the same variant concurrently: final level correct"
+  },
+  {
+   "id": "S5-TC-03",
+   "sprint": "S5",
+   "sprintName": "Stock",
+   "type": "TC",
+   "label": "Test case",
+   "title": "make bundle consumes pieces; open restores"
+  },
+  {
+   "id": "S5-TC-04",
+   "sprint": "S5",
+   "sprintName": "Stock",
+   "type": "TC",
+   "label": "Test case",
+   "title": "stock report equals ledger sum"
+  },
+  {
+   "id": "S5-UAT-01",
+   "sprint": "S5",
+   "sprintName": "Stock",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "Godown staff counts a rack by scanning and posts variances"
+  },
+  {
+   "id": "S5-UAT-02",
+   "sprint": "S5",
+   "sprintName": "Stock",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "Owner moves 50 pieces from godown to shop"
+  },
+  {
+   "id": "S5-AT-01",
+   "sprint": "S5",
+   "sprintName": "Stock",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/stock.concurrency.test] 50 parallel moves, no lost update"
+  },
+  {
+   "id": "S5-AT-02",
+   "sprint": "S5",
+   "sprintName": "Stock",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/stock-invariants.property.test] level = Σ movements"
+  },
+  {
+   "id": "S5-AT-03",
+   "sprint": "S5",
+   "sprintName": "Stock",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[mobile/maestro/scan.yaml]"
+  },
+  {
+   "id": "S6-TC-01",
+   "sprint": "S6",
+   "sprintName": "Sales (GST + CH + split)",
+   "type": "TC",
+   "label": "Test case",
+   "title": "split 60/40 on ₹10,000 gives GST ₹6,000 + tax and CH ₹4,000 no tax"
+  },
+  {
+   "id": "S6-TC-02",
+   "sprint": "S6",
+   "sprintName": "Sales (GST + CH + split)",
+   "type": "TC",
+   "label": "Test case",
+   "title": "edit order qty → both documents update"
+  },
+  {
+   "id": "S6-TC-03",
+   "sprint": "S6",
+   "sprintName": "Sales (GST + CH + split)",
+   "type": "TC",
+   "label": "Test case",
+   "title": "duplicate click on Save creates one invoice"
+  },
+  {
+   "id": "S6-TC-04",
+   "sprint": "S6",
+   "sprintName": "Sales (GST + CH + split)",
+   "type": "TC",
+   "label": "Test case",
+   "title": "CH bill cancel needs manager and reason"
+  },
+  {
+   "id": "S6-TC-05",
+   "sprint": "S6",
+   "sprintName": "Sales (GST + CH + split)",
+   "type": "TC",
+   "label": "Test case",
+   "title": "numbering has no gaps under concurrent saves"
+  },
+  {
+   "id": "S6-TC-06",
+   "sprint": "S6",
+   "sprintName": "Sales (GST + CH + split)",
+   "type": "TC",
+   "label": "Test case",
+   "title": "PDF matches on-screen totals to the paisa"
+  },
+  {
+   "id": "S6-UAT-01",
+   "sprint": "S6",
+   "sprintName": "Sales (GST + CH + split)",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "Clerk sells 10 kurtas as a split order, prints, shares on WhatsApp"
+  },
+  {
+   "id": "S6-UAT-02",
+   "sprint": "S6",
+   "sprintName": "Sales (GST + CH + split)",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "Owner issues a credit note for 2 returned pieces; both books reduce"
+  },
+  {
+   "id": "S6-AT-01",
+   "sprint": "S6",
+   "sprintName": "Sales (GST + CH + split)",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/tax.property.test] totals = Σ lines for random carts"
+  },
+  {
+   "id": "S6-AT-02",
+   "sprint": "S6",
+   "sprintName": "Sales (GST + CH + split)",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/split-order.test]"
+  },
+  {
+   "id": "S6-AT-03",
+   "sprint": "S6",
+   "sprintName": "Sales (GST + CH + split)",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/idempotency.test] same Idempotency-Key once"
+  },
+  {
+   "id": "S6-AT-04",
+   "sprint": "S6",
+   "sprintName": "Sales (GST + CH + split)",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/numbering.concurrency.test]"
+  },
+  {
+   "id": "S6-AT-05",
+   "sprint": "S6",
+   "sprintName": "Sales (GST + CH + split)",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[web/invoice.spec.ts] full flow + optimistic rollback"
+  },
+  {
+   "id": "S6-AT-06",
+   "sprint": "S6",
+   "sprintName": "Sales (GST + CH + split)",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/pdf.test] snapshot of PDF text"
+  },
+  {
+   "id": "S7-TC-01",
+   "sprint": "S7",
+   "sprintName": "Payments and accounts",
+   "type": "TC",
+   "label": "Test case",
+   "title": "₹5,000 clears oldest bill fully then part of next"
+  },
+  {
+   "id": "S7-TC-02",
+   "sprint": "S7",
+   "sprintName": "Payments and accounts",
+   "type": "TC",
+   "label": "Test case",
+   "title": "deduction posts on its own ledger line"
+  },
+  {
+   "id": "S7-TC-03",
+   "sprint": "S7",
+   "sprintName": "Payments and accounts",
+   "type": "TC",
+   "label": "Test case",
+   "title": "payment cancel manager-only for CH"
+  },
+  {
+   "id": "S7-TC-04",
+   "sprint": "S7",
+   "sprintName": "Payments and accounts",
+   "type": "TC",
+   "label": "Test case",
+   "title": "ledger closing = opening + bills − payments for 1,000 random scenarios"
+  },
+  {
+   "id": "S7-TC-05",
+   "sprint": "S7",
+   "sprintName": "Payments and accounts",
+   "type": "TC",
+   "label": "Test case",
+   "title": "GST totals never include CH dues"
+  },
+  {
+   "id": "S7-UAT-01",
+   "sprint": "S7",
+   "sprintName": "Payments and accounts",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "Clerk receives cash from a customer with 3 open bills and a ₹50 kasar"
+  },
+  {
+   "id": "S7-UAT-02",
+   "sprint": "S7",
+   "sprintName": "Payments and accounts",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "Accountant closes the day: day book = cash in hand"
+  },
+  {
+   "id": "S7-AT-01",
+   "sprint": "S7",
+   "sprintName": "Payments and accounts",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/allocation.property.test]"
+  },
+  {
+   "id": "S7-AT-02",
+   "sprint": "S7",
+   "sprintName": "Payments and accounts",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/books-separation.test] GST journal never touches CH accounts"
+  },
+  {
+   "id": "S7-AT-03",
+   "sprint": "S7",
+   "sprintName": "Payments and accounts",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/ledger-invariants.test]"
+  },
+  {
+   "id": "S7-AT-04",
+   "sprint": "S7",
+   "sprintName": "Payments and accounts",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[web/payment.spec.ts]"
+  },
+  {
+   "id": "S8-TC-01",
+   "sprint": "S8",
+   "sprintName": "Performance, security, observability hardening",
+   "type": "TC",
+   "label": "Test case",
+   "title": "cached masters stay fresh after edit"
+  },
+  {
+   "id": "S8-TC-02",
+   "sprint": "S8",
+   "sprintName": "Performance, security, observability hardening",
+   "type": "TC",
+   "label": "Test case",
+   "title": "external API hang → timeout and queue retry"
+  },
+  {
+   "id": "S8-TC-03",
+   "sprint": "S8",
+   "sprintName": "Performance, security, observability hardening",
+   "type": "TC",
+   "label": "Test case",
+   "title": "offline blip: UI keeps drafts"
+  },
+  {
+   "id": "S8-TC-04",
+   "sprint": "S8",
+   "sprintName": "Performance, security, observability hardening",
+   "type": "TC",
+   "label": "Test case",
+   "title": "trace shows each stage of \"save invoice\""
+  },
+  {
+   "id": "S8-UAT-01",
+   "sprint": "S8",
+   "sprintName": "Performance, security, observability hardening",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "Clerk on a ₹8,000 Android phone on 3G creates an invoice in under 2 minutes"
+  },
+  {
+   "id": "S8-AT-01",
+   "sprint": "S8",
+   "sprintName": "Performance, security, observability hardening",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[k6/mixed-load.js] thresholds gate release"
+  },
+  {
+   "id": "S8-AT-02",
+   "sprint": "S8",
+   "sprintName": "Performance, security, observability hardening",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[api/query-budget.test]"
+  },
+  {
+   "id": "S8-AT-03",
+   "sprint": "S8",
+   "sprintName": "Performance, security, observability hardening",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[lighthouse-ci]"
+  },
+  {
+   "id": "S8-AT-04",
+   "sprint": "S8",
+   "sprintName": "Performance, security, observability hardening",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[security/zap-baseline] in nightly"
+  },
+  {
+   "id": "S8-AT-05",
+   "sprint": "S8",
+   "sprintName": "Performance, security, observability hardening",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[security/headers.test]"
+  },
+  {
+   "id": "S8-AT-06",
+   "sprint": "S8",
+   "sprintName": "Performance, security, observability hardening",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[knip/depcheck]"
+  },
+  {
+   "id": "S9-TC-01",
+   "sprint": "S9",
+   "sprintName": "Mobile (Expo) core",
+   "type": "TC",
+   "label": "Test case",
+   "title": "each M_ screen matches design at 390 px and 360 px"
+  },
+  {
+   "id": "S9-TC-02",
+   "sprint": "S9",
+   "sprintName": "Mobile (Expo) core",
+   "type": "TC",
+   "label": "Test case",
+   "title": "airplane mode: draft saved, syncs once online, no duplicate bill"
+  },
+  {
+   "id": "S9-TC-03",
+   "sprint": "S9",
+   "sprintName": "Mobile (Expo) core",
+   "type": "TC",
+   "label": "Test case",
+   "title": "RTL mirrored"
+  },
+  {
+   "id": "S9-UAT-01",
+   "sprint": "S9",
+   "sprintName": "Mobile (Expo) core",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "Salesman at a counter makes a bill in under 60 seconds with scan"
+  },
+  {
+   "id": "S9-UAT-02",
+   "sprint": "S9",
+   "sprintName": "Mobile (Expo) core",
+   "type": "UAT",
+   "label": "UAT",
+   "title": "Owner checks today's sales from home"
+  },
+  {
+   "id": "S9-AT-01",
+   "sprint": "S9",
+   "sprintName": "Mobile (Expo) core",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[mobile/maestro/*.yaml] login, scan, quick sale, payment"
+  },
+  {
+   "id": "S9-AT-02",
+   "sprint": "S9",
+   "sprintName": "Mobile (Expo) core",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[mobile/jest] hooks and offline queue"
+  },
+  {
+   "id": "S9-AT-03",
+   "sprint": "S9",
+   "sprintName": "Mobile (Expo) core",
+   "type": "AT",
+   "label": "Automated",
+   "title": "[EAS build in CI]"
+  }
+ ]
+}

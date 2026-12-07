@@ -1,0 +1,14 @@
+{
+  "name": "@dhagabook/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "e2e": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "k6": "docker run --rm -i --add-host=host.docker.internal:host-gateway -e BASE_URL=${BASE_URL:-http://host.docker.internal:4000} grafana/k6 run - < k6/smoke.js"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2"
+  }
+}

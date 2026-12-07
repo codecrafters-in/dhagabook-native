@@ -1,0 +1,63 @@
+# One command for everything: docker compose -f infra/docker-compose.yml up -d
+# Host ports avoid your local Postgres (5432): postgres 5433, pgbouncer 6432.
+name: dhagabook-native
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: dhagabook_native
+      APP_OWNER_PASSWORD: ${APP_OWNER_PASSWORD:-owner_dev}
+      APP_USER_PASSWORD: ${APP_USER_PASSWORD:-user_dev}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    ports: ["5433:5432"]
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "log_min_duration_statement=200"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dhagabook_native"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  pgbouncer:
+    image: edoburu/pgbouncer:latest
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      DB_HOST: postgres
+      DB_NAME: dhagabook_native
+      DB_USER: app_user
+      DB_PASSWORD: ${APP_USER_PASSWORD:-user_dev}
+      POOL_MODE: transaction
+      AUTH_TYPE: scram-sha-256
+      MAX_CLIENT_CONN: 500
+      DEFAULT_POOL_SIZE: 20
+    ports: ["6432:5432"]
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    command: ["--config=/etc/otel.yaml"]
+    volumes: ["./otel/collector.yaml:/etc/otel.yaml:ro"]
+    depends_on: [jaeger]
+    ports: ["4317:4317", "4318:4318"]
+
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    environment: { COLLECTOR_OTLP_ENABLED: "true" }
+    ports: ["16686:16686"]
+
+volumes:
+  pgdata:
+  redisdata:
