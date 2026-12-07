@@ -18,3 +18,7 @@ Note: React is pinned to 19.3.0 for every workspace (Expo requires it); do not b
 
 QA runner (Pass / Fail per case, shared by the team): https://claude.ai/artifact/A8aZcaHY5dc7Bdzz4N8k1m
 Register: `npm run qa:register` rebuilds docs/qa/register.json (112 cases) from docs/sprints.md. Integration tests: `npm run test:int`. Browser tests: `npm run e2e`. Load smoke: `npm run k6`.
+
+## Deploying the web app to Vercel (preview and testing)
+Project root directory: `apps/web`, with "Include source files outside of the Root Directory" turned on (see `apps/web/vercel.json`).
+The API (NestJS) and Postgres do not run on Vercel; point the web app at the API with `NEXT_PUBLIC_API_URL`.
