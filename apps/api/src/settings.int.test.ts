@@ -49,6 +49,8 @@ describe("customise masters (S2-AT-04, S2-TC-04)", () => {
     const add = await api.call<Item>("POST", `${T()}/masters/sizes`, { token: owner.token, body: { name: "3XL" } });
     expect(add.status).toBe(201);
     expect((await api.call("POST", `${T()}/masters/sizes`, { token: owner.token, body: { name: "3xl" } })).status).toBe(409);
+    const names = (await list("sizes")).map((x) => x.name);
+    expect(names[names.length - 1]).toBe("3XL"); // new items go last
     expect((await api.call<Item>("PATCH", `${T()}/masters/sizes/${add.body.id}`, { token: owner.token, body: { name: "4XL", sort: 99 } })).body.name).toBe("4XL");
     await api.call("PATCH", `${T()}/masters/sizes/${add.body.id}`, { token: owner.token, body: { archived: true } });
     expect((await list("sizes")).some((s) => s.id === add.body.id)).toBe(false);

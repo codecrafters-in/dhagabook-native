@@ -1,4 +1,4 @@
-import type { MemberInfo, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const KEY = "dhagabook.tokens";
@@ -82,6 +82,7 @@ export const teams = {
   removeMember: (id: string, userId: string) => api(`/teams/${id}/members/${userId}`, { method: "DELETE", auth: true }),
   leave: (id: string) => api(`/teams/${id}/leave`, { method: "POST", auth: true }),
   async acceptInvite(token: string) { tokens.set(await api<TokenPair>("/invites/accept", { body: { token }, auth: true })); },
+  updateMember: (id: string, userId: string, b: { role?: string; chAccess?: boolean; chManager?: boolean }) => api<MemberInfo>(`/teams/${id}/members/${userId}`, { method: "PATCH", body: b, auth: true }),
   async switchTo(id: string) { tokens.set(await api<TokenPair>(`/teams/${id}/switch`, { method: "POST", auth: true })); },
 };
 
@@ -93,3 +94,15 @@ export function afterAuthPath(): string {
   sessionStorage.removeItem("dhagabook.next");
   return n && n.startsWith("/") && !n.startsWith("//") ? n : "/app";
 }
+
+export const settings = {
+  masters: (tid: string, kind: MasterKind, archived = false) => api<MasterItem[]>(`/teams/${tid}/masters/${kind}${archived ? "?archived=1" : ""}`, { auth: true }),
+  addMaster: (tid: string, kind: MasterKind, body: Record<string, unknown>) => api<MasterItem>(`/teams/${tid}/masters/${kind}`, { body, auth: true }),
+  updateMaster: (tid: string, kind: MasterKind, id: string, body: Record<string, unknown>) => api<MasterItem>(`/teams/${tid}/masters/${kind}/${id}`, { method: "PATCH", body, auth: true }),
+  deleteMaster: (tid: string, kind: MasterKind, id: string) => api(`/teams/${tid}/masters/${kind}/${id}`, { method: "DELETE", auth: true }),
+  company: (tid: string) => api<Company>(`/teams/${tid}/company`, { auth: true }),
+  saveCompany: (tid: string, body: Company) => api<Company>(`/teams/${tid}/company`, { method: "PUT", body, auth: true }),
+  numbering: (tid: string) => api<NumberingSeries[]>(`/teams/${tid}/numbering`, { auth: true }),
+  patchNumbering: (tid: string, id: string, body: { pattern?: string; resetFy?: boolean }) => api<NumberingSeries>(`/teams/${tid}/numbering/${id}`, { method: "PATCH", body, auth: true }),
+  chNumbering: (tid: string) => api<NumberingSeries[]>(`/teams/${tid}/ch/numbering`, { auth: true }),
+};
