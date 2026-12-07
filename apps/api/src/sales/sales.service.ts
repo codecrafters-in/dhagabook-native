@@ -1,3 +1,4 @@
+import { CommissionService } from "../commission/commission.service";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
 import { InvoiceSchema, BillSchema, computeTotals, lineTax, lineTaxable, r2, splitAmount, stateOfGstin, type DocKind, type DocSummary, type DraftInfo, type DraftInput, type PartyContext, type SalesDoc, type SalesDocItem, type SalesDocPage, type SalesItem } from "@dhagabook/shared";
@@ -26,7 +27,7 @@ const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 
 @Injectable()
 export class SalesService {
-  constructor(private readonly db: Db, private readonly company: CompanyService, private readonly stock: StockService, private readonly audit: AuditService) {}
+  constructor(private readonly db: Db, private readonly company: CompanyService, private readonly stock: StockService, private readonly audit: AuditService, private readonly commission: CommissionService) {}
 
   private async party(id: string) {
     const p = await this.db.one<{ id: string; state_code: string | null; is_vendor: boolean; gstin: string; credit_days: number }>("SELECT id, state_code, is_vendor, gstin, credit_days FROM parties WHERE id = $1 AND NOT archived", [id]);
@@ -248,7 +249,9 @@ export class SalesService {
         }
         const party = await this.party(inv.party_id);
         const { intra, place } = await this.intra(party.state_code);
-        return this.insertDoc(ctx, { kind: noteKind, book, status: "confirmed", partyId: inv.party_id, date: this.today(), intra, place, parentId: parent ? docId : docId, note: b.reason, lines: out });
+        const note = await this.insertDoc(ctx, { kind: noteKind, book, status: "confirmed", partyId: inv.party_id, date: this.today(), intra, place, parentId: parent ? docId : docId, note: b.reason, lines: out });
+        await this.commission.reverseForCreditNote(ctx.teamId, note); // a credit note on cash already received takes commission back
+        return note;
       };
       const main = await makeFor(inv.id, inv.book, true);
       if (pair && pair.status !== "cancelled") { const p = await makeFor(pair.id, inv.book === "gst" ? "ch" : "gst", true); await this.db.q("UPDATE sales_docs SET pair_id = $2 WHERE id = $1", [main, p]); await this.db.q("UPDATE sales_docs SET pair_id = $2 WHERE id = $1", [p, main]); }

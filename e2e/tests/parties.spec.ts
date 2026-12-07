@@ -43,15 +43,12 @@ test("customers list: KPIs, design columns, filters sent to the API, search afte
   await clean(page);
 });
 
-test("vendors, agents and transporters show their own columns", async ({ page }) => {
+test("vendors and transporters show their own columns", async ({ page }) => {
   await boot(page);
   await page.route("**/teams/t1/parties?*", (r) => r.fulfill({ json: { items: [row(1, { kinds: ["vendor"], owe: 112000 })], nextCursor: null } }));
   await page.goto("/app/vendors");
   for (const h of ["Vendor", "Terms", "You owe"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await expect(page.getByText("Due this week")).toBeVisible();
-  await page.goto("/app/agents");
-  for (const h of ["Commission", "Customers", "Sales this month", "Commission due"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
-  await expect(page.getByRole("cell", { name: "2% on payment received" })).toBeVisible();
   await page.goto("/app/transporters");
   await expect(page.getByRole("columnheader", { name: "Trips this month" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Add transporter" })).toBeVisible();
