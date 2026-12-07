@@ -122,3 +122,4 @@ h1,h2,h3{margin:0;line-height:1.25}
 .combo li[aria-selected=true],.combo li:hover{background:var(--color-primary-tint)}
 .num{text-align:end;font-variant-numeric:tabular-nums}
 .tbl-wrap{min-width:0;max-width:100%}
+@media print{.side,.top,.tabbar,.no-print{display:none!important}.shell{display:block}.content{padding:0;max-width:none}.print-page{break-after:page;border:0;box-shadow:none}}
