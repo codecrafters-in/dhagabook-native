@@ -3,7 +3,7 @@
   "workspaces": {
     "apps/api": { "entry": ["src/**/*.test.ts", "api/index.js"] },
     "apps/mobile": { "entry": ["app/**/*.{ts,tsx}"], "ignoreDependencies": ["expo-updates"] },
-    "e2e": { "entry": ["k6/*.js", "tests/*.spec.ts"], "ignoreDependencies": ["k6"] },
+    "e2e": { "entry": ["k6/*.js", "tests/*.spec.ts", "live/*.ts"], "ignoreDependencies": ["k6"] },
     "packages/*": { "entry": ["src/**/*.test.ts"] }
   }
 }
