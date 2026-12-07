@@ -1,4 +1,4 @@
-import type { SalesDoc, SalesDocPage, SalesItem, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { AccountBalance, DayBook, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const KEY = "dhagabook.tokens";
@@ -208,4 +208,22 @@ export const sales = {
   convert: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/convert`, { body, auth: true, headers: { "idempotency-key": key } }),
   cancel: (tid: string, id: string, reason: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/cancel`, { body: { reason }, auth: true }),
   creditNote: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/credit-note`, { body, auth: true, headers: { "idempotency-key": key } }),
+};
+
+export const payments = {
+  list: (tid: string, f: { partyId?: string; cursor?: string }) => {
+    const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]); qs.set("limit", "30");
+    return api<{ items: PaymentItem[]; nextCursor: string | null }>(`/teams/${tid}/payments?${qs}`, { auth: true });
+  },
+  get: (tid: string, id: string) => api<PaymentInfo>(`/teams/${tid}/payments/${id}`, { auth: true }),
+  create: (tid: string, body: Record<string, unknown>, key: string) => api<PaymentInfo>(`/teams/${tid}/payments`, { body, auth: true, headers: { "idempotency-key": key } }),
+  cancel: (tid: string, id: string, reason: string) => api<PaymentInfo>(`/teams/${tid}/payments/${id}/cancel`, { body: { reason }, auth: true }),
+  openBills: (tid: string, partyId: string, book: string, kind: string) => api<OpenBill[]>(`/teams/${tid}/parties/${partyId}/open-bills?book=${book}&kind=${kind}`, { auth: true }),
+  applyAdvance: (tid: string, partyId: string, book: string) => api<{ applied: number }>(`/teams/${tid}/parties/${partyId}/apply-advance?book=${book}`, { method: "POST", body: {}, auth: true }),
+  ledger: (tid: string, partyId: string, book: string) => api<{ rows: LedgerRow[]; closing: number }>(`/teams/${tid}/parties/${partyId}/ledger?book=${book}`, { auth: true }),
+  balances: (tid: string) => api<AccountBalance[]>(`/teams/${tid}/accounts/balances`, { auth: true }),
+  expenses: (tid: string) => api<ExpenseItem[]>(`/teams/${tid}/expenses`, { auth: true }),
+  addExpense: (tid: string, body: Record<string, unknown>) => api<ExpenseItem[]>(`/teams/${tid}/expenses`, { body, auth: true }),
+  transfer: (tid: string, body: Record<string, unknown>) => api<AccountBalance[]>(`/teams/${tid}/account-transfers`, { body, auth: true }),
+  dayBook: (tid: string, from: string, to: string, book: string) => api<DayBook>(`/teams/${tid}/reports/daybook?from=${from}&to=${to}${book ? `&book=${book}` : ""}`, { auth: true }),
 };

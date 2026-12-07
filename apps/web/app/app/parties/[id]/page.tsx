@@ -34,6 +34,7 @@ export default function PartyPage() {
     <>
       <div className="page-h"><div><p className="muted" style={{ margin: 0 }}><Link href="/app/parties">Parties</Link></p><h1>{p.name}</h1></div>
         <span className="inline">
+          {s.can("payments", "view") && <Link className="btn ghost sm" href={`/app/parties/${id}/ledger`}>Ledger</Link>}
           {edit && <Button variant="ghost" size="sm" onClick={async () => setP(await parties.update(s.team.id, id, { archived: !p.archived }))}>{p.archived ? "Unarchive" : "Archive"}</Button>}
           {s.can("parties", "delete") && <Button variant="danger" size="sm" onClick={del}>Delete</Button>}
         </span>
