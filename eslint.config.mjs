@@ -17,5 +17,5 @@ export default tseslint.config(
   { files: ["e2e/k6/**/*.js"], languageOptions: { globals: { __ENV: "readonly", __VU: "readonly" } } },
   // Nest relies on emitted decorator metadata, which needs value imports in constructors.
   { files: ["apps/api/**/*.ts"], rules: { "@typescript-eslint/consistent-type-imports": "off" } },
-  { files: ["**/*.config.{js,mjs,ts}", "apps/mobile/metro.config.js"], languageOptions: { globals: globals.node }, rules: { "@typescript-eslint/no-require-imports": "off" } },
+  { files: ["**/*.config.{js,mjs,ts}", "apps/mobile/metro.config.js", "apps/api/api/*.js"], languageOptions: { globals: globals.node }, rules: { "@typescript-eslint/no-require-imports": "off" } },
 );

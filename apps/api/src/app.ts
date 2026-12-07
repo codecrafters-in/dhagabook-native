@@ -19,8 +19,14 @@ export async function configureApp(app: NestFastifyApplication): Promise<void> {
   });
 }
 
+/** Browsers on other origins (the web app) may call the API only from WEB_ORIGINS (comma separated). */
+export function allowedOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
+  return (env.WEB_ORIGINS ?? "http://localhost:3000").split(",").map((o) => o.trim()).filter(Boolean);
+}
+
 export async function createApp(): Promise<NestFastifyApplication> {
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, fastifyAdapter(), { logger: ["error", "warn"] });
+  app.enableCors({ origin: allowedOrigins(), methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"], allowedHeaders: ["Authorization", "Content-Type"], maxAge: 600 });
   await configureApp(app);
   return app;
 }

@@ -19,7 +19,7 @@ const als = new AsyncLocalStorage<PoolClient>();
 export class Db implements OnModuleDestroy {
   readonly pool: Pool;
   constructor(@Inject(CONFIG) config: AppConfig) {
-    this.pool = new Pool({ connectionString: config.databaseUrl, max: 20 });
+    this.pool = new Pool({ connectionString: config.databaseUrl, max: Number(process.env.DB_POOL_MAX ?? 20) });
   }
 
   async onModuleDestroy() { await this.pool.end(); }
