@@ -1,0 +1,115 @@
+import type { TeamSummary, TokenPair } from "@dhagabook/shared";
+
+export interface Tokens { accessToken: string; refreshToken: string }
+/** Where tokens live between launches. Memory by default; plug SecureStore/AsyncStorage in client.ts once installed. */
+export interface TokenStore { load(): Promise<Tokens | null>; save(t: Tokens | null): Promise<void> }
+export interface Me { userId: string; email: string; emailVerified: boolean; teamId: string | null }
+export type Query = Record<string, string | number | boolean | undefined>;
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+export function memoryStore(): TokenStore {
+  let t: Tokens | null = null;
+  return { load: async () => t, save: async (n) => { t = n; } };
+}
+
+export function queryString(q?: Query): string {
+  const parts = Object.entries(q ?? {}).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
+  return parts.length ? `?${parts.join("&")}` : "";
+}
+
+interface Options { baseUrl: string; store?: TokenStore; fetchImpl?: typeof fetch }
+
+export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }: Options) {
+  let tokens: Tokens | null = null;
+  let loaded = false;
+  let teamId: string | null = null;
+  let refreshing: Promise<boolean> | null = null;
+
+  const setTokens = async (t: Tokens | null) => { tokens = t; await store.save(t); };
+  const adopt = (p: TokenPair) => setTokens({ accessToken: p.accessToken, refreshToken: p.refreshToken });
+
+  async function send(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, auth = true): Promise<Response> {
+    const h: Record<string, string> = { Accept: "application/json", ...headers };
+    if (body !== undefined) h["Content-Type"] = "application/json";
+    if (auth && tokens) h.Authorization = `Bearer ${tokens.accessToken}`;
+    return fetchImpl(`${baseUrl}${path}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+  }
+
+  function refresh(): Promise<boolean> {
+    refreshing ??= (async () => {
+      if (!tokens) return false;
+      const res = await send("POST", "/auth/refresh", { refreshToken: tokens.refreshToken }, {}, false);
+      if (!res.ok) { await setTokens(null); return false; }
+      await adopt((await res.json()) as TokenPair);
+      return true;
+    })().finally(() => { refreshing = null; });
+    return refreshing;
+  }
+
+  async function request<T>(method: string, path: string, body?: unknown, headers?: Record<string, string>, auth = true): Promise<T> {
+    await load();
+    let res = await send(method, path, body, headers, auth);
+    if (res.status === 401 && auth && tokens && (await refresh())) res = await send(method, path, body, headers, auth);
+    if (!res.ok) {
+      const j = (await res.json().catch(() => ({}))) as { message?: string | string[] };
+      throw new ApiError(res.status, (Array.isArray(j.message) ? j.message[0] : j.message) ?? `Request failed (${res.status})`);
+    }
+    return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+  }
+
+  async function load() {
+    if (loaded) return;
+    loaded = true;
+    tokens = await store.load();
+  }
+
+  /** After sign-in, make sure the session has an active team (the team routes need one). */
+  async function settle(p: TokenPair): Promise<Me> {
+    await adopt(p);
+    let me = await request<Me>("GET", "/auth/me");
+    if (!me.teamId) {
+      const teams = await request<TeamSummary[]>("GET", "/teams");
+      const first = teams[0];
+      if (!first) throw new ApiError(403, "This account has no company yet. Create one on the web app.");
+      await adopt(await request<TokenPair>("POST", `/teams/${first.id}/switch`));
+      me = await request<Me>("GET", "/auth/me");
+    }
+    teamId = me.teamId;
+    return me;
+  }
+
+  const team = (path: string): string => {
+    if (!teamId) throw new ApiError(401, "Sign in first");
+    return `/teams/${teamId}${path}`;
+  };
+
+  return {
+    /** Restore a saved session; null when signed out. */
+    async restore(): Promise<Me | null> {
+      await load();
+      if (!tokens) return null;
+      try {
+        const me = await request<Me>("GET", "/auth/me");
+        teamId = me.teamId;
+        return me.teamId ? me : null;
+      } catch { return null; }
+    },
+    login: async (email: string, password: string, device = "mobile") => settle(await request<TokenPair>("POST", "/auth/login", { email, password, device }, undefined, false)),
+    requestOtp: (email: string) => request<void>("POST", "/auth/otp/request", { email }, undefined, false),
+    verifyOtp: async (email: string, code: string, device = "mobile") => settle(await request<TokenPair>("POST", "/auth/otp/verify", { email, code, device }, undefined, false)),
+    async logout() {
+      try { await request<void>("POST", "/auth/logout"); } catch { /* already signed out */ }
+      teamId = null;
+      await setTokens(null);
+    },
+    me: () => request<Me>("GET", "/auth/me"),
+    teams: () => request<TeamSummary[]>("GET", "/teams"),
+    /** Calls under the active team: /teams/:tid + path. */
+    get: <T>(path: string, q?: Query) => request<T>("GET", team(path) + queryString(q)),
+    post: <T>(path: string, body?: unknown, idempotencyKey?: string) => request<T>("POST", team(path), body ?? {}, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined),
+    put: <T>(path: string, body: unknown) => request<T>("PUT", team(path), body),
+  };
+}

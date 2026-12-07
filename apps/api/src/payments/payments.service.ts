@@ -4,6 +4,7 @@ import { r2, type AccountBalance, type BankEntry, type DayBook, type DayBookRow,
 import { Db } from "../db/db.service";
 import { CompanyService } from "../settings/company.service";
 import { AuditService } from "../audit/audit.service";
+import { CommissionService } from "../commission/commission.service";
 import type { Ctx } from "../sales/sales.service";
 
 type Book = "gst" | "ch";
@@ -12,7 +13,7 @@ interface PayIn { kind: "receipt" | "payment"; mode?: string; reference?: string
 
 @Injectable()
 export class PaymentsService {
-  constructor(private readonly db: Db, private readonly company: CompanyService, private readonly audit: AuditService) {}
+  constructor(private readonly db: Db, private readonly company: CompanyService, private readonly audit: AuditService, private readonly commission: CommissionService) {}
 
   private needBook(book: Book, ctx: Ctx) { if (book === "ch" && !ctx.ch) throw new ForbiddenException("The CH book needs the CH right"); }
 
@@ -34,8 +35,11 @@ export class PaymentsService {
   }
 
   private async insertAllocs(teamId: string, book: Book, paymentId: string, a: { target: string; id: string; amount: number }[]) {
-    for (const x of a) await this.db.q(`INSERT INTO payment_allocations (team_id, book, payment_id, invoice_id, opening_id, amount) VALUES ($1,$2,$3,$4,$5,$6)`,
-      [teamId, book, paymentId, x.target === "invoice" ? x.id : null, x.target === "opening" ? x.id : null, x.amount]);
+    for (const x of a) {
+      await this.db.q(`INSERT INTO payment_allocations (team_id, book, payment_id, invoice_id, opening_id, amount) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [teamId, book, paymentId, x.target === "invoice" ? x.id : null, x.target === "opening" ? x.id : null, x.amount]);
+      if (x.target === "invoice") await this.commission.earnOnAllocation(teamId, paymentId, x.id, x.amount, null); // agent commission is earned as the customer pays
+    }
   }
 
   /** One amount, applied to the oldest bills first. What is left over stays as an advance on the party. */
@@ -86,6 +90,7 @@ export class PaymentsService {
     if (p.status === "cancelled") throw new ConflictException("Already cancelled");
     if (p.book === "ch" && !ctx.chManager) throw new ForbiddenException("Only a CH manager can cancel a CH payment");
     await this.db.q("UPDATE payments SET status = 'cancelled', cancel_reason = $2, advance_left = 0 WHERE id = $1", [id, reason]);
+    await this.commission.reverseForPayment(ctx.teamId, id, "Receipt cancelled");
     await this.audit.log(ctx.teamId, ctx.userId, "cancel", "payment", id, reason, p.book);
     return this.get(id);
   }
@@ -153,6 +158,7 @@ export class PaymentsService {
     if (status === "bounced") {
       if (p.book === "ch" && !ctx.chManager) throw new ForbiddenException("Only a CH manager can bounce a CH cheque");
       await this.db.q("UPDATE payments SET cheque_status = 'bounced', status = 'cancelled', cancel_reason = 'Cheque bounced', advance_left = 0 WHERE id = $1", [id]);
+      await this.commission.reverseForPayment(ctx.teamId, id, "Cheque bounced");
       await this.audit.log(ctx.teamId, ctx.userId, "cancel", "payment", id, "Cheque bounced", p.book);
     } else await this.db.q("UPDATE payments SET cheque_status = 'cleared' WHERE id = $1", [id]);
     return this.get(id);

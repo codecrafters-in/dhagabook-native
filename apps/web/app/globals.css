@@ -564,3 +564,6 @@ button{font-family:inherit}
 @media(max-width:1000px){.sl-form,.sl-pos{grid-template-columns:minmax(0,1fr)}}
 .tb .rowbtn svg{transform:rotate(90deg)}
 .tw{position:relative}
+
+/* agents / commission */
+.ag-add{display:flex;align-items:flex-end}

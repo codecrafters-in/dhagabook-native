@@ -1,10 +1,10 @@
-import { Text, View } from "react-native";
-import { tokens } from "@dhagabook/ui";
+import { useEffect } from "react";
+import { ActivityIndicator, View } from "react-native";
+import { router } from "expo-router";
+import { api } from "../lib/client";
+import { t } from "../lib/ui";
 
-export default function Home() {
-  return (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: tokens.color.bg }}>
-      <Text style={{ color: tokens.color.text, fontSize: 20 }}>Dhagabook</Text>
-    </View>
-  );
+export default function Start() {
+  useEffect(() => { void api.restore().then((me) => router.replace(me ? "/home" : "/login")); }, []);
+  return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: t.bg }}><ActivityIndicator color={t.primary} /></View>;
 }
