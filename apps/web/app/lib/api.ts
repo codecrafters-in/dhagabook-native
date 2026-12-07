@@ -1,0 +1,75 @@
+import type { TeamSummary, TokenPair } from "@dhagabook/shared";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+const KEY = "dhagabook.tokens";
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+// Test-phase storage. Moves to httpOnly cookies behind the same-site proxy before real customers use it.
+export const tokens = {
+  get(): TokenPair | null { try { return JSON.parse(localStorage.getItem(KEY) ?? "null"); } catch { return null; } },
+  set(t: TokenPair) { localStorage.setItem(KEY, JSON.stringify(t)); },
+  clear() { localStorage.removeItem(KEY); },
+};
+
+async function raw(path: string, init: RequestInit, token?: string): Promise<Response> {
+  return fetch(`${API_URL}${path}`, {
+    ...init,
+    signal: AbortSignal.timeout(15_000),
+    headers: { ...(init.body ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+  });
+}
+
+async function parse<T>(r: Response): Promise<T> {
+  if (r.status === 204) return undefined as T;
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const m = (body as { message?: unknown }).message;
+    throw new ApiError(r.status, typeof m === "string" ? m : r.status === 429 ? "Too many attempts. Try again in a minute." : "Something went wrong");
+  }
+  return body as T;
+}
+
+let refreshing: Promise<TokenPair | null> | null = null;
+function refresh(): Promise<TokenPair | null> {
+  // One refresh at a time: refresh tokens rotate, so parallel calls would trip reuse detection.
+  refreshing ??= (async () => {
+    const t = tokens.get();
+    if (!t) return null;
+    try {
+      const n = await parse<TokenPair>(await raw("/auth/refresh", { method: "POST", body: JSON.stringify({ refreshToken: t.refreshToken }) }));
+      tokens.set(n);
+      return n;
+    } catch { tokens.clear(); return null; }
+  })().finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+export async function api<T = void>(path: string, opts: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
+  const init = { method: opts.method ?? (opts.body ? "POST" : "GET"), body: opts.body ? JSON.stringify(opts.body) : undefined };
+  if (!opts.auth) return parse<T>(await raw(path, init));
+  let t = tokens.get();
+  if (!t) throw new ApiError(401, "Please sign in");
+  let r = await raw(path, init, t.accessToken);
+  if (r.status === 401 && (t = await refresh())) r = await raw(path, init, t.accessToken);
+  return parse<T>(r);
+}
+
+export const auth = {
+  async signUp(b: { email: string; password: string; name: string }) { tokens.set(await api<TokenPair>("/auth/signup", { body: b })); },
+  async logIn(b: { email: string; password: string }) { tokens.set(await api<TokenPair>("/auth/login", { body: b })); },
+  async logOut() { try { await api("/auth/logout", { method: "POST", auth: true }); } finally { tokens.clear(); } },
+  me: () => api<{ userId: string; email: string; emailVerified: boolean; teamId: string | null }>("/auth/me", { auth: true }),
+};
+
+export const teams = {
+  list: () => api<TeamSummary[]>("/teams", { auth: true }),
+  async create(name: string) {
+    const r = await api<TokenPair & { team: TeamSummary }>("/teams", { body: { name }, auth: true });
+    tokens.set({ accessToken: r.accessToken, refreshToken: r.refreshToken, expiresIn: r.expiresIn });
+    return r.team;
+  },
+  async switchTo(id: string) { tokens.set(await api<TokenPair>(`/teams/${id}/switch`, { method: "POST", auth: true })); },
+};

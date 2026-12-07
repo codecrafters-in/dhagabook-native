@@ -1,0 +1,49 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+
+// S1-AT-06. Runs against the production build with the API mocked, so it needs no database.
+const tokenPair = { accessToken: "a", refreshToken: "r", expiresIn: 900 };
+
+test.beforeEach(async ({ page }) => {
+  let hasTeam = false;
+  await page.route("**/auth/signup", (r) => r.fulfill({ json: tokenPair }));
+  await page.route("**/auth/login", (r) => r.fulfill({ status: 401, json: { message: "Wrong email or password" } }));
+  await page.route("**/auth/me", (r) => r.fulfill({ json: { userId: "u", email: "asha@example.com", emailVerified: false, teamId: hasTeam ? "t1" : null } }));
+  await page.route("**/teams", (r) => {
+    if (r.request().method() === "POST") { hasTeam = true; return r.fulfill({ json: { ...tokenPair, team: { id: "t1", name: "Asha Textiles", role: "owner" } } }); }
+    return r.fulfill({ json: hasTeam ? [{ id: "t1", name: "Asha Textiles", role: "owner" }] : [] });
+  });
+});
+
+test("sign up, create a team, land in the app", async ({ page }) => {
+  await page.goto("/signup");
+  await page.getByLabel("Your name").fill("Asha");
+  await page.getByLabel("Email").fill("asha@example.com");
+  await page.getByLabel("Password").fill("a-long-password-1");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("heading", { name: "Create your team" })).toBeVisible();
+  await page.getByLabel("New team name").fill("Asha Textiles");
+  await page.getByRole("button", { name: "Create team" }).click();
+  await expect(page.getByRole("heading", { name: "Asha Textiles" })).toBeVisible();
+});
+
+test("wrong password shows an error, not a crash", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Email").fill("asha@example.com");
+  await page.getByLabel("Password").fill("nope");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.locator("p[role=alert]")).toHaveText("Wrong email or password");
+});
+
+test("signed-out visitors are sent to sign in", async ({ page }) => {
+  await page.goto("/app");
+  await expect(page).toHaveURL(/\/login$/);
+});
+
+for (const path of ["/login", "/signup", "/forgot"]) {
+  test(`no accessibility violations or sideways overflow on ${path}`, async ({ page }) => {
+    await page.goto(path);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
+  });
+}
