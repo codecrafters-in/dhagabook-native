@@ -7,3 +7,5 @@ export * from "./masters";
 export * from "./numbering";
 export * from "./ean";
 export * from "./products";
+export * from "./gstin";
+export * from "./parties";

@@ -46,7 +46,7 @@ afterAll(async () => { await api.app.close(); });
 
 describe("cross-tenant replay", () => {
   it("finds the tenant routes (guards against the harness silently testing nothing)", () => {
-    expect(discoverTenantRoutes(api).length).toBeGreaterThanOrEqual(30);
+    expect(discoverTenantRoutes(api).length).toBeGreaterThanOrEqual(42);
   });
 
   it("team A's token gets 404 on every tenant route when pointed at team B's ids, and B is untouched", async () => {
@@ -54,7 +54,10 @@ describe("cross-tenant replay", () => {
     const bProd = (await api.call<{ id: string; variants: { id: string }[] }>("POST", `/teams/${B.teamId}/products`, { token: B.token, body: { designNo: "XT-1", name: "Probe", sizeIds: [bSize] } })).body;
     const bImg = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/products/${bProd.id}/images`, { token: B.token, raw: { type: "image/png", data: await sharp({ create: { width: 8, height: 8, channels: 3, background: "#f00" } }).png().toBuffer() } })).body.id;
     const bList = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/pricelists`, { token: B.token, body: { name: "PL" } })).body.id;
-    const fill: Record<string, string> = { ":id": B.teamId, ":tid": B.teamId, ":userId": B.userId, ":kind": "sizes", ":itemId": bSize, ":pid": bProd.id, ":vid": bProd.variants[0]!.id, ":imageId": bImg, ":plid": bList };
+    const bParty = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/parties`, { token: B.token, body: { name: "B Customer", kinds: ["customer"], phone: "9000000001" } })).body.id;
+    const bOpen = (await api.call<{ openings: { id: string }[] }>("POST", `/teams/${B.teamId}/parties/${bParty}/openings`, { token: B.token, body: { type: "receivable", amount: 100, billDate: "2026-01-01" } })).body.openings[0]!.id;
+    const bAcc = (await api.call<{ id: string }[]>("POST", `/teams/${B.teamId}/accounts`, { token: B.token, body: { name: "B Cash", kind: "cash" } })).body[0]!.id;
+    const fill: Record<string, string> = { ":partyId": bParty, ":openingId": bOpen, ":accountId": bAcc, ":id": B.teamId, ":tid": B.teamId, ":userId": B.userId, ":kind": "sizes", ":itemId": bSize, ":pid": bProd.id, ":vid": bProd.variants[0]!.id, ":imageId": bImg, ":plid": bList };
     const before = (await api.call("GET", `/teams/${B.teamId}/members`, { token: B.token })).body;
     const failures: string[] = [];
     for (const r of discoverTenantRoutes(api)) {
@@ -70,6 +73,7 @@ describe("cross-tenant replay", () => {
     expect(failures).toEqual([]);
     expect((await api.call("GET", `/teams/${B.teamId}/members`, { token: B.token })).body).toEqual(before);
     expect((await api.call<{ items: unknown[] }>("GET", `/teams/${B.teamId}/products`, { token: B.token })).body.items).toHaveLength(1); // nothing of B's was deleted
+    expect((await api.call<{ items: unknown[] }>("GET", `/teams/${B.teamId}/parties`, { token: B.token })).body.items).toHaveLength(1);
   });
 
   it("without a token every tenant route is 401", async () => {
