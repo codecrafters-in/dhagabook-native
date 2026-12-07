@@ -17,15 +17,17 @@ import { ProductsService } from "./catalog/products.service";
 import { CompanyService } from "./settings/company.service";
 import { MastersService } from "./settings/masters.service";
 import { SettingsController } from "./settings/settings.controller";
+import { StockController } from "./stock/stock.controller";
+import { StockService } from "./stock/stock.service";
 import { TeamsController } from "./teams/teams.controller";
 import { TeamsService } from "./teams/teams.service";
 
 @Module({
-  controllers: [HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController],
+  controllers: [HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController],
   providers: [
     { provide: CONFIG, useFactory: () => loadConfig() },
     { provide: MAILER, inject: [Db], useFactory: (db: Db) => (process.env.DEV_MAILBOX === "true" ? new DbMailer(db) : new ConsoleMailer()) },
-    Db, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, ProductsService, PricelistsService, PartiesService,
+    Db, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, ProductsService, PricelistsService, PartiesService, StockService,
   ],
 })
 export class AppModule {}

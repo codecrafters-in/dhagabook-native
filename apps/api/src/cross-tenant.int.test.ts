@@ -57,7 +57,7 @@ describe("cross-tenant replay", () => {
     const bParty = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/parties`, { token: B.token, body: { name: "B Customer", kinds: ["customer"], phone: "9000000001" } })).body.id;
     const bOpen = (await api.call<{ openings: { id: string }[] }>("POST", `/teams/${B.teamId}/parties/${bParty}/openings`, { token: B.token, body: { type: "receivable", amount: 100, billDate: "2026-01-01" } })).body.openings[0]!.id;
     const bAcc = (await api.call<{ id: string }[]>("POST", `/teams/${B.teamId}/accounts`, { token: B.token, body: { name: "B Cash", kind: "cash" } })).body[0]!.id;
-    const fill: Record<string, string> = { ":partyId": bParty, ":openingId": bOpen, ":accountId": bAcc, ":id": B.teamId, ":tid": B.teamId, ":userId": B.userId, ":kind": "sizes", ":itemId": bSize, ":pid": bProd.id, ":vid": bProd.variants[0]!.id, ":imageId": bImg, ":plid": bList };
+    const fill: Record<string, string> = { ":partyId": bParty, ":openingId": bOpen, ":accountId": bAcc, ":id": B.teamId, ":tid": B.teamId, ":userId": B.userId, ":kind": "sizes", ":itemId": bSize, ":pid": bProd.id, ":vid": bProd.variants[0]!.id, ":imageId": bImg, ":plid": bList, ":docId": bList, ":bundleId": bList };
     const before = (await api.call("GET", `/teams/${B.teamId}/members`, { token: B.token })).body;
     const failures: string[] = [];
     for (const r of discoverTenantRoutes(api)) {

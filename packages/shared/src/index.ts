@@ -9,3 +9,4 @@ export * from "./ean";
 export * from "./products";
 export * from "./gstin";
 export * from "./parties";
+export * from "./stock";
