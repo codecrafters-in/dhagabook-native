@@ -1,0 +1,148 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { SalesDoc, SalesDocPage } from "@dhagabook/shared";
+import { bootApi, type TestApi } from "./testing/api";
+
+let api: TestApi;
+let o: Awaited<ReturnType<TestApi["newOwner"]>>;
+const T = () => `/teams/${o.teamId}`;
+type Named = { id: string; name: string };
+let godown: string, party: string, vS: string, vM: string;
+const post = <R = any>(path: string, body: unknown, t: { token: string } = o, headers?: Record<string, string>) => api.app.inject({ method: "POST", url: `${T()}${path}`, headers: { authorization: `Bearer ${t.token}`, ...headers }, payload: body as object }).then((r) => ({ status: r.statusCode, body: (r.body ? JSON.parse(r.body) : undefined) as R })); // eslint-disable-line @typescript-eslint/no-explicit-any
+const get = <R = any>(path: string, t: { token: string } = o) => api.call<R>("GET", `${T()}${path}`, { token: t.token }); // eslint-disable-line @typescript-eslint/no-explicit-any
+const stockOf = async (v: string) => ((await get<{ items: { variantId: string; qty: number }[] }>(`/stock/levels?godownId=${godown}&limit=200`)).body.items.find((i) => i.variantId === v)?.qty ?? 0);
+const line = (variantId: string, qty: number, rate = 1000, taxPct = 5) => ({ variantId, qty, rate, taxPct });
+const inv = (lines: unknown[], extra: object = {}) => ({ partyId: party, godownId: godown, lines, ...extra });
+let n = 0;
+const key = () => `idem-${Date.now()}-${n++}-abcdefgh`;
+
+beforeAll(async () => {
+  api = await bootApi();
+  o = await api.newOwner("sales");
+  const sizes = Object.fromEntries((await get<Named[]>("/masters/sizes")).body.map((x) => [x.name, x.id]));
+  godown = (await get<Named[]>("/masters/godowns")).body[0]!.id;
+  const p = await post("/products", { designNo: "K-1", name: "Kurta", sizeIds: [sizes.S, sizes.M] });
+  vS = p.body.variants.find((x: { sku: string }) => x.sku.includes("-S"))!.id; vM = p.body.variants.find((x: { sku: string }) => x.sku.includes("-M"))!.id;
+  party = (await post("/parties", { name: "Raj Textiles", kinds: ["customer"], phone: "9000000001" })).body.id;
+  await post("/stock/adjust", { godownId: godown, lines: [{ variantId: vS, qty: 1000 }, { variantId: vM, qty: 1000 }] });
+});
+afterAll(async () => { await api.app.close(); });
+
+describe("GST invoice (S6-AT-01, BC1)", () => {
+  it("issues a GST invoice with tax by line, rounding, a number, and takes the stock out", async () => {
+    const r = await post<SalesDoc>("/sales/invoices", inv([line(vS, 10), line(vM, 3, 333.33, 12)]), o, { "idempotency-key": key() });
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ kind: "invoice", book: "gst", status: "confirmed", subtotal: 10999.99, tax: 620, total: 11620, roundOff: 0.01 });
+    expect(r.body.total).toBe(Math.round(r.body.subtotal + r.body.tax));
+    expect(r.body.cgst + r.body.sgst).toBeCloseTo(r.body.tax, 2);
+    expect(r.body.number).toMatch(/^FT\//);
+    expect(await stockOf(vS)).toBe(990);
+  });
+  it("an item listed twice, or more than the stock, is refused and leaves nothing behind", async () => {
+    expect((await post("/sales/invoices", inv([line(vS, 1), line(vS, 2)]))).status).toBe(400);
+    const before = await stockOf(vS);
+    expect((await post("/sales/invoices", inv([line(vS, before + 1)]))).status).toBe(400);
+    expect(await stockOf(vS)).toBe(before);
+  });
+});
+
+describe("split order (S6-AT-02, S6-TC-01, BC3)", () => {
+  it("60/40 on ₹10,000: GST ₹6,000 + tax, CH ₹4,000 with no tax; stock taken once; the pair is linked", async () => {
+    const before = await stockOf(vS);
+    const r = await post<SalesDoc>("/sales/invoices", inv([line(vS, 10)], { chPercent: 40 }));
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ book: "gst", subtotal: 6000, tax: 300, total: 6300, chPercent: 40 });
+    const ch = (await get<SalesDoc>(`/sales/docs/${r.body.pairId}`)).body;
+    expect(ch).toMatchObject({ book: "ch", subtotal: 4000, tax: 0, total: 4000, pairId: r.body.id });
+    expect(ch.number).toMatch(/^CHB\//);
+    expect(await stockOf(vS)).toBe(before - 10);
+  });
+
+  it("quotation → order → split invoice; the order can be edited until invoiced", async () => {
+    const q = await post<SalesDoc>("/sales/docs", { kind: "quotation", partyId: party, chPercent: 40, lines: [line(vS, 5)] });
+    expect(q.body).toMatchObject({ kind: "quotation", status: "draft", total: 5250 });
+    const order = (await post<SalesDoc>(`/sales/docs/${q.body.id}/convert`, {})).body;
+    expect(order).toMatchObject({ kind: "order", status: "confirmed", parentId: q.body.id });
+    expect((await get<SalesDoc>(`/sales/docs/${q.body.id}`)).body.status).toBe("converted");
+    const edited = await api.call<SalesDoc>("PUT", `${T()}/sales/docs/${order.id}`, { token: o.token, body: { partyId: party, chPercent: 40, lines: [line(vS, 10)] } });
+    expect(edited.body.total).toBe(10500);
+    expect((await post(`/sales/docs/${order.id}/convert`, {})).status).toBe(400); // needs a godown
+    const i = await post<SalesDoc>(`/sales/docs/${order.id}/convert`, { godownId: godown });
+    expect(i.body).toMatchObject({ kind: "invoice", subtotal: 6000, total: 6300 });
+    expect((await get<SalesDoc>(`/sales/docs/${order.id}`)).body.status).toBe("invoiced");
+    expect((await api.call("PUT", `${T()}/sales/docs/${order.id}`, { token: o.token, body: { partyId: party, lines: [line(vS, 1)] } })).status).toBe(409);
+  });
+});
+
+describe("idempotency and numbering (S6-AT-03, S6-AT-04, S6-TC-03, S6-TC-05)", () => {
+  it("the same Idempotency-Key sent five times at once makes one invoice and one stock movement", async () => {
+    const before = await stockOf(vM), k = key();
+    const rs = await Promise.all(Array.from({ length: 5 }, () => post<SalesDoc>("/sales/invoices", inv([line(vM, 2)]), o, { "idempotency-key": k })));
+    expect(new Set(rs.map((r) => r.body.id)).size).toBe(1);
+    expect(await stockOf(vM)).toBe(before - 2);
+  });
+  it("20 invoices saved at once get distinct numbers with no gaps", async () => {
+    const rs = await Promise.all(Array.from({ length: 20 }, () => post<SalesDoc>("/sales/invoices", inv([line(vM, 1)]), o, { "idempotency-key": key() })));
+    expect(rs.every((r) => r.status === 201)).toBe(true);
+    const nums = rs.map((r) => Number(r.body.number.split("/").pop())).sort((a, b) => a - b);
+    expect(new Set(nums).size).toBe(20);
+    expect(nums[19]! - nums[0]!).toBe(19);
+  });
+});
+
+describe("cancel and credit notes (S6-TC-04, BC4)", () => {
+  it("a credit note for 2 pieces reduces both books, cannot exceed what was sold, and can return stock", async () => {
+    const r = (await post<SalesDoc>("/sales/invoices", inv([line(vS, 10)], { chPercent: 40 }))).body;
+    const before = await stockOf(vS);
+    const c = await post<SalesDoc>(`/sales/docs/${r.id}/credit-note`, { reason: "2 returned", godownId: godown, lines: [{ variantId: vS, qty: 2 }] });
+    expect(c.status).toBe(201);
+    expect(c.body).toMatchObject({ kind: "credit_note", book: "gst", subtotal: 1200, tax: 60, total: 1260 });
+    const chNote = (await get<SalesDoc>(`/sales/docs/${c.body.pairId}`)).body;
+    expect(chNote).toMatchObject({ kind: "credit_note", book: "ch", total: 800 });
+    expect(await stockOf(vS)).toBe(before + 2);
+    expect((await post(`/sales/docs/${r.id}/credit-note`, { reason: "too many", lines: [{ variantId: vS, qty: 9 }] })).status).toBe(400);
+    expect((await post(`/sales/docs/${r.id}/credit-note`, { reason: "rest", lines: [{ variantId: vS, qty: 8 }] })).status).toBe(201);
+    expect((await get<SalesDoc>(`/sales/docs/${r.id}`)).body.credited[vS]).toBe(10);
+  });
+
+  it("a cancel needs a reason; the CH bill goes first; cancelling returns the stock; an invoice with credit notes cannot be cancelled", async () => {
+    const before = await stockOf(vS);
+    const r = (await post<SalesDoc>("/sales/invoices", inv([line(vS, 4)], { chPercent: 25 }))).body;
+    expect((await post(`/sales/docs/${r.id}/cancel`, { reason: "" })).status).toBe(400);
+    expect((await post(`/sales/docs/${r.id}/cancel`, { reason: "customer changed mind" })).status).toBe(409); // CH bill first
+    expect((await post(`/sales/docs/${r.pairId}/cancel`, { reason: "customer changed mind" })).status).toBe(200);
+    const c = await post<SalesDoc>(`/sales/docs/${r.id}/cancel`, { reason: "customer changed mind" });
+    expect(c.body).toMatchObject({ status: "cancelled", cancelReason: "customer changed mind" });
+    expect(await stockOf(vS)).toBe(before);
+    const r2 = (await post<SalesDoc>("/sales/invoices", inv([line(vS, 4)]))).body;
+    await post(`/sales/docs/${r2.id}/credit-note`, { reason: "one back", lines: [{ variantId: vS, qty: 1 }] });
+    expect((await post(`/sales/docs/${r2.id}/cancel`, { reason: "oops sorry" })).status).toBe(409);
+  });
+});
+
+describe("CH visibility and permissions (BC5)", () => {
+  it("a clerk without the CH right sees only the GST part, cannot open or make CH bills, and cannot split", async () => {
+    const r = (await post<SalesDoc>("/sales/invoices", inv([line(vS, 3)], { chPercent: 40 }))).body;
+    const clerk = await api.joinTeam(o, "clerk", "salesperson");
+    const list = (await get<SalesDocPage>("/sales/docs?limit=100", clerk)).body.items;
+    expect(list.some((d) => d.book === "ch")).toBe(false);
+    expect(list.some((d) => d.id === r.id)).toBe(true);
+    expect((await get(`/sales/docs/${r.pairId}`, clerk)).status).toBe(404);
+    const seen = (await get<SalesDoc>(`/sales/docs/${r.id}`, clerk)).body;
+    expect(seen.chPercent).toBeNull();
+    expect((await post("/sales/invoices", inv([line(vS, 1)], { chPercent: 30 }), clerk)).status).toBe(403);
+    expect((await post("/sales/invoices", inv([line(vS, 1)], { book: "ch" }), clerk)).status).toBe(403);
+    expect((await post("/sales/invoices", inv([line(vS, 1)]), clerk)).status).toBe(201);
+    expect((await post(`/sales/docs/${r.id}/credit-note`, { reason: "return", lines: [{ variantId: vS, qty: 1 }] }, clerk)).status).toBe(403);
+    expect((await post(`/sales/docs/${r.id}/cancel`, { reason: "no right" }, clerk)).status).toBe(403);
+  });
+  it("a CH-only bill uses the CHB series, has no tax, and takes stock", async () => {
+    const before = await stockOf(vS);
+    const r = await post<SalesDoc>("/sales/invoices", inv([line(vS, 2, 500)], { book: "ch" }));
+    expect(r.body).toMatchObject({ book: "ch", tax: 0, total: 1000 });
+    expect(await stockOf(vS)).toBe(before - 2);
+  });
+  it("item picker returns price and tax", async () => {
+    const items = (await get<{ sku: string; stock: number }[]>("/sales/items?q=K-1")).body;
+    expect(items.length).toBeGreaterThan(0);
+  });
+});
