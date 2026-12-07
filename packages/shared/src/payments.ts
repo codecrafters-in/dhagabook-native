@@ -28,3 +28,10 @@ export interface AccountBalance { id: string; name: string; kind: "cash" | "bank
 export interface DayBookRow { date: string; kind: string; ref: string; party: string; account: string; accountId: string; inAmt: number; outAmt: number; book: "gst" | "ch" }
 export interface DayBook { rows: DayBookRow[]; totalIn: number; totalOut: number }
 export interface ExpenseItem { id: string; book: "gst" | "ch"; accountId: string; category: string; amount: number; date: string; note: string }
+
+export interface DashboardData {
+  salesToday: number; salesMonth: number; receivable: number; payable: number; cashAndBank: number; negativeStock: number;
+  trend: { date: string; total: number }[]; topDesigns: { designNo: string; name: string; qty: number; amount: number }[];
+}
+export interface SalesByRow { label: string; qty: number; amount: number }
+export interface StockSummaryDesign { productId: string; designNo: string; name: string; total: number; byGodown: Record<string, number> }

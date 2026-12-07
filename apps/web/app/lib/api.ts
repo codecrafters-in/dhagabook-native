@@ -1,4 +1,4 @@
-import type { AccountBalance, DayBook, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, DayBook, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const KEY = "dhagabook.tokens";
@@ -226,4 +226,10 @@ export const payments = {
   addExpense: (tid: string, body: Record<string, unknown>) => api<ExpenseItem[]>(`/teams/${tid}/expenses`, { body, auth: true }),
   transfer: (tid: string, body: Record<string, unknown>) => api<AccountBalance[]>(`/teams/${tid}/account-transfers`, { body, auth: true }),
   dayBook: (tid: string, from: string, to: string, book: string) => api<DayBook>(`/teams/${tid}/reports/daybook?from=${from}&to=${to}${book ? `&book=${book}` : ""}`, { auth: true }),
+};
+
+export const reports = {
+  dashboard: (tid: string, book: string) => api<DashboardData>(`/teams/${tid}/reports/dashboard?book=${book}`, { auth: true }),
+  salesBy: (tid: string, dim: string, from: string, to: string, book: string) => api<SalesByRow[]>(`/teams/${tid}/reports/sales-by?dim=${dim}&from=${from}&to=${to}&book=${book}`, { auth: true }),
+  stock: (tid: string) => api<StockSummaryDesign[]>(`/teams/${tid}/reports/stock`, { auth: true }),
 };
