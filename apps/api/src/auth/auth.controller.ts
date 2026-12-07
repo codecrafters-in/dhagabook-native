@@ -1,0 +1,29 @@
+import { Body, Controller, Get, HttpCode, Post, Req } from "@nestjs/common";
+import { ForgotPasswordSchema, LoginSchema, OtpRequestSchema, OtpVerifySchema, RefreshSchema, ResetPasswordSchema, SignUpSchema } from "@dhagabook/shared";
+import { parse } from "../common/zod";
+import { AuthService } from "./auth.service";
+import { Authed, type AuthedRequest } from "./auth.guard";
+
+@Controller("auth")
+export class AuthController {
+  constructor(private readonly auth: AuthService) {}
+
+  @Post("signup") signUp(@Body() b: unknown) { const x = parse(SignUpSchema, b); return this.auth.signUp(x.email, x.password, x.name); }
+  @Post("login") @HttpCode(200) login(@Body() b: unknown) { const x = parse(LoginSchema, b); return this.auth.login(x.email, x.password, x.device); }
+
+  @Post("otp/request") @HttpCode(204) async otpRequest(@Body() b: unknown) { await this.auth.requestOtp(parse(OtpRequestSchema, b).email, "login"); }
+  @Post("otp/verify") @HttpCode(200) otpVerify(@Body() b: unknown) { const x = parse(OtpVerifySchema, b); return this.auth.verifyOtpLogin(x.email, x.code, x.device); }
+
+  @Post("verify-email") @HttpCode(204) async verifyEmail(@Body() b: unknown) { const x = parse(OtpVerifySchema, b); await this.auth.verifyEmail(x.email, x.code); }
+  @Authed() @Post("resend-verification") @HttpCode(204) async resend(@Req() r: AuthedRequest) { await this.auth.resendVerification(r.auth.userId); }
+
+  @Post("forgot-password") @HttpCode(204) async forgot(@Body() b: unknown) { await this.auth.requestOtp(parse(ForgotPasswordSchema, b).email, "reset_password"); }
+  @Post("reset-password") @HttpCode(204) async reset(@Body() b: unknown) { const x = parse(ResetPasswordSchema, b); await this.auth.resetPassword(x.email, x.code, x.newPassword); }
+
+  @Post("refresh") @HttpCode(200) refresh(@Body() b: unknown) { return this.auth.refresh(parse(RefreshSchema, b).refreshToken); }
+
+  @Authed() @Post("logout") @HttpCode(204) async logout(@Req() r: AuthedRequest) { await this.auth.logout(r.auth.sid); }
+  @Authed() @Post("logout-all") @HttpCode(204) async logoutAll(@Req() r: AuthedRequest) { await this.auth.logoutAll(r.auth.userId); }
+  @Authed() @Get("sessions") sessions(@Req() r: AuthedRequest) { return this.auth.sessions(r.auth.userId, r.auth.sid); }
+  @Authed() @Get("me") me(@Req() r: AuthedRequest) { return { userId: r.auth.userId, email: r.auth.email, emailVerified: r.auth.verified, teamId: r.auth.teamId }; }
+}

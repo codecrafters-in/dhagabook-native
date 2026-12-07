@@ -1,0 +1,30 @@
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import { AcceptInviteSchema, CreateTeamSchema, InviteSchema } from "@dhagabook/shared";
+import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
+import { TenantResource } from "../common/tenant-resource";
+import { parse } from "../common/zod";
+import { TeamsService } from "./teams.service";
+
+const uuid = new ParseUUIDPipe();
+
+@Controller()
+@TeamScoped()
+export class TeamsController {
+  constructor(private readonly teams: TeamsService) {}
+
+  @Post("teams") create(@Req() r: AuthedRequest, @Body() b: unknown) { return this.teams.create(r.auth, parse(CreateTeamSchema, b).name); }
+  @Get("teams") list(@Req() r: AuthedRequest) { return this.teams.list(r.auth); }
+
+  @TenantResource() @Get("teams/:id") get(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.get(r.auth, id); }
+  @TenantResource() @Post("teams/:id/switch") @HttpCode(200) switchTo(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.switchTo(r.auth, id); }
+  @TenantResource() @Get("teams/:id/members") members(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.members(r.auth, id); }
+  @TenantResource() @Post("teams/:id/invites") invite(@Req() r: AuthedRequest, @Param("id", uuid) id: string, @Body() b: unknown) {
+    const x = parse(InviteSchema, b); return this.teams.invite(r.auth, id, x.email, x.role);
+  }
+  @TenantResource() @Delete("teams/:id/members/:userId") @HttpCode(204) async remove(@Req() r: AuthedRequest, @Param("id", uuid) id: string, @Param("userId", uuid) userId: string) {
+    await this.teams.removeMember(r.auth, id, userId);
+  }
+  @TenantResource() @Post("teams/:id/leave") @HttpCode(204) async leave(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { await this.teams.leave(r.auth, id); }
+
+  @Post("invites/accept") @HttpCode(200) accept(@Req() r: AuthedRequest, @Body() b: unknown) { return this.teams.acceptInvite(r.auth, parse(AcceptInviteSchema, b).token); }
+}
