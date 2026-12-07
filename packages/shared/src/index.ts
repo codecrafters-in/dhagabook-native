@@ -11,3 +11,4 @@ export * from "./gstin";
 export * from "./parties";
 export * from "./stock";
 export * from "./sales";
+export * from "./payments";

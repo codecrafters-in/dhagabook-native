@@ -5,6 +5,7 @@ import { Db } from "../db/db.service";
 const DEFAULT_SERIES: Record<string, { pattern: string; resetFy: boolean }> = {
   "quotation/gst": { pattern: "FT/Q/{####}", resetFy: false }, "order/gst": { pattern: "FT/SO/{####}", resetFy: false }, "invoice/gst": { pattern: "FT/{FY}/{####}", resetFy: true },
   "order/ch": { pattern: "CHO/{####}", resetFy: false }, "invoice/ch": { pattern: "CHB/{####}", resetFy: false },
+  "receipt/gst": { pattern: "FT/RC/{####}", resetFy: false }, "receipt/ch": { pattern: "CHR/{####}", resetFy: false }, "payment/gst": { pattern: "FT/PV/{####}", resetFy: false }, "payment/ch": { pattern: "CHP/{####}", resetFy: false },
   "credit_note/gst": { pattern: "FT/CN/{FY}/{####}", resetFy: true }, "credit_note/ch": { pattern: "CHC/{####}", resetFy: false },
 };
 
