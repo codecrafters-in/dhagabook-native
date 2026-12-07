@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { AuditController, AuditService } from "./audit/audit.service";
 import { AuthController } from "./auth/auth.controller";
 import { AuthGuard } from "./auth/auth.guard";
 import { AuthService } from "./auth/auth.service";
@@ -27,11 +28,11 @@ import { TeamsController } from "./teams/teams.controller";
 import { TeamsService } from "./teams/teams.service";
 
 @Module({
-  controllers: [HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController, SalesController, PaymentsController],
+  controllers: [HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController, SalesController, PaymentsController, AuditController],
   providers: [
     { provide: CONFIG, useFactory: () => loadConfig() },
     { provide: MAILER, inject: [Db], useFactory: (db: Db) => (process.env.DEV_MAILBOX === "true" ? new DbMailer(db) : new ConsoleMailer()) },
-    Db, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, ProductsService, PricelistsService, PartiesService, StockService, SalesService, PaymentsService,
+    Db, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, ProductsService, PricelistsService, PartiesService, StockService, SalesService, PaymentsService, AuditService,
   ],
 })
 export class AppModule {}

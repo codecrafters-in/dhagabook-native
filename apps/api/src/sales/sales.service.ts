@@ -4,6 +4,7 @@ import { computeTotals, lineTax, lineTaxable, r2, splitAmount, stateOfGstin, typ
 import { Db } from "../db/db.service";
 import { CompanyService } from "../settings/company.service";
 import { StockService } from "../stock/stock.service";
+import { AuditService } from "../audit/audit.service";
 
 export interface Ctx { userId: string; teamId: string; ch: boolean; chManager: boolean }
 interface InLine { variantId: string; qty: number; rate: number; taxPct: number; taxable?: number }
@@ -14,7 +15,7 @@ const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 
 @Injectable()
 export class SalesService {
-  constructor(private readonly db: Db, private readonly company: CompanyService, private readonly stock: StockService) {}
+  constructor(private readonly db: Db, private readonly company: CompanyService, private readonly stock: StockService, private readonly audit: AuditService) {}
 
   private async party(id: string) {
     const p = await this.db.one<{ id: string; state_code: string | null; is_customer: boolean }>("SELECT id, state_code, is_customer FROM parties WHERE id = $1 AND NOT archived", [id]);
@@ -158,6 +159,7 @@ export class SalesService {
       if (d.parent_id) await this.db.q("UPDATE sales_docs SET status = 'confirmed' WHERE id = $1 AND kind = 'order' AND NOT EXISTS (SELECT 1 FROM sales_docs i WHERE i.parent_id = $1 AND i.kind = 'invoice' AND i.status <> 'cancelled' AND i.id <> $2)", [d.parent_id, id]);
     } else if (d.status === "converted" || d.status === "invoiced") throw new ConflictException("This document has already been used");
     await this.db.q("UPDATE sales_docs SET status = 'cancelled', cancel_reason = $2 WHERE id = $1", [id, reason]);
+    await this.audit.log(ctx.teamId, ctx.userId, "cancel", d.kind, id, reason, d.book);
     return this.get(id, ctx);
   }
 
@@ -189,6 +191,7 @@ export class SalesService {
       const main = await makeFor(inv.id, inv.book, true);
       if (pair && pair.status !== "cancelled") { const p = await makeFor(pair.id, inv.book === "gst" ? "ch" : "gst", true); await this.db.q("UPDATE sales_docs SET pair_id = $2 WHERE id = $1", [main, p]); await this.db.q("UPDATE sales_docs SET pair_id = $2 WHERE id = $1", [p, main]); }
       if (b.godownId) await this.stock.postSale("return", ctx.userId, b.godownId, b.lines, `Credit note: ${b.reason}`);
+      await this.audit.log(ctx.teamId, ctx.userId, "credit_note", "invoice", id, b.reason, inv.book);
       return main;
     });
     return this.get(out, ctx);

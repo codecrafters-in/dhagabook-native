@@ -3,6 +3,7 @@ import { z } from "zod";
 import { r2, type AccountBalance, type DayBook, type DayBookRow, type ExpenseItem, type LedgerRow, type OpenBill, type PaymentInfo, type PaymentItem } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { CompanyService } from "../settings/company.service";
+import { AuditService } from "../audit/audit.service";
 import type { Ctx } from "../sales/sales.service";
 
 type Book = "gst" | "ch";
@@ -11,7 +12,7 @@ interface PayIn { kind: "receipt" | "payment"; partyId: string; accountId: strin
 
 @Injectable()
 export class PaymentsService {
-  constructor(private readonly db: Db, private readonly company: CompanyService) {}
+  constructor(private readonly db: Db, private readonly company: CompanyService, private readonly audit: AuditService) {}
 
   private needBook(book: Book, ctx: Ctx) { if (book === "ch" && !ctx.ch) throw new ForbiddenException("The CH book needs the CH right"); }
 
@@ -84,6 +85,7 @@ export class PaymentsService {
     if (p.status === "cancelled") throw new ConflictException("Already cancelled");
     if (p.book === "ch" && !ctx.chManager) throw new ForbiddenException("Only a CH manager can cancel a CH payment");
     await this.db.q("UPDATE payments SET status = 'cancelled', cancel_reason = $2, advance_left = 0 WHERE id = $1", [id, reason]);
+    await this.audit.log(ctx.teamId, ctx.userId, "cancel", "payment", id, reason, p.book);
     return this.get(id);
   }
 

@@ -17,6 +17,15 @@ export async function configureApp(app: NestFastifyApplication): Promise<void> {
     errorResponseBuilder: () => new HttpException("Too many requests. Slow down and try again shortly.", HttpStatus.TOO_MANY_REQUESTS),
     keyGenerator: (req) => `${req.ip}:${req.url.startsWith("/auth") ? "auth" : "api"}`,
   });
+  app.enableCors({ origin: allowedOrigins(), methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"], allowedHeaders: ["Authorization", "Content-Type", "Idempotency-Key"], maxAge: 600 });
+  // The API only ever returns JSON: tell browsers not to sniff, frame, cache or run anything from it.
+  app.getHttpAdapter().getInstance().addHook("onSend", async (req, reply, payload) => {
+    reply.header("x-content-type-options", "nosniff").header("x-frame-options", "DENY").header("referrer-policy", "no-referrer")
+      .header("content-security-policy", "default-src 'none'; frame-ancestors 'none'").header("strict-transport-security", "max-age=31536000; includeSubDomains")
+      .header("cross-origin-resource-policy", "cross-origin").header("permissions-policy", "camera=(), microphone=(), geolocation=()");
+    if (!req.url.startsWith("/images/") && !reply.hasHeader("cache-control")) reply.header("cache-control", "no-store");
+    return payload;
+  });
   app.getHttpAdapter().getInstance().addContentTypeParser(/^image\/(jpeg|png|webp)$/, { parseAs: "buffer", bodyLimit: MAX_IMAGE_BYTES }, (_req, body, done) => done(null, body));
 }
 
@@ -30,7 +39,6 @@ export function allowedOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
 
 export async function createApp(): Promise<NestFastifyApplication> {
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, fastifyAdapter(), { logger: ["error", "warn"] });
-  app.enableCors({ origin: allowedOrigins(), methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"], allowedHeaders: ["Authorization", "Content-Type"], maxAge: 600 });
   await configureApp(app);
   return app;
 }
