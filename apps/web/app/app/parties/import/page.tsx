@@ -46,7 +46,7 @@ export default function ImportParties() {
         {result && (
           <div style={{ marginTop: 16 }}>
             <Notice>{result.created} new, {result.updated} updated, {result.variants} opening bills added, {result.errors.length} row{result.errors.length === 1 ? "" : "s"} skipped.</Notice>
-            {result.errors.length > 0 && <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Row</th><th>Problem</th></tr></thead><tbody>{result.errors.slice(0, 200).map((e) => <tr key={`${e.row}-${e.message}`}><td>{e.row + 1}</td><td>{e.message}</td></tr>)}</tbody></table></div>}
+            {result.errors.length > 0 && <div className="tbl-wrap" tabIndex={0}><table className="tbl"><thead><tr><th>Row</th><th>Problem</th></tr></thead><tbody>{result.errors.slice(0, 200).map((e) => <tr key={`${e.row}-${e.message}`}><td>{e.row + 1}</td><td>{e.message}</td></tr>)}</tbody></table></div>}
           </div>
         )}
       </section>

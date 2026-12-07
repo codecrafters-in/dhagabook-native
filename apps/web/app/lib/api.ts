@@ -1,4 +1,4 @@
-import type { AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const KEY = "dhagabook.tokens";
@@ -177,4 +177,20 @@ export const parties = {
   createAccount: (tid: string, body: Record<string, unknown>) => api<AccountInfo[]>(`/teams/${tid}/accounts`, { body, auth: true }),
   updateAccount: (tid: string, id: string, body: Record<string, unknown>) => api<AccountInfo[]>(`/teams/${tid}/accounts/${id}`, { method: "PATCH", body, auth: true }),
   removeAccount: (tid: string, id: string) => api(`/teams/${tid}/accounts/${id}`, { method: "DELETE", auth: true }),
+};
+
+export const stock = {
+  summary: (tid: string) => api<StockSummaryRow[]>(`/teams/${tid}/stock/summary`, { auth: true }),
+  levels: (tid: string, f: { godownId?: string; q?: string; cursor?: string }, signal?: AbortSignal) => {
+    const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]); qs.set("limit", "50");
+    return api<StockLevelPage>(`/teams/${tid}/stock/levels?${qs}`, { auth: true, signal });
+  },
+  docs: (tid: string, cursor?: string) => api<{ items: StockDocItem[]; nextCursor: string | null }>(`/teams/${tid}/stock/docs${cursor ? `?cursor=${cursor}` : ""}`, { auth: true }),
+  doc: (tid: string, id: string) => api<StockDoc>(`/teams/${tid}/stock/docs/${id}`, { auth: true }),
+  post: (tid: string, kind: "adjust" | "transfer" | "count", body: Record<string, unknown>) => api<StockDoc>(`/teams/${tid}/stock/${kind}`, { body, auth: true }),
+  settings: (tid: string) => api<{ allowNegative: boolean }>(`/teams/${tid}/stock/settings`, { auth: true }),
+  setSettings: (tid: string, allowNegative: boolean) => api<{ allowNegative: boolean }>(`/teams/${tid}/stock/settings`, { method: "PUT", body: { allowNegative }, auth: true }),
+  bundles: (tid: string) => api<BundleInfo[]>(`/teams/${tid}/bundles`, { auth: true }),
+  createBundle: (tid: string, body: Record<string, unknown>) => api<BundleInfo[]>(`/teams/${tid}/bundles`, { body, auth: true }),
+  bundleMove: (tid: string, id: string, kind: "make" | "open", body: { godownId: string; count: number }) => api<StockDoc>(`/teams/${tid}/bundles/${id}/${kind}`, { body, auth: true }),
 };

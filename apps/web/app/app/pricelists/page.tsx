@@ -40,7 +40,7 @@ export default function Pricelists() {
         {open && (
           <section className="card" aria-labelledby="pi">
             <h2 id="pi" style={{ fontSize: 17, marginBottom: 8 }}>Prices</h2>
-            <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Design</th><th>Name</th><th>Price</th></tr></thead><tbody>{items.map((i) => <tr key={i.productId}><td>{i.designNo}</td><td>{i.name}</td><td>₹{i.price}</td></tr>)}</tbody></table></div>
+            <div className="tbl-wrap" tabIndex={0}><table className="tbl"><thead><tr><th>Design</th><th>Name</th><th>Price</th></tr></thead><tbody>{items.map((i) => <tr key={i.productId}><td>{i.designNo}</td><td>{i.name}</td><td>₹{i.price}</td></tr>)}</tbody></table></div>
             {canEdit && (
               <form className="inline" style={{ marginTop: 12 }} onSubmit={(e) => { e.preventDefault(); void run(async () => {
                 const found = (await catalog.list(s.team.id, { q: add.design })).items.find((p) => p.designNo.toLowerCase() === add.design.trim().toLowerCase());

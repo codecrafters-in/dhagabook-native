@@ -24,7 +24,7 @@ export default function Ageing() {
       </div></div>
       <ErrorText>{error}</ErrorText>
       {!rows ? <div className="card" aria-busy="true"><Skeleton h={120} /></div> : rows.length === 0 ? <div className="card"><p style={{ margin: 0 }}>Nothing outstanding.</p></div> : (
-        <div className="card tbl-wrap"><table className="tbl"><thead><tr><th>Party</th><th className="num">Not due</th><th className="num">1–30</th><th className="num">31–60</th><th className="num">61–90</th><th className="num">90+</th><th className="num">Total</th></tr></thead><tbody>
+        <div className="card tbl-wrap" tabIndex={0}><table className="tbl"><thead><tr><th>Party</th><th className="num">Not due</th><th className="num">1–30</th><th className="num">31–60</th><th className="num">61–90</th><th className="num">90+</th><th className="num">Total</th></tr></thead><tbody>
           {rows.map((r) => <tr key={r.partyId}><td><Link href={`/app/parties/${r.partyId}`}>{r.name}</Link></td><td className="num">{inr(r.notDue)}</td><td className="num">{inr(r.d1_30)}</td><td className="num">{inr(r.d31_60)}</td><td className="num">{inr(r.d61_90)}</td><td className="num">{inr(r.d90)}</td><td className="num"><strong>{inr(r.total)}</strong></td></tr>)}
         </tbody></table></div>
       )}
