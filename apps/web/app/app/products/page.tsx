@@ -64,7 +64,7 @@ export default function Products() {
           ))}
         </div>
       ) : (
-        <div className="card tbl-wrap"><table className="tbl"><thead><tr><th>Design</th><th>Name</th><th>MRP</th><th>Variants</th></tr></thead><tbody>
+        <div className="card tbl-wrap" tabIndex={0}><table className="tbl"><thead><tr><th>Design</th><th>Name</th><th>MRP</th><th>Variants</th></tr></thead><tbody>
           {items.map((p) => <tr key={p.id}><td><Link href={`/app/products/${p.id}`}>{p.designNo}</Link></td><td>{p.name}</td><td>₹{p.mrp}</td><td>{p.variantCount}</td></tr>)}
         </tbody></table></div>
       )}

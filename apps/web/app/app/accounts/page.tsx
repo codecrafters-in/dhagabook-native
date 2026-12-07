@@ -13,7 +13,7 @@ export default function Accounts() {
   const [error, setError] = useState<string>();
   const load = useCallback(() => parties.accounts(s.team.id).then(setList), [s.team.id]);
   useEffect(() => { void load(); }, [load]);
-  const edit = s.can("parties", "edit");
+  const edit = s.can("payments", "edit");
   async function add(e: React.FormEvent) {
     e.preventDefault(); setError(undefined);
     try { setList(await parties.createAccount(s.team.id, { name: f.name, kind: f.kind, book: f.book, openingAmount: Number(f.openingAmount) || 0 })); setF({ ...f, name: "", openingAmount: "0" }); }
@@ -23,7 +23,7 @@ export default function Accounts() {
     <>
       <div className="page-h"><h1>Cash and bank</h1></div>
       <section className="card">
-        <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Name</th><th>Type</th><th>Book</th><th className="num">Opening balance</th><th /></tr></thead><tbody>
+        <div className="tbl-wrap" tabIndex={0}><table className="tbl"><thead><tr><th>Name</th><th>Type</th><th>Book</th><th className="num">Opening balance</th><th /></tr></thead><tbody>
           {list.map((a) => <tr key={a.id} className={a.archived ? "arch" : undefined}><td>{a.name}</td><td>{a.kind}</td><td>{a.book.toUpperCase()}</td><td className="num">{inr(a.openingAmount)}</td><td>{edit && <Button variant="ghost" size="sm" onClick={async () => { try { setList(await parties.updateAccount(s.team.id, a.id, { archived: !a.archived })); } catch (x) { setError(x instanceof ApiError ? x.message : "Failed"); } }}>{a.archived ? "Unarchive" : "Archive"}</Button>}</td></tr>)}
         </tbody></table></div>
         {list.length === 0 && <p className="muted">No accounts yet.</p>}

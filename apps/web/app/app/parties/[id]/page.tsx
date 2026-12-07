@@ -52,7 +52,7 @@ export default function PartyPage() {
       <section className="card" style={{ marginTop: 16 }}>
         <h2 style={{ marginTop: 0 }}>Opening balance</h2>
         <p>To receive: <strong data-testid="receivable">{inr(p.receivable)}</strong> · To pay: <strong data-testid="payable">{inr(p.payable)}</strong></p>
-        {p.openings.length > 0 && <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Bill date</th><th>Type</th><th>Book</th><th>Ref</th><th className="num">Amount</th><th /></tr></thead><tbody>
+        {p.openings.length > 0 && <div className="tbl-wrap" tabIndex={0}><table className="tbl"><thead><tr><th>Bill date</th><th>Type</th><th>Book</th><th>Ref</th><th className="num">Amount</th><th /></tr></thead><tbody>
           {p.openings.map((b) => <tr key={b.id}><td>{b.billDate}</td><td>{b.type}</td><td>{b.book.toUpperCase()}</td><td>{b.ref}</td><td className="num">{inr(b.amount)}</td><td>{edit && <Button variant="ghost" size="sm" onClick={async () => { await parties.removeOpening(s.team.id, b.id); await load(); }}>Remove</Button>}</td></tr>)}
         </tbody></table></div>}
         {edit && (

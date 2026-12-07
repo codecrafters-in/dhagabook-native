@@ -62,7 +62,7 @@ export default function ProductPage() {
       </div>
       <section className="card" style={{ marginTop: 16 }} aria-labelledby="vr">
         <h2 id="vr" style={{ fontSize: 17, marginBottom: 12 }}>Variants ({p.variants.length})</h2>
-        <div className="tbl-wrap"><table className="tbl">
+        <div className="tbl-wrap" tabIndex={0}><table className="tbl">
           <thead><tr><th><span className="sr">Print</span></th><th>Size</th><th>Colour</th><th>SKU</th><th>Barcode (EAN-13)</th><th></th></tr></thead>
           <tbody>{p.variants.map((v) => (
             <tr key={v.id} className={v.archived ? "arch" : undefined}>
