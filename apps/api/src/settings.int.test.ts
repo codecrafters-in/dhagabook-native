@@ -115,7 +115,7 @@ describe("permissions (S2-AT-01, S2-TC-01)", () => {
     const sizeId = (await list("sizes"))[0]!.id;
     const wrong: string[] = [];
     for (const r of routes) {
-      const url = r.path.replace(":tid", owner.teamId).replace(":id", owner.teamId).replace(":kind", "sizes").replace(":itemId", sizeId).replace(":userId", owner.userId);
+      const url = r.path.replace(":tid", owner.teamId).replace(":id", owner.teamId).replace(":kind", "sizes").replace(":itemId", sizeId).replace(":userId", owner.userId).replace(":pid", owner.teamId).replace(":vid", owner.teamId).replace(":imageId", owner.teamId).replace(":plid", owner.teamId);
       for (const role of ROLES.filter((x) => x !== "owner")) {
         const res = await api.call(r.method, url, { token: members[role]!.token, body: r.method === "GET" || r.method === "DELETE" ? undefined : { name: "Probe", rate: 1, days: 1 } });
         const allowed = can(role, r.module, r.action);

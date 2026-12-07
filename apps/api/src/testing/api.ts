@@ -11,8 +11,8 @@ export interface Res<T = any> { status: number; body: T } // eslint-disable-line
 export class TestApi {
   constructor(readonly app: NestFastifyApplication, readonly mailer: CapturingMailer) {}
 
-  async call<T = any>(method: string, url: string, o: { token?: string; body?: unknown } = {}): Promise<Res<T>> { // eslint-disable-line @typescript-eslint/no-explicit-any
-    const res = await this.app.inject({ method: method as "GET", url, headers: o.token ? { authorization: `Bearer ${o.token}` } : {}, ...(o.body !== undefined ? { payload: o.body as object } : {}) });
+  async call<T = any>(method: string, url: string, o: { token?: string; body?: unknown; raw?: { data: Buffer; type: string } } = {}): Promise<Res<T>> { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const res = await this.app.inject({ method: method as "GET", url, headers: { ...(o.token ? { authorization: `Bearer ${o.token}` } : {}), ...(o.raw ? { "content-type": o.raw.type } : {}) }, ...(o.raw ? { payload: o.raw.data } : o.body !== undefined ? { payload: o.body as object } : {}) });
     let body: unknown = res.body;
     try { body = res.body ? JSON.parse(res.body) : undefined; } catch { /* plain text */ }
     return { status: res.statusCode, body: body as T };

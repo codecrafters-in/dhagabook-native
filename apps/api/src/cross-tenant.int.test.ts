@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import sharp from "sharp";
 import { METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants";
 import { ModulesContainer, Reflector } from "@nestjs/core";
 import { RequestMethod } from "@nestjs/common";
@@ -45,12 +46,15 @@ afterAll(async () => { await api.app.close(); });
 
 describe("cross-tenant replay", () => {
   it("finds the tenant routes (guards against the harness silently testing nothing)", () => {
-    expect(discoverTenantRoutes(api).length).toBeGreaterThanOrEqual(14);
+    expect(discoverTenantRoutes(api).length).toBeGreaterThanOrEqual(30);
   });
 
   it("team A's token gets 404 on every tenant route when pointed at team B's ids, and B is untouched", async () => {
     const bSize = (await api.call<{ id: string }[]>("GET", `/teams/${B.teamId}/masters/sizes`, { token: B.token })).body[0]!.id;
-    const fill: Record<string, string> = { ":id": B.teamId, ":tid": B.teamId, ":userId": B.userId, ":kind": "sizes", ":itemId": bSize };
+    const bProd = (await api.call<{ id: string; variants: { id: string }[] }>("POST", `/teams/${B.teamId}/products`, { token: B.token, body: { designNo: "XT-1", name: "Probe", sizeIds: [bSize] } })).body;
+    const bImg = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/products/${bProd.id}/images`, { token: B.token, raw: { type: "image/png", data: await sharp({ create: { width: 8, height: 8, channels: 3, background: "#f00" } }).png().toBuffer() } })).body.id;
+    const bList = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/pricelists`, { token: B.token, body: { name: "PL" } })).body.id;
+    const fill: Record<string, string> = { ":id": B.teamId, ":tid": B.teamId, ":userId": B.userId, ":kind": "sizes", ":itemId": bSize, ":pid": bProd.id, ":vid": bProd.variants[0]!.id, ":imageId": bImg, ":plid": bList };
     const before = (await api.call("GET", `/teams/${B.teamId}/members`, { token: B.token })).body;
     const failures: string[] = [];
     for (const r of discoverTenantRoutes(api)) {
@@ -65,6 +69,7 @@ describe("cross-tenant replay", () => {
     }
     expect(failures).toEqual([]);
     expect((await api.call("GET", `/teams/${B.teamId}/members`, { token: B.token })).body).toEqual(before);
+    expect((await api.call<{ items: unknown[] }>("GET", `/teams/${B.teamId}/products`, { token: B.token })).body.items).toHaveLength(1); // nothing of B's was deleted
   });
 
   it("without a token every tenant route is 401", async () => {
