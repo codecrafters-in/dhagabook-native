@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { StockDoc, StockDocItem } from "@dhagabook/shared";
 import { ApiError, stock } from "../../../lib/api";
 import { Button, ErrorText, Skeleton } from "../../../components/ui";
@@ -14,8 +14,8 @@ export default function History() {
   const [next, setNext] = useState<string | null>(null);
   const [open, setOpen] = useState<StockDoc | null>(null);
   const [error, setError] = useState<string>();
-  const load = (cursor?: string) => stock.docs(s.team.id, cursor).then((p) => { setItems((c) => (cursor && c ? [...c, ...p.items] : p.items)); setNext(p.nextCursor); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load."));
-  useEffect(() => { void load(); }, [s.team.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const load = useCallback((cursor?: string) => stock.docs(s.team.id, cursor).then((p) => { setItems((c) => (cursor && c ? [...c, ...p.items] : p.items)); setNext(p.nextCursor); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load.")), [s.team.id]);
+  useEffect(() => { void load(); }, [load]);
   return (
     <>
       <div className="page-h"><div><p className="muted" style={{ margin: 0 }}><Link href="/app/stock">Stock</Link></p><h1>Stock history</h1></div></div>
