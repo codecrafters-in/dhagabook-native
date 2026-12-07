@@ -195,7 +195,7 @@ export const stock = {
   bundleMove: (tid: string, id: string, kind: "make" | "open", body: { godownId: string; count: number }) => api<StockDoc>(`/teams/${tid}/bundles/${id}/${kind}`, { body, auth: true }),
 };
 
-export interface SalesInLine { variantId: string; qty: number; rate: number; taxPct: number }
+interface SalesInLine { variantId: string; qty: number; rate: number; taxPct: number }
 export const sales = {
   list: (tid: string, f: { kind?: string; q?: string; cursor?: string }, signal?: AbortSignal) => {
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]); qs.set("limit", "30");
