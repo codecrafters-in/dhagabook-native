@@ -323,3 +323,17 @@ test("choose products: a size with no stock can get stock right there", async ({
   await expect(page.getByRole("dialog", { name: /Anarkali Kurti, Silver and size/ }).getByRole("button", { name: "update stock for Anarkali Kurti Silver S" })).toContainText("40 m");
   expect(sent).toMatchObject({ godownId: "g1", lines: [{ variantId: "z1", qty: 40 }] });
 });
+
+test("sales: scan box on the page, each scan adds one piece and warns when stock is short", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [{ variantId: "s1", sku: "S1", label: "AK Red S", designNo: "AK-1", name: "Anarkali Kurti", colour: "Red", size: "S", hex: null, rate: 500, taxPct: 5, stock: 1 }] }));
+  await page.goto("/app/invoices/new");
+  await page.getByLabel("Customer", { exact: true }).click();
+  await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
+  const scan = page.getByLabel("Scan barcode or SKU");
+  await scan.fill("S1"); await scan.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Anarkali Kurti" })).toContainText(": 1");
+  await scan.fill("S1"); await scan.press("Enter");
+  await expect(page.getByLabel("Quantity of Anarkali Kurti Red")).toHaveValue("2");
+  await expect(page.getByRole("status").filter({ hasText: "only 1 in stock" })).toBeVisible();
+});
