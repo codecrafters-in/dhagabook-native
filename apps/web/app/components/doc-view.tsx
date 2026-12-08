@@ -114,6 +114,15 @@ function Inner({ kind }: { kind: DocKind }) {
   const edit = (d.kind === "quotation" && d.status === "draft") || (d.kind === "order" && d.status === "confirmed");
   const live = d.status !== "cancelled";
   const run = async (f: () => Promise<SalesDoc>, go = false) => { setBusy(true); setError(undefined); try { const n = await f(); key.current = crypto.randomUUID(); if (go || n.id !== d.id) r.push(`${NAME[n.kind][2]}/${n.id}`); else setD(n); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second document."); } finally { setBusy(false); } };
+  const orderAndInvoice = async () => {
+    setBusy(true); setError(undefined);
+    let order: SalesDoc | undefined;
+    try {
+      order = await sales.convert(s.team.id, d.id, {}, key.current);
+      await sales.convert(s.team.id, order.id, { godownId }, crypto.randomUUID());
+      key.current = crypto.randomUUID(); r.push(`/app/sales-orders/${order.id}`);
+    } catch (e) { if (order) { r.push(`/app/sales-orders/${order.id}`); return; } setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again."); setBusy(false); }
+  };
   const invoiceHere = async () => {
     setBusy(true); setError(undefined);
     try { await sales.convert(s.team.id, d.id, { godownId }, key.current); key.current = crypto.randomUUID(); await load(); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second invoice."); } finally { setBusy(false); }
@@ -147,7 +156,7 @@ function Inner({ kind }: { kind: DocKind }) {
               {d.kind === "invoice" && live && s.can("sales", "create") && <LinkBtn kind="secondary" href={`/app/credit-notes/new?invoice=${d.id}`}>Make credit note</LinkBtn>}
               {d.kind === "bill" && live && s.can("purchase", "create") && <LinkBtn kind="secondary" href={`/app/debit-notes/new?bill=${d.id}`}>Make debit note</LinkBtn>}
               {d.kind === "invoice" && live && d.outstanding > 0 && <a className="btn secondary" target="_blank" rel="noreferrer" href={`https://wa.me/${digits(d.partyPhone) ? `91${digits(d.partyPhone)}` : ""}?text=${encodeURIComponent(rem)}`}>Send reminder on WhatsApp</a>}
-              {d.kind === "quotation" && d.status === "draft" && s.can("sales", "create") && <Btn busy={busy} onClick={() => void run(() => sales.convert(s.team.id, d.id, {}, key.current), true)}>Convert to order</Btn>}
+              {d.kind === "quotation" && d.status === "draft" && s.can("sales", "create") && <><Btn busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and invoice</Btn><Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.convert(s.team.id, d.id, {}, key.current), true)}>Convert to order only</Btn></>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && godowns.length > 1 && <Sel label="Goods leave from" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && <Btn busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Invoice and deliver{d.chPercent ? " (with CH bill)" : ""}</Btn>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "edit") && <Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.fulfil(s.team.id, d.id, d.fulfil === "ready" ? "to_pack" : "ready"))}>{d.fulfil === "ready" ? "Back to pack" : "Mark packed, ready to ship"}</Btn>}
