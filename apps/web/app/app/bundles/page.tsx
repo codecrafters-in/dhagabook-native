@@ -35,24 +35,24 @@ function AddRoll({ godowns, kind, onClose, onDone }: { godowns: MasterItem[]; ki
   );
 }
 
-type BKind = "colour" | "size";
+type BKind = "colour" | "size" | "mix";
 function MakeBundle({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const s = useSession();
   const [name, setName] = useState(""), [prod, setProd] = useState<ProductDetail | null>(null), [kind, setKind] = useState<BKind>("colour"), [fixed, setFixed] = useState("");
-  const [q, setQ] = useState<Record<string, string>>({});
+  const [q, setQ] = useState<Record<string, string>>({}), [fillAll, setFillAll] = useState("1");
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const live = (prod?.variants ?? []).filter((v) => !v.archived);
   const colours = useMemo(() => [...new Map(live.map((v) => [v.colourId ?? "", v.colour ?? "No colour"]))], [live]);
   const sizes = useMemo(() => [...new Map(live.map((v) => [v.sizeId, v.size]))], [live]);
   // "colour": one colour, a quantity per size. "size": one size, a quantity per colour.
-  const rows = live.filter((v) => (kind === "colour" ? (v.colourId ?? "") === fixed : v.sizeId === fixed));
-  const key = (v: (typeof live)[number]) => (kind === "colour" ? v.sizeId : v.colourId ?? "");
-  const label = (v: (typeof live)[number]) => (kind === "colour" ? v.size : v.colour ?? "No colour");
-  const pick = (k: BKind, d: ProductDetail | null = prod) => { setKind(k); setQ({}); const l = (d?.variants ?? []).filter((v) => !v.archived)[0]; setFixed(k === "colour" ? l?.colourId ?? "" : l?.sizeId ?? ""); };
+  const rows = live.filter((v) => (kind === "mix" ? true : kind === "colour" ? (v.colourId ?? "") === fixed : v.sizeId === fixed));
+  const key = (v: (typeof live)[number]) => (kind === "colour" ? v.sizeId : kind === "size" ? v.colourId ?? "" : `${v.colourId ?? ""}|${v.sizeId}`);
+  const label = (v: (typeof live)[number]) => (kind === "colour" ? v.size : kind === "size" ? v.colour ?? "No colour" : `${v.colour ?? "No colour"} ${v.size}`);
+  const pick = (k: BKind, d: ProductDetail | null = prod) => { setKind(k); setQ({}); const l = (d?.variants ?? []).filter((v) => !v.archived)[0]; setFixed(k === "mix" ? "" : k === "colour" ? l?.colourId ?? "" : l?.sizeId ?? ""); };
   async function save() {
-    const items = rows.filter((v) => Number(q[key(v)]) > 0).map((v) => ({ sizeId: v.sizeId, colourId: kind === "size" ? v.colourId ?? null : null, qty: Math.floor(Number(q[key(v)])) }));
+    const items = rows.filter((v) => Number(q[key(v)]) > 0).map((v) => ({ sizeId: v.sizeId, colourId: kind === "colour" ? null : v.colourId ?? null, qty: Math.floor(Number(q[key(v)])) }));
     if (!prod || !name.trim()) return setError("Enter a name and choose a design");
-    if (!items.length) return setError(kind === "colour" ? "Add the pieces per size" : "Add the pieces per colour");
+    if (!items.length) return setError("Add the pieces for at least one line");
     setBusy(true); setError(undefined);
     try { await stock.createBundle(s.team.id, { name: name.trim(), productId: prod.id, colourId: kind === "colour" ? fixed || null : null, items }); onDone(); } catch (e) { setError(fail(e)); setBusy(false); }
   }
@@ -66,11 +66,13 @@ function MakeBundle({ onClose, onDone }: { onClose: () => void; onDone: () => vo
         <div className="pills" role="group" aria-label="Bundle type">
           <button type="button" aria-pressed={kind === "colour"} onClick={() => pick("colour")}>One colour, all sizes</button>
           <button type="button" aria-pressed={kind === "size"} onClick={() => pick("size")}>One size, all colours</button>
+          <button type="button" aria-pressed={kind === "mix"} onClick={() => pick("mix")}>Mix: any colours and sizes</button>
         </div>)}
       {prod && kind === "colour" && <Sel label="Colour" value={fixed} onChange={(e) => { setFixed(e.target.value); setQ({}); }}>{colours.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</Sel>}
       {prod && kind === "size" && <Sel label="Size" value={fixed} onChange={(e) => { setFixed(e.target.value); setQ({}); }}>{sizes.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</Sel>}
+      {prod && kind === "mix" && <p style={{ margin: 0, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span className="muted">Same pieces for every colour and size:</span><input type="number" min={1} aria-label="Same pieces for all" style={{ width: 80 }} value={fillAll} onChange={(e) => setFillAll(e.target.value)} /><Btn kind="secondary" onClick={() => setQ(Object.fromEntries(rows.map((v) => [key(v), fillAll])))}>Fill all</Btn><Btn kind="secondary" onClick={() => setQ({})}>Clear</Btn></p>}
       {rows.length > 0 && <div className="fgrid c3">{rows.map((v) => <Input key={key(v)} label={`Pieces of ${label(v)}`} type="number" min={0} value={q[key(v)] ?? ""} onChange={(e) => setQ((x) => ({ ...x, [key(v)]: e.target.value }))} />)}</div>}
-      {rows.length > 0 && <p className="muted" style={{ margin: 0 }}>{total} pieces in one bundle. Leave a {kind === "colour" ? "size" : "colour"} empty to skip it. When you sell, you only type how many bundles.</p>}
+      {rows.length > 0 && <p className="muted" style={{ margin: 0 }}>{total} pieces in one bundle. Leave a line empty to skip it. When you sell, you only type how many bundles.</p>}
       {error && <p className="err" role="alert">{error}</p>}
     </Modal>
   );
