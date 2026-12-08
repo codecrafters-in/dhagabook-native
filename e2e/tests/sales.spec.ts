@@ -282,7 +282,7 @@ test("choose products: one card per design, a colour opens a window to pick the 
   await page.getByLabel("Customer", { exact: true }).click();
   await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
   await page.getByRole("button", { name: "Choose products" }).click();
-  await expect(page.getByRole("heading", { name: /Anarkali Kurti/ })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Anarkali Kurti, choose colour and size" })).toHaveCount(1);
   await page.getByRole("button", { name: "Anarkali Kurti, choose colour and size" }).click();
   await page.getByRole("button", { name: "Add Anarkali Kurti Red S" }).click();
   await page.getByRole("button", { name: "More Anarkali Kurti Red S" }).click();
