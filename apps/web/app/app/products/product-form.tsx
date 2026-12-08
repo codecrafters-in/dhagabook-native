@@ -284,7 +284,8 @@ function PhotoBlock({ p, sel, setSel, canEdit, tid, run }: { p: ProductDetail; s
 }
 
 function PhotoSlots({ p, canEdit, tid, run }: { p: ProductDetail; canEdit: boolean; tid: string; run: (fn: () => Promise<unknown>) => Promise<void> }) {
-  const extras = p.images.filter((i) => !i.slot);
+  const extras = p.images.filter((i) => !i.slot && !i.colourId);
+  const colours = [...new Map(p.variants.filter((v) => !v.archived && v.colourId).map((v) => [v.colourId!, v.colour ?? ""])).entries()];
   const tile = (i: ImageInfo | undefined, key: string, label: string, slot?: string) => (
     <Card key={key} title={label} className="pd-slot">
       {i ? <Photo src={i.url} lqip={i.lqip} alt={`${p.name} ${label}`} ratio="3 / 2" /> : <div className="pd-nophoto"><Ico n="image" size={28} /><span>No photo</span></div>}
@@ -296,7 +297,19 @@ function PhotoSlots({ p, canEdit, tid, run }: { p: ProductDetail; canEdit: boole
       )}
     </Card>
   );
-  return <div className="pd-slots">{SLOTS.map(([k, label]) => tile(p.images.find((i) => i.slot === k), k, label, k))}{extras.map((i, n) => tile(i, i.id, `Other ${n + 1}`))}</div>;
+  return <><div className="pd-slots">{SLOTS.map(([k, label]) => tile(p.images.find((i) => i.slot === k), k, label, k))}{extras.map((i, n) => tile(i, i.id, `Other ${n + 1}`))}</div>
+    {colours.length > 0 && (
+      <Card title="Photo of each colour" sub="Shown when you pick this colour on an invoice or order.">
+        <div className="pd-slots" style={{ marginTop: 12 }}>
+          {colours.map(([cid, name]) => { const im = p.images.find((x) => x.colourId === cid); return (
+            <div className="pd-slot" key={cid}>
+              {im ? <Photo src={im.url} lqip={im.lqip} alt={`${name} photo`} ratio="3 / 2" /> : <div className="pd-nophoto"><Ico n="image" size={28} /><span>{name}</span></div>}
+              <strong style={{ textAlign: "center" }}>{name}</strong>
+              {canEdit && <div className="ph-a"><PhotoPick label={`${name} `} gallery={`${im ? "Replace" : "Upload"} ${name} colour photo`} onFiles={(f) => void run(async () => { if (im) await catalog.removeImage(tid, im.id); await catalog.uploadImage(tid, p.id, f[0]!, undefined, cid); })} /></div>}
+            </div>); })}
+        </div>
+      </Card>)}
+  </>;
 }
 
 function ExtraCard({ f, set, groups, canEdit, tid }: { f: Form; set: <K extends keyof Form>(k: K, v: Form[K]) => void; groups: OptionGroup[]; canEdit: boolean; tid: string }) {
@@ -402,7 +415,7 @@ function AddColor({ p, m, short, tid, canStock, onClose, onDone }: { p: ProductD
       const res = await catalog.addToMatrix(tid, p.id, { colourIds: [colourId], colourCode: code.trim() || undefined });
       const lines = res.variants.filter((v) => v.colourId === colourId && Number(open[v.sizeId]) > 0).map((v) => ({ variantId: v.id, qty: Math.floor(Number(open[v.sizeId])) }));
       if (lines.length && canStock && godown) await stock.post(tid, "adjust", { godownId: godown, note: `Opening stock, ${name.trim()}`, lines });
-      if (photo) await catalog.uploadImage(tid, p.id, photo);
+      if (photo) await catalog.uploadImage(tid, p.id, photo, undefined, colourId);
       await onDone();
     } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not add the color."); setBusy(false); }
   };
