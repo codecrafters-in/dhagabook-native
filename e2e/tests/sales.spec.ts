@@ -317,9 +317,9 @@ test("choose products: a size with no stock can get stock right there", async ({
   await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
   await page.getByRole("button", { name: "Choose products" }).click();
   await page.getByRole("button", { name: "Anarkali Kurti, choose colour and size" }).click();
-  await page.getByRole("button", { name: "Add stock for Anarkali Kurti Silver S" }).click();
-  await page.getByLabel("Stock to add").fill("40");
+  await page.getByRole("button", { name: "Update stock for Anarkali Kurti Silver S" }).click();
+  await page.getByLabel("How many to add").fill("40");
   await page.getByRole("button", { name: "Save stock" }).click();
-  await expect(page.getByRole("dialog", { name: /Anarkali Kurti, Silver and size/ }).getByText("40 m", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: /Anarkali Kurti, Silver and size/ }).getByRole("button", { name: "Update stock for Anarkali Kurti Silver S" })).toContainText("40 m");
   expect(sent).toMatchObject({ godownId: "g1", lines: [{ variantId: "z1", qty: 40 }] });
 });

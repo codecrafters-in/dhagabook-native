@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { MasterItem, SalesItem } from "@dhagabook/shared";
-import { ApiError, imgSrc, sales, settings, stock } from "../lib/api";
+import { imgSrc, sales, settings } from "../lib/api";
 import { useSession } from "../app/session";
 import { colourHex } from "../lib/colours";
 import { Ico, Swatch } from "./ds";
+import { StockPill } from "./stock-quick";
 import { useDebounced } from "./use-debounced";
 
 /** "Indigo · 58 inch · CP-1042": colour, width and design code under the product name. */
@@ -89,10 +90,7 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
   const [found, setFound] = useState<SalesItem[] | null>(null);
   const [, bump] = useState(0);
   const [pop, setPop] = useState<{ key: string; colour: string } | null>(null);
-  const [godowns, setGodowns] = useState<MasterItem[]>([]);
-  const [adj, setAdj] = useState<{ id: string; qty: string; g: string; err?: string; busy?: boolean } | null>(null);
-  const canStock = s.can("stock", "create");
-  useEffect(() => { void settings.masters(s.team.id, "categories").then((c) => setCats(c.slice(0, 8)), () => undefined); if (canStock) void settings.masters(s.team.id, "godowns").then(setGodowns, () => undefined); }, [s.team.id, canStock]);
+  useEffect(() => { void settings.masters(s.team.id, "categories").then((c) => setCats(c.slice(0, 8)), () => undefined); }, [s.team.id]);
   useEffect(() => {
     const c = new AbortController();
     sales.items(s.team.id, dq.trim(), partyId, c.signal, !!purchase, cat || undefined).then(setFound, () => undefined);
@@ -110,13 +108,6 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
         <input type="number" min={0} inputMode="numeric" aria-label={`Quantity of ${nm}`} value={n} onChange={(e) => set(i, Number(e.target.value) || 0)} />
         <button type="button" aria-label={`More ${nm}`} onClick={() => set(i, n + STEP)}>+</button>
       </span>);
-  };
-  const addStock = async (i: SalesItem, a: { qty: string; g: string }) => {
-    const n = Math.floor(Number(a.qty)); setAdj((x) => (x ? { ...x, busy: true, err: undefined } : x));
-    try {
-      await stock.post(s.team.id, "adjust", { godownId: a.g, note: "Stock added while choosing products", reason: "Opening stock", lines: [{ variantId: i.variantId, qty: n }] });
-      setFound((f) => (f ?? []).map((x) => (x.variantId === i.variantId ? { ...x, stock: x.stock + n } : x))); setAdj(null);
-    } catch (e) { setAdj((x) => (x ? { ...x, busy: false, err: e instanceof ApiError ? e.message : "Could not add stock." } : x)); }
   };
   const chosen = (found ?? []).filter((i) => qtyOf(i.variantId) > 0);
   const total = chosen.reduce((a, i) => a + qtyOf(i.variantId), 0);
@@ -164,18 +155,8 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
                   {mine.map((i) => (
                     <div className="ib-r" key={i.variantId}>
                       <span className="two"><strong>{i.size || i.colour || "Quantity"}</strong><small>{i.rate > 0 ? `₹${i.rate.toLocaleString("en-IN")}` : ""}</small></span>
-                      {i.stock <= 0 && canStock && godowns.length > 0
-                        ? <button type="button" className="pill red ib-stk" aria-label={`Add stock for ${i.name} ${i.colour} ${i.size}`} onClick={() => setAdj({ id: i.variantId, qty: "", g: godowns[0]!.id })}>0 m · Add stock</button>
-                        : <span className={`pill ${i.stock > 0 ? "green" : "red"}`}>{i.stock.toLocaleString("en-IN")} m</span>}
+                      <StockPill variantId={i.variantId} label={`${i.name} ${i.colour} ${i.size}`} stock={i.stock} unit=" m" onChange={(n) => setFound((f) => (f ?? []).map((x) => (x.variantId === i.variantId ? { ...x, stock: n } : x)))} />
                       {ctl(i)}
-                      {adj?.id === i.variantId && (
-                        <div className="ib-adj" style={{ flexBasis: "100%" }}>
-                          <input type="number" min={1} autoFocus aria-label="Stock to add" placeholder="Metres in stock" value={adj.qty} onChange={(e) => setAdj({ ...adj, qty: e.target.value, err: undefined })} />
-                          {godowns.length > 1 && <select aria-label="Godown" value={adj.g} onChange={(e) => setAdj({ ...adj, g: e.target.value })}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select>}
-                          <button type="button" className="btn" disabled={adj.busy || !(Number(adj.qty) > 0)} onClick={() => void addStock(i, adj)}>Save stock</button>
-                          <button type="button" className="btn soft" onClick={() => setAdj(null)}>Cancel</button>
-                          {adj.err && <span className="err" role="alert">{adj.err}</span>}
-                        </div>)}
                     </div>))}
                 </div>
                 {(miss.length > 1 || others.length > 0) && (

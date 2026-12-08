@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { StockPill } from "../../components/stock-quick";
 import { bundlePart, type BundleInfo, type MasterItem, type ProductDetail, type RollRow } from "@dhagabook/shared";
 import { ApiError, catalog, settings, stock } from "../../lib/api";
 import { Btn, Chip, Empty, Input, LinkBtn, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
@@ -81,11 +82,21 @@ function MakeBundle({ onClose, onDone }: { onClose: () => void; onDone: () => vo
 function Move({ b, kind, godowns, onClose, onDone }: { b: BundleInfo; kind: "make" | "open"; godowns: MasterItem[]; onClose: () => void; onDone: (m: string) => void }) {
   const s = useSession();
   const [g, setG] = useState(godowns[0]?.id ?? ""), [n, setN] = useState("1"), [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
+  const [have, setHave] = useState<Record<string, { id: string; stock: number }>>({});
+  useEffect(() => {
+    if (kind !== "make") return;
+    void catalog.get(s.team.id, b.productId).then((p) => setHave(Object.fromEntries(b.items.map((it, n) => { const v = p.variants.find((x) => x.sizeId === it.sizeId && (x.colourId ?? null) === (it.colourId ?? null) && !x.archived); return [String(n), { id: v?.id ?? "", stock: v?.stock ?? 0 }]; }))), () => undefined);
+  }, [kind, b, s.team.id]);
+  const count = Math.max(1, Math.floor(Number(n)) || 1);
   async function save() { setBusy(true); try { await stock.bundleMove(s.team.id, b.id, kind, { godownId: g, count: Math.floor(Number(n)) }); onDone(`${kind === "make" ? "Made" : "Opened"} ${n} × ${b.name}.`); } catch (e) { setError(fail(e)); setBusy(false); } }
   return (
     <Modal title={`${kind === "make" ? "Make" : "Open"} ${b.name}`} onClose={onClose} footer={<ModalActions onCancel={onClose} save={kind === "make" ? "Make" : "Open"} busy={busy} onSave={save} />}>
       <Sel label="Godown" value={g} onChange={(e) => setG(e.target.value)}>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel>
       <Input label="Number of bundles" type="number" min={1} value={n} onChange={(e) => setN(e.target.value)} />
+      {kind === "make" && b.items.map((it, k) => { const h = have[String(k)]; if (!h?.id) return null; const need = it.qty * count; return (
+        <p key={k} style={{ margin: 0, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span>{bundlePart(b, it)}: needs {need}</span>
+          <StockPill variantId={h.id} label={`${b.name} ${bundlePart(b, it)}`} stock={h.stock} onChange={(v) => setHave((x) => ({ ...x, [String(k)]: { id: h.id, stock: v } }))} />
+          {h.stock < need && <span className="err">short by {need - h.stock}</span>}</p>); })}
       {error && <p className="err" role="alert">{error}</p>}
     </Modal>
   );

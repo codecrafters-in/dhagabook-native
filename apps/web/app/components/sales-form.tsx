@@ -6,6 +6,7 @@ import { GST_STATES, bundlePart, computeTotals, splitAmount, stateOfGstin, type 
 import { ApiError, api, catalog, parties, sales, settings, stock } from "../lib/api";
 import { Area, Btn, Card, Chip, Ico, Input, PageHead, Sel, Tbl } from "./ds";
 import { PartyPicker } from "./party-picker";
+import { StockPill } from "./stock-quick";
 import { ItemBrowser, ItemSearch, Thumb, itemSub } from "./variant-picker";
 import { addDays, fmtDay, rs, rs2, useParties, ymd } from "./sales-bits";
 import { useSession } from "../app/session";
@@ -201,7 +202,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
       <Tbl min={isBill ? 520 : 560} head={head}>
         {lines.length === 0 ? <tr><td colSpan={head.length}><p className="empty">No items yet. Press Browse products or type in the search box above.</p></td></tr> : lines.map((l) => (
           <tr key={l.variantId}>
-            <td><span className="cellp"><Thumb src={l.thumbUrl ?? null} hex={l.hex} name={l.colour} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l)}</small></span></span></td>
+            <td><span className="cellp"><Thumb src={l.thumbUrl ?? null} hex={l.hex} name={l.colour} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l)}</small>{l.stock != null && !isBill && <StockPill variantId={l.variantId} label={`${l.name} ${l.colour} ${l.size}`} stock={l.stock} onChange={(n) => patch(l.variantId, { stock: n })} />}</span></span></td>
             <td className="r"><input className="q" data-q={l.variantId} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} aria-label={`Quantity of ${l.name} ${l.colour}`} type="number" min={1} step={1} value={l.qty} onChange={(e) => patch(l.variantId, { qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) })} /></td>
             <td className="r"><input className="r" aria-label={`${isBill ? "Cost" : "Rate"} of ${l.name} ${l.colour}`} type="number" min={0} step="0.01" value={l.rate} onChange={(e) => patch(l.variantId, { rate: Math.max(0, Number(e.target.value) || 0) })} /></td>
             {!isBill && <td className="r"><input className="d" aria-label={`Discount % of ${l.name} ${l.colour}`} type="number" min={0} max={100} step="0.5" value={l.disc} onChange={(e) => patch(l.variantId, { disc: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} /></td>}
