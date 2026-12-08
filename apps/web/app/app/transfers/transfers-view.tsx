@@ -15,10 +15,12 @@ function NewTransfer({ godowns, onClose, onDone }: { godowns: MasterItem[]; onCl
   const [from, setFrom] = useState(godowns[0]?.id ?? ""), [to, setTo] = useState(godowns[1]?.id ?? "");
   const [lines, setLines] = useState<{ hit: Hit; q: string }[]>([]);
   const [transit, setTransit] = useState(true), [note, setNote] = useState(""), [browse, setBrowse] = useState(false);
-  // The browser shows total stock; fetch what is in the source godown for each pick.
-  async function addFromBrowser(rows: { item: { variantId: string }; qty: number }[]) {
-    const hits = await Promise.all(rows.map((r) => stock.variants(s.team.id, "", from, undefined, r.item.variantId).then((h) => h.find((x) => x.variantId === r.item.variantId), () => undefined)));
-    setLines((l) => { const out = [...l]; rows.forEach((r, n) => { const hit = hits[n]; if (!hit) return; const at = out.findIndex((x) => x.hit.variantId === hit.variantId); if (at >= 0) out[at] = { ...out[at]!, q: String((Number(out[at]!.q) || 0) + r.qty) }; else out.push({ hit, q: String(r.qty) }); }); return out; });
+  // The browser shows total stock; fetch what is in the source godown when a product is first added.
+  async function setFromBrowser(item: { variantId: string }, n: number) {
+    if (n <= 0) { setLines((l) => l.filter((x) => x.hit.variantId !== item.variantId)); return; }
+    if (lines.some((x) => x.hit.variantId === item.variantId)) { setLines((l) => l.map((x) => (x.hit.variantId === item.variantId ? { ...x, q: String(n) } : x))); return; }
+    const hit = await stock.variants(s.team.id, "", from, undefined, item.variantId).then((h) => h.find((x) => x.variantId === item.variantId), () => undefined);
+    if (hit) setLines((l) => (l.some((x) => x.hit.variantId === hit.variantId) ? l : [...l, { hit, q: String(n) }]));
   }
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   async function save() {
@@ -36,7 +38,7 @@ function NewTransfer({ godowns, onClose, onDone }: { godowns: MasterItem[]; onCl
         <Sel label="To godown" value={to} onChange={(e) => setTo(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
       </div>
       <p style={{ margin: 0 }}><Btn icon="layers" onClick={() => setBrowse(true)}>Choose products</Btn></p>
-      {browse && <ItemBrowser qtyOf={(id) => Number(lines.find((x) => x.hit.variantId === id)?.q) || 0} onAdd={(r) => void addFromBrowser(r)} onClose={() => setBrowse(false)} />}
+      {browse && <ItemBrowser qtyOf={(id) => Number(lines.find((x) => x.hit.variantId === id)?.q) || 0} onSet={(i, n) => void setFromBrowser(i, n)} onClose={() => setBrowse(false)} />}
       <Pick key={lines.length} label="Add product" value="" placeholder="Search a product or colour" load={(q, sig) => stock.variants(s.team.id, q, from, sig)} text={(h) => <><span>{h.label}</span><span className="muted">{qty(h.qty)} m here</span></>}
         onPick={(h) => setLines((l) => (l.some((x) => x.hit.variantId === h.variantId) ? l : [...l, { hit: h, q: "" }]))} />
       {lines.length > 0 && (

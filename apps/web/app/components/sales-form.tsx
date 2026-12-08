@@ -199,7 +199,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
     <Card title="Items" className="sl-items">
       <ItemSearch partyId={party?.id} purchase={isBill} inputRef={searchRef} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onPick={(i, byKey) => { add(i); if (byKey) setFocusQty(i.variantId); }} />
       <Tbl min={isBill ? 520 : 560} head={head}>
-        {lines.length === 0 ? <tr><td colSpan={head.length}><p className="empty">No items yet. <button type="button" className="btn" onClick={() => setBrowse(true)}>Choose products</button></p></td></tr> : lines.map((l) => (
+        {lines.length === 0 ? <tr><td colSpan={head.length}><p className="empty">No items yet. Press Browse products or type in the search box above.</p></td></tr> : lines.map((l) => (
           <tr key={l.variantId}>
             <td><span className="cellp"><Swatch hex={l.hex ?? "#DDD0B6"} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l)}</small></span></span></td>
             <td className="r"><input className="q" data-q={l.variantId} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} aria-label={`Quantity of ${l.name} ${l.colour}`} type="number" min={1} step={1} value={l.qty} onChange={(e) => patch(l.variantId, { qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) })} /></td>
@@ -211,7 +211,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           </tr>))}
       </Tbl>
       <div className="sl-bar">
-        <Btn icon="layers" onClick={() => setBrowse(true)}>Browse products</Btn>
+        <Btn icon="layers" onClick={() => setBrowse(true)}>Choose products</Btn>
         {!isBill && <Btn kind="secondary" icon="scan" onClick={() => setScan(true)}>Scan barcode</Btn>}
         {!isBill && <Btn kind="secondary" icon="layers" onClick={() => setBundles(true)}>Add from bundle</Btn>}
         {isBill && <Link className="btn ghost" href="/app/barcode-labels">Print labels for these rolls</Link>}
@@ -324,7 +324,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           </div>
           {kind === "invoice" && ctx?.phone && <label className="chk"><input type="checkbox" checked={wa} onChange={(e) => setWa(e.target.checked)} aria-label="Send on WhatsApp" />Send on WhatsApp to {ctx.phone}</label>}
         </Modal>)}
-      {browse && <ItemBrowser partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onAdd={(rows) => rows.forEach((x) => add(x.item, x.qty))} onClose={() => setBrowse(false)} />}
+      {browse && <ItemBrowser partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={(i, n) => setLines((l) => (n <= 0 ? l.filter((x) => x.variantId !== i.variantId) : l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: n } : x)) : [...l, { ...fromItem(i), qty: n }]))} onClose={() => setBrowse(false)} />}
       {scan && <ScanDialog partyId={party?.id} onClose={() => setScan(false)} onFound={add} />}
       {bundles && <BundleDialog onClose={() => setBundles(false)} onPick={(b) => void addBundle(b)} />}
     </>
