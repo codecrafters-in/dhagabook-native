@@ -39,6 +39,17 @@ describe("products and variants (S3-AT-01, S3-TC-01, S3-TC-02)", () => {
     expect((await api.call("POST", `${T(other)}/products`, { token: other.token, body: { designNo: "K-100", name: "Same number, other team", sizeIds: [os["36 inch"]] } })).status).toBe(201);
   });
 
+  it("a deleted product goes to Drafts and can be restored", async () => {
+    const p = (await api.call<ProductDetail>("POST", `${T()}/products`, { token: o.token, body: { designNo: "D-1", name: "Draft me", sizeIds: [ids.sizes["36 inch"]] } })).body;
+    const ids_ = async (q: string) => (await api.call<{ items: { id: string }[] }>("GET", `${T()}/products?${q}`, { token: o.token })).body.items.map((x) => x.id);
+    expect((await api.call<ProductDetail>("PATCH", `${T()}/products/${p.id}`, { token: o.token, body: { archived: true } })).body.archived).toBe(true);
+    expect(await ids_("")).not.toContain(p.id);
+    expect(await ids_("archived=only")).toContain(p.id);
+    await api.call("PATCH", `${T()}/products/${p.id}`, { token: o.token, body: { archived: false } });
+    expect(await ids_("")).toContain(p.id);
+    expect(await ids_("archived=only")).not.toContain(p.id);
+  });
+
   it("rejects another team's size or category", async () => {
     const other = await api.newOwner("prod3");
     const os = await idsOf(other, "sizes");

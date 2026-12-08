@@ -226,3 +226,20 @@ test("staff can look but has no Add product or Import buttons", async ({ page })
   await expect(page.getByRole("link", { name: "Add product" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Import from Excel" })).toHaveCount(0);
 });
+
+test("deleting a product moves it to Drafts; Drafts lists it and Restore brings it back", async ({ page }) => {
+  await boot(page);
+  const patches: Record<string, unknown>[] = [], filters: string[] = [];
+  await page.route("**/teams/t1/products?*", (r) => { const a = new URL(r.request().url()).searchParams.get("archived") ?? ""; filters.push(a); return r.fulfill({ json: { items: a === "only" ? [item(7)] : [item(1)], nextCursor: null, total: 1 } }); });
+  await page.route("**/teams/t1/products/p1", (r) => { if (r.request().method() === "PATCH") { patches.push(r.request().postDataJSON()); return r.fulfill({ json: detail }); } return r.fulfill({ json: detail }); });
+  await page.route("**/teams/t1/products/p7", (r) => { patches.push(r.request().postDataJSON()); return r.fulfill({ json: detail }); });
+  await page.goto("/app/products/p1");
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "Delete product (move to Drafts)" }).click();
+  await expect.poll(() => patches[0]).toMatchObject({ archived: true });
+  await expect(page).toHaveURL(/\/app\/products$/);
+  await page.getByRole("button", { name: "Drafts" }).click();
+  await expect.poll(() => filters).toContain("only");
+  await page.getByRole("button", { name: /^Restore / }).click();
+  await expect.poll(() => patches[1]).toMatchObject({ archived: false });
+});

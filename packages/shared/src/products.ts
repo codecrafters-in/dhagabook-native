@@ -44,7 +44,7 @@ export const ProductListQuerySchema = z.object({
   vendorId: uuid.optional(),
   stock: z.enum(["low", "in", "out"]).optional(),
   sort: z.enum(["newest", "name", "code", "stock"]).default("newest"),
-  archived: z.enum(["0", "1"]).optional(),
+  archived: z.enum(["0", "1", "only"]).optional(),
   cursor: z.string().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });

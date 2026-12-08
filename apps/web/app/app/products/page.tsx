@@ -34,7 +34,7 @@ export default function Products() {
   const [categoryId, setCategoryId] = useState("");
   const [colourIds, setColourIds] = useState<string[]>([]), [sizeIds, setSizeIds] = useState<string[]>([]);
   const [stockLevel, setStockLevel] = useState(""), [vendorId, setVendorId] = useState(""), [sort, setSort] = useState("newest");
-  const [view, setView] = useState<"grid" | "list">("grid");
+  const [view, setView] = useState<"grid" | "list">("grid"), [drafts, setDrafts] = useState(false);
   const [cats, setCats] = useState<CategoryRow[]>([]), [cols, setCols] = useState<MasterItem[]>([]), [sizes, setSizes] = useState<MasterItem[]>([]), [vendors, setVendors] = useState<Vendor[]>([]);
   const [items, setItems] = useState<ProductListItem[] | null>(null);
   const [total, setTotal] = useState<number | null>(null);
@@ -56,14 +56,15 @@ export default function Products() {
     abort.current?.abort(); // a newer search cancels the older one: no stale results, no duplicate work
     const ac = (abort.current = new AbortController());
     try {
-      const page = await catalog.list(tid, { q: dq, categoryId, colourId: colourIds.join(","), sizeId: sizeIds.join(","), vendorId, stock: stockLevel, sort: sort === "newest" ? "" : sort, cursor }, ac.signal);
+      const page = await catalog.list(tid, { q: dq, categoryId, colourId: colourIds.join(","), sizeId: sizeIds.join(","), vendorId, stock: stockLevel, sort: sort === "newest" ? "" : sort, archived: drafts ? "only" : undefined, cursor }, ac.signal);
       setItems((cur) => (cursor && cur ? [...cur, ...page.items] : page.items)); setNext(page.nextCursor); setError(undefined);
       if (!cursor) setTotal(page.total);
     } catch (e) { if (!(e instanceof DOMException && e.name === "AbortError") && !ac.signal.aborted) setError(e instanceof ApiError ? e.message : "Could not load products."); }
     finally { setLoadingMore(false); }
-  }, [tid, dq, categoryId, colourIds, sizeIds, vendorId, stockLevel, sort]);
+  }, [tid, dq, categoryId, colourIds, sizeIds, vendorId, stockLevel, sort, drafts]);
   useEffect(() => { setItems(null); setPicked([]); void run(); return () => abort.current?.abort(); }, [run]);
 
+  const restore = async (p: ProductListItem) => { try { await catalog.update(tid, p.id, { archived: false }); setItems((c) => (c ?? []).filter((x) => x.id !== p.id)); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not restore."); } };
   const top = cats.filter((c) => !c.parentId);
   const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? "All categories";
   const opts = (p: ProductListItem) => [p.colourCount ? plural(p.colourCount, "color") : "", p.widthCount ? plural(p.widthCount, "width") : ""].filter(Boolean).join(" · ") || plural(p.variantCount, "variant");
@@ -81,7 +82,7 @@ export default function Products() {
 
   return (
     <>
-      <PageHead title="Products" sub={view === "list" ? "List view with photo, stock and rates" : `${total ?? "…"} designs, each with its own colors, sizes and photos`}>
+      <PageHead title="Products" sub={drafts ? "Products you deleted. Restore one to use it again." : view === "list" ? "List view with photo, stock and rates" : `${total ?? "…"} designs, each with its own colors, sizes and photos`}>
         {view === "grid" && s.can("products", "create") && <LinkBtn kind="secondary" icon="upload" href="/app/products/import">Import from Excel</LinkBtn>}
         {view === "grid" && <LinkBtn kind="secondary" icon="barcode" href="/app/barcode-labels">Print labels</LinkBtn>}
         {s.can("products", "create") && <LinkBtn icon="plus" href="/app/products/new">Add product</LinkBtn>}
@@ -98,6 +99,7 @@ export default function Products() {
         </div>
         <div className="fgroup">
           {view === "list" && <><Btn kind="secondary" icon="download" onClick={exportCsv} disabled={!items?.length}>Export</Btn><button type="button" className="iconbtn bordered" aria-label="Print" onClick={() => window.print()}><Ico n="print" /></button></>}
+          {s.can("products", "edit") && <Seg label="Show" value={drafts ? "d" : "p"} onChange={(v) => setDrafts(v === "d")} items={[{ id: "p", label: "Products" }, { id: "d", label: "Drafts" }]} />}
           <Seg label="View" value={view} onChange={setView} items={[{ id: "grid", label: "Photo grid" }, { id: "list", label: "List" }]} />
           {view === "grid" && <Filter label={`Sort: ${SORTS.find(([id]) => id === sort)![1]}`}>{radioPop("Sort by", SORTS, sort, setSort)}</Filter>}
         </div>
@@ -110,7 +112,8 @@ export default function Products() {
       ) : view === "grid" ? (
         <div className="pcg">
           {items.map((p) => (
-            <Link key={p.id} href={`/app/products/${p.id}`} className="pcd">
+            <div key={p.id} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <Link href={`/app/products/${p.id}`} className="pcd">
               <div className="im">
                 <Photo src={p.thumbUrl} lqip={p.lqip} alt="" ratio="3 / 2" />
                 <span className={`bd${p.lowCount ? " low" : ""}`}>{p.lowCount ? `Low: ${p.lowColour}` : p.stock > 0 ? "In stock" : "Out of stock"}</span>
@@ -122,6 +125,8 @@ export default function Products() {
                 <span className="cd">{opts(p)}</span>
               </div>
             </Link>
+            {drafts && <Btn kind="secondary" onClick={() => void restore(p)}>Restore {p.name}</Btn>}
+            </div>
           ))}
         </div>
       ) : (
@@ -132,7 +137,7 @@ export default function Products() {
               <td><Link href={`/app/products/${p.id}`} className="cellp"><span className="thumb"><Photo src={p.thumbUrl} lqip={p.lqip} alt="" /></span><b>{p.name}</b></Link></td>
               <td>{p.designNo}</td><td>{p.categoryName ?? ""}</td>
               <td className="r">{rs(p.priceWholesale)}</td><td className="r">{rs(p.mrp)}</td><td className="r">{qtyText(p.stock, unit(p))}</td><td>{opts(p)}</td>
-              <td><Link className="iconbtn" href={`/app/products/${p.id}`} aria-label={`Open ${p.name}`}><Ico n="more" /></Link></td>
+              <td>{drafts ? <Btn kind="secondary" className="sm" onClick={() => void restore(p)}>Restore</Btn> : <Link className="iconbtn" href={`/app/products/${p.id}`} aria-label={`Open ${p.name}`}><Ico n="more" /></Link>}</td>
             </tr>
           ))}
         </Tbl>

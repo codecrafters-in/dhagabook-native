@@ -35,7 +35,7 @@ export class ProductsService {
   }
 
   async list(f: { q?: string; categoryId?: string; colourId?: string; sizeId?: string; vendorId?: string; stock?: "low" | "in" | "out"; sort?: "newest" | "name" | "code" | "stock"; archived?: string; cursor?: string; limit: number }): Promise<ProductPage> {
-    const where: string[] = [f.archived === "1" ? "TRUE" : "NOT p.archived"];
+    const where: string[] = [f.archived === "1" ? "TRUE" : f.archived === "only" ? "p.archived" : "NOT p.archived"];
     const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
     if (f.q) { const n = arg(like(f.q)); where.push(`(p.design_no ILIKE ${n} OR p.name ILIKE ${n} OR EXISTS (SELECT 1 FROM product_variants v WHERE v.team_id = p.team_id AND v.product_id = p.id AND (v.ean13 = ${arg(f.q)} OR v.sku ILIKE ${n})))`); }
@@ -83,7 +83,7 @@ export class ProductsService {
       imageId: r.imageId, imageUrl: r.imageId ? this.url(r.imageId, "large") : null, thumbUrl: r.imageId ? this.url(r.imageId, "thumb") : null, lqip: r.lqip,
     }));
     const nextCursor = rows.length > f.limit && last ? Buffer.from(JSON.stringify(sort === "newest" ? { t: last.createdAt, id: last.id } : { o: offset + f.limit })).toString("base64url") : null;
-    const total = f.cursor ? 0 : (await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM products WHERE NOT archived"))!.n;
+    const total = f.cursor ? 0 : (await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM products WHERE ${f.archived === "only" ? "archived" : "NOT archived"}`))!.n;
     return { items, nextCursor, total };
   }
 
@@ -148,7 +148,7 @@ export class ProductsService {
 
   async remove(id: string): Promise<void> {
     try { if (!(await this.db.one("DELETE FROM products WHERE id = $1 RETURNING id", [id]))) throw new NotFoundException("Product not found"); }
-    catch (e) { if ((e as { code?: string }).code === "23503") throw new ConflictException("This product is used by documents. Archive it instead."); throw e; }
+    catch (e) { if ((e as { code?: string }).code === "23503") throw new ConflictException("This product is used by documents. Move it to Drafts instead."); throw e; }
   }
 
   async addVariant(teamId: string, productId: string, b: { sizeId: string; colourId?: string | null; sku?: string; mrp?: number | null }): Promise<ProductDetail> {

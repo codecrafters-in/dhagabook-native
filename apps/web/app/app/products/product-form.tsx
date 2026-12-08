@@ -200,7 +200,14 @@ export function ProductForm({ id }: { id?: string }) {
         <>
           <div className="pd-top">{photos}<div className="pd-col">{basics}{prices}</div></div>
           <div className="pd-bot">{matrix}<div className="pd-col">{extra}{alerts}</div></div>
-          {id && canDelete && <p style={{ margin: 0 }}><Btn kind="danger" onClick={() => { if (confirm("Delete this product and all its colors and sizes?")) void run(async () => { await catalog.remove(tid, id); r.replace("/app/products"); }); }}>Delete product</Btn></p>}
+          {id && p?.archived && <Notice>This product is in Drafts: it is hidden from sales, purchase and scanning. Restore it to use it again.</Notice>}
+          {id && (canEdit || canDelete) && (
+            <p style={{ margin: 0, display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {p?.archived
+                ? canEdit && <Btn onClick={() => void run(() => catalog.update(tid, id, { archived: false }), "Restored. This product is back in your list.")}>Restore product</Btn>
+                : canDelete && <Btn kind="danger" onClick={() => { if (confirm("Move this product to Drafts? It disappears from lists, sales and scanning. You can restore it any time from Products > Drafts.")) void run(async () => { await catalog.update(tid, id, { archived: true }); r.replace("/app/products"); }); }}>Delete product (move to Drafts)</Btn>}
+              {p?.archived && canDelete && <Btn kind="secondary" onClick={() => { if (confirm("Delete this product for good, with all its colors and sizes? This cannot be undone.")) void run(async () => { await catalog.remove(tid, id); r.replace("/app/products"); }); }}>Delete for good</Btn>}
+            </p>)}
         </>
       )}
       {tab === "colors" && <>{matrix}{id && <VariantList p={p!} canEdit={canEdit} canDelete={canDelete} tid={tid} run={run} />}</>}
