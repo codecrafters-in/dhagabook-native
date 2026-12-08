@@ -34,7 +34,7 @@ export default function SalesOrders() {
         return <RowMenu items={[{ label: "View order", href: `/app/sales-orders/${d.id}` }, live && s.can("sales", "edit") && { label: "Edit", href: `/app/sales-orders/new?edit=${d.id}` },
           live && d.fulfil === "to_pack" && s.can("sales", "edit") && { label: "Mark ready to ship", onClick: () => void sales.fulfil(s.team.id, d.id, "ready").then(bump, fail) },
           live && d.fulfil === "ready" && s.can("sales", "edit") && { label: "Back to pack", onClick: () => void sales.fulfil(s.team.id, d.id, "to_pack").then(bump, fail) },
-          live && s.can("sales", "create") && { label: "Make invoice", href: `/app/sales-orders/${d.id}?invoice=1` }, "-", live && s.can("sales", "delete") && { label: "Cancel order", danger: true, onClick: () => setCancel(d) }]} />;
+          live && s.can("sales", "create") && { label: "Open and invoice", href: `/app/sales-orders/${d.id}` }, "-", live && s.can("sales", "delete") && { label: "Cancel order", danger: true, onClick: () => setCancel(d) }]} />;
       }} />
       {cancel && <CancelDialog doc={cancel} label="order" onClose={() => setCancel(null)} onDone={bump} />}
     </>
