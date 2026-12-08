@@ -155,3 +155,15 @@ test("receive goods by scanning: each scan counts a piece, then one click takes 
   await page.getByRole("button", { name: "Confirm receipt" }).click();
   await expect.poll(() => billBody).toMatchObject({ lines: [{ variantId: "x1", qty: 2 }] });
 });
+
+test("signing in opens the last used team without asking again", async ({ page }) => {
+  let teamId: string | null = null, switched = "";
+  await page.addInitScript((t) => { localStorage.setItem("dhagabook.tokens", JSON.stringify(t)); localStorage.setItem("dhagabook.team", "t2"); }, tokenPair);
+  await page.route("**/auth/me", (r) => r.fulfill({ json: { userId: "u", email: "asha@example.com", emailVerified: true, teamId } }));
+  await page.route("**/teams", (r) => r.fulfill({ json: [{ id: "t1", name: "First", role: "owner", ch: false, chManager: false }, { id: "t2", name: "Second shop", role: "owner", ch: false, chManager: false }] }));
+  await page.route("**/teams/t2/**", (r) => r.fulfill({ json: [] }));
+  await page.route("**/teams/*/switch", (r) => { switched = new URL(r.request().url()).pathname.split("/")[2] ?? ""; teamId = switched; return r.fulfill({ json: tokenPair }); });
+  await page.goto("/app");
+  await expect.poll(() => switched).toBe("t2");
+  await expect(page.getByText("Choose a team")).toHaveCount(0);
+});
