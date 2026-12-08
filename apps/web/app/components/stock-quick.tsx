@@ -58,7 +58,7 @@ export function StockPill({ variantId, label, stock: n, unit = "", onChange, bar
   if (!s.can("stock", "create")) return <span className={bare ? undefined : `pill ${n > 0 ? "green" : "red"}`}>{text}</span>;
   return (
     <>
-      <button type="button" className={bare ? "ib-stk bare" : `pill ${n > 0 ? "green" : "red"} ib-stk`} aria-label={`Update stock for ${label}`} title="Change the stock" onClick={() => setOpen(true)}>{text}{n > 0 ? " ✎" : " · Add stock"}</button>
+      <button type="button" className={bare ? "ib-stk bare" : `pill ${n > 0 ? "green" : "red"} ib-stk`} aria-label={`${text}${n > 0 ? "" : " Add stock"}, update stock for ${label}`} title="Change the stock" onClick={() => setOpen(true)}>{text}{n > 0 ? "" : " · Add stock"}</button>
       {open && <StockQuick variantId={variantId} label={label} current={n} onClose={() => setOpen(false)} onDone={(d) => onChange(last.current + d)} />}
     </>
   );
