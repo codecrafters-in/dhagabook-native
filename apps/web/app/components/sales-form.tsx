@@ -130,13 +130,13 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
 
   const add = (i: SalesItem, n = 1) => { setLines((l) => (l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: x.qty + n } : x)) : [...l, { ...fromItem(i), qty: n }])); };
   const patch = (id: string, p: Partial<Line>) => setLines((l) => l.map((x) => (x.variantId === id ? { ...x, ...p } : x)));
-  const addBundle = async (b: BundleInfo) => {
+  const addBundle = async (b: BundleInfo, n: number) => {
     const p = await catalog.get(s.team.id, b.productId);
     const items = await sales.items(s.team.id, p.designNo, party?.id, undefined, isBill);
     for (const it of b.items) {
       const v = p.variants.find((x) => x.sizeId === it.sizeId && (x.colourId ?? null) === b.colourId);
       const f = v && items.find((x) => x.variantId === v.id);
-      if (f) setLines((l) => (l.some((x) => x.variantId === f.variantId) ? l.map((x) => (x.variantId === f.variantId ? { ...x, qty: x.qty + it.qty } : x)) : [...l, { ...fromItem(f), qty: it.qty }]));
+      if (f) setLines((l) => (l.some((x) => x.variantId === f.variantId) ? l.map((x) => (x.variantId === f.variantId ? { ...x, qty: x.qty + it.qty * n } : x)) : [...l, { ...fromItem(f), qty: it.qty * n }]));
     }
     setBundles(false);
   };
@@ -213,7 +213,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
       <div className="sl-bar">
         <Btn icon="layers" onClick={() => setBrowse(true)}>Choose products</Btn>
         {!isBill && <Btn kind="secondary" icon="scan" onClick={() => setScan(true)}>Scan barcode</Btn>}
-        {!isBill && <Btn kind="secondary" icon="layers" onClick={() => setBundles(true)}>Add from bundle</Btn>}
+        <Btn kind="secondary" icon="layers" onClick={() => setBundles(true)}>Add from bundle</Btn>
         {isBill && <Link className="btn ghost" href="/app/barcode-labels">Print labels for these rolls</Link>}
       </div>
       {overStock > 0 && <p className="err" role="status">Some quantities are more than the stock on hand.</p>}
@@ -326,7 +326,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
         </Modal>)}
       {browse && <ItemBrowser partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={(i, n) => setLines((l) => (n <= 0 ? l.filter((x) => x.variantId !== i.variantId) : l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: n } : x)) : [...l, { ...fromItem(i), qty: n }]))} onClose={() => setBrowse(false)} />}
       {scan && <ScanDialog partyId={party?.id} onClose={() => setScan(false)} onFound={add} />}
-      {bundles && <BundleDialog onClose={() => setBundles(false)} onPick={(b) => void addBundle(b)} />}
+      {bundles && <BundleDialog onClose={() => setBundles(false)} onPick={(b, n) => void addBundle(b, n)} />}
     </>
   );
 }
@@ -350,14 +350,27 @@ function ScanDialog({ partyId, onClose, onFound }: { partyId?: string; onClose: 
   );
 }
 
-function BundleDialog({ onClose, onPick }: { onClose: () => void; onPick: (b: BundleInfo) => void }) {
+function BundleDialog({ onClose, onPick }: { onClose: () => void; onPick: (b: BundleInfo, count: number) => void }) {
   const s = useSession();
   const [list, setList] = useState<BundleInfo[] | null>(null);
+  const [count, setCount] = useState<Record<string, number>>({});
   useEffect(() => { void stock.bundles(s.team.id).then((b) => setList(b.filter((x) => !x.archived)), () => setList([])); }, [s.team.id]);
   return (
     <Modal title="Add from bundle" onClose={onClose}>
       {list === null ? <p className="empty">Loading…</p> : list.length === 0 ? <p className="empty">No bundles yet. Make one under Inventory, Bundles.</p>
-        : list.map((b) => <button type="button" key={b.id} className="btn secondary" style={{ justifyContent: "space-between" }} onClick={() => onPick(b)}><span>{b.name}</span><small>{b.items.reduce((a, i) => a + i.qty, 0)} m</small></button>)}
+        : list.map((b) => {
+          const n = count[b.id] ?? 1; const per = b.items.reduce((a, i) => a + i.qty, 0); const have = b.onHand.reduce((a, o) => a + o.qty, 0);
+          return (
+            <div key={b.id} className="bd-row">
+              <span className="two"><strong>{b.name}</strong><small>{b.items.map((i) => `${i.size} × ${i.qty}`).join(" · ")} · {per} per bundle{have > 0 ? ` · ${have} made` : ""}</small></span>
+              <span className="ib-step">
+                <button type="button" aria-label={`Fewer ${b.name}`} onClick={() => setCount({ ...count, [b.id]: Math.max(1, n - 1) })}>−</button>
+                <input type="number" min={1} aria-label={`Number of ${b.name} bundles`} value={n} onChange={(e) => setCount({ ...count, [b.id]: Math.max(1, Math.floor(Number(e.target.value) || 1)) })} />
+                <button type="button" aria-label={`More ${b.name}`} onClick={() => setCount({ ...count, [b.id]: n + 1 })}>+</button>
+              </span>
+              <button type="button" className="btn" onClick={() => onPick(b, n)}>Add {n} bundle{n > 1 ? "s" : ""} ({per * n})</button>
+            </div>);
+        })}
     </Modal>
   );
 }

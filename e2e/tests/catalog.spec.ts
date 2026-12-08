@@ -143,6 +143,19 @@ test("new product needs a width; picking widths x colours says how many variants
   expect(body).toMatchObject({ designNo: "T-1", sizeIds: ["44 inch-id", "58 inch-id"], colourIds: ["Indigo-id"] });
 });
 
+test("new product: add your own width on the spot and it is picked", async ({ page }) => {
+  await boot(page);
+  let sent: Record<string, unknown> = {};
+  await page.route("**/teams/t1/masters/sizes", (r) => { if (r.request().method() === "POST") { sent = r.request().postDataJSON(); return r.fulfill({ status: 201, json: { id: "s52", name: "52 inch" } }); } return r.fallback(); });
+  await page.goto("/app/products/new");
+  const widths = page.getByRole("group", { name: "Widths" });
+  await widths.getByRole("button", { name: "+ Add your own" }).click();
+  await widths.getByLabel("New width name").fill("52 inch");
+  await widths.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(widths.getByRole("button", { name: "52 inch" })).toHaveAttribute("aria-pressed", "true");
+  expect(sent).toMatchObject({ name: "52 inch" });
+});
+
 test("categories: tree with counts, option cards, and new category with defaults", async ({ page }) => {
   await boot(page);
   let body: Record<string, unknown> = {};

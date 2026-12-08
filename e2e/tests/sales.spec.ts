@@ -291,3 +291,17 @@ test("choose products: one card per design, a colour opens a window to pick the 
   await page.getByRole("dialog", { name: /Anarkali Kurti, Red and size/ }).getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("button", { name: "Anarkali Kurti, choose colour and size" })).toContainText("2 added · 3 m");
 });
+
+test("add from bundle: type how many bundles and every size gets its quantity", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/bundles", (r) => r.fulfill({ json: [{ id: "b1", productId: "pr1", designNo: "CP-1042", colourId: null, name: "Indigo set", archived: false, items: [{ sizeId: "s1", size: "58 inch", qty: 2 }, { sizeId: "s2", size: "44 inch", qty: 3 }], onHand: [] }] }));
+  await page.route("**/teams/t1/products/pr1", (r) => r.fulfill({ json: { id: "pr1", designNo: "CP-1042", name: "Mixed", variants: [{ id: "v1", sizeId: "s1", colourId: null, archived: false }, { id: "v2", sizeId: "s2", colourId: null, archived: false }] } }));
+  await page.goto("/app/invoices/new");
+  await page.getByLabel("Customer", { exact: true }).click();
+  await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
+  await page.getByRole("button", { name: "Add from bundle" }).click();
+  await page.getByLabel("Number of Indigo set bundles").fill("3");
+  await page.getByRole("button", { name: /^Add 3 bundles/ }).click();
+  await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo")).toHaveValue("6");
+  await expect(page.getByLabel("Quantity of Rayon Crepe Wine")).toHaveValue("9");
+});
