@@ -59,7 +59,7 @@ export function ItemSearch({ partyId, purchase, qtyOf, onPick, inputRef }: { par
                   <div key={i.variantId} style={{ display: "contents" }}>
                     {showHead && <div className="grp" aria-hidden="true"><strong>{i.name}</strong>{i.designNo && <span>{i.designNo}</span>}</div>}
                     <button type="button" role="option" aria-selected={n === hi} data-hi={n === hi ? "1" : "0"} className={`row${n === hi ? " hi" : ""}`} onMouseMove={() => setHi(n)} onClick={() => pick(i, false)}>
-                      <Swatch hex={i.hex ?? "#DDD0B6"} size={32} />
+                      <Thumb src={i.thumbUrl} hex={i.hex} size={32} />
                       <span className="two"><strong>{[i.colour, i.size].filter(Boolean).join(" · ") || i.name}</strong><small>{i.name}{i.designNo ? ` · ${i.designNo}` : ""}</small></span>
                       <span className="rt">{i.rate > 0 ? `₹${i.rate.toLocaleString("en-IN")}` : ""}</span>
                       <span className={`pill ${i.stock > 0 ? "green" : "red"}`}>{i.stock.toLocaleString("en-IN")} m</span>
@@ -76,7 +76,7 @@ export function ItemSearch({ partyId, purchase, qtyOf, onPick, inputRef }: { par
 
 const STEP = 1;
 /** A colour or product photo, round and small; falls back to the colour swatch when there is no photo. */
-function Thumb({ src, hex, size }: { src: string | null; hex: string | null; size: number }) {
+export function Thumb({ src, hex, size }: { src: string | null; hex: string | null; size: number }) {
   return src ? <img src={imgSrc(src)} alt="" width={size} height={size} loading="lazy" className="ib-img" style={{ width: size, height: size }} /> : <Swatch hex={hex ?? "#DDD0B6"} size={size} />;
 }
 /** Full product list for picking: press Add on a row, then use minus and plus (or type) to set the metres. Changes apply to the document straight away. */

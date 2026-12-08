@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import type { AgeingRow, FollowupRow } from "@dhagabook/shared";
+import { Pick } from "../../components/acct-ui";
 import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
 import { parties } from "../../lib/api";
 import { crm } from "../../lib/ext-api";
@@ -66,7 +67,8 @@ function FuForm({ row, onClose, onSaved }: { row?: FollowupRow; onClose: () => v
   return (
     <Modal title={row ? "Edit follow-up" : "Add follow-up"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
       <div className="fgrid">
-        <Input label="Party" value={f.partyName} maxLength={120} onChange={(e) => setF({ ...f, partyName: e.target.value })} />
+        <Pick label="Party" value={f.partyName} placeholder="Type a customer or lead name" text={(n: string) => n} onText={(t) => setF((x) => ({ ...x, partyName: t }))} onPick={(n: string) => setF((x) => ({ ...x, partyName: n }))}
+          load={async (t, sig) => { const k = t.trim().toLowerCase(); const ps = (await parties.list(s.team.id, { q: t.trim() }, sig)).items.map((p) => p.name); const ls = (leads.data ?? []).map((l) => l.name).filter((n) => !k || n.toLowerCase().includes(k)); return [...new Set([...ps, ...ls])].slice(0, 8); }} />
         <Sel label="Lead" value={f.leadId} onChange={(e) => { const l = leads.data?.find((x) => x.id === e.target.value); setF({ ...f, leadId: e.target.value, partyName: f.partyName || l?.name || "" }); }}><option value="">Not a lead</option>{leads.data?.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Sel>
         <Input label="When" type="datetime-local" value={f.dueAt} onChange={(e) => setF({ ...f, dueAt: e.target.value })} />
         <Sel label="Type" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as "call" | "reminder" })}><option value="call">Call</option><option value="reminder">Payment reminder</option></Sel>

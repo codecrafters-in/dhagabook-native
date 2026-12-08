@@ -111,3 +111,25 @@ test("bundles and rolls: rolls tab lists rolls with status", async ({ page }) =>
   await page.getByRole("tab", { name: "Bundles" }).click();
   await expect(page.getByText("No bundles yet.")).toBeVisible();
 });
+
+test("make bundle: one size across all colours asks for pieces per colour", async ({ page }) => {
+  await boot(page);
+  let sent: Record<string, unknown> = {};
+  const v = (id: string, sizeId: string, size: string, colourId: string, colour: string) => ({ id, sizeId, size, colourId, colour, archived: false });
+  await page.route("**/teams/t1/bundles", (r) => { if (r.request().method() === "POST") { sent = r.request().postDataJSON(); return r.fulfill({ status: 201, json: [] }); } return r.fulfill({ json: [] }); });
+  await page.route("**/teams/t1/products?*", (r) => r.fulfill({ json: { items: [{ id: "pr1", designNo: "CP-1", name: "Cotton" }], nextCursor: null } }));
+  await page.route("**/teams/t1/products/pr1", (r) => r.fulfill({ json: { id: "pr1", designNo: "CP-1", name: "Cotton", variants: [v("a", "s1", "M", "c1", "Red"), v("b", "s1", "M", "c2", "Blue"), v("c", "s2", "L", "c1", "Red")] } }));
+  await page.route("**/teams/t1/rolls*", (r) => r.fulfill({ json: [] }));
+  await page.goto("/app/bundles");
+  await page.getByRole("tab", { name: "Bundles" }).click();
+  await page.getByRole("button", { name: "Make bundle" }).click();
+  await page.getByLabel("Bundle name").fill("M all colours");
+  await page.getByLabel("Design").fill("CP");
+  await page.getByRole("option", { name: /CP-1/ }).click();
+  await page.getByRole("button", { name: "One size, all colours" }).click();
+  await page.getByLabel("Pieces of Red").fill("2");
+  await page.getByLabel("Pieces of Blue").fill("3");
+  await expect(page.getByText(/5 pieces in one bundle/)).toBeVisible();
+  await page.getByRole("button", { name: "Create bundle" }).click();
+  await expect.poll(() => sent).toMatchObject({ colourId: null, items: [{ sizeId: "s1", colourId: "c1", qty: 2 }, { sizeId: "s1", colourId: "c2", qty: 3 }] });
+});
