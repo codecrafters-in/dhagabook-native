@@ -37,7 +37,7 @@ test("purchase order form places an order; detail receives goods with a retry-sa
   await boot(page);
   const sent: Record<string, unknown>[] = [], keys: string[] = [];
   await page.route("**/teams/t1/parties/search*", (r) => r.fulfill({ json: [{ id: "v1", name: "Navkar Mills", kinds: ["vendor"], phone: "9", city: "Surat", gstin: "", archived: false }] }));
-  await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [{ variantId: "x1", sku: "K1", label: "K-1 · 44 inch", rate: 100, taxPct: 18, stock: 0 }] }));
+  await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [{ variantId: "x1", sku: "K1", label: "K-1 · 44 inch", designNo: "K-1", name: "Kora Cotton", colour: "Ivory", size: "44 inch", hex: null, rate: 100, taxPct: 18, stock: 0 }] }));
   await page.route("**/teams/t1/purchase/orders", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ status: 201, json: po() }); });
   await page.route("**/teams/t1/purchase/orders/p1", (r) => r.fulfill({ json: po() }));
   await page.route("**/teams/t1/purchase/orders/p1/receive", (r) => { keys.push(r.request().headers()["idempotency-key"] ?? ""); return r.fulfill({ status: 201, json: po({ status: "part_received", receivedQty: 500 }) }); });
