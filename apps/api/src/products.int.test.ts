@@ -48,6 +48,7 @@ describe("products and variants (S3-AT-01, S3-TC-01, S3-TC-02)", () => {
     await api.call("PATCH", `${T()}/products/${p.id}`, { token: o.token, body: { archived: false } });
     expect(await ids_("")).toContain(p.id);
     expect(await ids_("archived=only")).not.toContain(p.id);
+    await api.call("DELETE", `${T()}/products/${p.id}`, { token: o.token });
   });
 
   it("rejects another team's size or category", async () => {
