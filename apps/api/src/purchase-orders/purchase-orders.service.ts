@@ -89,14 +89,24 @@ export class PurchaseOrdersService {
   }
 
   /** The vendor bill for what has not arrived yet; the bill takes that stock in, so the order is then fully received. */
-  async convert(ctx: Ctx, id: string, key: string | undefined, b: { godownId: string; vendorBillNo: string }): Promise<{ billId: string; order: PurchaseOrder }> {
+  async convert(ctx: Ctx, id: string, key: string | undefined, b: { godownId: string; vendorBillNo: string; lines?: { variantId: string; qty: number }[] }): Promise<{ billId: string; order: PurchaseOrder }> {
     const o = await this.lock(id);
     if (o.bill_id) throw new ConflictException("This order already has a bill");
     if (o.status === "cancelled" || o.status === "received") throw new ConflictException(o.status === "cancelled" ? "A cancelled order cannot be billed" : "All goods are already received; enter the vendor bill from Vendor bills");
-    const lines = await this.db.q<InLine>(`SELECT variant_id AS "variantId", (qty - received_qty) AS qty, rate::float8 AS rate, tax_pct::float8 AS "taxPct" FROM purchase_order_lines WHERE po_id = $1 AND qty > received_qty ORDER BY sort`, [id]);
+    const due = await this.db.q<InLine>(`SELECT variant_id AS "variantId", (qty - received_qty) AS qty, rate::float8 AS rate, tax_pct::float8 AS "taxPct" FROM purchase_order_lines WHERE po_id = $1 AND qty > received_qty ORDER BY sort`, [id]);
+    let lines = due;
+    if (b.lines) {
+      if (new Set(b.lines.map((l) => l.variantId)).size !== b.lines.length) throw new BadRequestException("An item is listed twice");
+      lines = b.lines.map((w) => {
+        const l = due.find((x) => x.variantId === w.variantId);
+        if (!l) throw new BadRequestException("That item is not due on this order");
+        if (w.qty > l.qty) throw new BadRequestException(`Only ${l.qty} can still be received for this item`);
+        return { ...l, qty: w.qty };
+      });
+    }
     const bill = await this.sales.createBill(ctx, key, { partyId: o.party_id, note: `From ${o.number}`, book: "gst", chPercent: 0, godownId: b.godownId, vendorBillNo: b.vendorBillNo, lines });
-    await this.db.q("UPDATE purchase_order_lines SET received_qty = qty WHERE po_id = $1", [id]);
-    await this.db.q("UPDATE purchase_orders SET status = 'received', bill_id = $2 WHERE id = $1", [id, bill.id]);
+    for (const l of lines) await this.db.q("UPDATE purchase_order_lines SET received_qty = received_qty + $3 WHERE po_id = $1 AND variant_id = $2", [id, l.variantId, l.qty]);
+    await this.db.q(`UPDATE purchase_orders SET status = CASE WHEN (SELECT bool_and(received_qty = qty) FROM purchase_order_lines WHERE po_id = $1) THEN 'received' ELSE 'part_received' END, bill_id = $2 WHERE id = $1`, [id, bill.id]);
     await this.audit.log(ctx.teamId, ctx.userId, "convert", "purchase_order", id, `Bill ${bill.number}`, "gst");
     return { billId: bill.id, order: await this.get(id) };
   }

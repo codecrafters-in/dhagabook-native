@@ -22,7 +22,11 @@ export const PoReceiveSchema = z.object({
   godownId: uuid,
   lines: z.array(z.object({ variantId: uuid, qty: z.number().int().min(1).max(1_000_000) })).min(1, "Enter a quantity").max(200),
 });
-export const PoConvertSchema = z.object({ godownId: uuid, vendorBillNo: z.string().trim().max(60).default("") });
+export const PoConvertSchema = z.object({
+  godownId: uuid, vendorBillNo: z.string().trim().max(60).default(""),
+  /** Bill only what was counted in (for example by scanning); leave out to bill everything still due. */
+  lines: z.array(z.object({ variantId: uuid, qty: z.number().int().min(1).max(1_000_000) })).min(1).max(200).optional(),
+});
 export const PoCancelSchema = z.object({ reason: z.string().trim().min(3, "Say why it is cancelled").max(300) });
 
 export interface PurchaseOrderItem {
