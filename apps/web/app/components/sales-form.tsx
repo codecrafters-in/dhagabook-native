@@ -49,7 +49,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const [chPercent, setCh] = useState(0), [chBook, setChBook] = useState(false);
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false), [wa, setWa] = useState(true);
-  const [browse, setBrowse] = useState(false), [scan, setScan] = useState(false), [bundles, setBundles] = useState(false);
+  const [browse, setBrowse] = useState(false), [bundles, setBundles] = useState(false);
   const key = useRef(crypto.randomUUID());
   const searchRef = useRef<HTMLInputElement>(null);
   const [focusQty, setFocusQty] = useState<string | null>(null);
@@ -211,9 +211,9 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
             <td><button type="button" className="xbtn" aria-label={`Remove ${l.name} ${l.colour}`} onClick={() => setLines(lines.filter((x) => x.variantId !== l.variantId))}><Ico n="close" size={16} /></button></td>
           </tr>))}
       </Tbl>
+      <ScanBar partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onFound={add} />
       <div className="sl-bar">
         <Btn icon="layers" onClick={() => setBrowse(true)}>Choose products</Btn>
-        <Btn kind="secondary" icon="scan" onClick={() => setScan(true)}>Scan barcode</Btn>
         <Btn kind="secondary" icon="layers" onClick={() => setBundles(true)}>Add from bundle</Btn>
         {isBill && <Link className="btn ghost" href="/app/barcode-labels">Print labels for these rolls</Link>}
       </div>
@@ -326,29 +326,31 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           {kind === "invoice" && ctx?.phone && <label className="chk"><input type="checkbox" checked={wa} onChange={(e) => setWa(e.target.checked)} aria-label="Send on WhatsApp" />Send on WhatsApp to {ctx.phone}</label>}
         </Modal>)}
       {browse && <ItemBrowser partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={(i, n) => setLines((l) => (n <= 0 ? l.filter((x) => x.variantId !== i.variantId) : l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: n } : x)) : [...l, { ...fromItem(i), qty: n }]))} onClose={() => setBrowse(false)} />}
-      {scan && <ScanDialog partyId={party?.id} purchase={isBill} onClose={() => setScan(false)} onFound={add} />}
       {bundles && <BundleDialog onClose={() => setBundles(false)} onPick={(b, n) => void addBundle(b, n)} />}
     </>
   );
 }
 
-/** A barcode scanner types the code and presses Enter, so a plain focused box is all that is needed. */
-function ScanDialog({ partyId, purchase, onClose, onFound }: { partyId?: string; purchase?: boolean; onClose: () => void; onFound: (i: SalesItem) => void }) {
+/** A barcode reader types the code and presses Enter: every scan adds one piece of that item to the document. */
+function ScanBar({ partyId, purchase, qtyOf, onFound }: { partyId?: string; purchase?: boolean; qtyOf: (variantId: string) => number; onFound: (i: SalesItem) => void }) {
   const s = useSession();
-  const [code, setCode] = useState(""); const [msg, setMsg] = useState<string>();
+  const [code, setCode] = useState(""); const [msg, setMsg] = useState<{ ok: boolean; t: string }>();
   async function go(e: React.FormEvent) {
     e.preventDefault();
     const q = code.trim(); if (!q) return;
+    setCode("");
     const found = await sales.items(s.team.id, q, partyId, undefined, !!purchase).catch(() => []);
     const f = found.find((i) => i.sku.toLowerCase() === q.toLowerCase()) ?? found[0];
-    if (f) { onFound(f); setMsg(`Added ${f.name}, ${itemSub(f)}`); } else setMsg("No product has that barcode.");
-    setCode("");
+    if (!f) return setMsg({ ok: false, t: `No product has the barcode ${q}.` });
+    const n = qtyOf(f.variantId) + 1;
+    onFound(f);
+    setMsg({ ok: purchase || f.stock >= n, t: `${f.name}, ${itemSub(f)}: ${n}${!purchase && f.stock < n ? ` (only ${f.stock} in stock)` : ""}` });
   }
   return (
-    <Modal title="Scan barcode" onClose={onClose}>
-      <form onSubmit={(e) => void go(e)}><Input label="Barcode or SKU" autoFocus value={code} onChange={(e) => setCode(e.target.value)} hint="Scan with the reader, or type the code and press Enter." /></form>
-      {msg && <p role="status" style={{ margin: 0 }}>{msg}</p>}
-    </Modal>
+    <form onSubmit={(e) => void go(e)} className="sl-scan">
+      <Input label="Scan barcode or SKU" icon="scan" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Scan here, one scan adds one piece" />
+      {msg && <p role="status" className={msg.ok ? "muted" : "err"} style={{ margin: 0 }}>{msg.t}</p>}
+    </form>
   );
 }
 
