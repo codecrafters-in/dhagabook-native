@@ -83,13 +83,14 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
   const [cat, setCat] = useState("");
   const [found, setFound] = useState<SalesItem[] | null>(null);
   const [, bump] = useState(0);
+  const [pop, setPop] = useState<{ key: string; colour: string } | null>(null);
   useEffect(() => { void settings.masters(s.team.id, "categories").then((c) => setCats(c.slice(0, 8)), () => undefined); }, [s.team.id]);
   useEffect(() => {
     const c = new AbortController();
     sales.items(s.team.id, dq.trim(), partyId, c.signal, !!purchase, cat || undefined).then(setFound, () => undefined);
     return () => c.abort();
   }, [dq, cat, partyId, purchase, s.team.id]);
-  useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, [onClose]);
+  useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { if (pop) setPop(null); else onClose(); } }; document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, [onClose, pop]);
   const set = (i: SalesItem, n: number) => { onSet(i, Math.max(0, Math.floor(n))); setTimeout(() => bump((x) => x + 1), 0); };
   const byDesign = new Map<string, SalesItem[]>();
   for (const i of found ?? []) { const k = `${i.name}|${i.designNo}`; byDesign.set(k, [...(byDesign.get(k) ?? []), i]); }
@@ -116,25 +117,18 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
           {found === null ? <p className="empty">Loading…</p> : byDesign.size === 0 ? <p className="empty">Nothing matches. Try the design number or colour.</p>
             : [...byDesign.entries()].map(([k, rows]) => {
               const colours = [...new Set(rows.map((i) => i.colour))], sizes = [...new Set(rows.map((i) => i.size))];
-              const grid = colours.length > 1 || sizes.length > 1;
-              const at = (c: string, z: string) => rows.find((i) => i.colour === c && i.size === z);
               const nOf = (i: SalesItem) => qtyOf(i.variantId);
               const added = rows.filter((i) => nOf(i) > 0);
-              // Suggestions once something of this design is added: finish a colour, or the same size in the other colours.
-              const sugg: { label: string; items: SalesItem[] }[] = [];
-              for (const c of colours) { const mine = rows.filter((i) => i.colour === c); const miss = mine.filter((i) => nOf(i) === 0); if (mine.some((i) => nOf(i) > 0) && miss.length) sugg.push({ label: `All sizes of ${c || "this colour"}`, items: miss }); }
-              for (const z of sizes) { const mine = rows.filter((i) => i.size === z); const miss = mine.filter((i) => nOf(i) === 0); if (mine.some((i) => nOf(i) > 0) && miss.length && colours.length > 1) sugg.push({ label: `${z} in all colours`, items: miss }); }
+              const popup = sizes.length > 1; // several sizes: a colour opens a window to pick the sizes
               return (
                 <section key={k} className="ib-d">
                   <h3>{rows[0]!.name}{rows[0]!.designNo && <small>{rows[0]!.designNo}</small>}{added.length > 0 && <span className="pill blue">{added.length} added</span>}</h3>
-                  {grid ? (
-                    <div className="ib-grid" style={{ gridTemplateColumns: `minmax(110px,1.2fr) repeat(${sizes.length}, minmax(112px,1fr))` }}>
-                      <span />{sizes.map((z) => <span key={z} className="ib-h">{z || "-"}</span>)}
-                      {colours.map((c) => (
-                        <div key={c} style={{ display: "contents" }}>
-                          <span className="ib-c"><Swatch hex={rows.find((i) => i.colour === c)?.hex ?? "#DDD0B6"} size={22} />{c || "No colour"}</span>
-                          {sizes.map((z) => { const i = at(c, z); return <span key={z} className="ib-cell" title={i ? `${i.stock.toLocaleString("en-IN")} m in stock${i.rate > 0 ? `, ₹${i.rate.toLocaleString("en-IN")}` : ""}` : undefined}>{i ? ctl(i) : <span className="muted">-</span>}</span>; })}
-                        </div>))}
+                  {popup ? (
+                    <div className="ib-chips" role="group" aria-label={`Colours of ${rows[0]!.name}`}>
+                      {colours.map((c) => { const mine = rows.filter((i) => i.colour === c); const n = mine.reduce((a, i) => a + nOf(i), 0); return (
+                        <button type="button" key={c} className={`ib-chip${n > 0 ? " on" : ""}`} aria-label={`${rows[0]!.name} ${c || "No colour"}, choose size`} onClick={() => setPop({ key: k, colour: c })}>
+                          <Swatch hex={mine[0]?.hex ?? "#DDD0B6"} size={22} />{c || "No colour"}{n > 0 && <b>{n} m</b>}
+                        </button>); })}
                     </div>
                   ) : rows.map((i) => (
                     <div className="ib-r" key={i.variantId}>
@@ -144,12 +138,40 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
                       <span className={`pill ${i.stock > 0 ? "green" : "red"}`}>{i.stock.toLocaleString("en-IN")} m</span>
                       {ctl(i)}
                     </div>))}
-                  {sugg.length > 0 && <div className="ib-sg" aria-label={`Suggestions for ${rows[0]!.name}`}><span>Also add:</span>{sugg.slice(0, 5).map((g) => <button type="button" key={g.label} onClick={() => g.items.forEach((i) => set(i, 1))}>+ {g.label}</button>)}</div>}
                 </section>);
             })}
         </div>
         <div className="mdl-f"><span className="muted" style={{ marginInlineEnd: "auto", alignSelf: "center" }}>{chosen.length ? `${chosen.length} item${chosen.length > 1 ? "s" : ""} added, ${total.toLocaleString("en-IN")} m` : `Press Add on a row. Plus and minus change the metres by 1, or type a number.`}</span><button type="button" className="btn" onClick={onClose}>Done</button></div>
       </div>
+      {pop && (() => {
+        const rows = byDesign.get(pop.key) ?? []; const colours = [...new Set(rows.map((i) => i.colour))];
+        const mine = rows.filter((i) => i.colour === pop.colour);
+        const miss = mine.filter((i) => qtyOf(i.variantId) === 0);
+        const others = [...new Set(mine.filter((i) => qtyOf(i.variantId) > 0).map((i) => i.size))].map((z) => ({ z, items: rows.filter((i) => i.size === z && i.colour !== pop.colour && qtyOf(i.variantId) === 0) })).filter((x) => x.items.length > 0);
+        return (
+          <div className="mdl-bg ib-pop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setPop(null); }}>
+            <div className="mdl" role="dialog" aria-modal="true" aria-label={`${rows[0]?.name ?? "Product"}, ${pop.colour || "colour"} and size`} style={{ width: 460 }}>
+              <div className="mdl-h"><h2>{rows[0]?.name}</h2><button type="button" className="iconbtn" aria-label="Close colour and size" onClick={() => setPop(null)}><Ico n="close" /></button></div>
+              <div className="mdl-b">
+                <div className="ib-chips" role="group" aria-label="Colour">{colours.map((c) => <button type="button" key={c} className={`ib-chip${c === pop.colour ? " on" : ""}`} aria-pressed={c === pop.colour} onClick={() => setPop({ key: pop.key, colour: c })}><Swatch hex={rows.find((i) => i.colour === c)?.hex ?? "#DDD0B6"} size={22} />{c || "No colour"}</button>)}</div>
+                <div className="ib-sizes">
+                  {mine.map((i) => (
+                    <div className="ib-r" key={i.variantId}>
+                      <span className="two"><strong>{i.size || "One size"}</strong><small>{i.rate > 0 ? `₹${i.rate.toLocaleString("en-IN")}` : ""}</small></span>
+                      <span className={`pill ${i.stock > 0 ? "green" : "red"}`}>{i.stock.toLocaleString("en-IN")} m</span>
+                      {ctl(i)}
+                    </div>))}
+                </div>
+                {(miss.length > 1 || others.length > 0) && (
+                  <div className="ib-sg" aria-label="Suggestions"><span>Also add:</span>
+                    {miss.length > 1 && <button type="button" onClick={() => miss.forEach((i) => set(i, 1))}>+ All sizes of {pop.colour || "this colour"}</button>}
+                    {others.slice(0, 3).map((x) => <button type="button" key={x.z} onClick={() => x.items.forEach((i) => set(i, 1))}>+ {x.z} in all other colours</button>)}
+                  </div>)}
+              </div>
+              <div className="mdl-f"><button type="button" className="btn" onClick={() => setPop(null)}>Done</button></div>
+            </div>
+          </div>);
+      })()}
     </div>
   );
 }
