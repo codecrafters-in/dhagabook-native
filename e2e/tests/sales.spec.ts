@@ -265,10 +265,12 @@ test("new invoice: choose products, press Add, then plus and minus set the metre
   await page.getByLabel("Customer", { exact: true }).click();
   await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
   await page.getByRole("button", { name: "Choose products" }).click();
+  await page.getByRole("button", { name: "Cotton Poplin Dobby, choose colour and size" }).click();
   await page.getByRole("button", { name: "Add Cotton Poplin Dobby Indigo 58 inch" }).click();
   await page.getByRole("button", { name: "More Cotton Poplin Dobby Indigo 58 inch" }).click();
   await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo 58 inch")).toHaveValue("2");
-  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("dialog", { name: /Cotton Poplin Dobby, Indigo and size/ }).getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
   await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo")).toHaveValue("2");
 });
 
@@ -280,12 +282,12 @@ test("choose products: one card per design, a colour opens a window to pick the 
   await page.getByLabel("Customer", { exact: true }).click();
   await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
   await page.getByRole("button", { name: "Choose products" }).click();
-  await expect(page.getByRole("heading", { name: /Anarkali Kurti/ })).toHaveCount(1);
-  await page.getByRole("button", { name: "Anarkali Kurti Red, choose size" }).click();
+  await expect(page.getByRole("button", { name: "Anarkali Kurti, choose colour and size" })).toHaveCount(1);
+  await page.getByRole("button", { name: "Anarkali Kurti, choose colour and size" }).click();
   await page.getByRole("button", { name: "Add Anarkali Kurti Red S" }).click();
   await page.getByRole("button", { name: "More Anarkali Kurti Red S" }).click();
   await expect(page.getByLabel("Quantity of Anarkali Kurti Red S")).toHaveValue("2");
   await page.getByRole("button", { name: "+ S in all other colours" }).click();
   await page.getByRole("dialog", { name: /Anarkali Kurti, Red and size/ }).getByRole("button", { name: "Done" }).click();
-  await expect(page.getByRole("button", { name: "Anarkali Kurti Blue, choose size" })).toContainText("1 m");
+  await expect(page.getByRole("button", { name: "Anarkali Kurti, choose colour and size" })).toContainText("2 added · 3 m");
 });
