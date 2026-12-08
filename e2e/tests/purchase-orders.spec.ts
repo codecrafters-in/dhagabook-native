@@ -92,3 +92,21 @@ test("no horizontal overflow at 390px", async ({ page }) => {
   await expect(page.getByText("PO-0092")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test("purchase order page: receive and make the bill in one click, then pay the vendor from the same page", async ({ page }) => {
+  await boot(page);
+  let billed = false; let billBody: unknown; let payBody: Record<string, unknown> | undefined;
+  await page.route("**/teams/t1/purchase/orders/p1", (r) => r.fulfill({ json: po(billed ? { status: "received", receivedQty: 1200, billId: "b1", billNumber: "BL-0200" } : {}) }));
+  await page.route("**/teams/t1/purchase/orders/p1/bill", (r) => { billBody = r.request().postDataJSON(); billed = true; return r.fulfill({ status: 201, json: { billId: "b1", order: po({ billId: "b1" }) } }); });
+  await page.route("**/teams/t1/purchase/docs/b1", (r) => r.fulfill({ json: { id: "b1", kind: "bill", book: "gst", number: "BL-0200", status: "confirmed", partyId: "v1", partyName: "Navkar Mills", total: 141600, paid: 0, outstanding: 141600, dueDate: null, lines: [], related: [] } }));
+  await page.route("**/teams/t1/accounts", (r) => r.fulfill({ json: [{ id: "a1", name: "HDFC", kind: "bank", book: "gst", openingAmount: 0, openingDate: "2026-04-01", archived: false }] }));
+  await page.route("**/teams/t1/payments", (r) => { payBody = r.request().postDataJSON(); return r.fulfill({ status: 201, json: {} }); });
+  await page.goto("/app/purchase-orders/p1");
+  await page.getByLabel("Vendor bill number (optional)").fill("NM/77");
+  await page.getByRole("button", { name: "Receive and make bill" }).click();
+  expect(billBody).toMatchObject({ godownId: "g1", vendorBillNo: "NM/77" });
+  await expect(page).toHaveURL(/\/app\/purchase-orders\/p1$/);
+  await page.getByRole("button", { name: /Pay vendor/ }).click();
+  await page.getByRole("button", { name: /^Record payment/ }).click();
+  await expect.poll(() => payBody).toMatchObject({ kind: "payment", partyId: "v1", accountId: "a1", amount: 141600 });
+});

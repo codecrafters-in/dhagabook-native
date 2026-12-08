@@ -2,14 +2,15 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { PurchaseOrder } from "@dhagabook/shared";
-import { ApiError, api } from "../../../lib/api";
+import type { PurchaseOrder, SalesDoc } from "@dhagabook/shared";
+import { ApiError, api, sales } from "../../../lib/api";
+import { QuickPay } from "../../../components/quick-pay";
 import { purchaseOrders } from "../../../lib/api-purchase";
 import { Area, Btn, Card, Empty, Input, Kpi, LinkBtn, PageHead, Sel, Tbl } from "../../../components/ds";
 import { useSession } from "../../session";
 import { StatusChip, fmtDay, rupee } from "../bits";
 
-type Mode = "" | "receive" | "bill" | "cancel";
+type Mode = "" | "receive" | "cancel";
 
 export default function PurchaseOrderView() {
   const { id } = useParams<{ id: string }>();
@@ -21,6 +22,7 @@ export default function PurchaseOrderView() {
   const [godownId, setGodown] = useState("");
   const [recv, setRecv] = useState<Record<string, number>>({});
   const [billNo, setBillNo] = useState(""), [reason, setReason] = useState("");
+  const [bill, setBill] = useState<SalesDoc | null>(null), [pay, setPay] = useState(false);
   const key = useRef(crypto.randomUUID());
   const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : "Could not reach the server. Try again.");
   const load = useCallback(() => purchaseOrders.get(s.team.id, id).then((p) => { setPo(p); setGodown((g) => g || p.godownId || ""); }, fail), [s.team.id, id]);
@@ -35,10 +37,11 @@ export default function PurchaseOrderView() {
     setBusy(true); setError(undefined);
     try { await f(); setMode(""); await load(); } catch (e) { fail(e); } finally { setBusy(false); }
   }
+  const billId = po?.billId;
+  useEffect(() => { if (!billId) { setBill(null); return; } void sales.getBill(s.team.id, billId).then(setBill, () => setBill(null)); }, [billId, s.team.id]);
   if (!po) return <>{error ? <p className="err" role="alert">{error}</p> : <Empty>Loading…</Empty>}</>;
 
   const due = po.lines.some((l) => l.receivedQty < l.qty);
-  const live = po.status === "draft" || po.status === "sent" || po.status === "part_received";
   const canEdit = s.can("purchase", "edit"), canCreate = s.can("purchase", "create");
   const receiving = po.lines.map((l) => ({ variantId: l.variantId, qty: recv[l.variantId] ?? 0 })).filter((l) => l.qty > 0);
   return (
@@ -47,7 +50,6 @@ export default function PurchaseOrderView() {
         {canEdit && po.status === "draft" && <Btn kind="secondary" busy={busy} onClick={() => run(() => purchaseOrders.update(s.team.id, po.id, { partyId: po.partyId, date: po.date, expectedDate: po.expectedDate, godownId: po.godownId, note: po.note, status: "sent", lines: po.lines.map((l) => ({ variantId: l.variantId, qty: l.qty, rate: l.rate, taxPct: l.taxPct })) }))}>Mark as ordered</Btn>}
         {canEdit && (po.status === "draft" || po.status === "sent") && <LinkBtn kind="secondary" icon="edit" href={`/app/purchase-orders/${po.id}/edit`}>Edit</LinkBtn>}
         {canEdit && (po.status === "sent" || po.status === "part_received") && <Btn kind="secondary" onClick={() => open("receive")}>Receive goods</Btn>}
-        {canCreate && live && due && <Btn onClick={() => open("bill")}>Convert to vendor bill</Btn>}
         {s.can("purchase", "delete") && (po.status === "draft" || po.status === "sent") && <Btn kind="danger" onClick={() => open("cancel")}>Cancel order</Btn>}
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}
@@ -56,6 +58,27 @@ export default function PurchaseOrderView() {
         <Kpi tone="green" label="Received" value={`${po.receivedQty.toLocaleString("en-IN")} of ${po.qty.toLocaleString("en-IN")} m`} />
         <Kpi tone="orange" label="Amount" value={rupee(po.total)} note={po.billNumber ? `Bill ${po.billNumber}` : undefined} />
       </div>
+      {canCreate && (po.status === "sent" || po.status === "part_received") && due && (
+        <Card title="Next step" sub="Goods arrived? One click takes the stock in and makes the vendor bill.">
+          <div className="fgrid c3" style={{ marginTop: 12, alignItems: "end" }}>
+            {godowns.length > 1 && <Sel label="Goods arrive in" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}
+            <Input label="Vendor bill number (optional)" maxLength={60} value={billNo} onChange={(e) => setBillNo(e.target.value)} />
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <Btn busy={busy} disabled={!godownId} onClick={() => run(async () => { await purchaseOrders.toBill(s.team.id, po.id, { godownId, vendorBillNo: billNo }, key.current); })}>Receive and make bill</Btn>
+              {canEdit && <Btn kind="secondary" busy={busy} disabled={!godownId} onClick={() => run(() => purchaseOrders.receive(s.team.id, po.id, { godownId, lines: po.lines.filter((l) => l.receivedQty < l.qty).map((l) => ({ variantId: l.variantId, qty: l.qty - l.receivedQty })) }, key.current))}>Receive all, bill later</Btn>}
+            </div>
+          </div>
+        </Card>
+      )}
+      {bill && (
+        <Card title={`Vendor bill ${bill.number}`} sub={bill.outstanding <= 0 ? "Paid in full" : bill.paid > 0 ? `Part paid, ${rupee(bill.outstanding)} left` : `${rupee(bill.outstanding)} to pay${bill.dueDate ? `, due ${fmtDay(bill.dueDate)}` : ""}`}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+            {bill.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(true)}>Pay vendor {rupee(bill.outstanding)}</Btn>}
+            <LinkBtn kind="secondary" href={`/app/vendor-bills/${bill.id}`}>Open bill</LinkBtn>
+          </div>
+        </Card>
+      )}
+      {pay && bill && <QuickPay d={bill} onClose={() => setPay(false)} onDone={() => void sales.getBill(s.team.id, bill.id).then(setBill, () => undefined)} />}
       {mode === "receive" && (
         <Card title="Receive goods" sub="Stock goes into the godown once you confirm.">
           <div className="fgrid c3" style={{ marginTop: 12 }}>
@@ -65,15 +88,6 @@ export default function PurchaseOrderView() {
             ))}
           </div>
           <p style={{ margin: "16px 0 0" }}><Btn busy={busy} disabled={!godownId || receiving.length === 0} onClick={() => run(() => purchaseOrders.receive(s.team.id, po.id, { godownId, lines: receiving }, key.current))}>Confirm receipt</Btn></p>
-        </Card>
-      )}
-      {mode === "bill" && (
-        <Card title="Convert to vendor bill" sub="Bills the quantity not yet received and takes that stock in.">
-          <div className="fgrid c3" style={{ marginTop: 12 }}>
-            <Sel label="Goods arrive in" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
-            <Input label="Vendor bill number" maxLength={60} value={billNo} onChange={(e) => setBillNo(e.target.value)} />
-          </div>
-          <p style={{ margin: "16px 0 0" }}><Btn busy={busy} disabled={!godownId} onClick={() => run(async () => { await purchaseOrders.toBill(s.team.id, po.id, { godownId, vendorBillNo: billNo }, key.current); })}>Create bill</Btn></p>
         </Card>
       )}
       {mode === "cancel" && (
