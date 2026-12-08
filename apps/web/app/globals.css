@@ -577,9 +577,9 @@ button{font-family:inherit}
 .ib-r{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
 .ib-r .two{flex:1;display:flex;flex-direction:column}.ib-r small{color:var(--mut);font-size:12px}.ib-r .rt{font-size:13px;color:var(--mut);min-width:64px;text-align:end}
 .ib-r input{width:110px;height:40px;border:1px solid var(--ctl);border-radius:10px;padding:0 10px;text-align:end;font:inherit}
-.ib-add{height:40px;padding:0 14px}
-.ib-step{display:inline-flex;align-items:center;border:1px solid var(--ctl);border-radius:12px;overflow:hidden;background:#fff}
-.ib-step button{width:40px;height:40px;border:0;background:var(--g-t);color:var(--g);font-size:20px;font-weight:700;cursor:pointer}.ib-step button:hover{background:var(--g-t2)}
-.ib-step input{width:64px;height:40px;border:0;text-align:center;font:inherit;font-weight:600}
+.ib-r .ib-add{height:32px;min-height:32px;padding:0 12px;font-size:13px;border-radius:10px}.ib-add svg{width:16px;height:16px}
+.ib-step{display:inline-flex;align-items:center;border:1px solid var(--ctl);border-radius:10px;overflow:hidden;background:#fff;height:32px}
+.ib-r .ib-step button{width:30px;height:32px;min-height:32px;padding:0;border:0;background:var(--g-t);color:var(--g);font-size:16px;font-weight:700;cursor:pointer;line-height:1}.ib-step button:hover{background:var(--g-t2)}
+.ib-r .ib-step input{width:48px;height:32px;min-height:32px;padding:0;border:0;text-align:center;font:inherit;font-size:13px;font-weight:600;-moz-appearance:textfield}
 .ib-r input{width:auto}
 .ph-pick{display:flex;gap:8px;flex-wrap:wrap}.ph-pick .btn{flex:1;justify-content:center;white-space:nowrap}
