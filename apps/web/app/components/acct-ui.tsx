@@ -79,7 +79,7 @@ export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChang
 }
 
 /** Type to search, press a result to choose. `load` returns the matches for the typed text. */
-export function Pick<T>({ label, value, load, text, onPick, placeholder, hint }: { label: string; value: string; load: (q: string, signal: AbortSignal) => Promise<T[]>; text: (t: T) => ReactNode; onPick: (t: T) => void; placeholder?: string; hint?: ReactNode }) {
+export function Pick<T>({ label, value, load, text, onPick, onText, placeholder, hint }: { onText?: (t: string) => void; label: string; value: string; load: (q: string, signal: AbortSignal) => Promise<T[]>; text: (t: T) => ReactNode; onPick: (t: T) => void; placeholder?: string; hint?: ReactNode }) {
   const id = useId();
   const [q, setQ] = useState(value);
   const [list, setList] = useState<T[]>([]);
@@ -96,7 +96,7 @@ export function Pick<T>({ label, value, load, text, onPick, placeholder, hint }:
   return (
     <div className="fld combo2">
       <label htmlFor={id}>{label}</label>
-      <span className="box"><input id={id} role="combobox" aria-expanded={open} aria-autocomplete="list" autoComplete="off" value={q} placeholder={placeholder} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => { setQ(e.target.value); setOpen(true); }} /><Ico n="chevron" size={16} className="box-i" /></span>
+      <span className="box"><input id={id} role="combobox" aria-expanded={open} aria-autocomplete="list" autoComplete="off" value={q} placeholder={placeholder} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => { setQ(e.target.value); onText?.(e.target.value); setOpen(true); }} /><Ico n="chevron" size={16} className="box-i" /></span>
       {open && list.length > 0 && <ul role="listbox" aria-label={label}>{list.map((t, i) => <li key={i} role="option" aria-selected={false} onMouseDown={(e) => { e.preventDefault(); onPick(t); setOpen(false); }}>{text(t)}</li>)}</ul>}
       {hint && <span className="hint">{hint}</span>}
     </div>

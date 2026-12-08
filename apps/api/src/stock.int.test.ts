@@ -118,6 +118,11 @@ describe("bundles (S5-TC-03, BC3)", () => {
     expect(made.status).toBe(201);
     b = made.body.find((x) => x.name === "Kurta Red set of 3")!;
     expect((await post("/bundles", { productId, colourId: colours["Indigo"], name: "kurta red SET of 3", items: [{ sizeId: sizes["36 inch"], qty: 1 }] })).status).toBe(400);
+    // One size across colours: each piece names its own colour, and each must exist as a variant.
+    expect((await post("/bundles", { productId, name: "Per colour bad", items: [{ sizeId: sizes["36 inch"], colourId: colours["Sky blue"], qty: 1 }] })).status).toBe(400);
+    const perColour = await post<BundleInfo[]>("/bundles", { productId, name: "Per colour 36", items: [{ sizeId: sizes["36 inch"], colourId: colours["Indigo"], qty: 2 }] });
+    expect(perColour.status).toBe(201);
+    expect(perColour.body.find((x) => x.name === "Per colour 36")!.items[0]).toMatchObject({ colour: "Indigo", qty: 2 });
 
     const s0 = await level(v.S!, main), m0 = await level(v.M!, main), l0 = await level(v.L!, main);
     const n = Math.min(s0, m0, l0);

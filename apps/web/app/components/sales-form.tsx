@@ -2,17 +2,17 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { GST_STATES, computeTotals, splitAmount, stateOfGstin, type BundleInfo, type PartyContext, type PartyListItem, type PurchaseOrderItem, type SalesDoc, type SalesItem } from "@dhagabook/shared";
+import { GST_STATES, bundlePart, computeTotals, splitAmount, stateOfGstin, type BundleInfo, type PartyContext, type PartyListItem, type PurchaseOrderItem, type SalesDoc, type SalesItem } from "@dhagabook/shared";
 import { ApiError, api, catalog, parties, sales, settings, stock } from "../lib/api";
-import { Area, Btn, Card, Chip, Ico, Input, PageHead, Sel, Swatch, Tbl } from "./ds";
+import { Area, Btn, Card, Chip, Ico, Input, PageHead, Sel, Tbl } from "./ds";
 import { PartyPicker } from "./party-picker";
-import { ItemBrowser, ItemSearch, itemSub } from "./variant-picker";
+import { ItemBrowser, ItemSearch, Thumb, itemSub } from "./variant-picker";
 import { addDays, fmtDay, rs, rs2, useParties, ymd } from "./sales-bits";
 import { useSession } from "../app/session";
 
 export type FormKind = "invoice" | "bill" | "quotation" | "order";
-interface Line { variantId: string; name: string; designNo: string; colour: string; size: string; hex: string | null; sku: string; qty: number; rate: number; disc: number; taxPct: number; stock: number | null }
-const fromItem = (i: SalesItem): Line => ({ variantId: i.variantId, name: i.name, designNo: i.designNo, colour: i.colour, size: i.size, hex: i.hex, sku: i.sku, qty: 1, rate: i.rate, disc: 0, taxPct: i.taxPct, stock: i.stock });
+interface Line { variantId: string; name: string; designNo: string; colour: string; size: string; hex: string | null; sku: string; qty: number; rate: number; disc: number; taxPct: number; stock: number | null; thumbUrl?: string | null }
+const fromItem = (i: SalesItem): Line => ({ variantId: i.variantId, name: i.name, designNo: i.designNo, colour: i.colour, size: i.size, hex: i.hex, sku: i.sku, qty: 1, rate: i.rate, disc: 0, taxPct: i.taxPct, stock: i.stock, thumbUrl: i.thumbUrl });
 const fromDoc = (l: SalesDoc["lines"][number]): Line => ({ variantId: l.variantId, name: l.name, designNo: l.designNo, colour: l.colour, size: l.size, hex: l.hex, sku: l.sku, qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, stock: null });
 const TITLE: Record<FormKind, string> = { invoice: "New sales invoice", bill: "New vendor bill", quotation: "New quotation", order: "New order" };
 const LIST: Record<FormKind, [string, string]> = { invoice: ["Invoices", "/app/invoices"], bill: ["Vendor bills", "/app/vendor-bills"], quotation: ["Quotations", "/app/quotations"], order: ["Sales orders", "/app/sales-orders"] };
@@ -103,7 +103,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
     const out: Line[] = [];
     for (const l of ls) {
       const f = (await sales.items(s.team.id, "", undefined, undefined, isBill).catch(() => [])).find((x) => x.variantId === l.variantId);
-      out.push({ variantId: l.variantId, name: f?.name ?? "Item", designNo: f?.designNo ?? "", colour: f?.colour ?? "", size: f?.size ?? "", hex: f?.hex ?? null, sku: f?.sku ?? "", qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, stock: f?.stock ?? null });
+      out.push({ variantId: l.variantId, name: f?.name ?? "Item", designNo: f?.designNo ?? "", colour: f?.colour ?? "", size: f?.size ?? "", hex: f?.hex ?? null, sku: f?.sku ?? "", qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, stock: f?.stock ?? null, thumbUrl: f?.thumbUrl ?? null });
     }
     return out;
   }
@@ -134,7 +134,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
     const p = await catalog.get(s.team.id, b.productId);
     const items = await sales.items(s.team.id, p.designNo, party?.id, undefined, isBill);
     for (const it of b.items) {
-      const v = p.variants.find((x) => x.sizeId === it.sizeId && (x.colourId ?? null) === b.colourId);
+      const v = p.variants.find((x) => x.sizeId === it.sizeId && (x.colourId ?? null) === (it.colourId ?? null));
       const f = v && items.find((x) => x.variantId === v.id);
       if (f) setLines((l) => (l.some((x) => x.variantId === f.variantId) ? l.map((x) => (x.variantId === f.variantId ? { ...x, qty: x.qty + it.qty * n } : x)) : [...l, { ...fromItem(f), qty: it.qty * n }]));
     }
@@ -201,7 +201,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
       <Tbl min={isBill ? 520 : 560} head={head}>
         {lines.length === 0 ? <tr><td colSpan={head.length}><p className="empty">No items yet. Press Browse products or type in the search box above.</p></td></tr> : lines.map((l) => (
           <tr key={l.variantId}>
-            <td><span className="cellp"><Swatch hex={l.hex ?? "#DDD0B6"} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l)}</small></span></span></td>
+            <td><span className="cellp"><Thumb src={l.thumbUrl ?? null} hex={l.hex} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l)}</small></span></span></td>
             <td className="r"><input className="q" data-q={l.variantId} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} aria-label={`Quantity of ${l.name} ${l.colour}`} type="number" min={1} step={1} value={l.qty} onChange={(e) => patch(l.variantId, { qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) })} /></td>
             <td className="r"><input className="r" aria-label={`${isBill ? "Cost" : "Rate"} of ${l.name} ${l.colour}`} type="number" min={0} step="0.01" value={l.rate} onChange={(e) => patch(l.variantId, { rate: Math.max(0, Number(e.target.value) || 0) })} /></td>
             {!isBill && <td className="r"><input className="d" aria-label={`Discount % of ${l.name} ${l.colour}`} type="number" min={0} max={100} step="0.5" value={l.disc} onChange={(e) => patch(l.variantId, { disc: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} /></td>}
@@ -362,7 +362,7 @@ function BundleDialog({ onClose, onPick }: { onClose: () => void; onPick: (b: Bu
           const n = count[b.id] ?? 1; const per = b.items.reduce((a, i) => a + i.qty, 0); const have = b.onHand.reduce((a, o) => a + o.qty, 0);
           return (
             <div key={b.id} className="bd-row">
-              <span className="two"><strong>{b.name}</strong><small>{b.items.map((i) => `${i.size} × ${i.qty}`).join(" · ")} · {per} per bundle{have > 0 ? ` · ${have} made` : ""}</small></span>
+              <span className="two"><strong>{b.name}</strong><small>{b.items.map((i) => `${bundlePart(b, i)} × ${i.qty}`).join(" · ")} · {per} per bundle{have > 0 ? ` · ${have} made` : ""}</small></span>
               <span className="ib-step">
                 <button type="button" aria-label={`Fewer ${b.name}`} onClick={() => setCount({ ...count, [b.id]: Math.max(1, n - 1) })}>−</button>
                 <input type="number" min={1} aria-label={`Number of ${b.name} bundles`} value={n} onChange={(e) => setCount({ ...count, [b.id]: Math.max(1, Math.floor(Number(e.target.value) || 1)) })} />

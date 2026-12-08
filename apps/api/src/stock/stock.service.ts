@@ -349,18 +349,18 @@ export class StockService {
   async bundles(): Promise<BundleInfo[]> {
     const rows = await this.db.q<BundleInfo & { designNo: string }>(
       `SELECT b.id, b.product_id AS "productId", p.design_no AS "designNo", b.colour_id AS "colourId", b.name, b.archived,
-         coalesce((SELECT json_agg(json_build_object('sizeId', i.size_id, 'size', s.name, 'qty', i.qty) ORDER BY s.sort) FROM bundle_items i JOIN sizes s ON s.id = i.size_id WHERE i.bundle_id = b.id), '[]') AS items,
+         coalesce((SELECT json_agg(json_build_object('sizeId', i.size_id, 'size', s.name, 'colourId', coalesce(i.colour_id, b.colour_id), 'colour', coalesce(ic.name, ''), 'qty', i.qty) ORDER BY s.sort, ic.name) FROM bundle_items i JOIN sizes s ON s.id = i.size_id LEFT JOIN colours ic ON ic.id = coalesce(i.colour_id, b.colour_id) WHERE i.bundle_id = b.id), '[]') AS items,
          coalesce((SELECT json_agg(json_build_object('godownId', bl.godown_id, 'qty', bl.qty)) FROM bundle_levels bl WHERE bl.bundle_id = b.id AND bl.qty <> 0), '[]') AS "onHand"
        FROM bundles b JOIN products p ON p.id = b.product_id ORDER BY b.name`);
     return rows;
   }
 
-  async createBundle(b: { productId: string; colourId?: string | null; name: string; items: { sizeId: string; qty: number }[] }): Promise<BundleInfo[]> {
-    const sizes = new Set(b.items.map((i) => i.sizeId));
-    if (sizes.size !== b.items.length) throw new BadRequestException("A size is listed twice");
+  async createBundle(b: { productId: string; colourId?: string | null; name: string; items: { sizeId: string; colourId?: string | null; qty: number }[] }): Promise<BundleInfo[]> {
+    const keys = new Set(b.items.map((i) => `${i.sizeId}|${i.colourId ?? ""}`));
+    if (keys.size !== b.items.length) throw new BadRequestException("A size is listed twice");
     try {
       const r = await this.db.one<{ id: string }>("INSERT INTO bundles (team_id, product_id, colour_id, name) VALUES (app_tid(), $1, $2, $3) RETURNING id", [b.productId, b.colourId ?? null, b.name]);
-      for (const i of b.items) await this.db.q("INSERT INTO bundle_items (team_id, bundle_id, size_id, qty) VALUES (app_tid(), $1, $2, $3)", [r!.id, i.sizeId, i.qty]);
+      for (const i of b.items) await this.db.q("INSERT INTO bundle_items (team_id, bundle_id, size_id, colour_id, qty) VALUES (app_tid(), $1, $2, $3, $4)", [r!.id, i.sizeId, i.colourId ?? null, i.qty]);
     } catch (e) {
       const err = e as { code?: string; constraint?: string };
       if (err.code === "23505") throw new BadRequestException("A bundle with this name already exists");
@@ -370,7 +370,7 @@ export class StockService {
     // Every size in the bundle must exist as a variant of the design (and colour), or the bundle could never be made.
     const missing = await this.db.q<{ n: string }>(
       `SELECT s.name AS n FROM bundle_items i JOIN bundles bu ON bu.id = i.bundle_id JOIN sizes s ON s.id = i.size_id
-       WHERE bu.name = $1 AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = bu.product_id AND v.size_id = i.size_id AND v.colour_id IS NOT DISTINCT FROM bu.colour_id AND NOT v.archived)`, [b.name]);
+       WHERE bu.name = $1 AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = bu.product_id AND v.size_id = i.size_id AND v.colour_id IS NOT DISTINCT FROM coalesce(i.colour_id, bu.colour_id) AND NOT v.archived)`, [b.name]);
     if (missing.length) throw new BadRequestException(`The design has no variant for size ${missing.map((m) => m.n).join(", ")}`);
     return this.bundles();
   }
@@ -390,7 +390,7 @@ export class StockService {
     const neg = await this.allowNegative();
     const parts = await this.db.q<{ variantId: string; qty: number; sku: string }>(
       `SELECT v.id AS "variantId", i.qty, v.sku FROM bundle_items i JOIN bundles bu ON bu.id = i.bundle_id
-       JOIN product_variants v ON v.product_id = bu.product_id AND v.size_id = i.size_id AND v.colour_id IS NOT DISTINCT FROM bu.colour_id WHERE i.bundle_id = $1 ORDER BY v.id`, [bundleId]);
+       JOIN product_variants v ON v.product_id = bu.product_id AND v.size_id = i.size_id AND v.colour_id IS NOT DISTINCT FROM coalesce(i.colour_id, bu.colour_id) WHERE i.bundle_id = $1 ORDER BY v.id`, [bundleId]);
     if (!parts.length) throw new BadRequestException("This bundle has no pieces defined");
     const doc = await this.newDoc(kind, userId, kind === "make" ? b.godownId : null, kind === "make" ? null : b.godownId, b.note);
     const sign = kind === "make" ? -1 : 1;
