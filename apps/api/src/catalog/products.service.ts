@@ -102,14 +102,14 @@ export class ProductsService {
               (SELECT coalesce(sum(l.qty), 0)::int FROM stock_levels l WHERE l.team_id = v.team_id AND l.variant_id = v.id) AS stock
        FROM product_variants v JOIN sizes s ON s.team_id = v.team_id AND s.id = v.size_id LEFT JOIN colours c ON c.team_id = v.team_id AND c.id = v.colour_id
        WHERE v.product_id = $1 ORDER BY s.sort, c.sort NULLS FIRST, v.sku`, [id]);
-    const images = await this.db.q<{ id: string; lqip: string; width: number; height: number; slot: ImageInfo["slot"] }>("SELECT id, lqip, width, height, slot FROM product_images WHERE product_id = $1 ORDER BY (slot = 'front') DESC, position, created_at", [id]);
+    const images = await this.db.q<{ id: string; lqip: string; width: number; height: number; slot: ImageInfo["slot"]; colourId: string | null }>("SELECT id, lqip, width, height, slot, colour_id AS \"colourId\" FROM product_images WHERE product_id = $1 ORDER BY (slot = 'front') DESC, position, created_at", [id]);
     const godowns = await this.db.q<{ name: string }>("SELECT DISTINCT g.name FROM stock_levels l JOIN product_variants v ON v.team_id = l.team_id AND v.id = l.variant_id JOIN godowns g ON g.team_id = l.team_id AND g.id = l.godown_id WHERE v.product_id = $1 AND l.qty > 0 ORDER BY g.name", [id]);
     return {
       ...(p as unknown as ProductDetail), mrp: Number(p.mrp), cost: Number(p.cost), priceWholesale: Number(p.priceWholesale), priceLowest: Number(p.priceLowest),
       biggerUnitQty: Number(p.biggerUnitQty), taxRate: p.taxRate === null ? null : Number(p.taxRate),
       stock: variants.filter((v) => !v.archived).reduce((n, v) => n + v.stock, 0), godowns: godowns.map((g) => g.name),
       variants: variants.map((v) => ({ ...v, mrp: v.mrp === null ? null : Number(v.mrp) })),
-      images: images.map<ImageInfo>((i) => ({ id: i.id, slot: i.slot, url: this.url(i.id, "large"), thumbUrl: this.url(i.id, "thumb"), lqip: i.lqip, width: i.width, height: i.height })),
+      images: images.map<ImageInfo>((i) => ({ id: i.id, slot: i.slot, url: this.url(i.id, "large"), thumbUrl: this.url(i.id, "thumb"), lqip: i.lqip, width: i.width, height: i.height, colourId: i.colourId })),
     };
   }
 
@@ -177,7 +177,7 @@ export class ProductsService {
     catch (e) { if ((e as { code?: string }).code === "23503") throw new ConflictException("This variant is used by documents. Archive it instead."); throw e; }
   }
 
-  async addImage(teamId: string, productId: string, raw: Buffer, slot: ImageInfo["slot"] = ""): Promise<ImageInfo> {
+  async addImage(teamId: string, productId: string, raw: Buffer, slot: ImageInfo["slot"] = "", colourId: string | null = null): Promise<ImageInfo> {
     if (!Buffer.isBuffer(raw) || raw.length === 0) throw new BadRequestException("Send the image as the request body");
     if (!(await this.db.one("SELECT 1 FROM products WHERE id = $1", [productId]))) throw new NotFoundException("Product not found");
     // A named slot (front, back, draped, label) holds one photo: a new upload replaces the old one.
@@ -185,8 +185,8 @@ export class ProductsService {
     const n = (await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM product_images WHERE product_id = $1", [productId]))!.n;
     if (n >= MAX_IMAGES) throw new PayloadTooLargeException(`At most ${MAX_IMAGES} photos per product`);
     const p = await processImage(raw);
-    const r = await this.db.one<{ id: string }>("INSERT INTO product_images (team_id, product_id, position, width, height, large, thumb, lqip, slot) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id", [teamId, productId, n, p.width, p.height, p.large, p.thumb, p.lqip, slot]);
-    return { slot, id: r!.id, url: this.url(r!.id, "large"), thumbUrl: this.url(r!.id, "thumb"), lqip: p.lqip, width: p.width, height: p.height };
+    const r = await this.db.one<{ id: string }>("INSERT INTO product_images (team_id, product_id, position, width, height, large, thumb, lqip, slot, colour_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id", [teamId, productId, n, p.width, p.height, p.large, p.thumb, p.lqip, slot, colourId]);
+    return { slot, id: r!.id, url: this.url(r!.id, "large"), thumbUrl: this.url(r!.id, "thumb"), lqip: p.lqip, width: p.width, height: p.height, colourId };
   }
 
   async removeImage(id: string): Promise<void> {

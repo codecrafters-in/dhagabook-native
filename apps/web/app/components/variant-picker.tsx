@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { MasterItem, SalesItem } from "@dhagabook/shared";
-import { settings, sales } from "../lib/api";
+import { imgSrc, settings, sales } from "../lib/api";
 import { useSession } from "../app/session";
 import { Ico, Swatch } from "./ds";
 import { useDebounced } from "./use-debounced";
@@ -75,6 +75,10 @@ export function ItemSearch({ partyId, purchase, qtyOf, onPick, inputRef }: { par
 }
 
 const STEP = 1;
+/** A colour or product photo, round and small; falls back to the colour swatch when there is no photo. */
+function Thumb({ src, hex, size }: { src: string | null; hex: string | null; size: number }) {
+  return src ? <img src={imgSrc(src)} alt="" width={size} height={size} loading="lazy" className="ib-img" style={{ width: size, height: size }} /> : <Swatch hex={hex ?? "#DDD0B6"} size={size} />;
+}
 /** Full product list for picking: press Add on a row, then use minus and plus (or type) to set the metres. Changes apply to the document straight away. */
 export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { partyId?: string; purchase?: boolean; qtyOf: (variantId: string) => number; onSet: (item: SalesItem, qty: number) => void; onClose: () => void }) {
   const s = useSession();
@@ -123,7 +127,7 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
               const sub = [colours.length ? `${colours.length} colour${colours.length > 1 ? "s" : ""}` : "", sizes.length ? `${sizes.length} size${sizes.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
               return (
                 <button type="button" key={k} className={`ib-prod${added.length ? " on" : ""}`} aria-label={`${rows[0]!.name}, choose colour and size`} onClick={() => setPop({ key: k, colour: (added[0] ?? rows[0]!).colour })}>
-                  <span className="ib-sw">{(colours.length ? colours : [""]).slice(0, 4).map((c) => <Swatch key={c} hex={rows.find((i) => i.colour === c)?.hex ?? "#DDD0B6"} size={22} />)}</span>
+                  <span className="ib-sw">{rows.find((i) => i.thumbUrl) ? <Thumb src={rows.find((i) => i.thumbUrl)!.thumbUrl} hex={null} size={44} /> : (colours.length ? colours : [""]).slice(0, 4).map((c) => <Swatch key={c} hex={rows.find((i) => i.colour === c)?.hex ?? "#DDD0B6"} size={22} />)}</span>
                   <span className="two"><strong>{rows[0]!.name}</strong><small>{[rows[0]!.designNo, sub].filter(Boolean).join(" · ")}</small></span>
                   {added.length > 0 && <span className="pill blue">{added.length} added · {m} m</span>}
                   <span className={`pill ${stockSum > 0 ? "green" : "red"}`}>{stockSum.toLocaleString("en-IN")} m</span>
@@ -143,7 +147,8 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
             <div className="mdl" role="dialog" aria-modal="true" aria-label={`${rows[0]?.name ?? "Product"}, ${pop.colour || "colour"} and size`} style={{ width: 460 }}>
               <div className="mdl-h"><h2>{rows[0]?.name}</h2><button type="button" className="iconbtn" aria-label="Close colour and size" onClick={() => setPop(null)}><Ico n="close" /></button></div>
               <div className="mdl-b">
-                {colours.length > 0 && <div className="ib-chips" role="group" aria-label="Colour">{colours.map((c) => <button type="button" key={c} className={`ib-chip${c === pop.colour ? " on" : ""}`} aria-pressed={c === pop.colour} onClick={() => setPop({ key: pop.key, colour: c })}><Swatch hex={rows.find((i) => i.colour === c)?.hex ?? "#DDD0B6"} size={22} />{c}</button>)}</div>}
+                {colours.length > 0 && <div className="ib-chips" role="group" aria-label="Colour">{colours.map((c) => <button type="button" key={c} className={`ib-chip${c === pop.colour ? " on" : ""}`} aria-pressed={c === pop.colour} onClick={() => setPop({ key: pop.key, colour: c })}><Thumb src={rows.find((i) => i.colour === c && i.colourImage)?.thumbUrl ?? null} hex={rows.find((i) => i.colour === c)?.hex ?? null} size={28} />{c}</button>)}</div>}
+                {mine[0]?.thumbUrl && <div className="ib-prev"><Thumb src={mine[0].thumbUrl} hex={null} size={96} /><span>{mine[0].colourImage ? `${pop.colour} photo` : "Product photo"}</span></div>}
                 <div className="ib-sizes">
                   {mine.map((i) => (
                     <div className="ib-r" key={i.variantId}>

@@ -85,7 +85,7 @@ export interface SalesDoc extends SalesDocItem, Totals {
   placeOfSupply: string | null; chPercent: number | null; parentId: string | null; cancelReason: string; lines: SalesLine[];
   agentId: string | null; agentCommissionPct: number; termsDays: number | null; transporterId: string | null; transporterName: string | null; lrNo: string;
   irn: string; ackNo: string; ackDate: string | null; vendorBillDate: string | null; partyGstin: string; partyAddress: string; partyCity: string; partyPhone: string; godownId: string | null; related: Pick<SalesDocItem, "id" | "kind" | "book" | "number" | "status" | "total">[]; credited: Record<string, number> }
-export interface SalesItem { variantId: string; sku: string; label: string; designNo: string; name: string; colour: string; size: string; hex: string | null; rate: number; taxPct: number; stock: number }
+export interface SalesItem { thumbUrl: string | null; colourImage: boolean; variantId: string; sku: string; label: string; designNo: string; name: string; colour: string; size: string; hex: string | null; rate: number; taxPct: number; stock: number }
 /** What the invoice form needs to know about the chosen customer or vendor. */
 export interface PartyContext { id: string; name: string; gstin: string; stateCode: string | null; creditDays: number; creditLimit: number; agentId: string | null; agentName: string | null; agentCommissionPct: number; outstanding: number; phone: string }
 export interface DocSummary { billed: number; billedCount: number; unpaid: number; unpaidParties: number; einvPending: number; paid: number; paidCount: number; dueWeek: number; dueWeekCount: number; inputGst: number }

@@ -143,9 +143,9 @@ export const catalog = {
   pricelistItems: (tid: string, id: string) => api<{ productId: string; designNo: string; name: string; price: number }[]>(`/teams/${tid}/pricelists/${id}/items`, { auth: true }),
   setPricelistItems: (tid: string, id: string, items: { productId: string; price: number }[]) => api(`/teams/${tid}/pricelists/${id}/items`, { method: "PUT", body: { items }, auth: true }),
   /** Photos are shrunk in the browser first (saves mobile data, and Vercel caps request bodies at 4.5 MB). */
-  async uploadImage(tid: string, productId: string, file: Blob, slot?: string): Promise<ImageInfo> {
+  async uploadImage(tid: string, productId: string, file: Blob, slot?: string, colourId?: string): Promise<ImageInfo> {
     const shrunk = await shrinkImage(file);
-    const run = async (token: string) => fetch(`${API_URL}/teams/${tid}/products/${productId}/images${slot ? `?slot=${slot}` : ""}`, { method: "POST", body: shrunk, headers: { "content-type": shrunk.type, authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
+    const run = async (token: string) => fetch(`${API_URL}/teams/${tid}/products/${productId}/images${slot ? `?slot=${slot}` : colourId ? `?colourId=${colourId}` : ""}`, { method: "POST", body: shrunk, headers: { "content-type": shrunk.type, authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
     let t = tokens.get();
     if (!t) throw new ApiError(401, "Please sign in");
     let r = await run(t.accessToken);

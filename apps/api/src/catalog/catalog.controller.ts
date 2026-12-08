@@ -45,9 +45,10 @@ export class CatalogController {
   async removeVariant(@Param("vid", uuid) id: string) { await this.products.removeVariant(id); }
 
   @TenantResource() @Can("products", "edit") @Post("products/:pid/images")
-  addImage(@Req() r: AuthedRequest, @Param("pid", uuid) id: string, @Body() body: Buffer, @Query("slot") slot?: string) {
+  addImage(@Req() r: AuthedRequest, @Param("pid", uuid) id: string, @Body() body: Buffer, @Query("slot") slot?: string, @Query("colourId") colourId?: string) {
     if (slot && !(PHOTO_SLOTS as readonly string[]).includes(slot)) throw new BadRequestException("Slot is front, back, draped or label");
-    return this.products.addImage(r.auth.teamId!, id, body, (slot ?? "") as "" | (typeof PHOTO_SLOTS)[number]);
+    if (colourId && !/^[0-9a-f-]{36}$/i.test(colourId)) throw new BadRequestException("Unknown colour");
+    return this.products.addImage(r.auth.teamId!, id, body, (slot ?? "") as "" | (typeof PHOTO_SLOTS)[number], colourId ?? null);
   }
 
   @TenantResource() @Can("products", "create") @Post("products/:pid/matrix")
