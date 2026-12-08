@@ -4,11 +4,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CategoryRow, ImageInfo, MasterItem, OptionGroup, ProductDetail, VariantInfo } from "@dhagabook/shared";
 import { ApiError, catalog, settings, stock } from "../../lib/api";
 import { digits, plural, qtyText, rs, unitShort } from "../../lib/catalog";
-import { Btn, Card, Chip, Empty, Fld, Ico, Input, LinkBtn, PageHead, Sel, Swatch, TabsBar, Tbl } from "../../components/ds";
+import { Btn, Card, Empty, Fld, Ico, Input, LinkBtn, PageHead, Sel, Swatch, TabsBar, Tbl } from "../../components/ds";
 import { Barcode, Qr } from "../../components/catalog-codes";
 import { Modal } from "../../components/catalog-ui";
 import { colourHex } from "../../lib/colours";
 import { Photo } from "../../components/photo";
+import { StockPill } from "../../components/stock-quick";
 import { ErrorText, Notice, Skeleton } from "../../components/ui";
 import { useSession } from "../session";
 
@@ -167,7 +168,7 @@ export function ProductForm({ id }: { id?: string }) {
       <div className="fgrid c3">{money("wholesale", "Wholesale")}{money("retail", "Retail")}{money("cost", "Purchase cost")}{money("lowest", "Lowest allowed")}</div>
     </Card>
   );
-  const matrix = id ? <Matrix p={p!} short={short} canCreate={canCreate} onColor={() => setModal("color")} onWidth={() => setModal("width")} /> : (
+  const matrix = id ? <Matrix p={p!} short={short} canCreate={canCreate} onStock={() => void run(async () => undefined)} onColor={() => setModal("color")} onWidth={() => setModal("width")} /> : (
     <Card title="Colors and sizes" sub="Pick the widths and colors this product comes in. Each one gets its own stock, SKU and barcode.">
       <Chips label="Widths" items={m.sizes} picked={newSizes} onChange={setNewSizes} onAdd={(n) => addCustom("sizes", n, "")} />
       <Chips label="Colors (optional)" items={m.colours} picked={newColours} onChange={setNewColours} swatch onAdd={(n, h) => addCustom("colours", n, h)} />
@@ -239,11 +240,12 @@ function Chips({ label, items, picked, onChange, swatch, onAdd }: { label: strin
 }
 
 /** Colour x width stock grid with Low badges and totals, exactly as in the design. */
-function Matrix({ p, short, canCreate, onColor, onWidth }: { p: ProductDetail; short: string; canCreate: boolean; onColor: () => void; onWidth: () => void }) {
+function Matrix({ p, short, canCreate, onStock, onColor, onWidth }: { p: ProductDetail; short: string; canCreate: boolean; onStock: () => void; onColor: () => void; onWidth: () => void }) {
   const vs = p.variants.filter((v) => !v.archived);
   const widths = [...new Map(vs.map((v) => [v.sizeId, v.size])).entries()];
   const colours = [...new Map(vs.map((v) => [v.colourId ?? "", { name: v.colour ?? "No color", hex: v.colourHex }])).entries()];
   const cell = (c: string, w: string): VariantInfo | undefined => vs.find((v) => (v.colourId ?? "") === c && v.sizeId === w);
+  const info0 = (c: string) => colours.find(([id]) => id === c)?.[1].name ?? "";
   const unitName = short === "m" ? "meters" : (p.unitName ?? short).toLowerCase();
   const total = (list: VariantInfo[]) => list.reduce((n, v) => n + v.stock, 0);
   const low = (v: VariantInfo) => p.alertBelow > 0 && v.stock < p.alertBelow;
@@ -256,7 +258,7 @@ function Matrix({ p, short, canCreate, onColor, onWidth }: { p: ProductDetail; s
           {colours.map(([c, info]) => (
             <tr key={c}>
               <td><span className="cellp"><Swatch hex={info.hex ?? "#DCE8E1"} size={34} /><b>{info.name}</b></span></td>
-              {widths.map(([w]) => { const v = cell(c, w); return <td key={w} className="r">{!v ? "–" : low(v) ? <Chip tone="red">Low {v.stock}</Chip> : v.stock.toLocaleString("en-IN")}</td>; })}
+              {widths.map(([w]) => { const v = cell(c, w); return <td key={w} className="r">{!v ? "–" : <StockPill bare variantId={v.id} label={`${info0(c)} ${w}`} stock={v.stock} text={low(v) ? `Low ${v.stock}` : undefined} onChange={onStock} />}</td>; })}
               <td className="r">{total(vs.filter((v) => (v.colourId ?? "") === c)).toLocaleString("en-IN")}</td>
             </tr>
           ))}
@@ -273,7 +275,7 @@ function VariantList({ p, canEdit, canDelete, tid, run }: { p: ProductDetail; ca
       <Tbl min={640} head={[{ label: "Color" }, { label: "Width" }, { label: "SKU" }, { label: "Barcode (EAN-13)" }, { label: "Stock", right: true }, { label: <span className="sr">Actions</span> }]}>
         {p.variants.map((v) => (
           <tr key={v.id} style={v.archived ? { opacity: 0.55 } : undefined}>
-            <td>{v.colour ?? "None"}</td><td>{v.size}</td><td>{v.sku}</td><td><code>{v.ean13}</code></td><td className="r">{v.stock.toLocaleString("en-IN")}</td>
+            <td>{v.colour ?? "None"}</td><td>{v.size}</td><td>{v.sku}</td><td><code>{v.ean13}</code></td><td className="r"><StockPill bare variantId={v.id} label={`${v.colour ?? ""} ${v.size}`} stock={v.stock} onChange={() => void run(async () => undefined)} /></td>
             <td><span className="ph-a">
               {canEdit && <Btn kind="secondary" className="sm" onClick={() => void run(() => catalog.updateVariant(tid, v.id, { archived: !v.archived }))}>{v.archived ? "Restore" : "Archive"}</Btn>}
               {canDelete && <Btn kind="danger" className="sm" aria-label={`Delete ${v.sku}`} onClick={() => void run(() => catalog.removeVariant(tid, v.id))}>Delete</Btn>}
