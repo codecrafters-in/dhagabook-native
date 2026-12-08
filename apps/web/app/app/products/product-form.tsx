@@ -7,6 +7,7 @@ import { digits, plural, qtyText, rs, unitShort } from "../../lib/catalog";
 import { Btn, Card, Chip, Empty, Fld, Ico, Input, LinkBtn, PageHead, Sel, Swatch, TabsBar, Tbl } from "../../components/ds";
 import { Barcode, Qr } from "../../components/catalog-codes";
 import { Modal } from "../../components/catalog-ui";
+import { colourHex } from "../../lib/colours";
 import { Photo } from "../../components/photo";
 import { ErrorText, Notice, Skeleton } from "../../components/ui";
 import { useSession } from "../session";
@@ -213,7 +214,7 @@ export function ProductForm({ id }: { id?: string }) {
 }
 
 function Chips({ label, items, picked, onChange, swatch, onAdd }: { label: string; items: MasterItem[]; picked: string[]; onChange: (v: string[]) => void; swatch?: boolean; onAdd?: (name: string, hex: string) => Promise<void> }) {
-  const [adding, setAdding] = useState(false), [name, setName] = useState(""), [hex, setHex] = useState("#2E8B7A"), [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
+  const [adding, setAdding] = useState(false), [name, setName] = useState(""), [hex, setHex] = useState("#2E8B7A"), [touched, setTouched] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
   const add = async () => {
     if (!name.trim() || !onAdd) return;
     setBusy(true); setErr(undefined);
@@ -227,8 +228,8 @@ function Chips({ label, items, picked, onChange, swatch, onAdd }: { label: strin
       </div>
       {onAdd && adding && (
         <div className="chip-add">
-          <input aria-label={`New ${swatch ? "colour" : "width"} name`} value={name} maxLength={60} autoFocus placeholder={swatch ? "Colour name, e.g. Peacock green" : "Width or size, e.g. 52 inch"} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void add(); } }} />
-          {swatch && <input type="color" aria-label="Colour chip" value={hex} onChange={(e) => setHex(e.target.value)} />}
+          <input aria-label={`New ${swatch ? "colour" : "width"} name`} value={name} maxLength={60} autoFocus placeholder={swatch ? "Colour name, e.g. Peacock green" : "Width or size, e.g. 52 inch"} onChange={(e) => { setName(e.target.value); const g = swatch && !touched ? colourHex(e.target.value) : null; if (g) setHex(g); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void add(); } }} />
+          {swatch && <input type="color" aria-label="Colour chip" value={hex} onChange={(e) => { setHex(e.target.value); setTouched(true); }} />}
           <Btn busy={busy} disabled={!name.trim()} onClick={() => void add()}>Add</Btn>
           <Btn kind="secondary" onClick={() => setAdding(false)}>Cancel</Btn>
           {err && <span className="err" role="alert">{err}</span>}
@@ -419,7 +420,7 @@ function Codes({ p }: { p: ProductDetail }) {
 }
 
 function AddColor({ p, m, short, tid, canStock, onClose, onDone }: { p: ProductDetail; m: Masters; short: string; tid: string; canStock: boolean; onClose: () => void; onDone: () => Promise<void> }) {
-  const [name, setName] = useState(""), [code, setCode] = useState(""), [hex, setHex] = useState("#2E8B7A");
+  const [name, setName] = useState(""), [code, setCode] = useState(""), [hex, setHex] = useState("#2E8B7A"), [touched, setTouched] = useState(false);
   const [photo, setPhoto] = useState<File | null>(null);
   const [open, setOpen] = useState<Record<string, string>>({});
   const [godown, setGodown] = useState(m.godowns[0]?.id ?? "");
@@ -445,13 +446,13 @@ function AddColor({ p, m, short, tid, canStock, onClose, onDone }: { p: ProductD
   };
   return (
     <Modal title="Add a color" onClose={onClose} foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void submit()}>Add color</Btn></>}>
-      <div className="fgrid"><Input label="Color name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /><Input label="Short code" value={code} maxLength={10} onChange={(e) => setCode(e.target.value)} />
+      <div className="fgrid"><Input label="Color name" value={name} maxLength={60} onChange={(e) => { setName(e.target.value); const g = touched ? null : colourHex(e.target.value); if (g) setHex(g); }} /><Input label="Short code" value={code} maxLength={10} onChange={(e) => setCode(e.target.value)} />
         <Fld label="Barcode"><input readOnly aria-label="Barcode" value={`Auto, ${slug(p.designNo)}-${widths[0] ? slug(widths[0][1]) + "-" : ""}${suffix}`} /></Fld></div>
       <div className="chiprow">
         <span className="chipprev" style={preview ? { backgroundImage: `url(${preview})` } : { background: hex }} aria-hidden="true" />
         <div className="chipcol">
           <PhotoPick label="color " gallery="Color photo" onFiles={(f) => setPhoto(f[0] ?? null)} />
-          <label className="sub">Or pick a color chip <input type="color" value={hex} onChange={(e) => { setHex(e.target.value); setPhoto(null); }} aria-label="Color chip" /></label>
+          <label className="sub">Or pick a color chip <input type="color" value={hex} onChange={(e) => { setHex(e.target.value); setTouched(true); setPhoto(null); }} aria-label="Color chip" /></label>
         </div>
       </div>
       {canStock && widths.length > 0 && (

@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { MasterItem, SalesItem } from "@dhagabook/shared";
-import { imgSrc, settings, sales } from "../lib/api";
+import { ApiError, imgSrc, sales, settings, stock } from "../lib/api";
 import { useSession } from "../app/session";
+import { colourHex } from "../lib/colours";
 import { Ico, Swatch } from "./ds";
 import { useDebounced } from "./use-debounced";
 
@@ -59,7 +60,7 @@ export function ItemSearch({ partyId, purchase, qtyOf, onPick, inputRef }: { par
                   <div key={i.variantId} style={{ display: "contents" }}>
                     {showHead && <div className="grp" aria-hidden="true"><strong>{i.name}</strong>{i.designNo && <span>{i.designNo}</span>}</div>}
                     <button type="button" role="option" aria-selected={n === hi} data-hi={n === hi ? "1" : "0"} className={`row${n === hi ? " hi" : ""}`} onMouseMove={() => setHi(n)} onClick={() => pick(i, false)}>
-                      <Thumb src={i.thumbUrl} hex={i.hex} size={32} />
+                      <Thumb src={i.thumbUrl} hex={i.hex} name={i.colour} size={32} />
                       <span className="two"><strong>{[i.colour, i.size].filter(Boolean).join(" · ") || i.name}</strong><small>{i.name}{i.designNo ? ` · ${i.designNo}` : ""}</small></span>
                       <span className="rt">{i.rate > 0 ? `₹${i.rate.toLocaleString("en-IN")}` : ""}</span>
                       <span className={`pill ${i.stock > 0 ? "green" : "red"}`}>{i.stock.toLocaleString("en-IN")} m</span>
@@ -76,8 +77,8 @@ export function ItemSearch({ partyId, purchase, qtyOf, onPick, inputRef }: { par
 
 const STEP = 1;
 /** A colour or product photo, round and small; falls back to the colour swatch when there is no photo. */
-export function Thumb({ src, hex, size }: { src: string | null; hex: string | null; size: number }) {
-  return src ? <img src={imgSrc(src)} alt="" width={size} height={size} loading="lazy" className="ib-img" style={{ width: size, height: size }} /> : <Swatch hex={hex ?? "#DDD0B6"} size={size} />;
+export function Thumb({ src, hex, size, name }: { src: string | null; hex: string | null; size: number; name?: string | null }) {
+  return src ? <img src={imgSrc(src)} alt="" width={size} height={size} loading="lazy" className="ib-img" style={{ width: size, height: size }} /> : <Swatch hex={(hex === "#2E8B7A" ? colourHex(name) : null) ?? hex ?? colourHex(name) ?? "#DDD0B6"} size={size} />;
 }
 /** Full product list for picking: press Add on a row, then use minus and plus (or type) to set the metres. Changes apply to the document straight away. */
 export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { partyId?: string; purchase?: boolean; qtyOf: (variantId: string) => number; onSet: (item: SalesItem, qty: number) => void; onClose: () => void }) {
@@ -88,7 +89,10 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
   const [found, setFound] = useState<SalesItem[] | null>(null);
   const [, bump] = useState(0);
   const [pop, setPop] = useState<{ key: string; colour: string } | null>(null);
-  useEffect(() => { void settings.masters(s.team.id, "categories").then((c) => setCats(c.slice(0, 8)), () => undefined); }, [s.team.id]);
+  const [godowns, setGodowns] = useState<MasterItem[]>([]);
+  const [adj, setAdj] = useState<{ id: string; qty: string; g: string; err?: string; busy?: boolean } | null>(null);
+  const canStock = s.can("stock", "create");
+  useEffect(() => { void settings.masters(s.team.id, "categories").then((c) => setCats(c.slice(0, 8)), () => undefined); if (canStock) void settings.masters(s.team.id, "godowns").then(setGodowns, () => undefined); }, [s.team.id, canStock]);
   useEffect(() => {
     const c = new AbortController();
     sales.items(s.team.id, dq.trim(), partyId, c.signal, !!purchase, cat || undefined).then(setFound, () => undefined);
@@ -106,6 +110,13 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
         <input type="number" min={0} inputMode="numeric" aria-label={`Quantity of ${nm}`} value={n} onChange={(e) => set(i, Number(e.target.value) || 0)} />
         <button type="button" aria-label={`More ${nm}`} onClick={() => set(i, n + STEP)}>+</button>
       </span>);
+  };
+  const addStock = async (i: SalesItem, a: { qty: string; g: string }) => {
+    const n = Math.floor(Number(a.qty)); setAdj((x) => (x ? { ...x, busy: true, err: undefined } : x));
+    try {
+      await stock.post(s.team.id, "adjust", { godownId: a.g, note: "Stock added while choosing products", reason: "Opening stock", lines: [{ variantId: i.variantId, qty: n }] });
+      setFound((f) => (f ?? []).map((x) => (x.variantId === i.variantId ? { ...x, stock: x.stock + n } : x))); setAdj(null);
+    } catch (e) { setAdj((x) => (x ? { ...x, busy: false, err: e instanceof ApiError ? e.message : "Could not add stock." } : x)); }
   };
   const chosen = (found ?? []).filter((i) => qtyOf(i.variantId) > 0);
   const total = chosen.reduce((a, i) => a + qtyOf(i.variantId), 0);
@@ -127,7 +138,7 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
               const sub = [colours.length ? `${colours.length} colour${colours.length > 1 ? "s" : ""}` : "", sizes.length ? `${sizes.length} size${sizes.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
               return (
                 <button type="button" key={k} className={`ib-prod${added.length ? " on" : ""}`} aria-label={`${rows[0]!.name}, choose colour and size`} onClick={() => setPop({ key: k, colour: (added[0] ?? rows[0]!).colour })}>
-                  <span className="ib-sw">{rows.find((i) => i.thumbUrl) ? <Thumb src={rows.find((i) => i.thumbUrl)!.thumbUrl} hex={null} size={44} /> : (colours.length ? colours : [""]).slice(0, 4).map((c) => <Swatch key={c} hex={rows.find((i) => i.colour === c)?.hex ?? "#DDD0B6"} size={22} />)}</span>
+                  <span className="ib-sw">{rows.find((i) => i.thumbUrl) ? <Thumb src={rows.find((i) => i.thumbUrl)!.thumbUrl} hex={null} size={44} /> : (colours.length ? colours : [""]).slice(0, 4).map((c) => <Swatch key={c} hex={rows.find((i) => i.colour === c)?.hex ?? colourHex(c) ?? "#DDD0B6"} size={22} />)}</span>
                   <span className="two"><strong>{rows[0]!.name}</strong><small>{[rows[0]!.designNo, sub].filter(Boolean).join(" · ")}</small></span>
                   {added.length > 0 && <span className="pill blue">{added.length} added · {m} m</span>}
                   <span className={`pill ${stockSum > 0 ? "green" : "red"}`}>{stockSum.toLocaleString("en-IN")} m</span>
@@ -147,14 +158,24 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
             <div className="mdl" role="dialog" aria-modal="true" aria-label={`${rows[0]?.name ?? "Product"}, ${pop.colour || "colour"} and size`} style={{ width: 460 }}>
               <div className="mdl-h"><h2>{rows[0]?.name}</h2><button type="button" className="iconbtn" aria-label="Close colour and size" onClick={() => setPop(null)}><Ico n="close" /></button></div>
               <div className="mdl-b">
-                {colours.length > 0 && <div className="ib-chips" role="group" aria-label="Colour">{colours.map((c) => <button type="button" key={c} className={`ib-chip${c === pop.colour ? " on" : ""}`} aria-pressed={c === pop.colour} onClick={() => setPop({ key: pop.key, colour: c })}><Thumb src={rows.find((i) => i.colour === c && i.colourImage)?.thumbUrl ?? null} hex={rows.find((i) => i.colour === c)?.hex ?? null} size={28} />{c}</button>)}</div>}
+                {colours.length > 0 && <div className="ib-chips" role="group" aria-label="Colour">{colours.map((c) => <button type="button" key={c} className={`ib-chip${c === pop.colour ? " on" : ""}`} aria-pressed={c === pop.colour} onClick={() => setPop({ key: pop.key, colour: c })}><Thumb src={rows.find((i) => i.colour === c && i.colourImage)?.thumbUrl ?? null} hex={rows.find((i) => i.colour === c)?.hex ?? null} name={c} size={28} />{c}</button>)}</div>}
                 {mine[0]?.thumbUrl && <div className="ib-prev"><Thumb src={mine[0].thumbUrl} hex={null} size={96} /><span>{mine[0].colourImage ? `${pop.colour} photo` : "Product photo"}</span></div>}
                 <div className="ib-sizes">
                   {mine.map((i) => (
                     <div className="ib-r" key={i.variantId}>
                       <span className="two"><strong>{i.size || i.colour || "Quantity"}</strong><small>{i.rate > 0 ? `₹${i.rate.toLocaleString("en-IN")}` : ""}</small></span>
-                      <span className={`pill ${i.stock > 0 ? "green" : "red"}`}>{i.stock.toLocaleString("en-IN")} m</span>
+                      {i.stock <= 0 && canStock && godowns.length > 0
+                        ? <button type="button" className="pill red ib-stk" aria-label={`Add stock for ${i.name} ${i.colour} ${i.size}`} onClick={() => setAdj({ id: i.variantId, qty: "", g: godowns[0]!.id })}>0 m · Add stock</button>
+                        : <span className={`pill ${i.stock > 0 ? "green" : "red"}`}>{i.stock.toLocaleString("en-IN")} m</span>}
                       {ctl(i)}
+                      {adj?.id === i.variantId && (
+                        <div className="ib-adj" style={{ flexBasis: "100%" }}>
+                          <input type="number" min={1} autoFocus aria-label="Stock to add" placeholder="Metres in stock" value={adj.qty} onChange={(e) => setAdj({ ...adj, qty: e.target.value, err: undefined })} />
+                          {godowns.length > 1 && <select aria-label="Godown" value={adj.g} onChange={(e) => setAdj({ ...adj, g: e.target.value })}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select>}
+                          <button type="button" className="btn" disabled={adj.busy || !(Number(adj.qty) > 0)} onClick={() => void addStock(i, adj)}>Save stock</button>
+                          <button type="button" className="btn soft" onClick={() => setAdj(null)}>Cancel</button>
+                          {adj.err && <span className="err" role="alert">{adj.err}</span>}
+                        </div>)}
                     </div>))}
                 </div>
                 {(miss.length > 1 || others.length > 0) && (

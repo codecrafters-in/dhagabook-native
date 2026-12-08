@@ -305,3 +305,21 @@ test("add from bundle: type how many bundles and every size gets its quantity", 
   await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo")).toHaveValue("6");
   await expect(page.getByLabel("Quantity of Rayon Crepe Wine")).toHaveValue("9");
 });
+
+test("choose products: a size with no stock can get stock right there", async ({ page }) => {
+  await boot(page);
+  let sent: Record<string, unknown> = {};
+  await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [{ variantId: "z1", sku: "z1", label: "K Silver S", designNo: "AK-1", name: "Anarkali Kurti", colour: "Silver", size: "S", hex: null, rate: 500, taxPct: 5, stock: 0 }] }));
+  await page.route("**/teams/t1/masters/godowns", (r) => r.fulfill({ json: [{ id: "g1", name: "Surat godown", archived: false }] }));
+  await page.route("**/teams/t1/stock/adjust", (r) => { sent = r.request().postDataJSON(); return r.fulfill({ status: 201, json: {} }); });
+  await page.goto("/app/invoices/new");
+  await page.getByLabel("Customer", { exact: true }).click();
+  await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
+  await page.getByRole("button", { name: "Choose products" }).click();
+  await page.getByRole("button", { name: "Anarkali Kurti, choose colour and size" }).click();
+  await page.getByRole("button", { name: "Add stock for Anarkali Kurti Silver S" }).click();
+  await page.getByLabel("Stock to add").fill("40");
+  await page.getByRole("button", { name: "Save stock" }).click();
+  await expect(page.getByRole("dialog", { name: /Anarkali Kurti, Silver and size/ }).getByText("40 m", { exact: true })).toBeVisible();
+  expect(sent).toMatchObject({ godownId: "g1", lines: [{ variantId: "z1", qty: 40 }] });
+});
