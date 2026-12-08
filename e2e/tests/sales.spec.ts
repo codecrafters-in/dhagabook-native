@@ -259,13 +259,15 @@ test("invoice page: make the e-way bill from the invoice itself, trip details fi
   await expect.poll(() => body).toMatchObject({ docId: "d1", vehicleNo: "GJ05AB4412", distanceKm: 280, toPlace: "Mumbai" });
 });
 
-test("new invoice: browse products in a full page, type quantities, add them all at once", async ({ page }) => {
+test("new invoice: choose products, press Add, then plus and minus set the metres", async ({ page }) => {
   await boot(page);
   await page.goto("/app/invoices/new");
   await page.getByLabel("Customer", { exact: true }).click();
   await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
-  await page.getByRole("button", { name: "Browse products" }).click();
-  await page.getByLabel("Quantity of Cotton Poplin Dobby Indigo 58 inch").fill("120");
-  await page.getByRole("button", { name: /^Add 1 to document/ }).click();
-  await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo")).toHaveValue("120");
+  await page.getByRole("button", { name: "Choose products" }).click();
+  await page.getByRole("button", { name: "Add Cotton Poplin Dobby Indigo 58 inch" }).click();
+  await page.getByRole("button", { name: "More Cotton Poplin Dobby Indigo 58 inch" }).click();
+  await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo 58 inch")).toHaveValue("20");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo")).toHaveValue("20");
 });

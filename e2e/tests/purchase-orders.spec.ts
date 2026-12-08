@@ -125,9 +125,11 @@ test("purchase order form: choose products opens the full product list, quantiti
   await page.getByLabel("Vendor", { exact: true }).fill("nav");
   await page.getByRole("option", { name: /Navkar Mills/ }).click();
   await page.getByRole("button", { name: "Choose products" }).click();
+  await page.getByRole("button", { name: "Add Kora Cotton Ivory 44 inch" }).click();
   await page.getByLabel("Quantity of Kora Cotton Ivory 44 inch").fill("300");
-  await page.getByLabel("Quantity of Kora Cotton Sky 44 inch").fill("200");
-  await page.getByRole("button", { name: /^Add 2 to bill/ }).click();
+  await page.getByRole("button", { name: "Add Kora Cotton Sky 44 inch" }).click();
+  await page.getByRole("button", { name: "More Kora Cotton Sky 44 inch" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Place order" }).click();
-  await expect.poll(() => sent[0]).toMatchObject({ lines: [{ variantId: "x1", qty: 300 }, { variantId: "x2", qty: 200 }] });
+  await expect.poll(() => sent[0]).toMatchObject({ lines: [{ variantId: "x1", qty: 300 }, { variantId: "x2", qty: 20 }] });
 });

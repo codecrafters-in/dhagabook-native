@@ -81,7 +81,7 @@ export function PoForm({ edit }: { edit?: PurchaseOrder }) {
           <div style={{ flex: 1, minWidth: 240 }}><Combo label="Add item" value={iq} placeholder="Design, name or SKU" onQuery={setIq} results={found.map((i) => ({ ...i, key: i.variantId }))} onPick={add}
             render={(i) => <><span>{i.label}</span><small>{rupee(i.rate)}</small></>} /></div>
         </div>
-        {browse && <ItemBrowser purchase partyId={vendor?.id} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onAdd={(rows) => rows.forEach((x) => add(x.item, x.qty))} onClose={() => setBrowse(false)} />}
+        {browse && <ItemBrowser purchase partyId={vendor?.id} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={(i, n) => setLines((l) => (n <= 0 ? l.filter((x) => x.variantId !== i.variantId) : l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: n } : x)) : [...l, { variantId: i.variantId, label: i.label, sku: i.sku, qty: n, rate: i.rate, taxPct: i.taxPct }]))} onClose={() => setBrowse(false)} />}
         {lines.length === 0 ? <Empty>No items yet. Press Choose products to open the product list.</Empty> : (
           <Tbl min={640} head={[{ label: "Item" }, { label: "Qty (m)", right: true }, { label: "Rate", right: true }, { label: "Tax %", right: true }, { label: "Amount", right: true }, { label: "", w: 90 }]}>
             {lines.map((l) => (
