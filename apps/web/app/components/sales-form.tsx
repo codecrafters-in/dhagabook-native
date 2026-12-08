@@ -6,7 +6,7 @@ import { GST_STATES, computeTotals, splitAmount, stateOfGstin, type BundleInfo, 
 import { ApiError, api, catalog, parties, sales, settings, stock } from "../lib/api";
 import { Area, Btn, Card, Chip, Ico, Input, PageHead, Sel, Swatch, Tbl } from "./ds";
 import { PartyPicker } from "./party-picker";
-import { ItemSearch, itemSub } from "./variant-picker";
+import { ItemBrowser, ItemSearch, itemSub } from "./variant-picker";
 import { addDays, fmtDay, rs, rs2, useParties, ymd } from "./sales-bits";
 import { useSession } from "../app/session";
 
@@ -48,7 +48,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const [chPercent, setCh] = useState(0), [chBook, setChBook] = useState(false);
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false), [wa, setWa] = useState(true);
-  const [scan, setScan] = useState(false), [bundles, setBundles] = useState(false);
+  const [browse, setBrowse] = useState(false), [scan, setScan] = useState(false), [bundles, setBundles] = useState(false);
   const key = useRef(crypto.randomUUID());
   const searchRef = useRef<HTMLInputElement>(null);
   const [focusQty, setFocusQty] = useState<string | null>(null);
@@ -128,7 +128,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
     void parties.get(s.team.id, agentId).then((a) => setAgentPct(a.commissionRate), () => setAgentPct(null));
   }, [agentId, ctx, s.team.id]);
 
-  const add = (i: SalesItem) => { setLines((l) => (l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: x.qty + 1 } : x)) : [...l, fromItem(i)])); };
+  const add = (i: SalesItem, n = 1) => { setLines((l) => (l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: x.qty + n } : x)) : [...l, { ...fromItem(i), qty: n }])); };
   const patch = (id: string, p: Partial<Line>) => setLines((l) => l.map((x) => (x.variantId === id ? { ...x, ...p } : x)));
   const addBundle = async (b: BundleInfo) => {
     const p = await catalog.get(s.team.id, b.productId);
@@ -211,6 +211,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           </tr>))}
       </Tbl>
       <div className="sl-bar">
+        <Btn kind="secondary" icon="layers" onClick={() => setBrowse(true)}>Browse products</Btn>
         {!isBill && <Btn kind="secondary" icon="scan" onClick={() => setScan(true)}>Scan barcode</Btn>}
         {!isBill && <Btn kind="secondary" icon="layers" onClick={() => setBundles(true)}>Add from bundle</Btn>}
         {isBill && <Link className="btn ghost" href="/app/barcode-labels">Print labels for these rolls</Link>}
@@ -323,6 +324,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           </div>
           {kind === "invoice" && ctx?.phone && <label className="chk"><input type="checkbox" checked={wa} onChange={(e) => setWa(e.target.checked)} aria-label="Send on WhatsApp" />Send on WhatsApp to {ctx.phone}</label>}
         </Modal>)}
+      {browse && <ItemBrowser partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onAdd={(rows) => rows.forEach((x) => add(x.item, x.qty))} onClose={() => setBrowse(false)} />}
       {scan && <ScanDialog partyId={party?.id} onClose={() => setScan(false)} onFound={add} />}
       {bundles && <BundleDialog onClose={() => setBundles(false)} onPick={(b) => void addBundle(b)} />}
     </>

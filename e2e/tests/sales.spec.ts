@@ -170,7 +170,8 @@ test("invoice view: paper, status, next steps and the share dialog", async ({ pa
   await expect(page.getByText("IGST 5%")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Status" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Receive payment" })).toBeVisible();
-  for (const b of ["Make e-way bill", "Make credit note", "Send reminder on WhatsApp"]) await expect(page.getByRole("link", { name: b })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Make e-way bill" })).toBeVisible();
+  for (const b of ["Make credit note", "Send reminder on WhatsApp"]) await expect(page.getByRole("link", { name: b })).toBeVisible();
   await shot(page, "InvoiceView");
   await page.getByRole("button", { name: "Share" }).click();
   await expect(page.getByRole("dialog", { name: "Share INV-0451" })).toBeVisible();
@@ -242,4 +243,29 @@ test("order page: invoice and deliver in one click, then receive payment, withou
   await page.getByRole("button", { name: /Receive payment/ }).click();
   await page.getByRole("button", { name: /^Receive ₹/ }).click();
   await expect.poll(() => payBody).toMatchObject({ kind: "receipt", partyId: "p1", accountId: "a1", amount: 45302 });
+});
+
+test("invoice page: make the e-way bill from the invoice itself, trip details filled in", async ({ page }) => {
+  await boot(page);
+  let body: Record<string, unknown> | undefined;
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
+  await page.route("**/teams/t1/e-way-bills", (r) => { if (r.request().method() === "POST") { body = r.request().postDataJSON(); return r.fulfill({ status: 201, json: { id: "e1" } }); } return r.fulfill({ json: { rows: [], active: 0, endingToday: 0, madeThisMonth: 0, gspConnected: false } }); });
+  await page.goto("/app/invoices/d1");
+  await page.getByRole("button", { name: "Make e-way bill" }).click();
+  await expect(page.getByLabel("Invoice", { exact: true })).toHaveValue(/INV-0451/);
+  await page.getByLabel("Vehicle number").fill("GJ05AB4412");
+  await page.getByLabel("Distance").fill("280");
+  await page.getByRole("dialog").getByRole("button", { name: "Make e-way bill" }).click();
+  await expect.poll(() => body).toMatchObject({ docId: "d1", vehicleNo: "GJ05AB4412", distanceKm: 280, toPlace: "Mumbai" });
+});
+
+test("new invoice: browse products in a full page, type quantities, add them all at once", async ({ page }) => {
+  await boot(page);
+  await page.goto("/app/invoices/new");
+  await page.getByLabel("Customer", { exact: true }).click();
+  await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
+  await page.getByRole("button", { name: "Browse products" }).click();
+  await page.getByLabel("Quantity of Cotton Poplin Dobby Indigo 58 inch").fill("120");
+  await page.getByRole("button", { name: /^Add 1 to document/ }).click();
+  await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo")).toHaveValue("120");
 });

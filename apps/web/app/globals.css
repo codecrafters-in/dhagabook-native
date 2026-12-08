@@ -570,3 +570,10 @@ button{font-family:inherit}
 .sl-is{position:relative;margin-bottom:12px}
 .sl-ip .grp{display:flex;gap:8px;align-items:baseline;padding:8px 4px 2px;color:var(--ink);font-size:13px}.sl-ip .grp span{color:var(--mut);font-size:12px}
 .sl-ip .row.hi{background:var(--g-t);border-color:var(--g)}.sl-ip .row .rt{font-size:13px;color:var(--mut);min-width:64px;text-align:end}
+.mdl.ib{width:760px;max-height:calc(100dvh - 48px)}
+.ib-top{padding:12px 22px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--line)}
+.ib-body{padding:8px 22px;overflow:auto;min-height:240px;max-height:calc(100dvh - 300px);display:flex;flex-direction:column;gap:12px}
+.ib-d h3{margin:6px 0;font-size:14px;display:flex;gap:8px;align-items:baseline}.ib-d h3 small{color:var(--mut);font-weight:400;font-size:12px}
+.ib-r{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.ib-r .two{flex:1;display:flex;flex-direction:column}.ib-r small{color:var(--mut);font-size:12px}.ib-r .rt{font-size:13px;color:var(--mut);min-width:64px;text-align:end}
+.ib-r input{width:110px;height:40px;border:1px solid var(--ctl);border-radius:10px;padding:0 10px;text-align:end;font:inherit}

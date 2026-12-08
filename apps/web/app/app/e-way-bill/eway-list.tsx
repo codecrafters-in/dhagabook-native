@@ -58,14 +58,15 @@ export function EWayList({ startOpen = false }: { startOpen?: boolean }) {
     </>
   );
 }
-function MakeBill({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+/** Also used on the invoice page: with `pre`, the invoice is fixed and the trip details are filled in from it. */
+export function MakeBill({ onClose, onSaved, pre }: { onClose: () => void; onSaved: () => void; pre?: { docId: string; number: string; party: string; total: number; transporterId?: string | null; fromPlace?: string; toPlace?: string } }) {
   const s = useSession();
-  const inv = useLoad(() => gst.ewayInvoices(s.team.id), [s.team.id]);
+  const inv = useLoad(() => (pre ? Promise.resolve([]) : gst.ewayInvoices(s.team.id)), [s.team.id, pre]);
   const [trs, setTrs] = useState<PartyListItem[]>([]);
   useEffect(() => { void parties.search(s.team.id, "", "transporter").then(setTrs).catch(() => undefined); }, [s.team.id]);
-  const [f, setF] = useState({ docId: "", mode: "road", transporterId: "", vehicleNo: "", distanceKm: "", fromPlace: "", toPlace: "" });
+  const [f, setF] = useState({ docId: pre?.docId ?? "", mode: "road", transporterId: pre?.transporterId ?? "", vehicleNo: "", distanceKm: "", fromPlace: pre?.fromPlace ?? "", toPlace: pre?.toPlace ?? "" });
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
-  const cur = inv.data?.find((i) => i.id === f.docId);
+  const cur = pre ? { total: pre.total } : inv.data?.find((i) => i.id === f.docId);
   const km = Number(f.distanceKm) || 0, valid = Math.max(1, Math.ceil(km / 200));
   const save = async () => {
     if (!f.docId) { setErr("Choose an invoice."); return; }
@@ -75,7 +76,7 @@ function MakeBill({ onClose, onSaved }: { onClose: () => void; onSaved: () => vo
   return (
     <Modal title="Make e-way bill" onClose={onClose} wide footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn icon="truck" busy={busy} onClick={() => void save()}>Make e-way bill</Btn></>}>
       <div className="fgrid">
-        <Sel label="Invoice" value={f.docId} onChange={(e) => setF({ ...f, docId: e.target.value })}><option value="">Choose an invoice</option>{inv.data?.map((i) => <option key={i.id} value={i.id}>{i.number} · {i.party}</option>)}</Sel>
+        {pre ? <Input label="Invoice" readOnly value={`${pre.number} · ${pre.party}`} /> : <Sel label="Invoice" value={f.docId} onChange={(e) => setF({ ...f, docId: e.target.value })}><option value="">Choose an invoice</option>{inv.data?.map((i) => <option key={i.id} value={i.id}>{i.number} · {i.party}</option>)}</Sel>}
         <Input label="Goods value" readOnly value={cur ? rs(cur.total) : ""} />
         <Sel label="Transport mode" value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}>{EWAY_MODES.map((m) => <option key={m} value={m}>{m[0]!.toUpperCase() + m.slice(1)}</option>)}</Sel>
         <Sel label="Transporter" value={f.transporterId} onChange={(e) => setF({ ...f, transporterId: e.target.value })}><option value="">Own vehicle</option>{trs.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel>

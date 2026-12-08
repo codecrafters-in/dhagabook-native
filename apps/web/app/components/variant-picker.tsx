@@ -73,3 +73,55 @@ export function ItemSearch({ partyId, purchase, qtyOf, onPick, inputRef }: { par
     </div>
   );
 }
+
+/** Full product page for picking: every design with its colours and widths, type a quantity against each row, add them all at once. */
+export function ItemBrowser({ partyId, purchase, qtyOf, onAdd, onClose }: { partyId?: string; purchase?: boolean; qtyOf: (variantId: string) => number; onAdd: (rows: { item: SalesItem; qty: number }[]) => void; onClose: () => void }) {
+  const s = useSession();
+  const [q, setQ] = useState(""); const dq = useDebounced(q, 200);
+  const [cats, setCats] = useState<MasterItem[]>([]);
+  const [cat, setCat] = useState("");
+  const [found, setFound] = useState<SalesItem[] | null>(null);
+  const [qty, setQty] = useState<Record<string, string>>({});
+  useEffect(() => { void settings.masters(s.team.id, "categories").then((c) => setCats(c.slice(0, 8)), () => undefined); }, [s.team.id]);
+  useEffect(() => {
+    const c = new AbortController();
+    sales.items(s.team.id, dq.trim(), partyId, c.signal, !!purchase, cat || undefined).then(setFound, () => undefined);
+    return () => c.abort();
+  }, [dq, cat, partyId, purchase, s.team.id]);
+  useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, [onClose]);
+  const byDesign = new Map<string, SalesItem[]>();
+  for (const i of found ?? []) { const k = `${i.name}|${i.designNo}`; byDesign.set(k, [...(byDesign.get(k) ?? []), i]); }
+  const chosen = (found ?? []).filter((i) => Number(qty[i.variantId]) > 0);
+  const total = chosen.reduce((a, i) => a + Math.floor(Number(qty[i.variantId])), 0);
+  const submit = () => { onAdd(chosen.map((item) => ({ item, qty: Math.floor(Number(qty[item.variantId])) }))); onClose(); };
+  return (
+    <div className="mdl-bg" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="mdl ib" role="dialog" aria-modal="true" aria-label="Choose products">
+        <div className="mdl-h"><h2>Choose products</h2><button type="button" className="iconbtn" aria-label="Close" onClick={onClose}><Ico n="close" /></button></div>
+        <div className="ib-top">
+          <label className="searchbox" style={{ width: "100%" }}><Ico n="search" size={18} /><input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, design no or colour" aria-label="Search products" /></label>
+          <div className="pills" role="group" aria-label="Category"><button type="button" aria-pressed={cat === ""} onClick={() => setCat("")}>All</button>{cats.map((c) => <button type="button" key={c.id} aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>{c.name}</button>)}</div>
+        </div>
+        <div className="ib-body">
+          {found === null ? <p className="empty">Loading…</p> : byDesign.size === 0 ? <p className="empty">Nothing matches. Try the design number or colour.</p>
+            : [...byDesign.entries()].map(([k, rows]) => (
+              <section key={k} className="ib-d">
+                <h3>{rows[0]!.name}{rows[0]!.designNo && <small>{rows[0]!.designNo}</small>}</h3>
+                {rows.map((i) => {
+                  const added = qtyOf(i.variantId);
+                  return (
+                    <div className="ib-r" key={i.variantId}>
+                      <Swatch hex={i.hex ?? "#DDD0B6"} size={32} />
+                      <span className="two"><strong>{i.colour || "No colour"}</strong><small>{i.size}{added > 0 ? ` · ${added} m already added` : ""}</small></span>
+                      <span className="rt">{i.rate > 0 ? `₹${i.rate.toLocaleString("en-IN")}` : ""}</span>
+                      <span className={`pill ${i.stock > 0 ? "green" : "red"}`}>{i.stock.toLocaleString("en-IN")} m</span>
+                      <input type="number" min={0} step={1} inputMode="numeric" placeholder="Qty (m)" aria-label={`Quantity of ${i.name} ${i.colour} ${i.size}`} value={qty[i.variantId] ?? ""} onChange={(e) => setQty({ ...qty, [i.variantId]: e.target.value })} />
+                    </div>);
+                })}
+              </section>))}
+        </div>
+        <div className="mdl-f"><span className="muted" style={{ marginInlineEnd: "auto", alignSelf: "center" }}>{chosen.length ? `${chosen.length} item${chosen.length > 1 ? "s" : ""}, ${total.toLocaleString("en-IN")} m` : "Type a quantity against each row you want"}</span><button type="button" className="btn secondary" onClick={onClose}>Cancel</button><button type="button" className="btn" disabled={!chosen.length} onClick={submit}>Add {chosen.length || ""} to {purchase ? "bill" : "document"}</button></div>
+      </div>
+    </div>
+  );
+}
