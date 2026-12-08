@@ -55,7 +55,7 @@ test("new vendor bill: totals, input GST, and confirm sends the bill number and 
   await page.getByLabel("Vendor", { exact: true }).click();
   await page.getByRole("option", { name: /Navkar Mills/ }).click();
   await page.getByLabel("Vendor bill no").fill("NM/2211");
-  await page.getByRole("button", { name: /Add item/ }).click();
+  await page.getByLabel("Add item").click();
   await page.getByRole("option", { name: /Cotton Poplin Dobby/ }).click();
   await page.keyboard.press("Escape");
   await page.getByLabel("Quantity of Cotton Poplin Dobby Indigo").fill("600");

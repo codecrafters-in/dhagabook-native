@@ -6,6 +6,7 @@ import { GST_STATES, type Company, type DocKind, type SalesDoc } from "@dhagaboo
 import { ApiError, sales, settings } from "../lib/api";
 import { Btn, Card, Empty, LinkBtn, PageHead, Sel, Input, Area, Ico } from "./ds";
 import { CancelDialog } from "./cancel-dialog";
+import { QuickPay } from "./quick-pay";
 import { fmtDay, rs, rs2 } from "./sales-bits";
 import { useSession } from "../app/session";
 
@@ -96,26 +97,33 @@ function Inner({ kind }: { kind: DocKind }) {
   const [d, setD] = useState<SalesDoc | null>(null);
   const [co, setCo] = useState<Company | null>(null);
   const [error, setError] = useState<string>();
-  const [share, setShare] = useState(false), [cancel, setCancel] = useState(false), [inv, setInv] = useState(false);
+  const [share, setShare] = useState(false), [cancel, setCancel] = useState(false);
   const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]); const [godownId, setGodown] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pay, setPay] = useState<SalesDoc | null>(null), [linked, setLinked] = useState<SalesDoc | null>(null);
   const key = useRef(crypto.randomUUID());
   const bill = kind === "bill" || kind === "debit_note";
   const load = useCallback(() => (bill ? sales.getBill(s.team.id, id) : sales.get(s.team.id, id)).then(setD, (e) => setError(e instanceof ApiError ? e.message : "Could not load.")), [s.team.id, id, bill]);
   useEffect(() => { void load(); void settings.company(s.team.id).then(setCo, () => undefined); void settings.masters(s.team.id, "godowns").then((g) => { setGodowns(g); setGodown(g[0]?.id ?? ""); }, () => undefined); }, [load, s.team.id]);
-  useEffect(() => { if (d && sp.get("share") === "1") setShare(true); if (d && sp.get("invoice") === "1" && d.kind === "order") setInv(true); if (d && sp.get("print") === "1") r.replace(`${NAME[d.kind][2]}/${d.id}/print`); }, [d, sp, r]);
+  useEffect(() => { if (d && sp.get("share") === "1") setShare(true); if (d && sp.get("print") === "1") r.replace(`${NAME[d.kind][2]}/${d.id}/print`); }, [d, sp, r]);
+  const invId = d?.kind === "order" ? d.related.find((x) => x.kind === "invoice" && x.status !== "cancelled")?.id : undefined;
+  useEffect(() => { if (!invId) { setLinked(null); return; } void sales.get(s.team.id, invId).then(setLinked, () => setLinked(null)); }, [invId, s.team.id]);
   if (!d) return <>{error ? <p className="err" role="alert">{error}</p> : <Empty>Loading…</Empty>}</>;
 
   const [one, many, base] = NAME[d.kind];
   const edit = (d.kind === "quotation" && d.status === "draft") || (d.kind === "order" && d.status === "confirmed");
   const live = d.status !== "cancelled";
-  const run = async (f: () => Promise<SalesDoc>, go = false) => { setBusy(true); setError(undefined); try { const n = await f(); setInv(false); key.current = crypto.randomUUID(); if (go || n.id !== d.id) r.push(`${NAME[n.kind][2]}/${n.id}`); else setD(n); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second document."); } finally { setBusy(false); } };
+  const run = async (f: () => Promise<SalesDoc>, go = false) => { setBusy(true); setError(undefined); try { const n = await f(); key.current = crypto.randomUUID(); if (go || n.id !== d.id) r.push(`${NAME[n.kind][2]}/${n.id}`); else setD(n); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second document."); } finally { setBusy(false); } };
+  const invoiceHere = async () => {
+    setBusy(true); setError(undefined);
+    try { await sales.convert(s.team.id, d.id, { godownId }, key.current); key.current = crypto.randomUUID(); await load(); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second invoice."); } finally { setBusy(false); }
+  };
   const qty = d.lines.reduce((a, l) => a + l.qty, 0);
   const paid = d.outstanding <= 0 ? "Paid" : d.paid > 0 ? `Part paid, ${rs(d.outstanding)} left` : d.dueDate ? `Due ${fmtDay(d.dueDate)}` : "Due";
   const rem = `Hello ${d.partyName}, ${one.toLowerCase()} ${d.number} for ${rs(d.outstanding || d.total)} is due${d.dueDate ? ` on ${fmtDay(d.dueDate, true)}` : ""}. Thank you.`;
   const status: [string, string][] = d.kind === "invoice" || d.kind === "bill" ? [
     ["Payment", live ? paid : "Cancelled"], ...(d.kind === "invoice" ? [["e-Invoice", d.einv === "done" ? "IRN done" : d.einv === "pending" ? "IRN pending" : "Not needed"] as [string, string], ["e-Way bill", d.total >= 50000 ? "Needed" : "Not needed"] as [string, string]] : []),
-    ["Stock", !live ? "Put back" : d.kind === "bill" ? `Raised by ${qty} m` : `Reduced by ${qty} m`]] : d.kind === "order" ? [["Packing", d.status === "invoiced" ? "Delivered" : d.fulfil === "ready" ? "Ready to ship" : "To pack"], ["Status", d.status]] : [["Status", d.status === "converted" ? "Won" : d.status]];
+    ["Stock", !live ? "Put back" : d.kind === "bill" ? `Raised by ${qty} m` : `Reduced by ${qty} m`]] : d.kind === "order" ? [["Order", d.status === "cancelled" ? "Cancelled" : "Confirmed"], ["Packing", d.status === "invoiced" ? "Delivered" : d.fulfil === "ready" ? "Ready to ship" : "To pack"], ["Invoice", linked ? `${linked.number}, ${rs(linked.total)}` : "Not made yet"], ["Payment", linked ? (linked.outstanding <= 0 ? "Paid" : linked.paid > 0 ? `Part paid, ${rs(linked.outstanding)} left` : `${rs(linked.outstanding)} to receive`) : "—"]] : [["Status", d.status === "converted" ? "Won" : d.status]];
   const sub = d.status === "draft" ? `Saved on ${fmtDay(d.date, true)}` : `${live ? "Confirmed" : "Cancelled"} on ${fmtDay(d.date, true)}${d.kind === "invoice" && d.einv === "done" ? " · e-invoice created" : ""}`;
 
   return (
@@ -133,15 +141,22 @@ function Inner({ kind }: { kind: DocKind }) {
           <Card title="Status"><div className="sl-rows">{status.map(([k, v]) => <div className="tr" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div></Card>
           <Card title="Next steps">
             <div className="stack" style={{ gap: 10 }}>
-              {d.kind === "invoice" && live && s.can("payments", "create") && <LinkBtn kind="secondary" href={`/app/payments/new?kind=receipt&party=${d.partyId}`}>Receive payment</LinkBtn>}
-              {d.kind === "bill" && live && s.can("payments", "create") && <LinkBtn kind="secondary" href={`/app/payments/new?kind=payment&party=${d.partyId}`}>Pay vendor</LinkBtn>}
+              {d.kind === "invoice" && live && d.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(d)}>Receive payment</Btn>}
+              {d.kind === "bill" && live && d.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(d)}>Pay vendor</Btn>}
               {d.kind === "invoice" && live && <LinkBtn kind="secondary" href="/app/e-way-bill">Make e-way bill</LinkBtn>}
               {d.kind === "invoice" && live && s.can("sales", "create") && <LinkBtn kind="secondary" href={`/app/credit-notes/new?invoice=${d.id}`}>Make credit note</LinkBtn>}
               {d.kind === "bill" && live && s.can("purchase", "create") && <LinkBtn kind="secondary" href={`/app/debit-notes/new?bill=${d.id}`}>Make debit note</LinkBtn>}
               {d.kind === "invoice" && live && d.outstanding > 0 && <a className="btn secondary" target="_blank" rel="noreferrer" href={`https://wa.me/${digits(d.partyPhone) ? `91${digits(d.partyPhone)}` : ""}?text=${encodeURIComponent(rem)}`}>Send reminder on WhatsApp</a>}
               {d.kind === "quotation" && d.status === "draft" && s.can("sales", "create") && <Btn busy={busy} onClick={() => void run(() => sales.convert(s.team.id, d.id, {}, key.current), true)}>Convert to order</Btn>}
-              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && <Btn onClick={() => setInv(true)}>Make invoice</Btn>}
-              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "edit") && <Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.fulfil(s.team.id, d.id, d.fulfil === "ready" ? "to_pack" : "ready"))}>{d.fulfil === "ready" ? "Back to pack" : "Mark ready to ship"}</Btn>}
+              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && godowns.length > 1 && <Sel label="Goods leave from" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}
+              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && <Btn busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Invoice and deliver{d.chPercent ? " (with CH bill)" : ""}</Btn>}
+              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "edit") && <Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.fulfil(s.team.id, d.id, d.fulfil === "ready" ? "to_pack" : "ready"))}>{d.fulfil === "ready" ? "Back to pack" : "Mark packed, ready to ship"}</Btn>}
+              {d.kind === "order" && linked && <>
+                {linked.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(linked)}>Receive payment {rs(linked.outstanding)}</Btn>}
+                <LinkBtn kind="secondary" href={`/app/invoices/${linked.id}/print`}>Print invoice {linked.number}</LinkBtn>
+                <LinkBtn kind="secondary" href={`/app/invoices/${linked.id}?share=1`}>Share invoice on WhatsApp</LinkBtn>
+                <Link className="btn ghost" href={`/app/invoices/${linked.id}`}>Open invoice</Link>
+              </>}
               {live && d.status !== "converted" && d.status !== "invoiced" && d.kind !== "credit_note" && d.kind !== "debit_note" && s.can(bill ? "purchase" : "sales", "delete") && <Btn kind="danger" onClick={() => setCancel(true)}>Cancel {one.toLowerCase()}</Btn>}
               {d.pairId && s.team.ch && <Link className="btn ghost" href={`${base}/${d.pairId}`}>Open the CH bill</Link>}
             </div>
@@ -149,16 +164,9 @@ function Inner({ kind }: { kind: DocKind }) {
           {d.related.length > 0 && <Card title="Linked documents"><div className="sl-rows">{d.related.map((x) => <div className="tr" key={x.id}><Link href={`${NAME[x.kind][2]}/${x.id}`}>{NAME[x.kind][0]} {x.number}</Link><span>{rs(x.total)}</span></div>)}</div></Card>}
         </div>
       </div>
+      {pay && <QuickPay d={pay} onClose={() => setPay(null)} onDone={() => { void load(); if (linked) void sales.get(s.team.id, linked.id).then(setLinked, () => undefined); }} />}
       {share && <Share d={d} onClose={() => setShare(false)} />}
       {cancel && <CancelDialog doc={d} label={one.toLowerCase()} onClose={() => setCancel(false)} onDone={() => void load()} />}
-      {inv && (
-        <div className="mdl-bg" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setInv(false); }}>
-          <form className="mdl" role="dialog" aria-modal="true" aria-label="Make invoice" onSubmit={(e) => { e.preventDefault(); void run(() => sales.convert(s.team.id, d.id, { godownId }, key.current), true); }}>
-            <div className="mdl-h"><h2>Make invoice from {d.number}</h2><button type="button" className="iconbtn" aria-label="Close" onClick={() => setInv(false)}><Ico n="close" /></button></div>
-            <div className="mdl-b"><Sel label="Goods leave from" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel></div>
-            <div className="mdl-f"><Btn kind="secondary" onClick={() => setInv(false)}>Go back</Btn><Btn type="submit" busy={busy} disabled={!godownId}>Issue invoice{d.chPercent ? " and CH bill" : ""}</Btn></div>
-          </form>
-        </div>)}
     </>
   );
 }

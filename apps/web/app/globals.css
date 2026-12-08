@@ -567,3 +567,6 @@ button{font-family:inherit}
 
 /* agents / commission */
 .ag-add{display:flex;align-items:flex-end}
+.sl-is{position:relative;margin-bottom:12px}
+.sl-ip .grp{display:flex;gap:8px;align-items:baseline;padding:8px 4px 2px;color:var(--ink);font-size:13px}.sl-ip .grp span{color:var(--mut);font-size:12px}
+.sl-ip .row.hi{background:var(--g-t);border-color:var(--g)}.sl-ip .row .rt{font-size:13px;color:var(--mut);min-width:64px;text-align:end}

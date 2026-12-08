@@ -6,7 +6,7 @@ import { GST_STATES, computeTotals, splitAmount, stateOfGstin, type BundleInfo, 
 import { ApiError, api, catalog, parties, sales, settings, stock } from "../lib/api";
 import { Area, Btn, Card, Chip, Ico, Input, PageHead, Sel, Swatch, Tbl } from "./ds";
 import { PartyPicker } from "./party-picker";
-import { ItemPicker, itemSub } from "./variant-picker";
+import { ItemSearch, itemSub } from "./variant-picker";
 import { addDays, fmtDay, rs, rs2, useParties, ymd } from "./sales-bits";
 import { useSession } from "../app/session";
 
@@ -48,8 +48,11 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const [chPercent, setCh] = useState(0), [chBook, setChBook] = useState(false);
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false), [wa, setWa] = useState(true);
-  const [picker, setPicker] = useState(false), [scan, setScan] = useState(false), [bundles, setBundles] = useState(false);
+  const [scan, setScan] = useState(false), [bundles, setBundles] = useState(false);
   const key = useRef(crypto.randomUUID());
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [focusQty, setFocusQty] = useState<string | null>(null);
+  useEffect(() => { if (!focusQty) return; const el = document.querySelector<HTMLInputElement>(`[data-q="${focusQty}"]`); el?.focus(); el?.select(); setFocusQty(null); }, [focusQty, lines]);
   const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]);
   const [termList, setTermList] = useState<{ id: string; name: string; days: number }[]>([]);
   const [seriesNo, setSeriesNo] = useState("");
@@ -194,11 +197,12 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
     : [{ label: "Product" }, { label: "Qty (m)", right: true }, { label: "Rate", right: true }, { label: "Disc", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }];
   const itemsBlock = (
     <Card title="Items" className="sl-items">
+      <ItemSearch partyId={party?.id} purchase={isBill} inputRef={searchRef} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onPick={(i, byKey) => { add(i); if (byKey) setFocusQty(i.variantId); }} />
       <Tbl min={isBill ? 520 : 560} head={head}>
-        {lines.length === 0 ? <tr><td colSpan={head.length}><p className="empty">No items yet. Use Add item, Scan barcode or Add from bundle.</p></td></tr> : lines.map((l) => (
+        {lines.length === 0 ? <tr><td colSpan={head.length}><p className="empty">No items yet. Type in the search box above to add one.</p></td></tr> : lines.map((l) => (
           <tr key={l.variantId}>
             <td><span className="cellp"><Swatch hex={l.hex ?? "#DDD0B6"} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l)}</small></span></span></td>
-            <td className="r"><input className="q" aria-label={`Quantity of ${l.name} ${l.colour}`} type="number" min={1} step={1} value={l.qty} onChange={(e) => patch(l.variantId, { qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) })} /></td>
+            <td className="r"><input className="q" data-q={l.variantId} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} aria-label={`Quantity of ${l.name} ${l.colour}`} type="number" min={1} step={1} value={l.qty} onChange={(e) => patch(l.variantId, { qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) })} /></td>
             <td className="r"><input className="r" aria-label={`${isBill ? "Cost" : "Rate"} of ${l.name} ${l.colour}`} type="number" min={0} step="0.01" value={l.rate} onChange={(e) => patch(l.variantId, { rate: Math.max(0, Number(e.target.value) || 0) })} /></td>
             {!isBill && <td className="r"><input className="d" aria-label={`Discount % of ${l.name} ${l.colour}`} type="number" min={0} max={100} step="0.5" value={l.disc} onChange={(e) => patch(l.variantId, { disc: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} /></td>}
             <td className="r">{book === "ch" ? 0 : l.taxPct}%</td>
@@ -207,10 +211,6 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           </tr>))}
       </Tbl>
       <div className="sl-bar">
-        <div style={{ position: "relative" }}>
-          <button type="button" data-picker-btn className="btn soft" aria-haspopup="dialog" aria-expanded={picker} onClick={() => setPicker(!picker)}><Ico n="plus" size={18} />Add item<Ico n="chevron" size={16} /></button>
-          {picker && <ItemPicker partyId={party?.id} purchase={isBill} onPick={(i) => { add(i); }} onClose={() => setPicker(false)} />}
-        </div>
         {!isBill && <Btn kind="secondary" icon="scan" onClick={() => setScan(true)}>Scan barcode</Btn>}
         {!isBill && <Btn kind="secondary" icon="layers" onClick={() => setBundles(true)}>Add from bundle</Btn>}
         {isBill && <Link className="btn ghost" href="/app/barcode-labels">Print labels for these rolls</Link>}
