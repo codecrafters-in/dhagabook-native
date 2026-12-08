@@ -110,3 +110,24 @@ test("purchase order page: receive and make the bill in one click, then pay the 
   await page.getByRole("button", { name: /^Record payment/ }).click();
   await expect.poll(() => payBody).toMatchObject({ kind: "payment", partyId: "v1", accountId: "a1", amount: 141600 });
 });
+
+test("purchase order form: choose products opens the full product list, quantities go straight into the order", async ({ page }) => {
+  await boot(page);
+  const sent: Record<string, unknown>[] = [];
+  await page.route("**/teams/t1/parties/search*", (r) => r.fulfill({ json: [{ id: "v1", name: "Navkar Mills", kinds: ["vendor"], phone: "9", city: "Surat", gstin: "", archived: false }] }));
+  await page.route("**/teams/t1/masters/categories", (r) => r.fulfill({ json: [] }));
+  await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [
+    { variantId: "x1", sku: "K1", label: "K-1 · 44 inch", designNo: "K-1", name: "Kora Cotton", colour: "Ivory", size: "44 inch", hex: "#EEE", rate: 100, taxPct: 18, stock: 0 },
+    { variantId: "x2", sku: "K2", label: "K-1 · 44 inch Sky", designNo: "K-1", name: "Kora Cotton", colour: "Sky", size: "44 inch", hex: "#9CF", rate: 100, taxPct: 18, stock: 0 }] }));
+  await page.route("**/teams/t1/purchase/orders", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ status: 201, json: po() }); });
+  await page.route("**/teams/t1/purchase/orders/p1", (r) => r.fulfill({ json: po() }));
+  await page.goto("/app/purchase-orders/new");
+  await page.getByLabel("Vendor", { exact: true }).fill("nav");
+  await page.getByRole("option", { name: /Navkar Mills/ }).click();
+  await page.getByRole("button", { name: "Choose products" }).click();
+  await page.getByLabel("Quantity of Kora Cotton Ivory 44 inch").fill("300");
+  await page.getByLabel("Quantity of Kora Cotton Sky 44 inch").fill("200");
+  await page.getByRole("button", { name: /^Add 2 to bill/ }).click();
+  await page.getByRole("button", { name: "Place order" }).click();
+  await expect.poll(() => sent[0]).toMatchObject({ lines: [{ variantId: "x1", qty: 300 }, { variantId: "x2", qty: 200 }] });
+});

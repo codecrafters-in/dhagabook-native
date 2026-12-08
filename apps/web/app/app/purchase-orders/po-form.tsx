@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { computeTotals, r2, type PartyListItem, type PurchaseOrder, type SalesItem } from "@dhagabook/shared";
 import { ApiError, api, parties, sales } from "../../lib/api";
 import { purchaseOrders } from "../../lib/api-purchase";
+import { ItemBrowser } from "../../components/variant-picker";
 import { Area, Btn, Card, Empty, Input, Sel, Tbl } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
@@ -28,6 +29,7 @@ export function PoForm({ edit }: { edit?: PurchaseOrder }) {
   const [iq, setIq] = useState(""); const diq = useDebounced(iq, 250);
   const [found, setFound] = useState<SalesItem[]>([]);
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
+  const [browse, setBrowse] = useState(false);
 
   useEffect(() => { void api<{ id: string; name: string }[]>(`/teams/${s.team.id}/masters/godowns`, { auth: true }).then(setGodowns, () => undefined); }, [s.team.id]);
   useEffect(() => {
@@ -43,7 +45,7 @@ export function PoForm({ edit }: { edit?: PurchaseOrder }) {
     return () => c.abort();
   }, [diq, vendor?.id, s.team.id]);
 
-  const add = (i: SalesItem) => { setLines((l) => (l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: x.qty + 1 } : x)) : [...l, { variantId: i.variantId, label: i.label, sku: i.sku, qty: 1, rate: i.rate, taxPct: i.taxPct }])); setIq(""); setFound([]); };
+  const add = (i: SalesItem, n = 1) => { setLines((l) => (l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: x.qty + n } : x)) : [...l, { variantId: i.variantId, label: i.label, sku: i.sku, qty: n, rate: i.rate, taxPct: i.taxPct }])); setIq(""); setFound([]); };
   const patch = (id: string, p: Partial<Line>) => setLines((l) => l.map((x) => (x.variantId === id ? { ...x, ...p } : x)));
   const t = useMemo(() => computeTotals(lines, { book: "gst", intra: true }), [lines]);
   const qty = lines.reduce((a, l) => a + l.qty, 0);
@@ -74,11 +76,13 @@ export function PoForm({ edit }: { edit?: PurchaseOrder }) {
         </div>
       </Card>
       <Card title="Items" sub="Cost price comes from the product; change it for this order if the vendor quoted differently.">
-        <div style={{ margin: "12px 0" }}>
-          <Combo label="Add item" value={iq} placeholder="Design, name or SKU" onQuery={setIq} results={found.map((i) => ({ ...i, key: i.variantId }))} onPick={add}
-            render={(i) => <><span>{i.label}</span><small>{rupee(i.rate)}</small></>} />
+        <div style={{ margin: "12px 0", display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
+          <Btn icon="layers" onClick={() => setBrowse(true)}>Choose products</Btn>
+          <div style={{ flex: 1, minWidth: 240 }}><Combo label="Add item" value={iq} placeholder="Design, name or SKU" onQuery={setIq} results={found.map((i) => ({ ...i, key: i.variantId }))} onPick={add}
+            render={(i) => <><span>{i.label}</span><small>{rupee(i.rate)}</small></>} /></div>
         </div>
-        {lines.length === 0 ? <Empty>No items yet. Search a design above to add it.</Empty> : (
+        {browse && <ItemBrowser purchase partyId={vendor?.id} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onAdd={(rows) => rows.forEach((x) => add(x.item, x.qty))} onClose={() => setBrowse(false)} />}
+        {lines.length === 0 ? <Empty>No items yet. Press Choose products to open the product list.</Empty> : (
           <Tbl min={640} head={[{ label: "Item" }, { label: "Qty (m)", right: true }, { label: "Rate", right: true }, { label: "Tax %", right: true }, { label: "Amount", right: true }, { label: "", w: 90 }]}>
             {lines.map((l) => (
               <tr key={l.variantId} className="po-lines">
