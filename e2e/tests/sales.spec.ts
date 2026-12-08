@@ -267,7 +267,7 @@ test("new invoice: choose products, press Add, then plus and minus set the metre
   await page.getByRole("button", { name: "Choose products" }).click();
   await page.getByRole("button", { name: "Add Cotton Poplin Dobby Indigo 58 inch" }).click();
   await page.getByRole("button", { name: "More Cotton Poplin Dobby Indigo 58 inch" }).click();
-  await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo 58 inch")).toHaveValue("20");
+  await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo 58 inch")).toHaveValue("2");
   await page.getByRole("button", { name: "Done" }).click();
-  await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo")).toHaveValue("20");
+  await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo")).toHaveValue("2");
 });

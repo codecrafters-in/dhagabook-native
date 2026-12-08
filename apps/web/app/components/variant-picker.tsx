@@ -74,7 +74,7 @@ export function ItemSearch({ partyId, purchase, qtyOf, onPick, inputRef }: { par
   );
 }
 
-const STEP = 10;
+const STEP = 1;
 /** Full product list for picking: press Add on a row, then use minus and plus (or type) to set the metres. Changes apply to the document straight away. */
 export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { partyId?: string; purchase?: boolean; qtyOf: (variantId: string) => number; onSet: (item: SalesItem, qty: number) => void; onClose: () => void }) {
   const s = useSession();
@@ -126,7 +126,7 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
                 })}
               </section>))}
         </div>
-        <div className="mdl-f"><span className="muted" style={{ marginInlineEnd: "auto", alignSelf: "center" }}>{chosen.length ? `${chosen.length} item${chosen.length > 1 ? "s" : ""} added, ${total.toLocaleString("en-IN")} m` : `Press Add on a row. Plus and minus change by ${STEP} m.`}</span><button type="button" className="btn" onClick={onClose}>Done</button></div>
+        <div className="mdl-f"><span className="muted" style={{ marginInlineEnd: "auto", alignSelf: "center" }}>{chosen.length ? `${chosen.length} item${chosen.length > 1 ? "s" : ""} added, ${total.toLocaleString("en-IN")} m` : `Press Add on a row. Plus and minus change the metres by 1, or type a number.`}</span><button type="button" className="btn" onClick={onClose}>Done</button></div>
       </div>
     </div>
   );
