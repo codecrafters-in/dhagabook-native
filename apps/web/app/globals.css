@@ -607,3 +607,4 @@ button{font-family:inherit}
 .bd-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}.bd-row .two{flex:1;min-width:200px;display:flex;flex-direction:column}.bd-row small{color:var(--mut);font-size:12px}
 .ib-r{flex-wrap:wrap}.ib-stk{border:0;cursor:pointer;font:inherit;font-size:12px}.ib-adj{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 0 6px}.ib-adj input,.ib-adj select{height:36px;border:1px solid var(--ctl);border-radius:10px;padding:0 10px;font:inherit}.ib-adj .btn{height:36px;min-height:36px}
 .ib-stk:not(.red)::after{content:" ✎";opacity:.6}.ib-stk.bare{background:none;padding:0;color:inherit;text-decoration:underline dotted;text-underline-offset:3px}
+.auth-main{display:grid;place-items:center;padding:24px;background:var(--bg)}.auth-main .card{box-shadow:0 8px 30px rgba(11,107,82,.08);padding:32px}

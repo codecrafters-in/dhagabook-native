@@ -20,7 +20,14 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   const load = useCallback(async () => {
     try {
-      const [me, list] = await Promise.all([auth.me(), teams.list()]); // parallel: no waterfall
+      const [first, list] = await Promise.all([auth.me(), teams.list()]); // parallel: no waterfall
+      let me = first;
+      // Signing in does not pick a team: open the one used last (or the only one) instead of asking every time.
+      if (!me.teamId && list.length > 0) {
+        const last = teams.lastUsed();
+        const pick = list.find((t) => t.id === last) ?? list[0]!;
+        try { await teams.switchTo(pick.id); me = await auth.me(); } catch { /* fall back to the chooser below */ }
+      }
       setRaw({ ...me, list });
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) { tokens.clear(); r.replace("/login"); }

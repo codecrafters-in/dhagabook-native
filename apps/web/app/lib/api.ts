@@ -85,7 +85,8 @@ export const teams = {
   leave: (id: string) => api(`/teams/${id}/leave`, { method: "POST", auth: true }),
   async acceptInvite(token: string) { tokens.set(await api<TokenPair>("/invites/accept", { body: { token }, auth: true })); },
   updateMember: (id: string, userId: string, b: { role?: string; chAccess?: boolean; chManager?: boolean }) => api<MemberInfo>(`/teams/${id}/members/${userId}`, { method: "PATCH", body: b, auth: true }),
-  async switchTo(id: string) { tokens.set(await api<TokenPair>(`/teams/${id}/switch`, { method: "POST", auth: true })); },
+  async switchTo(id: string) { tokens.set(await api<TokenPair>(`/teams/${id}/switch`, { method: "POST", auth: true })); try { localStorage.setItem("dhagabook.team", id); } catch { /* private mode */ } },
+  lastUsed(): string | null { try { return localStorage.getItem("dhagabook.team"); } catch { return null; } },
 };
 
 export const devMailbox = (email: string) => api<{ subject: string; body: string; created_at: string }[]>(`/dev/mailbox?email=${encodeURIComponent(email)}`);
