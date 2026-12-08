@@ -272,7 +272,7 @@ test("new invoice: choose products, press Add, then plus and minus set the metre
   await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo")).toHaveValue("2");
 });
 
-test("choose products: one grid per design (colours by sizes) and suggestions after the first add", async ({ page }) => {
+test("choose products: one card per design, a colour opens a window to pick the size, with suggestions", async ({ page }) => {
   await boot(page);
   const v = (id: string, colour: string, size: string) => ({ variantId: id, sku: id, label: `K ${colour} ${size}`, designNo: "AK-1", name: "Anarkali Kurti", colour, size, hex: "#c33", rate: 500, taxPct: 5, stock: 20 });
   await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [v("a1", "Red", "S"), v("a2", "Red", "M"), v("a3", "Blue", "S"), v("a4", "Blue", "M")] }));
@@ -281,9 +281,11 @@ test("choose products: one grid per design (colours by sizes) and suggestions af
   await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
   await page.getByRole("button", { name: "Choose products" }).click();
   await expect(page.getByRole("heading", { name: /Anarkali Kurti/ })).toHaveCount(1);
+  await page.getByRole("button", { name: "Anarkali Kurti Red, choose size" }).click();
   await page.getByRole("button", { name: "Add Anarkali Kurti Red S" }).click();
-  await page.getByRole("button", { name: "+ All sizes of Red" }).click();
-  await expect(page.getByLabel("Quantity of Anarkali Kurti Red M")).toHaveValue("1");
-  await page.getByRole("button", { name: "+ S in all colours" }).click();
-  await expect(page.getByLabel("Quantity of Anarkali Kurti Blue S")).toHaveValue("1");
+  await page.getByRole("button", { name: "More Anarkali Kurti Red S" }).click();
+  await expect(page.getByLabel("Quantity of Anarkali Kurti Red S")).toHaveValue("2");
+  await page.getByRole("button", { name: "+ S in all other colours" }).click();
+  await page.getByRole("dialog", { name: /Anarkali Kurti, Red and size/ }).getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("button", { name: "Anarkali Kurti Blue, choose size" })).toContainText("1 m");
 });
