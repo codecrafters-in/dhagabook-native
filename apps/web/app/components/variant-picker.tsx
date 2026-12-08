@@ -93,6 +93,15 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
   const set = (i: SalesItem, n: number) => { onSet(i, Math.max(0, Math.floor(n))); setTimeout(() => bump((x) => x + 1), 0); };
   const byDesign = new Map<string, SalesItem[]>();
   for (const i of found ?? []) { const k = `${i.name}|${i.designNo}`; byDesign.set(k, [...(byDesign.get(k) ?? []), i]); }
+  const ctl = (i: SalesItem) => {
+    const n = qtyOf(i.variantId); const nm = `${i.name} ${i.colour} ${i.size}`;
+    return n === 0 ? <button type="button" className="btn soft ib-add" aria-label={`Add ${nm}`} onClick={() => set(i, STEP)}><Ico n="plus" size={16} />Add</button> : (
+      <span className="ib-step">
+        <button type="button" aria-label={`Less ${nm}`} onClick={() => set(i, n - STEP)}>−</button>
+        <input type="number" min={0} inputMode="numeric" aria-label={`Quantity of ${nm}`} value={n} onChange={(e) => set(i, Number(e.target.value) || 0)} />
+        <button type="button" aria-label={`More ${nm}`} onClick={() => set(i, n + STEP)}>+</button>
+      </span>);
+  };
   const chosen = (found ?? []).filter((i) => qtyOf(i.variantId) > 0);
   const total = chosen.reduce((a, i) => a + qtyOf(i.variantId), 0);
   return (
@@ -105,26 +114,39 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
         </div>
         <div className="ib-body">
           {found === null ? <p className="empty">Loading…</p> : byDesign.size === 0 ? <p className="empty">Nothing matches. Try the design number or colour.</p>
-            : [...byDesign.entries()].map(([k, rows]) => (
-              <section key={k} className="ib-d">
-                <h3>{rows[0]!.name}{rows[0]!.designNo && <small>{rows[0]!.designNo}</small>}</h3>
-                {rows.map((i) => {
-                  const n = qtyOf(i.variantId); const nm = `${i.name} ${i.colour} ${i.size}`;
-                  return (
+            : [...byDesign.entries()].map(([k, rows]) => {
+              const colours = [...new Set(rows.map((i) => i.colour))], sizes = [...new Set(rows.map((i) => i.size))];
+              const grid = colours.length > 1 || sizes.length > 1;
+              const at = (c: string, z: string) => rows.find((i) => i.colour === c && i.size === z);
+              const nOf = (i: SalesItem) => qtyOf(i.variantId);
+              const added = rows.filter((i) => nOf(i) > 0);
+              // Suggestions once something of this design is added: finish a colour, or the same size in the other colours.
+              const sugg: { label: string; items: SalesItem[] }[] = [];
+              for (const c of colours) { const mine = rows.filter((i) => i.colour === c); const miss = mine.filter((i) => nOf(i) === 0); if (mine.some((i) => nOf(i) > 0) && miss.length) sugg.push({ label: `All sizes of ${c || "this colour"}`, items: miss }); }
+              for (const z of sizes) { const mine = rows.filter((i) => i.size === z); const miss = mine.filter((i) => nOf(i) === 0); if (mine.some((i) => nOf(i) > 0) && miss.length && colours.length > 1) sugg.push({ label: `${z} in all colours`, items: miss }); }
+              return (
+                <section key={k} className="ib-d">
+                  <h3>{rows[0]!.name}{rows[0]!.designNo && <small>{rows[0]!.designNo}</small>}{added.length > 0 && <span className="pill blue">{added.length} added</span>}</h3>
+                  {grid ? (
+                    <div className="ib-grid" style={{ gridTemplateColumns: `minmax(110px,1.2fr) repeat(${sizes.length}, minmax(112px,1fr))` }}>
+                      <span />{sizes.map((z) => <span key={z} className="ib-h">{z || "-"}</span>)}
+                      {colours.map((c) => (
+                        <div key={c} style={{ display: "contents" }}>
+                          <span className="ib-c"><Swatch hex={rows.find((i) => i.colour === c)?.hex ?? "#DDD0B6"} size={22} />{c || "No colour"}</span>
+                          {sizes.map((z) => { const i = at(c, z); return <span key={z} className="ib-cell" title={i ? `${i.stock.toLocaleString("en-IN")} m in stock${i.rate > 0 ? `, ₹${i.rate.toLocaleString("en-IN")}` : ""}` : undefined}>{i ? ctl(i) : <span className="muted">-</span>}</span>; })}
+                        </div>))}
+                    </div>
+                  ) : rows.map((i) => (
                     <div className="ib-r" key={i.variantId}>
                       <Swatch hex={i.hex ?? "#DDD0B6"} size={32} />
                       <span className="two"><strong>{i.colour || "No colour"}</strong><small>{i.size}</small></span>
                       <span className="rt">{i.rate > 0 ? `₹${i.rate.toLocaleString("en-IN")}` : ""}</span>
                       <span className={`pill ${i.stock > 0 ? "green" : "red"}`}>{i.stock.toLocaleString("en-IN")} m</span>
-                      {n === 0 ? <button type="button" className="btn soft ib-add" aria-label={`Add ${nm}`} onClick={() => set(i, STEP)}><Ico n="plus" size={18} />Add</button> : (
-                        <span className="ib-step">
-                          <button type="button" aria-label={`Less ${nm}`} onClick={() => set(i, n - STEP)}>−</button>
-                          <input type="number" min={0} inputMode="numeric" aria-label={`Quantity of ${nm}`} value={n} onChange={(e) => set(i, Number(e.target.value) || 0)} />
-                          <button type="button" aria-label={`More ${nm}`} onClick={() => set(i, n + STEP)}>+</button>
-                        </span>)}
-                    </div>);
-                })}
-              </section>))}
+                      {ctl(i)}
+                    </div>))}
+                  {sugg.length > 0 && <div className="ib-sg" aria-label={`Suggestions for ${rows[0]!.name}`}><span>Also add:</span>{sugg.slice(0, 5).map((g) => <button type="button" key={g.label} onClick={() => g.items.forEach((i) => set(i, 1))}>+ {g.label}</button>)}</div>}
+                </section>);
+            })}
         </div>
         <div className="mdl-f"><span className="muted" style={{ marginInlineEnd: "auto", alignSelf: "center" }}>{chosen.length ? `${chosen.length} item${chosen.length > 1 ? "s" : ""} added, ${total.toLocaleString("en-IN")} m` : `Press Add on a row. Plus and minus change the metres by 1, or type a number.`}</span><button type="button" className="btn" onClick={onClose}>Done</button></div>
       </div>
