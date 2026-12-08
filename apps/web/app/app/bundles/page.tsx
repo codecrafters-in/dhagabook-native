@@ -55,7 +55,9 @@ function MakeBundle({ onClose, onDone }: { onClose: () => void; onDone: () => vo
       <Pick label="Design" value={prod ? `${prod.designNo} · ${prod.name}` : ""} placeholder="Search a design" load={async (t, sig) => (await catalog.list(s.team.id, { q: t.trim() }, sig)).items.slice(0, 8)} text={(p) => `${p.designNo} · ${p.name}`}
         onPick={async (p) => { const d = await catalog.get(s.team.id, p.id); setProd(d); setQ({}); setColour(d.variants.find((v) => !v.archived)?.colourId ?? ""); }} />
       {prod && <Sel label="Colour" value={colour} onChange={(e) => { setColour(e.target.value); setQ({}); }}>{colours.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</Sel>}
+      {sizes.length > 0 && <p style={{ margin: 0, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}><span className="muted">Quick fill:</span>{[1, 2, 3].map((n) => <Btn key={n} kind="secondary" onClick={() => setQ(Object.fromEntries(sizes.map((v) => [v.sizeId, String(n)])))}>{n} of every size</Btn>)}<span className="muted">then change any size below. Leave a size empty to skip it.</span></p>}
       {sizes.length > 0 && <div className="fgrid c3">{sizes.map((v) => <Input key={v.sizeId} label={`Pieces of ${v.size}`} type="number" min={0} value={q[v.sizeId] ?? ""} onChange={(e) => setQ((x) => ({ ...x, [v.sizeId]: e.target.value }))} />)}</div>}
+      {sizes.length > 0 && <p className="muted" style={{ margin: 0 }}>{sizes.reduce((a, v) => a + (Math.floor(Number(q[v.sizeId])) || 0), 0)} pieces in one bundle. When you sell, you only type how many bundles.</p>}
       {error && <p className="err" role="alert">{error}</p>}
     </Modal>
   );

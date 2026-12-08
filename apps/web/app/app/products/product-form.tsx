@@ -94,6 +94,13 @@ export function ProductForm({ id }: { id?: string }) {
     try { await fn(); if (id) await load(); if (ok) setDone(ok); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not reach the server."); } finally { setBusy(false); }
   };
 
+  /** Make a width or colour of your own right here; it joins the masters and is picked for this product. */
+  const addCustom = async (kind: "sizes" | "colours", name: string, hex: string) => {
+    const have = m[kind].find((x) => x.name.toLowerCase() === name.toLowerCase());
+    const item = have ?? (await settings.addMaster(tid, kind, kind === "colours" ? { name, hex } : { name }));
+    if (!have) setM((o) => ({ ...o, [kind]: [...o[kind], item] }));
+    if (kind === "sizes") setNewSizes((o) => (o.includes(item.id) ? o : [...o, item.id])); else setNewColours((o) => (o.includes(item.id) ? o : [...o, item.id]));
+  };
   const body = () => {
     const big = parseBigger(f.bigger);
     if (big === undefined) throw new ApiError(400, "Write the bigger unit like: 1 thaan = 90 m");
@@ -161,8 +168,8 @@ export function ProductForm({ id }: { id?: string }) {
   );
   const matrix = id ? <Matrix p={p!} short={short} canCreate={canCreate} onColor={() => setModal("color")} onWidth={() => setModal("width")} /> : (
     <Card title="Colors and sizes" sub="Pick the widths and colors this product comes in. Each one gets its own stock, SKU and barcode.">
-      <Chips label="Widths" items={m.sizes} picked={newSizes} onChange={setNewSizes} />
-      <Chips label="Colors (optional)" items={m.colours} picked={newColours} onChange={setNewColours} swatch />
+      <Chips label="Widths" items={m.sizes} picked={newSizes} onChange={setNewSizes} onAdd={(n) => addCustom("sizes", n, "")} />
+      <Chips label="Colors (optional)" items={m.colours} picked={newColours} onChange={setNewColours} swatch onAdd={(n, h) => addCustom("colours", n, h)} />
       <p className="sub" style={{ margin: 0 }}>{newSizes.length ? `This creates ${plural(newSizes.length * Math.max(1, newColours.length), "variant")} (${plural(newSizes.length, "width")} × ${plural(Math.max(1, newColours.length), "color")}).` : "Pick at least one width."}</p>
     </Card>
   );
@@ -205,10 +212,27 @@ export function ProductForm({ id }: { id?: string }) {
   );
 }
 
-function Chips({ label, items, picked, onChange, swatch }: { label: string; items: MasterItem[]; picked: string[]; onChange: (v: string[]) => void; swatch?: boolean }) {
+function Chips({ label, items, picked, onChange, swatch, onAdd }: { label: string; items: MasterItem[]; picked: string[]; onChange: (v: string[]) => void; swatch?: boolean; onAdd?: (name: string, hex: string) => Promise<void> }) {
+  const [adding, setAdding] = useState(false), [name, setName] = useState(""), [hex, setHex] = useState("#2E8B7A"), [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
+  const add = async () => {
+    if (!name.trim() || !onAdd) return;
+    setBusy(true); setErr(undefined);
+    try { await onAdd(name.trim(), hex); setName(""); setAdding(false); } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not add it."); } finally { setBusy(false); }
+  };
   return (
     <fieldset className="chipset"><legend>{label}</legend>
-      <div className="chips2">{items.map((i) => <button key={i.id} type="button" className="chip2" aria-pressed={picked.includes(i.id)} onClick={() => onChange(picked.includes(i.id) ? picked.filter((x) => x !== i.id) : [...picked, i.id])}>{swatch && <Swatch hex={(i.hex as string | null) ?? "#DCE8E1"} size={16} />}{i.name}</button>)}</div>
+      <div className="chips2">
+        {items.map((i) => <button key={i.id} type="button" className="chip2" aria-pressed={picked.includes(i.id)} onClick={() => onChange(picked.includes(i.id) ? picked.filter((x) => x !== i.id) : [...picked, i.id])}>{swatch && <Swatch hex={(i.hex as string | null) ?? "#DCE8E1"} size={16} />}{i.name}</button>)}
+        {onAdd && !adding && <button type="button" className="chip2 add" onClick={() => setAdding(true)}>+ Add your own</button>}
+      </div>
+      {onAdd && adding && (
+        <div className="chip-add">
+          <input aria-label={`New ${swatch ? "colour" : "width"} name`} value={name} maxLength={60} autoFocus placeholder={swatch ? "Colour name, e.g. Peacock green" : "Width or size, e.g. 52 inch"} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void add(); } }} />
+          {swatch && <input type="color" aria-label="Colour chip" value={hex} onChange={(e) => setHex(e.target.value)} />}
+          <Btn busy={busy} disabled={!name.trim()} onClick={() => void add()}>Add</Btn>
+          <Btn kind="secondary" onClick={() => setAdding(false)}>Cancel</Btn>
+          {err && <span className="err" role="alert">{err}</span>}
+        </div>)}
     </fieldset>
   );
 }
