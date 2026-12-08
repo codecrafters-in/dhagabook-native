@@ -116,35 +116,25 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
         <div className="ib-body">
           {found === null ? <p className="empty">Loading…</p> : byDesign.size === 0 ? <p className="empty">Nothing matches. Try the design number or colour.</p>
             : [...byDesign.entries()].map(([k, rows]) => {
-              const colours = [...new Set(rows.map((i) => i.colour))], sizes = [...new Set(rows.map((i) => i.size))];
+              const colours = [...new Set(rows.map((i) => i.colour).filter(Boolean))], sizes = [...new Set(rows.map((i) => i.size).filter(Boolean))];
               const nOf = (i: SalesItem) => qtyOf(i.variantId);
-              const added = rows.filter((i) => nOf(i) > 0);
-              const popup = sizes.length > 1; // several sizes: a colour opens a window to pick the sizes
+              const added = rows.filter((i) => nOf(i) > 0); const m = added.reduce((a, i) => a + nOf(i), 0);
+              const stockSum = rows.reduce((a, i) => a + i.stock, 0);
+              const sub = [colours.length ? `${colours.length} colour${colours.length > 1 ? "s" : ""}` : "", sizes.length ? `${sizes.length} size${sizes.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
               return (
-                <section key={k} className="ib-d">
-                  <h3>{rows[0]!.name}{rows[0]!.designNo && <small>{rows[0]!.designNo}</small>}{added.length > 0 && <span className="pill blue">{added.length} added</span>}</h3>
-                  {popup ? (
-                    <div className="ib-chips" role="group" aria-label={`Colours of ${rows[0]!.name}`}>
-                      {colours.map((c) => { const mine = rows.filter((i) => i.colour === c); const n = mine.reduce((a, i) => a + nOf(i), 0); return (
-                        <button type="button" key={c} className={`ib-chip${n > 0 ? " on" : ""}`} aria-label={`${rows[0]!.name} ${c || "No colour"}, choose size`} onClick={() => setPop({ key: k, colour: c })}>
-                          <Swatch hex={mine[0]?.hex ?? "#DDD0B6"} size={22} />{c || "No colour"}{n > 0 && <b>{n} m</b>}
-                        </button>); })}
-                    </div>
-                  ) : rows.map((i) => (
-                    <div className="ib-r" key={i.variantId}>
-                      <Swatch hex={i.hex ?? "#DDD0B6"} size={32} />
-                      <span className="two"><strong>{i.colour || "No colour"}</strong><small>{i.size}</small></span>
-                      <span className="rt">{i.rate > 0 ? `₹${i.rate.toLocaleString("en-IN")}` : ""}</span>
-                      <span className={`pill ${i.stock > 0 ? "green" : "red"}`}>{i.stock.toLocaleString("en-IN")} m</span>
-                      {ctl(i)}
-                    </div>))}
-                </section>);
+                <button type="button" key={k} className={`ib-prod${added.length ? " on" : ""}`} aria-label={`${rows[0]!.name}, choose colour and size`} onClick={() => setPop({ key: k, colour: (added[0] ?? rows[0]!).colour })}>
+                  <span className="ib-sw">{(colours.length ? colours : [""]).slice(0, 4).map((c) => <Swatch key={c} hex={rows.find((i) => i.colour === c)?.hex ?? "#DDD0B6"} size={22} />)}</span>
+                  <span className="two"><strong>{rows[0]!.name}</strong><small>{[rows[0]!.designNo, sub].filter(Boolean).join(" · ")}</small></span>
+                  {added.length > 0 && <span className="pill blue">{added.length} added · {m} m</span>}
+                  <span className={`pill ${stockSum > 0 ? "green" : "red"}`}>{stockSum.toLocaleString("en-IN")} m</span>
+                  <Ico n="chevron" size={18} />
+                </button>);
             })}
         </div>
         <div className="mdl-f"><span className="muted" style={{ marginInlineEnd: "auto", alignSelf: "center" }}>{chosen.length ? `${chosen.length} item${chosen.length > 1 ? "s" : ""} added, ${total.toLocaleString("en-IN")} m` : `Press Add on a row. Plus and minus change the metres by 1, or type a number.`}</span><button type="button" className="btn" onClick={onClose}>Done</button></div>
       </div>
       {pop && (() => {
-        const rows = byDesign.get(pop.key) ?? []; const colours = [...new Set(rows.map((i) => i.colour))];
+        const rows = byDesign.get(pop.key) ?? []; const colours = [...new Set(rows.map((i) => i.colour).filter(Boolean))];
         const mine = rows.filter((i) => i.colour === pop.colour);
         const miss = mine.filter((i) => qtyOf(i.variantId) === 0);
         const others = [...new Set(mine.filter((i) => qtyOf(i.variantId) > 0).map((i) => i.size))].map((z) => ({ z, items: rows.filter((i) => i.size === z && i.colour !== pop.colour && qtyOf(i.variantId) === 0) })).filter((x) => x.items.length > 0);
@@ -153,11 +143,11 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
             <div className="mdl" role="dialog" aria-modal="true" aria-label={`${rows[0]?.name ?? "Product"}, ${pop.colour || "colour"} and size`} style={{ width: 460 }}>
               <div className="mdl-h"><h2>{rows[0]?.name}</h2><button type="button" className="iconbtn" aria-label="Close colour and size" onClick={() => setPop(null)}><Ico n="close" /></button></div>
               <div className="mdl-b">
-                <div className="ib-chips" role="group" aria-label="Colour">{colours.map((c) => <button type="button" key={c} className={`ib-chip${c === pop.colour ? " on" : ""}`} aria-pressed={c === pop.colour} onClick={() => setPop({ key: pop.key, colour: c })}><Swatch hex={rows.find((i) => i.colour === c)?.hex ?? "#DDD0B6"} size={22} />{c || "No colour"}</button>)}</div>
+                {colours.length > 0 && <div className="ib-chips" role="group" aria-label="Colour">{colours.map((c) => <button type="button" key={c} className={`ib-chip${c === pop.colour ? " on" : ""}`} aria-pressed={c === pop.colour} onClick={() => setPop({ key: pop.key, colour: c })}><Swatch hex={rows.find((i) => i.colour === c)?.hex ?? "#DDD0B6"} size={22} />{c}</button>)}</div>}
                 <div className="ib-sizes">
                   {mine.map((i) => (
                     <div className="ib-r" key={i.variantId}>
-                      <span className="two"><strong>{i.size || "One size"}</strong><small>{i.rate > 0 ? `₹${i.rate.toLocaleString("en-IN")}` : ""}</small></span>
+                      <span className="two"><strong>{i.size || i.colour || "Quantity"}</strong><small>{i.rate > 0 ? `₹${i.rate.toLocaleString("en-IN")}` : ""}</small></span>
                       <span className={`pill ${i.stock > 0 ? "green" : "red"}`}>{i.stock.toLocaleString("en-IN")} m</span>
                       {ctl(i)}
                     </div>))}
