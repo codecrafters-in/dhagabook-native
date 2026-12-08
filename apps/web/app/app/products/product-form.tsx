@@ -52,6 +52,10 @@ export function ProductForm({ id }: { id?: string }) {
   const [busy, setBusy] = useState(false);
   const [modal, setModal] = useState<"color" | "width" | null>(null);
   const [sel, setSel] = useState<string>();
+  const [pending, setPending] = useState<File[]>([]);
+  const pendingUrls = useMemo(() => pending.map((f) => URL.createObjectURL(f)), [pending]);
+  useEffect(() => () => pendingUrls.forEach((u) => URL.revokeObjectURL(u)), [pendingUrls]);
+  const pendingInput = useRef<HTMLInputElement>(null);
   const [lists, setLists] = useState<{ id: string; name: string; priceCode: string; price: number | null }[]>([]);
   const canEdit = id ? s.can("products", "edit") : s.can("products", "create");
   const canCreate = s.can("products", "create"), canDelete = s.can("products", "delete");
@@ -95,6 +99,7 @@ export function ProductForm({ id }: { id?: string }) {
     if (id) { await catalog.update(tid, id, b); return; }
     if (!newSizes.length) throw new ApiError(400, "Pick at least one width (size).");
     const created = await catalog.create(tid, { ...b, sizeIds: newSizes, colourIds: newColours });
+    for (const [n, file] of pending.slice(0, SLOTS.length).entries()) await catalog.uploadImage(tid, created.id, file, SLOTS[n]![0]).catch(() => undefined);
     r.push(`/app/products/${created.id}`);
   }, id ? "Saved." : undefined);
 
@@ -109,7 +114,16 @@ export function ProductForm({ id }: { id?: string }) {
 
   const photos = (
     <Card className="pd-photos">
-      {id ? <PhotoBlock p={p!} sel={sel} setSel={setSel} canEdit={canEdit} tid={tid} run={run} /> : <p className="sub" style={{ margin: 0 }}>Save the product first, then add its photos.</p>}
+      {id ? <PhotoBlock p={p!} sel={sel} setSel={setSel} canEdit={canEdit} tid={tid} run={run} /> : (
+        <div>
+          <div className="pd-main">{pendingUrls[0] ? <Photo src={pendingUrls[0]} lqip={null} alt="Selected photo" ratio="3 / 2" /> : <div className="pd-nophoto"><Ico n="image" size={32} /><span>No photo yet</span></div>}</div>
+          {pendingUrls.length > 1 && <div className="pd-thumbs">{pendingUrls.slice(1).map((u, n) => <Photo key={u} src={u} lqip={null} alt={`Photo ${n + 2}`} ratio="3 / 2" />)}</div>}
+          <Btn kind="soft" block icon="camera" onClick={() => pendingInput.current?.click()}>Add photo or take one</Btn>
+          <input ref={pendingInput} type="file" accept="image/*" capture="environment" multiple hidden aria-label="Choose photos" onChange={(e) => { const fl = [...(e.target.files ?? [])]; e.target.value = ""; setPending((o) => [...o, ...fl].slice(0, SLOTS.length)); }} />
+          {pending.length > 0 && <Btn kind="danger" block onClick={() => setPending([])}>Remove photos</Btn>}
+          <span className="sub">Photos are saved with the product.</span>
+        </div>
+      )}
     </Card>
   );
   const basics = (
