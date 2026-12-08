@@ -18,7 +18,7 @@ test("leads and follow-ups", async ({ page }) => {
   await page.goto("/app/followups");
   await expect(page.getByRole("heading", { name: "Follow-ups" })).toBeVisible();
   await expect(page.getByText("Level 2, Second reminder")).toBeVisible();
-  await expect(page.getByText("Needs action")).toBeVisible();
+  await expect(page.getByText(/^Promised /)).toBeVisible();
   await expect(page.getByText("₹30,000").first()).toBeVisible();
   await page.getByRole("tab", { name: "Today" }).click();
   await expect(page.getByRole("cell", { name: "Mehta Fabrics" })).toBeVisible();
