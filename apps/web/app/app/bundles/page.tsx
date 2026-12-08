@@ -117,6 +117,12 @@ export default function Bundles() {
     stock.bundles(s.team.id).then(setBundles, (e) => setError(fail(e, "Could not load bundles.")));
   }, [s.team.id]);
   useEffect(load, [load]);
+  const [prods, setProds] = useState<Record<string, ProductDetail>>({});
+  useEffect(() => {
+    for (const id of new Set((bundles ?? []).map((b) => b.productId))) if (!prods[id]) void catalog.get(s.team.id, id).then((d) => setProds((x) => ({ ...x, [id]: d })), () => undefined);
+  }, [bundles, prods, s.team.id]);
+  const pieceOf = (b: BundleInfo, i: BundleInfo["items"][number]) => prods[b.productId]?.variants.find((v) => v.sizeId === i.sizeId && (v.colourId ?? null) === (i.colourId ?? null) && !v.archived);
+  const setPiece = (b: BundleInfo, id: string, n: number) => setProds((x) => { const d = x[b.productId]; return d ? { ...x, [b.productId]: { ...d, variants: d.variants.map((v) => (v.id === id ? { ...v, stock: n } : v)) } } : x; });
   const gname = (id: string) => godowns.find((g) => g.id === id)?.name ?? "";
   const kindRows = (rolls ?? []).filter((r) => r.kind === (tab === "cut" ? "cut" : "roll"));
   const products = useMemo(() => [...new Map(kindRows.map((r) => [r.productId, r.name])).entries()], [kindRows]);
@@ -149,9 +155,9 @@ export default function Bundles() {
         <Btn kind="secondary" icon="download" onClick={exportCsv}>Export</Btn>
       </div>
       {tab === "bundle" ? (
-        <Tbl min={720} head={[{ label: "Bundle" }, { label: "Product" }, { label: "Pieces" }, { label: "In stock", right: true }, { label: "Godown" }, { label: "", w: 56 }]}>
+        <Tbl min={720} head={[{ label: "Bundle" }, { label: "Product" }, { label: "Pieces and their stock" }, { label: "Bundles made", right: true }, { label: "Godown" }, { label: "", w: 56 }]}>
           {!bundles ? <tr><td colSpan={6}><Empty>Loading…</Empty></td></tr> : shownBundles.length === 0 ? <tr><td colSpan={6}><Empty>No bundles yet.</Empty></td></tr> : shownBundles.map((b) => (
-            <tr key={b.id}><td className="b">{b.name}</td><td>{b.designNo}</td><td>{b.items.map((i) => `${bundlePart(b, i)} x ${i.qty}`).join(", ")}</td><td className="r">{b.onHand.reduce((a, o) => a + o.qty, 0)}</td><td>{b.onHand.map((o) => `${o.qty} in ${gname(o.godownId)}`).join(", ")}</td>
+            <tr key={b.id}><td className="b">{b.name}</td><td>{b.designNo}</td><td><span style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px" }}>{b.items.map((i, k) => { const v = pieceOf(b, i); return <span key={k}>{bundlePart(b, i)} x {i.qty}{v && <> · stock <StockPill bare variantId={v.id} label={`${b.name} ${bundlePart(b, i)}`} stock={v.stock} onChange={(n) => setPiece(b, v.id, n)} /></>}</span>; })}</span></td><td className="r">{b.onHand.reduce((a, o) => a + o.qty, 0)}{create && <> <Btn kind="secondary" className="sm" aria-label={`Make bundles of ${b.name}`} onClick={() => setMove({ b, kind: "make" })}>Make</Btn></>}</td><td>{b.onHand.map((o) => `${o.qty} in ${gname(o.godownId)}`).join(", ")}</td>
               <td className="act">{create && <RowMenu items={[{ label: "Make bundles", onClick: () => setMove({ b, kind: "make" }) }, { label: "Open bundles", onClick: () => setMove({ b, kind: "open" }) }, ...(edit ? [{ label: "Archive", onClick: () => void stock.archiveBundle(s.team.id, b.id, true).then(setBundles, (e) => setError(fail(e))) }] : [])]} />}</td></tr>
           ))}
         </Tbl>
@@ -165,7 +171,7 @@ export default function Bundles() {
       )}
       {addRoll && <AddRoll godowns={godowns} kind={tab === "cut" ? "cut" : "roll"} onClose={() => setAddRoll(false)} onDone={() => { setAddRoll(false); load(); }} />}
       {make && <MakeBundle onClose={() => setMake(false)} onDone={() => { setMake(false); setTab("bundle"); load(); }} />}
-      {move && <Move b={move.b} kind={move.kind} godowns={godowns} onClose={() => setMove(null)} onDone={(m) => { setMove(null); setDone(m); load(); }} />}
+      {move && <Move b={move.b} kind={move.kind} godowns={godowns} onClose={() => setMove(null)} onDone={(m) => { setMove(null); setDone(m); setProds({}); load(); }} />}
       {promise && <Modal title={`Promise ${promise.number}`} onClose={() => setPromise(null)} footer={<ModalActions onCancel={() => setPromise(null)} save="Save" onSave={() => { void setStatus(promise, "promised", to.trim()); setPromise(null); }} />}><Input label="Promised to" value={to} maxLength={60} onChange={(e) => setTo(e.target.value)} placeholder="Order number or customer" /></Modal>}
     </>
   );

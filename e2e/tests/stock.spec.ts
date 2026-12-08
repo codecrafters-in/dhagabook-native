@@ -154,3 +154,20 @@ test("make bundle: a mix of any colours and sizes, filled in one go", async ({ p
   await page.getByRole("button", { name: "Create bundle" }).click();
   await expect.poll(() => (sent.items as unknown[] | undefined)?.length).toBe(3);
 });
+
+test("bundle list shows each piece's stock and adds stock in place", async ({ page }) => {
+  await boot(page);
+  let sent: Record<string, unknown> = {};
+  await page.route("**/teams/t1/rolls*", (r) => r.fulfill({ json: [] }));
+  await page.route("**/teams/t1/bundles", (r) => r.fulfill({ json: [{ id: "b1", productId: "pr1", designNo: "B1903", colourId: null, name: "111", archived: false, items: [{ sizeId: "s1", size: "S", colourId: null, colour: "", qty: 2 }], onHand: [] }] }));
+  await page.route("**/teams/t1/products/pr1", (r) => r.fulfill({ json: { id: "pr1", designNo: "B1903", name: "Kurti", variants: [{ id: "va", sizeId: "s1", size: "S", colourId: null, colour: null, archived: false, stock: 0 }] } }));
+  await page.route("**/teams/t1/masters/godowns", (r) => r.fulfill({ json: [{ id: "g1", name: "Surat godown", archived: false }] }));
+  await page.route("**/teams/t1/stock/adjust", (r) => { sent = r.request().postDataJSON(); return r.fulfill({ status: 201, json: {} }); });
+  await page.goto("/app/bundles");
+  await page.getByRole("tab", { name: "Bundles" }).click();
+  await page.getByRole("button", { name: /update stock for 111 S/ }).click();
+  await page.getByLabel("How many to add").fill("20");
+  await page.getByRole("button", { name: "Save stock" }).click();
+  await expect(page.getByRole("button", { name: /update stock for 111 S/ })).toContainText("20");
+  expect(sent).toMatchObject({ godownId: "g1", lines: [{ variantId: "va", qty: 20 }] });
+});
