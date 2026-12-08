@@ -22,6 +22,7 @@ export default function PurchaseOrderView() {
   const [godownId, setGodown] = useState("");
   const [recv, setRecv] = useState<Record<string, number>>({});
   const [billNo, setBillNo] = useState(""), [reason, setReason] = useState("");
+  const [code, setCode] = useState(""), [scanMsg, setScanMsg] = useState<{ ok: boolean; t: string }>(), [makeBill, setMakeBill] = useState(true);
   const [bill, setBill] = useState<SalesDoc | null>(null), [pay, setPay] = useState(false);
   const [co, setCo] = useState<Company | null>(null), [vendor, setVendor] = useState<PartyDetail | null>(null);
   const key = useRef(crypto.randomUUID());
@@ -32,11 +33,26 @@ export default function PurchaseOrderView() {
 
   const open = (m: Mode) => {
     setError(undefined); key.current = crypto.randomUUID(); setMode(m === mode ? "" : m);
-    if (m === "receive" && po) setRecv(Object.fromEntries(po.lines.map((l) => [l.variantId, l.qty - l.receivedQty])));
+    if (m === "receive") { setRecv({}); setScanMsg(undefined); setCode(""); }
   };
   async function run(f: () => Promise<unknown>) {
     setBusy(true); setError(undefined);
     try { await f(); setMode(""); await load(); } catch (e) { fail(e); } finally { setBusy(false); }
+  }
+  /** A barcode reader types the code and presses Enter: every scan counts one piece of that item as arrived. */
+  async function scanIn(e: React.FormEvent) {
+    e.preventDefault();
+    const q = code.trim(); if (!q || !po) return;
+    setCode("");
+    const found = await sales.items(s.team.id, q, po.partyId, undefined, true).catch(() => []);
+    const f = found.find((i) => i.sku.toLowerCase() === q.toLowerCase()) ?? found[0];
+    if (!f) return setScanMsg({ ok: false, t: `No product has the barcode ${q}.` });
+    const l = po.lines.find((x) => x.variantId === f.variantId);
+    if (!l) return setScanMsg({ ok: false, t: `${f.name} ${f.colour} ${f.size} is not on this order.` });
+    const dueQty = l.qty - l.receivedQty, have = recv[l.variantId] ?? 0;
+    if (have >= dueQty) return setScanMsg({ ok: false, t: `${l.label}: all ${dueQty} have already been counted in.` });
+    setRecv((r) => ({ ...r, [l.variantId]: have + 1 }));
+    setScanMsg({ ok: true, t: `${l.label}: ${have + 1} of ${dueQty}` });
   }
   const vendorId = po?.partyId;
   useEffect(() => { void settings.company(s.team.id).then(setCo, () => undefined); }, [s.team.id]);
@@ -68,14 +84,25 @@ export default function PurchaseOrderView() {
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}
       {mode === "receive" && (
-        <Card title="Receive goods" sub="Enter what actually arrived. Stock goes into the godown once you confirm.">
+        <Card title="Receive goods" sub="Scan each piece as it comes out of the parcel, or type the count. Stock, the bill and the payment follow from here.">
+          <form onSubmit={(e) => void scanIn(e)} style={{ marginTop: 12, maxWidth: 420 }}>
+            <Input label="Scan barcode or SKU" autoFocus value={code} onChange={(e) => setCode(e.target.value)} hint="Scan with the reader, or type the code and press Enter. Each scan counts one piece." />
+          </form>
+          {scanMsg && <p role="status" className={scanMsg.ok ? "" : "err"} style={{ margin: "8px 0 0" }}>{scanMsg.t}</p>}
           <div className="fgrid c3" style={{ marginTop: 12 }}>
             <Sel label="Goods arrive in" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
             {po.lines.filter((l) => l.receivedQty < l.qty).map((l) => (
-              <Input key={l.variantId} label={`${l.label} (${l.qty - l.receivedQty} due)`} type="number" min={0} max={l.qty - l.receivedQty} value={recv[l.variantId] ?? 0} onChange={(e) => setRecv({ ...recv, [l.variantId]: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
+              <Input key={l.variantId} label={`${l.label} (${l.qty - l.receivedQty} due)`} type="number" min={0} max={l.qty - l.receivedQty} value={recv[l.variantId] ?? 0} onChange={(e) => setRecv({ ...recv, [l.variantId]: Math.min(l.qty - l.receivedQty, Math.max(0, Math.floor(Number(e.target.value) || 0))) })} />
             ))}
           </div>
-          <p style={{ margin: "16px 0 0", display: "flex", gap: 8 }}><Btn busy={busy} disabled={!godownId || receiving.length === 0} onClick={() => run(() => purchaseOrders.receive(s.team.id, po.id, { godownId, lines: receiving }, key.current))}>Confirm receipt</Btn><Btn kind="secondary" onClick={() => setMode("")}>Close</Btn></p>
+          <p style={{ margin: "8px 0 0" }}><Btn kind="secondary" onClick={() => setRecv(Object.fromEntries(po.lines.map((l) => [l.variantId, l.qty - l.receivedQty])))}>Everything due has arrived</Btn></p>
+          {canCreate && !po.billId && <label className="chk" style={{ marginTop: 12 }}><input type="checkbox" checked={makeBill} onChange={() => setMakeBill(!makeBill)} />Make the vendor bill now from what was counted</label>}
+          {canCreate && !po.billId && makeBill && <div style={{ maxWidth: 320 }}><Input label="Vendor bill number (optional)" maxLength={60} value={billNo} onChange={(e) => setBillNo(e.target.value)} /></div>}
+          <p style={{ margin: "16px 0 0", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <Btn busy={busy} disabled={!godownId || receiving.length === 0} onClick={() => run(() => (makeBill && canCreate && !po.billId ? purchaseOrders.toBill(s.team.id, po.id, { godownId, vendorBillNo: billNo, lines: receiving }, key.current) : purchaseOrders.receive(s.team.id, po.id, { godownId, lines: receiving }, key.current)))}>Confirm receipt</Btn>
+            <Btn kind="secondary" onClick={() => setMode("")}>Close</Btn>
+            <span className="muted">{receiving.reduce((a, l) => a + l.qty, 0).toLocaleString("en-IN")} counted in</span>
+          </p>
         </Card>
       )}
       {mode === "cancel" && (

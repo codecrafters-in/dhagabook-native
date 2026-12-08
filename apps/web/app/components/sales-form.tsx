@@ -213,7 +213,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
       </Tbl>
       <div className="sl-bar">
         <Btn icon="layers" onClick={() => setBrowse(true)}>Choose products</Btn>
-        {!isBill && <Btn kind="secondary" icon="scan" onClick={() => setScan(true)}>Scan barcode</Btn>}
+        <Btn kind="secondary" icon="scan" onClick={() => setScan(true)}>Scan barcode</Btn>
         <Btn kind="secondary" icon="layers" onClick={() => setBundles(true)}>Add from bundle</Btn>
         {isBill && <Link className="btn ghost" href="/app/barcode-labels">Print labels for these rolls</Link>}
       </div>
@@ -326,20 +326,21 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           {kind === "invoice" && ctx?.phone && <label className="chk"><input type="checkbox" checked={wa} onChange={(e) => setWa(e.target.checked)} aria-label="Send on WhatsApp" />Send on WhatsApp to {ctx.phone}</label>}
         </Modal>)}
       {browse && <ItemBrowser partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={(i, n) => setLines((l) => (n <= 0 ? l.filter((x) => x.variantId !== i.variantId) : l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: n } : x)) : [...l, { ...fromItem(i), qty: n }]))} onClose={() => setBrowse(false)} />}
-      {scan && <ScanDialog partyId={party?.id} onClose={() => setScan(false)} onFound={add} />}
+      {scan && <ScanDialog partyId={party?.id} purchase={isBill} onClose={() => setScan(false)} onFound={add} />}
       {bundles && <BundleDialog onClose={() => setBundles(false)} onPick={(b, n) => void addBundle(b, n)} />}
     </>
   );
 }
 
 /** A barcode scanner types the code and presses Enter, so a plain focused box is all that is needed. */
-function ScanDialog({ partyId, onClose, onFound }: { partyId?: string; onClose: () => void; onFound: (i: SalesItem) => void }) {
+function ScanDialog({ partyId, purchase, onClose, onFound }: { partyId?: string; purchase?: boolean; onClose: () => void; onFound: (i: SalesItem) => void }) {
   const s = useSession();
   const [code, setCode] = useState(""); const [msg, setMsg] = useState<string>();
   async function go(e: React.FormEvent) {
     e.preventDefault();
     const q = code.trim(); if (!q) return;
-    const f = (await sales.items(s.team.id, q, partyId).catch(() => [])).find((i) => i.sku.toLowerCase() === q.toLowerCase()) ?? (await sales.items(s.team.id, q, partyId).catch(() => []))[0];
+    const found = await sales.items(s.team.id, q, partyId, undefined, !!purchase).catch(() => []);
+    const f = found.find((i) => i.sku.toLowerCase() === q.toLowerCase()) ?? found[0];
     if (f) { onFound(f); setMsg(`Added ${f.name}, ${itemSub(f)}`); } else setMsg("No product has that barcode.");
     setCode("");
   }

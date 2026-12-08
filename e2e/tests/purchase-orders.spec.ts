@@ -53,6 +53,7 @@ test("purchase order form places an order; detail receives goods with a retry-sa
   await expect(page).toHaveURL(/\/app\/purchase-orders\/p1$/);
   expect(sent[0]).toMatchObject({ partyId: "v1", status: "sent", lines: [{ variantId: "x1", qty: 1200, rate: 100, taxPct: 18 }] });
   await page.getByRole("button", { name: "Receive goods" }).click();
+  await page.getByLabel("Make the vendor bill now from what was counted").uncheck();
   await page.getByLabel(/K-1 · 44 inch/).fill("500");
   await page.getByRole("button", { name: "Confirm receipt" }).click();
   await expect.poll(() => keys.length).toBe(1);
@@ -135,4 +136,22 @@ test("purchase order form: choose products opens the full product list, quantiti
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await page.getByRole("button", { name: "Place order" }).click();
   await expect.poll(() => sent[0]).toMatchObject({ lines: [{ variantId: "x1", qty: 300 }, { variantId: "x2", qty: 2 }] });
+});
+
+test("receive goods by scanning: each scan counts a piece, then one click takes stock in and makes the bill", async ({ page }) => {
+  await boot(page);
+  let billBody: Record<string, unknown> = {};
+  await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [{ variantId: "x1", sku: "K1", label: "K-1 · 44 inch", designNo: "K-1", name: "Kora Cotton", colour: "Ivory", size: "44 inch", hex: null, rate: 100, taxPct: 18, stock: 0 }] }));
+  await page.route("**/teams/t1/purchase/orders/p1", (r) => r.fulfill({ json: po() }));
+  await page.route("**/teams/t1/purchase/orders/p1/bill", (r) => { billBody = r.request().postDataJSON(); return r.fulfill({ status: 201, json: { billId: "b1", order: po({ status: "part_received", receivedQty: 2, billId: "b1", billNumber: "BL-1" }) } }); });
+  await page.route("**/teams/t1/sales/docs/b1", (r) => r.fulfill({ status: 404, json: {} }));
+  await page.goto("/app/purchase-orders/p1");
+  await page.getByRole("button", { name: "Receive goods" }).click();
+  await page.getByLabel("Scan barcode or SKU").fill("K1");
+  await page.getByLabel("Scan barcode or SKU").press("Enter");
+  await page.getByLabel("Scan barcode or SKU").fill("K1");
+  await page.getByLabel("Scan barcode or SKU").press("Enter");
+  await expect(page.getByRole("status")).toContainText("2 of 1200");
+  await page.getByRole("button", { name: "Confirm receipt" }).click();
+  await expect.poll(() => billBody).toMatchObject({ lines: [{ variantId: "x1", qty: 2 }] });
 });

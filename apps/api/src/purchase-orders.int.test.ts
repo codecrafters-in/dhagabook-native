@@ -85,4 +85,14 @@ describe("purchase orders", () => {
     expect(await stockOf(vS)).toBe(before + 6);
     expect((await post(`/purchase/orders/${p.id}/bill`, { godownId: godown })).status).toBe(409);
   });
+  it("bills only the counted (scanned) quantity and leaves the rest due", async () => {
+    const p = (await order()).body;
+    const before = await stockOf(vS);
+    expect((await post(`/purchase/orders/${p.id}/bill`, { godownId: godown, lines: [{ variantId: vS, qty: 999 }] })).status).toBe(400);
+    const r = await post<{ billId: string; order: PurchaseOrder }>(`/purchase/orders/${p.id}/bill`, { godownId: godown, lines: [{ variantId: vS, qty: 3 }] }, o, { "idempotency-key": key() });
+    expect(r.status).toBe(201);
+    expect(r.body.order.status).toBe("part_received");
+    expect((await get<SalesDoc>(`/sales/docs/${r.body.billId}`)).body).toMatchObject({ kind: "bill", subtotal: 3 * 100 });
+    expect(await stockOf(vS)).toBe(before + 3);
+  });
 });
