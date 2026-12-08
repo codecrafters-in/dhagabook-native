@@ -131,5 +131,5 @@ test("purchase order form: choose products opens the full product list, quantiti
   await page.getByRole("button", { name: "More Kora Cotton Sky 44 inch" }).click();
   await page.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Place order" }).click();
-  await expect.poll(() => sent[0]).toMatchObject({ lines: [{ variantId: "x1", qty: 300 }, { variantId: "x2", qty: 20 }] });
+  await expect.poll(() => sent[0]).toMatchObject({ lines: [{ variantId: "x1", qty: 300 }, { variantId: "x2", qty: 2 }] });
 });

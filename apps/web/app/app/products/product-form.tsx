@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CategoryRow, ImageInfo, MasterItem, OptionGroup, ProductDetail, VariantInfo } from "@dhagabook/shared";
 import { ApiError, catalog, settings, stock } from "../../lib/api";
 import { digits, plural, qtyText, rs, unitShort } from "../../lib/catalog";
@@ -32,6 +32,17 @@ function fromProduct(p: ProductDetail): Form {
   };
 }
 
+/** Two ways to add a photo: take one with the camera, or pick from the gallery. */
+function PhotoPick({ onFiles, multiple, label = "", gallery }: { onFiles: (f: File[]) => void; multiple?: boolean; label?: string; gallery?: string }) {
+  const pick = (e: React.ChangeEvent<HTMLInputElement>) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; if (f.length) onFiles(f); };
+  return (
+    <div className="ph-pick">
+      <label className="btn soft"><Ico n="camera" size={18} />Take photo<input type="file" accept="image/*" capture="environment" hidden aria-label={`Take ${label}photo`} onChange={pick} /></label>
+      <label className="btn soft"><Ico n="image" size={18} />From gallery<input type="file" accept="image/*" multiple={multiple} hidden aria-label={gallery ?? `Choose ${label}photos from gallery`} onChange={pick} /></label>
+    </div>
+  );
+}
+
 /** "1 thaan = 90 m" -> { name: "thaan", qty: 90 }. Empty means no bigger unit. */
 function parseBigger(v: string): { name: string; qty: number } | null | undefined {
   if (!v.trim()) return null;
@@ -55,7 +66,6 @@ export function ProductForm({ id }: { id?: string }) {
   const [pending, setPending] = useState<File[]>([]);
   const pendingUrls = useMemo(() => pending.map((f) => URL.createObjectURL(f)), [pending]);
   useEffect(() => () => pendingUrls.forEach((u) => URL.revokeObjectURL(u)), [pendingUrls]);
-  const pendingInput = useRef<HTMLInputElement>(null);
   const [lists, setLists] = useState<{ id: string; name: string; priceCode: string; price: number | null }[]>([]);
   const canEdit = id ? s.can("products", "edit") : s.can("products", "create");
   const canCreate = s.can("products", "create"), canDelete = s.can("products", "delete");
@@ -118,8 +128,7 @@ export function ProductForm({ id }: { id?: string }) {
         <div>
           <div className="pd-main">{pendingUrls[0] ? <Photo src={pendingUrls[0]} lqip={null} alt="Selected photo" ratio="3 / 2" /> : <div className="pd-nophoto"><Ico n="image" size={32} /><span>No photo yet</span></div>}</div>
           {pendingUrls.length > 1 && <div className="pd-thumbs">{pendingUrls.slice(1).map((u, n) => <Photo key={u} src={u} lqip={null} alt={`Photo ${n + 2}`} ratio="3 / 2" />)}</div>}
-          <Btn kind="soft" block icon="camera" onClick={() => pendingInput.current?.click()}>Add photo or take one</Btn>
-          <input ref={pendingInput} type="file" accept="image/*" capture="environment" multiple hidden aria-label="Choose photos" onChange={(e) => { const fl = [...(e.target.files ?? [])]; e.target.value = ""; setPending((o) => [...o, ...fl].slice(0, SLOTS.length)); }} />
+          <PhotoPick multiple onFiles={(fl) => setPending((o) => [...o, ...fl].slice(0, SLOTS.length))} />
           {pending.length > 0 && <Btn kind="danger" block onClick={() => setPending([])}>Remove photos</Btn>}
           <span className="sub">Photos are saved with the product.</span>
         </div>
@@ -254,7 +263,6 @@ function VariantList({ p, canEdit, canDelete, tid, run }: { p: ProductDetail; ca
 function PhotoBlock({ p, sel, setSel, canEdit, tid, run }: { p: ProductDetail; sel?: string; setSel: (v: string) => void; canEdit: boolean; tid: string; run: (fn: () => Promise<unknown>) => Promise<void> }) {
   const main = p.images.find((i) => i.id === sel) ?? p.images[0];
   const slotOf = (k: string) => p.images.find((i) => i.slot === k);
-  const file = useRef<HTMLInputElement>(null);
   const nextSlot = SLOTS.find(([k]) => !slotOf(k))?.[0];
   return (
     <>
@@ -267,11 +275,7 @@ function PhotoBlock({ p, sel, setSel, canEdit, tid, run }: { p: ProductDetail; s
       </div>
       {canEdit && (
         <>
-          <Btn kind="soft" block icon="camera" onClick={() => file.current?.click()}>Add photo or take one</Btn>
-          <input ref={file} type="file" accept="image/*" capture="environment" multiple hidden aria-label="Choose photos" onChange={(e) => {
-            const files = [...(e.target.files ?? [])]; e.target.value = "";
-            void run(async () => { const free = SLOTS.map(([k]) => k).filter((k) => !slotOf(k)); let n = 0; for (const f of files) await catalog.uploadImage(tid, p.id, f, free[n++]); });
-          }} />
+          <PhotoPick multiple onFiles={(files) => void run(async () => { const free = SLOTS.map(([k]) => k).filter((k) => !slotOf(k)); let n = 0; for (const f of files) await catalog.uploadImage(tid, p.id, f, free[n++]); })} />
           {nextSlot && <span className="sub">Next photo goes to {SLOTS.find(([k]) => k === nextSlot)![1]}.</span>}
         </>
       )}
@@ -286,7 +290,7 @@ function PhotoSlots({ p, canEdit, tid, run }: { p: ProductDetail; canEdit: boole
       {i ? <Photo src={i.url} lqip={i.lqip} alt={`${p.name} ${label}`} ratio="3 / 2" /> : <div className="pd-nophoto"><Ico n="image" size={28} /><span>No photo</span></div>}
       {canEdit && (
         <div className="ph-a">
-          <label className="btn soft"><Ico n="upload" size={18} />{i ? "Replace" : "Upload"}<input type="file" accept="image/*" hidden aria-label={`${i ? "Replace" : "Upload"} ${label} photo`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void run(() => catalog.uploadImage(tid, p.id, f, slot)); }} /></label>
+          <PhotoPick label={`${label} `} gallery={`${i ? "Replace" : "Upload"} ${label} photo`} onFiles={(f) => void run(() => catalog.uploadImage(tid, p.id, f[0]!, slot))} />
           {i && <Btn kind="danger" aria-label={`Remove ${label} photo`} onClick={() => void run(() => catalog.removeImage(tid, i.id))}>Remove</Btn>}
         </div>
       )}
@@ -384,7 +388,6 @@ function AddColor({ p, m, short, tid, canStock, onClose, onDone }: { p: ProductD
   const [godown, setGodown] = useState(m.godowns[0]?.id ?? "");
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const widths = [...new Map(p.variants.filter((v) => !v.archived).map((v) => [v.sizeId, v.size])).entries()];
-  const file = useRef<HTMLInputElement>(null);
   const preview = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
   useEffect(() => { if (!godown && m.godowns[0]) setGodown(m.godowns[0].id); }, [m.godowns, godown]);
@@ -410,8 +413,7 @@ function AddColor({ p, m, short, tid, canStock, onClose, onDone }: { p: ProductD
       <div className="chiprow">
         <span className="chipprev" style={preview ? { backgroundImage: `url(${preview})` } : { background: hex }} aria-hidden="true" />
         <div className="chipcol">
-          <Btn kind="secondary" icon="upload" onClick={() => file.current?.click()}>Upload photo</Btn>
-          <input ref={file} type="file" accept="image/*" hidden aria-label="Color photo" onChange={(e) => { setPhoto(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+          <PhotoPick label="color " gallery="Color photo" onFiles={(f) => setPhoto(f[0] ?? null)} />
           <label className="sub">Or pick a color chip <input type="color" value={hex} onChange={(e) => { setHex(e.target.value); setPhoto(null); }} aria-label="Color chip" /></label>
         </div>
       </div>
