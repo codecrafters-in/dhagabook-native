@@ -169,7 +169,7 @@ function Inner({ kind }: { kind: DocKind }) {
   const rem = `Hello ${d.partyName}, ${one.toLowerCase()} ${d.number} for ${rs(d.outstanding || d.total)} is due${d.dueDate ? ` on ${fmtDay(d.dueDate, true)}` : ""}. Thank you.`;
   const status: [string, string][] = d.kind === "invoice" || d.kind === "bill" ? [
     ["Payment", live ? paid : "Cancelled"], ...(d.kind === "invoice" ? [["e-Invoice", d.einv === "done" ? "IRN done" : d.einv === "pending" ? "IRN pending" : "Not needed"] as [string, string], ["e-Way bill", ewayNo[d.number] ?? (d.total >= 50000 ? "Needed" : "Not needed")] as [string, string]] : []),
-    ["Stock", !live ? "Put back" : d.kind === "bill" ? `Raised by ${qty} m` : `Reduced by ${qty} m`]] : d.kind === "order" ? [["Order", d.status === "cancelled" ? "Cancelled" : "Confirmed"], ["Packing", d.status === "invoiced" ? "Delivered" : d.fulfil === "ready" ? "Ready to ship" : "To pack"], ["Invoice", linked ? `${linked.number}, ${rs(linked.total)}` : "Not made yet"], ["Payment", linked ? (linked.outstanding <= 0 ? "Paid" : linked.paid > 0 ? `Part paid, ${rs(linked.outstanding)} left` : `${rs(linked.outstanding)} to receive`) : "—"]] : [["Status", d.status === "converted" ? "Won" : d.status]];
+    ["Stock", !live ? "Put back" : d.kind === "bill" ? `Raised by ${qty} m` : `Reduced by ${qty} m`], ...(d.kind === "invoice" && Object.values(d.credited).some((n) => n > 0) ? [["Returned", `${Object.values(d.credited).reduce((a, n) => a + n, 0)} m, credit note made`] as [string, string]] : [])] : d.kind === "order" ? [["Order", d.status === "cancelled" ? "Cancelled" : "Confirmed"], ["Packing", d.status === "invoiced" ? "Delivered" : d.fulfil === "ready" ? "Ready to ship" : "To pack"], ["Invoice", linked ? `${linked.number}, ${rs(linked.total)}` : "Not made yet"], ["Payment", linked ? (linked.outstanding <= 0 ? "Paid" : linked.paid > 0 ? `Part paid, ${rs(linked.outstanding)} left` : `${rs(linked.outstanding)} to receive`) : "—"]] : [["Status", d.status === "converted" ? "Won" : d.status]];
   const sub = d.status === "draft" ? `Saved on ${fmtDay(d.date, true)}` : `${live ? "Confirmed" : "Cancelled"} on ${fmtDay(d.date, true)}${d.kind === "invoice" && d.einv === "done" ? " · e-invoice created" : ""}`;
 
   return (
@@ -209,6 +209,13 @@ function Inner({ kind }: { kind: DocKind }) {
               {d.pairId && s.team.ch && <Link className="btn ghost" href={`${base}/${d.pairId}`}>Open the CH bill</Link>}
             </div>
           </Card>
+          {d.kind === "invoice" && Object.values(d.credited).some((n) => n > 0) && (
+            <Card title="Goods returned">
+              <div className="sl-rows">
+                {d.lines.filter((l) => (d.credited[l.variantId] ?? 0) > 0).map((l) => <div className="tr" key={l.id}><span>{l.name}, {[l.colour, l.size].filter(Boolean).join(" ")}</span><strong>{d.credited[l.variantId]} of {l.qty} returned</strong></div>)}
+                {d.related.filter((x) => x.kind === "credit_note" && x.status !== "cancelled").map((x) => <div className="tr" key={x.id}><Link href={`/app/credit-notes/${x.id}`}>Credit note {x.number}</Link><span>{rs(x.total)}</span></div>)}
+              </div>
+            </Card>)}
           {d.kind === "order" && d.status === "confirmed" && s.can("sales", "edit") && <Dispatch key={d.fulfil} d={d} onSaved={setD} />}
           {d.related.length > 0 && <Card title="Linked documents"><div className="sl-rows">{d.related.map((x) => <div className="tr" key={x.id}><Link href={`${NAME[x.kind][2]}/${x.id}`}>{NAME[x.kind][0]} {x.number}</Link><span>{rs(x.total)}</span></div>)}</div></Card>}
         </div>

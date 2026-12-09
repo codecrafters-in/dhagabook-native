@@ -369,3 +369,12 @@ test("credit note: the returned piece is scanned and the order's invoice links t
   await page.getByRole("button", { name: "Save credit note" }).click();
   await expect.poll(() => sent).toMatchObject({ lines: [{ variantId: "v1", qty: 2 }] });
 });
+
+test("invoice page shows which goods came back and the credit note", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full({ credited: { v1: 5 }, related: [{ id: "c1", kind: "credit_note", book: "gst", number: "CN-0003", status: "confirmed", total: 777 }] }) }));
+  await page.goto("/app/invoices/d1");
+  await expect(page.getByText("5 of 120 returned")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Credit note CN-0003" })).toBeVisible();
+  await expect(page.getByText("5 m, credit note made")).toBeVisible();
+});

@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import type { CategoryRow, MasterItem, ProductListItem } from "@dhagabook/shared";
-import { ApiError, catalog, settings } from "../../lib/api";
+import { bundlePart, type BundleInfo, type CategoryRow, type MasterItem, type ProductListItem } from "@dhagabook/shared";
+import { ApiError, catalog, settings, stock } from "../../lib/api";
 import { plural, qtyText, rs, unitShort } from "../../lib/catalog";
 import { Btn, Empty, Ico, LinkBtn, PageHead, Pills, SearchBox, Seg, Swatch, Tbl, usePop } from "../../components/ds";
 import { Photo } from "../../components/photo";
@@ -42,6 +42,7 @@ export default function Products() {
   const [error, setError] = useState<string>();
   const [loadingMore, setLoadingMore] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
+  const [bundles, setBundles] = useState<BundleInfo[]>([]);
   const abort = useRef<AbortController | null>(null);
   const tid = s.team.id;
   const canParties = s.can("parties", "view");
@@ -64,6 +65,8 @@ export default function Products() {
   }, [tid, dq, categoryId, colourIds, sizeIds, vendorId, stockLevel, sort, drafts]);
   useEffect(() => { setItems(null); setPicked([]); void run(); return () => abort.current?.abort(); }, [run]);
 
+  useEffect(() => { if (s.can("stock", "view")) void stock.bundles(tid).then((b) => setBundles(b.filter((x) => !x.archived)), () => undefined); }, [tid, s]);
+  const shownBundles = drafts ? [] : bundles.filter((b) => !dq.trim() || `${b.name} ${b.designNo}`.toLowerCase().includes(dq.trim().toLowerCase()));
   const restore = async (p: ProductListItem) => { try { await catalog.update(tid, p.id, { archived: false }); setItems((c) => (c ?? []).filter((x) => x.id !== p.id)); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not restore."); } };
   const top = cats.filter((c) => !c.parentId);
   const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? "All categories";
@@ -142,6 +145,19 @@ export default function Products() {
           ))}
         </Tbl>
       )}
+      {shownBundles.length > 0 && (
+        <section aria-label="Bundles" className="stack" style={{ gap: 10 }}>
+          <div className="sl-bar" style={{ justifyContent: "space-between" }}><strong>Bundles</strong><Link className="btn ghost" href="/app/bundles">Open bundles</Link></div>
+          <div className="pcg">
+            {shownBundles.map((b) => { const per = b.items.reduce((a, i) => a + i.qty, 0); const made = b.onHand.reduce((a, o) => a + o.qty, 0); return (
+              <Link key={b.id} href="/app/bundles" className="pcd"><div className="pb">
+                <strong>{b.name}</strong>
+                <span className="cd">{b.designNo} · {per} per bundle</span>
+                <span className="cd">{b.items.map((i) => `${bundlePart(b, i)} × ${i.qty}`).join(" · ")}</span>
+                <div className="pr"><span className="pq">{made > 0 ? `${made} made` : "None made yet"}</span></div>
+              </div></Link>); })}
+          </div>
+        </section>)}
       {picked.length > 0 && <p style={{ margin: 0 }}><LinkBtn kind="secondary" icon="barcode" href={`/app/barcode-labels?products=${picked.join(",")}`}>Print labels for {picked.length} selected</LinkBtn></p>}
       {next && <p style={{ textAlign: "center", margin: 0 }}><Btn kind="secondary" busy={loadingMore} onClick={() => { setLoadingMore(true); void run(next); }}>Load more</Btn></p>}
     </>
