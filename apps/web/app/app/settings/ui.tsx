@@ -24,12 +24,15 @@ export function ToggleRow({ title, sub, on, onChange, disabled, children }: { ti
 
 export function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  // Runs once: the caller's onClose changes on every keystroke, and re-running this would pull focus back to the first field.
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>("input,select,textarea")?.focus();
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") close.current(); };
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
-  }, [onClose]);
+  }, []);
   return (
     <div className="set-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="set-mdl" role="dialog" aria-modal="true" aria-label={title} ref={ref}>
