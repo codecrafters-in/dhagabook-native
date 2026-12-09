@@ -1,4 +1,4 @@
-import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable } from "@nestjs/common";
+import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { whatsappNumber, type WhatsappStatus } from "@dhagabook/shared";
 import { CONFIG, type AppConfig } from "../config";
 import { Db } from "../db/db.service";
@@ -10,7 +10,7 @@ import { randomBytes } from "node:crypto";
 export class WhatsappService {
   constructor(private readonly db: Db, @Inject(CONFIG) private readonly cfg: AppConfig) {}
 
-  private async call(path: string, token: string, init: RequestInit = {}): Promise<{ ok: boolean; json: { error?: { code?: number; message?: string } } & Record<string, unknown> }> {
+  async call(path: string, token: string, init: RequestInit = {}): Promise<{ ok: boolean; json: { error?: { code?: number; message?: string } } & Record<string, unknown> }> {
     let r: Response;
     try { r = await fetch(`${graph()}/${path}`, { ...init, headers: { authorization: `Bearer ${token}`, ...(init.headers ?? {}) }, signal: AbortSignal.timeout(20_000) }); }
     catch { throw new BadGatewayException("Could not reach WhatsApp. Try again in a minute."); }
@@ -53,29 +53,29 @@ export class WhatsappService {
 
   async disconnect(): Promise<WhatsappStatus> { await this.db.q("DELETE FROM whatsapp_connections"); return this.status(); }
 
-  private async conn() {
+  async conn() {
     const c = await this.db.one<{ phone_number_id: string; token_enc: string }>("SELECT phone_number_id, token_enc FROM whatsapp_connections");
     if (!c) throw new ConflictException("WhatsApp is not connected. Connect it under Settings, WhatsApp number.");
     return { id: c.phone_number_id, token: open(c.token_enc, this.cfg.jwtSecret) };
   }
 
-  private async log(to: string, kind: "test" | "text" | "document", body: string, waId: string | null, error: string) {
+  private async log(to: string, kind: string, body: string, waId: string | null, error: string, file?: { filename: string; mime: string }) {
     await this.db.q(
-      `INSERT INTO whatsapp_messages (team_id, to_number, peer, kind, body, wa_id, status, error, party_id)
-       VALUES (app_tid(), $1, $1, $2, $3, $4, $5, $6, (SELECT id FROM parties WHERE right(regexp_replace(phone, '\\D', '', 'g'), 10) = $7 AND phone <> '' LIMIT 1))`, [to, kind, body, waId, error ? "failed" : "sent", error, tail10(to)]);
+      `INSERT INTO whatsapp_messages (team_id, to_number, peer, kind, body, wa_id, status, error, party_id, filename, mime)
+       VALUES (app_tid(), $1, $1, $2, $3, $4, $5, $6, (SELECT id FROM parties WHERE right(regexp_replace(phone, '\\D', '', 'g'), 10) = $7 AND phone <> '' LIMIT 1), $8, $9)`, [to, kind, body, waId, error ? "failed" : "sent", error, tail10(to), file?.filename ?? "", file?.mime ?? ""]);
   }
 
   /** Sends one message and logs it. A refusal is logged and returned (not thrown), because a thrown error would undo the log entry. */
-  private async deliver(kind: "test" | "text" | "document", to: string, body: string, payload: Record<string, unknown>, c: { id: string; token: string }): Promise<string | undefined> {
+  async deliver(kind: string, to: string, body: string, payload: Record<string, unknown>, c: { id: string; token: string }, file?: { filename: string; mime: string }): Promise<string | undefined> {
     const r = await this.call(`${c.id}/messages`, c.token, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messaging_product: "whatsapp", to, ...payload }) });
-    if (!r.ok) { const e = friendly(r.json.error?.code, r.json.error?.message ?? "unknown error"); await this.log(to, kind, body, null, e); return e; }
-    await this.log(to, kind, body, (r.json.messages as { id: string }[] | undefined)?.[0]?.id ?? null, "");
+    if (!r.ok) { const e = friendly(r.json.error?.code, r.json.error?.message ?? "unknown error"); await this.log(to, kind, body, null, e, file); return e; }
+    await this.log(to, kind, body, (r.json.messages as { id: string }[] | undefined)?.[0]?.id ?? null, "", file);
     return undefined;
   }
 
   private async answer(error: string | undefined): Promise<WhatsappStatus> { return { ...(await this.status()), ...(error ? { error } : {}) }; }
 
-  private numberOf(raw: string): string {
+  numberOf(raw: string): string {
     const to = whatsappNumber(raw);
     if (!to) throw new BadRequestException("Type the WhatsApp number with its country code, for example 98765 43210");
     return to;
@@ -98,5 +98,49 @@ export class WhatsappService {
     const mediaId = up.json.id as string | undefined;
     if (!up.ok || !mediaId) { const e = friendly(up.json.error?.code, up.json.error?.message ?? "upload failed"); await this.log(to, "document", b.text, null, e); return this.answer(e); }
     return this.answer(await this.deliver("document", to, b.text, { type: "document", document: { id: mediaId, filename: b.pdf.filename, caption: b.text } }, c));
+  }
+
+  /** Uploads a file to Meta and returns its media id, or the reason it was refused. */
+  private async upload(c: { id: string; token: string }, bytes: Buffer, mime: string, filename: string): Promise<{ id?: string; error?: string }> {
+    const form = new FormData();
+    form.append("messaging_product", "whatsapp"); form.append("type", mime);
+    form.append("file", new Blob([new Uint8Array(bytes)], { type: mime }), filename);
+    const up = await this.call(`${c.id}/media`, c.token, { method: "POST", body: form });
+    const id = up.json.id as string | undefined;
+    return up.ok && id ? { id } : { error: friendly(up.json.error?.code, up.json.error?.message ?? "upload failed") };
+  }
+
+  /** A free-form reply (text, or a photo, video, voice note or document). WhatsApp allows it only within 24 hours of the customer's last message. Returns the reason when it is refused. */
+  async sendFree(peer: string, b: { text: string; file?: { filename: string; mime: string; base64: string } }): Promise<{ error?: string }> {
+    const c = await this.conn();
+    const last = await this.db.one<{ at: Date | null }>("SELECT max(created_at) AS at FROM whatsapp_messages WHERE peer = $1 AND direction = 'in'", [peer]);
+    if (!last?.at || Date.now() - new Date(last.at).getTime() >= 24 * 3600 * 1000) {
+      const e = "This customer has not messaged you in the last 24 hours, so WhatsApp only allows an approved template message. Send a template instead.";
+      await this.log(peer, b.file ? "document" : "text", b.text, null, e, b.file);
+      return { error: e };
+    }
+    if (!b.file) return { error: await this.deliver("text", peer, b.text, { type: "text", text: { body: b.text } }, c) };
+    const mime = b.file.mime.toLowerCase();
+    const bytes = Buffer.from(b.file.base64, "base64");
+    const type = mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : mime.startsWith("audio/") ? "audio" : "document";
+    if (type === "image" && !/^image\/(jpeg|png)$/.test(mime)) throw new BadRequestException("WhatsApp accepts photos as JPEG or PNG");
+    const up = await this.upload(c, bytes, mime, b.file.filename);
+    if (!up.id) { await this.log(peer, type, b.text, null, up.error!, b.file); return { error: up.error }; }
+    const media = { id: up.id, ...(type !== "audio" && b.text ? { caption: b.text } : {}), ...(type === "document" ? { filename: b.file.filename } : {}) };
+    return { error: await this.deliver(type, peer, b.text, { type, [type]: media }, c, { filename: b.file.filename, mime }) };
+  }
+
+  /** The bytes of a photo, voice note or document a customer sent. */
+  async media(messageId: string): Promise<{ bytes: Buffer; mime: string; filename: string }> {
+    const m = await this.db.one<{ media_id: string | null; mime: string; filename: string }>("SELECT media_id, mime, filename FROM whatsapp_messages WHERE id = $1 AND direction = 'in'", [messageId]);
+    if (!m?.media_id) throw new NotFoundException();
+    const c = await this.conn();
+    const meta = await this.call(m.media_id, c.token);
+    const url = meta.json.url as string | undefined;
+    if (!meta.ok || !url) throw new BadGatewayException("WhatsApp no longer has this file.");
+    let r: Response;
+    try { r = await fetch(url, { headers: { authorization: `Bearer ${c.token}` }, signal: AbortSignal.timeout(20_000) }); } catch { throw new BadGatewayException("Could not download the file from WhatsApp."); }
+    if (!r.ok) throw new BadGatewayException("Could not download the file from WhatsApp.");
+    return { bytes: Buffer.from(await r.arrayBuffer()), mime: m.mime || String(meta.json.mime_type ?? "application/octet-stream"), filename: m.filename };
   }
 }
