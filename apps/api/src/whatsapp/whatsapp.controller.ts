@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, StreamableFile } from "@nestjs/common";
-import { WhatsappChatSendSchema, WhatsappConnectSchema, WhatsappAutoRuleSchema, AUTO_EVENTS, type AutoEvent, WhatsappOptOutSchema, WhatsappTemplateSchema, WhatsappTemplateSendSchema, WhatsappSecretSchema, WhatsappSendSchema, WhatsappTestSchema } from "@dhagabook/shared";
+import { WhatsappChatSendSchema, WhatsappConnectSchema, WhatsappAutoRuleSchema, AUTO_EVENTS, type AutoEvent, WhatsappOptOutSchema, WhatsappShareSchema, WhatsappTemplateSchema, WhatsappTemplateSendSchema, WhatsappSecretSchema, WhatsappSendSchema, WhatsappTestSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
@@ -61,4 +61,10 @@ export class WhatsappController {
   @TenantResource() @Can("crm", "edit") @Put("automation/:event") setRule(@Param("event") e: string, @Body() b: unknown) { return this.auto.setRule(this.event(e), parse(WhatsappAutoRuleSchema, b)); }
   @TenantResource() @Can("crm", "edit") @Post("automation/run") @HttpCode(200) runAutomation() { return this.auto.run(); }
   @TenantResource() @Can("crm", "edit") @Post("automation/queue/:id/retry") @HttpCode(204) async retryQueue(@Param("id", new ParseUUIDPipe()) id: string) { await this.auto.retry(id); }
+
+  @TenantResource() @Can("crm", "create") @Post("conversations/:peer/share") @HttpCode(200)
+  async share(@Param("peer") peer: string, @Body() b: unknown) {
+    const p = this.peer(peer), r = await this.wa.shareProducts(p, parse(WhatsappShareSchema, b).items);
+    return { ...(await this.inbox.thread(p)), sent: r.sent, ...(r.error ? { error: r.error } : {}) };
+  }
 }

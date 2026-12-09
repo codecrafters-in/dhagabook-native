@@ -1197,3 +1197,16 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .wa-count{background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 14px;display:flex;flex-direction:column}.wa-count b{font-size:22px}.wa-count span{color:var(--mut);font-size:13px}
 @media(max-width:800px){.wa-rules{grid-template-columns:minmax(0,1fr)}}
 .wa-counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}@media(max-width:800px){.wa-counts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* WhatsApp share designs */
+.wa-share{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:start}
+.wa-sbar{display:flex;gap:12px;align-items:center;margin-bottom:10px}.wa-sbar .ch-search{flex:1}
+.wa-designs{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;max-height:70vh;overflow:auto}
+.wa-design{position:relative;width:100%;display:flex;flex-direction:column;gap:2px;text-align:start;background:#fff;border:2px solid var(--line);border-radius:14px;padding:6px;font:inherit;cursor:pointer;min-height:44px}
+.wa-design.on{border-color:#0B6B4F;background:#F1F8F4}.wa-design:disabled{opacity:.45;cursor:not-allowed}
+.wa-design img,.wa-noimg{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:#EEF2F0;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:12px}
+.wa-design span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}.wa-design small{color:var(--mut)}
+.wa-tick{position:absolute;top:10px;inset-inline-end:10px;background:#0B6B4F;color:#fff;border-radius:999px;min-width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+.wa-radios{border:0;padding:0;margin:0;display:flex;gap:14px;flex-wrap:wrap}.wa-radios label{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:500}
+@media(max-width:800px){.wa-share{grid-template-columns:minmax(0,1fr)}.wa-designs{max-height:none;grid-template-columns:repeat(2,minmax(0,1fr))}}
+.fld.wa-radios{flex-direction:row;flex-wrap:wrap;gap:4px 18px}.wa-radios legend{width:100%;padding:0;font-size:13px;font-weight:500}

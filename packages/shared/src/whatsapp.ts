@@ -74,3 +74,12 @@ export interface WhatsappAutoRule { event: AutoEvent; enabled: boolean; template
 export interface WhatsappQueueRow { id: string; event: AutoEvent; partyName: string; peer: string; status: "queued" | "sent" | "failed" | "skipped"; attempts: number; error: string; at: string }
 export interface WhatsappAutoState { rules: WhatsappAutoRule[]; queue: WhatsappQueueRow[]; counts: { queued: number; sent: number; failed: number; skipped: number } }
 export interface WhatsappAutoRun { queued: number; sent: number; failed: number; skipped: number }
+
+// ---- Design sharing ----
+export const WhatsappShareSchema = z.object({ items: z.array(z.object({ productId: z.string().uuid(), caption: z.string().trim().min(1).max(1000) })).min(1, "Pick at least one design").max(10, "At most 10 designs at a time") });
+/** The caption sent with a design photo. */
+export function designCaption(p: { designNo: string; name: string; price: number | null; unit?: string | null; colours?: number; sizes?: number }, note = ""): string {
+  const price = p.price && p.price > 0 ? `Rs ${p.price.toLocaleString("en-IN", { maximumFractionDigits: 2 })}${p.unit ? ` per ${p.unit}` : ""}` : "";
+  const more = [p.colours ? `${p.colours} colour${p.colours === 1 ? "" : "s"}` : "", p.sizes ? `${p.sizes} size${p.sizes === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
+  return [note.trim(), `${p.designNo} ${p.name}`.trim(), price, more].filter(Boolean).join("\n");
+}

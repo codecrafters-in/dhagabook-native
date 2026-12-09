@@ -17,6 +17,7 @@ export default function WhatsApp() {
       <PageHead title="WhatsApp" sub="Send invoices and reminders from your own number">
         {st?.connected && <LinkBtn href="/app/whatsapp/chats">Chats</LinkBtn>}
         {st?.connected && <LinkBtn kind="secondary" href="/app/whatsapp/templates">Templates</LinkBtn>}
+        {st?.connected && <LinkBtn kind="secondary" href="/app/whatsapp/share">Share designs</LinkBtn>}
         {st?.connected && <LinkBtn kind="secondary" href="/app/whatsapp/automation">Automatic messages</LinkBtn>}
         <LinkBtn kind="secondary" href="/app/settings/whatsapp">{st?.connected ? "Connection settings" : "Connect WhatsApp"}</LinkBtn>
       </PageHead>
