@@ -65,7 +65,7 @@ describe("cross-tenant replay", () => {
     const bGodown = (await api.call<{ id: string }[]>("GET", `/teams/${B.teamId}/masters/godowns`, { token: B.token })).body[0]!.id;
     const bRoll = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/rolls`, { token: B.token, body: { variantId: bProd.variants[0]!.id, godownId: bGodown, length: 50 } })).body.id;
     // Counts, expenses and bank entries of B are not created here: a well-formed id that exists nowhere must be 404 for A as well.
-    Object.assign(fill, { ":section": "branding", ":cid": bCat, ":gid": bGroup, ":rid": bRoll, ":accId": bAcc, ":expId": randomUUID(), ":entryId": randomUUID(), ":peer": "919000000000", ":tplId": randomUUID(), ":event": "overdue", ":messageId": randomUUID() });
+    Object.assign(fill, { ":section": "branding", ":cid": bCat, ":gid": bGroup, ":rid": bRoll, ":accId": bAcc, ":expId": randomUUID(), ":entryId": randomUUID(), ":peer": "919000000000", ":tplId": randomUUID(), ":event": "overdue", ":bid": randomUUID(), ":messageId": randomUUID() });
     Object.assign(fill, await extFixtures(api, B));
     const bAgent = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/parties`, { token: B.token, body: { name: "XT Agent", kinds: ["agent"], phone: "9000000002", commissionRate: 2 } })).body.id;
     const bRule = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/commission/agents/${bAgent}/rules`, { token: B.token, body: { scope: "customer", targetId: bParty, rate: 5 } })).body.id;
