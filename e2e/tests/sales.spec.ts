@@ -175,7 +175,7 @@ test("invoice view: paper, status, next steps and the share dialog", async ({ pa
   await shot(page, "InvoiceView");
   await page.getByRole("button", { name: "Share" }).click();
   await expect(page.getByRole("dialog", { name: "Share INV-0451" })).toBeVisible();
-  for (const b of ["WhatsApp", "Email", "Copy link", "Download PDF"]) await expect(page.getByRole("button", { name: b, exact: true })).toBeVisible();
+  for (const b of ["WhatsApp", "Email", "Copy link", "Download PDF"]) await expect(page.getByRole("dialog", { name: "Share INV-0451" }).getByRole("button", { name: b, exact: true })).toBeVisible();
   await expect(page.getByLabel("Message")).toHaveValue(/INV-0451/);
   await shot(page, "InvoiceView-Share");
 });
@@ -381,4 +381,37 @@ test("invoice page: the WhatsApp reminder opens the customer's chat with the mes
   const href = await page.getByRole("link", { name: "Send reminder on WhatsApp" }).getAttribute("href");
   expect(href).toMatch(/^https:\/\/wa\.me\/919876543210\?text=/);
   expect(decodeURIComponent(href!.split("text=")[1]!)).toContain("INV-0451");
+});
+
+test("invoice: Download PDF makes a real PDF, and the print view shows the bill", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
+  await page.goto("/app/invoices/d1");
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download PDF" }).first().click()]);
+  expect(dl.suggestedFilename()).toBe("INV-0451.pdf");
+  const bytes = await (await import("node:fs/promises")).readFile((await dl.path())!);
+  expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
+  expect(bytes.length).toBeGreaterThan(5000);
+  await page.goto("/app/invoices/d1/print");
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator(".sl-inv").first()).toBeVisible();
+  await expect(page.locator(".sl-inv").getByText("INV-0451").first()).toBeVisible();
+});
+
+test("share on WhatsApp sends the PDF file itself where the device can share files", async ({ page }) => {
+  await boot(page);
+  await page.addInitScript(() => {
+    const w = window as unknown as { shared?: { name: string; type: string; size: number; text: string } };
+    Object.defineProperty(navigator, "canShare", { value: () => true, configurable: true });
+    Object.defineProperty(navigator, "share", { value: async (d: { files: File[]; text: string }) => { w.shared = { name: d.files[0]!.name, type: d.files[0]!.type, size: d.files[0]!.size, text: d.text }; }, configurable: true });
+  });
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
+  await page.goto("/app/invoices/d1");
+  await page.getByRole("button", { name: "Share" }).click();
+  await page.getByRole("dialog", { name: "Share INV-0451" }).getByRole("button", { name: "Send PDF" }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { shared?: { name: string } }).shared?.name)).toBe("INV-0451.pdf");
+  const shared = await page.evaluate(() => (window as unknown as { shared: { type: string; size: number; text: string } }).shared);
+  expect(shared).toMatchObject({ type: "application/pdf" });
+  expect(shared.size).toBeGreaterThan(5000);
+  expect(shared.text).toContain("INV-0451");
 });

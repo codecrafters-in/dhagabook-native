@@ -227,7 +227,7 @@ button{font-family:inherit}
 .label.piece{width:38mm;height:38mm}.label.bundle{width:75mm;height:50mm;font-size:9pt}
 .label .t{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media print{
- body *{visibility:hidden}.labels,.labels *{visibility:visible}
+ body:has(.labels) *{visibility:hidden}body:has(.labels) .labels,body:has(.labels) .labels *{visibility:visible}
  .labels{position:absolute;inset:0;gap:0}.label{border:0;page-break-after:always}
  @page{margin:0}
 }
@@ -238,7 +238,7 @@ button{font-family:inherit}
 .combo li[aria-selected=true],.combo li:hover{background:var(--color-primary-tint)}
 .num{text-align:end;font-variant-numeric:tabular-nums}
 .tbl-wrap{min-width:0;max-width:100%}
-@media print{.side,.top,.tabbar,.no-print{display:none!important}.shell{display:block}.content{padding:0;max-width:none}.print-page{break-after:page;border:0;box-shadow:none}}
+@media print{.print-root .print-page{padding:10mm}.sl-inv .top{display:flex!important}.side,.top,.tabbar,.no-print{display:none!important}.shell{display:block}.content{padding:0;max-width:none}.print-page{break-after:page;border:0;box-shadow:none}}
 
 /* ---- auth & misc pages (auth agent) ---- */
 .auth2 .panel form{display:flex;flex-direction:column;gap:16px}
@@ -517,7 +517,7 @@ button{font-family:inherit}
 .poster{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:24px;border:1px solid var(--line);border-radius:16px}
 .poster>strong:first-child{font-size:24px}
 .lbl-print{display:none}
-@media print{.lbl-print{display:grid;position:absolute;inset:0;background:#fff;z-index:99;visibility:visible}.lbl-print *{visibility:visible}.lblc{border:0}body>*:not(.app){visibility:hidden}.app>*{visibility:hidden}.lbl-print{visibility:visible}}
+@media print{.lbl-print{display:grid;position:absolute;inset:0;background:#fff;z-index:99;visibility:visible}.lbl-print *{visibility:visible}.lblc{border:0}body:has(.lbl-print)>*:not(.app){visibility:hidden}body:has(.lbl-print) .app>*{visibility:hidden}.lbl-print{visibility:visible}}
 .pr-rl1{display:flex;flex-direction:column}.pr-rl1 a{display:flex;align-items:center;justify-content:space-between;min-height:44px;color:var(--ink);font-weight:500;padding:0 6px;border-radius:8px}.pr-rl1 a:hover{background:var(--g-t)}.pr-rl1 a svg{transform:rotate(-90deg);color:var(--mut)}
 
 /* ---------- sales documents (area: sales) ---------- */
