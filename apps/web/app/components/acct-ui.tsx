@@ -74,10 +74,6 @@ export function ModalActions({ onCancel, save, busy, disabled, onSave }: { onCan
   return <><Btn kind="secondary" onClick={onCancel}>Cancel</Btn><Btn busy={busy} disabled={disabled} onClick={onSave}>{save}</Btn></>;
 }
 
-export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
-  return <button type="button" role="switch" className="sw-t" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)} />;
-}
-
 /** Type to search, press a result to choose. `load` returns the matches for the typed text. */
 export function Pick<T>({ label, value, load, text, onPick, onText, placeholder, hint }: { onText?: (t: string) => void; label: string; value: string; load: (q: string, signal: AbortSignal) => Promise<T[]>; text: (t: T) => ReactNode; onPick: (t: T) => void; placeholder?: string; hint?: ReactNode }) {
   const id = useId();

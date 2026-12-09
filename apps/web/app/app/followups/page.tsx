@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { whatsappLink, type AgeingRow, type FollowupRow } from "@dhagabook/shared";
+import type { AgeingRow, FollowupRow } from "@dhagabook/shared";
 import { Pick } from "../../components/acct-ui";
 import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
 import { parties } from "../../lib/api";
@@ -84,9 +84,6 @@ const LEVELS = [["", ""], ["Level 1", "Friendly reminder"], ["Level 2", "Second 
 const TONE = ["grey", "yellow", "yellow", "red"] as const;
 const levelOf = (r: AgeingRow) => (r.d61_90 + r.d90 > 0 ? 3 : r.d31_60 > 0 ? 2 : 1);
 const oldest = (r: AgeingRow) => (r.d90 > 0 ? "Over 90 days" : r.d61_90 > 0 ? "61 to 90 days" : r.d31_60 > 0 ? "31 to 60 days" : "1 to 30 days");
-const text = (name: string, co: string, amt: number, lv: number) => lv === 1 ? `Hello ${name}, a gentle reminder from ${co}: ${rs(amt)} on your account is overdue. Please arrange the payment. Thank you.`
-  : lv === 2 ? `Hello ${name}, ${rs(amt)} on your account with ${co} is overdue by more than 30 days. Please pay this week, or tell us the date you will pay.`
-  : `Hello ${name}, final reminder from ${co}: ${rs(amt)} has been overdue for more than 60 days. Please clear it now. Further supplies may be held until it is paid.`;
 
 /** Payment follow-ups, the way the books chase dues: customers with overdue GST invoices, a level by how late, last contact, and the date they promised. CH dues are never chased here. */
 function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promise<unknown> | void }) {
@@ -112,10 +109,6 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
       await reload();
     } catch (e) { setErr(errMsg(e)); }
   };
-  const wa = (r: (typeof rows)[number]) => {
-    window.open(whatsappLink(phones[r.partyId], text(r.name, s.team.name, r.over, r.lv)), "_blank", "noopener");
-    void log(r, "reminder", `${LEVELS[r.lv]![0]} reminder sent on WhatsApp, ${rs(r.over)} overdue`);
-  };
   return (
     <>
       <Err>{dues.error ?? err}</Err>
@@ -138,7 +131,7 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
               <td><Chip tone={TONE[r.lv]}>{LEVELS[r.lv]![0]}, {LEVELS[r.lv]![1]}</Chip></td>
               <td>{r.last ? `${dm(r.last.dueAt.slice(0, 10))}: ${r.last.about}` : "Not contacted"}</td>
               <td>{r.open ? <Chip tone="green">Promised {dm(r.open.dueAt.slice(0, 10))}</Chip> : <Chip tone="yellow">Needs action</Chip>}</td>
-              <td className="r" style={{ whiteSpace: "nowrap" }}>{s.can("crm", "create") && <><Btn kind="secondary" onClick={() => wa(r)}>WhatsApp</Btn>{" "}<Btn kind="secondary" onClick={() => setCall(r)}>Log call</Btn></>}</td>
+              <td className="r" style={{ whiteSpace: "nowrap" }}>{s.can("crm", "create") && <Btn kind="secondary" onClick={() => setCall(r)}>Log call</Btn>}</td>
             </tr>
           ))}
         </Tbl>

@@ -14,6 +14,7 @@ test("agents list, rules, statement and payout", async ({ page }) => {
   await page.route("**/teams/t1/commission/agents/a1/statement?*", (r) => r.fulfill({ json: stmt }));
   await page.route("**/teams/t1/categories", (r) => r.fulfill({ json: [{ id: "c1", name: "Sarees", archived: false }, { id: "c2", name: "Kurtas", archived: false }] }));
   await page.route("**/teams/t1/parties/search*", (r) => r.fulfill({ json: [{ id: "p1", name: "Fashion Hub", kinds: ["customer"], city: "Surat" }] }));
+  await page.route("**/teams/t1/parties?*", (r) => r.fulfill({ json: { items: [{ id: "p1", name: "Fashion Hub", kinds: ["customer"], city: "Surat", phone: "9000000002" }, { id: "p2", name: "Raj Textiles", kinds: ["customer"], city: "Rajkot", phone: "" }], nextCursor: null } }));
   await page.goto("/app/agents");
   await expect(page.getByRole("heading", { name: "Agents", exact: true })).toBeVisible();
   await expect(page.getByTestId("kpi-due")).toContainText("₹3,000");
@@ -29,11 +30,20 @@ test("agents list, rules, statement and payout", async ({ page }) => {
 
   let rule = "";
   await page.route("**/teams/t1/commission/agents/a1/rules", (r) => { rule = r.request().postData() ?? ""; return r.fulfill({ json: { id: "r2" } }); });
-  await dlg.getByLabel("Applies to").selectOption("category");
-  await dlg.getByLabel("Category", { exact: true }).selectOption("c2");
+  // Customers are listed straight away (no typing needed), and each shows its name and city.
+  await expect(dlg.getByRole("button", { name: /Fashion Hub/ })).toBeVisible();
+  await expect(dlg.getByRole("button", { name: /Raj Textiles/ })).toBeVisible();
+  await expect(dlg.getByRole("button", { name: "Add rule" })).toBeDisabled();
+  await dlg.getByRole("button", { name: "Category", exact: true }).click();
+  await dlg.getByRole("button", { name: "Kurtas" }).click();
   await dlg.getByLabel("Commission %").fill("7.5");
   await dlg.getByRole("button", { name: "Add rule" }).click();
   await expect.poll(() => rule).toContain('"scope":"category","targetId":"c2","rate":7.5');
+  await dlg.getByRole("button", { name: "Customer", exact: true }).click();
+  await dlg.getByRole("button", { name: /Fashion Hub/ }).click();
+  await dlg.getByLabel("Commission %").fill("3");
+  await dlg.getByRole("button", { name: "Add rule" }).click();
+  await expect.poll(() => rule).toContain('"scope":"customer","targetId":"p1","rate":3');
 
   await dlg.getByRole("tab", { name: "Statement" }).click();
   await expect(dlg.getByTestId("stmt-totals")).toContainText("₹3,500");

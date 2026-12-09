@@ -48,7 +48,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const [vendorBillNo, setVbn] = useState(""), [poId, setPoId] = useState("");
   const [chPercent, setCh] = useState(0), [chBook, setChBook] = useState(false);
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState(false), [wa, setWa] = useState(true);
+  const [confirm, setConfirm] = useState(false);
   const [browse, setBrowse] = useState(false), [bundles, setBundles] = useState(false);
   const key = useRef(crypto.randomUUID());
   const searchRef = useRef<HTMLInputElement>(null);
@@ -187,7 +187,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
       else if (kind === "bill") d = draftId ? await sales.drafts.confirm(s.team.id, "bill", draftId, key.current) : await sales.bill(s.team.id, body(), key.current);
       else if (editId) d = await sales.updateDoc(s.team.id, editId, body());
       else d = await sales.createDoc(s.team.id, { ...body(), kind });
-      r.push(`${kind === "bill" ? "/app/vendor-bills" : kind === "invoice" ? "/app/invoices" : kind === "order" ? "/app/sales-orders" : "/app/quotations"}/${d.id}${kind === "invoice" && wa ? "?share=1" : ""}`);
+      r.push(`${kind === "bill" ? "/app/vendor-bills" : kind === "invoice" ? "/app/invoices" : kind === "order" ? "/app/sales-orders" : "/app/quotations"}/${d.id}`);
     } catch (e) { fail(e); }
   }
 
@@ -321,9 +321,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
             <div className="tr" style={{ background: "#DDF0E6", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Stock rises" : "Stock reduces"}</strong><span>{calc.qty.toLocaleString("en-IN")} m across {lines.length} product{lines.length === 1 ? "" : "s"}</span></div>
             {kind === "invoice" && <div className="tr" style={{ background: "#FBF0C9", padding: "12px 14px", borderRadius: 10 }}><strong>e-Invoice (IRN and QR)</strong><span>{hasGstin ? "Queued now, printed on the invoice" : "Not needed for this customer"}</span></div>}
             {ctx && <div className="tr" style={{ background: "#E1EFF8", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Vendor balance" : "Customer balance"}</strong><span>{rs(ctx.outstanding)} becomes {rs(after)}</span></div>}
-            {kind === "invoice" && <div className="tr" style={{ background: "#E9E6F7", padding: "12px 14px", borderRadius: 10 }}><strong>Share</strong><span>Send invoice on WhatsApp after saving</span></div>}
           </div>
-          {kind === "invoice" && ctx?.phone && <label className="chk"><input type="checkbox" checked={wa} onChange={(e) => setWa(e.target.checked)} aria-label="Send on WhatsApp" />Send on WhatsApp to {ctx.phone}</label>}
         </Modal>)}
       {browse && <ItemBrowser partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={(i, n) => setLines((l) => (n <= 0 ? l.filter((x) => x.variantId !== i.variantId) : l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: n } : x)) : [...l, { ...fromItem(i), qty: n }]))} onClose={() => setBrowse(false)} />}
       {bundles && <BundleDialog onClose={() => setBundles(false)} onPick={(b, n) => void addBundle(b, n)} />}

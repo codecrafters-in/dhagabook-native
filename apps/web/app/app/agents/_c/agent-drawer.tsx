@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { CommissionScope } from "@dhagabook/shared";
-import { Btn, Card, Chip, Empty, Input, Kpi, Sel, TabsBar, Tbl } from "../../../components/ds";
+import { Btn, Card, Chip, Empty, Input, Kpi, Seg, Sel, TabsBar, Tbl } from "../../../components/ds";
 import { useDebounced } from "../../../components/use-debounced";
 import { catalog, parties } from "../../../lib/api";
 import { commission } from "../../../lib/commission-api";
@@ -22,14 +22,14 @@ export function AgentDrawer({ id, onClose }: { id: string; onClose: () => void }
     <Modal title={a ? `${a.name}, commission` : "Agent"} wide onClose={onClose}>
       <Err>{error}</Err>
       {a && <>
-        <div className="kpis">
-          <Kpi tone="purple" label="Earned" value={rupee(a.earned)} note="As customers paid" />
-          <Kpi tone="red" label="Reversed" value={rupee(a.reversed)} note="Credit notes, cancelled receipts" />
-          <Kpi tone="blue" label="Paid out" value={rupee(a.paid)} />
-          <Kpi tone="orange" label="Commission due" value={rupee(a.due)} testId="agent-due" />
+        <div className="ag-stats">
+          <div className="ag-stat"><span>Earned</span><b>{rupee(a.earned)}</b><small>As customers paid</small></div>
+          <div className="ag-stat"><span>Reversed</span><b>{rupee(a.reversed)}</b><small>Credit notes, cancelled receipts</small></div>
+          <div className="ag-stat"><span>Paid out</span><b>{rupee(a.paid)}</b></div>
+          <div className="ag-stat due" data-testid="agent-due"><span>Commission due</span><b>{rupee(a.due)}</b></div>
         </div>
-        <div className="flex sb">
-          <p className="sub">Default {a.commissionRate}% on {a.commissionBasis === "billing" ? "billing" : "payment received"}. Rules below override it, most specific first: product, category, customer.</p>
+        <div className="ag-noterow">
+          <p className="sub ag-note">Default <b>{a.commissionRate}%</b> on {a.commissionBasis === "billing" ? "billing" : "payment received"}. A rule below overrides it. The most specific rule wins: product, then category, then customer.</p>
           {s.can("payments", "create") && <Btn icon="plus" onClick={() => setPay(true)} disabled={a.due <= 0}>Record payout</Btn>}
         </div>
         <TabsBar items={[{ id: "rules", label: "Commission rules" }, { id: "statement", label: "Statement" }]} value={tab} onChange={setTab} />
@@ -40,36 +40,58 @@ export function AgentDrawer({ id, onClose }: { id: string; onClose: () => void }
   );
 }
 
+type Opt = { id: string; name: string; sub: string };
+
 function Rules({ id, onChanged }: { id: string; onChanged: () => Promise<void> }) {
   const s = useSession();
   const { data, reload } = useLoad(() => commission.agent(s.team.id, id), [s.team.id, id]);
-  const [scope, setScope] = useState<CommissionScope>("customer"), [target, setTarget] = useState(""), [rate, setRate] = useState(""), [find, setFind] = useState("");
-  const [opts, setOpts] = useState<{ id: string; name: string }[]>([]), [err, setErr] = useState<string>();
-  const dq = useDebounced(find);
+  const [scope, setScope] = useState<CommissionScope>("customer"), [find, setFind] = useState(""), [rate, setRate] = useState("");
+  const [target, setTarget] = useState<Opt | null>(null), [opts, setOpts] = useState<Opt[] | null>(null), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const [cats, setCats] = useState<Opt[]>([]);
+  const dq = useDebounced(find, 250);
+  const tid = s.team.id;
+  useEffect(() => { void catalog.categories(tid).then((l) => setCats(l.filter((c) => !c.archived).map((c) => ({ id: c.id, name: c.name, sub: "" })))).catch(() => undefined); }, [tid]);
+  useEffect(() => { setTarget(null); setFind(""); setOpts(null); }, [scope]);
   useEffect(() => {
-    setTarget(""); setOpts([]);
-    if (scope === "customer") void parties.search(s.team.id, "", "customer").then((l) => setOpts(l.map((p) => ({ id: p.id, name: p.name })))).catch(() => undefined);
-    else if (scope === "category") void catalog.categories(s.team.id).then((l) => setOpts(l.filter((c) => !c.archived).map((c) => ({ id: c.id, name: c.name })))).catch(() => undefined);
-  }, [scope, s.team.id]);
-  useEffect(() => {
-    if (scope !== "product" || !dq.trim()) return;
-    void catalog.list(s.team.id, { q: dq, limit: "20" }).then((p) => setOpts(p.items.map((x) => ({ id: x.id, name: `${x.designNo} ${x.name}` })))).catch(() => undefined);
-  }, [scope, dq, s.team.id]);
+    let on = true;
+    const set = (l: Opt[]) => { if (on) setOpts(l); };
+    if (scope === "customer") void parties.list(tid, { q: dq.trim(), kind: "customer" }).then((p) => set(p.items.slice(0, 30).map((x) => ({ id: x.id, name: x.name, sub: [x.city, x.phone].filter(Boolean).join(" · ") })))).catch(() => set([]));
+    else if (scope === "product") void catalog.list(tid, { q: dq.trim(), limit: "30" }).then((p) => set(p.items.map((x) => ({ id: x.id, name: x.name, sub: x.designNo })))).catch(() => set([]));
+    return () => { on = false; };
+  }, [scope, dq, tid]);
+  const shown = scope === "category" ? cats.filter((c) => c.name.toLowerCase().includes(find.trim().toLowerCase())) : opts;
   const can = s.can("parties", "edit");
+  const ready = !!target && rate !== "" && Number(rate) >= 0 && Number(rate) <= 100;
   const save = async () => {
-    setErr(undefined);
-    try { await commission.setRule(s.team.id, id, { scope, targetId: target, rate: Number(rate) }); setRate(""); setTarget(""); await reload(); await onChanged(); } catch (e) { setErr(errMsg(e)); }
+    if (!target) return;
+    setErr(undefined); setBusy(true);
+    try { await commission.setRule(tid, id, { scope, targetId: target.id, rate: Number(rate) }); setRate(""); setTarget(null); await reload(); await onChanged(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
-  const del = async (rid: string) => { try { await commission.deleteRule(s.team.id, rid); await reload(); await onChanged(); } catch (e) { setErr(errMsg(e)); } };
+  const del = async (rid: string) => { try { await commission.deleteRule(tid, rid); await reload(); await onChanged(); } catch (e) { setErr(errMsg(e)); } };
+  const noun = SCOPE[scope].toLowerCase();
   return (
     <>
       {can && (
-        <div className="fgrid c3">
-          <Sel label="Applies to" value={scope} onChange={(e) => setScope(e.target.value as CommissionScope)}>{(Object.keys(SCOPE) as CommissionScope[]).map((k) => <option key={k} value={k}>{SCOPE[k]}</option>)}</Sel>
-          {scope === "product" && <Input label="Search product" value={find} placeholder="Design number or name" onChange={(e) => setFind(e.target.value)} />}
-          <Sel label={SCOPE[scope]} value={target} onChange={(e) => setTarget(e.target.value)}><option value="">Select {SCOPE[scope].toLowerCase()}</option>{opts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</Sel>
-          <Input label="Commission %" type="number" min={0} max={100} step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} />
-          <div className="ag-add"><Btn kind="secondary" disabled={!target || rate === ""} onClick={() => void save()}>Add rule</Btn></div>
+        <div className="ag-form">
+          <div className="ag-step"><span className="ag-n">1</span><b>Applies to</b>
+            <Seg label="Applies to" value={scope} onChange={(v) => setScope(v as CommissionScope)} items={(Object.keys(SCOPE) as CommissionScope[]).map((k) => ({ id: k, label: SCOPE[k] }))} /></div>
+          <div className="ag-step"><span className="ag-n">2</span><b>Pick the {noun}</b></div>
+          {target ? (
+            <div className="ag-picked"><span><b>{target.name}</b>{target.sub && <small>{target.sub}</small>}</span><button type="button" className="btn ghost" onClick={() => setTarget(null)}>Change</button></div>
+          ) : (
+            <div className="ag-pick">
+              <Input label={`Search ${noun}`} value={find} placeholder={scope === "product" ? "Design number or name" : scope === "customer" ? "Name or phone" : "Category name"} onChange={(e) => setFind(e.target.value)} />
+              <ul className="ag-list" aria-label={`${SCOPE[scope]} list`}>
+                {shown === null ? <li className="ag-empty">Loading…</li> : shown.length === 0 ? <li className="ag-empty">No {noun} found.</li> : shown.map((o) => (
+                  <li key={o.id}><button type="button" onClick={() => setTarget(o)}><span>{o.name}</span>{o.sub && <small>{o.sub}</small>}</button></li>))}
+              </ul>
+            </div>
+          )}
+          <div className="ag-step"><span className="ag-n">3</span><b>Commission</b></div>
+          <div className="ag-rate">
+            <Input label="Commission %" type="number" min={0} max={100} step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} hint={target ? `For ${target.name}` : `Pick a ${noun} first`} />
+            <Btn busy={busy} disabled={!ready} onClick={() => void save()}>Add rule</Btn>
+          </div>
         </div>
       )}
       <Err>{err}</Err>
