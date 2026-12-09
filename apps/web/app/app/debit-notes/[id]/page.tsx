@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import type { SalesDoc } from "@dhagabook/shared";
 import { ApiError } from "../../../lib/api";
 import { debitNotes } from "../../../lib/api-purchase";
-import { Card, Empty, Kpi, PageHead, Tbl } from "../../../components/ds";
+import { Card, Kpi, PageHead, Tbl, SkelBlock } from "../../../components/ds";
 import { useSession } from "../../session";
 import { fmtDay, rupee } from "../../purchase-orders/bits";
 
@@ -15,7 +15,7 @@ export default function DebitNoteView() {
   const [d, setD] = useState<SalesDoc | null>(null);
   const [error, setError] = useState<string>();
   useEffect(() => { void debitNotes.get(s.team.id, id).then(setD, (e) => setError(e instanceof ApiError ? e.message : "Could not load the debit note.")); }, [s.team.id, id]);
-  if (!d) return error ? <p className="err" role="alert">{error}</p> : <Empty>Loading…</Empty>;
+  if (!d) return error ? <p className="err" role="alert">{error}</p> : <SkelBlock />;
   return (
     <>
       <PageHead title={d.number} sub={`${d.partyName} · ${fmtDay(d.date)}`} crumbs={[{ href: "/app/debit-notes", label: "Debit notes" }, { label: d.number }]} />

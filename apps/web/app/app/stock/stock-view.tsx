@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { MasterItem, StockMoveRow, StockOverview, StockOverviewRow } from "@dhagabook/shared";
 import { ADJUST_REASONS } from "@dhagabook/shared";
 import { ApiError, settings, stock } from "../../lib/api";
-import { Area, Btn, Chip, Empty, Input, Kpi, LinkBtn, PageHead, SearchBox, Sel, Swatch, TabsBar, Tbl } from "../../components/ds";
+import { Area, Btn, Chip, Empty, Input, Kpi, LinkBtn, PageHead, SearchBox, Sel, Swatch, TabsBar, Tbl, SkelRows, SkelBlock } from "../../components/ds";
 import { Drop, Modal, ModalActions, Pick, RowMenu, dmy, downloadCsv, qty, rs } from "../../components/acct-ui";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
@@ -70,7 +70,7 @@ function HistoryModal({ row, names, onClose }: { row: StockOverviewRow; names: M
   return (
     <Modal title="Stock history" onClose={onClose} wide footer={<Btn kind="secondary" onClick={onClose}>Close</Btn>}>
       <p className="sub" style={{ margin: 0 }}>{row.name}{row.colour ? `, ${row.colour}` : ""} {row.size}</p>
-      {!moves ? <Empty>Loading…</Empty> : moves.length === 0 ? <Empty>No movements yet.</Empty> : (
+      {!moves ? <SkelBlock /> : moves.length === 0 ? <Empty>No movements yet.</Empty> : (
         <Tbl min={420} head={[{ label: "Date" }, { label: "Type" }, { label: "Godown" }, { label: "Change (m)", right: true }]}>
           {moves.map((m) => <tr key={m.id}><td>{dmy(m.createdAt.slice(0, 10))}</td><td style={{ textTransform: "capitalize" }}>{m.kind}</td><td>{names.get(m.godownId) ?? ""}</td><td className="r">{m.qty > 0 ? "+" : ""}{qty(m.qty)}</td></tr>)}
         </Tbl>
@@ -132,7 +132,7 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl min={800} head={[{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={rows.length > 0 && sel.size === rows.length} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.variantId)) : new Set())} />, w: 44 }, { label: "Product" }, { label: "Color" }, { label: "Width" }, { label: "On hand (m)", right: true }, { label: "Promised (m)", right: true }, { label: "Free (m)", right: true }, { label: "Alert below", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
-        {!data ? <tr><td colSpan={10}><Empty>Loading…</Empty></td></tr> : rows.length === 0 ? <tr><td colSpan={10}><Empty>{dq || cat || below ? "Nothing matches." : "No stock yet. Use Adjust stock to add your opening stock."}</Empty></td></tr> : pg.view.map((r) => (
+        {!data ? <SkelRows cols={10} /> : rows.length === 0 ? <tr><td colSpan={10}><Empty>{dq || cat || below ? "Nothing matches." : "No stock yet. Use Adjust stock to add your opening stock."}</Empty></td></tr> : pg.view.map((r) => (
           <tr key={r.variantId}>
             <td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.name} ${r.colour ?? ""}`} checked={sel.has(r.variantId)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.variantId); else n.delete(r.variantId); return n; })} /></td>
             <td className="b">{r.name}</td>

@@ -120,3 +120,15 @@ test("a click anywhere on a row opens it, while the row's buttons still do their
   await page.getByRole("cell", { name: "₹92,200" }).first().click();
   await expect(page).toHaveURL(/\/app\/parties\/q1$/);
 });
+
+test("a loading list shows grey skeleton rows, not the word Loading, and the app has no language switch", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/parties?*", async (r) => { await new Promise((f) => setTimeout(f, 800)); await r.fulfill({ json: { items: [row(1)], nextCursor: null } }); });
+  await page.goto("/app/customers");
+  await expect(page.locator(".skel").first()).toBeVisible();
+  await expect(page.getByText("Loading…")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Raj Textiles 1" })).toBeVisible();
+  await expect(page.locator(".skel")).toHaveCount(0);
+  await page.goto("/app/profile");
+  await expect(page.getByLabel("Language")).toHaveCount(0);
+});

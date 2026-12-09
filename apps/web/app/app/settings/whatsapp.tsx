@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { whatsappLink, whatsappNumber, type WhatsappStatus } from "@dhagabook/shared";
-import { Btn, Card, Chip, Input, PageHead } from "../../components/ds";
+import { Btn, Card, Chip, Input, PageHead, SkelBlock } from "../../components/ds";
 import { whatsapp } from "../../lib/api";
 import { useSession } from "../session";
 import { errText, SaveBar, ToggleRow, usePref } from "./ui";
@@ -19,7 +19,7 @@ function Connection({ canEdit }: { canEdit: boolean }) {
     setBusy(what); setMsg(undefined);
     try { setSt(await fn()); setMsg({ ok: true, t: ok }); } catch (e) { setMsg({ ok: false, t: errText(e) }); } finally { setBusy(undefined); }
   };
-  if (!st) return <Card title="Connection"><p className="muted">Loading…</p></Card>;
+  if (!st) return <Card title="Connection"><SkelBlock /></Card>;
   return (
     <Card title="Connection" action={<Chip tone={st.connected ? "green" : "grey"}>{st.connected ? "Connected" : "Not connected"}</Chip>}>
       {msg && <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "muted" : "set-err"} style={{ margin: 0 }}>{msg.t}</p>}
@@ -55,7 +55,7 @@ function Connection({ canEdit }: { canEdit: boolean }) {
 
 export function WhatsApp() {
   const p = usePref("whatsapp");
-  if (!p.v) return <Card><p className="muted">Loading…</p></Card>;
+  if (!p.v) return <Card><SkelBlock /></Card>;
   const v = p.v, off = !p.canEdit;
   return (
     <>

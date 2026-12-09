@@ -6,7 +6,7 @@ import type { SalesDocItem } from "@dhagabook/shared";
 import { ApiError } from "../../lib/api";
 import { debitNotes } from "../../lib/api-purchase";
 import { downloadCsv } from "../../lib/csv";
-import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, Tbl } from "../../components/ds";
+import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, Tbl, SkelRows } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
 import { FilterMenu, PERIODS, RowMenu, fmtDay, periodRange, useVendors, type Period, rupee } from "../purchase-orders/bits";
@@ -52,7 +52,7 @@ export default function DebitNotes() {
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Debit note" }, { label: "Date" }, { label: "Vendor" }, { label: "Against" }, { label: "Reason" }, { label: "Amount", right: true }, { label: "", w: 56 }]}>
-        {items === null && !error ? <tr><td colSpan={8}><Empty>Loading…</Empty></td></tr>
+        {items === null && !error ? <SkelRows cols={8} />
           : rows.length === 0 ? <tr><td colSpan={8}><Empty>No debit notes yet. Use New debit note to return goods or claim from a vendor.</Empty></td></tr>
           : pg.view.map((r) => (
             <tr key={r.id}>

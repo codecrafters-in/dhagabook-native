@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MasterItem, TransferRow } from "@dhagabook/shared";
 import { ApiError, settings, stock } from "../../lib/api";
-import { Area, Btn, Chip, Empty, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
+import { Area, Btn, Chip, Empty, PageHead, SearchBox, Sel, TabsBar, Tbl, SkelRows } from "../../components/ds";
 import { Drop, Modal, ModalActions, PERIODS, Pick, RowMenu, dmy, downloadCsv, qty, range, type Period } from "../../components/acct-ui";
 import { useDebounced } from "../../components/use-debounced";
 import { ItemBrowser } from "../../components/variant-picker";
@@ -87,7 +87,7 @@ export function TransfersView({ openNew }: { openNew?: boolean }) {
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl min={760} head={[{ label: "Transfer" }, { label: "Date" }, { label: "From" }, { label: "To" }, { label: "Items", right: true }, { label: "Qty (m)", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
-        {!rows ? <tr><td colSpan={8}><Empty>Loading…</Empty></td></tr> : rows.length === 0 ? <tr><td colSpan={8}><Empty>No transfers here yet.</Empty></td></tr> : rows.map((r) => (
+        {!rows ? <SkelRows cols={8} /> : rows.length === 0 ? <tr><td colSpan={8}><Empty>No transfers here yet.</Empty></td></tr> : rows.map((r) => (
           <tr key={r.id}><td className="b">{r.number}</td><td>{dmy(r.date)}</td><td>{r.from}</td><td>{r.to}</td><td className="r">{r.items}</td><td className="r">{qty(r.qty)}</td>
             <td><Chip tone={r.status === "transit" ? "yellow" : "green"}>{r.status === "transit" ? "On the way" : "Received"}</Chip></td>
             <td className="act">{r.status === "transit" && create ? <RowMenu items={[{ label: "Mark as received", onClick: () => void stock.receiveTransfer(s.team.id, r.docId).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not receive.")) }]} /> : null}</td></tr>

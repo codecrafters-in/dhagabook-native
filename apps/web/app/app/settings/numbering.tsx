@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { NumberingSeries } from "@dhagabook/shared";
-import { Card, Chip, PageHead, Tbl } from "../../components/ds";
+import { Card, Chip, PageHead, Tbl, SkelBlock } from "../../components/ds";
 import { settings } from "../../lib/api";
 import { useSession } from "../session";
 import { sx } from "./api";
@@ -47,7 +47,7 @@ export function Numbering() {
       <PageHead title="Numbering" sub="How invoice, challan and order numbers look" crumbs={[{ href: "/app/settings", label: "Settings" }]} />
       {error && <p className="set-err" role="alert">{error}</p>}
       <Card>
-        {!list ? <p className="muted">Loading…</p> : (
+        {!list ? <SkelBlock /> : (
           <Tbl head={[{ label: "Document" }, { label: "Prefix" }, { label: "Next number" }, { label: "Looks like" }, { label: "Restart each year" }]} min={620}>
             {rows.map((n) => <Row key={n.id} n={n} canEdit={canEdit} onSave={(id, b) => void save(id, b)} />)}
           </Tbl>

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Btn, Card, Chip, Input, PageHead } from "../../components/ds";
+import { Btn, Card, Chip, Input, PageHead, SkelBlock } from "../../components/ds";
 import { useSession } from "../session";
 import { sx } from "./api";
 import { NotConnected, SaveBar, ToggleRow, usePref } from "./ui";
@@ -10,7 +10,7 @@ export function EInvoice() {
   const p = usePref("einvoice");
   const [gstin, setGstin] = useState("");
   useEffect(() => { void sx.company(s.team.id).then((c) => setGstin(c.gstin)); }, [s.team.id]);
-  if (!p.v) return <Card><p className="muted">Loading…</p></Card>;
+  if (!p.v) return <Card><SkelBlock /></Card>;
   const v = p.v, off = !p.canEdit;
   return (
     <>

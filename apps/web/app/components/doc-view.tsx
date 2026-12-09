@@ -4,7 +4,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { GST_STATES, whatsappLink, type Company, type DocKind, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, sales, settings, whatsapp } from "../lib/api";
-import { Btn, Card, Empty, LinkBtn, PageHead, Sel, Input, Area, Ico } from "./ds";
+import { Btn, Card, LinkBtn, PageHead, Sel, Input, Area, Ico, SkelBlock } from "./ds";
 import { CancelDialog } from "./cancel-dialog";
 import { QuickPay } from "./quick-pay";
 import { MakeBill } from "../app/e-way-bill/eway-list";
@@ -149,7 +149,7 @@ function Inner({ kind }: { kind: DocKind }) {
   const loadEway = useCallback(() => { void gst.eways(s.team.id).then((l) => setEwayNo(Object.fromEntries(l.rows.filter((r) => r.status !== "cancelled").map((r) => [r.invoice, r.billNo || "Draft, awaiting GSP"]))), () => undefined); }, [s.team.id]);
   const hasEway = d?.kind === "invoice" || d?.kind === "order";
   useEffect(() => { if (hasEway) loadEway(); }, [hasEway, loadEway]);
-  if (!d) return <>{error ? <p className="err" role="alert">{error}</p> : <Empty>Loading…</Empty>}</>;
+  if (!d) return <>{error ? <p className="err" role="alert">{error}</p> : <SkelBlock />}</>;
 
   const [one, many, base] = NAME[d.kind];
   const edit = (d.kind === "quotation" && d.status === "draft") || (d.kind === "order" && d.status === "confirmed");
@@ -242,7 +242,7 @@ export function DocPrint() {
       setDocs(pair ? (d.book === "gst" ? [d, pair] : [pair, d]) : [d]);
     })();
   }, [s.team.id, s.team.ch, id]);
-  if (!docs) return <Empty>Loading…</Empty>;
+  if (!docs) return <SkelBlock />;
   return (
     <div className="print-root">
       <p className="no-print" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><Btn onClick={() => window.print()} icon="print">Print</Btn><Btn kind="secondary" onClick={() => void paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]).then((b) => downloadBlob(b, pdfName(docs[0]!)))}>Download PDF</Btn></p>

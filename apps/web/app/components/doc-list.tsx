@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { SalesDocItem } from "@dhagabook/shared";
 import { ApiError, sales, type DocFilter } from "../lib/api";
 import { downloadCsv } from "../lib/csv";
-import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, TabsBar, Tbl } from "./ds";
+import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, TabsBar, Tbl, SkelRows } from "./ds";
 import { useDebounced } from "./use-debounced";
 import { FilterMenu, PERIODS, periodRange, useParties, type Period } from "./sales-bits";
 import { useSession } from "../app/session";
@@ -72,7 +72,7 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl min={680} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, ...cfg.head.map((h) => ({ label: h.label, right: h.right })), { label: "", w: 56 }]}>
-        {items === null && !error ? <tr><td colSpan={cols}><Empty>Loading…</Empty></td></tr>
+        {items === null && !error ? <SkelRows cols={cols} />
           : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{cfg.empty}</Empty></td></tr>
           : pg.view.map((r) => (
             <tr key={r.id}>

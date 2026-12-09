@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { CompanySchema, type Company as CompanyT } from "@dhagabook/shared";
-import { Area, Btn, Card, Fld, Input, LinkBtn, PageHead, Sel } from "../../components/ds";
+import { Area, Btn, Card, Fld, Input, LinkBtn, PageHead, Sel, SkelBlock } from "../../components/ds";
 import { useSession } from "../session";
 import { sx } from "./api";
 import { errText, SaveBar } from "./ui";
@@ -17,7 +17,7 @@ export function Company() {
   const canEdit = s.can("settings", "edit");
   const load = () => { void sx.company(s.team.id).then(setC); };
   useEffect(load, [s.team.id]);
-  if (!c) return <Card><p className="muted">Loading…</p></Card>;
+  if (!c) return <Card><SkelBlock /></Card>;
   const set = (p: Partial<CompanyT>) => { setSt({ busy: false, saved: false }); setC({ ...c, ...p }); };
   const f = (k: keyof CompanyT, label: string, extra: object = {}) => <Input label={label} value={String(c[k])} disabled={!canEdit} onChange={(e) => set({ [k]: e.target.value })} {...extra} />;
   const save = async () => {

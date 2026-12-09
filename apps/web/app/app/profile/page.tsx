@@ -2,8 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { teams, auth } from "../../lib/api";
-import { useI18n } from "../../lib/i18n";
-import { Avatar, Btn, Card, Ico, Input, PageHead, Sel } from "../../components/ds";
+import { Avatar, Btn, Card, Ico, Input, PageHead } from "../../components/ds";
 import { TogRow } from "../../components/auth-misc";
 import { useSubmit } from "../../components/use-form";
 import { useSession } from "../session";
@@ -11,7 +10,6 @@ import { useSession } from "../session";
 export default function Profile() {
   const s = useSession();
   const r = useRouter();
-  const { lang, setLang } = useI18n();
   const [name, setName] = useState("");
   useEffect(() => { void teams.members(s.team.id).then((m) => setName(m.find((x) => x.userId === s.userId)?.name ?? "")); }, [s.team.id, s.userId]);
   const all = useSubmit(async () => { await auth.logOutAll(); r.replace("/login"); });
@@ -26,9 +24,8 @@ export default function Profile() {
             <Input label="Name" value={name} readOnly />
             <Input label="Mobile" placeholder="Not saved yet" disabled />
             <Input label="Email" value={s.email} readOnly />
-            <Sel label="Language" value={lang} onChange={(e) => setLang(e.target.value as typeof lang)}><option value="en">English</option><option value="hi">हिन्दी</option><option value="gu">ગુજરાતી</option><option value="ar">العربية</option></Sel>
           </div>
-          <p className="mnote" style={{ margin: "12px 0" }}>Name and mobile cannot be edited yet. Language applies as soon as you pick it.</p>
+          <p className="mnote" style={{ margin: "12px 0" }}>Name and mobile cannot be edited yet.</p>
           <div style={{ display: "flex", justifyContent: "flex-end" }}><Btn disabled>Save</Btn></div>
         </Card>
         <div className="stack">

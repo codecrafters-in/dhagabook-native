@@ -4,7 +4,7 @@ import type { MasterItem, SalesItem } from "@dhagabook/shared";
 import { imgSrc, sales, settings } from "../lib/api";
 import { useSession } from "../app/session";
 import { colourHex } from "../lib/colours";
-import { Ico, Swatch } from "./ds";
+import { Ico, Swatch, SkelBlock } from "./ds";
 import { StockPill } from "./stock-quick";
 import { useDebounced } from "./use-debounced";
 
@@ -54,7 +54,7 @@ export function ItemSearch({ partyId, purchase, qtyOf, onPick, inputRef }: { par
         <div className="fpop sl-ip" style={{ top: "calc(100% + 6px)", width: "min(720px, calc(100vw - 48px))" }}>
           <div className="pills" role="group" aria-label="Category"><button type="button" aria-pressed={cat === ""} onClick={() => setCat("")}>All</button>{cats.map((c) => <button type="button" key={c.id} aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>{c.name}</button>)}</div>
           <div id="item-list" role="listbox" aria-label="Items" style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 360, overflow: "auto" }}>
-            {found === null ? <p className="empty">Loading…</p> : list.length === 0 ? <p className="empty">Nothing matches. Try the design number or colour.</p>
+            {found === null ? <SkelBlock lines={3} /> : list.length === 0 ? <p className="empty">Nothing matches. Try the design number or colour.</p>
               : list.map((i, n) => {
                 const head = `${i.name}|${i.designNo}`; const showHead = head !== last; last = head; const added = qtyOf(i.variantId);
                 return (
@@ -120,7 +120,7 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
           <div className="pills" role="group" aria-label="Category"><button type="button" aria-pressed={cat === ""} onClick={() => setCat("")}>All</button>{cats.map((c) => <button type="button" key={c.id} aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>{c.name}</button>)}</div>
         </div>
         <div className="ib-body">
-          {found === null ? <p className="empty">Loading…</p> : byDesign.size === 0 ? <p className="empty">Nothing matches. Try the design number or colour.</p>
+          {found === null ? <SkelBlock lines={3} /> : byDesign.size === 0 ? <p className="empty">Nothing matches. Try the design number or colour.</p>
             : [...byDesign.entries()].map(([k, rows]) => {
               const colours = [...new Set(rows.map((i) => i.colour).filter(Boolean))], sizes = [...new Set(rows.map((i) => i.size).filter(Boolean))];
               const nOf = (i: SalesItem) => qtyOf(i.variantId);

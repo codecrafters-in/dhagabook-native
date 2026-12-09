@@ -117,3 +117,12 @@ export function usePop() {
   }, [open]);
   return { open, setOpen, ref };
 }
+
+/** Grey shimmering rows while a table loads, in place of the word "Loading". */
+export function SkelRows({ cols, rows = 6 }: { cols: number; rows?: number }) {
+  return <>{Array.from({ length: rows }, (_, r) => <tr key={r} aria-busy="true" className="skelrow">{Array.from({ length: cols }, (_, c) => <td key={c}><div className="skel" style={{ height: 16, width: c === 0 ? 24 : c === 1 ? "70%" : `${45 + ((r * 7 + c * 13) % 40)}%` }} /></td>)}</tr>)}</>;
+}
+/** A few shimmering lines for a card or a page. */
+export function SkelBlock({ lines = 4, h = 18 }: { lines?: number; h?: number }) {
+  return <div className="skelblock" aria-busy="true" aria-label="Loading">{Array.from({ length: lines }, (_, i) => <div key={i} className="skel" style={{ height: h, width: i === lines - 1 ? "55%" : "100%" }} />)}</div>;
+}

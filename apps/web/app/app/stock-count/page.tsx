@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CountDetail, CountLine, MasterItem } from "@dhagabook/shared";
 import { ApiError, settings, stock } from "../../lib/api";
-import { Btn, Card, Chip, Empty, Kpi, PageHead, Sel, Tbl, Ico } from "../../components/ds";
+import { Btn, Card, Chip, Empty, Kpi, PageHead, Sel, Tbl, Ico, SkelBlock } from "../../components/ds";
 import { qty } from "../../components/acct-ui";
 import { useSession } from "../session";
 
@@ -51,7 +51,7 @@ export default function StockCount() {
       </PageHead>
       {msg && <p className="ok" role="status">{msg}</p>}
       {error && <p className="err" role="alert">{error}</p>}
-      {cnt === undefined ? <Empty>Loading…</Empty> : !cnt ? (
+      {cnt === undefined ? <SkelBlock /> : !cnt ? (
         <Card title="Start a count" sub="Pick the godown. The system stock is frozen as the starting point.">
           {edit ? <div className="flex"><Sel label="Godown" value={g} onChange={(e) => setG(e.target.value)}>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel><Btn busy={busy} disabled={!g} onClick={start}>Start count</Btn></div> : <Empty>You can view counts but not start one.</Empty>}
         </Card>

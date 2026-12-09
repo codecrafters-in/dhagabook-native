@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { Company, PartyDetail, PurchaseOrder } from "@dhagabook/shared";
 import { parties, settings } from "../../../../lib/api";
 import { purchaseOrders } from "../../../../lib/api-purchase";
-import { Btn, Empty } from "../../../../components/ds";
+import { Btn, SkelBlock } from "../../../../components/ds";
 import { useSession } from "../../../session";
 import { PoPaper } from "../../po-paper";
 
@@ -19,7 +19,7 @@ export default function PrintPurchaseOrder() {
       setPo(p); setCo(await settings.company(s.team.id).catch(() => null)); setVendor(await parties.get(s.team.id, p.partyId).catch(() => null));
     })();
   }, [s.team.id, id]);
-  if (!po) return <Empty>Loading…</Empty>;
+  if (!po) return <SkelBlock />;
   return (
     <div className="print-root">
       <p className="no-print"><Btn onClick={() => window.print()} icon="print">Print / save as PDF</Btn></p>
