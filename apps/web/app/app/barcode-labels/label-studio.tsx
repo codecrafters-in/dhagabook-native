@@ -1,8 +1,9 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProductDetail } from "@dhagabook/shared";
 import { catalog, settings } from "../../lib/api";
 import { parseCsv } from "../../lib/csv";
+import { downloadBlob, pagesToPdf } from "../../lib/pdf";
 import { rs, unitShort } from "../../lib/catalog";
 import { Btn, Card, Empty, Fld, Ico, Input, PageHead, SearchBox, Sel, TabsBar, Tbl, usePop } from "../../components/ds";
 import { Barcode, Qr } from "../../components/catalog-codes";
@@ -36,6 +37,8 @@ export function LabelStudio({ mode }: { mode: Mode }) {
   const [company, setCompany] = useState(s.team.name);
   const [picker, setPicker] = useState(false), [err, setErr] = useState<string>();
   const printer = usePop();
+  const printRef = useRef<HTMLDivElement>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => { void settings.company(tid).then((c) => c.legalName && setCompany(c.legalName), () => undefined); }, [tid]);
   useEffect(() => {
@@ -53,6 +56,20 @@ export function LabelStudio({ mode }: { mode: Mode }) {
   const first = items[0];
   const set = (id: string, count: number) => setItems((l) => l.map((i) => (i.variantId === id ? { ...i, count: Math.max(0, Math.min(999, count)) } : i)));
   const flat = useMemo(() => items.flatMap((i) => Array.from({ length: i.count }, () => i)), [items]);
+  // The printed pages: A4 sheets with the label grid, or one label per page for a roll.
+  const pageMm: [number, number] = roll ? [w, h] : [210, 297];
+  const pages = useMemo(() => {
+    const slots: (Item | null)[] = roll ? flat : [...Array.from({ length: start - 1 }, () => null), ...flat];
+    const per = roll ? 1 : Math.max(1, perSheet);
+    return Array.from({ length: Math.ceil(slots.length / per) }, (_, n) => slots.slice(n * per, n * per + per));
+  }, [flat, roll, start, perSheet]);
+  const download = async () => {
+    if (!printRef.current) return;
+    setBusy(true); setErr(undefined);
+    try { downloadBlob(await pagesToPdf([...printRef.current.querySelectorAll<HTMLElement>(".lbl-page")], pageMm), `${mode === "qr" ? "qr" : "barcode"}-labels.pdf`); }
+    catch { setErr("Could not make the PDF. Try Send to printer instead."); }
+    finally { setBusy(false); }
+  };
   const value = (i: Item) => (mode === "qr" || code === "EAN13" ? (mode === "qr" ? i.sku : i.ean13) : i.sku);
   const cell = (i: Item, key: string | number) => (
     <div key={key} className={`lblc lay${tab}`} style={{ width: `${w}mm`, height: `${h}mm` }}>
@@ -79,7 +96,7 @@ export function LabelStudio({ mode }: { mode: Mode }) {
   return (
     <>
       <PageHead title={mode === "qr" ? "QR labels" : "Barcode labels"} sub={mode === "qr" ? "Each roll or bundle gets a QR. Scan it to see length, color and stock." : "Print stickers for products, colors and sizes"}>
-        <Btn kind="secondary" onClick={() => window.print()} disabled={!total}>Download PDF</Btn>
+        <Btn kind="secondary" busy={busy} onClick={() => void download()} disabled={!total}>Download PDF</Btn>
         <div className="fwrap" ref={printer.ref}>
           <Btn icon="print" aria-expanded={printer.open} onClick={() => printer.setOpen(!printer.open)} disabled={!total}>Send to printer</Btn>
           {printer.open && (
@@ -87,7 +104,7 @@ export function LabelStudio({ mode }: { mode: Mode }) {
               <span className="ph2">CHOOSE PRINTER</span>
               <button type="button" className="pi" onClick={() => { printer.setOpen(false); window.print(); }}>Label printer (USB), {size}</button>
               <button type="button" className="pi" onClick={() => { printer.setOpen(false); window.print(); }}>Office printer, A4 sheet</button>
-              <button type="button" className="pi" onClick={() => { printer.setOpen(false); window.print(); }}>Save as PDF</button>
+              <button type="button" className="pi" onClick={() => { printer.setOpen(false); void download(); }}>Save as PDF</button>
               <hr /><a href="/app/settings/printers">Printer and label settings</a>
             </div>
           )}
@@ -135,9 +152,13 @@ export function LabelStudio({ mode }: { mode: Mode }) {
           </Card>
         </div>
       </div>
-      <div className="lbl-print" aria-hidden="true" style={{ gridTemplateColumns: `repeat(${across}, ${w}mm)` }}>
-        {Array.from({ length: roll ? 0 : start - 1 }, (_, k) => <div key={`b${k}`} style={{ width: `${w}mm`, height: `${h}mm` }} />)}
-        {flat.map((i, k) => cell(i, k))}
+      <style>{`@media print{@page{size:${pageMm[0]}mm ${pageMm[1]}mm;margin:0}}`}</style>
+      <div className="lbl-print" aria-hidden="true" ref={printRef}>
+        {pages.map((pg, n) => (
+          <div key={n} className="lbl-page" style={{ width: `${pageMm[0]}mm`, height: `${pageMm[1]}mm`, paddingTop: roll ? 0 : "10mm", gridTemplateColumns: `repeat(${roll ? 1 : across}, ${w}mm)`, gridAutoRows: `${h}mm` }}>
+            {pg.map((i, k) => (i ? cell(i, k) : <div key={k} style={{ width: `${w}mm`, height: `${h}mm` }} />))}
+          </div>
+        ))}
       </div>
       {picker && <Picker tid={tid} onClose={() => setPicker(false)} onAdd={(add) => { setItems((l) => [...l.filter((x) => !add.some((a) => a.variantId === x.variantId)), ...add]); setPicker(false); }} />}
     </>
@@ -153,7 +174,7 @@ function Picker({ tid, onClose, onAdd }: { tid: string; onClose: () => void; onA
   return (
     <Modal title="Pick products" onClose={onClose} foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn disabled={!Object.keys(chosen).length} onClick={() => onAdd(Object.values(chosen).flatMap(toItems))}>Add all colors and widths</Btn></>}>
       <SearchBox value={q} onChange={setQ} placeholder="Search name, code or barcode" />
-      <div className="pick">{list.map((p) => <label key={p.id} className="chk"><input type="checkbox" checked={!!chosen[p.id]} onChange={() => void toggle(p.id)} aria-label={`${p.designNo} ${p.name}`} />{p.name} <span className="muted">{p.designNo}</span></label>)}{list.length === 0 && <Empty>No products found.</Empty>}</div>
+      <div className="pick">{list.map((p) => <label key={p.id} className="pickrow"><input type="checkbox" checked={!!chosen[p.id]} onChange={() => void toggle(p.id)} aria-label={`${p.designNo} ${p.name}`} /><span className="pn">{p.name}</span><span className="pc">{p.designNo}</span></label>)}{list.length === 0 && <Empty>No products found.</Empty>}</div>
     </Modal>
   );
 }
@@ -162,13 +183,31 @@ function ShopQr({ tab, setTab, company, tid }: { tab: number; setTab: (n: number
   const key = `dhagabook.shopqr.${tid}`;
   const [f, setF] = useState({ upi: "", size: "A5", title: "Scan to pay", show: "Company name and phone", gst: true });
   useEffect(() => { try { const v = JSON.parse(localStorage.getItem(key) ?? "null"); if (v) setF(v); } catch { /* none saved */ } }, [key]);
+  const printRef = useRef<HTMLDivElement>(null);
+  const [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
+  const mm: [number, number] = f.size === "A4" ? [210, 297] : f.size === "A6" ? [105, 148] : [148, 210];
+  const qrPx = Math.round(mm[0] * 0.6 * 3.78);
+  const download = async () => {
+    if (!printRef.current) return;
+    setBusy(true); setErr(undefined);
+    try { downloadBlob(await pagesToPdf([...printRef.current.querySelectorAll<HTMLElement>(".lbl-page")], mm), "shop-payment-qr.pdf"); } catch { setErr("Could not make the PDF. Try Print instead."); } finally { setBusy(false); }
+  };
+  const poster = (size: number) => (
+    <div className="poster">
+      <strong>{f.title}</strong>{f.upi ? <Qr code={`upi://pay?pa=${f.upi}&pn=${encodeURIComponent(company)}`} size={size} /> : <Empty>Type your UPI ID to see the code.</Empty>}
+      {f.show !== "Nothing" && <strong>{company}</strong>}<span>{[f.upi, f.gst && "Ask for a GST bill"].filter(Boolean).join(" · ")}</span>
+    </div>
+  );
   const upd = (p: Partial<typeof f>) => { const n = { ...f, ...p }; setF(n); localStorage.setItem(key, JSON.stringify(n)); };
   return (
     <>
       <PageHead title="QR labels" sub="Posters and stickers that customers scan">
-        <Btn kind="secondary" onClick={() => window.print()} disabled={!f.upi}>Download PDF</Btn><Btn onClick={() => window.print()} disabled={!f.upi}>Print</Btn>
+        <Btn kind="secondary" busy={busy} onClick={() => void download()} disabled={!f.upi}>Download PDF</Btn><Btn onClick={() => window.print()} disabled={!f.upi}>Print</Btn>
       </PageHead>
       <TabsBar items={TABS.qr.map((l, i) => ({ id: String(i), label: l }))} value={String(tab)} onChange={(v) => setTab(Number(v))} />
+      <ErrorText>{err}</ErrorText>
+      <style>{`@media print{@page{size:${mm[0]}mm ${mm[1]}mm;margin:0}}`}</style>
+      <div className="lbl-print" aria-hidden="true" ref={printRef}><div className="lbl-page poster-page" style={{ width: `${mm[0]}mm`, height: `${mm[1]}mm` }}>{poster(qrPx)}</div></div>
       <div className="lbl-grid">
         <Card title="Pay at counter poster">
           <div className="fgrid">
@@ -179,10 +218,7 @@ function ShopQr({ tab, setTab, company, tid }: { tab: number; setTab: (n: number
           </div>
           <div className="mrow"><span className="two"><strong>Add GST bill reminder</strong><small>Shows &quot;Ask for a GST bill&quot; under the code</small></span><Switch checked={f.gst} onChange={(v) => upd({ gst: v })} label="Add GST bill reminder" /></div>
         </Card>
-        <Card title="Preview"><div className="poster lbl-print-poster">
-          <strong>{f.title}</strong>{f.upi ? <Qr code={`upi://pay?pa=${f.upi}&pn=${encodeURIComponent(company)}`} size={160} /> : <Empty>Type your UPI ID to see the code.</Empty>}
-          {f.show !== "Nothing" && <strong>{company}</strong>}<span>{[f.upi, f.gst && "Ask for a GST bill"].filter(Boolean).join(" · ")}</span>
-        </div></Card>
+        <Card title="Preview">{poster(160)}</Card>
       </div>
     </>
   );
