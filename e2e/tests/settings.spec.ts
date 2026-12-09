@@ -44,7 +44,7 @@ async function boot(page: Page, role: string) {
     r.fulfill({ json: MASTERS[kind] ?? [] });
   });
   await page.route("**/teams/t1/prefs/*", (r) => r.fulfill({ json: PREFS[new URL(r.request().url()).pathname.split("/").at(-1)!] ?? {} }));
-  await page.route("**/teams/t1/whatsapp", (r) => r.fulfill({ json: wa.status }));
+  await page.route("**/teams/t1/whatsapp/status", (r) => r.fulfill({ json: wa.status }));
   await page.route("**/teams/t1/whatsapp/connection", (r) => { wa.calls.push(`${r.request().method()} ${JSON.stringify(r.request().postDataJSON() ?? null)}`); wa.status = r.request().method() === "PUT" ? { connected: true, displayNumber: "+1 555 000 111", verifiedName: "Test Textiles", sentThisMonth: 0, recent: [] } : { connected: false, displayNumber: "", verifiedName: "", sentThisMonth: 0, recent: [] }; return r.fulfill({ json: wa.status }); });
   await page.route("**/teams/t1/whatsapp/test", (r) => { wa.calls.push(`TEST ${JSON.stringify(r.request().postDataJSON())}`); return r.fulfill({ json: wa.status }); });
   await page.route("**/teams/t1/company", (r) => r.fulfill({ json: company }));

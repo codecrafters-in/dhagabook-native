@@ -420,8 +420,8 @@ test("share: with a connected business number, Send PDF now sends the PDF from t
   await boot(page);
   const sent: { to: string; text: string; pdf?: { filename: string; base64: string } }[] = [];
   let refuse = false;
-  await page.route("**/teams/t1/whatsapp", (r) => r.fulfill({ json: { connected: true, displayNumber: "+1 555 000 111", verifiedName: "Test Textiles", sentThisMonth: 0, recent: [] } }));
-  await page.route("**/teams/t1/whatsapp/send", (r) => { sent.push(r.request().postDataJSON()); return refuse ? r.fulfill({ status: 400, json: { message: "This customer has not messaged you in the last 24 hours." } }) : r.fulfill({ json: {} }); });
+  await page.route("**/teams/t1/whatsapp/status", (r) => r.fulfill({ json: { connected: true, displayNumber: "+1 555 000 111", verifiedName: "Test Textiles", sentThisMonth: 0, recent: [] } }));
+  await page.route("**/teams/t1/whatsapp/send", (r) => { sent.push(r.request().postDataJSON()); return refuse ? r.fulfill({ json: { connected: true, error: "This customer has not messaged you in the last 24 hours." } }) : r.fulfill({ json: { connected: true } }); });
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full({ partyPhone: "98765 43210" }) }));
   await page.goto("/app/invoices/d1");
   await page.getByRole("button", { name: "Share" }).click();

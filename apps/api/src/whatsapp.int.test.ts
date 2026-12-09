@@ -7,6 +7,7 @@ import { bootApi, type TestApi } from "./testing/api";
 let api: TestApi, graph: Server, o: Awaited<ReturnType<TestApi["newOwner"]>>;
 const seen: { path: string; auth: string; body: string }[] = [];
 const T = (t = o) => `/teams/${t.teamId}/whatsapp`;
+const ST = (t = o) => `${T(t)}/status`;
 const GOOD = "good-token-0123456789abcdef";
 const PDF = Buffer.from(`%PDF-1.4\n${"x".repeat(300)}`).toString("base64");
 
@@ -35,13 +36,13 @@ afterAll(async () => { await api.app.close(); graph.close(); delete process.env.
 
 describe("WhatsApp Cloud API connection", () => {
   it("starts not connected; a wrong token or Phone number ID is refused in plain words and nothing is saved", async () => {
-    expect((await api.call<WhatsappStatus>("GET", T(), { token: o.token })).body).toMatchObject({ connected: false, recent: [] });
+    expect((await api.call<WhatsappStatus>("GET", ST(), { token: o.token })).body).toMatchObject({ connected: false, recent: [] });
     const bad = await api.call("PUT", `${T()}/connection`, { token: o.token, body: { phoneNumberId: "555000111", token: "wrong-token-0123456789abcdef" } });
     expect(bad.status).toBe(400);
     expect(bad.body.message).toMatch(/token is wrong or has expired/);
     const wrongId = await api.call("PUT", `${T()}/connection`, { token: o.token, body: { phoneNumberId: "99900011122", token: GOOD } });
     expect(wrongId.body.message).toMatch(/Phone number ID is wrong/);
-    expect((await api.call<WhatsappStatus>("GET", T(), { token: o.token })).body.connected).toBe(false);
+    expect((await api.call<WhatsappStatus>("GET", ST(), { token: o.token })).body.connected).toBe(false);
     expect((await api.call("POST", `${T()}/test`, { token: o.token, body: { to: "9876543210" } })).status).toBe(409); // not connected yet
   });
 
@@ -79,17 +80,17 @@ describe("WhatsApp Cloud API connection", () => {
 
   it("a refusal by WhatsApp (24-hour rule) comes back in plain words and is logged as failed", async () => {
     const r = await api.call("POST", `${T()}/send`, { token: o.token, body: { to: "9000000024", text: "Hello" } });
-    expect(r.status).toBe(400);
-    expect(r.body.message).toMatch(/24 hours/);
-    const list = (await api.call<WhatsappStatus>("GET", T(), { token: o.token })).body;
+    expect(r.status).toBe(200);
+    expect(r.body.error).toMatch(/24 hours/);
+    const list = (await api.call<WhatsappStatus>("GET", ST(), { token: o.token })).body;
     expect(list.recent[0]).toMatchObject({ status: "failed", kind: "text" });
     expect(list.recent[0]!.error).toMatch(/24 hours/);
   });
 
   it("another team sees nothing, and disconnect removes the connection", async () => {
     const other = await api.newOwner("wa2");
-    expect((await api.call<WhatsappStatus>("GET", T(other), { token: other.token })).body).toMatchObject({ connected: false, recent: [] });
-    expect((await api.call("GET", T(), { token: other.token })).status).toBeGreaterThanOrEqual(400); // not their team
+    expect((await api.call<WhatsappStatus>("GET", ST(other), { token: other.token })).body).toMatchObject({ connected: false, recent: [] });
+    expect((await api.call("GET", ST(), { token: other.token })).status).toBeGreaterThanOrEqual(400); // not their team
     expect((await api.call<WhatsappStatus>("DELETE", `${T()}/connection`, { token: o.token })).body.connected).toBe(false);
     expect((await api.call("POST", `${T()}/test`, { token: o.token, body: { to: "9876543210" } })).status).toBe(409);
   });

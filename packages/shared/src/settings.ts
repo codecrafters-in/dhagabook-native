@@ -81,4 +81,5 @@ export const WhatsappSendSchema = z.object({
   /** A PDF to send with `text` as its caption: base64, without the data: prefix. */
   pdf: z.object({ filename: z.string().trim().min(1).max(100), base64: z.string().min(100).max(3_800_000) }).optional(),
 });
-export interface WhatsappStatus { connected: boolean; displayNumber: string; verifiedName: string; sentThisMonth: number; recent: { id: string; to: string; kind: string; body: string; status: string; error: string; at: string }[] }
+/** `error` is set when WhatsApp refused a message: the refusal is logged, so it comes back as a normal answer rather than a failed request. */
+export interface WhatsappStatus { error?: string; connected: boolean; displayNumber: string; verifiedName: string; sentThisMonth: number; recent: { id: string; to: string; kind: string; body: string; status: string; error: string; at: string }[] }

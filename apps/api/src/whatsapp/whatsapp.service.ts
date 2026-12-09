@@ -57,11 +57,15 @@ export class WhatsappService {
     await this.db.q("INSERT INTO whatsapp_messages (team_id, to_number, kind, body, wa_id, status, error) VALUES (app_tid(), $1, $2, $3, $4, $5, $6)", [to, kind, body, waId, error ? "failed" : "sent", error]);
   }
 
-  private async deliver(kind: "test" | "text" | "document", to: string, body: string, payload: Record<string, unknown>, c: { id: string; token: string }) {
+  /** Sends one message and logs it. A refusal is logged and returned (not thrown), because a thrown error would undo the log entry. */
+  private async deliver(kind: "test" | "text" | "document", to: string, body: string, payload: Record<string, unknown>, c: { id: string; token: string }): Promise<string | undefined> {
     const r = await this.call(`${c.id}/messages`, c.token, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messaging_product: "whatsapp", to, ...payload }) });
-    if (!r.ok) { const e = friendly(r.json.error?.code, r.json.error?.message ?? "unknown error"); await this.log(to, kind, body, null, e); throw new BadRequestException(e); }
+    if (!r.ok) { const e = friendly(r.json.error?.code, r.json.error?.message ?? "unknown error"); await this.log(to, kind, body, null, e); return e; }
     await this.log(to, kind, body, (r.json.messages as { id: string }[] | undefined)?.[0]?.id ?? null, "");
+    return undefined;
   }
+
+  private async answer(error: string | undefined): Promise<WhatsappStatus> { return { ...(await this.status()), ...(error ? { error } : {}) }; }
 
   private numberOf(raw: string): string {
     const to = whatsappNumber(raw);
@@ -71,13 +75,12 @@ export class WhatsappService {
 
   /** Meta's own "hello_world" template: the one message a brand-new number is allowed to send to anyone on its list. */
   async test(rawTo: string): Promise<WhatsappStatus> {
-    await this.deliver("test", this.numberOf(rawTo), "hello_world", { type: "template", template: { name: "hello_world", language: { code: "en_US" } } }, await this.conn());
-    return this.status();
+    return this.answer(await this.deliver("test", this.numberOf(rawTo), "hello_world", { type: "template", template: { name: "hello_world", language: { code: "en_US" } } }, await this.conn()));
   }
 
   async send(b: { to: string; text: string; pdf?: { filename: string; base64: string } }): Promise<WhatsappStatus> {
     const to = this.numberOf(b.to), c = await this.conn();
-    if (!b.pdf) { await this.deliver("text", to, b.text, { type: "text", text: { body: b.text } }, c); return this.status(); }
+    if (!b.pdf) return this.answer(await this.deliver("text", to, b.text, { type: "text", text: { body: b.text } }, c));
     const bytes = Buffer.from(b.pdf.base64, "base64");
     if (bytes.subarray(0, 5).toString() !== "%PDF-") throw new BadRequestException("That file is not a PDF");
     const form = new FormData();
@@ -85,8 +88,7 @@ export class WhatsappService {
     form.append("file", new Blob([bytes], { type: "application/pdf" }), b.pdf.filename);
     const up = await this.call(`${c.id}/media`, c.token, { method: "POST", body: form });
     const mediaId = up.json.id as string | undefined;
-    if (!up.ok || !mediaId) { const e = friendly(up.json.error?.code, up.json.error?.message ?? "upload failed"); await this.log(to, "document", b.text, null, e); throw new BadRequestException(e); }
-    await this.deliver("document", to, b.text, { type: "document", document: { id: mediaId, filename: b.pdf.filename, caption: b.text } }, c);
-    return this.status();
+    if (!up.ok || !mediaId) { const e = friendly(up.json.error?.code, up.json.error?.message ?? "upload failed"); await this.log(to, "document", b.text, null, e); return this.answer(e); }
+    return this.answer(await this.deliver("document", to, b.text, { type: "document", document: { id: mediaId, filename: b.pdf.filename, caption: b.text } }, c));
   }
 }

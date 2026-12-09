@@ -10,7 +10,7 @@ import { WhatsappService } from "./whatsapp.service";
 @TeamScoped()
 export class WhatsappController {
   constructor(private readonly wa: WhatsappService) {}
-  @TenantResource() @Can("settings", "view") @Get() status() { return this.wa.status(); }
+  @TenantResource() @Can("settings", "view") @Get("status") status() { return this.wa.status(); }
   @TenantResource() @Can("settings", "edit") @Put("connection") connect(@Req() r: AuthedRequest, @Body() b: unknown) { return this.wa.connect(r.auth.userId, parse(WhatsappConnectSchema, b)); }
   @TenantResource() @Can("settings", "edit") @Delete("connection") disconnect() { return this.wa.disconnect(); }
   @TenantResource() @Can("settings", "edit") @Post("test") @HttpCode(200) test(@Body() b: unknown) { return this.wa.test(parse(WhatsappTestSchema, b).to); }

@@ -242,12 +242,14 @@ export interface DocFilter { kind?: string; status?: string; state?: string; q?:
 const qsOf = (f: Record<string, string | undefined>, limit = 30) => { const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]); qs.set("limit", String(limit)); return qs; };
 const idem = (key: string) => ({ "idempotency-key": key });
 /** Sales documents (quotation, order, invoice, credit note). Vendor bills use the same tables, read through /purchase/*. */
+/** WhatsApp's own refusal comes back as an answer with `error`; callers treat it like any other failure. */
+const refusal = (r: WhatsappStatus) => { if (r.error) throw new ApiError(400, r.error); return r; };
 export const whatsapp = {
-  status: (tid: string) => api<WhatsappStatus>(`/teams/${tid}/whatsapp`, { auth: true }),
+  status: (tid: string) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/status`, { auth: true }),
   connect: (tid: string, body: { phoneNumberId: string; token: string }) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/connection`, { method: "PUT", body, auth: true }),
   disconnect: (tid: string) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/connection`, { method: "DELETE", auth: true }),
-  test: (tid: string, to: string) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/test`, { body: { to }, auth: true }),
-  send: (tid: string, body: { to: string; text: string; pdf?: { filename: string; base64: string } }) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/send`, { body, auth: true }),
+  test: (tid: string, to: string) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/test`, { body: { to }, auth: true }).then(refusal),
+  send: (tid: string, body: { to: string; text: string; pdf?: { filename: string; base64: string } }) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/send`, { body, auth: true }).then(refusal),
 };
 export const sales = {
   list: (tid: string, f: DocFilter, signal?: AbortSignal) => api<SalesDocPage>(`/teams/${tid}/${f.kind === "bill" || f.kind === "debit_note" ? "purchase/docs" : "sales/docs"}?${qsOf({ ...f }, 30)}`, { auth: true, signal }),
