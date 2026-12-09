@@ -13,7 +13,7 @@ const items = [
 ];
 const item = (o: object = {}) => ({ id: "d1", kind: "invoice", book: "gst", number: "INV-0451", status: "confirmed", partyId: "p1", partyName: "Mehta Fabrics", date: "2026-12-07", total: 38760, pairId: null, paid: 0, outstanding: 38760, dueDate: "2027-01-06", validTill: null, qty: 245, agentName: "Rakesh Bhai", fulfil: "to_pack", einv: "pending", note: "", against: null, vendorBillNo: "", ...o });
 const full = (o: object = {}) => ({ ...item(), subtotal: 43145, tax: 2157.25, cgst: 0, sgst: 0, igst: 2157.25, roundOff: -0.25, total: 45302, placeOfSupply: "27", chPercent: null, parentId: null, cancelReason: "", agentId: "ag1", agentCommissionPct: 2, termsDays: 30, transporterId: null, transporterName: "Shree Roadlines", lrNo: "", irn: "", ackNo: "", ackDate: null, vendorBillDate: null, partyGstin: "27ABCDE1234F1Z5", partyAddress: "Fort", partyCity: "Mumbai", partyPhone: "+91 98765 43210", godownId: "g1",
-  lines: [{ id: "l1", variantId: "v1", sku: "CP-1042-IND", label: "x", qty: 120, rate: 148, discPct: 0, taxPct: 5, taxable: 17760, tax: 888, hsn: "5208", designNo: "CP-1042", name: "Cotton Poplin Dobby", colour: "Indigo", size: "58 inch", hex: "#3B4A9E" }], related: [], credited: {}, ...o });
+  lines: [{ id: "l1", variantId: "v1", sku: "CP-1042-IND", label: "x", qty: 120, rate: 148, discPct: 0, taxPct: 5, taxable: 17760, tax: 888, hsn: "5208", designNo: "CP-1042", name: "Cotton Poplin Dobby", colour: "Indigo", size: "58 inch", hex: "#3B4A9E", packed: 0, delivered: 0 }], related: [], credited: {}, ...o });
 const summary = { billed: 642300, billedCount: 41, unpaid: 334850, unpaidParties: 4, einvPending: 3, paid: 307450, paidCount: 26, dueWeek: 72000, dueWeekCount: 1, inputGst: 21480 };
 
 async function boot(page: Page, ch = false) {
@@ -336,4 +336,45 @@ test("sales: scan box on the page, each scan adds one piece and warns when stock
   await scan.fill("S1"); await scan.press("Enter");
   await expect(page.getByLabel("Quantity of Anarkali Kurti Red")).toHaveValue("2");
   await expect(page.getByRole("status").filter({ hasText: "only 1 in stock" })).toBeVisible();
+});
+
+test("order page: scan to pack and to deliver, a wrong or extra piece is refused", async ({ page }) => {
+  await boot(page);
+  const sent: unknown[] = [];
+  const small = { lines: [{ ...full().lines[0]!, qty: 2 }] };
+  await page.route("**/teams/t1/sales/docs/o1", (r) => r.fulfill({ json: full({ id: "o1", kind: "order", number: "SO-0007", ...small }) }));
+  await page.route("**/teams/t1/sales/docs/o1/scan", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: full({ id: "o1", kind: "order", number: "SO-0007", fulfil: "ready", lines: [{ ...small.lines[0]!, packed: 2 }] }) }); });
+  await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [] }));
+  await page.goto("/app/sales-orders/o1");
+  const scan = page.getByLabel("Scan to pack");
+  await scan.fill("NOPE-1"); await scan.press("Enter");
+  await expect(page.getByText("NOPE-1 is not on this order.")).toBeVisible();
+  for (let i = 0; i < 3; i++) { await scan.fill("CP-1042-IND"); await scan.press("Enter"); }
+  await expect(page.getByText("already 2 of 2")).toBeVisible();
+  await page.getByRole("button", { name: "Save packing" }).click();
+  await expect.poll(() => sent[0]).toMatchObject({ stage: "pack", lines: [{ variantId: "v1", qty: 2 }] });
+  await expect(page.getByLabel("Scan to deliver")).toBeVisible();
+});
+
+test("credit note: the returned piece is scanned and the order's invoice links to it", async ({ page }) => {
+  await boot(page);
+  let sent: Record<string, unknown> | undefined;
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
+  await page.route("**/teams/t1/sales/docs/d1/credit-note", (r) => { sent = r.request().postDataJSON(); return r.fulfill({ status: 201, json: full({ id: "c1", kind: "credit_note" }) }); });
+  await page.goto("/app/credit-notes/new?invoice=d1");
+  const scan = page.getByLabel("Scan returned piece");
+  await scan.fill("CP-1042-IND"); await scan.press("Enter"); await scan.fill("CP-1042-IND"); await scan.press("Enter");
+  await expect(page.getByLabel("Return of Cotton Poplin Dobby Indigo")).toHaveValue("2");
+  await page.getByLabel("Reason").fill("Colour fade, 2 m returned");
+  await page.getByRole("button", { name: "Save credit note" }).click();
+  await expect.poll(() => sent).toMatchObject({ lines: [{ variantId: "v1", qty: 2 }] });
+});
+
+test("invoice page shows which goods came back and the credit note", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full({ credited: { v1: 5 }, related: [{ id: "c1", kind: "credit_note", book: "gst", number: "CN-0003", status: "confirmed", total: 777 }] }) }));
+  await page.goto("/app/invoices/d1");
+  await expect(page.getByText("5 of 120 returned")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Credit note CN-0003" }).first()).toBeVisible();
+  await expect(page.getByText("5 m, credit note made")).toBeVisible();
 });

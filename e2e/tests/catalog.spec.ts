@@ -243,3 +243,16 @@ test("deleting a product moves it to Drafts; Drafts lists it and Restore brings 
   await page.getByRole("button", { name: /^Restore / }).click();
   await expect.poll(() => patches[1]).toMatchObject({ archived: false });
 });
+
+test("products page also lists the bundles, and the search filters them", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/products?*", (r) => r.fulfill({ json: { items: [item(1)], nextCursor: null, total: 1 } }));
+  await page.route("**/teams/t1/bundles", (r) => r.fulfill({ json: [{ id: "b1", productId: "p1", designNo: "CP-1042", colourId: null, name: "Poplin set of 4", archived: false, items: [{ sizeId: "s1", size: "44 inch", colourId: null, colour: "", qty: 2 }, { sizeId: "s2", size: "58 inch", colourId: null, colour: "", qty: 2 }], onHand: [{ godownId: "g1", qty: 6 }] }] }));
+  await page.goto("/app/products");
+  const sec = page.getByRole("region", { name: "Bundles" });
+  await expect(sec.getByText("Poplin set of 4")).toBeVisible();
+  await expect(sec.getByText("4 per bundle")).toBeVisible();
+  await expect(sec.getByText("6 made")).toBeVisible();
+  await page.getByPlaceholder("Search name, code or barcode").fill("zzz");
+  await expect(sec).toBeHidden();
+});

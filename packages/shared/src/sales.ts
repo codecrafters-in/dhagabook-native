@@ -41,6 +41,8 @@ export const DraftSchema = z.object({
   lines: z.array(SalesLineSchema).max(200).default([]),
 }).merge(DocExtraSchema);
 export const FulfilSchema = z.object({ status: z.enum(["to_pack", "ready", "delivered"]) });
+/** Counted pieces of an order at one step: the totals per variant, not increments. */
+export const ScanSchema = z.object({ stage: z.enum(["pack", "deliver"]), lines: z.array(z.object({ variantId: z.string().uuid(), qty: z.number().int().min(0).max(100000) })).max(500) });
 export const ConvertSchema = z.object({ godownId: uuid.optional(), date: date.optional() });
 export const CancelSchema = z.object({ reason: z.string().trim().min(3, "Say why it is cancelled").max(300) });
 export const CreditNoteSchema = z.object({
@@ -72,7 +74,7 @@ export function splitAmount(amount: number, chPercent: number): { gst: number; c
 }
 
 export type DocKind = "quotation" | "order" | "invoice" | "credit_note" | "bill" | "debit_note";
-export interface SalesLine { id: string; variantId: string; sku: string; label: string; qty: number; rate: number; discPct: number; taxPct: number; taxable: number; tax: number; hsn: string; designNo: string; name: string; colour: string; size: string; hex: string | null }
+export interface SalesLine { id: string; variantId: string; sku: string; label: string; qty: number; rate: number; discPct: number; taxPct: number; taxable: number; tax: number; hsn: string; designNo: string; name: string; colour: string; size: string; hex: string | null; packed: number; delivered: number }
 export type EinvStatus = "not_needed" | "pending" | "done";
 export interface SalesDocItem {
   id: string; kind: DocKind; book: "gst" | "ch"; number: string; status: string; partyId: string; partyName: string; date: string; total: number; pairId: string | null;

@@ -57,6 +57,20 @@ describe("split order (S6-AT-02, S6-TC-01, BC3)", () => {
     expect(await stockOf(vS)).toBe(before - 10);
   });
 
+  it("packing and delivery are counted per piece: all packed makes it ready, all delivered marks it delivered", async () => {
+    const o2 = (await post<SalesDoc>("/sales/docs", { kind: "order", partyId: party, lines: [line(vS, 3), line(vM, 2)] })).body;
+    expect(o2).toMatchObject({ kind: "order", fulfil: "to_pack" });
+    expect((await post(`/sales/docs/${o2.id}/scan`, { stage: "pack", lines: [{ variantId: vS, qty: 4 }] })).status).toBe(400);
+    expect((await post(`/sales/docs/${o2.id}/scan`, { stage: "deliver", lines: [{ variantId: vS, qty: 1 }] })).status).toBe(400); // not packed yet
+    const half = await post<SalesDoc>(`/sales/docs/${o2.id}/scan`, { stage: "pack", lines: [{ variantId: vS, qty: 3 }] });
+    expect(half.body.fulfil).toBe("to_pack");
+    const full = await post<SalesDoc>(`/sales/docs/${o2.id}/scan`, { stage: "pack", lines: [{ variantId: vM, qty: 2 }] });
+    expect(full.body.fulfil).toBe("ready");
+    expect(full.body.lines.map((l) => l.packed).sort()).toEqual([2, 3]);
+    const out = await post<SalesDoc>(`/sales/docs/${o2.id}/scan`, { stage: "deliver", lines: [{ variantId: vS, qty: 3 }, { variantId: vM, qty: 2 }] });
+    expect(out.body.fulfil).toBe("delivered");
+  });
+
   it("quotation → order → split invoice; the order can be edited until invoiced", async () => {
     const q = await post<SalesDoc>("/sales/docs", { kind: "quotation", partyId: party, chPercent: 40, lines: [line(vS, 5)] });
     expect(q.body).toMatchObject({ kind: "quotation", status: "draft", total: 5250 });
