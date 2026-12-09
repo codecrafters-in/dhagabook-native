@@ -128,6 +128,13 @@ test("users and roles pages", async ({ page }) => {
   await expect(page.getByRole("row", { name: /Vikas Jain.*Godown keeper.*Mumbai agent stock.*Invited/ })).toBeVisible();
   await page.getByRole("button", { name: "Add user" }).click();
   for (const l of ["Name", "Mobile number", "Role", "Godown access"]) await expect(page.getByRole("dialog").getByLabel(l, { exact: true })).toBeVisible();
+  // Typing a whole number or address must not jump the cursor back to Name after each character.
+  const dlg = page.getByRole("dialog");
+  await dlg.getByLabel("Name", { exact: true }).fill("Maitrik");
+  await dlg.getByLabel("Mobile number").pressSequentially("9876543210");
+  await dlg.getByLabel("Email").pressSequentially("maitrik@example.com");
+  await expect(dlg.getByLabel("Mobile number")).toHaveValue("9876543210");
+  await expect(dlg.getByLabel("Email")).toHaveValue("maitrik@example.com");
   await page.getByRole("button", { name: "Cancel" }).click();
   await page.goto("/app/settings/roles");
   await expect(page.getByRole("row", { name: /Sales and invoices Full Full Own only No access/ })).toBeVisible();
