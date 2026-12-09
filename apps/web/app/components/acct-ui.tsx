@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { createPortal } from "react-dom";
 import { Btn, Ico, usePop } from "./ds";
 
 /** Helpers shared by the stock and accounts screens (modal, drop-down filter, row menu, money and date formats). */
@@ -74,26 +75,58 @@ export function ModalActions({ onCancel, save, busy, disabled, onSave }: { onCan
   return <><Btn kind="secondary" onClick={onCancel}>Cancel</Btn><Btn busy={busy} disabled={disabled} onClick={onSave}>{save}</Btn></>;
 }
 
-/** Type to search, press a result to choose. `load` returns the matches for the typed text. */
+/** Type to search, press a result to choose. `load` returns the matches for the typed text. The list floats above the page (never clipped by a dialog), flips up when there is no room below, and works with the arrow keys. */
 export function Pick<T>({ label, value, load, text, onPick, onText, placeholder, hint }: { onText?: (t: string) => void; label: string; value: string; load: (q: string, signal: AbortSignal) => Promise<T[]>; text: (t: T) => ReactNode; onPick: (t: T) => void; placeholder?: string; hint?: ReactNode }) {
   const id = useId();
   const [q, setQ] = useState(value);
-  const [list, setList] = useState<T[]>([]);
+  const [list, setList] = useState<T[] | null>(null);
   const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number; max: number } | null>(null);
   const ac = useRef<AbortController | null>(null);
+  const box = useRef<HTMLSpanElement>(null);
+  const ul = useRef<HTMLUListElement>(null);
   useEffect(() => { setQ(value); }, [value]);
   useEffect(() => {
     if (!open) return;
     ac.current?.abort();
     const c = (ac.current = new AbortController());
-    const h = setTimeout(() => { load(q, c.signal).then(setList, () => undefined); }, 200);
+    const h = setTimeout(() => { load(q, c.signal).then((r) => { setList(r); setHi(0); }, () => undefined); }, 200);
     return () => { clearTimeout(h); c.abort(); };
   }, [q, open]);
+  const place = () => {
+    const r = box.current?.getBoundingClientRect();
+    if (!r) return;
+    const below = window.innerHeight - r.bottom - 16, above = r.top - 16;
+    const up = below < 200 && above > below;
+    setPos({ left: r.left, width: r.width, ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }), max: Math.max(140, Math.min(320, up ? above : below)) });
+  };
+  useEffect(() => {
+    if (!open) return;
+    place();
+    const f = (e: Event) => { if (!ul.current?.contains(e.target as Node)) place(); };
+    window.addEventListener("resize", f); window.addEventListener("scroll", f, true);
+    return () => { window.removeEventListener("resize", f); window.removeEventListener("scroll", f, true); };
+  }, [open, list]);
+  useEffect(() => { ul.current?.children[hi]?.scrollIntoView({ block: "nearest" }); }, [hi]);
+  const choose = (t: T) => { onPick(t); setOpen(false); };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); return; }
+    if (!open || !list?.length) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); setHi((i) => Math.min(list.length - 1, i + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setHi((i) => Math.max(0, i - 1)); }
+    else if (e.key === "Enter") { e.preventDefault(); const t = list[hi]; if (t !== undefined) choose(t); }
+  };
+  const show = open && pos && list !== null;
   return (
     <div className="fld combo2">
       <label htmlFor={id}>{label}</label>
-      <span className="box"><input id={id} role="combobox" aria-expanded={open} aria-autocomplete="list" autoComplete="off" value={q} placeholder={placeholder} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => { setQ(e.target.value); onText?.(e.target.value); setOpen(true); }} /><Ico n="chevron" size={16} className="box-i" /></span>
-      {open && list.length > 0 && <ul role="listbox" aria-label={label}>{list.map((t, i) => <li key={i} role="option" aria-selected={false} onMouseDown={(e) => { e.preventDefault(); onPick(t); setOpen(false); }}>{text(t)}</li>)}</ul>}
+      <span className="box" ref={box}><input id={id} role="combobox" aria-expanded={open} aria-autocomplete="list" autoComplete="off" value={q} placeholder={placeholder} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onKeyDown={onKey} onChange={(e) => { setQ(e.target.value); onText?.(e.target.value); setOpen(true); }} /><Ico n="chevron" size={16} className="box-i" /></span>
+      {show && createPortal(
+        <ul ref={ul} className="pick-list" role="listbox" aria-label={label} style={{ left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, maxHeight: pos.max }}>
+          {list.length === 0 ? <li className="pick-empty" role="presentation">No match. Keep typing, or use what you typed.</li>
+            : list.map((t, i) => <li key={i} role="option" aria-selected={i === hi} onMouseEnter={() => setHi(i)} onMouseDown={(e) => { e.preventDefault(); choose(t); }}>{text(t)}</li>)}
+        </ul>, document.body)}
       {hint && <span className="hint">{hint}</span>}
     </div>
   );
