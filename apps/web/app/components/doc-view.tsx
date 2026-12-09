@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { GST_STATES, whatsappLink, type Company, type DocKind, type SalesDoc } from "@dhagabook/shared";
-import { ApiError, sales, settings } from "../lib/api";
+import { ApiError, sales, settings, whatsapp } from "../lib/api";
 import { Btn, Card, Empty, LinkBtn, PageHead, Sel, Input, Area, Ico } from "./ds";
 import { CancelDialog } from "./cancel-dialog";
 import { QuickPay } from "./quick-pay";
@@ -71,7 +71,22 @@ function Share({ d, onClose }: { d: SalesDoc; onClose: () => void }) {
   const [msg, setMsg] = useState(`Hello, ${label} ${d.number} for ${rs(d.total)} is attached as a PDF.${d.dueDate && d.kind === "invoice" ? ` Payment is due on ${fmtDay(d.dueDate, true)}.` : ""} Thank you.`);
   const [done, setDone] = useState<string>();
   const [working, setWorking] = useState(false);
+  const s = useSession();
+  const [auto, setAuto] = useState(false), [failed, setFailed] = useState(false);
+  useEffect(() => { void whatsapp.status(s.team.id).then((x) => setAuto(x.connected), () => undefined); }, [s.team.id]);
+  /** With a connected business number the app sends the PDF itself. */
+  const sendAuto = async () => {
+    setWorking(true); setDone(undefined); setFailed(false);
+    try {
+      const pdf = await pagePdf();
+      const base64 = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] ?? ""); r.onerror = () => rej(r.error); r.readAsDataURL(pdf); });
+      await whatsapp.send(s.team.id, { to: to, text: msg, pdf: { filename: pdfName(d), base64 } });
+      setDone(`PDF sent to ${to} on WhatsApp.`);
+    } catch (e) { setFailed(true); setDone(e instanceof ApiError ? e.message : "Could not send. Check your connection and try again."); }
+    finally { setWorking(false); }
+  };
   const send = async () => {
+    if (how === "whatsapp" && auto && !failed) return sendAuto();
     const url = `${location.origin}${NAME[d.kind][2]}/${d.id}`;
     if (how === "whatsapp" || how === "pdf") {
       setWorking(true); setDone(undefined);
@@ -103,7 +118,7 @@ function Share({ d, onClose }: { d: SalesDoc; onClose: () => void }) {
           {(how === "whatsapp" || how === "email") && <Area label="Message" value={msg} onChange={(e) => setMsg(e.target.value)} />}
           {done && <p role="status" style={{ margin: 0 }}>{done}</p>}
         </div>
-        <div className="mdl-f"><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={working} onClick={() => void send()}>{how === "pdf" ? "Download" : how === "whatsapp" ? "Send PDF" : "Send"}</Btn></div>
+        <div className="mdl-f"><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={working} onClick={() => void send()}>{how === "pdf" ? "Download" : how === "whatsapp" ? (auto && !failed ? "Send PDF now" : "Send PDF") : "Send"}</Btn></div>
       </div>
     </div>
   );

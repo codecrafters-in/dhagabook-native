@@ -415,3 +415,23 @@ test("share on WhatsApp sends the PDF file itself where the device can share fil
   expect(shared.size).toBeGreaterThan(5000);
   expect(shared.text).toContain("INV-0451");
 });
+
+test("share: with a connected business number, Send PDF now sends the PDF from the app; a refusal is shown and the phone fallback appears", async ({ page }) => {
+  await boot(page);
+  const sent: { to: string; text: string; pdf?: { filename: string; base64: string } }[] = [];
+  let refuse = false;
+  await page.route("**/teams/t1/whatsapp", (r) => r.fulfill({ json: { connected: true, displayNumber: "+1 555 000 111", verifiedName: "Test Textiles", sentThisMonth: 0, recent: [] } }));
+  await page.route("**/teams/t1/whatsapp/send", (r) => { sent.push(r.request().postDataJSON()); return refuse ? r.fulfill({ status: 400, json: { message: "This customer has not messaged you in the last 24 hours." } }) : r.fulfill({ json: {} }); });
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full({ partyPhone: "98765 43210" }) }));
+  await page.goto("/app/invoices/d1");
+  await page.getByRole("button", { name: "Share" }).click();
+  const dlg = page.getByRole("dialog", { name: "Share INV-0451" });
+  await dlg.getByRole("button", { name: "Send PDF now" }).click();
+  await expect(dlg.getByText("PDF sent to 98765 43210 on WhatsApp.")).toBeVisible();
+  expect(sent[0]).toMatchObject({ to: "98765 43210", pdf: { filename: "INV-0451.pdf" } });
+  expect(Buffer.from(sent[0]!.pdf!.base64, "base64").subarray(0, 5).toString()).toBe("%PDF-");
+  refuse = true;
+  await dlg.getByRole("button", { name: "Send PDF now" }).click();
+  await expect(dlg.getByText(/24 hours/)).toBeVisible();
+  await expect(dlg.getByRole("button", { name: "Send PDF", exact: true })).toBeVisible();
+});
