@@ -10,6 +10,7 @@ import { QuickPay } from "./quick-pay";
 import { MakeBill } from "../app/e-way-bill/eway-list";
 import { gst } from "../lib/ext-api";
 import { fmtDay, rs, rs2 } from "./sales-bits";
+import { downloadBlob, paperToPdf, sharePdf } from "../lib/pdf";
 import { useSession } from "../app/session";
 
 const NAME: Record<DocKind, [string, string, string]> = {
@@ -18,6 +19,10 @@ const NAME: Record<DocKind, [string, string, string]> = {
 };
 const PAPER: Record<DocKind, string> = { invoice: "TAX INVOICE", quotation: "QUOTATION", order: "SALES ORDER", credit_note: "CREDIT NOTE", bill: "VENDOR BILL", debit_note: "DEBIT NOTE" };
 const n2 = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const pdfName = (d: SalesDoc) => `${d.number.replace(/[^\w.-]+/g, "-")}.pdf`;
+/** The PDF of what is drawn on this page, one page set per paper (GST, then CH on the print page). */
+const pagePdf = () => paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]);
 
 /** The printed document: company, party, items, tax, totals. Also used on the print page. */
 function Paper({ d, co }: { d: SalesDoc; co: Company | null }) {
@@ -60,18 +65,32 @@ function Paper({ d, co }: { d: SalesDoc; co: Company | null }) {
 }
 
 function Share({ d, onClose }: { d: SalesDoc; onClose: () => void }) {
-  const router = useRouter();
   const [how, setHow] = useState<"whatsapp" | "email" | "link" | "pdf">("whatsapp");
   const [to, setTo] = useState(d.partyPhone);
   const label = NAME[d.kind][0].toLowerCase();
-  const [msg, setMsg] = useState(`Hello, ${label} ${d.number} for ${rs(d.total)} is ready.${d.dueDate && d.kind === "invoice" ? ` Payment is due on ${fmtDay(d.dueDate, true)}.` : ""} Thank you.`);
+  const [msg, setMsg] = useState(`Hello, ${label} ${d.number} for ${rs(d.total)} is attached as a PDF.${d.dueDate && d.kind === "invoice" ? ` Payment is due on ${fmtDay(d.dueDate, true)}.` : ""} Thank you.`);
   const [done, setDone] = useState<string>();
-  const send = () => {
+  const [working, setWorking] = useState(false);
+  const send = async () => {
     const url = `${location.origin}${NAME[d.kind][2]}/${d.id}`;
-    if (how === "whatsapp") window.open(whatsappLink(to, msg), "_blank", "noopener");
-    else if (how === "email") window.location.href = `mailto:${to.includes("@") ? to : ""}?subject=${encodeURIComponent(`${NAME[d.kind][0]} ${d.number}`)}&body=${encodeURIComponent(msg)}`;
+    if (how === "whatsapp" || how === "pdf") {
+      setWorking(true); setDone(undefined);
+      // Opened now, while the click still counts, and pointed at WhatsApp once the PDF is ready (browsers block windows opened later).
+      const chat = how === "whatsapp" ? window.open("", "_blank") : null;
+      try {
+        const pdf = await pagePdf();
+        if (how === "pdf") { downloadBlob(pdf, pdfName(d)); onClose(); return; }
+        // On a phone the share sheet sends the PDF itself. A computer cannot attach a file through a link, so it gets the PDF and the chat.
+        if (await sharePdf(pdf, pdfName(d), msg)) { chat?.close(); onClose(); return; }
+        downloadBlob(pdf, pdfName(d));
+        if (chat) chat.location.href = whatsappLink(to, msg); else window.open(whatsappLink(to, msg), "_blank", "noopener");
+        setDone(`The PDF ${pdfName(d)} was saved to your downloads. WhatsApp is open: attach the PDF in the chat and press Send.`);
+      } catch { chat?.close(); setDone("Could not make the PDF. Try Print, then Save as PDF."); }
+      finally { setWorking(false); }
+      return;
+    }
+    if (how === "email") window.location.href = `mailto:${to.includes("@") ? to : ""}?subject=${encodeURIComponent(`${NAME[d.kind][0]} ${d.number}`)}&body=${encodeURIComponent(msg)}`;
     else if (how === "link") { void navigator.clipboard?.writeText(url); setDone("Link copied."); return; }
-    else router.push(`${NAME[d.kind][2]}/${d.id}/print`);
     onClose();
   };
   return (
@@ -84,7 +103,7 @@ function Share({ d, onClose }: { d: SalesDoc; onClose: () => void }) {
           {(how === "whatsapp" || how === "email") && <Area label="Message" value={msg} onChange={(e) => setMsg(e.target.value)} />}
           {done && <p role="status" style={{ margin: 0 }}>{done}</p>}
         </div>
-        <div className="mdl-f"><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn onClick={send}>Send</Btn></div>
+        <div className="mdl-f"><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={working} onClick={() => void send()}>{how === "pdf" ? "Download" : how === "whatsapp" ? "Send PDF" : "Send"}</Btn></div>
       </div>
     </div>
   );
@@ -98,13 +117,14 @@ function Inner({ kind }: { kind: DocKind }) {
   const [d, setD] = useState<SalesDoc | null>(null);
   const [co, setCo] = useState<Company | null>(null);
   const [error, setError] = useState<string>();
-  const [share, setShare] = useState(false), [cancel, setCancel] = useState(false);
+  const [share, setShare] = useState(false), [cancel, setCancel] = useState(false), [pdfBusy, setPdfBusy] = useState(false);
   const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]); const [godownId, setGodown] = useState("");
   const [busy, setBusy] = useState(false);
   const [eway, setEway] = useState<SalesDoc | null>(null), [ewayNo, setEwayNo] = useState<Record<string, string>>({});
   const [pay, setPay] = useState<SalesDoc | null>(null), [linked, setLinked] = useState<SalesDoc | null>(null);
   const key = useRef(crypto.randomUUID());
   const bill = kind === "bill" || kind === "debit_note";
+  const downloadPdf = async () => { if (!d) return; setPdfBusy(true); try { downloadBlob(await pagePdf(), pdfName(d)); } catch { setError("Could not make the PDF. Try Print, then Save as PDF."); } finally { setPdfBusy(false); } };
   const load = useCallback(() => (bill ? sales.getBill(s.team.id, id) : sales.get(s.team.id, id)).then(setD, (e) => setError(e instanceof ApiError ? e.message : "Could not load.")), [s.team.id, id, bill]);
   useEffect(() => { void load(); void settings.company(s.team.id).then(setCo, () => undefined); void settings.masters(s.team.id, "godowns").then((g) => { setGodowns(g); setGodown(g[0]?.id ?? ""); }, () => undefined); }, [load, s.team.id]);
   useEffect(() => { if (d && sp.get("share") === "1") setShare(true); if (d && sp.get("print") === "1") r.replace(`${NAME[d.kind][2]}/${d.id}/print`); }, [d, sp, r]);
@@ -145,7 +165,7 @@ function Inner({ kind }: { kind: DocKind }) {
       <PageHead title={d.number} sub={sub} crumbs={[{ label: many, href: base }, { label: d.number }]}>
         {edit && s.can("sales", "edit") && <LinkBtn kind="secondary" href={`${base}/new?edit=${d.id}`}>Edit</LinkBtn>}
         <LinkBtn kind="secondary" href={`${base}/${d.id}/print`}>Print</LinkBtn>
-        <LinkBtn kind="secondary" href={`${base}/${d.id}/print`}>Download PDF</LinkBtn>
+        <Btn kind="secondary" busy={pdfBusy} onClick={() => void downloadPdf()}>Download PDF</Btn>
         <Btn onClick={() => setShare(true)}>Share</Btn>
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}
@@ -212,7 +232,7 @@ export function DocPrint() {
   if (!docs) return <Empty>Loading…</Empty>;
   return (
     <div className="print-root">
-      <p className="no-print"><Btn onClick={() => window.print()} icon="print">Print / save as PDF</Btn></p>
+      <p className="no-print" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><Btn onClick={() => window.print()} icon="print">Print</Btn><Btn kind="secondary" onClick={() => void paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]).then((b) => downloadBlob(b, pdfName(docs[0]!)))}>Download PDF</Btn></p>
       {docs.map((d) => <div key={d.id} className="print-page"><Paper d={d} co={co} /></div>)}
     </div>
   );
