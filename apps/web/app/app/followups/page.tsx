@@ -54,6 +54,7 @@ export default function Followups() {
   );
 }
 
+type PartyHit = { name: string; sub: string; tag: string };
 function FuForm({ row, onClose, onSaved }: { row?: FollowupRow; onClose: () => void; onSaved: () => void }) {
   const s = useSession();
   const leads = useLoad(() => crm.leads(s.team.id), [s.team.id]);
@@ -67,8 +68,9 @@ function FuForm({ row, onClose, onSaved }: { row?: FollowupRow; onClose: () => v
   return (
     <Modal title={row ? "Edit follow-up" : "Add follow-up"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
       <div className="fgrid">
-        <Pick label="Party" value={f.partyName} placeholder="Type a customer or lead name" text={(n: string) => n} onText={(t) => setF((x) => ({ ...x, partyName: t }))} onPick={(n: string) => setF((x) => ({ ...x, partyName: n }))}
-          load={async (t, sig) => { const k = t.trim().toLowerCase(); const ps = (await parties.list(s.team.id, { q: t.trim() }, sig)).items.map((p) => p.name); const ls = (leads.data ?? []).map((l) => l.name).filter((n) => !k || n.toLowerCase().includes(k)); return [...new Set([...ps, ...ls])].slice(0, 8); }} />
+        <Pick<PartyHit> label="Party" value={f.partyName} placeholder="Type a customer or lead name" onText={(t) => setF((x) => ({ ...x, partyName: t }))} onPick={(h) => setF((x) => ({ ...x, partyName: h.name }))}
+          text={(h) => <><span className="pk-main"><span className="pk-name">{h.name}</span>{h.sub && <span className="pk-sub">{h.sub}</span>}</span><span className="pk-tag">{h.tag}</span></>}
+          load={async (t, sig) => { const k = t.trim().toLowerCase(); const ps: PartyHit[] = (await parties.list(s.team.id, { q: t.trim() }, sig)).items.map((p) => ({ name: p.name, sub: [p.phone, p.city].filter(Boolean).join(" · "), tag: p.kinds.includes("customer") ? "Customer" : p.kinds.includes("vendor") ? "Vendor" : "Party" })); const ls: PartyHit[] = (leads.data ?? []).filter((l) => !k || l.name.toLowerCase().includes(k)).map((l) => ({ name: l.name, sub: "", tag: "Lead" })); const seen = new Set<string>(); return [...ps, ...ls].filter((h) => !seen.has(h.name) && seen.add(h.name)).slice(0, 12); }} />
         <Sel label="Lead" value={f.leadId} onChange={(e) => { const l = leads.data?.find((x) => x.id === e.target.value); setF({ ...f, leadId: e.target.value, partyName: f.partyName || l?.name || "" }); }}><option value="">Not a lead</option>{leads.data?.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Sel>
         <Input label="When" type="datetime-local" value={f.dueAt} onChange={(e) => setF({ ...f, dueAt: e.target.value })} />
         <Sel label="Type" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as "call" | "reminder" })}><option value="call">Call</option><option value="reminder">Payment reminder</option></Sel>

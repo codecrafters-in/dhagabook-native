@@ -26,3 +26,24 @@ test("leads and follow-ups", async ({ page }) => {
   await expect.poll(() => patch).toContain('"done":true');
   await clean(page);
 });
+
+test("follow-up party picker floats above the dialog, shows details, and works with the keyboard", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/leads", (r) => r.fulfill({ json: [] }));
+  await page.route("**/teams/t1/followups", (r) => r.fulfill({ json: [] }));
+  await page.route("**/teams/t1/reports/ageing*", (r) => r.fulfill({ json: [] }));
+  const items = Array.from({ length: 14 }, (_, i) => ({ id: `p${i}`, name: `Test Customer ${i + 1}`, kinds: ["customer"], phone: `98765 4000${i}`, city: "Surat", gstin: "", archived: false }));
+  await page.route("**/teams/t1/parties?*", (r) => r.fulfill({ json: { items, nextCursor: null } }));
+  await page.goto("/app/followups");
+  await page.getByRole("button", { name: /Add follow-up/ }).first().click();
+  const box = page.getByRole("combobox", { name: "Party" });
+  await box.click();
+  const list = page.getByRole("listbox", { name: "Party" });
+  await expect(list.getByRole("option").first()).toContainText("Surat");
+  await expect(list.getByRole("option").first()).toContainText("Customer");
+  const lb = await list.boundingBox();
+  expect(lb && lb.height > 100 && lb.height <= 330).toBeTruthy();
+  await box.press("ArrowDown"); await box.press("Enter");
+  await expect(box).toHaveValue("Test Customer 2");
+  await expect(list).toBeHidden();
+});
