@@ -39,7 +39,7 @@ afterAll(async () => { await api.app.close(); graph.close(); delete process.env.
 describe("WhatsApp broadcast", () => {
   let tplId = "", bid = "";
   it("sets up an approved marketing template and 30 customers (2 without phone, 1 opted out, 1 in Mumbai)", async () => {
-    tplId = (await api.call<WhatsappTemplate>("POST", `${W()}/templates`, { token: o.token, body: { name: "new_arrivals", language: "en", category: "MARKETING", headerText: "", body: "Hello {{1}}, new designs are in. {{2}}", footer: "", examples: ["A", "B"] } })).body.id;
+    tplId = (await api.call<WhatsappTemplate>("POST", `${W()}/templates`, { token: o.token, body: { name: "new_arrivals", language: "en", category: "MARKETING", headerText: "", body: "Hello {{1}}, new designs are in. {{2}} Thank you.", footer: "", examples: ["A", "B"] } })).body.id;
     await admin("UPDATE whatsapp_templates SET status = 'approved' WHERE id = $1", [tplId]);
     for (let i = 0; i < 26; i++) await party(`Cust ${String(i).padStart(2, "0")}`, `98000${String(10000 + i)}`);
     await party("Mumbai Co", "9811111111", "Mumbai"); await party("No Phone 1", ""); await party("No Phone 2", ""); await party("Opted Out", "9822222222");
