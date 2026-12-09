@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import type { AgeingRow, FollowupRow } from "@dhagabook/shared";
+import { whatsappLink, type AgeingRow, type FollowupRow } from "@dhagabook/shared";
 import { Pick } from "../../components/acct-ui";
 import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
 import { parties } from "../../lib/api";
@@ -87,7 +87,6 @@ const oldest = (r: AgeingRow) => (r.d90 > 0 ? "Over 90 days" : r.d61_90 > 0 ? "6
 const text = (name: string, co: string, amt: number, lv: number) => lv === 1 ? `Hello ${name}, a gentle reminder from ${co}: ${rs(amt)} on your account is overdue. Please arrange the payment. Thank you.`
   : lv === 2 ? `Hello ${name}, ${rs(amt)} on your account with ${co} is overdue by more than 30 days. Please pay this week, or tell us the date you will pay.`
   : `Hello ${name}, final reminder from ${co}: ${rs(amt)} has been overdue for more than 60 days. Please clear it now. Further supplies may be held until it is paid.`;
-const digits = (p: string) => p.replace(/\D/g, "").slice(-10);
 
 /** Payment follow-ups, the way the books chase dues: customers with overdue GST invoices, a level by how late, last contact, and the date they promised. CH dues are never chased here. */
 function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promise<unknown> | void }) {
@@ -114,8 +113,7 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
     } catch (e) { setErr(errMsg(e)); }
   };
   const wa = (r: (typeof rows)[number]) => {
-    const ph = digits(phones[r.partyId] ?? "");
-    window.open(`https://wa.me/${ph ? `91${ph}` : ""}?text=${encodeURIComponent(text(r.name, s.team.name, r.over, r.lv))}`, "_blank", "noopener");
+    window.open(whatsappLink(phones[r.partyId], text(r.name, s.team.name, r.over, r.lv)), "_blank", "noopener");
     void log(r, "reminder", `${LEVELS[r.lv]![0]} reminder sent on WhatsApp, ${rs(r.over)} overdue`);
   };
   return (

@@ -152,6 +152,10 @@ test("integrations are saved but clearly marked not connected", async ({ page })
   }
   await page.goto("/app/settings/whatsapp");
   await expect(page.getByText("Every 7 days")).toBeVisible();
+  await expect(page.getByText("Send a test message", { exact: true })).not.toHaveAttribute("href", /.+/);
+  await page.getByLabel("WhatsApp number").fill("098765 43210");
+  await expect(page.getByText("Opens chat with +919876543210")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Send a test message" })).toHaveAttribute("href", /^https:\/\/wa\.me\/919876543210\?text=/);
   await page.goto("/app/settings/language");
   for (const l of ["English", "ગુજરાતી", "हिन्दी", "मराठी", "ਪੰਜਾਬੀ", "বাংলা", "ଓଡ଼ିଆ", "తెలుగు", "ಕನ್ನಡ", "தமிழ்", "മലയാളം"]) await expect(page.getByRole("button", { name: l, exact: true })).toBeVisible();
   await page.goto("/app/settings/branding");

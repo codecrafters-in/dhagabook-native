@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Linking } from "react-native";
 import { router } from "expo-router";
-import type { AccountInfo, OpenBill, PartyListItem } from "@dhagabook/shared";
+import { whatsappLink, type AccountInfo, type OpenBill, type PartyListItem } from "@dhagabook/shared";
 import { api, idemKey } from "../lib/client";
 import { useDebounced, useLoad } from "../lib/hooks";
 import { rupees, shortDate } from "../lib/format";
@@ -30,8 +30,7 @@ export default function Payment() {
       if (!acc) throw new Error("Add a cash or bank account on the web app first.");
       await api.post("/payments", { kind: "receipt", mode, partyId: party.id, accountId: acc.id, amount: Number(amount), book: "gst" }, idemKey());
       if (thanks && party.phone) {
-        const p = party.phone.replace(/\D/g, "");
-        void Linking.openURL(`https://wa.me/${p.length === 10 ? `91${p}` : p}?text=${encodeURIComponent(`Thank you for your payment of ${rupees(Number(amount))}.`)}`);
+        void Linking.openURL(whatsappLink(party.phone, `Thank you for your payment of ${rupees(Number(amount))}.`));
       }
       router.replace("/home");
     } catch (x) { setError((x as Error).message); } finally { setBusy(false); }

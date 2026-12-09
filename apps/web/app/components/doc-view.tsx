@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { GST_STATES, type Company, type DocKind, type SalesDoc } from "@dhagabook/shared";
+import { GST_STATES, whatsappLink, type Company, type DocKind, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, sales, settings } from "../lib/api";
 import { Btn, Card, Empty, LinkBtn, PageHead, Sel, Input, Area, Ico } from "./ds";
 import { CancelDialog } from "./cancel-dialog";
@@ -18,7 +18,6 @@ const NAME: Record<DocKind, [string, string, string]> = {
 };
 const PAPER: Record<DocKind, string> = { invoice: "TAX INVOICE", quotation: "QUOTATION", order: "SALES ORDER", credit_note: "CREDIT NOTE", bill: "VENDOR BILL", debit_note: "DEBIT NOTE" };
 const n2 = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const digits = (p: string) => p.replace(/\D/g, "").slice(-10);
 
 /** The printed document: company, party, items, tax, totals. Also used on the print page. */
 function Paper({ d, co }: { d: SalesDoc; co: Company | null }) {
@@ -69,7 +68,7 @@ function Share({ d, onClose }: { d: SalesDoc; onClose: () => void }) {
   const [done, setDone] = useState<string>();
   const send = () => {
     const url = `${location.origin}${NAME[d.kind][2]}/${d.id}`;
-    if (how === "whatsapp") window.open(`https://wa.me/${digits(to) ? `91${digits(to)}` : ""}?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
+    if (how === "whatsapp") window.open(whatsappLink(to, msg), "_blank", "noopener");
     else if (how === "email") window.location.href = `mailto:${to.includes("@") ? to : ""}?subject=${encodeURIComponent(`${NAME[d.kind][0]} ${d.number}`)}&body=${encodeURIComponent(msg)}`;
     else if (how === "link") { void navigator.clipboard?.writeText(url); setDone("Link copied."); return; }
     else router.push(`${NAME[d.kind][2]}/${d.id}/print`);
@@ -161,7 +160,7 @@ function Inner({ kind }: { kind: DocKind }) {
               {d.kind === "invoice" && live && s.can("sales", "create") && (ewayNo[d.number] ? <span className="muted">e-Way bill: {ewayNo[d.number]}</span> : <Btn kind="secondary" onClick={() => setEway(d)}>Make e-way bill</Btn>)}
               {d.kind === "invoice" && live && s.can("sales", "create") && <LinkBtn kind="secondary" href={`/app/credit-notes/new?invoice=${d.id}`}>Make credit note</LinkBtn>}
               {d.kind === "bill" && live && s.can("purchase", "create") && <LinkBtn kind="secondary" href={`/app/debit-notes/new?bill=${d.id}`}>Make debit note</LinkBtn>}
-              {d.kind === "invoice" && live && d.outstanding > 0 && <a className="btn secondary" target="_blank" rel="noreferrer" href={`https://wa.me/${digits(d.partyPhone) ? `91${digits(d.partyPhone)}` : ""}?text=${encodeURIComponent(rem)}`}>Send reminder on WhatsApp</a>}
+              {d.kind === "invoice" && live && d.outstanding > 0 && <a className="btn secondary" target="_blank" rel="noreferrer" href={whatsappLink(d.partyPhone, rem)}>Send reminder on WhatsApp</a>}
               {d.kind === "quotation" && d.status === "draft" && s.can("sales", "create") && <><Btn busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and invoice</Btn><Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.convert(s.team.id, d.id, {}, key.current), true)}>Convert to order only</Btn></>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && godowns.length > 1 && <Sel label="Goods leave from" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && <Btn busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Invoice and deliver{d.chPercent ? " (with CH bill)" : ""}</Btn>}

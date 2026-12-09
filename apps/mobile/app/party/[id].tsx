@@ -1,6 +1,6 @@
 import { Linking } from "react-native";
 import { useLocalSearchParams } from "expo-router";
-import type { PartyDetail, SalesDocPage } from "@dhagabook/shared";
+import { whatsappLink, type PartyDetail, type SalesDocPage } from "@dhagabook/shared";
 import { api } from "../../lib/client";
 import { setParty } from "../../lib/cart";
 import { useLoad } from "../../lib/hooks";
@@ -37,7 +37,7 @@ export default function Party() {
               ))}
             </Card>
             <Button kind="ghost" label="Call" disabled={!phone} onPress={() => void Linking.openURL(`tel:${phone}`)} />
-            <Button kind="ghost" label="Remind" disabled={!phone} onPress={() => void Linking.openURL(`https://wa.me/${phone.length === 10 ? `91${phone}` : phone}?text=${encodeURIComponent(`Hello ${p.name}, a gentle reminder: ${rupees(p.owes)} is pending.`)}`)} />
+            <Button kind="ghost" label="Remind" disabled={!phone} onPress={() => void Linking.openURL(whatsappLink(p.phone, `Hello ${p.name}, a gentle reminder: ${rupees(p.owes)} is pending.`))} />
             <Button label="Bill" onPress={() => { setParty({ id: p.id, name: p.name }); go("/quick-sale"); }} />
             {p.owes > 0 ? <Badge tone="warn" label={`${rupees(p.owes)} to receive`} /> : null}
           </>

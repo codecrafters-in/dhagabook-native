@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { GST_STATES, type ItemBought, type LedgerRow, type PartyDetail, type PaymentItem } from "@dhagabook/shared";
+import { GST_STATES, whatsappLink, type ItemBought, type LedgerRow, type PartyDetail, type PaymentItem } from "@dhagabook/shared";
 import { ApiError, parties, payments } from "../../../lib/api";
 import { Area, Btn, Card, Empty, Ico, Kpi, LinkBtn, PageHead, Seg, TabsBar, Tbl } from "../../../components/ds";
 import { useSession } from "../../session";
@@ -34,7 +34,7 @@ export default function PartyPage() {
   const left = p.creditLimit > 0 ? Math.max(0, p.creditLimit - p.owes) : null;
   const statement = `${p.name}: balance ${rupee(owes)} as on ${longDate(new Date().toISOString().slice(0, 10))}.`;
   const invoices = (led?.rows ?? []).filter((x) => x.kind === "invoice" || x.kind === "bill" || x.kind === "credit_note" || x.kind === "debit_note");
-  const wa = `https://wa.me/${p.phone.replace(/\D/g, "").slice(-10) ? "91" + p.phone.replace(/\D/g, "").slice(-10) : ""}?text=${encodeURIComponent(statement)}`;
+  const wa = whatsappLink(p.phone, statement);
   async function del() { if (!confirm("Delete this party?")) return; try { await parties.remove(s.team.id, id); r.push("/app/customers"); } catch (x) { setError(x instanceof ApiError ? x.message : "Could not delete."); } }
   return (
     <>
