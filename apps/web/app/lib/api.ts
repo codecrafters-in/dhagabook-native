@@ -1,6 +1,6 @@
 import type { DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, DayBook, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
-import type { AutoEvent, WhatsappAutoRule, WhatsappAutoRun, WhatsappAutoState, WhatsappConversation, WhatsappStatus, WhatsappTemplate, WhatsappThread } from "@dhagabook/shared";
+import type { WhatsappAudienceEstimate, WhatsappBroadcast, WhatsappBroadcastDetail, AutoEvent, WhatsappAutoRule, WhatsappAutoRun, WhatsappAutoState, WhatsappConversation, WhatsappStatus, WhatsappTemplate, WhatsappThread } from "@dhagabook/shared";
 import type { StockMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferRow } from "@dhagabook/shared";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -278,6 +278,14 @@ export const whatsapp = {
   runAutomation: (tid: string) => api<WhatsappAutoRun>(`/teams/${tid}/whatsapp/automation/run`, { method: "POST", auth: true }),
   retryQueue: (tid: string, id: string) => api(`/teams/${tid}/whatsapp/automation/queue/${id}/retry`, { method: "POST", auth: true }),
   share: (tid: string, peer: string, items: { productId: string; caption: string }[]) => api<WhatsappThread & { sent: number }>(`/teams/${tid}/whatsapp/conversations/${peer}/share`, { body: { items }, auth: true }),
+  broadcasts: (tid: string) => api<WhatsappBroadcast[]>(`/teams/${tid}/whatsapp/broadcasts`, { auth: true }),
+  estimate: (tid: string, kind: string, city: string) => api<WhatsappAudienceEstimate>(`/teams/${tid}/whatsapp/broadcasts/estimate?kind=${kind}&city=${encodeURIComponent(city)}`, { auth: true }),
+  createBroadcast: (tid: string, body: { name: string; templateId: string; vars: { source: "name" | "text"; text: string }[]; audience: { kind: string; city: string; partyIds: string[] } }) => api<WhatsappBroadcastDetail>(`/teams/${tid}/whatsapp/broadcasts`, { body, auth: true }),
+  broadcast: (tid: string, id: string, status = "") => api<WhatsappBroadcastDetail>(`/teams/${tid}/whatsapp/broadcasts/${id}?status=${status}`, { auth: true }),
+  sendBroadcast: (tid: string, id: string, scheduledAt: string | null) => api<WhatsappBroadcastDetail>(`/teams/${tid}/whatsapp/broadcasts/${id}/send`, { body: { scheduledAt }, auth: true }),
+  continueBroadcast: (tid: string, id: string) => api<WhatsappBroadcastDetail>(`/teams/${tid}/whatsapp/broadcasts/${id}/continue`, { method: "POST", auth: true }),
+  cancelBroadcast: (tid: string, id: string) => api<WhatsappBroadcastDetail>(`/teams/${tid}/whatsapp/broadcasts/${id}/cancel`, { method: "POST", auth: true }),
+  resendFailed: (tid: string, id: string) => api<WhatsappBroadcastDetail>(`/teams/${tid}/whatsapp/broadcasts/${id}/resend-failed`, { method: "POST", auth: true }),
   send: (tid: string, body: { to: string; text: string; pdf?: { filename: string; base64: string } }) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/send`, { body, auth: true }).then(refusal),
 };
 export const sales = {

@@ -83,3 +83,19 @@ export function designCaption(p: { designNo: string; name: string; price: number
   const more = [p.colours ? `${p.colours} colour${p.colours === 1 ? "" : "s"}` : "", p.sizes ? `${p.sizes} size${p.sizes === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
   return [note.trim(), `${p.designNo} ${p.name}`.trim(), price, more].filter(Boolean).join("\n");
 }
+
+// ---- Broadcast ----
+export const BROADCAST_PRICE_RS = 0.86; // about what Meta charges per marketing message in India; shown as an estimate only
+export const WhatsappAudienceSchema = z.object({ kind: z.enum(["customer", "vendor", "agent"]).default("customer"), city: z.string().trim().max(60).default(""), partyIds: z.array(z.string().uuid()).max(2000).default([]) });
+export const WhatsappBroadcastSchema = z.object({
+  name: z.string().trim().min(1, "Give the broadcast a name").max(80),
+  templateId: z.string().uuid("Choose a template"),
+  vars: z.array(z.object({ source: z.enum(["name", "text"]), text: z.string().trim().max(200).default("") })).max(10).default([]),
+  audience: WhatsappAudienceSchema,
+});
+export const WhatsappBroadcastSendSchema = z.object({ scheduledAt: z.string().datetime().nullable().default(null) });
+export interface WhatsappAudienceEstimate { total: number; sendable: number; noPhone: number; optedOut: number; costRs: number }
+export interface WhatsappBroadcastCounts { queued: number; sent: number; delivered: number; read: number; failed: number; skipped: number }
+export interface WhatsappBroadcast { id: string; name: string; templateName: string; status: "draft" | "scheduled" | "sending" | "done" | "cancelled"; scheduledAt: string | null; createdAt: string; finishedAt: string | null; total: number; counts: WhatsappBroadcastCounts }
+export interface WhatsappBroadcastItem { id: string; partyName: string; peer: string; status: "queued" | "sent" | "delivered" | "read" | "failed" | "skipped"; error: string }
+export interface WhatsappBroadcastDetail extends WhatsappBroadcast { items: WhatsappBroadcastItem[]; moreItems: boolean; vars: { source: "name" | "text"; text: string }[]; audience: { kind: string; city: string } }

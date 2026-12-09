@@ -1,18 +1,19 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, StreamableFile } from "@nestjs/common";
-import { WhatsappChatSendSchema, WhatsappConnectSchema, WhatsappAutoRuleSchema, AUTO_EVENTS, type AutoEvent, WhatsappOptOutSchema, WhatsappShareSchema, WhatsappTemplateSchema, WhatsappTemplateSendSchema, WhatsappSecretSchema, WhatsappSendSchema, WhatsappTestSchema } from "@dhagabook/shared";
+import { WhatsappChatSendSchema, WhatsappConnectSchema, WhatsappAutoRuleSchema, AUTO_EVENTS, type AutoEvent, WhatsappAudienceSchema, WhatsappBroadcastSchema, WhatsappBroadcastSendSchema, WhatsappOptOutSchema, WhatsappShareSchema, WhatsappTemplateSchema, WhatsappTemplateSendSchema, WhatsappSecretSchema, WhatsappSendSchema, WhatsappTestSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
 import { parse } from "../common/zod";
 import { WhatsappInboxService } from "./inbox.service";
 import { WhatsappAutomationService } from "./automation.service";
+import { WhatsappBroadcastService } from "./broadcast.service";
 import { WhatsappTemplatesService } from "./templates.service";
 import { WhatsappService } from "./whatsapp.service";
 
 @Controller("teams/:tid/whatsapp")
 @TeamScoped()
 export class WhatsappController {
-  constructor(private readonly wa: WhatsappService, private readonly inbox: WhatsappInboxService, private readonly tpl: WhatsappTemplatesService, private readonly auto: WhatsappAutomationService) {}
+  constructor(private readonly wa: WhatsappService, private readonly inbox: WhatsappInboxService, private readonly tpl: WhatsappTemplatesService, private readonly auto: WhatsappAutomationService, private readonly bc: WhatsappBroadcastService) {}
   @TenantResource() @Can("settings", "view") @Get("status") status() { return this.wa.status(); }
   @TenantResource() @Can("settings", "edit") @Put("connection") connect(@Req() r: AuthedRequest, @Body() b: unknown) { return this.wa.connect(r.auth.userId, parse(WhatsappConnectSchema, b)); }
   @TenantResource() @Can("settings", "view") @Get("optouts") optouts() { return this.wa.optouts(); }
@@ -67,4 +68,14 @@ export class WhatsappController {
     const p = this.peer(peer), r = await this.wa.shareProducts(p, parse(WhatsappShareSchema, b).items);
     return { ...(await this.inbox.thread(p)), sent: r.sent, ...(r.error ? { error: r.error } : {}) };
   }
+
+  // ---- Broadcast ----
+  @TenantResource() @Can("crm", "view") @Get("broadcasts") broadcasts() { return this.bc.list(); }
+  @TenantResource() @Can("crm", "view") @Get("broadcasts/estimate") estimate(@Query("kind") kind?: string, @Query("city") city?: string) { return this.bc.estimate(parse(WhatsappAudienceSchema, { kind: kind || "customer", city: city ?? "" })); }
+  @TenantResource() @Can("crm", "create") @Post("broadcasts") createBroadcast(@Req() r: AuthedRequest, @Body() b: unknown) { return this.bc.create(r.auth.userId, parse(WhatsappBroadcastSchema, b)); }
+  @TenantResource() @Can("crm", "view") @Get("broadcasts/:id") broadcast(@Param("id", new ParseUUIDPipe()) id: string, @Query("status") status?: string) { return this.bc.get(id, status ?? ""); }
+  @TenantResource() @Can("crm", "create") @Post("broadcasts/:id/send") @HttpCode(200) sendBroadcast(@Param("id", new ParseUUIDPipe()) id: string, @Body() b: unknown) { return this.bc.send(id, parse(WhatsappBroadcastSendSchema, b ?? {}).scheduledAt); }
+  @TenantResource() @Can("crm", "create") @Post("broadcasts/:id/continue") @HttpCode(200) continueBroadcast(@Param("id", new ParseUUIDPipe()) id: string) { return this.bc.step(id); }
+  @TenantResource() @Can("crm", "edit") @Post("broadcasts/:id/cancel") @HttpCode(200) cancelBroadcast(@Param("id", new ParseUUIDPipe()) id: string) { return this.bc.cancel(id); }
+  @TenantResource() @Can("crm", "create") @Post("broadcasts/:id/resend-failed") @HttpCode(200) resendBroadcast(@Param("id", new ParseUUIDPipe()) id: string) { return this.bc.resendFailed(id); }
 }
