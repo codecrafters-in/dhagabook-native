@@ -7,13 +7,14 @@ import { parse } from "../common/zod";
 import { WhatsappInboxService } from "./inbox.service";
 import { WhatsappAutomationService } from "./automation.service";
 import { WhatsappBroadcastService } from "./broadcast.service";
+import { WhatsappHealthService } from "./health.service";
 import { WhatsappTemplatesService } from "./templates.service";
 import { WhatsappService } from "./whatsapp.service";
 
 @Controller("teams/:tid/whatsapp")
 @TeamScoped()
 export class WhatsappController {
-  constructor(private readonly wa: WhatsappService, private readonly inbox: WhatsappInboxService, private readonly tpl: WhatsappTemplatesService, private readonly auto: WhatsappAutomationService, private readonly bc: WhatsappBroadcastService) {}
+  constructor(private readonly wa: WhatsappService, private readonly inbox: WhatsappInboxService, private readonly tpl: WhatsappTemplatesService, private readonly auto: WhatsappAutomationService, private readonly bc: WhatsappBroadcastService, private readonly hl: WhatsappHealthService) {}
   @TenantResource() @Can("settings", "view") @Get("status") status() { return this.wa.status(); }
   @TenantResource() @Can("settings", "edit") @Put("connection") connect(@Req() r: AuthedRequest, @Body() b: unknown) { return this.wa.connect(r.auth.userId, parse(WhatsappConnectSchema, b)); }
   @TenantResource() @Can("settings", "view") @Get("optouts") optouts() { return this.wa.optouts(); }
@@ -78,4 +79,8 @@ export class WhatsappController {
   @TenantResource() @Can("crm", "create") @Post("broadcasts/:id/continue") @HttpCode(200) continueBroadcast(@Param("id", new ParseUUIDPipe()) id: string) { return this.bc.step(id); }
   @TenantResource() @Can("crm", "edit") @Post("broadcasts/:id/cancel") @HttpCode(200) cancelBroadcast(@Param("id", new ParseUUIDPipe()) id: string) { return this.bc.cancel(id); }
   @TenantResource() @Can("crm", "create") @Post("broadcasts/:id/resend-failed") @HttpCode(200) resendBroadcast(@Param("id", new ParseUUIDPipe()) id: string) { return this.bc.resendFailed(id); }
+
+  // ---- Health ----
+  @TenantResource() @Can("crm", "view") @Get("health") health() { return this.hl.health(); }
+  @TenantResource() @Can("crm", "create") @Post("messages/:id/resend") @HttpCode(200) resend(@Param("id", new ParseUUIDPipe()) id: string) { return this.hl.resend(id); }
 }

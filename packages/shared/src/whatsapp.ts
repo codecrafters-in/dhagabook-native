@@ -99,3 +99,14 @@ export interface WhatsappBroadcastCounts { queued: number; sent: number; deliver
 export interface WhatsappBroadcast { id: string; name: string; templateName: string; status: "draft" | "scheduled" | "sending" | "done" | "cancelled"; scheduledAt: string | null; createdAt: string; finishedAt: string | null; total: number; counts: WhatsappBroadcastCounts }
 export interface WhatsappBroadcastItem { id: string; partyName: string; peer: string; status: "queued" | "sent" | "delivered" | "read" | "failed" | "skipped"; error: string }
 export interface WhatsappBroadcastDetail extends WhatsappBroadcast { items: WhatsappBroadcastItem[]; moreItems: boolean; vars: { source: "name" | "text"; text: string }[]; audience: { kind: string; city: string } }
+
+// ---- Health ----
+export const TIER_LIMIT: Record<string, { label: string; perDay: number | null }> = {
+  TIER_50: { label: "50 customers a day", perDay: 50 }, TIER_250: { label: "250 customers a day", perDay: 250 }, TIER_1K: { label: "1,000 customers a day", perDay: 1000 },
+  TIER_2K: { label: "2,000 customers a day", perDay: 2000 }, TIER_10K: { label: "10,000 customers a day", perDay: 10000 }, TIER_100K: { label: "100,000 customers a day", perDay: 100000 }, TIER_UNLIMITED: { label: "No daily limit", perDay: null },
+};
+export interface WhatsappFailure { id: string; peer: string; partyName: string | null; kind: string; body: string; error: string; at: string; canResend: boolean }
+export interface WhatsappHealth {
+  connected: boolean; quality: "GREEN" | "YELLOW" | "RED" | "UNKNOWN"; tier: string; tierLabel: string; perDay: number | null; error: string | null;
+  stats: { sent: number; delivered: number; read: number; failed: number; received: number }; failures: WhatsappFailure[];
+}

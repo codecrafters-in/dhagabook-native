@@ -1,6 +1,6 @@
 import type { DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, DayBook, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
-import type { WhatsappAudienceEstimate, WhatsappBroadcast, WhatsappBroadcastDetail, AutoEvent, WhatsappAutoRule, WhatsappAutoRun, WhatsappAutoState, WhatsappConversation, WhatsappStatus, WhatsappTemplate, WhatsappThread } from "@dhagabook/shared";
+import type { WhatsappHealth, WhatsappAudienceEstimate, WhatsappBroadcast, WhatsappBroadcastDetail, AutoEvent, WhatsappAutoRule, WhatsappAutoRun, WhatsappAutoState, WhatsappConversation, WhatsappStatus, WhatsappTemplate, WhatsappThread } from "@dhagabook/shared";
 import type { StockMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferRow } from "@dhagabook/shared";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -286,6 +286,8 @@ export const whatsapp = {
   continueBroadcast: (tid: string, id: string) => api<WhatsappBroadcastDetail>(`/teams/${tid}/whatsapp/broadcasts/${id}/continue`, { method: "POST", auth: true }),
   cancelBroadcast: (tid: string, id: string) => api<WhatsappBroadcastDetail>(`/teams/${tid}/whatsapp/broadcasts/${id}/cancel`, { method: "POST", auth: true }),
   resendFailed: (tid: string, id: string) => api<WhatsappBroadcastDetail>(`/teams/${tid}/whatsapp/broadcasts/${id}/resend-failed`, { method: "POST", auth: true }),
+  health: (tid: string) => api<WhatsappHealth>(`/teams/${tid}/whatsapp/health`, { auth: true }),
+  resendMessage: (tid: string, id: string) => api<{ error?: string }>(`/teams/${tid}/whatsapp/messages/${id}/resend`, { method: "POST", auth: true }),
   send: (tid: string, body: { to: string; text: string; pdf?: { filename: string; base64: string } }) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/send`, { body, auth: true }).then(refusal),
 };
 export const sales = {

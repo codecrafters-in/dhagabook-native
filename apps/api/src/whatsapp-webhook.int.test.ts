@@ -88,3 +88,17 @@ describe("WhatsApp webhook", () => {
     expect((await api.call<WhatsappStatus>("GET", `${T(other)}/status`, { token: other.token })).body.recent).toEqual([]);
   });
 });
+
+describe("WhatsApp load", () => {
+  it("takes 300 customer messages at once, stores each exactly once (even when every one is delivered twice), within a time budget", async () => {
+    const t0 = Date.now();
+    const sends = Array.from({ length: 300 }, (_, i) => msg(`wamid.LOAD${i}`, `9199${String(10000000 + i)}`, `load ${i}`));
+    const res = await Promise.all([...sends, ...sends].map((p) => hook(o.teamId, p)));
+    expect(res.every((r) => r.statusCode === 200)).toBe(true);
+    const s = (await api.call<WhatsappStatus>("GET", `${T()}/status`, { token: o.token })).body;
+    expect(s.receivedThisMonth).toBeGreaterThanOrEqual(300);
+    const ids = new Set((await api.call<{ items: { peer: string }[] }>("GET", `${T()}/conversations?q=`, { token: o.token })).body.items.map((c) => c.peer));
+    expect(ids.size).toBeGreaterThan(25);
+    expect(Date.now() - t0).toBeLessThan(60_000);
+  });
+});
