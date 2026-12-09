@@ -79,6 +79,7 @@ function Chat({ peer, tid }: { peer: string; tid: string }) {
         <b>{t.partyName ?? `+${t.peer}`}</b>
         <small className="muted"> +{t.peer}</small>
         {t.partyId && <Link href={`/app/parties/${t.partyId}`} className="ch-link">Open customer</Link>}
+        <Link href={`/app/whatsapp/share?peer=${t.peer}`} className="ch-link">Share designs</Link>
         {t.optedOut && <Chip tone="grey">Opted out</Chip>}
       </header>
       <div className="ch-msgs" role="log" aria-label="Messages">
@@ -119,7 +120,7 @@ function Inbox() {
   useEffect(() => { const h = setInterval(() => void load(), 20000); return () => clearInterval(h); }, [load]);
   return (
     <>
-      <PageHead title="Chats" sub="Customer messages and your replies"><LinkBtn kind="secondary" href="/app/whatsapp/templates">Templates</LinkBtn><LinkBtn kind="secondary" href="/app/whatsapp">Overview</LinkBtn></PageHead>
+      <PageHead title="Chats" sub="Customer messages and your replies"><LinkBtn kind="secondary" href="/app/whatsapp/share">Share designs</LinkBtn><LinkBtn kind="secondary" href="/app/whatsapp/templates">Templates</LinkBtn><LinkBtn kind="secondary" href="/app/whatsapp">Overview</LinkBtn></PageHead>
       <div className={`ch-wrap${peer ? " open" : ""}`}>
         <aside className="ch-list" aria-label="Conversations">
           <input className="ch-search" type="search" placeholder="Search customer or number" aria-label="Search chats" value={q} onChange={(e) => setQ(e.target.value)} />

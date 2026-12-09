@@ -277,6 +277,7 @@ export const whatsapp = {
   setRule: (tid: string, e: AutoEvent, body: { enabled: boolean; templateId: string | null; days: number }) => api<WhatsappAutoRule>(`/teams/${tid}/whatsapp/automation/${e}`, { method: "PUT", body, auth: true }),
   runAutomation: (tid: string) => api<WhatsappAutoRun>(`/teams/${tid}/whatsapp/automation/run`, { method: "POST", auth: true }),
   retryQueue: (tid: string, id: string) => api(`/teams/${tid}/whatsapp/automation/queue/${id}/retry`, { method: "POST", auth: true }),
+  share: (tid: string, peer: string, items: { productId: string; caption: string }[]) => api<WhatsappThread & { sent: number }>(`/teams/${tid}/whatsapp/conversations/${peer}/share`, { body: { items }, auth: true }),
   send: (tid: string, body: { to: string; text: string; pdf?: { filename: string; base64: string } }) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/send`, { body, auth: true }).then(refusal),
 };
 export const sales = {

@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { whatsappNumber, type WhatsappStatus } from "@dhagabook/shared";
 import { CONFIG, type AppConfig } from "../config";
@@ -142,5 +143,29 @@ export class WhatsappService {
     try { r = await fetch(url, { headers: { authorization: `Bearer ${c.token}` }, signal: AbortSignal.timeout(20_000) }); } catch { throw new BadGatewayException("Could not download the file from WhatsApp."); }
     if (!r.ok) throw new BadGatewayException("Could not download the file from WhatsApp.");
     return { bytes: Buffer.from(await r.arrayBuffer()), mime: m.mime || String(meta.json.mime_type ?? "application/octet-stream"), filename: m.filename };
+  }
+
+  /** Sends design photos with their captions one after another (a "carousel" of up to 10). Stops at the first refusal and says why. */
+  async shareProducts(peer: string, items: { productId: string; caption: string }[]): Promise<{ error?: string; sent: number }> {
+    const c = await this.conn();
+    const last = await this.db.one<{ at: Date | null }>("SELECT max(created_at) AS at FROM whatsapp_messages WHERE peer = $1 AND direction = 'in'", [peer]);
+    if (!last?.at || Date.now() - new Date(last.at).getTime() >= 24 * 3600 * 1000)
+      return { sent: 0, error: "This customer has not messaged you in the last 24 hours, so WhatsApp only allows an approved template. Send a template first; once they reply you can share designs." };
+    const opted = await this.db.one("SELECT 1 FROM whatsapp_optouts WHERE number = right($1, 10)", [peer]);
+    if (opted) return { sent: 0, error: "This customer opted out. Do not message them until they send START." };
+    let sent = 0;
+    for (const it of items) {
+      const img = await this.db.one<{ large: Buffer }>("SELECT large FROM product_images WHERE product_id = $1 ORDER BY (slot = 'front') DESC, position, created_at LIMIT 1", [it.productId]);
+      const exists = await this.db.one("SELECT 1 FROM products WHERE id = $1", [it.productId]);
+      if (!exists) throw new NotFoundException("A selected design no longer exists.");
+      if (!img) { const e = await this.deliver("text", peer, it.caption, { type: "text", text: { body: it.caption } }, c); if (e) return { sent, error: e }; sent++; continue; }
+      const jpeg = await sharp(img.large).flatten({ background: "#ffffff" }).jpeg({ quality: 85 }).toBuffer();
+      const up = await this.upload(c, jpeg, "image/jpeg", "design.jpg");
+      if (!up.id) { await this.log(peer, "image", it.caption, null, up.error!, { filename: "design.jpg", mime: "image/jpeg" }); return { sent, error: up.error }; }
+      const e = await this.deliver("image", peer, it.caption, { type: "image", image: { id: up.id, caption: it.caption } }, c, { filename: "design.jpg", mime: "image/jpeg" });
+      if (e) return { sent, error: e };
+      sent++;
+    }
+    return { sent };
   }
 }

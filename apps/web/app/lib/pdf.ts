@@ -58,3 +58,28 @@ export async function sharePdf(blob: Blob, name: string, text: string): Promise<
   if (!navigator.canShare?.({ files: [file] })) return false;
   try { await navigator.share({ files: [file], text, title: name }); return true; } catch (e) { if ((e as Error).name === "AbortError") return true; return false; }
 }
+
+export interface CatalogCard { designNo: string; name: string; price: string; imageUrl: string | null }
+/** A catalogue PDF: six designs per A4 page (photo, design number, name, price). Photos that cannot be loaded are left as a grey box. */
+export async function catalogPdf(cards: CatalogCard[], title: string): Promise<Blob> {
+  const { jsPDF } = await import("jspdf");
+  const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
+  const W = 210, M = 10, cw = (W - 3 * M) / 2, ch = 78, per = 6;
+  const load = async (u: string | null): Promise<string | null> => {
+    if (!u) return null;
+    try { const b = await (await fetch(u)).blob(); return await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = rej; r.readAsDataURL(b); }); } catch { return null; }
+  };
+  const imgs = await Promise.all(cards.map((c) => load(c.imageUrl)));
+  for (let i = 0; i < cards.length; i++) {
+    if (i % per === 0) { if (i) pdf.addPage(); pdf.setFontSize(14); pdf.setFont("helvetica", "bold"); pdf.text(title, M, M + 4); }
+    const k = i % per, x = M + (k % 2) * (cw + M), y = 22 + Math.floor(k / 2) * (ch + 22);
+    pdf.setFillColor(238, 242, 240); pdf.rect(x, y, cw, ch, "F");
+    const d = imgs[i];
+    if (d) { try { const p = pdf.getImageProperties(d), r = Math.min(cw / p.width, ch / p.height), w = p.width * r, h = p.height * r; pdf.addImage(d, p.fileType, x + (cw - w) / 2, y + (ch - h) / 2, w, h); } catch { /* unreadable photo: keep the grey box */ } }
+    pdf.setFontSize(10); pdf.setFont("helvetica", "bold"); pdf.text(`${cards[i]!.designNo}`.slice(0, 40), x, y + ch + 5);
+    pdf.setFont("helvetica", "normal"); pdf.text(cards[i]!.name.slice(0, 44), x, y + ch + 10);
+    if (cards[i]!.price) pdf.text(cards[i]!.price, x, y + ch + 15);
+  }
+  if (!cards.length) pdf.text("No designs", M, 30);
+  return pdf.output("blob");
+}
