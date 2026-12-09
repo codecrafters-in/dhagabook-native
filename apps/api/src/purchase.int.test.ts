@@ -7,7 +7,7 @@ let o: Awaited<ReturnType<TestApi["newOwner"]>>;
 const T = () => `/teams/${o.teamId}`;
 type Named = { id: string; name: string };
 let godown: string, vS: string, vendor: string, cash: string, customer: string;
-const today = new Date().toISOString().slice(0, 10);
+const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 let n = 0;
 const key = () => `pur-${Date.now()}-${n++}-abcdefgh`;
 const post = <R = any>(path: string, body: unknown, t: { token: string } = o, headers?: Record<string, string>) => api.app.inject({ method: "POST", url: `${T()}${path}`, headers: { authorization: `Bearer ${t.token}`, ...headers }, payload: (body ?? {}) as object }).then((r) => ({ status: r.statusCode, body: (r.body ? JSON.parse(r.body) : undefined) as R })); // eslint-disable-line @typescript-eslint/no-explicit-any

@@ -6,7 +6,7 @@ let api: TestApi;
 let o: Awaited<ReturnType<TestApi["newOwner"]>>, other: Awaited<ReturnType<TestApi["newOwner"]>>, staff: Awaited<ReturnType<TestApi["joinTeam"]>>, sales: Awaited<ReturnType<TestApi["joinTeam"]>>;
 const T = (t: { teamId?: string } = o) => `/teams/${t.teamId ?? o.teamId}`;
 const call = <R = any>(method: string, path: string, body?: unknown, t: { token: string; teamId?: string } = o) => api.call<R>(method, `${T(t)}${path}`, { token: t.token, body }); // eslint-disable-line @typescript-eslint/no-explicit-any
-const month = new Date().toISOString().slice(0, 7);
+const month = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7);
 const gstin = (b14: string) => b14 + gstinCheckChar(b14);
 let b2bDoc: string, b2cDoc: string, vendorParty: string;
 

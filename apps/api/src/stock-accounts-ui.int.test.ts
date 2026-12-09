@@ -10,7 +10,7 @@ const url = (p: string) => `/teams/${o.teamId}${p}`;
 const get = <R = any>(p: string) => api.call<R>("GET", url(p), { token: o.token }); // eslint-disable-line @typescript-eslint/no-explicit-any
 const send = <R = any>(m: string, p: string, body?: unknown) => api.call<R>(m, url(p), { token: o.token, body }); // eslint-disable-line @typescript-eslint/no-explicit-any
 let main: string, shop: string, v: string, cash: string, bank: string, party: string;
-const today = new Date().toISOString().slice(0, 10);
+const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 beforeAll(async () => {
   api = await bootApi();
