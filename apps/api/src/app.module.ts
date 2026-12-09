@@ -3,7 +3,7 @@ import { AuditController, AuditService } from "./audit/audit.service";
 import { AuthController } from "./auth/auth.controller";
 import { AuthGuard } from "./auth/auth.guard";
 import { AuthService } from "./auth/auth.service";
-import { ConsoleMailer, DbMailer, MAILER } from "./auth/mailer";
+import { ConsoleMailer, DbMailer, MAILER, ResendMailer } from "./auth/mailer";
 import { TenantInterceptor } from "./common/tenant.interceptor";
 import { CONFIG, loadConfig } from "./config";
 import { Db } from "./db/db.service";
@@ -47,7 +47,7 @@ import { CommissionService } from "./commission/commission.service";
   controllers: [HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController, SalesController, PaymentsController, AuditController, ReportsController, PurchaseOrdersController, GstController, ProductionController, HrController, CrmController, CommissionController],
   providers: [
     { provide: CONFIG, useFactory: () => loadConfig() },
-    { provide: MAILER, inject: [Db], useFactory: (db: Db) => (process.env.DEV_MAILBOX === "true" ? new DbMailer(db) : new ConsoleMailer()) },
+    { provide: MAILER, inject: [Db], useFactory: (db: Db) => (process.env.RESEND_API_KEY && process.env.MAIL_FROM ? new ResendMailer(process.env.RESEND_API_KEY, process.env.MAIL_FROM) : process.env.DEV_MAILBOX === "true" ? new DbMailer(db) : new ConsoleMailer()) },
     Db, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, UsersService, ProductsService, PricelistsService, PartiesService, StockService, SalesService, PaymentsService, AuditService, ReportsService, PurchaseOrdersService, ReportsGstService, GstDocsService, ProductionService, HrService, CrmService, CommissionService,
   ],
 })

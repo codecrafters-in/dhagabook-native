@@ -246,10 +246,13 @@ describe("company, prefs, usage and users (settings screens)", () => {
   it("users list shows members and pending invites with name, phone and godown", async () => {
     const gd = (await list("godowns")).find((g) => g.name === "Main shop")!;
     const email = `meena-${Date.now()}@example.com`;
-    const r = await api.call<{ kind: string; name: string; phone: string; godown: string; status: string; role: string }[]>("POST", `${T()}/users`, { token: owner.token, body: { name: "Meena Joshi", email, phone: "+91 98000 00000", role: "salesperson", godownId: gd.id } });
+    const r = await api.call<{ link: string; mailed: boolean; users: { kind: string; name: string; phone: string; godown: string; status: string; role: string }[] }>("POST", `${T()}/users`, { token: owner.token, body: { name: "Meena Joshi", email, phone: "+91 98000 00000", role: "salesperson", godownId: gd.id } });
     expect(r.status).toBe(201);
-    expect(r.body.find((u) => u.name === "Meena Joshi")).toMatchObject({ kind: "invite", status: "Invited", phone: "+91 98000 00000", godown: "Main shop", role: "salesperson" });
-    expect(r.body[0]).toMatchObject({ role: "owner", godown: "All", status: "Active" });
+    expect(r.body.link).toMatch(/\/invite\?token=[\w-]+$/);
+    expect(r.body.mailed).toBe(true);
+    expect(api.mailer.last(email)?.text).toContain(r.body.link);
+    expect(r.body.users.find((u) => u.name === "Meena Joshi")).toMatchObject({ kind: "invite", status: "Invited", phone: "+91 98000 00000", godown: "Main shop", role: "salesperson" });
+    expect(r.body.users[0]).toMatchObject({ role: "owner", godown: "All", status: "Active" });
     expect((await api.call("GET", `${T()}/users`, { token: members.salesperson!.token })).status).toBe(403);
   });
 });

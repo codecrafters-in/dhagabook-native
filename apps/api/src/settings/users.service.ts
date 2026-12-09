@@ -24,9 +24,9 @@ export class UsersService {
     return [...members, ...invites];
   }
 
-  async invite(a: AuthInfo, teamId: string, b: { name: string; email: string; phone: string; role: "manager" | "salesperson" | "accountant" | "staff"; godownId?: string | null }): Promise<TeamUser[]> {
-    const { id } = await this.teams.invite(a, teamId, b.email, b.role);
+  async invite(a: AuthInfo, teamId: string, b: { name: string; email: string; phone: string; role: "manager" | "salesperson" | "accountant" | "staff"; godownId?: string | null }): Promise<{ users: TeamUser[]; link: string; mailed: boolean }> {
+    const { id, link, mailed } = await this.teams.invite(a, teamId, b.email, b.role);
     await this.db.q("UPDATE team_invites SET name = $2, phone = $3, godown_id = $4 WHERE id = $1", [id, b.name, b.phone, b.godownId ?? null]);
-    return this.list();
+    return { users: await this.list(), link, mailed };
   }
 }

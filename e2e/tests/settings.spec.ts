@@ -45,7 +45,7 @@ async function boot(page: Page, role: string) {
   await page.route("**/teams/t1/prefs/*", (r) => r.fulfill({ json: PREFS[new URL(r.request().url()).pathname.split("/").at(-1)!] ?? {} }));
   await page.route("**/teams/t1/company", (r) => r.fulfill({ json: company }));
   await page.route("**/teams/t1/numbering", (r) => r.fulfill({ json: series }));
-  await page.route("**/teams/t1/users", (r) => r.fulfill({ json: users }));
+  await page.route("**/teams/t1/users", (r) => r.fulfill(r.request().method() === "POST" ? { status: 201, json: { users, link: "https://app.example/invite?token=abc123", mailed: false } } : { json: users }));
 }
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
 
@@ -135,7 +135,12 @@ test("users and roles pages", async ({ page }) => {
   await dlg.getByLabel("Email").pressSequentially("maitrik@example.com");
   await expect(dlg.getByLabel("Mobile number")).toHaveValue("9876543210");
   await expect(dlg.getByLabel("Email")).toHaveValue("maitrik@example.com");
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Send invite" }).click();
+  const ready = page.getByRole("dialog", { name: "Invite ready" });
+  await expect(ready.getByText(/No email was sent/)).toBeVisible();
+  await expect(ready.getByLabel("Invite link")).toHaveValue("https://app.example/invite?token=abc123");
+  await expect(ready.getByRole("link", { name: "Send on WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/919876543210\?text=/);
+  await ready.getByRole("button", { name: "Done" }).click();
   await page.goto("/app/settings/roles");
   await expect(page.getByRole("row", { name: /Sales and invoices Full Full Own only No access/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /Settings and users Full No access No access No access/ })).toBeVisible();
