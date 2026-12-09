@@ -276,7 +276,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
                   {[...termList.map((x) => ({ k: x.id, v: x.days, n: x.name })), ...(termList.some((x) => x.days === termsDays) ? [] : [{ k: "cur", v: termsDays, n: termsDays === 0 ? "Immediate" : `Net ${termsDays}` }])].map((x) => <option key={x.k} value={x.v}>{x.n}</option>)}
                 </Sel>
                 <Sel label="Place of supply" value={place} onChange={(e) => setPlace(e.target.value)} hint={place ? (intra ? "Same state, so CGST and SGST apply" : "Other state, so IGST applies") : "Not set, so CGST and SGST apply"}>
-                  <option value="">Same as customer</option>{Object.entries(GST_STATES).map(([c, n]) => <option key={c} value={c}>{n}</option>)}
+                  <option value="">Same as customer</option>{Object.entries(GST_STATES).sort((a, b) => a[1].localeCompare(b[1])).map(([c, n]) => <option key={c} value={c}>{n}</option>)}
                 </Sel></>}
             </div>
           </Card>

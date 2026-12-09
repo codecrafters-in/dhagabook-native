@@ -115,7 +115,7 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
     <>
       <Err>{dues.error ?? err}</Err>
       <div className="kpis">
-        <Kpi tone="red" label="Overdue in total" value={rs(total)} note="GST invoices past their due date" />
+        <Kpi tone="red" label="Overdue in total" value={rs(total)} note="Past due, including opening balances" />
         <Kpi tone="orange" label="Customers to chase" value={toChase} note="no promise date yet" />
         <Kpi tone="green" label="Promised to pay" value={promised} note="waiting for their date" />
       </div>
