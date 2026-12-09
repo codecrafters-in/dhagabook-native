@@ -152,7 +152,7 @@ export default function Products() {
             {shownBundles.map((b) => { const per = b.items.reduce((a, i) => a + i.qty, 0); const made = b.onHand.reduce((a, o) => a + o.qty, 0); return (
               <Link key={b.id} href="/app/bundles" className="pcd"><div className="pb">
                 <strong>{b.name}</strong>
-                <span className="cd">{b.designNo} · {per} per bundle · {b.code}</span>
+                <span className="cd">{b.designNo} · {per} per bundle</span>
                 <span className="cd">{b.items.map((i) => `${bundlePart(b, i)} × ${i.qty}`).join(" · ")}</span>
                 <div className="pr"><span className="pq">{made > 0 ? `${made} made` : "None made yet"}</span></div>
               </div></Link>); })}

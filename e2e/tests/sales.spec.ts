@@ -13,7 +13,7 @@ const items = [
 ];
 const item = (o: object = {}) => ({ id: "d1", kind: "invoice", book: "gst", number: "INV-0451", status: "confirmed", partyId: "p1", partyName: "Mehta Fabrics", date: "2026-12-07", total: 38760, pairId: null, paid: 0, outstanding: 38760, dueDate: "2027-01-06", validTill: null, qty: 245, agentName: "Rakesh Bhai", fulfil: "to_pack", einv: "pending", note: "", against: null, vendorBillNo: "", ...o });
 const full = (o: object = {}) => ({ ...item(), subtotal: 43145, tax: 2157.25, cgst: 0, sgst: 0, igst: 2157.25, roundOff: -0.25, total: 45302, placeOfSupply: "27", chPercent: null, parentId: null, cancelReason: "", agentId: "ag1", agentCommissionPct: 2, termsDays: 30, transporterId: null, transporterName: "Shree Roadlines", lrNo: "", irn: "", ackNo: "", ackDate: null, vendorBillDate: null, partyGstin: "27ABCDE1234F1Z5", partyAddress: "Fort", partyCity: "Mumbai", partyPhone: "+91 98765 43210", godownId: "g1",
-  lines: [{ id: "l1", variantId: "v1", sku: "CP-1042-IND", label: "x", qty: 120, rate: 148, discPct: 0, taxPct: 5, taxable: 17760, tax: 888, hsn: "5208", designNo: "CP-1042", name: "Cotton Poplin Dobby", colour: "Indigo", size: "58 inch", hex: "#3B4A9E", packed: 0, delivered: 0 }], related: [], credited: {}, ...o });
+  lines: [{ id: "l1", variantId: "v1", sku: "CP-1042-IND", label: "x", qty: 120, rate: 148, discPct: 0, taxPct: 5, taxable: 17760, tax: 888, hsn: "5208", designNo: "CP-1042", name: "Cotton Poplin Dobby", colour: "Indigo", size: "58 inch", hex: "#3B4A9E" }], related: [], credited: {}, ...o });
 const summary = { billed: 642300, billedCount: 41, unpaid: 334850, unpaidParties: 4, einvPending: 3, paid: 307450, paidCount: 26, dueWeek: 72000, dueWeekCount: 1, inputGst: 21480 };
 
 async function boot(page: Page, ch = false) {
@@ -338,78 +338,17 @@ test("sales: scan box on the page, each scan adds one piece and warns when stock
   await expect(page.getByRole("status").filter({ hasText: "only 1 in stock" })).toBeVisible();
 });
 
-const bundle = { id: "b1", code: "BN-AB12CD34", productId: "p1", designNo: "CP-1042", colourId: null, name: "Poplin pair", archived: false, items: [{ sizeId: "s1", size: "58 inch", colourId: "c1", colour: "Indigo", qty: 2 }], onHand: [] };
-const oneLine = { lines: [{ ...full().lines[0]!, qty: 2 }] };
-const orderDoc = (o: object = {}) => full({ id: "o1", kind: "order", number: "SO-0007", packages: [], ...oneLine, ...o });
-
-test("delivery: scan to pack, a wrong or extra piece is refused, and one button packs everything with one barcode", async ({ page }) => {
+test("order page: shows whether it is delivered, one button marks it done, and there is no return button", async ({ page }) => {
   await boot(page);
-  const sent: unknown[] = []; let made = false;
-  await page.route("**/teams/t1/sales/docs/o1", (r) => r.fulfill({ json: orderDoc() }));
-  await page.route("**/teams/t1/bundles", (r) => r.fulfill({ json: [bundle] }));
-  await page.route("**/teams/t1/sales/docs/o1/scan", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: orderDoc({ fulfil: "ready", lines: [{ ...oneLine.lines[0]!, packed: 2 }] }) }); });
-  await page.route("**/teams/t1/sales/docs/o1/package", (r) => { made = true; return r.fulfill({ json: orderDoc({ fulfil: "ready", lines: [{ ...oneLine.lines[0]!, packed: 2 }], packages: [{ id: "k1", code: "SO-0007-P1", items: [{ variantId: "v1", qty: 2 }] }] }) }); });
-  await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [] }));
-  await page.goto("/app/deliveries/o1");
-  const scan = page.getByLabel("Scan to pack");
-  await scan.fill("NOPE-1"); await scan.press("Enter");
-  await expect(page.getByText("NOPE-1 is not on this order.")).toBeVisible();
-  await scan.fill("BN-AB12CD34"); await scan.press("Enter");
-  await expect(page.getByText("Bundle Poplin pair: 2 pieces counted")).toBeVisible();
-  await scan.fill("CP-1042-IND"); await scan.press("Enter");
-  await expect(page.getByText(/only 2 are needed on this order|already 2 of 2/)).toBeVisible();
-  await page.getByRole("button", { name: "Save packing" }).click();
-  await expect.poll(() => sent[0]).toMatchObject({ stage: "pack", lines: [{ variantId: "v1", qty: 2 }] });
-  await expect(page.getByLabel("Scan to deliver")).toBeVisible();
-  await page.getByRole("button", { name: "Packing", exact: true }).click();
-  await page.getByRole("button", { name: "Pack everything, one barcode" }).click();
-  await expect.poll(() => made).toBe(true);
-  await expect(page.getByRole("img", { name: "Barcode SO-0007-P1" })).toBeVisible();
-});
-
-test("delivery: scanning a package counts everything in it once; a second scan of it is refused", async ({ page }) => {
-  await boot(page);
-  const sent: unknown[] = [];
-  const pk = { id: "k1", code: "SO-0007-P1", items: [{ variantId: "v1", qty: 2 }] };
-  await page.route("**/teams/t1/sales/docs/o1", (r) => r.fulfill({ json: orderDoc({ fulfil: "ready", lines: [{ ...oneLine.lines[0]!, packed: 2 }], packages: [pk] }) }));
-  await page.route("**/teams/t1/bundles", (r) => r.fulfill({ json: [] }));
-  await page.route("**/teams/t1/sales/docs/o1/scan", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: orderDoc({ fulfil: "delivered", lines: [{ ...oneLine.lines[0]!, packed: 2, delivered: 2 }], packages: [pk] }) }); });
-  await page.goto("/app/deliveries/o1");
-  const scan = page.getByLabel("Scan to deliver");
-  await scan.fill("SO-0007-P1"); await scan.press("Enter");
-  await expect(page.getByText("Package SO-0007-P1: 2 pieces counted")).toBeVisible();
-  await scan.fill("SO-0007-P1"); await scan.press("Enter");
-  await expect(page.getByText("Package SO-0007-P1 is already scanned.")).toBeVisible();
-  await page.getByRole("button", { name: "Save delivery" }).click();
-  await expect.poll(() => sent[0]).toMatchObject({ stage: "deliver", lines: [{ variantId: "v1", qty: 2 }] });
-});
-
-test("deliveries page: scanning the order barcode opens that order's delivery; the order page has no return button", async ({ page }) => {
-  await boot(page);
-  await page.route("**/teams/t1/sales/docs?*", (r) => r.fulfill({ json: { items: [item({ id: "o1", kind: "order", number: "SO-0007" })], nextCursor: null } }));
-  await page.route("**/teams/t1/sales/docs/o1", (r) => r.fulfill({ json: orderDoc() }));
-  await page.route("**/teams/t1/bundles", (r) => r.fulfill({ json: [] }));
-  await page.goto("/app/deliveries");
-  const scan = page.getByLabel("Scan order barcode");
-  await scan.fill("SO-9999"); await scan.press("Enter");
-  await expect(page.getByText("No sales order has the barcode SO-9999.")).toBeVisible();
-  await scan.fill("so-0007"); await scan.press("Enter");
-  await expect(page).toHaveURL(/\/app\/deliveries\/o1$/);
+  let sent: unknown;
+  await page.route("**/teams/t1/sales/docs/o1", (r) => r.fulfill({ json: full({ id: "o1", kind: "order", number: "SO-0007" }) }));
+  await page.route("**/teams/t1/sales/docs/o1/fulfil", (r) => { sent = r.request().postDataJSON(); return r.fulfill({ json: full({ id: "o1", kind: "order", number: "SO-0007", fulfil: "delivered" }) }); });
   await page.goto("/app/sales-orders/o1");
-  await expect(page.getByRole("link", { name: "Open delivery" })).toBeVisible();
+  await expect(page.getByText("Not delivered yet")).toBeVisible();
   await expect(page.getByText("Return goods, make credit note")).toHaveCount(0);
-});
-
-test("sales form: a bundle barcode adds the bundle's pieces", async ({ page }) => {
-  await boot(page);
-  await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [] }));
-  await page.route("**/teams/t1/bundles", (r) => r.fulfill({ json: [bundle] }));
-  await page.goto("/app/invoices/new");
-  await page.getByLabel("Customer", { exact: true }).click();
-  await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
-  const scan = page.getByLabel("Scan barcode or SKU");
-  await scan.fill("BN-AB12CD34"); await scan.press("Enter");
-  await expect(page.getByText("Bundle Poplin pair: 2 pieces added")).toBeVisible();
+  await page.getByRole("button", { name: "Mark delivered, done" }).click();
+  await expect.poll(() => sent).toEqual({ status: "delivered" });
+  await expect(page.getByRole("button", { name: "Undo delivered" })).toBeVisible();
 });
 
 test("credit note: the returned piece is scanned and the order's invoice links to it", async ({ page }) => {

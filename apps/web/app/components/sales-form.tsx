@@ -211,7 +211,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
             <td><button type="button" className="xbtn" aria-label={`Remove ${l.name} ${l.colour}`} onClick={() => setLines(lines.filter((x) => x.variantId !== l.variantId))}><Ico n="close" size={16} /></button></td>
           </tr>))}
       </Tbl>
-      <ScanBar partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onFound={add} onBundle={(b) => void addBundle(b, 1)} />
+      <ScanBar partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onFound={add} />
       <div className="sl-bar">
         <Btn icon="layers" onClick={() => setBrowse(true)}>Choose products</Btn>
         <Btn kind="secondary" icon="layers" onClick={() => setBundles(true)}>Add from bundle</Btn>
@@ -332,7 +332,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
 }
 
 /** A barcode reader types the code and presses Enter: every scan adds one piece of that item to the document. */
-function ScanBar({ partyId, purchase, qtyOf, onFound, onBundle }: { partyId?: string; purchase?: boolean; qtyOf: (variantId: string) => number; onFound: (i: SalesItem) => void; onBundle: (b: BundleInfo) => void }) {
+function ScanBar({ partyId, purchase, qtyOf, onFound }: { partyId?: string; purchase?: boolean; qtyOf: (variantId: string) => number; onFound: (i: SalesItem) => void }) {
   const s = useSession();
   const [code, setCode] = useState(""); const [msg, setMsg] = useState<{ ok: boolean; t: string }>();
   async function go(e: React.FormEvent) {
@@ -341,11 +341,7 @@ function ScanBar({ partyId, purchase, qtyOf, onFound, onBundle }: { partyId?: st
     setCode("");
     const found = await sales.items(s.team.id, q, partyId, undefined, !!purchase).catch(() => []);
     const f = found.find((i) => i.sku.toLowerCase() === q.toLowerCase()) ?? found[0];
-    if (!f) {
-      const b = (await stock.bundles(s.team.id).catch(() => [])).find((x) => !x.archived && x.code.toLowerCase() === q.toLowerCase());
-      if (b) { onBundle(b); return setMsg({ ok: true, t: `Bundle ${b.name}: ${b.items.reduce((a, i) => a + i.qty, 0)} pieces added` }); }
-      return setMsg({ ok: false, t: `No product or bundle has the barcode ${q}.` });
-    }
+    if (!f) return setMsg({ ok: false, t: `No product has the barcode ${q}.` });
     const n = qtyOf(f.variantId) + 1;
     onFound(f);
     setMsg({ ok: purchase || f.stock >= n, t: `${f.name}, ${itemSub(f)}: ${n}${!purchase && f.stock < n ? ` (only ${f.stock} in stock)` : ""}` });

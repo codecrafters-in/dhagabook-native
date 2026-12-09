@@ -41,10 +41,6 @@ export const DraftSchema = z.object({
   lines: z.array(SalesLineSchema).max(200).default([]),
 }).merge(DocExtraSchema);
 export const FulfilSchema = z.object({ status: z.enum(["to_pack", "ready", "delivered"]) });
-/** Counted pieces of an order at one step: the totals per variant, not increments. */
-/** Seal what is packed (or, with all, everything left on the order) into one package with its own barcode. */
-export const PackageSchema = z.object({ all: z.boolean().optional() });
-export const ScanSchema = z.object({ stage: z.enum(["pack", "deliver"]), lines: z.array(z.object({ variantId: z.string().uuid(), qty: z.number().int().min(0).max(100000) })).max(500) });
 export const ConvertSchema = z.object({ godownId: uuid.optional(), date: date.optional() });
 export const CancelSchema = z.object({ reason: z.string().trim().min(3, "Say why it is cancelled").max(300) });
 export const CreditNoteSchema = z.object({
@@ -76,7 +72,7 @@ export function splitAmount(amount: number, chPercent: number): { gst: number; c
 }
 
 export type DocKind = "quotation" | "order" | "invoice" | "credit_note" | "bill" | "debit_note";
-export interface SalesLine { id: string; variantId: string; sku: string; label: string; qty: number; rate: number; discPct: number; taxPct: number; taxable: number; tax: number; hsn: string; designNo: string; name: string; colour: string; size: string; hex: string | null; packed: number; delivered: number }
+export interface SalesLine { id: string; variantId: string; sku: string; label: string; qty: number; rate: number; discPct: number; taxPct: number; taxable: number; tax: number; hsn: string; designNo: string; name: string; colour: string; size: string; hex: string | null }
 export type EinvStatus = "not_needed" | "pending" | "done";
 export interface SalesDocItem {
   id: string; kind: DocKind; book: "gst" | "ch"; number: string; status: string; partyId: string; partyName: string; date: string; total: number; pairId: string | null;
@@ -86,7 +82,7 @@ export interface SalesDocItem {
 }
 export interface SalesDocPage { items: SalesDocItem[]; nextCursor: string | null }
 export interface SalesDoc extends SalesDocItem, Totals {
-  placeOfSupply: string | null; chPercent: number | null; parentId: string | null; cancelReason: string; lines: SalesLine[]; packages: { id: string; code: string; items: { variantId: string; qty: number }[] }[];
+  placeOfSupply: string | null; chPercent: number | null; parentId: string | null; cancelReason: string; lines: SalesLine[];
   agentId: string | null; agentCommissionPct: number; termsDays: number | null; transporterId: string | null; transporterName: string | null; lrNo: string;
   irn: string; ackNo: string; ackDate: string | null; vendorBillDate: string | null; partyGstin: string; partyAddress: string; partyCity: string; partyPhone: string; godownId: string | null; related: Pick<SalesDocItem, "id" | "kind" | "book" | "number" | "status" | "total">[]; credited: Record<string, number> }
 export interface SalesItem { thumbUrl: string | null; colourImage: boolean; variantId: string; sku: string; label: string; designNo: string; name: string; colour: string; size: string; hex: string | null; rate: number; taxPct: number; stock: number }
