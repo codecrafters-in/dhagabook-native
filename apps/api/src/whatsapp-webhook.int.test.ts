@@ -5,7 +5,7 @@ import type { WhatsappStatus } from "@dhagabook/shared";
 import { bootApi, type TestApi } from "./testing/api";
 
 let api: TestApi, graph: Server, o: Awaited<ReturnType<TestApi["newOwner"]>>, other: Awaited<ReturnType<TestApi["newOwner"]>>;
-const GOOD = "good-token-0123456789abcdef", SECRET = "app-secret-123";
+const GOOD = "good-token-0123456789abcdef", SECRET = "not-a-real-app-secret";
 const T = (t = o) => `/teams/${t.teamId}/whatsapp`;
 const sign = (raw: string, secret = SECRET) => `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}`;
 const hook = (teamId: string, payload: unknown, sig?: string) => {
@@ -46,7 +46,7 @@ describe("WhatsApp webhook", () => {
 
   it("refuses a body with a missing or wrong signature, and stores nothing", async () => {
     expect((await hook(o.teamId, msg("wamid.A1", "919876543210", "hi"), "")).statusCode).toBe(403);
-    expect((await hook(o.teamId, msg("wamid.A1", "919876543210", "hi"), sign("{}", "other-secret"))).statusCode).toBe(403);
+    expect((await hook(o.teamId, msg("wamid.A1", "919876543210", "hi"), sign("{}", "another-fake-secret"))).statusCode).toBe(403);
     expect((await api.call<WhatsappStatus>("GET", `${T()}/status`, { token: o.token })).body.recent).toHaveLength(0);
   });
 

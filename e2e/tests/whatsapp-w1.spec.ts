@@ -4,7 +4,7 @@ import { shot } from "./report";
 
 const PREF = { number: "", sendOnConfirm: false, remindBefore: false, remindBeforeDays: 3, remindOverdue: false, overdueEveryDays: 7, thankAfterPayment: false };
 const base = { connected: true, displayNumber: "+1 555 000 111", verifiedName: "Test Textiles", sentThisMonth: 4, receivedThisMonth: 2 };
-const hook = (secured: boolean) => ({ path: "/whatsapp/webhook/t1", verifyToken: "a1b2c3d4e5f60718293a4b5c6d7e8f90", secured, wabaId: "123456789012" });
+const hook = (secured: boolean) => ({ path: "/whatsapp/webhook/t1", verifyToken: "verify-token-for-tests", secured, wabaId: "123456789012" });
 const row = (o: object) => ({ id: Math.random().toString(36).slice(2), to: "", peer: "919876543210", direction: "out", kind: "text", body: "", status: "sent", error: "", at: "2026-12-09T10:00:00Z", partyName: null, ...o });
 
 test("W1 settings: the webhook address and verify token to paste into Meta, with copy buttons", async ({ page }, info) => {
@@ -16,7 +16,7 @@ test("W1 settings: the webhook address and verify token to paste into Meta, with
   await test.step("the Callback URL and Verify token are shown", async () => {
     await expect(box.getByText("Receive replies and delivery ticks")).toBeVisible();
     await expect(box.locator("code").first()).toContainText("/whatsapp/webhook/t1");
-    await expect(box.locator("code").nth(1)).toHaveText("a1b2c3d4e5f60718293a4b5c6d7e8f90");
+    await expect(box.locator("code").nth(1)).toHaveText("verify-token-for-tests");
   });
   await test.step("the app secret is confirmed as saved", async () => { await expect(box.getByText("App secret saved")).toBeVisible(); });
   await test.step("Copy gives feedback", async () => {
@@ -40,9 +40,9 @@ test("W1 settings: without the app secret a warning shows, and saving the secret
   const save = page.getByRole("button", { name: "Save app secret" });
   await expect(save).toBeDisabled();
   await shot(page, info, "secret missing");
-  await page.getByLabel("App secret", { exact: true }).fill("abcd1234secret");
+  await page.getByLabel("App secret", { exact: true }).fill("not-a-real-app-secret");
   await save.click();
-  await expect.poll(() => sent).toContain('"appSecret":"abcd1234secret"');
+  await expect.poll(() => sent).toContain('"appSecret":"not-a-real-app-secret"');
   await expect(page.getByText("App secret saved. Incoming events")).toBeVisible();
   await expect(warn).toHaveCount(0);
   await shot(page, info, "secret saved");
@@ -58,11 +58,11 @@ test("W1 connect form asks for the Business Account ID and app secret, and sends
   await page.getByLabel("Phone number ID").fill("555000111");
   await page.getByLabel("Access token").fill("EAAtesttoken0123456789abcdef");
   await page.getByLabel(/Business Account ID/).fill("123456789012");
-  await page.getByLabel(/App secret/).fill("abcd1234secret");
+  await page.getByLabel(/App secret/).fill("not-a-real-app-secret");
   await shot(page, info, "connect form");
   await page.getByRole("button", { name: "Connect WhatsApp" }).click();
   await expect.poll(() => body).toContain('"wabaId":"123456789012"');
-  expect(body).toContain('"appSecret":"abcd1234secret"');
+  expect(body).toContain('"appSecret":"not-a-real-app-secret"');
   await expect(page.getByRole("group", { name: "Webhook for Meta" })).toBeVisible();
 });
 
