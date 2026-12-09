@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req } from "@nestjs/common";
-import { BillSchema, CancelSchema, ConvertSchema, CreditNoteSchema, DraftSchema, FulfilSchema, InvoiceSchema, PackageSchema, SalesDocPatchSchema, ScanSchema, SalesDocSchema } from "@dhagabook/shared";
+import { BillSchema, CancelSchema, ConvertSchema, CreditNoteSchema, DraftSchema, FulfilSchema, InvoiceSchema, SalesDocPatchSchema, SalesDocSchema } from "@dhagabook/shared";
 import { z } from "zod";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
@@ -35,8 +35,6 @@ export class SalesController {
   @TenantResource() @Can("sales", "edit") @Put("sales/drafts/:docId") editDraft(@Req() r: AuthedRequest, @Param("docId", uuid) id: string, @Body() b: unknown) { return this.sales.updateDraft(ctx(r), id, { ...parse(DraftSchema, b), kind: "invoice" }); }
   @TenantResource() @Can("sales", "delete") @Delete("sales/drafts/:docId") @HttpCode(204) dropDraft(@Param("docId", uuid) id: string) { return this.sales.deleteDraft(id); }
   @TenantResource() @Can("sales", "create") @Post("sales/drafts/:docId/confirm") @HttpCode(201) confirmDraft(@Req() r: AuthedRequest, @Headers("idempotency-key") k: string | undefined, @Param("docId", uuid) id: string) { return this.sales.confirmDraft(ctx(r), id, key(k)); }
-  @TenantResource() @Can("sales", "edit") @Post("sales/docs/:docId/scan") @HttpCode(200) scan(@Req() r: AuthedRequest, @Param("docId", uuid) id: string, @Body() b: unknown) { const x = parse(ScanSchema, b); return this.sales.scan(ctx(r), id, x.stage, x.lines); }
-  @TenantResource() @Can("sales", "edit") @Post("sales/docs/:docId/package") @HttpCode(200) pack(@Req() r: AuthedRequest, @Param("docId", uuid) id: string, @Body() b: unknown) { return this.sales.makePackage(ctx(r), id, !!parse(PackageSchema, b ?? {}).all); }
   @TenantResource() @Can("sales", "edit") @Post("sales/docs/:docId/fulfil") @HttpCode(200) fulfil(@Req() r: AuthedRequest, @Param("docId", uuid) id: string, @Body() b: unknown) { return this.sales.fulfil(ctx(r), id, parse(FulfilSchema, b).status); }
 
   // Vendor bills have their own permission (purchase), so the purchase screens read through these.

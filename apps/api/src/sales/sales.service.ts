@@ -203,44 +203,6 @@ export class SalesService {
     return this.get(id, ctx);
   }
 
-  /** Save the pieces counted at packing or at the door. Everything packed makes the order ready; everything delivered marks it delivered. */
-  async scan(ctx: Ctx, id: string, stage: "pack" | "deliver", counts: { variantId: string; qty: number }[]): Promise<SalesDoc> {
-    const d = await this.db.one<{ kind: DocKind; status: string }>("SELECT kind, status FROM sales_docs WHERE id = $1 FOR UPDATE", [id]);
-    if (!d) throw new NotFoundException();
-    if (d.kind !== "order" || d.status !== "confirmed") throw new ConflictException("Only a confirmed order can be packed or delivered");
-    const lines = await this.db.q<{ id: string; variantId: string; qty: number; packed: number }>(`SELECT id, variant_id AS "variantId", qty, packed FROM sales_lines WHERE doc_id = $1`, [id]);
-    const col = stage === "pack" ? "packed" : "delivered";
-    for (const c of counts) {
-      const l = lines.find((x) => x.variantId === c.variantId);
-      if (!l) throw new BadRequestException("That item is not on this order");
-      if (c.qty > l.qty) throw new BadRequestException(`Only ${l.qty} of this item are on the order`);
-      if (stage === "deliver" && c.qty > l.packed) throw new BadRequestException(`Only ${l.packed} of this item are packed`);
-      await this.db.q(`UPDATE sales_lines SET ${col} = $2 WHERE id = $1`, [l.id, c.qty]);
-    }
-    const t = await this.db.one<{ all: boolean }>(`SELECT coalesce(bool_and(${col} >= qty), false) AS "all" FROM sales_lines WHERE doc_id = $1`, [id]);
-    if (stage === "pack") await this.db.q("UPDATE sales_docs SET fulfil_status = $2 WHERE id = $1 AND fulfil_status <> 'delivered'", [id, t?.all ? "ready" : "to_pack"]);
-    else await this.db.q("UPDATE sales_docs SET fulfil_status = $2 WHERE id = $1", [id, t?.all ? "delivered" : "ready"]);
-    return this.get(id, ctx);
-  }
-
-  /** Seal the packed pieces that are not yet in a package into a new package. With `all`, the rest of the order is packed first. */
-  async makePackage(ctx: Ctx, id: string, all: boolean): Promise<SalesDoc> {
-    const d = await this.db.one<{ kind: DocKind; status: string; number: string }>("SELECT kind, status, number FROM sales_docs WHERE id = $1 FOR UPDATE", [id]);
-    if (!d) throw new NotFoundException();
-    if (d.kind !== "order" || d.status !== "confirmed") throw new ConflictException("Only a confirmed order can be packed");
-    if (all) await this.db.q("UPDATE sales_lines SET packed = qty WHERE doc_id = $1", [id]);
-    const left = await this.db.q<{ variantId: string; qty: number }>(
-      `SELECT l.variant_id AS "variantId", (l.packed - coalesce((SELECT sum(i.qty) FROM sales_package_items i JOIN sales_packages p ON p.id = i.package_id WHERE p.doc_id = l.doc_id AND i.variant_id = l.variant_id), 0))::int AS qty FROM sales_lines l WHERE l.doc_id = $1`, [id]);
-    const items = left.filter((x) => x.qty > 0);
-    if (!items.length) throw new ConflictException("Nothing is packed yet that is not already in a package");
-    const n = ((await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM sales_packages WHERE doc_id = $1", [id]))?.n ?? 0) + 1;
-    const p = await this.db.one<{ id: string }>("INSERT INTO sales_packages (team_id, doc_id, code) VALUES (app_tid(), $1, $2) RETURNING id", [id, `${d.number}-P${n}`]);
-    for (const i of items) await this.db.q("INSERT INTO sales_package_items (team_id, package_id, variant_id, qty) VALUES (app_tid(), $1, $2, $3)", [p!.id, i.variantId, i.qty]);
-    const t = await this.db.one<{ all: boolean }>("SELECT coalesce(bool_and(packed >= qty), false) AS \"all\" FROM sales_lines WHERE doc_id = $1", [id]);
-    await this.db.q("UPDATE sales_docs SET fulfil_status = $2 WHERE id = $1 AND fulfil_status <> 'delivered'", [id, t?.all ? "ready" : "to_pack"]);
-    return this.get(id, ctx);
-  }
-
   async cancel(ctx: Ctx, id: string, reason: string): Promise<SalesDoc> {
     const d = await this.db.one<{ kind: DocKind; book: Book; status: string; pair_id: string | null; stock_doc_id: string | null; godown_id: string | null; parent_id: string | null }>(
       "SELECT kind, book, status, pair_id, stock_doc_id, godown_id, parent_id FROM sales_docs WHERE id = $1 FOR UPDATE", [id]);
@@ -372,7 +334,7 @@ export class SalesService {
     if (!d) throw new NotFoundException();
     const lines = await this.db.q<SalesDoc["lines"][number]>(
       `SELECT l.id, l.variant_id AS "variantId", v.sku, pr.design_no || ' · ' || s.name || coalesce(' · ' || c.name, '') AS label, l.qty, l.rate::float8 AS rate, l.disc_pct::float8 AS "discPct", l.tax_pct::float8 AS "taxPct", l.taxable::float8 AS taxable, l.tax::float8 AS tax,
-              pr.hsn, pr.design_no AS "designNo", pr.name, coalesce(c.name, '') AS colour, s.name AS size, c.hex, l.packed, l.delivered
+              pr.hsn, pr.design_no AS "designNo", pr.name, coalesce(c.name, '') AS colour, s.name AS size, c.hex
        FROM sales_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products pr ON pr.id = v.product_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id WHERE l.doc_id = $1 ORDER BY l.sort`, [id]);
     const related = await this.db.q<SalesDoc["related"][number]>(
       `SELECT id, kind, book, number, status, total::float8 AS total FROM sales_docs WHERE id <> $1 AND (parent_id = $1 OR id = $2 OR pair_id = $1 OR id = $3) ORDER BY created_at`, [id, d.parentId, d.pairId]);
@@ -380,9 +342,7 @@ export class SalesService {
       `SELECT l.variant_id AS "variantId", sum(l.qty)::int AS q FROM sales_lines l JOIN sales_docs c ON c.id = l.doc_id WHERE c.parent_id = $1 AND c.kind IN ('credit_note','debit_note') AND c.status <> 'cancelled' GROUP BY l.variant_id`, [id]);
     const ein = await this.db.one<{ irn: string; ackNo: string; ackDate: string | null }>(`SELECT irn, ack_no AS "ackNo", to_char(created_at, 'YYYY-MM-DD') AS "ackDate" FROM einvoice_requests WHERE doc_id = $1 AND status = 'done'`, [id]);
     const showCh = ctx?.ch ?? true;
-    const packages = await this.db.q<SalesDoc["packages"][number]>(
-      `SELECT p.id, p.code, coalesce((SELECT json_agg(json_build_object('variantId', i.variant_id, 'qty', i.qty)) FROM sales_package_items i WHERE i.package_id = p.id), '[]') AS items FROM sales_packages p WHERE p.doc_id = $1 ORDER BY p.created_at, p.code`, [id]);
-    return { ...d, packages, irn: ein?.irn ?? "", ackNo: ein?.ackNo ?? "", ackDate: ein?.ackDate ?? null, tax: r2(d.cgst + d.sgst + d.igst), chPercent: showCh && d.chPercent > 0 ? d.chPercent : null, lines, related, credited: Object.fromEntries(cr.map((x) => [x.variantId, x.q])) };
+    return { ...d, irn: ein?.irn ?? "", ackNo: ein?.ackNo ?? "", ackDate: ein?.ackDate ?? null, tax: r2(d.cgst + d.sgst + d.igst), chPercent: showCh && d.chPercent > 0 ? d.chPercent : null, lines, related, credited: Object.fromEntries(cr.map((x) => [x.variantId, x.q])) };
   }
 
   /** The item picker: designs by number, name or SKU, with the price this customer pays and the tax rate. */
