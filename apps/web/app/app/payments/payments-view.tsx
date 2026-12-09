@@ -1,4 +1,5 @@
 "use client";
+import { usePager } from "../../components/pager";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEDUCTION_KINDS, PAY_MODES, r2, type AccountBalance, type OpenBill, type PartyListItem, type PaymentItem, type PaymentSummary } from "@dhagabook/shared";
 import { ApiError, parties, payments } from "../../lib/api";
@@ -88,6 +89,7 @@ export function PaymentsView({ openNew }: { openNew?: "receipt" | "payment" }) {
   const loadSum = useCallback(() => { const m = range("month"); payments.summary(s.team.id, m.from, m.to).then(setSum, () => undefined); }, [s.team.id]);
   useEffect(loadSum, [loadSum]);
   const people = useMemo(() => [...new Map((rows ?? []).map((r) => [r.partyId, r.partyName])).entries()], [rows]);
+  const pg = usePager(rows ?? [], !!next, () => (next ? load(next) : undefined));
   const create = s.can("payments", "create"), edit = s.can("payments", "edit");
   const first = tab === "receipt" ? "Receipt" : tab === "payment" ? "Payment" : "Voucher";
   const head = [{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={!!rows?.length && sel.size === rows.length} onChange={(e) => setSel(e.target.checked ? new Set((rows ?? []).map((r) => r.id)) : new Set())} />, w: 44 }, { label: first }, { label: "Date" }, { label: "Party" }, { label: "Mode" }, { label: "Against" }, ...(tab === "cheques" ? [{ label: "Status" }] : []), { label: "Amount", right: true }, { label: "", w: 56 }];
@@ -117,7 +119,7 @@ export function PaymentsView({ openNew }: { openNew?: "receipt" | "payment" }) {
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl min={760} head={head}>
-        {!rows ? <tr><td colSpan={cols}><Empty>Loading…</Empty></td></tr> : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{tab === "cheques" ? "No cheques." : "No payments here yet."}</Empty></td></tr> : rows.map((r) => (
+        {!rows ? <tr><td colSpan={cols}><Empty>Loading…</Empty></td></tr> : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{tab === "cheques" ? "No cheques." : "No payments here yet."}</Empty></td></tr> : pg.view.map((r) => (
           <tr key={r.id} style={r.status === "cancelled" ? { opacity: 0.6 } : undefined}>
             <td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.number}`} checked={sel.has(r.id)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
             <td className="b">{r.number}{r.book === "ch" && <> <Chip tone="purple">CH</Chip></>}</td><td>{dmy(r.date)}</td><td>{r.partyName}</td><td>{MODE_LABEL[r.mode] ?? r.mode}</td><td>{r.against || "Advance"}</td>
@@ -127,7 +129,7 @@ export function PaymentsView({ openNew }: { openNew?: "receipt" | "payment" }) {
           </tr>
         ))}
       </Tbl>
-      {next && <p style={{ textAlign: "center", margin: 0 }}><Btn kind="secondary" onClick={() => void load(next)}>Load more</Btn></p>}
+      {pg.node}
       {modal && <PaymentModal kind={modal} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); loadSum(); }} />}
     </>
   );
