@@ -32,7 +32,7 @@ beforeAll(async () => {
   process.env.WHATSAPP_GRAPH_URL = `http://127.0.0.1:${(graph.address() as { port: number }).port}`;
   api = await bootApi();
   o = await api.newOwner("tp"); other = await api.newOwner("tp2");
-  await api.call("PUT", `${W()}/connection`, { token: o.token, body: { phoneNumberId: "555000111", token: "good-token-0123456789abcdef", wabaId: "WABA1" } });
+  await api.call("PUT", `${W()}/connection`, { token: o.token, body: { phoneNumberId: "555000111", token: "good-token-0123456789abcdef", wabaId: "123456789012" } });
 });
 afterAll(async () => { await api.app.close(); graph.close(); delete process.env.WHATSAPP_GRAPH_URL; });
 
@@ -58,7 +58,7 @@ describe("WhatsApp templates", () => {
     reject = false;
     const ok = await api.call<WhatsappTemplate>("POST", `${W()}/templates/${id}/submit`, { token: o.token });
     expect(ok.body.status).toBe("pending");
-    const sent = seen.find((s) => s.url.endsWith("/WABA1/message_templates") && s.body.includes("invoice_ready") && s.url.startsWith("POST"))!;
+    const sent = seen.find((s) => s.url.endsWith("/123456789012/message_templates") && s.body.includes("invoice_ready") && s.url.startsWith("POST"))!;
     expect(JSON.parse(sent.body).components[0]).toMatchObject({ type: "BODY", example: { body_text: [["Mehta", "INV-1"]] } });
   });
   it("cannot edit a pending template, and cannot send it", async () => {
