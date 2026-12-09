@@ -1,17 +1,18 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, StreamableFile } from "@nestjs/common";
-import { WhatsappChatSendSchema, WhatsappConnectSchema, WhatsappOptOutSchema, WhatsappTemplateSchema, WhatsappTemplateSendSchema, WhatsappSecretSchema, WhatsappSendSchema, WhatsappTestSchema } from "@dhagabook/shared";
+import { WhatsappChatSendSchema, WhatsappConnectSchema, WhatsappAutoRuleSchema, AUTO_EVENTS, type AutoEvent, WhatsappOptOutSchema, WhatsappTemplateSchema, WhatsappTemplateSendSchema, WhatsappSecretSchema, WhatsappSendSchema, WhatsappTestSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
 import { parse } from "../common/zod";
 import { WhatsappInboxService } from "./inbox.service";
+import { WhatsappAutomationService } from "./automation.service";
 import { WhatsappTemplatesService } from "./templates.service";
 import { WhatsappService } from "./whatsapp.service";
 
 @Controller("teams/:tid/whatsapp")
 @TeamScoped()
 export class WhatsappController {
-  constructor(private readonly wa: WhatsappService, private readonly inbox: WhatsappInboxService, private readonly tpl: WhatsappTemplatesService) {}
+  constructor(private readonly wa: WhatsappService, private readonly inbox: WhatsappInboxService, private readonly tpl: WhatsappTemplatesService, private readonly auto: WhatsappAutomationService) {}
   @TenantResource() @Can("settings", "view") @Get("status") status() { return this.wa.status(); }
   @TenantResource() @Can("settings", "edit") @Put("connection") connect(@Req() r: AuthedRequest, @Body() b: unknown) { return this.wa.connect(r.auth.userId, parse(WhatsappConnectSchema, b)); }
   @TenantResource() @Can("settings", "view") @Get("optouts") optouts() { return this.wa.optouts(); }
@@ -53,4 +54,11 @@ export class WhatsappController {
     const r = await this.tpl.sendTo(p, body.templateId, body.vars);
     return { ...(await this.inbox.thread(p)), ...(r.error ? { error: r.error } : {}) };
   }
+
+  // ---- Automatic messages ----
+  private event(e: string): AutoEvent { if (!(AUTO_EVENTS as readonly string[]).includes(e)) throw new BadRequestException("Unknown event"); return e as AutoEvent; }
+  @TenantResource() @Can("crm", "view") @Get("automation") automation() { return this.auto.state(); }
+  @TenantResource() @Can("crm", "edit") @Put("automation/:event") setRule(@Param("event") e: string, @Body() b: unknown) { return this.auto.setRule(this.event(e), parse(WhatsappAutoRuleSchema, b)); }
+  @TenantResource() @Can("crm", "edit") @Post("automation/run") @HttpCode(200) runAutomation() { return this.auto.run(); }
+  @TenantResource() @Can("crm", "edit") @Post("automation/queue/:id/retry") @HttpCode(204) async retryQueue(@Param("id", new ParseUUIDPipe()) id: string) { await this.auto.retry(id); }
 }

@@ -10,6 +10,7 @@
       "maxDuration": 30
     }
   },
+  "crons": [{ "path": "/whatsapp/cron", "schedule": "30 3 * * *" }],
   "rewrites": [
     {
       "source": "/(.*)",
