@@ -203,6 +203,26 @@ export class SalesService {
     return this.get(id, ctx);
   }
 
+  /** Save the pieces counted at packing or at the door. Everything packed makes the order ready; everything delivered marks it delivered. */
+  async scan(ctx: Ctx, id: string, stage: "pack" | "deliver", counts: { variantId: string; qty: number }[]): Promise<SalesDoc> {
+    const d = await this.db.one<{ kind: DocKind; status: string }>("SELECT kind, status FROM sales_docs WHERE id = $1 FOR UPDATE", [id]);
+    if (!d) throw new NotFoundException();
+    if (d.kind !== "order" || d.status !== "confirmed") throw new ConflictException("Only a confirmed order can be packed or delivered");
+    const lines = await this.db.q<{ id: string; variantId: string; qty: number; packed: number }>(`SELECT id, variant_id AS "variantId", qty, packed FROM sales_lines WHERE doc_id = $1`, [id]);
+    const col = stage === "pack" ? "packed" : "delivered";
+    for (const c of counts) {
+      const l = lines.find((x) => x.variantId === c.variantId);
+      if (!l) throw new BadRequestException("That item is not on this order");
+      if (c.qty > l.qty) throw new BadRequestException(`Only ${l.qty} of this item are on the order`);
+      if (stage === "deliver" && c.qty > l.packed) throw new BadRequestException(`Only ${l.packed} of this item are packed`);
+      await this.db.q(`UPDATE sales_lines SET ${col} = $2 WHERE id = $1`, [l.id, c.qty]);
+    }
+    const t = await this.db.one<{ all: boolean }>(`SELECT coalesce(bool_and(${col} >= qty), false) AS "all" FROM sales_lines WHERE doc_id = $1`, [id]);
+    if (stage === "pack") await this.db.q("UPDATE sales_docs SET fulfil_status = $2 WHERE id = $1 AND fulfil_status <> 'delivered'", [id, t?.all ? "ready" : "to_pack"]);
+    else await this.db.q("UPDATE sales_docs SET fulfil_status = $2 WHERE id = $1", [id, t?.all ? "delivered" : "ready"]);
+    return this.get(id, ctx);
+  }
+
   async cancel(ctx: Ctx, id: string, reason: string): Promise<SalesDoc> {
     const d = await this.db.one<{ kind: DocKind; book: Book; status: string; pair_id: string | null; stock_doc_id: string | null; godown_id: string | null; parent_id: string | null }>(
       "SELECT kind, book, status, pair_id, stock_doc_id, godown_id, parent_id FROM sales_docs WHERE id = $1 FOR UPDATE", [id]);
@@ -334,7 +354,7 @@ export class SalesService {
     if (!d) throw new NotFoundException();
     const lines = await this.db.q<SalesDoc["lines"][number]>(
       `SELECT l.id, l.variant_id AS "variantId", v.sku, pr.design_no || ' · ' || s.name || coalesce(' · ' || c.name, '') AS label, l.qty, l.rate::float8 AS rate, l.disc_pct::float8 AS "discPct", l.tax_pct::float8 AS "taxPct", l.taxable::float8 AS taxable, l.tax::float8 AS tax,
-              pr.hsn, pr.design_no AS "designNo", pr.name, coalesce(c.name, '') AS colour, s.name AS size, c.hex
+              pr.hsn, pr.design_no AS "designNo", pr.name, coalesce(c.name, '') AS colour, s.name AS size, c.hex, l.packed, l.delivered
        FROM sales_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products pr ON pr.id = v.product_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id WHERE l.doc_id = $1 ORDER BY l.sort`, [id]);
     const related = await this.db.q<SalesDoc["related"][number]>(
       `SELECT id, kind, book, number, status, total::float8 AS total FROM sales_docs WHERE id <> $1 AND (parent_id = $1 OR id = $2 OR pair_id = $1 OR id = $3) ORDER BY created_at`, [id, d.parentId, d.pairId]);
