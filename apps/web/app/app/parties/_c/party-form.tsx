@@ -94,7 +94,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
             <div className="fgrid">
               <div className="span2"><Input label="Address line" value={f.address} onChange={set("address")} maxLength={300} /></div>
               <Input label="City" value={f.city} onChange={set("city")} maxLength={80} />
-              <Sel label="State" value={f.stateCode} onChange={set("stateCode")}><option value="">Choose state</option>{Object.entries(GST_STATES).map(([c, n]) => <option key={c} value={c}>{n}</option>)}</Sel>
+              <Sel label="State" value={f.stateCode} onChange={set("stateCode")}><option value="">Choose state</option>{Object.entries(GST_STATES).sort((a, b) => a[1].localeCompare(b[1])).map(([c, n]) => <option key={c} value={c}>{n}</option>)}</Sel>
               <Input label="Pincode" value={f.pincode} onChange={set("pincode")} maxLength={10} inputMode="numeric" />
               <Sel label="Delivery address" value={f.delivery} onChange={set("delivery")}><option value="same">Same as above</option><option value="other">A different address</option></Sel>
               {f.delivery === "other" && <div className="span2"><Input label="Delivery address line" value={f.deliveryAddress} onChange={set("deliveryAddress")} maxLength={300} /></div>}

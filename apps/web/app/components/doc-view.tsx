@@ -26,6 +26,7 @@ const pagePdf = () => paperToPdf([...document.querySelectorAll<HTMLElement>(".sl
 
 /** The printed document: company, party, items, tax, totals. Also used on the print page. */
 function Paper({ d, co }: { d: SalesDoc; co: Company | null }) {
+  const team = useSession().team.name;
   const disc = d.lines.some((l) => l.discPct > 0);
   const place = d.placeOfSupply ? GST_STATES[d.placeOfSupply] : null;
   const rates = [...new Set(d.lines.map((l) => l.taxPct))];
@@ -34,7 +35,7 @@ function Paper({ d, co }: { d: SalesDoc; co: Company | null }) {
   return (
     <div className="sl-inv">
       <div className="top">
-        <div className="col2"><strong>{co?.legalName || "Your company"}</strong><span>{[co?.address, co?.city, co?.state, co?.pincode].filter(Boolean).join(", ")}</span><span>{[co?.gstin && `GSTIN ${co.gstin}`, co?.phone && `Phone ${co.phone}`].filter(Boolean).join(" · ")}</span></div>
+        <div className="col2"><strong>{co?.legalName || team}</strong><span>{[co?.address, co?.city, co?.state, co?.pincode].filter(Boolean).join(", ")}</span><span>{[co?.gstin && `GSTIN ${co.gstin}`, co?.phone && `Phone ${co.phone}`].filter(Boolean).join(" · ")}</span></div>
         <div className="col2 r"><strong>{tag}</strong><span>{d.number} · {fmtDay(d.date, true)}</span>{d.dueDate && (d.kind === "invoice" || d.kind === "bill") && <span>Due {fmtDay(d.dueDate, true)}</span>}{d.validTill && d.kind === "quotation" && <span>Valid till {fmtDay(d.validTill, true)}</span>}</div>
       </div>
       <div className="two2">

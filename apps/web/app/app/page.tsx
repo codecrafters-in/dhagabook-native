@@ -36,7 +36,7 @@ function Home() {
   if (!d) return <div className="kpis" aria-busy="true">{[0, 1, 2, 3].map((i) => <div key={i} className="skel" style={{ height: 112, borderRadius: 16 }} />)}</div>;
   const week = d.trend.slice(-7), max = Math.max(1, ...week.map((p) => p.total));
   const wd = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" });
-  const k = (v: number) => String(Math.round(v / 100) / 10);
+  const k = (v: number) => `${Math.round(v / 100) / 10}k`;
   return (
     <>
       {s.team.ch && <div><Seg label="Books" items={[{ id: "gst", label: "GST" }, { id: "ch", label: "CH" }, { id: "both", label: "Both" }]} value={book} onChange={setBook} /></div>}
@@ -52,7 +52,7 @@ function Home() {
           <div className="pr-bars" role="img" aria-label="Sales for the last 7 days, in thousand rupees">
             {week.map((p, i) => <div key={p.date} className={`pr-bar${i === week.length - 1 ? " today" : ""}`}><b>{k(p.total)}</b><i style={{ height: `${Math.max(1, (Math.max(0, p.total) / max) * 100)}%` }} /><span>{wd(p.date)}</span></div>)}
           </div>
-          <span className="sub">Amounts in thousand rupees. The dark bar is today.</span>
+          <span className="sub">Amounts in thousand rupees (k = ₹1,000). The dark bar is today.</span>
         </Card>
         <Attention d={d} />
       </div>

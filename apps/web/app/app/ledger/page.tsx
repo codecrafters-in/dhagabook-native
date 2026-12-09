@@ -10,7 +10,7 @@ import { useSession } from "../session";
 
 const ACC: { id: string; key: keyof LedgerTotals; label: string }[] = [
   { id: "debtors", key: "debtors", label: "Customers (debtors)" }, { id: "creditors", key: "creditors", label: "Vendors (creditors)" }, { id: "cash", key: "cash", label: "Cash in hand" }, { id: "bank", key: "bank", label: "Bank accounts" },
-  { id: "sales", key: "sales", label: "Sales" }, { id: "purchases", key: "purchases", label: "Purchases" }, { id: "expenses", key: "expenses", label: "Expenses" }, { id: "gst", key: "gst", label: "GST payable" },
+  { id: "sales", key: "sales", label: "Sales (before GST)" }, { id: "purchases", key: "purchases", label: "Purchases (before GST)" }, { id: "expenses", key: "expenses", label: "Expenses" }, { id: "gst", key: "gst", label: "GST payable" },
 ];
 
 export default function Ledger() {
