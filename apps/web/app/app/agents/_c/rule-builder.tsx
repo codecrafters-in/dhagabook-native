@@ -6,7 +6,7 @@ import { useDebounced } from "../../../components/use-debounced";
 import { catalog, parties } from "../../../lib/api";
 import { useSession } from "../../session";
 
-export const SCOPE: Record<CommissionScope, string> = { customer: "Customer", category: "Category", product: "Product" };
+const SCOPE: Record<CommissionScope, string> = { customer: "Customer", category: "Category", product: "Product" };
 /** A rule being built on the form; `id` is set once it exists on the server. */
 export type DraftRule = { id?: string; scope: CommissionScope; targetId: string; targetName: string; rate: number };
 type Opt = { id: string; name: string; sub: string };

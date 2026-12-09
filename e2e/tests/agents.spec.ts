@@ -26,7 +26,6 @@ test("agents list, rules, statement and payout", async ({ page }) => {
   // The whole row opens the agent's page (not just the Open button).
   await page.getByRole("cell", { name: "Surat" }).click();
   await expect(page).toHaveURL(/\/app\/agents\/a1$/);
-  const dlg = page.locator("main, .main").first();
   await expect(page.getByRole("heading", { name: "Rakesh Bhai" })).toBeVisible();
   await expect(page.getByTestId("agent-due")).toContainText("₹3,000");
   await expect(page.getByRole("cell", { name: "Sarees", exact: true })).toBeVisible();
