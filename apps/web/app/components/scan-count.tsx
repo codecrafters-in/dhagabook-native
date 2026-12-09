@@ -10,8 +10,7 @@ export interface CountLine { variantId: string; sku: string; name: string; sub: 
 export function ScanCount({ lines, counts, onCount, noun, label, noTable }: { noTable?: boolean; lines: CountLine[]; counts: Record<string, number>; onCount: (variantId: string, n: number) => void; noun: string; label: string }) {
   const s = useSession();
   const [code, setCode] = useState(""); const [msg, setMsg] = useState<{ ok: boolean; t: string }>();
-  async function go(e: React.FormEvent) {
-    e.preventDefault();
+  async function go() {
     const q = code.trim(); if (!q) return;
     setCode("");
     let l = lines.find((x) => x.sku.toLowerCase() === q.toLowerCase());
@@ -25,10 +24,10 @@ export function ScanCount({ lines, counts, onCount, noun, label, noTable }: { no
   const done = lines.every((l) => (counts[l.variantId] ?? 0) >= l.max);
   return (
     <>
-      <form onSubmit={(e) => void go(e)} className="sl-scan">
-        <Input label={label} icon="scan" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Scan here, one scan counts one piece" />
+      <div className="sl-scan">
+        <Input label={label} icon="scan" value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void go(); } }} placeholder="Scan here, one scan counts one piece" />
         {msg && <p role="status" className={msg.ok ? "muted" : "err"} style={{ margin: 0 }}>{msg.t}</p>}
-      </form>
+      </div>
       {!noTable && <Tbl min={420} head={[{ label: "Item" }, { label: "Counted", right: true }, { label: "Of", right: true }]}>
         {lines.map((l) => { const c = counts[l.variantId] ?? 0; return (
           <tr key={l.variantId}><td>{l.name}<br /><small className="muted">{l.sub}</small></td>
