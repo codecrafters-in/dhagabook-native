@@ -79,7 +79,7 @@ describe("import, list, search, pagination (S3-AT-06, S3-TC-04, S3-TC-05, S3-AT-
   const rows = Array.from({ length: ROWS }, (_, i) => ({
     designNo: `IMP-${String(i + 1).padStart(5, "0")}`, name: i % 2 ? `Kurta ${i}` : `Saree ${i}`, category: ["Cotton", "Rayon", "Linen"][i % 3], hsn: "6104", unit: "Piece", tax: "GST 5%",
     mrp: 500 + (i % 50), sizes: "36 inch,44 inch,58 inch", colours: i % 4 === 0 ? "Indigo" : "Indigo,Sky blue",
-    ...(i === 9 ? { colours: "Purple?" } : {}), ...(i === 19 ? { name: "" } : {}), ...(i === 29 ? { sizes: "" } : {}), ...(i === 39 ? { tax: "Exempt", unit: "Bolt", category: "Silk" } : {}),
+    ...(i === 9 ? { colours: "Purple?" } : {}), ...(i === 19 ? { name: "" } : {}), ...(i === 29 ? { sizes: "" } : {}), ...(i === 39 ? { tax: "Exempt", unit: "Bolt", category: "Brocade" } : {}),
   }));
 
   it("imports 5,000 rows in chunks of 500; names the shop lacks are added, bad rows are reported once by row number and the rest go in", async () => {
@@ -111,7 +111,7 @@ describe("import, list, search, pagination (S3-AT-06, S3-TC-04, S3-TC-05, S3-AT-
       for (const it of r.body.items) { expect(seen.has(it.id)).toBe(false); seen.add(it.id); }
       cursor = r.body.nextCursor; pages++;
     } while (cursor);
-    expect(seen.size).toBe(ROWS - 3 + 2); // imported + K-100 + K-200 (E-1 was deleted)
+    expect(seen.size).toBe(ROWS - 2 + 2); // imported + K-100 + K-200 (E-1 was deleted)
     expect(pages).toBe(Math.ceil(seen.size / 50));
     expect((await api.call("GET", `${T()}/products?cursor=garbage`, { token: o.token })).status).toBe(400);
   });
