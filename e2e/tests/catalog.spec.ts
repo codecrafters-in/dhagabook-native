@@ -59,15 +59,18 @@ test("typing a search sends one request after the pause", async ({ page }) => {
   expect(seen).toEqual(["cot"]);
 });
 
-test("colour filter sends the chosen colours; list view shows the table; load more uses the cursor", async ({ page }) => {
+test("filters suit products: category, stock, price and GST rate (no colour, width or vendor); list view shows the table; load more uses the cursor", async ({ page }) => {
   await boot(page);
   const urls: URL[] = [];
   await page.route("**/teams/t1/products?*", (r) => { const u = new URL(r.request().url()); urls.push(u); return r.fulfill({ json: u.searchParams.get("cursor") ? { items: [item(51)], nextCursor: null, total: 0 } : { items: [item(1)], nextCursor: "abc", total: 60 } }); });
   await page.goto("/app/products");
-  await page.getByRole("button", { name: "Color" }).click();
-  await page.getByRole("button", { name: "Indigo" }).click();
-  await page.getByRole("button", { name: "Apply" }).click();
-  await expect.poll(() => urls.some((u) => u.searchParams.get("colourId") === "Indigo-id")).toBe(true);
+  for (const gone of ["Color", "Width", "Vendor"]) await expect(page.getByRole("button", { name: gone, exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Price", exact: true }).click();
+  await page.getByRole("button", { name: "₹500 to ₹1,000" }).click();
+  await expect.poll(() => urls.some((u) => u.searchParams.get("minPrice") === "500" && u.searchParams.get("maxPrice") === "1000")).toBe(true);
+  await page.getByRole("button", { name: "GST rate", exact: true }).click();
+  await page.getByRole("button", { name: "GST 5%" }).click();
+  await expect.poll(() => urls.some((u) => u.searchParams.get("taxRateId") === "GST 5%-id")).toBe(true);
   await page.getByRole("button", { name: "List", exact: true }).click();
   await expect(page.getByRole("columnheader", { name: "Wholesale" })).toBeVisible();
   await page.getByRole("button", { name: "Load more" }).click();

@@ -114,7 +114,7 @@ export const settings = {
 /** Image links from the API are relative; they point at the API origin. */
 export const imgSrc = (path: string) => `${API_URL}${path}`;
 
-export interface ListFilter { q?: string; categoryId?: string; colourId?: string; sizeId?: string; vendorId?: string; stock?: string; sort?: string; cursor?: string; archived?: string; limit?: string }
+export interface ListFilter { q?: string; categoryId?: string; colourId?: string; sizeId?: string; vendorId?: string; taxRateId?: string; minPrice?: string; maxPrice?: string; stock?: string; sort?: string; cursor?: string; archived?: string; limit?: string }
 export const catalog = {
   list: (tid: string, f: ListFilter, signal?: AbortSignal) => {
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]);
