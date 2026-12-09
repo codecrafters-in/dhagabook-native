@@ -1,7 +1,7 @@
 "use client";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Company, PartyDetail, PurchaseOrder, SalesDoc } from "@dhagabook/shared";
+import { whatsappLink, type Company, type PartyDetail, type PurchaseOrder, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, api, parties, sales, settings } from "../../../lib/api";
 import { QuickPay } from "../../../components/quick-pay";
 import { purchaseOrders } from "../../../lib/api-purchase";
@@ -66,7 +66,7 @@ export default function PurchaseOrderView() {
   const receiving = po.lines.map((l) => ({ variantId: l.variantId, qty: recv[l.variantId] ?? 0 })).filter((l) => l.qty > 0);
   const open_ = po.status === "sent" || po.status === "part_received";
   const placeOrder = () => run(() => purchaseOrders.update(s.team.id, po.id, { partyId: po.partyId, date: po.date, expectedDate: po.expectedDate, godownId: po.godownId, note: po.note, status: "sent", lines: po.lines.map((l) => ({ variantId: l.variantId, qty: l.qty, rate: l.rate, taxPct: l.taxPct })) }));
-  const phone = (vendor?.phone ?? "").replace(/\D/g, "").slice(-10);
+  const vendorPhone = vendor?.phone ?? "";
   const msg = `Hello ${po.partyName}, please find purchase order ${po.number} dated ${fmtDay(po.date)} for ${rupee(po.total)}${po.expectedDate ? `, needed by ${fmtDay(po.expectedDate)}` : ""}. Thank you.`;
   const billStatus = bill ? (bill.outstanding <= 0 ? "Paid in full" : bill.paid > 0 ? `Part paid, ${rupee(bill.outstanding)} left` : `${rupee(bill.outstanding)} to pay`) : "Not billed yet";
   const status: [string, string][] = [
@@ -80,7 +80,7 @@ export default function PurchaseOrderView() {
       <PageHead title={po.number} sub={<>{po.partyName} · <StatusChip status={po.status} /></>} crumbs={[{ href: "/app/purchase-orders", label: "Purchase orders" }, { label: po.number }]}>
         {canEdit && (po.status === "draft" || po.status === "sent") && <LinkBtn kind="secondary" icon="edit" href={`/app/purchase-orders/${po.id}/edit`}>Edit</LinkBtn>}
         <LinkBtn kind="secondary" href={`/app/purchase-orders/${po.id}/print`}>Print</LinkBtn>
-        <a className="btn" target="_blank" rel="noreferrer" href={`https://wa.me/${phone ? `91${phone}` : ""}?text=${encodeURIComponent(msg)}`}>Send to vendor on WhatsApp</a>
+        <a className="btn" target="_blank" rel="noreferrer" href={whatsappLink(vendorPhone, msg)}>Send to vendor on WhatsApp</a>
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}
       {mode === "receive" && (

@@ -1,6 +1,6 @@
 import { Linking, Share } from "react-native";
 import { useLocalSearchParams } from "expo-router";
-import type { SalesDoc } from "@dhagabook/shared";
+import { whatsappLink, type SalesDoc } from "@dhagabook/shared";
 import { api } from "../../lib/client";
 import { useLoad } from "../../lib/hooks";
 import { rupees } from "../../lib/format";
@@ -23,7 +23,7 @@ export default function InvoiceShare() {
               <Txt size={13} tone={t.muted}>{d.number}</Txt>
             </Card>
             <Card title="Share invoice">
-              <Row first title="WhatsApp" sub={phone ? `Send to ${d.partyPhone}` : "No phone on this party"} onPress={() => void Linking.openURL(`https://wa.me/${phone.length === 10 ? `91${phone}` : phone}?text=${encodeURIComponent(msg)}`)} />
+              <Row first title="WhatsApp" sub={phone ? `Send to ${d.partyPhone}` : "No phone on this party"} onPress={() => void Linking.openURL(whatsappLink(d.partyPhone, msg))} />
               <Row title="Other apps" sub="Email, messages, more" onPress={() => void Share.share({ message: msg })} />
               <Row title="Print" sub="Not available on mobile yet" />
               <Row title="Save as PDF" sub="Not available on mobile yet" />

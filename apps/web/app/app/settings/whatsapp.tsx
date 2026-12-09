@@ -1,5 +1,6 @@
 "use client";
-import { Btn, Card, Chip, Input, PageHead } from "../../components/ds";
+import { whatsappLink, whatsappNumber } from "@dhagabook/shared";
+import { Card, Chip, Input, PageHead } from "../../components/ds";
 import { NotConnected, SaveBar, ToggleRow, usePref } from "./ui";
 
 export function WhatsApp() {
@@ -10,10 +11,12 @@ export function WhatsApp() {
     <>
       <PageHead title="WhatsApp number" sub="Send invoices and reminders from your own number" crumbs={[{ href: "/app/settings", label: "Settings" }]} />
       <Card title="Connection" action={<Chip tone="grey">Not connected</Chip>}>
-        <NotConnected>Not connected. Open WhatsApp on your phone, tap Linked devices, and scan the code once the link is set up. Save your number now.</NotConnected>
-        <div className="set-g2"><Input label="WhatsApp number" placeholder="+91 98XXX XXXXX" value={v.number} disabled={off} onChange={(e) => p.patch({ number: e.target.value })} /><div style={{ alignSelf: "end" }}><Btn kind="soft" disabled title="Available once the WhatsApp link is set up">Show QR code</Btn></div></div>
+        <NotConnected>Automatic sending is not set up yet. Today every WhatsApp button (Share, Remind, Send to vendor) opens your own WhatsApp with the message already typed. You only press Send. Save your number, then press Send a test message to check it.</NotConnected>
+        <div className="set-g2"><Input label="WhatsApp number" placeholder="+91 98XXX XXXXX" value={v.number} disabled={off} onChange={(e) => p.patch({ number: e.target.value })} hint={whatsappNumber(v.number) ? `Opens chat with +${whatsappNumber(v.number)}` : "Type the number with or without +91"} />
+          <div style={{ alignSelf: "end" }}><a className="btn soft" target="_blank" rel="noreferrer" aria-disabled={!whatsappNumber(v.number)} href={whatsappNumber(v.number) ? whatsappLink(v.number, "Test message from Dhagabook. WhatsApp is working.") : undefined}>Send a test message</a></div></div>
       </Card>
       <Card title="When to send">
+        <p className="muted" style={{ margin: "0 0 8px" }}>These choices are saved and will apply once automatic sending is set up.</p>
         <ToggleRow title="Send invoice when confirmed" on={v.sendOnConfirm} disabled={off} onChange={(x) => p.patch({ sendOnConfirm: x })} />
         <ToggleRow title="Remind before due date" sub={`${v.remindBeforeDays} days before`} on={v.remindBefore} disabled={off} onChange={(x) => p.patch({ remindBefore: x })} />
         <ToggleRow title="Remind when overdue" sub={`Every ${v.overdueEveryDays} days`} on={v.remindOverdue} disabled={off} onChange={(x) => p.patch({ remindOverdue: x })} />

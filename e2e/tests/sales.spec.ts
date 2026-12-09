@@ -373,3 +373,12 @@ test("invoice page shows which goods came back and the credit note", async ({ pa
   await expect(page.getByRole("link", { name: "Credit note CN-0003" }).first()).toBeVisible();
   await expect(page.getByText("5 m, credit note made")).toBeVisible();
 });
+
+test("invoice page: the WhatsApp reminder opens the customer's chat with the message typed", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full({ partyPhone: "098765 43210" }) }));
+  await page.goto("/app/invoices/d1");
+  const href = await page.getByRole("link", { name: "Send reminder on WhatsApp" }).getAttribute("href");
+  expect(href).toMatch(/^https:\/\/wa\.me\/919876543210\?text=/);
+  expect(decodeURIComponent(href!.split("text=")[1]!)).toContain("INV-0451");
+});
