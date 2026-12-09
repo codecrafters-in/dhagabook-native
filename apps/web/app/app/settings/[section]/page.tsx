@@ -8,7 +8,6 @@ import { Company } from "../company";
 import { EInvoice } from "../einvoice";
 import { Godowns } from "../godowns";
 import { ImportBackup } from "../import-backup";
-import { Language } from "../language";
 import { Numbering } from "../numbering";
 import { Printers } from "../printers";
 import { Roles } from "../roles";
@@ -20,7 +19,7 @@ import { WhatsApp } from "../whatsapp";
 
 const PAGES: Record<string, ComponentType> = {
   company: Company, branding: Branding, numbering: Numbering, godowns: Godowns, attributes: Attributes, units: Units, taxes: Taxes, terms: Terms,
-  users: Users, roles: Roles, einvoice: EInvoice, whatsapp: WhatsApp, printers: Printers, language: Language, import: ImportBackup, billing: Billing,
+  users: Users, roles: Roles, einvoice: EInvoice, whatsapp: WhatsApp, printers: Printers, import: ImportBackup, billing: Billing,
 };
 
 export default function Section() {

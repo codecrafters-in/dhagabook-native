@@ -13,5 +13,5 @@ export const SET_GROUPS: { title: string; cols: number; items: SetItem[] }[] = [
   { title: "Connections", cols: 3, items: [
     { k: "einvoice", label: "e-Invoice and e-way", icon: "gst", need: "settings" }, { k: "whatsapp", label: "WhatsApp number", icon: "chat", need: "settings" }, { k: "printers", label: "Printers", icon: "print", need: "settings" }] },
   { title: "App", cols: 3, items: [
-    { k: "language", label: "Language", icon: "globe", need: "settings" }, { k: "import", label: "Import and backup", icon: "upload", need: "settings" }, { k: "billing", label: "Plan and billing", icon: "star", need: "settings" }] },
+    { k: "import", label: "Import and backup", icon: "upload", need: "settings" }, { k: "billing", label: "Plan and billing", icon: "star", need: "settings" }] },
 ];

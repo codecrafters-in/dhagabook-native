@@ -216,7 +216,11 @@ export class ProductsService {
    */
   async importRows(teamId: string, rawRows: unknown[], offset = 0): Promise<ImportResult> {
     if (rawRows.length > 500) throw new PayloadTooLargeException("At most 500 rows per request");
-    const [cats, sizes, colours, taxes, units] = await Promise.all(["categories", "sizes", "colours", "tax_rates", "units"].map((t) => this.db.q<{ id: string; name: string }>(`SELECT id, name FROM ${t}`)));
+    const load = () => Promise.all(["categories", "sizes", "colours", "tax_rates", "units"].map((t) => this.db.q<{ id: string; name: string }>(`SELECT id, name FROM ${t}`)));
+    const names = (v: string | undefined) => (v ? v.split(/[,;|]/).map((x) => x.trim()).filter(Boolean) : []);
+    // A file names its own categories, sizes, colours and units. Whatever the shop has not set up yet is added, instead of skipping every row.
+    const madeMasters = await this.addMissingMasters(rawRows, await load(), names);
+    const [cats, sizes, colours, taxes, units] = await load();
     const by = (l: { id: string; name: string }[]) => new Map(l.map((x) => [x.name.toLowerCase(), x]));
     const M = { cat: by(cats!), size: by(sizes!), col: by(colours!), tax: by(taxes!), unit: by(units!) };
     const errors: ImportResult["errors"] = [];
@@ -228,16 +232,19 @@ export class ProductsService {
       if (!p.success) return void errors.push({ row, message: p.error.issues.map((x) => `${x.path.join(".")}: ${x.message}`).join("; ") });
       const d = p.data, key = d.designNo.toLowerCase();
       if (seen.has(key)) return void errors.push({ row, message: `Design ${d.designNo} appears twice in this upload` });
-      const pick = <T,>(m: Map<string, T>, v: string | undefined, what: string): T | null | undefined => { if (!v) return null; const f = m.get(v.toLowerCase()); if (!f) errors.push({ row, message: `Unknown ${what} "${v}"` }); return f; };
-      const list = (m: Map<string, { id: string; name: string }>, v: string | undefined, what: string) => (v ? v.split(/[,;|]/).map((x) => x.trim()).filter(Boolean) : []).map((n) => pick(m, n, what));
+      const problems: string[] = [];
+      const pick = <T,>(m: Map<string, T>, v: string | undefined, what: string): T | null | undefined => { if (!v) return null; const f = m.get(v.toLowerCase()); if (!f) problems.push(`Unknown ${what} "${v}"`); return f; };
+      const list = (m: Map<string, { id: string; name: string }>, v: string | undefined, what: string) => names(v).map((n) => pick(m, n, what));
       const cat = pick(M.cat, d.category, "category"), tax = pick(M.tax, d.tax, "tax rate"), unit = pick(M.unit, d.unit, "unit");
-      const sz = list(M.size, d.sizes, "size"), co = list(M.col, d.colours, "colour");
+      // No size column or an empty cell means a fabric sold as it is: it gets the "Free size" size.
+      const sz = list(M.size, d.sizes || "Free size", "size"), co = list(M.col, d.colours, "colour");
+      // One message per row, listing everything wrong with it.
+      if (problems.length) return void errors.push({ row, message: problems.join("; ") });
       if (cat === undefined || tax === undefined || unit === undefined || sz.includes(undefined) || co.includes(undefined)) return;
-      if (!sz.length) return void errors.push({ row, message: "At least one size is needed" });
       seen.add(key);
       good.push({ row, d, categoryId: cat?.id ?? null, taxId: tax?.id ?? null, unitId: unit?.id ?? null, sizes: sz as { id: string; name: string }[], colours: co as { id: string; name: string }[] });
     });
-    if (!good.length) return { created: 0, updated: 0, variants: 0, errors };
+    if (!good.length) return { created: 0, updated: 0, variants: 0, errors, madeMasters };
     const prods = await this.db.q<{ id: string; design_no: string; inserted: boolean }>(
       `INSERT INTO products (team_id, design_no, name, category_id, hsn, tax_rate_id, unit_id, mrp, cost, price_wholesale, price_lowest)
        SELECT $1, * FROM unnest($2::text[], $3::text[], $4::uuid[], $5::text[], $6::uuid[], $7::uuid[], $8::numeric[], $9::numeric[], $10::numeric[], $11::numeric[])
@@ -258,7 +265,38 @@ export class ProductsService {
           [teamId, fresh.map((c) => c.pid), fresh.map((c) => c.sid), fresh.map((c) => c.cid), fresh.map((c) => c.sku), eans])).length;
       } catch (e) { this.fail(e); }
     }
-    return { created: prods.filter((p) => p.inserted).length, updated: prods.filter((p) => !p.inserted).length, variants, errors };
+    return { created: prods.filter((p) => p.inserted).length, updated: prods.filter((p) => !p.inserted).length, variants, errors, madeMasters };
+  }
+
+  /** Adds the categories, sizes, colours, units and tax rates a file mentions that do not exist (any letter case) yet. Returns what was added, in words. */
+  private async addMissingMasters(rawRows: unknown[], have: { id: string; name: string }[][], names: (v: string | undefined) => string[]): Promise<string[]> {
+    const [cats, sizes, colours, taxes, units] = have;
+    const known = (l: { name: string }[] | undefined) => new Set((l ?? []).map((x) => x.name.toLowerCase()));
+    const want = { cat: new Map<string, string>(), size: new Map<string, string>(), col: new Map<string, string>(), unit: new Map<string, string>(), tax: new Map<string, string>() };
+    const add = (m: Map<string, string>, have: Set<string>, v: string) => { if (v && !have.has(v.toLowerCase()) && !m.has(v.toLowerCase())) m.set(v.toLowerCase(), v); };
+    const hc = known(cats), hs = known(sizes), hco = known(colours), hu = known(units), ht = known(taxes);
+    for (const raw of rawRows) {
+      const p = ImportRowSchema.safeParse(raw);
+      if (!p.success) continue;
+      const d = p.data;
+      if (d.category) add(want.cat, hc, d.category);
+      for (const s of names(d.sizes || "Free size")) add(want.size, hs, s);
+      for (const c of names(d.colours)) add(want.col, hco, c);
+      if (d.unit) add(want.unit, hu, d.unit);
+      if (d.tax && /\d/.test(d.tax)) add(want.tax, ht, d.tax); // a tax name without a number cannot become a rate: that row is reported
+    }
+    const made: string[] = [];
+    const ins = async (what: string, table: string, cols: string, m: Map<string, string>, extra: (v: string) => unknown[]) => {
+      if (!m.size) return;
+      for (const v of m.values()) await this.db.q(`INSERT INTO ${table} (team_id, name, ${cols}) VALUES (app_tid(), $1, ${extra(v).map((_, i) => `$${i + 2}`).join(", ")}) ON CONFLICT DO NOTHING`, [v, ...extra(v)]);
+      made.push(`${m.size} ${what}`);
+    };
+    await ins("categories", "categories", "sort", want.cat, () => [0]);
+    await ins("sizes", "sizes", "sort", want.size, () => [0]);
+    await ins("colours", "colours", "sort", want.col, () => [0]);
+    await ins("units", "units", "code", want.unit, (v) => [v.toLowerCase().slice(0, 4)]);
+    await ins("tax rates", "tax_rates", "rate", want.tax, (v) => [Math.min(100, Number(/\d+(\.\d+)?/.exec(v)?.[0] ?? 0))]);
+    return made;
   }
 
   /**
