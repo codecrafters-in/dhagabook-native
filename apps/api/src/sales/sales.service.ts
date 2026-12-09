@@ -203,11 +203,32 @@ export class SalesService {
     return this.get(id, ctx);
   }
 
+  /** What still depends on this document. Deleting is refused until each one is deleted or cancelled first. */
+  async deleteCheck(id: string): Promise<{ blockers: { text: string; href: string }[] }> {
+    const d = await this.db.one<{ kind: DocKind; book: Book; status: string; pair_id: string | null }>("SELECT kind, book, status, pair_id FROM sales_docs WHERE id = $1", [id]);
+    if (!d) throw new NotFoundException();
+    const base: Record<DocKind, [string, string]> = { quotation: ["quotation", "/app/quotations"], order: ["order", "/app/sales-orders"], invoice: ["invoice", "/app/invoices"], bill: ["bill", "/app/vendor-bills"], credit_note: ["credit note", "/app/credit-notes"], debit_note: ["debit note", "/app/debit-notes"] } as Record<DocKind, [string, string]>;
+    const out: { text: string; href: string }[] = [];
+    const kids = await this.db.q<{ id: string; kind: DocKind; number: string }>("SELECT id, kind, number FROM sales_docs WHERE parent_id = $1 AND status <> 'cancelled' ORDER BY created_at", [id]);
+    for (const k of kids) { const [w, h] = base[k.kind]; out.push({ text: `The ${w} ${k.number} was made from this. Go there and delete it first.`, href: `${h}/${k.id}` }); }
+    if (d.kind === "invoice" || d.kind === "bill") {
+      const pays = await this.db.q<{ id: string; number: string; kind: string }>(`SELECT DISTINCT p.id, p.number, p.kind FROM payment_allocations a JOIN payments p ON p.team_id = a.team_id AND p.id = a.payment_id WHERE a.invoice_id = $1 AND p.status = 'confirmed'`, [id]);
+      for (const p of pays) out.push({ text: `${p.kind === "receipt" ? "Receipt" : "Payment"} ${p.number} was recorded against this. Go there and cancel it first.`, href: `/app/payments/${p.id}` });
+      if (d.book === "gst" && d.pair_id) {
+        const pair = await this.db.one<{ id: string; number: string; status: string }>("SELECT id, number, status FROM sales_docs WHERE id = $1", [d.pair_id]);
+        if (pair && pair.status !== "cancelled") out.push({ text: `The CH bill ${pair.number} goes with this. Go there and delete it first.`, href: `${base[d.kind][1]}/${pair.id}` });
+      }
+    }
+    return { blockers: out };
+  }
+
   async cancel(ctx: Ctx, id: string, reason: string): Promise<SalesDoc> {
     const d = await this.db.one<{ kind: DocKind; book: Book; status: string; pair_id: string | null; stock_doc_id: string | null; godown_id: string | null; parent_id: string | null }>(
       "SELECT kind, book, status, pair_id, stock_doc_id, godown_id, parent_id FROM sales_docs WHERE id = $1 FOR UPDATE", [id]);
     if (!d) throw new NotFoundException();
     if (d.status === "cancelled") throw new ConflictException("Already cancelled");
+    const dep = (await this.deleteCheck(id)).blockers[0];
+    if (dep) throw new ConflictException(dep.text);
     if (d.kind === "credit_note" || d.kind === "debit_note") throw new ConflictException("A credit or debit note cannot be cancelled");
     if (d.kind === "invoice" || d.kind === "bill") {
       if (d.book === "ch" && !ctx.chManager) throw new ForbiddenException("Only a CH manager can cancel a CH bill");

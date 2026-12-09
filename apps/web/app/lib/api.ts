@@ -269,6 +269,7 @@ export const sales = {
   convert: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/convert`, { body, auth: true, headers: idem(key) }),
   fulfil: (tid: string, id: string, status: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/fulfil`, { body: { status }, auth: true }),
   cancel: (tid: string, id: string, reason: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/cancel`, { body: { reason }, auth: true }),
+  deleteCheck: (tid: string, id: string) => api<{ blockers: { text: string; href: string }[] }>(`/teams/${tid}/sales/docs/${id}/delete-check`, { auth: true }),
   creditNote: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/credit-note`, { body, auth: true, headers: idem(key) }),
   drafts: {
     list: (tid: string, kind: "invoice" | "bill", q?: string) => api<SalesDocPage>(`/teams/${tid}/${kind === "bill" ? "purchase" : "sales"}/drafts?${qsOf({ q })}`, { auth: true }),

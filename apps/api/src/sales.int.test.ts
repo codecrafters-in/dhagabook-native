@@ -116,6 +116,12 @@ describe("cancel and credit notes (S6-TC-04, BC4)", () => {
     const r2 = (await post<SalesDoc>("/sales/invoices", inv([line(vS, 4)]))).body;
     await post(`/sales/docs/${r2.id}/credit-note`, { reason: "one back", lines: [{ variantId: vS, qty: 1 }] });
     expect((await post(`/sales/docs/${r2.id}/cancel`, { reason: "oops sorry" })).status).toBe(409);
+    // The delete check says what to deal with first, and links to it.
+    const chk = (await get<{ blockers: { text: string; href: string }[] }>(`/sales/docs/${r2.id}/delete-check`)).body;
+    expect(chk.blockers).toHaveLength(1);
+    expect(chk.blockers[0]!.text).toMatch(/credit note .* delete it first/);
+    expect(chk.blockers[0]!.href).toMatch(/^\/app\/credit-notes\//);
+    expect((await get<{ blockers: unknown[] }>(`/sales/docs/${r.id}/delete-check`)).body.blockers).toEqual([]);
   });
 });
 
