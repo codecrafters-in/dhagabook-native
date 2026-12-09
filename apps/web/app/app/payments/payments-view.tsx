@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEDUCTION_KINDS, PAY_MODES, r2, type AccountBalance, type OpenBill, type PartyListItem, type PaymentItem, type PaymentSummary } from "@dhagabook/shared";
 import { ApiError, parties, payments } from "../../lib/api";
 import { Btn, Chip, Empty, Ico, Input, Kpi, PageHead, SearchBox, Sel, Seg, TabsBar, Tbl } from "../../components/ds";
-import { Drop, Modal, ModalActions, PERIODS, Pick, RowMenu, Toggle, dmy, downloadCsv, range, rs, today, type Period } from "../../components/acct-ui";
+import { Drop, Modal, ModalActions, PERIODS, Pick, RowMenu, dmy, downloadCsv, range, rs, today, type Period } from "../../components/acct-ui";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
 
@@ -61,7 +61,6 @@ function PaymentModal({ kind, onClose, onDone }: { kind: "receipt" | "payment"; 
           <p className="sub" style={{ margin: 0 }}>The money settles the oldest bills first.</p>
         </>
       )}
-      <div className="tgl"><div><b>Send receipt on WhatsApp</b><small>{party ? `${party.name} will get a thank you and receipt` : "The party will get a thank you and receipt"}</small></div><Toggle on={false} onChange={() => undefined} label="Send receipt on WhatsApp" disabled /></div>
       {error && <p className="err" role="alert">{error}</p>}
     </Modal>
   );

@@ -37,14 +37,12 @@ function Inner() {
   return (
     <>
       <PageHead title={title} sub={`What ${one} ${type === "payable" ? "you owe" : "owe"}, by how long it has been pending, as on ${longDate(asOf)}`} crumbs={[{ href: "/app/reports", label: "Reports" }, { label: title }]}>
-        <a className="btn secondary" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(text)}`}><Ico n="chat" size={18} />Share on WhatsApp</a>
         <div className="rel" ref={pop.ref}>
           <Btn kind="secondary" icon="download" aria-expanded={pop.open} aria-haspopup="menu" onClick={() => pop.setOpen(!pop.open)}>Export<Ico n="chevron" size={16} /></Btn>
           {pop.open && <div className="pr-menu" role="menu">
             <button type="button" role="menuitem" onClick={xls}><Ico n="download" size={18} />Excel (.xlsx)</button>
             <button type="button" role="menuitem" onClick={() => window.print()}><Ico n="print" size={18} />PDF</button>
             <button type="button" role="menuitem" onClick={() => downloadCsv(`${type}-ageing-${asOf}.csv`, table())}><Ico n="download" size={18} />CSV</button>
-            <a role="menuitem" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(text)}`}><Ico n="chat" size={18} />Send on WhatsApp</a>
             <a role="menuitem" href={`mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(text)}`}><Ico n="share" size={18} />Send by email</a>
           </div>}
         </div>

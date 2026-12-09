@@ -167,9 +167,11 @@ export default function Bundles() {
                   <span className="cd">{b.designNo} · {per} per bundle</span>
                   <span className="cd">{b.items.map((i) => `${bundlePart(b, i)} × ${i.qty}`).join(" · ")}</span>
                   <div className="pr"><span className="pq">{made > 0 ? `${made} made` : "None made yet"}</span></div>
-                  <div className="bphoto">
+                  <div className="bactions">
+                    {create && <Btn kind="secondary" onClick={() => setMove({ b, kind: "make" })}>Make bundles</Btn>}
+                    {create && <Btn kind="secondary" onClick={() => setMove({ b, kind: "open" })}>Open bundles</Btn>}
                     {edit && <label className="btn soft"><Ico n="image" size={18} />{b.imageUrl ? "Change photo" : "Add photo"}<input type="file" accept="image/*" hidden aria-label={`${b.imageUrl ? "Change" : "Add"} photo for ${b.name}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void stock.uploadBundleImage(s.team.id, b.id, f).then(load, (x) => setError(fail(x, "Could not upload the photo."))); }} /></label>}
-                    {create && <RowMenu items={[{ label: "Make bundles", onClick: () => setMove({ b, kind: "make" }) }, { label: "Open bundles", onClick: () => setMove({ b, kind: "open" }) }, ...(edit ? [{ label: "Archive", onClick: () => void stock.archiveBundle(s.team.id, b.id, true).then(setBundles, (e) => setError(fail(e))) }] : [])]} />}
+                    {edit && <Btn kind="ghost" onClick={() => void stock.archiveBundle(s.team.id, b.id, true).then(setBundles, (e) => setError(fail(e)))}>Archive</Btn>}
                   </div>
                 </div>
               </div>); })}

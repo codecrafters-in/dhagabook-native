@@ -187,6 +187,7 @@ test("bundles show as a photo grid, and a photo can be added", async ({ page }) 
   await expect(page.getByText("111 set")).toBeVisible();
   await expect(page.getByText("3 made")).toBeVisible();
   await expect(page.getByText("No photo")).toBeVisible();
+  for (const b of ["Make bundles", "Open bundles", "Archive"]) await expect(page.getByRole("button", { name: b })).toBeVisible(); // actions sit on the card, not in a hidden menu
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
   await page.getByLabel("Add photo for 111 set").setInputFiles({ name: "b.png", mimeType: "image/png", buffer: png });
   await expect.poll(() => uploaded).toContain("image/");

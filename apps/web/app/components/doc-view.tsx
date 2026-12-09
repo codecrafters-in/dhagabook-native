@@ -169,7 +169,6 @@ function Inner({ kind }: { kind: DocKind }) {
   };
   const qty = d.lines.reduce((a, l) => a + l.qty, 0);
   const paid = d.outstanding <= 0 ? "Paid" : d.paid > 0 ? `Part paid, ${rs(d.outstanding)} left` : d.dueDate ? `Due ${fmtDay(d.dueDate)}` : "Due";
-  const rem = `Hello ${d.partyName}, ${one.toLowerCase()} ${d.number} for ${rs(d.outstanding || d.total)} is due${d.dueDate ? ` on ${fmtDay(d.dueDate, true)}` : ""}. Thank you.`;
   const status: [string, string][] = d.kind === "invoice" || d.kind === "bill" ? [
     ["Payment", live ? paid : "Cancelled"], ...(d.kind === "invoice" ? [["e-Invoice", d.einv === "done" ? "IRN done" : d.einv === "pending" ? "IRN pending" : "Not needed"] as [string, string], ["e-Way bill", ewayNo[d.number] ?? (d.total >= 50000 ? "Needed" : "Not needed")] as [string, string]] : []),
     ["Stock", !live ? "Put back" : d.kind === "bill" ? `Raised by ${qty} m` : `Reduced by ${qty} m`], ...(d.kind === "invoice" && Object.values(d.credited).some((n) => n > 0) ? [["Returned", `${Object.values(d.credited).reduce((a, n) => a + n, 0)} m, credit note made`] as [string, string]] : [])] : d.kind === "order" ? [["Order", d.status === "cancelled" ? "Cancelled" : "Confirmed"], ["Delivery", d.status === "invoiced" || d.fulfil === "delivered" ? "Delivered" : "Not delivered yet"], ["Invoice", linked ? `${linked.number}, ${rs(linked.total)}` : "Not made yet"], ["Payment", linked ? (linked.outstanding <= 0 ? "Paid" : linked.paid > 0 ? `Part paid, ${rs(linked.outstanding)} left` : `${rs(linked.outstanding)} to receive`) : "—"]] : [["Status", d.status === "converted" ? "Won" : d.status]];
@@ -195,7 +194,6 @@ function Inner({ kind }: { kind: DocKind }) {
               {d.kind === "invoice" && live && s.can("sales", "create") && (ewayNo[d.number] ? <span className="muted">e-Way bill: {ewayNo[d.number]}</span> : <Btn kind="secondary" onClick={() => setEway(d)}>Make e-way bill</Btn>)}
               {d.kind === "invoice" && live && s.can("sales", "create") && <LinkBtn kind="secondary" href={`/app/credit-notes/new?invoice=${d.id}`}>Make credit note</LinkBtn>}
               {d.kind === "bill" && live && s.can("purchase", "create") && <LinkBtn kind="secondary" href={`/app/debit-notes/new?bill=${d.id}`}>Make debit note</LinkBtn>}
-              {d.kind === "invoice" && live && d.outstanding > 0 && <a className="btn secondary" target="_blank" rel="noreferrer" href={whatsappLink(d.partyPhone, rem)}>Send reminder on WhatsApp</a>}
               {d.kind === "quotation" && d.status === "draft" && s.can("sales", "create") && <><Btn busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and invoice</Btn><Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.convert(s.team.id, d.id, {}, key.current), true)}>Convert to order only</Btn></>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && godowns.length > 1 && <Sel label="Goods leave from" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && <Btn busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Invoice and deliver{d.chPercent ? " (with CH bill)" : ""}</Btn>}
@@ -204,7 +202,6 @@ function Inner({ kind }: { kind: DocKind }) {
                 {linked.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(linked)}>Receive payment {rs(linked.outstanding)}</Btn>}
                 {s.can("sales", "create") && (ewayNo[linked.number] ? <span className="muted">e-Way bill: {ewayNo[linked.number]}</span> : <Btn kind="secondary" onClick={() => setEway(linked)}>Make e-way bill</Btn>)}
                 <LinkBtn kind="secondary" href={`/app/invoices/${linked.id}/print`}>Print invoice {linked.number}</LinkBtn>
-                <LinkBtn kind="secondary" href={`/app/invoices/${linked.id}?share=1`}>Share invoice on WhatsApp</LinkBtn>
                 <Link className="btn ghost" href={`/app/invoices/${linked.id}`}>Open invoice</Link>
               </>}
               {live && d.status !== "converted" && d.status !== "invoiced" && d.kind !== "credit_note" && d.kind !== "debit_note" && s.can(bill ? "purchase" : "sales", "delete") && <Btn kind="danger" onClick={() => setCancel(true)}>Cancel {one.toLowerCase()}</Btn>}
