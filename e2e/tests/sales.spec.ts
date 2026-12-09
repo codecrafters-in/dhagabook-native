@@ -67,6 +67,16 @@ test("invoices list: tiles, tabs, design columns, row menu, filters sent to the 
   await clean(page);
 });
 
+test("a new quotation has both Valid till and Payment terms, and the customer's terms fill in", async ({ page }) => {
+  await boot(page);
+  await page.goto("/app/quotations/new");
+  await expect(page.getByLabel("Valid till")).toBeVisible();
+  await expect(page.getByLabel("Payment terms")).toBeVisible();
+  await page.getByLabel("Customer", { exact: true }).click();
+  await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
+  await expect(page.getByLabel("Payment terms")).toHaveValue("30");
+});
+
 test("invoice form: design fields, totals with IGST, customer account, confirm sends every new field once", async ({ page }) => {
   await boot(page);
   let body: Record<string, unknown> | null = null; let key = "";

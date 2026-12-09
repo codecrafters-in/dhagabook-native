@@ -271,10 +271,10 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
                 <Sel label="Agent" value={agentId} onChange={(e) => setAgentId(e.target.value)} hint={agentId ? (agentPct ? `Gets ${agentPct}% when payment comes` : agent ? "No commission set" : undefined) : "Direct sale"}>
                   <option value="">Direct</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                 </Sel>
-                {kind === "quotation" ? <Input label="Valid till" type="date" icon="calendar" value={validTill} onChange={(e) => setValidTill(e.target.value)} />
-                  : <Sel label="Payment terms" value={terms} onChange={(e) => setTerms(e.target.value)} hint={`Due on ${fmtDay(due, true)}`}>
-                    {[...termList.map((x) => ({ k: x.id, v: x.days, n: x.name })), ...(termList.some((x) => x.days === termsDays) ? [] : [{ k: "cur", v: termsDays, n: termsDays === 0 ? "Immediate" : `Net ${termsDays}` }])].map((x) => <option key={x.k} value={x.v}>{x.n}</option>)}
-                  </Sel>}
+                {kind === "quotation" && <Input label="Valid till" type="date" icon="calendar" value={validTill} onChange={(e) => setValidTill(e.target.value)} />}
+                <Sel label="Payment terms" value={terms} onChange={(e) => setTerms(e.target.value)} hint={kind === "quotation" ? "Carried to the order and invoice" : `Due on ${fmtDay(due, true)}`}>
+                  {[...termList.map((x) => ({ k: x.id, v: x.days, n: x.name })), ...(termList.some((x) => x.days === termsDays) ? [] : [{ k: "cur", v: termsDays, n: termsDays === 0 ? "Immediate" : `Net ${termsDays}` }])].map((x) => <option key={x.k} value={x.v}>{x.n}</option>)}
+                </Sel>
                 <Sel label="Place of supply" value={place} onChange={(e) => setPlace(e.target.value)} hint={place ? (intra ? "Same state, so CGST and SGST apply" : "Other state, so IGST applies") : "Not set, so CGST and SGST apply"}>
                   <option value="">Same as customer</option>{Object.entries(GST_STATES).map(([c, n]) => <option key={c} value={c}>{n}</option>)}
                 </Sel></>}
