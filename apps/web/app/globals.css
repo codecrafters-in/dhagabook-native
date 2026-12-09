@@ -1218,3 +1218,8 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .bc-est{background:#F1F8F4;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:10px;display:flex;flex-direction:column;gap:2px}.bc-est small{color:var(--mut)}
 .bc-prog{width:100%;height:10px;margin-top:8px}.bc-when{display:inline-flex;align-items:center;gap:8px}.bc-when input{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;font:inherit}
 .bc-tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px}.bc-tabs button{min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:#fff;font:inherit;cursor:pointer;white-space:nowrap}.bc-tabs button.on{background:#0B6B4F;color:#fff;border-color:#0B6B4F}
+
+/* WhatsApp overview */
+.wa-nav{list-style:none;margin:0 0 16px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.wa-navc{display:flex;flex-direction:column;gap:2px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;text-decoration:none;color:inherit;min-height:64px}.wa-navc:hover{background:var(--th)}.wa-navc span{color:var(--mut);font-size:13px}
+.wa-health{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.wa-health div{display:flex;flex-direction:column;gap:2px}.wa-health small{color:var(--mut)}
