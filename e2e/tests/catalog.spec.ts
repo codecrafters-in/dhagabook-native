@@ -59,7 +59,7 @@ test("typing a search sends one request after the pause", async ({ page }) => {
   expect(seen).toEqual(["cot"]);
 });
 
-test("filters suit products: category, stock, price and GST rate (no colour, width or vendor); list view shows the table; load more uses the cursor", async ({ page }) => {
+test("filters suit products: category, stock and price (no colour, width, vendor or GST); list view shows the table; load more uses the cursor", async ({ page }) => {
   await boot(page);
   const urls: URL[] = [];
   await page.route("**/teams/t1/products?*", (r) => { const u = new URL(r.request().url()); urls.push(u); return r.fulfill({ json: u.searchParams.get("cursor") ? { items: [item(51)], nextCursor: null, total: 0 } : { items: [item(1)], nextCursor: "abc", total: 60 } }); });
@@ -68,9 +68,11 @@ test("filters suit products: category, stock, price and GST rate (no colour, wid
   await page.getByRole("button", { name: "Price", exact: true }).click();
   await page.getByRole("button", { name: "₹500 to ₹1,000" }).click();
   await expect.poll(() => urls.some((u) => u.searchParams.get("minPrice") === "500" && u.searchParams.get("maxPrice") === "1000")).toBe(true);
-  await page.getByRole("button", { name: "GST rate", exact: true }).click();
-  await page.getByRole("button", { name: "GST 5%" }).click();
-  await expect.poll(() => urls.some((u) => u.searchParams.get("taxRateId") === "GST 5%-id")).toBe(true);
+  await expect(page.getByRole("button", { name: "GST rate", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Category" })).toHaveCount(0); // no second row of category pills above the filters
+  await page.getByRole("button", { name: "All categories" }).click();
+  await page.getByRole("button", { name: "Cotton", exact: true }).click();
+  await expect.poll(() => urls.some((u) => u.searchParams.get("categoryId") === "c1")).toBe(true);
   await page.getByRole("button", { name: "List", exact: true }).click();
   await expect(page.getByRole("columnheader", { name: "Wholesale" })).toBeVisible();
   await page.getByRole("button", { name: "Load more" }).click();

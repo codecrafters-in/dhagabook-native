@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
+import sharp from "sharp";
 import type { BundleInfo, StockDoc, StockLevelPage, StockSummaryRow } from "@dhagabook/shared";
 import { bootApi, type TestApi } from "./testing/api";
 
@@ -135,6 +136,28 @@ describe("bundles (S5-TC-03, BC3)", () => {
     expect(await level(v.S!, main)).toBe(s0 - 9);
     expect((await api.call<BundleInfo[]>("GET", `${T()}/bundles`, { token: o.token })).body[0]!.onHand).toEqual([{ godownId: main, qty: 9 }]);
     expect((await post(`/bundles/${b.id}/open`, { godownId: main, count: 10 })).status).toBe(400); // only 9 bundles exist
+  });
+});
+
+describe("bundle photos", () => {
+  it("a bundle takes one photo, served through a signed link; a second upload replaces it; other teams cannot touch it", async () => {
+    const made = await post<BundleInfo[]>("/bundles", { productId, colourId: colours["Indigo"], name: "Photo set", items: [{ sizeId: sizes["36 inch"], qty: 1 }] });
+    const bundle = made.body.find((x) => x.name === "Photo set")!;
+    expect(bundle.imageUrl).toBeNull();
+    const img = await sharp({ create: { width: 800, height: 600, channels: 3, background: "#369" } }).png().toBuffer();
+    const up = await api.call<{ imageUrl: string; thumbUrl: string }>("POST", `${T()}/bundles/${bundle.id}/image`, { token: o.token, raw: { type: "image/png", data: img } });
+    expect(up.status).toBe(201);
+    const served = await api.app.inject({ method: "GET", url: up.body.thumbUrl });
+    expect(served.statusCode).toBe(200);
+    expect(served.headers["content-type"]).toBe("image/webp");
+    const listed = (await api.call<BundleInfo[]>("GET", `${T()}/bundles`, { token: o.token })).body.find((x) => x.id === bundle.id)!;
+    expect(listed.imageUrl).toBe(up.body.imageUrl);
+    const again = await api.call<{ imageUrl: string }>("POST", `${T()}/bundles/${bundle.id}/image`, { token: o.token, raw: { type: "image/png", data: img } });
+    expect(again.status).toBe(201);
+    expect((await api.app.inject({ method: "GET", url: up.body.imageUrl })).statusCode).toBe(404); // the old photo is gone
+    expect((await api.call("POST", `${T()}/bundles/${bundle.id}/image`, { token: o.token, raw: { type: "image/png", data: Buffer.from("not an image") } })).status).toBe(400);
+    const other = await api.newOwner("bphoto");
+    expect((await api.call("POST", `/teams/${other.teamId}/bundles/${bundle.id}/image`, { token: other.token, raw: { type: "image/png", data: img } })).status).toBe(404);
   });
 });
 

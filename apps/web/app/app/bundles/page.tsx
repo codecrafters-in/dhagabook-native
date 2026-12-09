@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { StockPill } from "../../components/stock-quick";
 import { bundlePart, type BundleInfo, type MasterItem, type ProductDetail, type RollRow } from "@dhagabook/shared";
 import { ApiError, catalog, settings, stock } from "../../lib/api";
-import { Btn, Chip, Empty, Input, LinkBtn, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
+import { Btn, Chip, Empty, Ico, Input, LinkBtn, PageHead, SearchBox, Sel, Seg, TabsBar, Tbl } from "../../components/ds";
+import { Photo } from "../../components/photo";
 import { Drop, Modal, ModalActions, Pick, RowMenu, downloadCsv, qty } from "../../components/acct-ui";
 import { useSession } from "../session";
 
@@ -106,7 +107,7 @@ export default function Bundles() {
   const s = useSession();
   const [tab, setTab] = useState<Tab>("roll");
   const [godowns, setGodowns] = useState<MasterItem[]>([]);
-  const [q, setQ] = useState(""), [gf, setGf] = useState(""), [pf, setPf] = useState(""), [free, setFree] = useState(false);
+  const [view, setView] = useState<"grid" | "list">("grid"), [q, setQ] = useState(""), [gf, setGf] = useState(""), [pf, setPf] = useState(""), [free, setFree] = useState(false);
   const [rolls, setRolls] = useState<RollRow[] | null>(null), [bundles, setBundles] = useState<BundleInfo[] | null>(null);
   const [error, setError] = useState<string>(), [done, setDone] = useState<string>();
   const [addRoll, setAddRoll] = useState(false), [make, setMake] = useState(false), [move, setMove] = useState<{ b: BundleInfo; kind: "make" | "open" } | null>(null), [promise, setPromise] = useState<RollRow | null>(null), [to, setTo] = useState("");
@@ -152,9 +153,28 @@ export default function Bundles() {
           {tab !== "bundle" && <Drop label="All products" value={pf} options={[{ id: "", label: "All products" }, ...products.map(([id, n]) => ({ id, label: n }))]} onChange={setPf} active={!!pf} />}
           {tab !== "bundle" && <Drop label="Free only" value={free ? "1" : ""} options={[{ id: "", label: "All statuses" }, { id: "1", label: "Free only" }]} onChange={(v) => setFree(v === "1")} active={free} />}
         </div>
+        {tab === "bundle" && <Seg label="View" value={view} onChange={setView} items={[{ id: "grid", label: "Photo grid" }, { id: "list", label: "List" }]} />}
         <Btn kind="secondary" icon="download" onClick={exportCsv}>Export</Btn>
       </div>
-      {tab === "bundle" ? (
+      {tab === "bundle" && view === "grid" ? (
+        !bundles ? <div className="card"><Empty>Loading…</Empty></div> : shownBundles.length === 0 ? <div className="card"><Empty>No bundles yet.</Empty></div> : (
+          <div className="pcg">
+            {shownBundles.map((b) => { const made = b.onHand.reduce((a, o) => a + o.qty, 0); const per = b.items.reduce((a, i) => a + i.qty, 0); return (
+              <div key={b.id} className="pcd">
+                <div className="im"><Photo src={b.thumbUrl} lqip={b.lqip} alt={`${b.name} photo`} ratio="3 / 2" /></div>
+                <div className="pb">
+                  <strong>{b.name}</strong>
+                  <span className="cd">{b.designNo} · {per} per bundle</span>
+                  <span className="cd">{b.items.map((i) => `${bundlePart(b, i)} × ${i.qty}`).join(" · ")}</span>
+                  <div className="pr"><span className="pq">{made > 0 ? `${made} made` : "None made yet"}</span></div>
+                  <div className="bphoto">
+                    {edit && <label className="btn soft"><Ico n="image" size={18} />{b.imageUrl ? "Change photo" : "Add photo"}<input type="file" accept="image/*" hidden aria-label={`${b.imageUrl ? "Change" : "Add"} photo for ${b.name}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void stock.uploadBundleImage(s.team.id, b.id, f).then(load, (x) => setError(fail(x, "Could not upload the photo."))); }} /></label>}
+                    {create && <RowMenu items={[{ label: "Make bundles", onClick: () => setMove({ b, kind: "make" }) }, { label: "Open bundles", onClick: () => setMove({ b, kind: "open" }) }, ...(edit ? [{ label: "Archive", onClick: () => void stock.archiveBundle(s.team.id, b.id, true).then(setBundles, (e) => setError(fail(e))) }] : [])]} />}
+                  </div>
+                </div>
+              </div>); })}
+          </div>)
+      ) : tab === "bundle" ? (
         <Tbl min={720} head={[{ label: "Bundle" }, { label: "Product" }, { label: "Pieces and their stock" }, { label: "Bundles made", right: true }, { label: "Godown" }, { label: "", w: 56 }]}>
           {!bundles ? <tr><td colSpan={6}><Empty>Loading…</Empty></td></tr> : shownBundles.length === 0 ? <tr><td colSpan={6}><Empty>No bundles yet.</Empty></td></tr> : shownBundles.map((b) => (
             <tr key={b.id}><td className="b">{b.name}</td><td>{b.designNo}</td><td><span style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px" }}>{b.items.map((i, k) => { const v = pieceOf(b, i); return <span key={k}>{bundlePart(b, i)} x {i.qty}{v && <> · stock <StockPill bare variantId={v.id} label={`${b.name} ${bundlePart(b, i)}`} stock={v.stock} onChange={(n) => setPiece(b, v.id, n)} /></>}</span>; })}</span></td><td className="r">{b.onHand.reduce((a, o) => a + o.qty, 0)}{create && <> <Btn kind="secondary" className="sm" aria-label={`Make bundles of ${b.name}`} onClick={() => setMove({ b, kind: "make" })}>Make</Btn></>}</td><td>{b.onHand.map((o) => `${o.qty} in ${gname(o.godownId)}`).join(", ")}</td>

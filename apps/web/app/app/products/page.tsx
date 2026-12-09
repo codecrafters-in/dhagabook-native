@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { bundlePart, type BundleInfo, type CategoryRow, type MasterItem, type ProductListItem } from "@dhagabook/shared";
-import { ApiError, catalog, settings, stock } from "../../lib/api";
+import { bundlePart, type BundleInfo, type CategoryRow, type ProductListItem } from "@dhagabook/shared";
+import { ApiError, catalog, stock } from "../../lib/api";
 import { plural, qtyText, rs, unitShort } from "../../lib/catalog";
-import { Btn, Empty, Ico, LinkBtn, PageHead, Pills, SearchBox, Seg, Tbl, usePop } from "../../components/ds";
+import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, Seg, Tbl, usePop } from "../../components/ds";
 import { Photo } from "../../components/photo";
 import { useDebounced } from "../../components/use-debounced";
 import { ErrorText, Skeleton } from "../../components/ui";
@@ -32,10 +32,10 @@ export default function Products() {
   const [q, setQ] = useState("");
   const dq = useDebounced(q, 300);
   const [categoryId, setCategoryId] = useState("");
-  const [price, setPrice] = useState(""), [taxId, setTaxId] = useState("");
+  const [price, setPrice] = useState("");
   const [stockLevel, setStockLevel] = useState(""), [sort, setSort] = useState("newest");
   const [view, setView] = useState<"grid" | "list">("grid"), [drafts, setDrafts] = useState(false);
-  const [cats, setCats] = useState<CategoryRow[]>([]), [taxes, setTaxes] = useState<MasterItem[]>([]);
+  const [cats, setCats] = useState<CategoryRow[]>([]);
   const [items, setItems] = useState<ProductListItem[] | null>(null);
   const [total, setTotal] = useState<number | null>(null);
   const [next, setNext] = useState<string | null>(null);
@@ -49,25 +49,24 @@ export default function Products() {
 
   useEffect(() => { const c = new URLSearchParams(window.location.search).get("category"); if (c) setCategoryId(c); }, []);
   useEffect(() => {
-    void Promise.all([catalog.categories(tid), settings.masters(tid, "taxes")]).then(([c, t]) => { setCats(c); setTaxes(t); }, () => undefined);
+    void catalog.categories(tid).then(setCats, () => undefined);
   }, [tid, canParties]);
 
   const run = useCallback(async (cursor?: string) => {
     abort.current?.abort(); // a newer search cancels the older one: no stale results, no duplicate work
     const ac = (abort.current = new AbortController());
     try {
-      const page = await catalog.list(tid, { q: dq, categoryId, ...(PRICES.find(([id]) => id === price)?.[2] ?? {}), taxRateId: taxId, stock: stockLevel, sort: sort === "newest" ? "" : sort, archived: drafts ? "only" : undefined, cursor }, ac.signal);
+      const page = await catalog.list(tid, { q: dq, categoryId, ...(PRICES.find(([id]) => id === price)?.[2] ?? {}), stock: stockLevel, sort: sort === "newest" ? "" : sort, archived: drafts ? "only" : undefined, cursor }, ac.signal);
       setItems((cur) => (cursor && cur ? [...cur, ...page.items] : page.items)); setNext(page.nextCursor); setError(undefined);
       if (!cursor) setTotal(page.total);
     } catch (e) { if (!(e instanceof DOMException && e.name === "AbortError") && !ac.signal.aborted) setError(e instanceof ApiError ? e.message : "Could not load products."); }
     finally { setLoadingMore(false); }
-  }, [tid, dq, categoryId, price, taxId, stockLevel, sort, drafts]);
+  }, [tid, dq, categoryId, price, stockLevel, sort, drafts]);
   useEffect(() => { setItems(null); setPicked([]); void run(); return () => abort.current?.abort(); }, [run]);
 
   useEffect(() => { if (s.can("stock", "view")) void stock.bundles(tid).then((b) => setBundles(b.filter((x) => !x.archived)), () => undefined); }, [tid, s]);
   const shownBundles = drafts ? [] : bundles.filter((b) => !dq.trim() || `${b.name} ${b.designNo}`.toLowerCase().includes(dq.trim().toLowerCase()));
   const restore = async (p: ProductListItem) => { try { await catalog.update(tid, p.id, { archived: false }); setItems((c) => (c ?? []).filter((x) => x.id !== p.id)); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not restore."); } };
-  const top = cats.filter((c) => !c.parentId);
   const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? "All categories";
   const opts = (p: ProductListItem) => [p.colourCount ? plural(p.colourCount, "color") : "", p.widthCount ? plural(p.widthCount, "width") : ""].filter(Boolean).join(" · ") || plural(p.variantCount, "variant");
   const unit = (p: ProductListItem) => unitShort(p.unitName, p.unitCode);
@@ -89,14 +88,12 @@ export default function Products() {
         {view === "grid" && <LinkBtn kind="secondary" icon="barcode" href="/app/barcode-labels">Print labels</LinkBtn>}
         {s.can("products", "create") && <LinkBtn icon="plus" href="/app/products/new">Add product</LinkBtn>}
       </PageHead>
-      {view === "grid" && <Pills label="Category" value={categoryId} onChange={setCategoryId} items={[{ id: "", label: "All" }, ...top.map((c) => ({ id: c.id, label: c.name }))]} />}
       <div className="frow">
         <div className="fgroup">
           <SearchBox value={q} onChange={setQ} placeholder="Search name, code or barcode" width={300} />
           <Filter label={categoryId ? catName(categoryId) : "All categories"} active={!!categoryId}>{radioPop("Category", [["", "All categories"], ...cats.map((c) => [c.id, c.parentId ? `${catName(c.parentId)} / ${c.name}` : c.name] as const)], categoryId, setCategoryId)}</Filter>
           <Filter label="Stock level" active={!!stockLevel}>{radioPop("Stock level", STOCKS, stockLevel, setStockLevel)}</Filter>
           <Filter label={price ? PRICES.find(([id]) => id === price)![1] : "Price"} active={!!price}>{radioPop("Price", PRICES.map(([id, n]) => [id, n] as const), price, setPrice)}</Filter>
-          <Filter label={taxId ? (taxes.find((t) => t.id === taxId)?.name ?? "GST") : "GST rate"} active={!!taxId}>{radioPop("GST rate", [["", "All rates"], ...taxes.map((t) => [t.id, t.name] as const)], taxId, setTaxId)}</Filter>
         </div>
         <div className="fgroup">
           {view === "list" && <><Btn kind="secondary" icon="download" onClick={exportCsv} disabled={!items?.length}>Export</Btn><button type="button" className="iconbtn bordered" aria-label="Print" onClick={() => window.print()}><Ico n="print" /></button></>}
@@ -148,7 +145,7 @@ export default function Products() {
           <div className="sl-bar" style={{ justifyContent: "space-between" }}><strong>Bundles</strong><Link className="btn ghost" href="/app/bundles">Open bundles</Link></div>
           <div className="pcg">
             {shownBundles.map((b) => { const per = b.items.reduce((a, i) => a + i.qty, 0); const made = b.onHand.reduce((a, o) => a + o.qty, 0); return (
-              <Link key={b.id} href="/app/bundles" className="pcd"><div className="pb">
+              <Link key={b.id} href="/app/bundles" className="pcd"><div className="im"><Photo src={b.thumbUrl} lqip={b.lqip} alt="" ratio="3 / 2" /></div><div className="pb">
                 <strong>{b.name}</strong>
                 <span className="cd">{b.designNo} · {per} per bundle</span>
                 <span className="cd">{b.items.map((i) => `${bundlePart(b, i)} × ${i.qty}`).join(" · ")}</span>

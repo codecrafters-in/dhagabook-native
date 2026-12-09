@@ -54,6 +54,7 @@ export class StockController {
     if (typeof a !== "boolean") throw new NotFoundException();
     return this.stock.archiveBundle(id, a);
   }
+  @TenantResource() @Can("stock", "edit") @Post("bundles/:bundleId/image") @HttpCode(201) bundleImage(@Param("bundleId", uuid) id: string, @Body() body: Buffer) { return this.stock.setBundleImage(id, body); }
   @TenantResource() @Can("stock", "create") @Post("bundles/:bundleId/make") @HttpCode(201) make(@Req() r: AuthedRequest, @Param("bundleId", uuid) id: string, @Body() b: unknown) { return this.stock.makeOrOpen("make", r.auth.userId, id, parse(BundleMoveSchema, b)); }
   @TenantResource() @Can("stock", "create") @Post("bundles/:bundleId/open") @HttpCode(201) open(@Req() r: AuthedRequest, @Param("bundleId", uuid) id: string, @Body() b: unknown) { return this.stock.makeOrOpen("open", r.auth.userId, id, parse(BundleMoveSchema, b)); }
 }
