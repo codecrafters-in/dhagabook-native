@@ -1,4 +1,5 @@
 "use client";
+import { usePager } from "../../components/pager";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MasterItem, StockMoveRow, StockOverview, StockOverviewRow } from "@dhagabook/shared";
 import { ADJUST_REASONS } from "@dhagabook/shared";
@@ -101,6 +102,7 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
   useEffect(() => { setSel(new Set()); void run(); return () => ac.current?.abort(); }, [run]);
   const names = new Map(godowns.map((g) => [g.id, g.name]));
   const k = data?.kpis;
+  const pg = usePager(rows, data?.nextOffset != null, () => (data?.nextOffset != null ? run(data.nextOffset) : undefined));
   const create = s.can("stock", "create");
   const exportCsv = () => {
     const pick = sel.size ? rows.filter((r) => sel.has(r.variantId)) : rows;
@@ -130,7 +132,7 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl min={800} head={[{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={rows.length > 0 && sel.size === rows.length} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.variantId)) : new Set())} />, w: 44 }, { label: "Product" }, { label: "Color" }, { label: "Width" }, { label: "On hand (m)", right: true }, { label: "Promised (m)", right: true }, { label: "Free (m)", right: true }, { label: "Alert below", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
-        {!data ? <tr><td colSpan={10}><Empty>Loading…</Empty></td></tr> : rows.length === 0 ? <tr><td colSpan={10}><Empty>{dq || cat || below ? "Nothing matches." : "No stock yet. Use Adjust stock to add your opening stock."}</Empty></td></tr> : rows.map((r) => (
+        {!data ? <tr><td colSpan={10}><Empty>Loading…</Empty></td></tr> : rows.length === 0 ? <tr><td colSpan={10}><Empty>{dq || cat || below ? "Nothing matches." : "No stock yet. Use Adjust stock to add your opening stock."}</Empty></td></tr> : pg.view.map((r) => (
           <tr key={r.variantId}>
             <td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.name} ${r.colour ?? ""}`} checked={sel.has(r.variantId)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.variantId); else n.delete(r.variantId); return n; })} /></td>
             <td className="b">{r.name}</td>
@@ -144,7 +146,7 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
           </tr>
         ))}
       </Tbl>
-      {data?.nextOffset != null && <p style={{ textAlign: "center", margin: 0 }}><Btn kind="secondary" onClick={() => void run(data.nextOffset!)}>Load more</Btn></p>}
+      {pg.node}
       {adj && godowns.length > 0 && <AdjustModal godowns={godowns} godownId={godown} variant={adj.variant} onClose={() => setAdj(null)} onDone={() => { setAdj(null); void run(); }} />}
       {alertRow && <AlertModal row={alertRow} onClose={() => setAlertRow(null)} onDone={() => { setAlertRow(null); void run(); }} />}
       {hist && <HistoryModal row={hist} names={names} onClose={() => setHist(null)} />}

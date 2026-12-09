@@ -1,4 +1,5 @@
 "use client";
+import { usePager } from "../../components/pager";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { PurchaseOrderItem } from "@dhagabook/shared";
@@ -32,6 +33,7 @@ export default function PurchaseOrders() {
   useEffect(() => { setItems(null); setSel(new Set()); void load(); }, [load]);
 
   const rows = items ?? [];
+  const pg = usePager(rows, !!next, () => (next ? load(next) : undefined));
   const allOn = rows.length > 0 && rows.every((r) => sel.has(r.id));
   const exportCsv = () => {
     const pick = sel.size ? rows.filter((r) => sel.has(r.id)) : rows;
@@ -60,7 +62,7 @@ export default function PurchaseOrders() {
       <Tbl min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Order" }, { label: "Date" }, { label: "Vendor" }, { label: "Expected" }, { label: "Qty (m)", right: true }, { label: "Amount", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
         {items === null && !error ? <tr><td colSpan={9}><Empty>Loading…</Empty></td></tr>
           : rows.length === 0 ? <tr><td colSpan={9}><Empty>No purchase orders yet. Use New order to place one with a vendor.</Empty></td></tr>
-          : rows.map((r) => (
+          : pg.view.map((r) => (
             <tr key={r.id}>
               <td className="chkc"><input type="checkbox" aria-label="Select row" checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
               <td><Link className="num" href={`/app/purchase-orders/${r.id}`}>{r.number}</Link></td>
@@ -69,7 +71,7 @@ export default function PurchaseOrders() {
               <RowMenu items={[{ label: "Open", href: `/app/purchase-orders/${r.id}` }, canEdit && (r.status === "draft" || r.status === "sent") && { label: "Edit", href: `/app/purchase-orders/${r.id}/edit` }]} />
             </tr>))}
       </Tbl>
-      {next && <p style={{ textAlign: "center", margin: 0 }}><Btn kind="secondary" onClick={() => void load(next)}>Load more</Btn></p>}
+      {pg.node}
     </>
   );
 }

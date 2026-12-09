@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { ICONS, type IconName } from "./icons";
 
@@ -78,12 +79,22 @@ export function TabsBar({ items, value, onChange }: { items: { id: string; label
   return <div className="tabsbar" role="tablist">{items.map((i) => <button type="button" role="tab" key={i.id} aria-selected={value === i.id} onClick={() => onChange(i.id)}>{i.label}</button>)}</div>;
 }
 
+/** A click anywhere on a row (not on a button, field or its own link) opens the row's main link. */
+function openRow(e: React.MouseEvent<HTMLTableSectionElement>, go: (href: string) => void) {
+  const t = e.target as HTMLElement;
+  if (t.closest("a,button,input,select,textarea,label,summary,[role=menu],[role=menuitem],[role=button]")) return;
+  const tr = t.closest("tr");
+  const a = tr?.querySelector<HTMLAnchorElement>('a[href^="/app/"]');
+  if (!a || a.target === "_blank" || (e.metaKey || e.ctrlKey)) return;
+  go(a.getAttribute("href")!);
+}
 export function Tbl({ head, children, min = 640, foot }: { head: { label: ReactNode; right?: boolean; w?: number }[]; children: ReactNode; min?: number; foot?: ReactNode }) {
+  const router = useRouter();
   return (
     <div className="tw" tabIndex={0}>
       <table className="tb" style={{ minWidth: min }}>
         <thead><tr>{head.map((h, i) => <th key={i} className={h.right ? "r" : undefined} style={h.w ? { width: h.w } : undefined}>{h.label}</th>)}</tr></thead>
-        <tbody>{children}</tbody>
+        <tbody onClick={(e) => openRow(e, (h) => router.push(h))}>{children}</tbody>
         {foot}
       </table>
     </div>

@@ -1093,3 +1093,12 @@ button{font-family:inherit}
 /* Whole row opens the record */
 tr.rowlink{cursor:pointer}
 tr.rowlink:hover td{background:var(--g-t)}
+/* Page controls under every list */
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;padding:4px 2px;font-size:14px;color:var(--mut)}
+.pg-size{display:inline-flex;align-items:center;gap:8px}
+.pg-size select{min-height:38px;padding:0 10px;border:1px solid var(--ctl);border-radius:10px;background:#fff;font:inherit;color:var(--ink)}
+.pg-btns{display:inline-flex;align-items:center;gap:10px}
+.pg-no{font-weight:600;color:var(--ink);min-width:60px;text-align:center}
+@media(max-width:700px){.pager{justify-content:center}}
+.tb tbody tr:has(a[href^="/app/"]){cursor:pointer}
+.tb tbody tr:has(a[href^="/app/"]):hover td{background:var(--g-t)}

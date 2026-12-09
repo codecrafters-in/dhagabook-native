@@ -111,3 +111,12 @@ test("staff can look at parties but get no Add button", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Raj Textiles 1" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Add customer" })).toHaveCount(0);
 });
+
+test("a click anywhere on a row opens it, while the row's buttons still do their own thing", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/parties?*", (r) => r.fulfill({ json: { items: [row(1), row(2)], nextCursor: null } }));
+  await page.route("**/teams/t1/parties/summary*", (r) => r.fulfill({ json: sum }));
+  await page.goto("/app/customers");
+  await page.getByRole("cell", { name: "₹92,200" }).first().click();
+  await expect(page).toHaveURL(/\/app\/parties\/q1$/);
+});

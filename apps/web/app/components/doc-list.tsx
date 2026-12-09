@@ -1,4 +1,5 @@
 "use client";
+import { usePager } from "./pager";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { SalesDocItem } from "@dhagabook/shared";
 import { ApiError, sales, type DocFilter } from "../lib/api";
@@ -44,6 +45,7 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
   useEffect(() => { setItems(null); setSel(new Set()); void load(); }, [load, tick]);
 
   const rows = items ?? [];
+  const pg = usePager(rows, !!next, () => (next ? load(next) : undefined));
   const allOn = rows.length > 0 && rows.every((r) => sel.has(r.id));
   const exportCsv = () => downloadCsv(`${cfg.csv[0]!.toLowerCase()}s.csv`, [cfg.csv, ...(sel.size ? rows.filter((r) => sel.has(r.id)) : rows).map(cfg.csvRow)]);
   const cols = cfg.head.length + 2;
@@ -72,14 +74,14 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
       <Tbl min={680} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, ...cfg.head.map((h) => ({ label: h.label, right: h.right })), { label: "", w: 56 }]}>
         {items === null && !error ? <tr><td colSpan={cols}><Empty>Loading…</Empty></td></tr>
           : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{cfg.empty}</Empty></td></tr>
-          : rows.map((r) => (
+          : pg.view.map((r) => (
             <tr key={r.id}>
               <td className="chkc"><input type="checkbox" aria-label="Select row" checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
               {cfg.cells(r)}
               {renderMenu(r, () => setTick((t) => t + 1))}
             </tr>))}
       </Tbl>
-      {next && <p style={{ textAlign: "center", margin: 0 }}><Btn kind="secondary" onClick={() => void load(next)}>Load more</Btn></p>}
+      {pg.node}
     </>
   );
 }

@@ -1,4 +1,5 @@
 "use client";
+import { usePager } from "../../components/pager";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { SalesDocItem } from "@dhagabook/shared";
@@ -27,6 +28,7 @@ export default function DebitNotes() {
   useEffect(() => { setItems(null); setSel(new Set()); void load(); }, [load]);
 
   const rows = items ?? [];
+  const pg = usePager(rows, !!next, () => (next ? load(next) : undefined));
   const allOn = rows.length > 0 && rows.every((r) => sel.has(r.id));
   const exportCsv = () => {
     const pick = sel.size ? rows.filter((r) => sel.has(r.id)) : rows;
@@ -52,7 +54,7 @@ export default function DebitNotes() {
       <Tbl min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Debit note" }, { label: "Date" }, { label: "Vendor" }, { label: "Against" }, { label: "Reason" }, { label: "Amount", right: true }, { label: "", w: 56 }]}>
         {items === null && !error ? <tr><td colSpan={8}><Empty>Loading…</Empty></td></tr>
           : rows.length === 0 ? <tr><td colSpan={8}><Empty>No debit notes yet. Use New debit note to return goods or claim from a vendor.</Empty></td></tr>
-          : rows.map((r) => (
+          : pg.view.map((r) => (
             <tr key={r.id}>
               <td className="chkc"><input type="checkbox" aria-label="Select row" checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
               <td><Link className="num" href={`/app/debit-notes/${r.id}`}>{r.number}</Link></td>
@@ -60,7 +62,7 @@ export default function DebitNotes() {
               <RowMenu items={[{ label: "Open", href: `/app/debit-notes/${r.id}` }]} />
             </tr>))}
       </Tbl>
-      {next && <p style={{ textAlign: "center", margin: 0 }}><Btn kind="secondary" onClick={() => void load(next)}>Load more</Btn></p>}
+      {pg.node}
     </>
   );
 }

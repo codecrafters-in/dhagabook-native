@@ -1,4 +1,5 @@
 "use client";
+import { usePager } from "../../components/pager";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { bundlePart, type BundleInfo, type CategoryRow, type ProductListItem } from "@dhagabook/shared";
@@ -39,8 +40,8 @@ export default function Products() {
   const [items, setItems] = useState<ProductListItem[] | null>(null);
   const [total, setTotal] = useState<number | null>(null);
   const [next, setNext] = useState<string | null>(null);
+  const pg = usePager(items ?? [], !!next, () => (next ? run(next) : undefined));
   const [error, setError] = useState<string>();
-  const [loadingMore, setLoadingMore] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [bundles, setBundles] = useState<BundleInfo[]>([]);
   const abort = useRef<AbortController | null>(null);
@@ -60,7 +61,6 @@ export default function Products() {
       setItems((cur) => (cursor && cur ? [...cur, ...page.items] : page.items)); setNext(page.nextCursor); setError(undefined);
       if (!cursor) setTotal(page.total);
     } catch (e) { if (!(e instanceof DOMException && e.name === "AbortError") && !ac.signal.aborted) setError(e instanceof ApiError ? e.message : "Could not load products."); }
-    finally { setLoadingMore(false); }
   }, [tid, dq, categoryId, price, stockLevel, sort, drafts]);
   useEffect(() => { setItems(null); setPicked([]); void run(); return () => abort.current?.abort(); }, [run]);
 
@@ -109,7 +109,7 @@ export default function Products() {
         <div className="card"><Empty>No products found.</Empty></div>
       ) : view === "grid" ? (
         <div className="pcg">
-          {items.map((p) => (
+          {pg.view.map((p) => (
             <div key={p.id} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <Link href={`/app/products/${p.id}`} className="pcd">
               <div className="im">
@@ -129,7 +129,7 @@ export default function Products() {
         </div>
       ) : (
         <Tbl min={900} head={[{ label: <input type="checkbox" aria-label="Select all" checked={picked.length === items.length} onChange={(e) => setPicked(e.target.checked ? items.map((p) => p.id) : [])} />, w: 44 }, { label: "Product" }, { label: "Code" }, { label: "Category" }, { label: "Wholesale", right: true }, { label: "Retail", right: true }, { label: "Stock", right: true }, { label: "Options" }, { label: <span className="sr">Actions</span>, w: 48 }]}>
-          {items.map((p) => (
+          {pg.view.map((p) => (
             <tr key={p.id}>
               <td><input type="checkbox" aria-label={`Select ${p.name}`} checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} /></td>
               <td><Link href={`/app/products/${p.id}`} className="cellp"><span className="thumb"><Photo src={p.thumbUrl} lqip={p.lqip} alt="" /></span><b>{p.name}</b></Link></td>
@@ -154,7 +154,7 @@ export default function Products() {
           </div>
         </section>)}
       {picked.length > 0 && <p style={{ margin: 0 }}><LinkBtn kind="secondary" icon="barcode" href={`/app/barcode-labels?products=${picked.join(",")}`}>Print labels for {picked.length} selected</LinkBtn></p>}
-      {next && <p style={{ textAlign: "center", margin: 0 }}><Btn kind="secondary" busy={loadingMore} onClick={() => { setLoadingMore(true); void run(next); }}>Load more</Btn></p>}
+      {pg.node}
     </>
   );
 }

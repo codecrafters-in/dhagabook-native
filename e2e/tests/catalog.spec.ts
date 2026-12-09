@@ -75,7 +75,12 @@ test("filters suit products: category, stock and price (no colour, width, vendor
   await expect.poll(() => urls.some((u) => u.searchParams.get("categoryId") === "c1")).toBe(true);
   await page.getByRole("button", { name: "List", exact: true }).click();
   await expect(page.getByRole("columnheader", { name: "Wholesale" })).toBeVisible();
-  await page.getByRole("button", { name: "Load more" }).click();
+  // One more row than the page is fetched ahead (with the cursor), so Next is right without a wait.
+  await expect(page.getByText("Cotton 51")).toBeVisible();
+  await expect(page.getByText("Showing 1 to 2")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Previous page" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Next page" })).toBeDisabled();
+  await page.getByRole("combobox", { name: "Rows per page" }).selectOption("10");
   await expect(page.getByText("Cotton 51")).toBeVisible();
 });
 
