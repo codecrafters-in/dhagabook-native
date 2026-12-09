@@ -49,7 +49,7 @@ export default function VendorBills() {
       <DocList cfg={cfg} renderMenu={(d) => d.status === "draft"
         ? <RowMenu items={[{ label: "Edit", href: `/app/vendor-bills/new?draft=${d.id}` }, "-", s.can("purchase", "delete") && { label: "Delete draft", danger: true, onClick: () => void sales.drafts.remove(s.team.id, "bill", d.id).then(() => setTick((t) => t + 1)) }]} />
         : <RowMenu items={[{ label: "View bill", href: `/app/vendor-bills/${d.id}` }, s.can("payments", "create") && { label: "Pay vendor", href: "/app/payments/new?kind=payment" }, s.can("sales", "create") && s.can("purchase", "create") && { label: "Make debit note", href: `/app/debit-notes/new?bill=${d.id}` },
-          "-", d.status !== "cancelled" && s.can("purchase", "delete") && { label: "Cancel bill", danger: true, onClick: () => setCancel(d) }]} />} />
+          "-", d.status !== "cancelled" && s.can("purchase", "delete") && { label: "Delete bill", danger: true, onClick: () => setCancel(d) }]} />} />
       {cancel && <CancelDialog doc={cancel} label="bill" onClose={() => setCancel(null)} onDone={() => setTick((t) => t + 1)} />}
     </>
   );

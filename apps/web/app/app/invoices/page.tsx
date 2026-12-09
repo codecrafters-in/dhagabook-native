@@ -46,7 +46,7 @@ export default function Invoices() {
           { label: "View invoice", href: `/app/invoices/${d.id}` }, { label: "Duplicate", href: `/app/invoices/new?from=${d.id}` }, { label: "Print", href: `/app/invoices/${d.id}/print` },
           d.einv === "pending" && { label: "Create e-invoice", href: "/app/e-invoice" }, { label: "Make e-way bill", href: "/app/e-way-bill" },
           d.status !== "cancelled" && s.can("sales", "create") && { label: "Make credit note", href: `/app/credit-notes/new?invoice=${d.id}` },
-          "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Cancel invoice", danger: true, onClick: () => setCancel(d) }]} />;
+          "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Delete invoice", danger: true, onClick: () => setCancel(d) }]} />;
       }} />
       {cancel && <CancelDialog doc={cancel} label="invoice" onClose={() => setCancel(null)} onDone={() => setTick((t) => t + 1)} />}
     </>
