@@ -16,10 +16,11 @@ beforeAll(async () => {
     req.on("end", () => {
       const url = req.url ?? "", body = Buffer.concat(ch).toString();
       seen.push({ url: `${req.method} ${url}`, body });
-      res.writeHead(200, { "content-type": "application/json" });
-      if (url.startsWith("/555000111?")) return void res.end(JSON.stringify({ display_phone_number: "+1", verified_name: "T" }));
+      if (url.startsWith("/555000111?")) { res.writeHead(200, { "content-type": "application/json" }); return void res.end(JSON.stringify({ display_phone_number: "+1", verified_name: "T" })); }
+      const refusing = reject && req.method === "POST" && url.endsWith("/message_templates");
+      res.writeHead(refusing ? 400 : 200, { "content-type": "application/json" });
       if (req.method === "POST" && url.endsWith("/message_templates")) {
-        if (reject) { res.writeHead(400, { "content-type": "application/json" }); return void res.end(JSON.stringify({ error: { code: 100, message: "bad", error_user_msg: "Variable at the end of the message" } })); }
+        if (refusing) { return void res.end(JSON.stringify({ error: { code: 100, message: "bad", error_user_msg: "Variable at the end of the message" } })); }
         return void res.end(JSON.stringify({ id: "META1", status: "PENDING" }));
       }
       if (req.method === "GET" && url.includes("/message_templates")) return void res.end(JSON.stringify({ data: [
