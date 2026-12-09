@@ -2,19 +2,9 @@ import { BadGatewayException, BadRequestException, ConflictException, Inject, In
 import { whatsappNumber, type WhatsappStatus } from "@dhagabook/shared";
 import { CONFIG, type AppConfig } from "../config";
 import { Db } from "../db/db.service";
+import { friendly, graph, tail10 } from "./meta";
 import { open, seal } from "./secret";
-
-const graph = () => process.env.WHATSAPP_GRAPH_URL ?? "https://graph.facebook.com/v21.0";
-
-/** What Meta's error codes mean for a shop owner. */
-function friendly(code: number | undefined, msg: string): string {
-  if (code === 190) return "The access token is wrong or has expired. Make a new permanent token and connect again.";
-  if (code === 131047) return "This customer has not messaged you in the last 24 hours, so WhatsApp only allows an approved template message. Share the PDF from your own phone instead.";
-  if (code === 131030) return "This number is not on the allowed list. While the number is in test mode, add the recipient under API Setup, To, Manage phone number list.";
-  if (code === 131026) return "That number is not on WhatsApp, or cannot receive this message.";
-  if (code === 100 || code === 33) return "The Phone number ID is wrong, or this token cannot use it.";
-  return `WhatsApp refused the message: ${msg}`;
-}
+import { randomBytes } from "node:crypto";
 
 @Injectable()
 export class WhatsappService {
@@ -28,20 +18,36 @@ export class WhatsappService {
   }
 
   async status(): Promise<WhatsappStatus> {
-    const c = await this.db.one<{ display_number: string; verified_name: string }>("SELECT display_number, verified_name FROM whatsapp_connections");
-    const recent = await this.db.q<WhatsappStatus["recent"][number]>(`SELECT id, to_number AS "to", kind, body, status, error, created_at AS at FROM whatsapp_messages ORDER BY created_at DESC LIMIT 30`);
-    const n = await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM whatsapp_messages WHERE status = 'sent' AND created_at >= date_trunc('month', now())");
-    return { connected: !!c, displayNumber: c?.display_number ?? "", verifiedName: c?.verified_name ?? "", sentThisMonth: n?.n ?? 0, recent };
+    let c = await this.db.one<{ display_number: string; verified_name: string; verify_token: string; app_secret_enc: string; waba_id: string }>("SELECT display_number, verified_name, verify_token, app_secret_enc, waba_id FROM whatsapp_connections");
+    if (c && !c.verify_token) { const t = randomBytes(16).toString("hex"); await this.db.q("UPDATE whatsapp_connections SET verify_token = $1", [t]); c = { ...c, verify_token: t }; }
+    const tid = await this.db.one<{ t: string }>("SELECT app_tid()::text AS t");
+    const recent = await this.db.q<WhatsappStatus["recent"][number]>(
+      `SELECT m.id, m.to_number AS "to", m.peer, m.direction, m.kind, m.body, m.status, m.error, m.created_at AS at, p.name AS "partyName"
+       FROM whatsapp_messages m LEFT JOIN parties p ON p.id = m.party_id ORDER BY m.created_at DESC LIMIT 30`);
+    const n = await this.db.one<{ sent: number; got: number }>("SELECT count(*) FILTER (WHERE direction = 'out' AND status <> 'failed')::int AS sent, count(*) FILTER (WHERE direction = 'in')::int AS got FROM whatsapp_messages WHERE created_at >= date_trunc('month', now())");
+    return { connected: !!c, displayNumber: c?.display_number ?? "", verifiedName: c?.verified_name ?? "", sentThisMonth: n?.sent ?? 0, receivedThisMonth: n?.got ?? 0,
+      webhook: c ? { path: `/whatsapp/webhook/${tid?.t}`, verifyToken: c.verify_token, secured: !!c.app_secret_enc, wabaId: c.waba_id } : null, recent };
   }
 
   /** Checks the details with Meta before saving anything, so a wrong ID or token is caught here. */
-  async connect(userId: string, b: { phoneNumberId: string; token: string }): Promise<WhatsappStatus> {
+  async connect(userId: string, b: { phoneNumberId: string; token: string; wabaId?: string; appSecret?: string }): Promise<WhatsappStatus> {
     const r = await this.call(`${b.phoneNumberId}?fields=display_phone_number,verified_name`, b.token);
     if (!r.ok) throw new BadRequestException(friendly(r.json.error?.code, r.json.error?.message ?? "unknown error"));
     await this.db.q(
-      `INSERT INTO whatsapp_connections (team_id, phone_number_id, token_enc, display_number, verified_name, connected_by) VALUES (app_tid(), $1, $2, $3, $4, $5)
-       ON CONFLICT (team_id) DO UPDATE SET phone_number_id = $1, token_enc = $2, display_number = $3, verified_name = $4, connected_by = $5, connected_at = now()`,
-      [b.phoneNumberId, seal(b.token, this.cfg.jwtSecret), String(r.json.display_phone_number ?? ""), String(r.json.verified_name ?? ""), userId]);
+      `INSERT INTO whatsapp_connections (team_id, phone_number_id, token_enc, display_number, verified_name, connected_by, verify_token, app_secret_enc, waba_id) VALUES (app_tid(), $1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (team_id) DO UPDATE SET phone_number_id = $1, token_enc = $2, display_number = $3, verified_name = $4, connected_by = $5, connected_at = now(), waba_id = $8,
+         app_secret_enc = CASE WHEN $7 <> '' THEN $7 ELSE whatsapp_connections.app_secret_enc END`,
+      [b.phoneNumberId, seal(b.token, this.cfg.jwtSecret), String(r.json.display_phone_number ?? ""), String(r.json.verified_name ?? ""), userId, randomBytes(16).toString("hex"), b.appSecret ? seal(b.appSecret, this.cfg.jwtSecret) : "", b.wabaId ?? ""]);
+    return this.status();
+  }
+
+  /** Numbers (last 10 digits) that replied STOP. Automatic and broadcast messages skip them. */
+  async optouts(): Promise<{ numbers: string[] }> { return { numbers: (await this.db.q<{ number: string }>("SELECT number FROM whatsapp_optouts ORDER BY created_at")).map((r) => r.number) }; }
+
+  /** The Meta app secret signs every webhook call; it is kept encrypted like the token. */
+  async saveSecret(appSecret: string): Promise<WhatsappStatus> {
+    await this.conn();
+    await this.db.q("UPDATE whatsapp_connections SET app_secret_enc = $1", [seal(appSecret, this.cfg.jwtSecret)]);
     return this.status();
   }
 
@@ -54,7 +60,9 @@ export class WhatsappService {
   }
 
   private async log(to: string, kind: "test" | "text" | "document", body: string, waId: string | null, error: string) {
-    await this.db.q("INSERT INTO whatsapp_messages (team_id, to_number, kind, body, wa_id, status, error) VALUES (app_tid(), $1, $2, $3, $4, $5, $6)", [to, kind, body, waId, error ? "failed" : "sent", error]);
+    await this.db.q(
+      `INSERT INTO whatsapp_messages (team_id, to_number, peer, kind, body, wa_id, status, error, party_id)
+       VALUES (app_tid(), $1, $1, $2, $3, $4, $5, $6, (SELECT id FROM parties WHERE right(regexp_replace(phone, '\\D', '', 'g'), 10) = $7 AND phone <> '' LIMIT 1))`, [to, kind, body, waId, error ? "failed" : "sent", error, tail10(to)]);
   }
 
   /** Sends one message and logs it. A refusal is logged and returned (not thrown), because a thrown error would undo the log entry. */
