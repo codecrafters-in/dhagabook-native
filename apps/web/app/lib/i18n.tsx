@@ -1,8 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 
-const LANGS = { en: "English", hi: "हिन्दी", gu: "ગુજરાતી", ar: "العربية" } as const;
-export type Lang = keyof typeof LANGS;
+export type Lang = "en" | "hi" | "gu" | "ar";
 const RTL: readonly Lang[] = ["ar"];
 
 type Dict = Record<string, string>;
@@ -50,7 +49,7 @@ const I18nCtx = createContext<Ctx>({ lang: "en", setLang: () => undefined, t: (k
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>("en");
-  useEffect(() => { const s = localStorage.getItem(KEY) as Lang | null; if (s && s in LANGS) setLangState(s); }, []);
+  useEffect(() => { localStorage.removeItem(KEY); }, []); // English only
   // dir flips the whole layout: the stylesheet uses logical properties, so nothing else is needed.
   useEffect(() => { document.documentElement.lang = lang; document.documentElement.dir = RTL.includes(lang) ? "rtl" : "ltr"; }, [lang]);
   const setLang = useCallback((l: Lang) => { localStorage.setItem(KEY, l); setLangState(l); }, []);

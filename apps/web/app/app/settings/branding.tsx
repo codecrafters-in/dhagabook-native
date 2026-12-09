@@ -1,7 +1,7 @@
 "use client";
 import { useRef } from "react";
 import type { Prefs } from "@dhagabook/shared";
-import { Area, Btn, Card, Ico, Input, PageHead } from "../../components/ds";
+import { Area, Btn, Card, Ico, Input, PageHead, SkelBlock } from "../../components/ds";
 import { SaveBar, ToggleRow, usePref } from "./ui";
 
 const TEMPLATES: { id: Prefs["branding"]["template"]; label: string }[] = [{ id: "classic", label: "Classic" }, { id: "modern", label: "Modern" }, { id: "simple", label: "Simple" }, { id: "photos", label: "With photos" }];
@@ -9,7 +9,7 @@ const TEMPLATES: { id: Prefs["branding"]["template"]; label: string }[] = [{ id:
 export function Branding() {
   const p = usePref("branding");
   const file = useRef<HTMLInputElement>(null);
-  if (!p.v) return <Card><p className="muted">Loading…</p></Card>;
+  if (!p.v) return <Card><SkelBlock /></Card>;
   const v = p.v, off = !p.canEdit;
   const pick = (f?: File) => {
     if (!f || !f.type.startsWith("image/") || f.size > 250_000) return p.patch({}); // up to 250 KB; larger files would slow every invoice

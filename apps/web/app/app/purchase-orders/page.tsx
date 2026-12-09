@@ -6,7 +6,7 @@ import type { PurchaseOrderItem } from "@dhagabook/shared";
 import { ApiError } from "../../lib/api";
 import { purchaseOrders } from "../../lib/api-purchase";
 import { downloadCsv } from "../../lib/csv";
-import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, TabsBar, Tbl } from "../../components/ds";
+import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, TabsBar, Tbl, SkelRows } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
 import { FilterMenu, PERIODS, RowMenu, StatusChip, fmtDay, periodRange, useVendors, type Period, rupee } from "./bits";
@@ -60,7 +60,7 @@ export default function PurchaseOrders() {
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Order" }, { label: "Date" }, { label: "Vendor" }, { label: "Expected" }, { label: "Qty (m)", right: true }, { label: "Amount", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
-        {items === null && !error ? <tr><td colSpan={9}><Empty>Loading…</Empty></td></tr>
+        {items === null && !error ? <SkelRows cols={9} />
           : rows.length === 0 ? <tr><td colSpan={9}><Empty>No purchase orders yet. Use New order to place one with a vendor.</Empty></td></tr>
           : pg.view.map((r) => (
             <tr key={r.id}>

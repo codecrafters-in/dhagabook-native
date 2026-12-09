@@ -1,13 +1,13 @@
 "use client";
 import { useState } from "react";
-import { Btn, Card, Chip, Input, PageHead, Tbl } from "../../components/ds";
+import { Btn, Card, Chip, Input, PageHead, Tbl, SkelBlock } from "../../components/ds";
 import { Modal, NotConnected, SaveBar, usePref } from "./ui";
 
 export function Printers() {
   const p = usePref("printers");
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ name: "", useFor: "", paper: "" });
-  if (!p.v) return <Card><p className="muted">Loading…</p></Card>;
+  if (!p.v) return <Card><SkelBlock /></Card>;
   const v = p.v, off = !p.canEdit;
   const close = () => { setOpen(false); setF({ name: "", useFor: "", paper: "" }); };
   return (

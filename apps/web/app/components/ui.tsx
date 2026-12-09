@@ -1,15 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useRef } from "react";
-import { useI18n, type Lang } from "../lib/i18n";
 import { Ico } from "./ds";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
 
 export function Brand() { return <span className="brand" style={{ padding: 0 }}><span className="lg" aria-hidden="true"><Ico n="logo" size={20} /></span><span className="bt"><strong>dhagabook</strong></span></span>; }
 
-const PILLS: { l: Lang; t: string }[] = [{ l: "en", t: "English" }, { l: "hi", t: "हिन्दी" }, { l: "gu", t: "ગુજરાતી" }];
 export function AuthLayout({ title, subtitle, children, footer, bare }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode; bare?: boolean }) {
-  const { lang, setLang } = useI18n();
   return (
     <div className="auth2">
       <aside className="hero" aria-hidden="true">
@@ -29,7 +26,6 @@ export function AuthLayout({ title, subtitle, children, footer, bare }: { title:
           <div><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>
           {bare ? children : <div className="panel">{children}</div>}
           {footer && <p className="foot">{footer}</p>}
-          <div className="langs" role="group" aria-label="Language">{PILLS.map((x) => <button type="button" key={x.l} className={lang === x.l ? "on" : undefined} aria-pressed={lang === x.l} onClick={() => setLang(x.l)}>{x.t}</button>)}</div>
         </div>
       </main>
     </div>

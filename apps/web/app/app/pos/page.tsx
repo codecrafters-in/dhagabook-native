@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { computeTotals, type AccountInfo, type MasterItem, type SalesItem } from "@dhagabook/shared";
 import { ApiError, parties, payments, sales, settings } from "../../lib/api";
-import { Btn, Card, Empty, Ico, PageHead, SearchBox, Swatch } from "../../components/ds";
+import { Btn, Card, Empty, Ico, PageHead, SearchBox, Swatch, SkelBlock } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
 import { rs, rs2 } from "../../components/sales-bits";
 import { useSession } from "../session";
@@ -77,7 +77,7 @@ export default function Pos() {
         <div className="stack">
           <SearchBox value={q} onChange={setQ} placeholder="Scan barcode or search product" />
           <div className="pills" role="group" aria-label="Category"><button type="button" aria-pressed={cat === ""} onClick={() => setCat("")}>All</button>{cats.map((c) => <button type="button" key={c.id} aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>{c.name}</button>)}</div>
-          {tiles === null ? <Empty>Loading…</Empty> : tiles.length === 0 ? <Empty>No products match.</Empty> : (
+          {tiles === null ? <SkelBlock /> : tiles.length === 0 ? <Empty>No products match.</Empty> : (
             <div className="grid">{tiles.map((i) => <button type="button" className="tile" key={i.variantId} onClick={() => add(i)} aria-label={`Add ${i.name} ${i.colour}`}><Swatch hex={i.hex ?? "#DDD0B6"} size={56} /><strong>{i.name}</strong><small>{[i.colour, i.size].filter(Boolean).join(" · ")}</small><small>{rs(i.rate)} per m</small></button>)}</div>)}
         </div>
         <Card title="Bill">

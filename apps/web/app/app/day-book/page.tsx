@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import type { DayEntries } from "@dhagabook/shared";
 import { ApiError, payments } from "../../lib/api";
-import { Btn, Empty, PageHead, SearchBox, Tbl } from "../../components/ds";
+import { Btn, Empty, PageHead, SearchBox, Tbl, SkelRows } from "../../components/ds";
 import { Drop, RowMenu, downloadCsv, rs, today } from "../../components/acct-ui";
 import { useSession } from "../session";
 
@@ -31,7 +31,7 @@ export default function DayBook() {
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl min={720} head={[{ label: "Time" }, { label: "Entry" }, { label: "Party" }, { label: "Type" }, { label: "In", right: true }, { label: "Out", right: true }, { label: "", w: 56 }]}
         foot={rows.length ? <tfoot><tr><td /><td className="b">Totals</td><td /><td /><td className="r">{rs(tin)}</td><td className="r">{rs(tout)}</td><td /></tr></tfoot> : undefined}>
-        {!d ? <tr><td colSpan={7}><Empty>Loading…</Empty></td></tr> : rows.length === 0 ? <tr><td colSpan={7}><Empty>No entries for this day.</Empty></td></tr> : rows.map((r, i) => {
+        {!d ? <SkelRows cols={7} /> : rows.length === 0 ? <tr><td colSpan={7}><Empty>No entries for this day.</Empty></td></tr> : rows.map((r, i) => {
           const href = LINK[r.type]?.(r.docId ?? "");
           return <tr key={i}><td>{r.time}</td><td className="b">{r.ref}</td><td>{r.party}</td><td>{r.type}</td><td className="r">{r.inAmt ? rs(r.inAmt) : ""}</td><td className="r">{r.outAmt ? rs(r.outAmt) : ""}</td><td className="act">{href && <RowMenu items={[{ label: "Open", href }]} />}</td></tr>;
         })}

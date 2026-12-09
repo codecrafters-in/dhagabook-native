@@ -4,7 +4,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import type { SalesDoc, SalesDocItem } from "@dhagabook/shared";
 import { ApiError, api } from "../../../lib/api";
 import { debitNotes } from "../../../lib/api-purchase";
-import { Area, Btn, Card, Empty, PageHead, Sel, Tbl } from "../../../components/ds";
+import { Area, Btn, Card, Empty, PageHead, Sel, Tbl, SkelBlock } from "../../../components/ds";
 import { useDebounced } from "../../../components/use-debounced";
 import { useSession } from "../../session";
 import { Combo, rupee } from "../../purchase-orders/bits";
@@ -77,7 +77,7 @@ export default function NewDebitNote() {
   return (
     <>
       <PageHead title="New debit note" sub="Return goods or claim from a vendor against a bill" crumbs={[{ href: "/app/debit-notes", label: "Debit notes" }, { label: "New debit note" }]} />
-      <Suspense fallback={<Empty>Loading…</Empty>}><Form /></Suspense>
+      <Suspense fallback={<SkelBlock />}><Form /></Suspense>
     </>
   );
 }

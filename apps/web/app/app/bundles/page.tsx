@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { StockPill } from "../../components/stock-quick";
 import { bundlePart, type BundleInfo, type MasterItem, type ProductDetail, type RollRow } from "@dhagabook/shared";
 import { ApiError, catalog, settings, stock } from "../../lib/api";
-import { Btn, Chip, Empty, Ico, Input, LinkBtn, PageHead, SearchBox, Sel, Seg, TabsBar, Tbl } from "../../components/ds";
+import { Btn, Chip, Empty, Ico, Input, LinkBtn, PageHead, SearchBox, Sel, Seg, TabsBar, Tbl, SkelRows, SkelBlock } from "../../components/ds";
 import { Photo } from "../../components/photo";
 import { Drop, Modal, ModalActions, Pick, RowMenu, downloadCsv, qty } from "../../components/acct-ui";
 import { useSession } from "../session";
@@ -157,7 +157,7 @@ export default function Bundles() {
         <Btn kind="secondary" icon="download" onClick={exportCsv}>Export</Btn>
       </div>
       {tab === "bundle" && view === "grid" ? (
-        !bundles ? <div className="card"><Empty>Loading…</Empty></div> : shownBundles.length === 0 ? <div className="card"><Empty>No bundles yet.</Empty></div> : (
+        !bundles ? <div className="card"><SkelBlock /></div> : shownBundles.length === 0 ? <div className="card"><Empty>No bundles yet.</Empty></div> : (
           <div className="pcg">
             {shownBundles.map((b) => { const made = b.onHand.reduce((a, o) => a + o.qty, 0); const per = b.items.reduce((a, i) => a + i.qty, 0); return (
               <div key={b.id} className="pcd">
@@ -178,14 +178,14 @@ export default function Bundles() {
           </div>)
       ) : tab === "bundle" ? (
         <Tbl min={720} head={[{ label: "Bundle" }, { label: "Product" }, { label: "Pieces and their stock" }, { label: "Bundles made", right: true }, { label: "Godown" }, { label: "", w: 56 }]}>
-          {!bundles ? <tr><td colSpan={6}><Empty>Loading…</Empty></td></tr> : shownBundles.length === 0 ? <tr><td colSpan={6}><Empty>No bundles yet.</Empty></td></tr> : shownBundles.map((b) => (
+          {!bundles ? <SkelRows cols={6} /> : shownBundles.length === 0 ? <tr><td colSpan={6}><Empty>No bundles yet.</Empty></td></tr> : shownBundles.map((b) => (
             <tr key={b.id}><td className="b">{b.name}</td><td>{b.designNo}</td><td><span style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px" }}>{b.items.map((i, k) => { const v = pieceOf(b, i); return <span key={k}>{bundlePart(b, i)} x {i.qty}{v && <> · stock <StockPill bare variantId={v.id} label={`${b.name} ${bundlePart(b, i)}`} stock={v.stock} onChange={(n) => setPiece(b, v.id, n)} /></>}</span>; })}</span></td><td className="r">{b.onHand.reduce((a, o) => a + o.qty, 0)}{create && <> <Btn kind="secondary" className="sm" aria-label={`Make bundles of ${b.name}`} onClick={() => setMove({ b, kind: "make" })}>Make</Btn></>}</td><td>{b.onHand.map((o) => `${o.qty} in ${gname(o.godownId)}`).join(", ")}</td>
               <td className="act">{create && <RowMenu items={[{ label: "Make bundles", onClick: () => setMove({ b, kind: "make" }) }, { label: "Open bundles", onClick: () => setMove({ b, kind: "open" }) }, ...(edit ? [{ label: "Archive", onClick: () => void stock.archiveBundle(s.team.id, b.id, true).then(setBundles, (e) => setError(fail(e))) }] : [])]} />}</td></tr>
           ))}
         </Tbl>
       ) : (
         <Tbl min={760} head={[{ label: tab === "roll" ? "Roll" : "Piece" }, { label: "Product" }, { label: "Color" }, { label: "Length (m)", right: true }, { label: "Godown" }, { label: "Status" }, { label: "", w: 56 }]}>
-          {!rolls ? <tr><td colSpan={7}><Empty>Loading…</Empty></td></tr> : shownRolls.length === 0 ? <tr><td colSpan={7}><Empty>{tab === "roll" ? "No rolls yet. Add one to give it its own label." : "No cut pieces yet."}</Empty></td></tr> : shownRolls.map((r) => (
+          {!rolls ? <SkelRows cols={7} /> : shownRolls.length === 0 ? <tr><td colSpan={7}><Empty>{tab === "roll" ? "No rolls yet. Add one to give it its own label." : "No cut pieces yet."}</Empty></td></tr> : shownRolls.map((r) => (
             <tr key={r.id}><td className="b">{r.number}</td><td>{r.name}</td><td>{r.colour}</td><td className="r">{qty(r.length)}</td><td>{r.godown}</td><td>{status(r)}</td>
               <td className="act">{edit && <RowMenu items={[...(r.status !== "free" ? [{ label: "Mark as free", onClick: () => void setStatus(r, "free") }] : []), ...(r.status !== "promised" ? [{ label: "Promise to a customer", onClick: () => { setTo(""); setPromise(r); } }] : []), ...(r.status !== "sold" ? [{ label: "Mark as sold", onClick: () => void setStatus(r, "sold") }] : [])]} />}</td></tr>
           ))}

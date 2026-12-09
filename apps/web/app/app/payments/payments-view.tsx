@@ -3,7 +3,7 @@ import { usePager } from "../../components/pager";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEDUCTION_KINDS, PAY_MODES, r2, type AccountBalance, type OpenBill, type PartyListItem, type PaymentItem, type PaymentSummary } from "@dhagabook/shared";
 import { ApiError, parties, payments } from "../../lib/api";
-import { Btn, Chip, Empty, Ico, Input, Kpi, PageHead, SearchBox, Sel, Seg, TabsBar, Tbl } from "../../components/ds";
+import { Btn, Chip, Empty, Ico, Input, Kpi, PageHead, SearchBox, Sel, Seg, TabsBar, Tbl, SkelRows } from "../../components/ds";
 import { Drop, Modal, ModalActions, PERIODS, Pick, RowMenu, dmy, downloadCsv, range, rs, today, type Period } from "../../components/acct-ui";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
@@ -119,7 +119,7 @@ export function PaymentsView({ openNew }: { openNew?: "receipt" | "payment" }) {
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl min={760} head={head}>
-        {!rows ? <tr><td colSpan={cols}><Empty>Loading…</Empty></td></tr> : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{tab === "cheques" ? "No cheques." : "No payments here yet."}</Empty></td></tr> : pg.view.map((r) => (
+        {!rows ? <SkelRows cols={cols} /> : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{tab === "cheques" ? "No cheques." : "No payments here yet."}</Empty></td></tr> : pg.view.map((r) => (
           <tr key={r.id} style={r.status === "cancelled" ? { opacity: 0.6 } : undefined}>
             <td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.number}`} checked={sel.has(r.id)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
             <td className="b">{r.number}{r.book === "ch" && <> <Chip tone="purple">CH</Chip></>}</td><td>{dmy(r.date)}</td><td>{r.partyName}</td><td>{MODE_LABEL[r.mode] ?? r.mode}</td><td>{r.against || "Advance"}</td>

@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AgeingRow, FollowupRow } from "@dhagabook/shared";
 import { Pick } from "../../components/acct-ui";
-import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
+import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, SkelBlock, TabsBar, Tbl } from "../../components/ds";
 import { parties } from "../../lib/api";
 import { crm } from "../../lib/ext-api";
 import { useSession } from "../session";
@@ -124,7 +124,7 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
           <FSel label="Level" value={lvl} onChange={setLvl} options={[{ v: "", label: "All levels" }, { v: "1", label: "Level 1, 1 to 30 days" }, { v: "2", label: "Level 2, 31 to 60 days" }, { v: "3", label: "Level 3, over 60 days" }]} /></div>
         <ExportPrint onExport={() => exportRows("payment-dues.csv", ["Customer", "Overdue", "Oldest", "Level"], rows.map((r) => [r.name, String(r.over), oldest(r), LEVELS[r.lv]![0]]))} />
       </div>
-      {rows.length === 0 ? <Card><Empty>{dues.data ? "No overdue payments. Nothing to chase." : "Loading…"}</Empty></Card> : (
+      {rows.length === 0 ? <Card>{dues.data ? <Empty>No overdue payments. Nothing to chase.</Empty> : <SkelBlock lines={5} />}</Card> : (
         <Tbl min={900} head={[{ label: "Customer" }, { label: "Overdue", right: true }, { label: "Oldest" }, { label: "Level" }, { label: "Last contact" }, { label: "Next action" }, { label: <span className="sr">Actions</span> }]}>
           {rows.map((r) => (
             <tr key={r.partyId}>

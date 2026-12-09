@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { WhatsappStatus } from "@dhagabook/shared";
 import { whatsapp } from "../../lib/api";
-import { Card, Chip, Empty, Kpi, LinkBtn, PageHead, Tbl } from "../../components/ds";
+import { Card, Chip, Empty, Kpi, LinkBtn, PageHead, Tbl, SkelRows } from "../../components/ds";
 import { fmtDay } from "../../components/sales-bits";
 import { useSession } from "../session";
 
@@ -23,7 +23,7 @@ export default function WhatsApp() {
       </div>
       <Card title="Recent messages">
         <Tbl head={[{ label: "To" }, { label: "Message" }, { label: "When" }, { label: "Status" }]} min={560}>
-          {!st ? <tr><td colSpan={4}><Empty>Loading…</Empty></td></tr> : st.recent.length === 0 ? <tr><td colSpan={4}><Empty>No messages sent yet. <Link href="/app/settings/whatsapp" style={{ textDecoration: "underline" }}>Send a test message</Link>.</Empty></td></tr>
+          {!st ? <SkelRows cols={4} /> : st.recent.length === 0 ? <tr><td colSpan={4}><Empty>No messages sent yet. <Link href="/app/settings/whatsapp" style={{ textDecoration: "underline" }}>Send a test message</Link>.</Empty></td></tr>
             : st.recent.map((m) => <tr key={m.id}><td>+{m.to}</td><td>{m.kind === "test" ? "Test message" : m.kind === "document" ? `PDF: ${m.body}` : m.body}</td><td>{fmtDay(m.at.slice(0, 10))}</td><td>{m.status === "sent" ? <Chip tone="green">Sent</Chip> : <Chip tone="red">Failed</Chip>}{m.error && <small className="muted" style={{ display: "block" }}>{m.error}</small>}</td></tr>)}
         </Tbl>
       </Card>

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { AccountBalance, ExpenseReport } from "@dhagabook/shared";
 import { PAY_MODES } from "@dhagabook/shared";
 import { ApiError, payments } from "../../lib/api";
-import { Area, Btn, Empty, Ico, Input, Kpi, PageHead, SearchBox, Sel, Tbl } from "../../components/ds";
+import { Area, Btn, Empty, Ico, Input, Kpi, PageHead, SearchBox, Sel, Tbl, SkelRows } from "../../components/ds";
 import { Drop, Modal, ModalActions, PERIODS, RowMenu, dmy, downloadCsv, range, rs, today, type Period } from "../../components/acct-ui";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
@@ -73,7 +73,7 @@ export default function Expenses() {
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl min={760} head={[{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={rows.length > 0 && sel.size === rows.length} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Date" }, { label: "Type" }, { label: "Paid to" }, { label: "Mode" }, { label: "Note" }, { label: "Amount", right: true }, { label: "", w: 56 }]}>
-        {!data ? <tr><td colSpan={8}><Empty>Loading…</Empty></td></tr> : rows.length === 0 ? <tr><td colSpan={8}><Empty>No expenses here yet.</Empty></td></tr> : rows.map((r) => (
+        {!data ? <SkelRows cols={8} /> : rows.length === 0 ? <tr><td colSpan={8}><Empty>No expenses here yet.</Empty></td></tr> : rows.map((r) => (
           <tr key={r.id}><td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.category} ${r.date}`} checked={sel.has(r.id)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
             <td>{dmy(r.date)}</td><td className="b">{r.category}</td><td>{r.paidTo}</td><td>{MODE_LABEL[r.mode] ?? r.mode}</td><td>{r.note}</td><td className="r">{rs(r.amount)}</td>
             <td className="act">{del ? <RowMenu items={[{ label: "Delete expense", danger: true, onClick: () => { if (window.confirm(`Delete this ${r.category} expense of ${rs(r.amount)}?`)) void payments.deleteExpense(s.team.id, r.id).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not delete.")); } }]} /> : null}</td></tr>

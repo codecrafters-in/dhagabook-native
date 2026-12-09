@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { CategoryRow, MasterItem, OptionGroup } from "@dhagabook/shared";
 import { ApiError, catalog, settings } from "../../lib/api";
-import { Btn, Card, Empty, Ico, Input, PageHead, Sel, Swatch } from "../../components/ds";
+import { Btn, Card, Empty, Ico, Input, PageHead, Sel, Swatch, SkelBlock } from "../../components/ds";
 import { Modal, Switch } from "../../components/catalog-ui";
 import { ErrorText, Notice } from "../../components/ui";
 import { useSession } from "../session";
@@ -55,7 +55,7 @@ export default function Categories() {
       <ErrorText>{error}</ErrorText><Notice>{done}</Notice>
       <div className="cat-grid">
         <Card title="Categories">
-          {cats === null ? <Empty>Loading…</Empty> : (
+          {cats === null ? <SkelBlock /> : (
             <div className="clist">
               <Link className="crow on" href="/app/products"><span>All products</span><span>{totalProducts}</span></Link>
               {tree.map((c) => row(c, 1))}

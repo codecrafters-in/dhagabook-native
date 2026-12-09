@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GST_STATES, bundlePart, computeTotals, splitAmount, stateOfGstin, type BundleInfo, type PartyContext, type PartyListItem, type PurchaseOrderItem, type SalesDoc, type SalesItem } from "@dhagabook/shared";
 import { ApiError, api, catalog, parties, sales, settings, stock } from "../lib/api";
-import { Area, Btn, Card, Chip, Ico, Input, PageHead, Sel, Tbl } from "./ds";
+import { Area, Btn, Card, Chip, Ico, Input, PageHead, Sel, Tbl, SkelBlock } from "./ds";
 import { PartyPicker } from "./party-picker";
 import { StockPill } from "./stock-quick";
 import { ItemBrowser, ItemSearch, Thumb, itemSub } from "./variant-picker";
@@ -359,7 +359,7 @@ function BundleDialog({ onClose, onPick }: { onClose: () => void; onPick: (b: Bu
   useEffect(() => { void stock.bundles(s.team.id).then((b) => setList(b.filter((x) => !x.archived)), () => setList([])); }, [s.team.id]);
   return (
     <Modal title="Add from bundle" onClose={onClose}>
-      {list === null ? <p className="empty">Loading…</p> : list.length === 0 ? <p className="empty">No bundles yet. Make one under Inventory, Bundles.</p>
+      {list === null ? <SkelBlock lines={3} /> : list.length === 0 ? <p className="empty">No bundles yet. Make one under Inventory, Bundles.</p>
         : list.map((b) => {
           const n = count[b.id] ?? 1; const per = b.items.reduce((a, i) => a + i.qty, 0); const have = b.onHand.reduce((a, o) => a + o.qty, 0);
           return (

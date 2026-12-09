@@ -5,7 +5,7 @@ import { whatsappLink, type Company, type PartyDetail, type PurchaseOrder, type 
 import { ApiError, api, parties, sales, settings } from "../../../lib/api";
 import { QuickPay } from "../../../components/quick-pay";
 import { purchaseOrders } from "../../../lib/api-purchase";
-import { Area, Btn, Card, Empty, Input, LinkBtn, PageHead, Sel } from "../../../components/ds";
+import { Area, Btn, Card, Input, LinkBtn, PageHead, Sel, SkelBlock } from "../../../components/ds";
 import { useSession } from "../../session";
 import { StatusChip, fmtDay, rupee } from "../bits";
 import { PoPaper } from "../po-paper";
@@ -59,7 +59,7 @@ export default function PurchaseOrderView() {
   useEffect(() => { if (vendorId) void parties.get(s.team.id, vendorId).then(setVendor, () => undefined); }, [vendorId, s.team.id]);
   const billId = po?.billId;
   useEffect(() => { if (!billId) { setBill(null); return; } void sales.getBill(s.team.id, billId).then(setBill, () => setBill(null)); }, [billId, s.team.id]);
-  if (!po) return <>{error ? <p className="err" role="alert">{error}</p> : <Empty>Loading…</Empty>}</>;
+  if (!po) return <>{error ? <p className="err" role="alert">{error}</p> : <SkelBlock />}</>;
 
   const due = po.lines.some((l) => l.receivedQty < l.qty);
   const canEdit = s.can("purchase", "edit"), canCreate = s.can("purchase", "create");
