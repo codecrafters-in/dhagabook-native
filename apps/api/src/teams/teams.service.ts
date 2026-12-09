@@ -52,7 +52,7 @@ export class TeamsService {
       `SELECT u.id AS "userId", u.name, u.email, m.role, (m.role = 'owner' OR m.ch_access OR m.ch_manager) AS "chAccess", (m.role = 'owner' OR m.ch_manager) AS "chManager" FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 ORDER BY u.name`, [id]);
   }
 
-  async invite(a: AuthInfo, id: string, email: string, role: Exclude<Role, "owner">): Promise<{ id: string }> {
+  async invite(a: AuthInfo, id: string, email: string, role: Exclude<Role, "owner">): Promise<{ id: string; link: string; mailed: boolean }> {
     this.requireActive(a, id);
     this.requireManager(a);
     const already = await this.db.one("SELECT 1 FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 AND lower(u.email) = $2", [id, email]);
@@ -62,8 +62,11 @@ export class TeamsService {
       "INSERT INTO team_invites (team_id, email, role, token_hash, invited_by, expires_at) VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6)) RETURNING id",
       [id, email, role, sha256(token), a.userId, INVITE_DAYS]);
     const team = await this.db.one<{ name: string }>("SELECT name FROM teams WHERE id = $1", [id]);
-    await this.mailer.send({ to: email, subject: `Join ${team?.name ?? "a team"} on Dhagabook`, text: `You were invited to join ${team?.name ?? "a team"} as ${role}. Accept: ${process.env.APP_URL ?? "http://localhost:3000"}/invite?token=${token}` });
-    return { id: inv!.id };
+    const link = `${process.env.APP_URL ?? "http://localhost:3000"}/invite?token=${token}`;
+    // The invite exists either way. If the email cannot go out, the caller gets the link to share by hand.
+    let mailed: boolean;
+    try { await this.mailer.send({ to: email, subject: `Join ${team?.name ?? "a team"} on Dhagabook`, text: `You were invited to join ${team?.name ?? "a team"} as ${role}. Accept: ${link}` }); mailed = this.mailer.delivers; } catch { mailed = false; }
+    return { id: inv!.id, link, mailed };
   }
 
   /** Owner only: change a member's role and CH rights. CH Manager implies CH access. The owner's own row cannot change. */
