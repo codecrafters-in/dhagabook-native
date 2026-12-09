@@ -17,6 +17,7 @@ export default function ImportParties() {
   const [error, setError] = useState<string>();
   async function onFile(file: File) {
     setError(undefined); setResult(null);
+    if (/\.xlsx?$/i.test(file.name)) return setError("This is an Excel file. In Excel choose File, Save As, CSV (Comma delimited), then upload that file.");
     const table = parseCsv(await file.text());
     const head = (table[0] ?? []).map((h) => { const k = h.trim().toLowerCase(); return ALIASES[k] ?? COLUMNS.find((c) => c.toLowerCase() === k) ?? k; });
     if (!head.includes("name")) return setError("The first row must have a name column.");
@@ -40,7 +41,7 @@ export default function ImportParties() {
       <section className="card">
         <p style={{ marginTop: 0 }}>Upload a CSV file. Add openingAmount, openingType (receivable or payable), openingDate and book (gst or ch) to load old dues at the same time. Kind can list several types separated by a space.</p>
         <p><a href={template} download="parties-template.csv">Download a template</a></p>
-        <label className="btn" style={{ cursor: "pointer" }}>Choose CSV file<input type="file" accept=".csv,text/csv" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void onFile(f); }} /></label>
+        <label className="btn" style={{ cursor: "pointer" }}>Choose CSV file<input type="file" accept=".csv,.txt,text/csv,text/plain,application/vnd.ms-excel" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void onFile(f); }} /></label>
         <ErrorText>{error}</ErrorText>
         {progress && <p role="status">Importing… {progress.done} of {progress.total}</p>}
         {result && (

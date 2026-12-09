@@ -1,16 +1,10 @@
 "use client";
 import { useState } from "react";
-import { Btn, Card, Ico, PageHead } from "../../components/ds";
+import { Btn, Card, LinkBtn, PageHead } from "../../components/ds";
 import { api } from "../../lib/api";
 import { downloadCsv } from "../../lib/csv";
 import { useSession } from "../session";
-import { errText, NotConnected, ToggleRow, usePref } from "./ui";
-
-const SAMPLES: Record<string, (string | number)[][]> = {
-  "Products and stock": [["Design no", "Name", "Category", "Size", "Colour", "Unit", "Cost", "Selling price", "Opening stock", "Godown"], ["D-101", "Cotton print 44 inch", "Cotton", "44 inch", "Indigo", "Meter", 120, 180, 500, "Surat godown"]],
-  "Customers and vendors": [["Name", "Type", "Phone", "GSTIN", "City", "Credit days"], ["Raj Textiles", "Customer", "9800000000", "", "Surat", 30]],
-  "Opening balances": [["Party", "Bill no", "Date", "Amount", "Type"], ["Raj Textiles", "OB-1", "2026-03-31", 25000, "Receivable"]],
-};
+import { errText, ToggleRow, usePref } from "./ui";
 
 type Page<T> = { items: T[]; nextCursor: string | null };
 async function all<T>(path: string): Promise<T[]> {
@@ -40,12 +34,10 @@ export function ImportBackup() {
       <PageHead title="Import and backup" sub="Bring your old data in. Keep your data safe." crumbs={[{ href: "/app/settings", label: "Settings" }]} />
       {msg && <p className="set-err" role="alert">{msg}</p>}
       <Card title="Import from Excel">
-        <NotConnected>Excel import is not connected yet. Download a sample sheet to prepare your data now; the Dhagabook team can load it for you.</NotConnected>
-        <div className="set-drop"><Ico n="upload" /><span>Drop Excel file here</span></div>
+        <p className="sub" style={{ margin: 0 }}>In Excel choose File, Save As, CSV, then upload it on the page below. Each page has a sample sheet to start from.</p>
         <div className="set-g3">
-          {Object.entries(SAMPLES).map(([name, rows]) => (
-            <div key={name} className="set-drop" style={{ minHeight: 0 }}><b style={{ color: "var(--ink)" }}>{name}</b><Btn kind="secondary" icon="download" onClick={() => downloadCsv(`${name.toLowerCase().replace(/ /g, "-")}-sample.csv`, rows)}>Download sample</Btn></div>
-          ))}
+          <div className="set-drop" style={{ minHeight: 0 }}><b style={{ color: "var(--ink)" }}>Products and stock</b><LinkBtn kind="secondary" icon="upload" href="/app/products/import">Import products</LinkBtn></div>
+          <div className="set-drop" style={{ minHeight: 0 }}><b style={{ color: "var(--ink)" }}>Customers, vendors and opening balances</b><LinkBtn kind="secondary" icon="upload" href="/app/parties/import">Import parties</LinkBtn></div>
         </div>
       </Card>
       <Card title="Backup">

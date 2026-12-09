@@ -59,7 +59,7 @@ test("hub shows the five groups and every settings tile", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
   await expect(page.getByText("Set up once. Your Dhagabook team can help with anything here.")).toBeVisible();
   for (const g of ["Business", "Products", "People", "Connections", "App"]) await expect(page.getByRole("heading", { name: g, exact: true })).toBeVisible();
-  for (const t of ["Company details", "Logo and print look", "Numbering", "Godowns and shops", "Categories and options", "Units", "Taxes and GST rates", "Payment terms", "Users", "Roles and access", "e-Invoice and e-way", "WhatsApp number", "Printers", "Language", "Import and backup", "Plan and billing"])
+  for (const t of ["Company details", "Logo and print look", "Numbering", "Godowns and shops", "Categories and options", "Units", "Taxes and GST rates", "Payment terms", "Users", "Roles and access", "e-Invoice and e-way", "WhatsApp number", "Printers", "Import and backup", "Plan and billing"])
     await expect(page.locator(".set-tile", { hasText: t })).toBeVisible();
   await page.locator(".set-tile", { hasText: "Company details" }).click();
   await expect(page.getByRole("heading", { name: "Company details" })).toBeVisible({ timeout: 20000 });
@@ -165,11 +165,9 @@ test("integrations are saved but clearly marked not connected", async ({ page })
   await page.getByLabel("WhatsApp number").fill("098765 43210");
   await expect(page.getByText("Opens chat with +919876543210")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open a test chat" })).toHaveAttribute("href", /^https:\/\/wa\.me\/919876543210\?text=/);
-  await page.goto("/app/settings/language");
-  await expect(page.getByRole("button", { name: "English", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "हिन्दी", exact: true })).toHaveCount(0);
-  await expect(page.getByText("English is the only language for now.")).toBeVisible();
-  await expect(page.getByRole("button", { name: /change language/ })).toHaveCount(0);
+  await page.goto("/app/settings/import");
+  await expect(page.getByRole("link", { name: "Import products" })).toHaveAttribute("href", "/app/products/import");
+  await expect(page.getByRole("link", { name: "Import parties" })).toHaveAttribute("href", "/app/parties/import");
   await page.goto("/app/settings/branding");
   for (const t of ["Classic", "Modern", "Simple", "With photos"]) await expect(page.getByRole("button", { name: t })).toBeVisible();
   await expect(page.getByLabel("Invoice footer note")).toHaveValue(/Subject to Surat jurisdiction/);
@@ -225,8 +223,10 @@ test("WhatsApp: connect with the Phone number ID and token, send a test message,
   await expect(page.getByRole("button", { name: "Connect WhatsApp" })).toBeVisible();
 });
 
-test("language: English only, and no language switch in the top bar", async ({ page }) => {
+test("there is no language menu anywhere: English only", async ({ page }) => {
   await boot(page, "owner");
   await page.goto("/app");
   await expect(page.getByRole("button", { name: /change language/ })).toHaveCount(0);
+  await page.goto("/app/settings");
+  await expect(page.getByText("Language", { exact: true })).toHaveCount(0);
 });

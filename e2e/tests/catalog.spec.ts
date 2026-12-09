@@ -205,6 +205,19 @@ test("import sends big files in chunks of 500 and lists the rows that failed", a
   await expect(page.getByText('Unknown colour "Purple"')).toBeVisible();
 });
 
+test("import reads a file saved by Excel: invisible mark first and ; between columns; an .xlsx is told to save as CSV", async ({ page }) => {
+  await boot(page);
+  let rows: Record<string, string>[] = [];
+  await page.route("**/teams/t1/products/import*", (r) => { rows = r.request().postDataJSON().rows; return r.fulfill({ json: { created: 1, updated: 0, variants: 2, errors: [] } }); });
+  await page.goto("/app/products/import");
+  await page.getByLabel("Import file").setInputFiles({ name: "excel.csv", mimeType: "application/vnd.ms-excel", buffer: Buffer.from("\ufeffdesignNo;name;sizes\nX1;Excel row;\"44 inch,58 inch\"\n") });
+  await expect(page.getByText(/1 new, 0 updated/)).toBeVisible();
+  expect(rows).toEqual([{ designNo: "X1", name: "Excel row", sizes: "44 inch,58 inch" }]);
+  await page.getByRole("button", { name: "Import another file" }).click();
+  await page.getByLabel("Import file").setInputFiles({ name: "real.xlsx", mimeType: "application/octet-stream", buffer: Buffer.from("PK") });
+  await expect(page.getByText(/Save As, CSV/)).toBeVisible();
+});
+
 test("accessibility and overflow of the catalogue screens", async ({ page }) => {
   test.setTimeout(90_000);
   await boot(page);

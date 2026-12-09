@@ -21,6 +21,7 @@ export default function ImportPage() {
 
   async function onFile(file: File) {
     setError(undefined); setResult(null);
+    if (/\.xlsx?$/i.test(file.name)) return setError("This is an Excel file. In Excel choose File, Save As, CSV (Comma delimited), then upload that file.");
     const table = parseCsv(await file.text());
     const head = (table[0] ?? []).map((h) => { const k = h.trim().toLowerCase(); return ALIASES[k] ?? COLUMNS.find((c) => c.toLowerCase() === k) ?? k; });
     if (!head.includes("designNo") || !head.includes("name")) return setError("The first row must have the columns designNo and name (and optionally category, hsn, tax, unit, mrp, wholesale, cost, lowest, sizes, colours).");
@@ -48,7 +49,7 @@ export default function ImportPage() {
           onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f) void onFile(f); }}>
           Drop Excel file here
         </div>
-        <input ref={input} type="file" accept=".csv,text/csv" hidden aria-label="Import file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void onFile(f); }} />
+        <input ref={input} type="file" accept=".csv,.txt,text/csv,text/plain,application/vnd.ms-excel" hidden aria-label="Import file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void onFile(f); }} />
         <div className="mrow"><strong>Products and stock</strong><a className="btn secondary" href={template} download="products-template.csv">Download sample</a></div>
         <p className="mnote">Category, tax, unit, widths and colors must match the names in Settings. Widths and colors are lists separated by commas. A product that already exists is updated and gets any missing colors and widths.</p>
         <ErrorText>{error}</ErrorText>
