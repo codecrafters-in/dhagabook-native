@@ -2,10 +2,11 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import type { WhatsappChatMessage, WhatsappConversation, WhatsappThread } from "@dhagabook/shared";
+import { templateVarCount, type WhatsappChatMessage, type WhatsappConversation, type WhatsappTemplate, type WhatsappThread } from "@dhagabook/shared";
 import { whatsapp } from "../../../lib/api";
 import { Btn, Chip, Empty, Ico, LinkBtn, PageHead, SkelBlock } from "../../../components/ds";
 import { Ticks } from "../../../components/wa-bits";
+import { TemplatePreview } from "../../../components/wa-preview";
 import { useSession } from "../../session";
 
 const when = (iso: string) => { const d = new Date(iso), t = new Date(); return d.toDateString() === t.toDateString() ? d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" }); };
@@ -23,6 +24,33 @@ function Media({ m, tid }: { m: WhatsappChatMessage; tid: string }) {
   const open = async () => { try { const u = await whatsapp.mediaUrl(tid, m.id); const a = document.createElement("a"); a.href = u; a.download = m.filename || "file"; a.click(); } catch { setErr("File no longer available"); } };
   if (m.direction === "in") return err ? <small className="muted">{err}</small> : <small className="muted">Loading…</small>;
   return m.filename ? <button className="ch-file" onClick={open} type="button"><Ico n="plus" size={16} />{m.filename}</button> : null;
+}
+
+function TemplateSender({ tid, peer, onSent, name }: { tid: string; peer: string; onSent: (t: WhatsappThread) => void; name: string | null }) {
+  const [list, setList] = useState<WhatsappTemplate[] | null>(null);
+  const [id, setId] = useState("");
+  const [vars, setVars] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => { void whatsapp.templates(tid).then((l) => { const a = l.filter((x) => x.status === "approved"); setList(a); }, () => setList([])); }, [tid]);
+  const t = list?.find((x) => x.id === id);
+  const n = t ? templateVarCount(t.body) : 0;
+  function pick(v: string) { setId(v); const x = list?.find((q) => q.id === v); setVars(x ? Array.from({ length: templateVarCount(x.body) }, (_, i) => (i === 0 && name ? name : "")) : []); setErr(""); }
+  async function send() {
+    if (!t) return; setBusy(true); setErr("");
+    try { const r = await whatsapp.sendTemplate(tid, peer, { templateId: t.id, vars }); if (r.error) setErr(r.error); else { onSent(r); setId(""); } } catch (e) { setErr(e instanceof Error ? e.message : "Could not send"); } finally { setBusy(false); }
+  }
+  if (!list) return null;
+  if (list.length === 0) return <p className="ch-win">No approved template yet. <Link href="/app/whatsapp/templates" style={{ textDecoration: "underline" }}>Make one</Link> to message this customer.</p>;
+  return (
+    <div className="ch-tpl">
+      <label className="fld">Send a template<span className="box"><select value={id} onChange={(e) => pick(e.target.value)}><option value="">Choose a template…</option>{list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></span></label>
+      {t && n > 0 && vars.map((v, i) => <label key={i} className="wa-ex"><span style={{ minWidth: 44 }}>{`{{${i + 1}}}`}</span><input value={v} aria-label={`Value for variable ${i + 1}`} onChange={(e) => setVars(vars.map((q, k) => k === i ? e.target.value : q))} /></label>)}
+      {t && <TemplatePreview t={t} vars={vars.map((v) => v)} />}
+      {err && <p className="ch-err" role="alert">{err}</p>}
+      {t && <Btn busy={busy} onClick={send} disabled={vars.filter((v) => v.trim()).length < n}>Send template</Btn>}
+    </div>
+  );
 }
 
 function Chat({ peer, tid }: { peer: string; tid: string }) {
@@ -66,6 +94,7 @@ function Chat({ peer, tid }: { peer: string; tid: string }) {
       {t.windowOpen
         ? <p className="ch-win">You can reply freely until {when(t.windowEndsAt!)} (24 hours after their last message).</p>
         : <p className="ch-win closed" role="status">This customer has not written in the last 24 hours. WhatsApp only allows approved template messages now.</p>}
+      {!t.windowOpen && !t.optedOut && <TemplateSender tid={tid} peer={peer} name={t.partyName} onSent={(r) => { setT(r); setErr(""); }} />}
       {err && <p className="ch-err" role="alert">{err}</p>}
       <form className="ch-form" onSubmit={send}>
         <label className="ch-attach" title="Attach a file"><Ico n="plus" size={18} /><span className="sr">Attach a file</span>
@@ -90,7 +119,7 @@ function Inbox() {
   useEffect(() => { const h = setInterval(() => void load(), 20000); return () => clearInterval(h); }, [load]);
   return (
     <>
-      <PageHead title="Chats" sub="Customer messages and your replies"><LinkBtn kind="secondary" href="/app/whatsapp">Overview</LinkBtn></PageHead>
+      <PageHead title="Chats" sub="Customer messages and your replies"><LinkBtn kind="secondary" href="/app/whatsapp/templates">Templates</LinkBtn><LinkBtn kind="secondary" href="/app/whatsapp">Overview</LinkBtn></PageHead>
       <div className={`ch-wrap${peer ? " open" : ""}`}>
         <aside className="ch-list" aria-label="Conversations">
           <input className="ch-search" type="search" placeholder="Search customer or number" aria-label="Search chats" value={q} onChange={(e) => setQ(e.target.value)} />
