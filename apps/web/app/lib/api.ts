@@ -254,6 +254,7 @@ export const sales = {
   bill: (tid: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/purchase/bills`, { body, auth: true, headers: idem(key) }),
   convert: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/convert`, { body, auth: true, headers: idem(key) }),
   scan: (tid: string, id: string, stage: "pack" | "deliver", lines: { variantId: string; qty: number }[]) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/scan`, { body: { stage, lines }, auth: true }),
+  makePackage: (tid: string, id: string, all = false) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/package`, { body: { all }, auth: true }),
   fulfil: (tid: string, id: string, status: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/fulfil`, { body: { status }, auth: true }),
   cancel: (tid: string, id: string, reason: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/cancel`, { body: { reason }, auth: true }),
   creditNote: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/credit-note`, { body, auth: true, headers: idem(key) }),

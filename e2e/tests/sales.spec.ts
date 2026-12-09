@@ -338,22 +338,78 @@ test("sales: scan box on the page, each scan adds one piece and warns when stock
   await expect(page.getByRole("status").filter({ hasText: "only 1 in stock" })).toBeVisible();
 });
 
-test("order page: scan to pack and to deliver, a wrong or extra piece is refused", async ({ page }) => {
+const bundle = { id: "b1", code: "BN-AB12CD34", productId: "p1", designNo: "CP-1042", colourId: null, name: "Poplin pair", archived: false, items: [{ sizeId: "s1", size: "58 inch", colourId: "c1", colour: "Indigo", qty: 2 }], onHand: [] };
+const oneLine = { lines: [{ ...full().lines[0]!, qty: 2 }] };
+const orderDoc = (o: object = {}) => full({ id: "o1", kind: "order", number: "SO-0007", packages: [], ...oneLine, ...o });
+
+test("delivery: scan to pack, a wrong or extra piece is refused, and one button packs everything with one barcode", async ({ page }) => {
   await boot(page);
-  const sent: unknown[] = [];
-  const small = { lines: [{ ...full().lines[0]!, qty: 2 }] };
-  await page.route("**/teams/t1/sales/docs/o1", (r) => r.fulfill({ json: full({ id: "o1", kind: "order", number: "SO-0007", ...small }) }));
-  await page.route("**/teams/t1/sales/docs/o1/scan", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: full({ id: "o1", kind: "order", number: "SO-0007", fulfil: "ready", lines: [{ ...small.lines[0]!, packed: 2 }] }) }); });
+  const sent: unknown[] = []; let made = false;
+  await page.route("**/teams/t1/sales/docs/o1", (r) => r.fulfill({ json: orderDoc() }));
+  await page.route("**/teams/t1/bundles", (r) => r.fulfill({ json: [bundle] }));
+  await page.route("**/teams/t1/sales/docs/o1/scan", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: orderDoc({ fulfil: "ready", lines: [{ ...oneLine.lines[0]!, packed: 2 }] }) }); });
+  await page.route("**/teams/t1/sales/docs/o1/package", (r) => { made = true; return r.fulfill({ json: orderDoc({ fulfil: "ready", lines: [{ ...oneLine.lines[0]!, packed: 2 }], packages: [{ id: "k1", code: "SO-0007-P1", items: [{ variantId: "v1", qty: 2 }] }] }) }); });
   await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [] }));
-  await page.goto("/app/sales-orders/o1");
+  await page.goto("/app/deliveries/o1");
   const scan = page.getByLabel("Scan to pack");
   await scan.fill("NOPE-1"); await scan.press("Enter");
   await expect(page.getByText("NOPE-1 is not on this order.")).toBeVisible();
-  for (let i = 0; i < 3; i++) { await scan.fill("CP-1042-IND"); await scan.press("Enter"); }
-  await expect(page.getByText("already 2 of 2")).toBeVisible();
+  await scan.fill("BN-AB12CD34"); await scan.press("Enter");
+  await expect(page.getByText("Bundle Poplin pair: 2 pieces counted")).toBeVisible();
+  await scan.fill("CP-1042-IND"); await scan.press("Enter");
+  await expect(page.getByText(/only 2 are needed on this order|already 2 of 2/)).toBeVisible();
   await page.getByRole("button", { name: "Save packing" }).click();
   await expect.poll(() => sent[0]).toMatchObject({ stage: "pack", lines: [{ variantId: "v1", qty: 2 }] });
   await expect(page.getByLabel("Scan to deliver")).toBeVisible();
+  await page.getByRole("button", { name: "Packing", exact: true }).click();
+  await page.getByRole("button", { name: "Pack everything, one barcode" }).click();
+  await expect.poll(() => made).toBe(true);
+  await expect(page.getByRole("img", { name: "Barcode SO-0007-P1" })).toBeVisible();
+});
+
+test("delivery: scanning a package counts everything in it once; a second scan of it is refused", async ({ page }) => {
+  await boot(page);
+  const sent: unknown[] = [];
+  const pk = { id: "k1", code: "SO-0007-P1", items: [{ variantId: "v1", qty: 2 }] };
+  await page.route("**/teams/t1/sales/docs/o1", (r) => r.fulfill({ json: orderDoc({ fulfil: "ready", lines: [{ ...oneLine.lines[0]!, packed: 2 }], packages: [pk] }) }));
+  await page.route("**/teams/t1/bundles", (r) => r.fulfill({ json: [] }));
+  await page.route("**/teams/t1/sales/docs/o1/scan", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: orderDoc({ fulfil: "delivered", lines: [{ ...oneLine.lines[0]!, packed: 2, delivered: 2 }], packages: [pk] }) }); });
+  await page.goto("/app/deliveries/o1");
+  const scan = page.getByLabel("Scan to deliver");
+  await scan.fill("SO-0007-P1"); await scan.press("Enter");
+  await expect(page.getByText("Package SO-0007-P1: 2 pieces counted")).toBeVisible();
+  await scan.fill("SO-0007-P1"); await scan.press("Enter");
+  await expect(page.getByText("Package SO-0007-P1 is already scanned.")).toBeVisible();
+  await page.getByRole("button", { name: "Save delivery" }).click();
+  await expect.poll(() => sent[0]).toMatchObject({ stage: "deliver", lines: [{ variantId: "v1", qty: 2 }] });
+});
+
+test("deliveries page: scanning the order barcode opens that order's delivery; the order page has no return button", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/sales/docs?*", (r) => r.fulfill({ json: { items: [item({ id: "o1", kind: "order", number: "SO-0007" })], nextCursor: null } }));
+  await page.route("**/teams/t1/sales/docs/o1", (r) => r.fulfill({ json: orderDoc() }));
+  await page.route("**/teams/t1/bundles", (r) => r.fulfill({ json: [] }));
+  await page.goto("/app/deliveries");
+  const scan = page.getByLabel("Scan order barcode");
+  await scan.fill("SO-9999"); await scan.press("Enter");
+  await expect(page.getByText("No sales order has the barcode SO-9999.")).toBeVisible();
+  await scan.fill("so-0007"); await scan.press("Enter");
+  await expect(page).toHaveURL(/\/app\/deliveries\/o1$/);
+  await page.goto("/app/sales-orders/o1");
+  await expect(page.getByRole("link", { name: "Open delivery" })).toBeVisible();
+  await expect(page.getByText("Return goods, make credit note")).toHaveCount(0);
+});
+
+test("sales form: a bundle barcode adds the bundle's pieces", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [] }));
+  await page.route("**/teams/t1/bundles", (r) => r.fulfill({ json: [bundle] }));
+  await page.goto("/app/invoices/new");
+  await page.getByLabel("Customer", { exact: true }).click();
+  await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
+  const scan = page.getByLabel("Scan barcode or SKU");
+  await scan.fill("BN-AB12CD34"); await scan.press("Enter");
+  await expect(page.getByText("Bundle Poplin pair: 2 pieces added")).toBeVisible();
 });
 
 test("credit note: the returned piece is scanned and the order's invoice links to it", async ({ page }) => {
