@@ -348,7 +348,7 @@ export class StockService {
   // ---- bundles ----
   async bundles(): Promise<BundleInfo[]> {
     const rows = await this.db.q<BundleInfo & { designNo: string }>(
-      `SELECT b.id, b.product_id AS "productId", p.design_no AS "designNo", b.colour_id AS "colourId", b.name, b.archived,
+      `SELECT b.id, b.code, b.product_id AS "productId", p.design_no AS "designNo", b.colour_id AS "colourId", b.name, b.archived,
          coalesce((SELECT json_agg(json_build_object('sizeId', i.size_id, 'size', s.name, 'colourId', coalesce(i.colour_id, b.colour_id), 'colour', coalesce(ic.name, ''), 'qty', i.qty) ORDER BY s.sort, ic.name) FROM bundle_items i JOIN sizes s ON s.id = i.size_id LEFT JOIN colours ic ON ic.id = coalesce(i.colour_id, b.colour_id) WHERE i.bundle_id = b.id), '[]') AS items,
          coalesce((SELECT json_agg(json_build_object('godownId', bl.godown_id, 'qty', bl.qty)) FROM bundle_levels bl WHERE bl.bundle_id = b.id AND bl.qty <> 0), '[]') AS "onHand"
        FROM bundles b JOIN products p ON p.id = b.product_id ORDER BY b.name`);

@@ -6,42 +6,12 @@ import { GST_STATES, type Company, type DocKind, type SalesDoc } from "@dhagaboo
 import { ApiError, sales, settings } from "../lib/api";
 import { Btn, Card, Empty, LinkBtn, PageHead, Sel, Input, Area, Ico } from "./ds";
 import { CancelDialog } from "./cancel-dialog";
+import { Barcode } from "./barcode";
 import { QuickPay } from "./quick-pay";
 import { MakeBill } from "../app/e-way-bill/eway-list";
 import { gst } from "../lib/ext-api";
 import { fmtDay, rs, rs2 } from "./sales-bits";
-import { ScanCount } from "./scan-count";
 import { useSession } from "../app/session";
-
-/** Packing, then delivery, of a confirmed order, counted by scanning each piece. */
-function Dispatch({ d, onSaved }: { d: SalesDoc; onSaved: (n: SalesDoc) => void }) {
-  const s = useSession();
-  const allPacked = d.lines.every((l) => l.packed >= l.qty);
-  const [stage, setStage] = useState<"pack" | "deliver">(allPacked ? "deliver" : "pack");
-  const init = (st: "pack" | "deliver") => Object.fromEntries(d.lines.map((l) => [l.variantId, st === "pack" ? l.packed : l.delivered]));
-  const [counts, setCounts] = useState<Record<string, number>>(init(stage));
-  const [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
-  const lines = d.lines.map((l) => ({ variantId: l.variantId, sku: l.sku, name: l.name, sub: [l.colour, l.size].filter(Boolean).join(" · "), max: stage === "pack" ? l.qty : l.packed }));
-  const pick = (st: "pack" | "deliver") => { setStage(st); setCounts(init(st)); setErr(undefined); };
-  async function save() {
-    setBusy(true); setErr(undefined);
-    try { const n = await sales.scan(s.team.id, d.id, stage, Object.entries(counts).map(([variantId, qty]) => ({ variantId, qty }))); onSaved(n); }
-    catch (e) { setErr(e instanceof ApiError ? e.message : "Could not reach the server. Press Save again."); } finally { setBusy(false); }
-  }
-  return (
-    <Card title={stage === "pack" ? "Packing: scan each piece" : "Delivery: scan each piece leaving"}>
-      <div className="stack" style={{ gap: 10 }}>
-        <div className="sl-bar">
-          <Btn kind={stage === "pack" ? "primary" : "secondary"} onClick={() => pick("pack")}>Packing</Btn>
-          <Btn kind={stage === "deliver" ? "primary" : "secondary"} disabled={!d.lines.some((l) => l.packed > 0)} onClick={() => pick("deliver")}>Delivery</Btn>
-        </div>
-        {err && <p className="err" role="alert">{err}</p>}
-        <ScanCount lines={lines} counts={counts} onCount={(v, n) => setCounts({ ...counts, [v]: n })} noun="order" label={stage === "pack" ? "Scan to pack" : "Scan to deliver"} />
-        <Btn busy={busy} onClick={() => void save()}>{stage === "pack" ? "Save packing" : "Save delivery"}</Btn>
-      </div>
-    </Card>
-  );
-}
 
 const NAME: Record<DocKind, [string, string, string]> = {
   invoice: ["Invoice", "Invoices", "/app/invoices"], quotation: ["Quotation", "Quotations", "/app/quotations"], order: ["Sales order", "Sales orders", "/app/sales-orders"],
@@ -200,7 +170,6 @@ function Inner({ kind }: { kind: DocKind }) {
               {d.kind === "order" && linked && <>
                 {linked.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(linked)}>Receive payment {rs(linked.outstanding)}</Btn>}
                 {s.can("sales", "create") && (ewayNo[linked.number] ? <span className="muted">e-Way bill: {ewayNo[linked.number]}</span> : <Btn kind="secondary" onClick={() => setEway(linked)}>Make e-way bill</Btn>)}
-                {s.can("sales", "create") && <LinkBtn kind="secondary" href={`/app/credit-notes/new?invoice=${linked.id}`}>Return goods, make credit note</LinkBtn>}
                 <LinkBtn kind="secondary" href={`/app/invoices/${linked.id}/print`}>Print invoice {linked.number}</LinkBtn>
                 <LinkBtn kind="secondary" href={`/app/invoices/${linked.id}?share=1`}>Share invoice on WhatsApp</LinkBtn>
                 <Link className="btn ghost" href={`/app/invoices/${linked.id}`}>Open invoice</Link>
@@ -216,7 +185,7 @@ function Inner({ kind }: { kind: DocKind }) {
                 {d.related.filter((x) => x.kind === "credit_note" && x.status !== "cancelled").map((x) => <div className="tr" key={x.id}><Link href={`/app/credit-notes/${x.id}`}>Credit note {x.number}</Link><span>{rs(x.total)}</span></div>)}
               </div>
             </Card>)}
-          {d.kind === "order" && d.status === "confirmed" && s.can("sales", "edit") && <Dispatch key={d.fulfil} d={d} onSaved={setD} />}
+          {d.kind === "order" && d.status !== "cancelled" && <Card title="Delivery"><div className="stack" style={{ gap: 10 }}><Barcode value={d.number} /><span className="muted">Scan this code on the Deliveries page to pack and send the order.</span><Link className="btn secondary" href={`/app/deliveries/${d.id}`}>Open delivery</Link></div></Card>}
           {d.related.length > 0 && <Card title="Linked documents"><div className="sl-rows">{d.related.map((x) => <div className="tr" key={x.id}><Link href={`${NAME[x.kind][2]}/${x.id}`}>{NAME[x.kind][0]} {x.number}</Link><span>{rs(x.total)}</span></div>)}</div></Card>}
         </div>
       </div>

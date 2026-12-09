@@ -6,7 +6,7 @@ let api: TestApi;
 let o: Awaited<ReturnType<TestApi["newOwner"]>>;
 const T = () => `/teams/${o.teamId}`;
 type Named = { id: string; name: string };
-let godown: string, party: string, vS: string, vM: string;
+let godown: string, party: string, vS: string, vM: string, prodId: string;
 const post = <R = any>(path: string, body: unknown, t: { token: string } = o, headers?: Record<string, string>) => api.app.inject({ method: "POST", url: `${T()}${path}`, headers: { authorization: `Bearer ${t.token}`, ...headers }, payload: body as object }).then((r) => ({ status: r.statusCode, body: (r.body ? JSON.parse(r.body) : undefined) as R })); // eslint-disable-line @typescript-eslint/no-explicit-any
 const get = <R = any>(path: string, t: { token: string } = o) => api.call<R>("GET", `${T()}${path}`, { token: t.token }); // eslint-disable-line @typescript-eslint/no-explicit-any
 const stockOf = async (v: string) => ((await get<{ items: { variantId: string; qty: number }[] }>(`/stock/levels?godownId=${godown}&limit=200`)).body.items.find((i) => i.variantId === v)?.qty ?? 0);
@@ -21,6 +21,7 @@ beforeAll(async () => {
   const sizes = Object.fromEntries((await get<Named[]>("/masters/sizes")).body.map((x) => [x.name, x.id]));
   godown = (await get<Named[]>("/masters/godowns")).body[0]!.id;
   const p = await post("/products", { designNo: "K-1", name: "Kurta", sizeIds: [sizes["44 inch"], sizes["58 inch"]] });
+  prodId = p.body.id;
   vS = p.body.variants.find((x: { sku: string }) => x.sku.includes("-44"))!.id; vM = p.body.variants.find((x: { sku: string }) => x.sku.includes("-58"))!.id;
   party = (await post("/parties", { name: "Raj Textiles", kinds: ["customer"], phone: "9000000001" })).body.id;
   await post("/stock/adjust", { godownId: godown, lines: [{ variantId: vS, qty: 1000 }, { variantId: vM, qty: 1000 }] });
@@ -69,6 +70,23 @@ describe("split order (S6-AT-02, S6-TC-01, BC3)", () => {
     expect(full.body.lines.map((l) => l.packed).sort()).toEqual([2, 3]);
     const out = await post<SalesDoc>(`/sales/docs/${o2.id}/scan`, { stage: "deliver", lines: [{ variantId: vS, qty: 3 }, { variantId: vM, qty: 2 }] });
     expect(out.body.fulfil).toBe("delivered");
+  });
+
+  it("a package seals the packed pieces under one barcode; pack-all packs the rest; every bundle has its own code", async () => {
+    const o3 = (await post<SalesDoc>("/sales/docs", { kind: "order", partyId: party, lines: [line(vS, 4), line(vM, 2)] })).body;
+    expect((await post(`/sales/docs/${o3.id}/package`, {})).status).toBe(409); // nothing packed yet
+    await post(`/sales/docs/${o3.id}/scan`, { stage: "pack", lines: [{ variantId: vS, qty: 3 }] });
+    const p1 = (await post<SalesDoc>(`/sales/docs/${o3.id}/package`, {})).body;
+    expect(p1.packages).toHaveLength(1);
+    expect(p1.packages[0]!.code).toBe(`${o3.number}-P1`);
+    expect(p1.packages[0]!.items).toEqual([{ variantId: vS, qty: 3 }]);
+    expect((await post(`/sales/docs/${o3.id}/package`, {})).status).toBe(409); // already sealed
+    const p2 = (await post<SalesDoc>(`/sales/docs/${o3.id}/package`, { all: true })).body;
+    expect(p2.packages.map((x) => x.code)).toEqual([`${o3.number}-P1`, `${o3.number}-P2`]);
+    expect([...p2.packages[1]!.items].sort((a, b) => a.qty - b.qty)).toEqual([{ variantId: vS, qty: 1 }, { variantId: vM, qty: 2 }].sort((a, b) => a.qty - b.qty));
+    expect(p2.fulfil).toBe("ready");
+    const b = (await post<{ code: string; name: string }[]>("/bundles", { productId: prodId, name: "Pair", items: [{ sizeId: (await get<Named[]>("/masters/sizes")).body.find((x) => x.name === "44 inch")!.id, qty: 2 }] })).body.find((x) => x.name === "Pair");
+    expect(b!.code).toMatch(/^BN-[0-9A-F]{8}$/);
   });
 
   it("quotation → order → split invoice; the order can be edited until invoiced", async () => {

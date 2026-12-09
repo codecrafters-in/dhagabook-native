@@ -48,7 +48,7 @@ function Inner() {
         </Card>
         {inv && (
           <Card title="Items returned">
-            <ScanCount lines={lines.filter((x) => x.left > 0).map(({ l, left }) => ({ variantId: l.variantId, sku: l.sku, name: l.name, sub: [l.colour, l.size].filter(Boolean).join(" · "), max: left }))} counts={back} onCount={(v, n) => setBack({ ...back, [v]: n })} noun="invoice" label="Scan returned piece" noTable />
+            <ScanCount lines={lines.filter((x) => x.left > 0).map(({ l, left }) => ({ variantId: l.variantId, sku: l.sku, name: l.name, sub: [l.colour, l.size].filter(Boolean).join(" · "), max: left }))} counts={back} setCounts={setBack} noun="invoice" label="Scan returned piece" noTable />
             <Tbl min={520} head={[{ label: "Item" }, { label: "Sold (m)", right: true }, { label: "Already returned", right: true }, { label: "Returned now (m)", right: true }]}>
               {lines.map(({ l, left }) => <tr key={l.id}><td>{l.name}<br /><small className="muted">{[l.colour, l.size].filter(Boolean).join(" · ")}</small></td><td className="r">{l.qty}</td><td className="r">{inv.credited[l.variantId] ?? 0}</td>
                 <td className="r"><input aria-label={`Return of ${l.name} ${l.colour}`} type="number" min={0} max={left} value={back[l.variantId] ?? ""} style={{ width: 80, minHeight: 40, textAlign: "end" }} onChange={(e) => setBack({ ...back, [l.variantId]: Math.min(left, Math.max(0, Math.floor(Number(e.target.value) || 0))) })} /></td></tr>)}

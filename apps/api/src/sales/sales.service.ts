@@ -223,6 +223,24 @@ export class SalesService {
     return this.get(id, ctx);
   }
 
+  /** Seal the packed pieces that are not yet in a package into a new package. With `all`, the rest of the order is packed first. */
+  async makePackage(ctx: Ctx, id: string, all: boolean): Promise<SalesDoc> {
+    const d = await this.db.one<{ kind: DocKind; status: string; number: string }>("SELECT kind, status, number FROM sales_docs WHERE id = $1 FOR UPDATE", [id]);
+    if (!d) throw new NotFoundException();
+    if (d.kind !== "order" || d.status !== "confirmed") throw new ConflictException("Only a confirmed order can be packed");
+    if (all) await this.db.q("UPDATE sales_lines SET packed = qty WHERE doc_id = $1", [id]);
+    const left = await this.db.q<{ variantId: string; qty: number }>(
+      `SELECT l.variant_id AS "variantId", (l.packed - coalesce((SELECT sum(i.qty) FROM sales_package_items i JOIN sales_packages p ON p.id = i.package_id WHERE p.doc_id = l.doc_id AND i.variant_id = l.variant_id), 0))::int AS qty FROM sales_lines l WHERE l.doc_id = $1`, [id]);
+    const items = left.filter((x) => x.qty > 0);
+    if (!items.length) throw new ConflictException("Nothing is packed yet that is not already in a package");
+    const n = ((await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM sales_packages WHERE doc_id = $1", [id]))?.n ?? 0) + 1;
+    const p = await this.db.one<{ id: string }>("INSERT INTO sales_packages (team_id, doc_id, code) VALUES (app_tid(), $1, $2) RETURNING id", [id, `${d.number}-P${n}`]);
+    for (const i of items) await this.db.q("INSERT INTO sales_package_items (team_id, package_id, variant_id, qty) VALUES (app_tid(), $1, $2, $3)", [p!.id, i.variantId, i.qty]);
+    const t = await this.db.one<{ all: boolean }>("SELECT coalesce(bool_and(packed >= qty), false) AS \"all\" FROM sales_lines WHERE doc_id = $1", [id]);
+    await this.db.q("UPDATE sales_docs SET fulfil_status = $2 WHERE id = $1 AND fulfil_status <> 'delivered'", [id, t?.all ? "ready" : "to_pack"]);
+    return this.get(id, ctx);
+  }
+
   async cancel(ctx: Ctx, id: string, reason: string): Promise<SalesDoc> {
     const d = await this.db.one<{ kind: DocKind; book: Book; status: string; pair_id: string | null; stock_doc_id: string | null; godown_id: string | null; parent_id: string | null }>(
       "SELECT kind, book, status, pair_id, stock_doc_id, godown_id, parent_id FROM sales_docs WHERE id = $1 FOR UPDATE", [id]);
@@ -362,7 +380,9 @@ export class SalesService {
       `SELECT l.variant_id AS "variantId", sum(l.qty)::int AS q FROM sales_lines l JOIN sales_docs c ON c.id = l.doc_id WHERE c.parent_id = $1 AND c.kind IN ('credit_note','debit_note') AND c.status <> 'cancelled' GROUP BY l.variant_id`, [id]);
     const ein = await this.db.one<{ irn: string; ackNo: string; ackDate: string | null }>(`SELECT irn, ack_no AS "ackNo", to_char(created_at, 'YYYY-MM-DD') AS "ackDate" FROM einvoice_requests WHERE doc_id = $1 AND status = 'done'`, [id]);
     const showCh = ctx?.ch ?? true;
-    return { ...d, irn: ein?.irn ?? "", ackNo: ein?.ackNo ?? "", ackDate: ein?.ackDate ?? null, tax: r2(d.cgst + d.sgst + d.igst), chPercent: showCh && d.chPercent > 0 ? d.chPercent : null, lines, related, credited: Object.fromEntries(cr.map((x) => [x.variantId, x.q])) };
+    const packages = await this.db.q<SalesDoc["packages"][number]>(
+      `SELECT p.id, p.code, coalesce((SELECT json_agg(json_build_object('variantId', i.variant_id, 'qty', i.qty)) FROM sales_package_items i WHERE i.package_id = p.id), '[]') AS items FROM sales_packages p WHERE p.doc_id = $1 ORDER BY p.created_at, p.code`, [id]);
+    return { ...d, packages, irn: ein?.irn ?? "", ackNo: ein?.ackNo ?? "", ackDate: ein?.ackDate ?? null, tax: r2(d.cgst + d.sgst + d.igst), chPercent: showCh && d.chPercent > 0 ? d.chPercent : null, lines, related, credited: Object.fromEntries(cr.map((x) => [x.variantId, x.q])) };
   }
 
   /** The item picker: designs by number, name or SKU, with the price this customer pays and the tax rate. */

@@ -13,7 +13,7 @@ type Group = { id: string; label: string; icon: IconName; mod?: Module; items: L
 const MENU: Group[] = [
   { id: "home", label: "Home", icon: "home", href: "/app" },
   { id: "sales", label: "Sales", icon: "receipt", mod: "sales", items: [
-    { href: "/app/quotations", label: "Quotations" }, { href: "/app/sales-orders", label: "Sales orders" }, { href: "/app/invoices", label: "Invoices" },
+    { href: "/app/quotations", label: "Quotations" }, { href: "/app/sales-orders", label: "Sales orders" }, { href: "/app/deliveries", label: "Deliveries" }, { href: "/app/invoices", label: "Invoices" },
     { href: "/app/credit-notes", label: "Credit notes" }, { href: "/app/pos", label: "Point of sale" }] },
   { id: "purchase", label: "Purchase", icon: "cart", mod: "purchase", items: [
     { href: "/app/purchase-orders", label: "Purchase orders" }, { href: "/app/vendor-bills", label: "Vendor bills" }, { href: "/app/debit-notes", label: "Debit notes" }] },
