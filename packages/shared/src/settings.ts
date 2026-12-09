@@ -74,7 +74,8 @@ export const UserInviteSchema = z.object({
 export interface TeamUser { id: string; kind: "member" | "invite"; name: string; email: string; phone: string; role: string; godown: string; lastSeen: string | null; status: "Active" | "Invited" }
 
 // ---- WhatsApp Cloud API connection ----
-export const WhatsappConnectSchema = z.object({ phoneNumberId: z.string().trim().regex(/^\d{8,20}$/, "The Phone number ID is only digits"), token: z.string().trim().min(20, "Paste the whole access token").max(1000) });
+export const WhatsappConnectSchema = z.object({ phoneNumberId: z.string().trim().regex(/^\d{8,20}$/, "The Phone number ID is only digits"), token: z.string().trim().min(20, "Paste the whole access token").max(1000), wabaId: z.string().trim().regex(/^(\d{8,20})?$/, "The WhatsApp Business Account ID is only digits").optional(), appSecret: z.string().trim().max(100).optional() });
+export const WhatsappSecretSchema = z.object({ appSecret: z.string().trim().min(8, "Paste the whole app secret").max(100) });
 export const WhatsappTestSchema = z.object({ to: z.string().trim().min(8).max(20) });
 export const WhatsappSendSchema = z.object({
   to: z.string().trim().min(8).max(20), text: z.string().trim().min(1).max(1000),
@@ -82,4 +83,6 @@ export const WhatsappSendSchema = z.object({
   pdf: z.object({ filename: z.string().trim().min(1).max(100), base64: z.string().min(100).max(3_800_000) }).optional(),
 });
 /** `error` is set when WhatsApp refused a message: the refusal is logged, so it comes back as a normal answer rather than a failed request. */
-export interface WhatsappStatus { error?: string; connected: boolean; displayNumber: string; verifiedName: string; sentThisMonth: number; recent: { id: string; to: string; kind: string; body: string; status: string; error: string; at: string }[] }
+export interface WhatsappMessageRow { id: string; to: string; peer: string; direction: "out" | "in"; kind: string; body: string; status: string; error: string; at: string; partyName: string | null }
+/** `webhook` is what to paste into the Meta app: the address, the verify token, and whether the app secret is saved (without it, incoming events are refused). */
+export interface WhatsappStatus { error?: string; connected: boolean; displayNumber: string; verifiedName: string; sentThisMonth: number; receivedThisMonth: number; webhook: { path: string; verifyToken: string; secured: boolean; wabaId: string } | null; recent: WhatsappMessageRow[] }

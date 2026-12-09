@@ -3,7 +3,7 @@ import type { DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummar
 import type { WhatsappStatus } from "@dhagabook/shared";
 import type { StockMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferRow } from "@dhagabook/shared";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const KEY = "dhagabook.tokens";
 
 export class ApiError extends Error {
@@ -250,7 +250,8 @@ const idem = (key: string) => ({ "idempotency-key": key });
 const refusal = (r: WhatsappStatus) => { if (r.error) throw new ApiError(400, r.error); return r; };
 export const whatsapp = {
   status: (tid: string) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/status`, { auth: true }),
-  connect: (tid: string, body: { phoneNumberId: string; token: string }) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/connection`, { method: "PUT", body, auth: true }),
+  connect: (tid: string, body: { phoneNumberId: string; token: string; wabaId?: string; appSecret?: string }) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/connection`, { method: "PUT", body, auth: true }),
+  saveSecret: (tid: string, appSecret: string) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/secret`, { method: "PUT", body: { appSecret }, auth: true }),
   disconnect: (tid: string) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/connection`, { method: "DELETE", auth: true }),
   test: (tid: string, to: string) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/test`, { body: { to }, auth: true }).then(refusal),
   send: (tid: string, body: { to: string; text: string; pdf?: { filename: string; base64: string } }) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/send`, { body, auth: true }).then(refusal),
