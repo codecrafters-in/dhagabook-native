@@ -6,6 +6,7 @@ import { downloadCsv } from "../../../lib/csv";
 import { Btn, Card, Empty, Ico, PageHead, Sel, Tbl } from "../../../components/ds";
 import { longDate, rupee } from "../../parties/_c/fmt";
 import { useSession } from "../../session";
+import { todayIso } from "../../../lib/dates";
 
 const n = (v: number) => v.toLocaleString("en-IN");
 export default function ReportStock() {
@@ -22,7 +23,7 @@ export default function ReportStock() {
         <Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn>
       </PageHead>
       <div className="pr-filters">
-        <span className="tbtn"><Ico n="calendar" size={18} />As on {longDate(new Date().toISOString().slice(0, 10))}</span>
+        <span className="tbtn"><Ico n="calendar" size={18} />As on {longDate(todayIso())}</span>
         <Sel aria-label="All godowns" value={g} onChange={(e) => setG(e.target.value)}><option value="">All godowns</option>{gs.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel>
         <span className="pill grey">Group by category</span>
       </div>

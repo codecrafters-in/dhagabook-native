@@ -213,7 +213,7 @@ test("quotations, orders and credit notes lists have the design columns and tabs
   await shot(page, "Quotations");
   await page.goto("/app/sales-orders");
   for (const t of ["All", "To pack", "Ready to ship", "Delivered"]) await expect(page.getByRole("tab", { name: t, exact: true })).toBeVisible();
-  for (const h of ["Order", "Agent", "Qty (m)", "Status"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
+  for (const h of ["Order", "Agent", "Qty", "Status"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await expect(page.getByText("Confirmed", { exact: true })).toBeVisible();
   await shot(page, "SalesOrders");
   await page.goto("/app/credit-notes");

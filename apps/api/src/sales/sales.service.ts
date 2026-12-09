@@ -9,6 +9,7 @@ import { Db } from "../db/db.service";
 import { CompanyService } from "../settings/company.service";
 import { StockService } from "../stock/stock.service";
 import { AuditService } from "../audit/audit.service";
+import { istToday } from "../today";
 
 export interface Ctx { userId: string; teamId: string; ch: boolean; chManager: boolean }
 interface InLine { variantId: string; qty: number; rate: number; taxPct: number; discPct?: number; taxable?: number }
@@ -85,7 +86,7 @@ export class SalesService {
     return id;
   }
 
-  private today = () => new Date().toISOString().slice(0, 10);
+  private today = () => istToday();
 
   async createDoc(ctx: Ctx, b: { kind: "quotation" | "order"; partyId: string; date?: string; note: string; chPercent: number; lines: InLine[] } & Extra): Promise<SalesDoc> {
     this.checkLines(b.lines);

@@ -1223,3 +1223,8 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .wa-nav{list-style:none;margin:0 0 16px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
 .wa-navc{display:flex;flex-direction:column;gap:2px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;text-decoration:none;color:inherit;min-height:64px}.wa-navc:hover{background:var(--th)}.wa-navc span{color:var(--mut);font-size:13px}
 .wa-health{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.wa-health div{display:flex;flex-direction:column;gap:2px}.wa-health small{color:var(--mut)}
+.qp-modes{display:flex;flex-wrap:wrap;gap:8px}.qp-modes button{min-height:44px;padding:0 16px;border:1px solid var(--ctl);border-radius:12px;background:#fff;font:600 14px Inter,system-ui,sans-serif;cursor:pointer}.qp-modes button.on{background:#0B6B4F;border-color:#0B6B4F;color:#fff}
+/* receipt page */
+.rc-dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px 20px;margin:0}.rc-dl dt{color:var(--mut);font-size:13px}.rc-dl dd{margin:2px 0 0;font-weight:600}.rc-big{font-size:26px}
+.rc-al{list-style:none;margin:0;padding:0}.rc-al li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.rc-al li:last-child{border:0}
+@media print{.sidebar,.topbar,.page-h .btn,.page-h button,.page-h a{display:none!important}}

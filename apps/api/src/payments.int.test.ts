@@ -150,7 +150,7 @@ describe("ledger invariants (S7-AT-03, S7-TC-04)", () => {
 
 describe("cash, bank, expenses, transfers, day book (S7.2, BC4)", () => {
   it("the day book movements tie to the account balances", async () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
     const before = (await get<AccountBalance[]>("/accounts/balances")).body;
     const p = await newParty("DayBook"); await opening(p, 400, "2026-01-01");
     await receive(p, 400);

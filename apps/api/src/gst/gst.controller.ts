@@ -8,8 +8,9 @@ import { parse } from "../common/zod";
 import { Db } from "../db/db.service";
 import { GstDocsService } from "./gst-docs.service";
 import { ReportsGstService } from "./reports-gst.service";
+import { istToday } from "../today";
 
-const month = (m?: string) => { const v = m ?? new Date().toISOString().slice(0, 7); if (!MonthSchema.safeParse(v).success) throw new NotFoundException(); return v; };
+const month = (m?: string) => { const v = m ?? istToday().slice(0, 7); if (!MonthSchema.safeParse(v).success) throw new NotFoundException(); return v; };
 
 @Controller("teams/:tid")
 @TeamScoped()

@@ -62,7 +62,7 @@ test("new vendor bill: totals, input GST, and confirm sends the bill number and 
   await expect(page.getByTestId("total")).toHaveText("₹74,340");
   await expect(page.getByText("Stock goes up by 600 m")).toBeVisible();
   await expect(page.getByText("Input GST at 5%")).toBeVisible();
-  for (const h of ["Product", "Qty (m)", "Cost", "GST", "Amount"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
+  for (const h of ["Product", "Qty", "Cost", "GST", "Amount"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await shot(page, "BillNew");
   await clean(page);
   await page.getByRole("button", { name: "Confirm bill" }).first().click();

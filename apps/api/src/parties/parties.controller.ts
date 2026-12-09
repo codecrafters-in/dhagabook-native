@@ -5,6 +5,7 @@ import { Can } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
 import { parse } from "../common/zod";
 import { PartiesService } from "./parties.service";
+import { istToday } from "../today";
 
 const uuid = new ParseUUIDPipe();
 const date = /^\d{4}-\d{2}-\d{2}$/;
@@ -50,7 +51,7 @@ export class PartiesController {
   ageing(@Req() r: AuthedRequest, @Query("type") type = "receivable", @Query("book") book = "gst", @Query("asOf") asOf?: string, @Query("partyId") partyId?: string, @Query("agentId") agentId?: string) {
     if ((partyId && !uuidRe.test(partyId)) || (agentId && !uuidRe.test(agentId))) throw new NotFoundException();
     if ((type !== "receivable" && type !== "payable") || (book !== "gst" && book !== "ch") || (asOf && !date.test(asOf))) throw new NotFoundException();
-    return this.parties.ageing(type, book, asOf ?? new Date().toISOString().slice(0, 10), !!r.auth.ch, { partyId, agentId });
+    return this.parties.ageing(type, book, asOf ?? istToday(), !!r.auth.ch, { partyId, agentId });
   }
 
   @TenantResource() @Can("payments", "view") @Get("accounts") accounts(@Query("archived") a?: string) { return this.parties.accounts(a === "1"); }

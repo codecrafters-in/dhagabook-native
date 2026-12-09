@@ -4,6 +4,7 @@ import { signImage } from "../catalog/images";
 import { CONFIG, type AppConfig } from "../config";
 import { Db } from "../db/db.service";
 import { PaymentsService } from "../payments/payments.service";
+import { istToday } from "../today";
 
 export type BookSel = "gst" | "ch" | "both";
 const SIGN = `CASE WHEN d.kind = 'invoice' THEN 1 ELSE -1 END`;
@@ -112,7 +113,7 @@ export class ReportsService {
   async ledgerTotals(book: BookSel, ch: boolean): Promise<LedgerTotals> {
     const bk = this.book(book, ch);
     const q = async (sql: string) => (await this.db.one<{ v: number }>(sql, [bk]))!.v;
-    const dash = await this.dashboard(book, ch, new Date().toISOString().slice(0, 10));
+    const dash = await this.dashboard(book, ch, istToday());
     const bal = (await this.pay.balances()).filter((b) => !bk || b.book === bk);
     const sales = await q(`SELECT coalesce(sum(CASE WHEN d.kind = 'invoice' THEN d.subtotal ELSE -d.subtotal END), 0)::float8 AS v FROM sales_docs d WHERE d.kind IN ('invoice','credit_note') AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1)`);
     const purchases = await q(`SELECT coalesce(sum(CASE WHEN d.kind = 'bill' THEN d.subtotal ELSE -d.subtotal END), 0)::float8 AS v FROM sales_docs d WHERE d.kind IN ('bill','debit_note') AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1)`);

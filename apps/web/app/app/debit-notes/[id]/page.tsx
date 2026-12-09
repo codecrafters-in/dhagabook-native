@@ -26,7 +26,7 @@ export default function DebitNoteView() {
       </div>
       <Card title="Items returned">
         <div style={{ marginTop: 12 }}>
-          <Tbl min={560} head={[{ label: "Item" }, { label: "Qty (m)", right: true }, { label: "Rate", right: true }, { label: "Tax %", right: true }, { label: "Amount", right: true }]}>
+          <Tbl min={560} head={[{ label: "Item" }, { label: "Qty", right: true }, { label: "Rate", right: true }, { label: "Tax %", right: true }, { label: "Amount", right: true }]}>
             {d.lines.map((l) => <tr key={l.id}><td>{l.label}</td><td className="r">{l.qty}</td><td className="r">{rupee(l.rate)}</td><td className="r">{l.taxPct}</td><td className="r">{rupee(l.taxable)}</td></tr>)}
           </Tbl>
         </div>

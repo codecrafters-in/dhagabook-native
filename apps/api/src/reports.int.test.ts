@@ -8,7 +8,7 @@ const T = () => `/teams/${o.teamId}`;
 const get = <R = any>(path: string, t: { token: string } = o) => api.call<R>("GET", `${T()}${path}`, { token: t.token }); // eslint-disable-line @typescript-eslint/no-explicit-any
 const post = <R = any>(path: string, body: unknown) => api.call<R>("POST", `${T()}${path}`, { token: o.token, body }); // eslint-disable-line @typescript-eslint/no-explicit-any
 let godown: string, vS: string, vM: string, red: string, blue: string;
-const today = new Date().toISOString().slice(0, 10);
+const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 beforeAll(async () => {
   api = await bootApi();

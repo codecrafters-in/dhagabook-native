@@ -7,6 +7,7 @@ import { TenantResource } from "../common/tenant-resource";
 import { parse } from "../common/zod";
 import type { Ctx } from "../sales/sales.service";
 import { PaymentsService } from "./payments.service";
+import { istToday } from "../today";
 
 const uuid = new ParseUUIDPipe();
 const dateRe = /^\d{4}-\d{2}-\d{2}$/;
@@ -43,14 +44,14 @@ export class PaymentsController {
   @TenantResource() @Can("payments", "create") @Post("bank-entries/import") importBank(@Req() r: AuthedRequest, @Body() b: unknown) { return this.pay.importBank(ctx(r), parse(BankImportSchema, b)); }
   @TenantResource() @Can("payments", "create") @Post("bank-entries/:entryId/match") @HttpCode(200) matchBank(@Req() r: AuthedRequest, @Param("entryId", uuid) id: string, @Body() b: unknown) { return this.pay.matchBank(ctx(r), id, parse(BankMatchSchema, b)); }
   @TenantResource() @Can("reports", "view") @Get("reports/day-book") dayEntries(@Query("from") from?: string, @Query("to") to?: string, @Query("book") b?: string) {
-    const f = from ?? new Date().toISOString().slice(0, 10), t = to ?? f;
+    const f = from ?? istToday(), t = to ?? f;
     if (!dateRe.test(f) || !dateRe.test(t) || (b && b !== "gst" && b !== "ch")) throw new NotFoundException();
     return this.pay.dayEntries(f, t, b as "gst" | "ch" | undefined);
   }
   @TenantResource() @Can("payments", "create") @Post("expenses") expense(@Req() r: AuthedRequest, @Body() b: unknown) { return this.pay.addExpense(ctx(r), parse(ExpenseSchema, b)); }
   @TenantResource() @Can("payments", "create") @Post("account-transfers") transfer(@Req() r: AuthedRequest, @Body() b: unknown) { return this.pay.transfer(ctx(r), parse(AccountTransferSchema, b)); }
   @TenantResource() @Can("reports", "view") @Get("reports/daybook") dayBook(@Query("from") from?: string, @Query("to") to?: string, @Query("book") b?: string) {
-    const f = from ?? new Date().toISOString().slice(0, 10), t = to ?? f;
+    const f = from ?? istToday(), t = to ?? f;
     if (!dateRe.test(f) || !dateRe.test(t) || (b && b !== "gst" && b !== "ch")) throw new NotFoundException();
     return this.pay.dayBook(f, t, b as "gst" | "ch" | undefined);
   }

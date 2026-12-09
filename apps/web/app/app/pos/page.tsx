@@ -108,7 +108,7 @@ export default function Pos() {
         <Card title="Bill">
           <div className="stack">
             <label className="fld">Customer<span className="box"><input readOnly value={walkin?.name ?? ""} aria-label="Customer" /></span></label>
-            <div className="tw"><table className="tb" style={{ minWidth: 0 }}><thead><tr><th>Item</th><th className="r">Qty (m)</th><th className="r">Amount</th><th /></tr></thead><tbody>
+            <div className="tw"><table className="tb" style={{ minWidth: 0 }}><thead><tr><th>Item</th><th className="r">Qty</th><th className="r">Amount</th><th /></tr></thead><tbody>
               {rows.length === 0 ? <tr><td colSpan={4}><Empty>Tap a product to add it.</Empty></td></tr> : rows.map((x) => (
                 <tr key={x.item.variantId}><td>{x.item.name}<br /><small className="muted">{x.item.colour}</small></td>
                   <td className="r"><input aria-label={`Quantity of ${x.item.name} ${x.item.colour}`} type="number" min={1} value={x.qty} style={{ width: 64, minHeight: 36, textAlign: "end" }} onChange={(e) => setRows(rows.map((y) => (y === x ? { ...y, qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) } : y)))} /></td>

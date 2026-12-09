@@ -6,6 +6,7 @@ import { Db } from "../db/db.service";
 import { CompanyService } from "../settings/company.service";
 import { SalesService, type Ctx } from "../sales/sales.service";
 import { StockService } from "../stock/stock.service";
+import { istToday } from "../today";
 
 interface InLine { variantId: string; qty: number; rate: number; taxPct: number }
 interface Input { partyId: string; date?: string; expectedDate?: string | null; godownId?: string | null; note: string; status: "draft" | "sent"; lines: InLine[] }
@@ -35,7 +36,7 @@ export class PurchaseOrdersService {
     let i = 0;
     for (const l of lines) await this.db.q(`INSERT INTO purchase_order_lines (team_id, po_id, variant_id, qty, rate, tax_pct, taxable, tax, sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [ctx.teamId, id, l.variantId, l.qty, l.rate, l.taxPct, lineTaxable(l), lineTax(l), i++]);
   }
-  private today = () => new Date().toISOString().slice(0, 10);
+  private today = () => istToday();
 
   async create(ctx: Ctx, b: Input): Promise<PurchaseOrder> {
     this.check(b); await this.vendor(b.partyId);

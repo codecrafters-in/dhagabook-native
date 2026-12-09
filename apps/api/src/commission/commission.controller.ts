@@ -7,9 +7,10 @@ import { TenantResource } from "../common/tenant-resource";
 import { parse } from "../common/zod";
 import { Db } from "../db/db.service";
 import { CommissionService } from "./commission.service";
+import { istToday } from "../today";
 
 const uuid = new ParseUUIDPipe();
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => istToday();
 
 /** Rules and the agent list need the parties right; paying an agent needs the payments right. */
 @Controller("teams/:tid/commission")

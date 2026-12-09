@@ -194,8 +194,8 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const canSave = kind === "bill" ? s.can("purchase", "create") : s.can("sales", "create");
   const confirmLabel = kind === "invoice" ? (hasGstin ? "Confirm and create e-invoice" : "Confirm invoice") : kind === "bill" ? "Confirm bill" : editId ? "Save changes" : kind === "order" ? "Save order" : "Save quotation";
   const head = isBill
-    ? [{ label: "Product" }, { label: "Qty (m)", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]
-    : [{ label: "Product" }, { label: "Qty (m)", right: true }, { label: "Rate", right: true }, { label: "Disc", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }];
+    ? [{ label: "Product" }, { label: "Qty", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]
+    : [{ label: "Product" }, { label: "Qty", right: true }, { label: "Rate", right: true }, { label: "Disc", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }];
   const itemsBlock = (
     <Card title="Items" className="sl-items">
       <ItemSearch partyId={party?.id} purchase={isBill} inputRef={searchRef} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onPick={(i, byKey) => { add(i); if (byKey) setFocusQty(i.variantId); }} />

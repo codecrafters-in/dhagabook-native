@@ -45,7 +45,7 @@ function Paper({ d, co }: { d: SalesDoc; co: Company | null }) {
       </div>
       <div className="tw" tabIndex={0}>
         <table className="tb" style={{ minWidth: 520 }}>
-          <thead><tr><th>Item</th><th>HSN</th><th className="r">Qty (m)</th><th className="r">Rate</th>{disc && <th className="r">Disc</th>}<th className="r">Amount</th></tr></thead>
+          <thead><tr><th>Item</th><th>HSN</th><th className="r">Qty</th><th className="r">Rate</th>{disc && <th className="r">Disc</th>}<th className="r">Amount</th></tr></thead>
           <tbody>{d.lines.map((l) => <tr key={l.id}><td>{[l.name, [l.colour, l.size].filter(Boolean).join(" ")].filter(Boolean).join(", ")}</td><td>{l.hsn}</td><td className="r">{l.qty}</td><td className="r">{n2(l.rate)}</td>{disc && <td className="r">{l.discPct}%</td>}<td className="r">{n2(l.taxable)}</td></tr>)}</tbody>
         </table>
       </div>

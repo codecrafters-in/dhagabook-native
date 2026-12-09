@@ -8,9 +8,10 @@ import { TenantResource } from "../common/tenant-resource";
 import { parse } from "../common/zod";
 import { Db } from "../db/db.service";
 import { HrService } from "./hr.service";
+import { istToday } from "../today";
 
 const uuid = new ParseUUIDPipe();
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => istToday();
 const Decision = z.object({ status: z.enum(["approved", "rejected"]) });
 const LeaveEdit = z.object({ type: z.enum(["casual", "sick", "earned", "unpaid"]).optional(), fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), reason: z.string().max(200).optional() });
 const monthOf = (m?: string) => parse(MonthSchema, m ?? today().slice(0, 7));

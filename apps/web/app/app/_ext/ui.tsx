@@ -12,7 +12,7 @@ export const dmy = (iso: string) => `${iso.slice(8, 10)} ${MON[+iso.slice(5, 7) 
 export const monthName = (m: string) => `${FULL[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
 export const monthOpts = (n = 12) => { const d = new Date(); return Array.from({ length: n }, (_, i) => { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth() - i, 1)); const v = x.toISOString().slice(0, 7); return { v, label: monthName(v) }; }); };
 export const thisMonth = () => new Date().toISOString().slice(0, 7);
-export const todayIso = () => new Date().toISOString().slice(0, 10);
+export { todayIso } from "../../lib/dates";
 export const errMsg = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong.");
 
 /** Loads data for a screen; `reload` refetches. Errors show as text, never as fake data. */
