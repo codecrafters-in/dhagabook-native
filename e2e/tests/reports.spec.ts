@@ -97,7 +97,7 @@ test("sales by design and color and stock summary show the design columns", asyn
   await page.route("**/teams/t1/reports/sales-by-design-colour*", (r) => r.fulfill({ json: [{ designId: "d1", label: "CP · Cotton Poplin Dobby", colour: "Indigo", hex: "#3949AB", qty: 620, amount: 91760, share: 14 }] }));
   await page.route("**/teams/t1/reports/stock-by-category*", (r) => r.fulfill({ json: [{ category: "Cotton", onHand: 5120, value: 1240600, sold30: 2840, days: 54 }, { category: "Rayon", onHand: 3360, value: 672000, sold30: 1260, days: 80 }] }));
   await page.goto("/app/reports/design");
-  for (const h of ["Design and color", "Qty (m)", "Amount", "Share"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
+  for (const h of ["Design and color", "Qty", "Amount", "Share"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await expect(page.getByRole("cell", { name: /Cotton Poplin Dobby, Indigo/ })).toBeVisible();
   await expect(page.getByRole("cell", { name: "14%" })).toBeVisible();
   await shot(page, "ReportDesign");

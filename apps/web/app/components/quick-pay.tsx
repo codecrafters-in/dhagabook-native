@@ -6,7 +6,7 @@ import { Btn, Ico, Input, Sel } from "./ds";
 import { rs } from "./sales-bits";
 import { useSession } from "../app/session";
 
-const MODES = [["cash", "Cash"], ["upi", "UPI"], ["bank", "Bank transfer"], ["cheque", "Cheque"], ["card", "Card"]] as const;
+const MODES = [["cash", "Cash"], ["upi", "UPI"], ["bank", "Bank"], ["cheque", "Cheque"], ["card", "Card"]] as const;
 
 /** Receive (or pay) money for one document without leaving its page. Older bills are cleared first by the server. */
 export function QuickPay({ d, onClose, onDone }: { d: SalesDoc; onClose: () => void; onDone: () => void }) {
@@ -23,6 +23,8 @@ export function QuickPay({ d, onClose, onDone }: { d: SalesDoc; onClose: () => v
       setAccounts(mine); setAccountId((c) => c || mine.find((x) => x.kind === "cash")?.id || mine[0]?.id || "");
     }, () => undefined);
   }, [s.team.id, d.book]);
+  /** Cash goes to the cash account; UPI, bank, cheque and card go to a bank account. */
+  const pickMode = (m: string) => { setMode(m); const want = m === "cash" ? "cash" : "bank"; const a = accounts.find((x) => x.kind === want); if (a) setAccountId(a.id); };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const n = Number(amount);
@@ -42,7 +44,8 @@ export function QuickPay({ d, onClose, onDone }: { d: SalesDoc; onClose: () => v
           <p style={{ margin: 0 }} className="muted">{d.number} · {rs(d.outstanding)} still to {bill ? "pay" : "receive"}</p>
           <div className="fgrid">
             <Input label="Amount" type="number" min={1} step="0.01" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} />
-            <Sel label="How" value={mode} onChange={(e) => setMode(e.target.value)}>{MODES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Sel>
+            <div className="fld span2" role="radiogroup" aria-label="How"><span>How</span>
+              <div className="qp-modes">{MODES.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={mode === k} className={mode === k ? "on" : ""} onClick={() => pickMode(k)}>{l}</button>)}</div></div>
             <Sel label={bill ? "Paid from" : "Into"} value={accountId} onChange={(e) => setAccountId(e.target.value)}>{accounts.length === 0 && <option value="">No account</option>}{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
             {mode !== "cash" && <Input label="Reference (UTR or cheque no)" value={reference} maxLength={60} onChange={(e) => setReference(e.target.value)} />}
           </div>

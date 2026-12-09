@@ -7,6 +7,7 @@ import { parties } from "../../lib/api";
 import { gst } from "../../lib/ext-api";
 import { useSession } from "../session";
 import { CheckAll, CheckRow, Err, ExportPrint, FSel, Modal, RowMenu, dm, errMsg, exportRows, monthOpts, rs, thisMonth, useLoad, useSelection } from "../_ext/ui";
+import { todayIso } from "../../lib/dates";
 
 type Tab = "active" | "ending" | "done" | "cancelled";
 const TONE = { draft: "yellow", active: "green", done: "grey", cancelled: "red" } as const;
@@ -19,7 +20,7 @@ export function EWayList({ startOpen = false }: { startOpen?: boolean }) {
   const { sel, toggle, all } = useSelection();
   const [open, setOpen] = useState(startOpen);
   const rows = data?.rows ?? [];
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   const shown = useMemo(() => rows.filter((r) => {
     const t = tab === "active" ? r.status === "active" || r.status === "draft" : tab === "ending" ? r.status === "active" && !!r.validTill?.startsWith(today) : r.status === tab;
     return t && r.madeOn.startsWith(month) && (!tr || r.transporter === tr) && (!q || `${r.billNo} ${r.vehicleNo} ${r.invoice}`.toLowerCase().includes(q.toLowerCase()));

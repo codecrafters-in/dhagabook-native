@@ -9,7 +9,7 @@ import { Db } from "../db/db.service";
 import { CommissionService } from "./commission.service";
 
 const uuid = new ParseUUIDPipe();
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 /** Rules and the agent list need the parties right; paying an agent needs the payments right. */
 @Controller("teams/:tid/commission")

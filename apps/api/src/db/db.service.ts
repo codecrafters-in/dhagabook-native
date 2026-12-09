@@ -35,6 +35,7 @@ export class Db implements OnModuleDestroy {
     try {
       await client.query("BEGIN");
       await client.query(`SET LOCAL statement_timeout = ${Number(process.env.STATEMENT_TIMEOUT_MS ?? 15000)}`);
+      await client.query("SET LOCAL TIME ZONE 'Asia/Kolkata'"); // current_date and date casts are the Indian day, not the UTC day
       counts.set(client, 0);
       await setup(client);
       const out = await als.run(client, fn);

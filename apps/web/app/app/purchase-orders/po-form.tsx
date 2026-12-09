@@ -9,9 +9,10 @@ import { PartyPicker } from "../../components/party-picker";
 import { Area, Btn, Card, Input, Sel, Swatch, Tbl, Ico } from "../../components/ds";
 import { useSession } from "../session";
 import { rupee } from "./bits";
+import { todayIso } from "../../lib/dates";
 
 interface Line { variantId: string; label: string; sku: string; name: string; colour: string; size: string; designNo: string; hex: string | null; qty: number; rate: number; taxPct: number }
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => todayIso();
 const fromItem = (i: SalesItem, qty = 1): Line => ({ variantId: i.variantId, label: i.label, sku: i.sku, name: i.name, colour: i.colour, size: i.size, designNo: i.designNo, hex: i.hex, qty, rate: i.rate, taxPct: i.taxPct });
 
 /** New or edit purchase order: vendor, dates, godown, items with cost price. The page keeps the vendor account and the order total in view; Place order sends it to the vendor. */
@@ -69,7 +70,7 @@ export function PoForm({ edit }: { edit?: PurchaseOrder }) {
           </Card>
           <Card title="Items" className="sl-items">
             <ItemSearch purchase partyId={vendor?.id} inputRef={searchRef} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onPick={(i, byKey) => { add(i); if (byKey) setFocusQty(i.variantId); }} />
-            <Tbl min={560} head={[{ label: "Product" }, { label: "Qty (m)", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]}>
+            <Tbl min={560} head={[{ label: "Product" }, { label: "Qty", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]}>
               {lines.length === 0 ? <tr><td colSpan={6}><p className="empty">No items yet. Press Choose products or type in the search box above.</p></td></tr> : lines.map((l) => (
                 <tr key={l.variantId}>
                   <td><span className="cellp"><Swatch hex={l.hex ?? "#DDD0B6"} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l) || l.sku}</small></span></span></td>

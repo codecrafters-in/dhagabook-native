@@ -21,8 +21,8 @@ export default function SalesOrders() {
     kind: "order", title: "Sales orders", sub: "Confirmed orders waiting to be packed and billed", searchPh: "Search order or customer", empty: "No sales orders yet. Use New order to add one.",
     newLabel: "New order", newHref: "/app/sales-orders/new", canCreate: s.can("sales", "create"), who: "customer", agents: true,
     tabs: [{ id: "all", label: "All" }, { id: "to_pack", label: "To pack", f: { state: "to_pack" } }, { id: "ready", label: "Ready to ship", f: { state: "ready" } }, { id: "delivered", label: "Delivered", f: { state: "delivered" } }],
-    head: [{ label: "Order" }, { label: "Date" }, { label: "Customer" }, { label: "Agent" }, { label: "Qty (m)", right: true }, { label: "Amount", right: true }, { label: "Status" }],
-    csv: ["Order", "Date", "Customer", "Agent", "Qty (m)", "Amount", "Status"], csvRow: (d) => [d.number, d.date, d.partyName, d.agentName ?? "Direct", d.qty, d.total, state(d)[1]],
+    head: [{ label: "Order" }, { label: "Date" }, { label: "Customer" }, { label: "Agent" }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Status" }],
+    csv: ["Order", "Date", "Customer", "Agent", "Qty", "Amount", "Status"], csvRow: (d) => [d.number, d.date, d.partyName, d.agentName ?? "Direct", d.qty, d.total, state(d)[1]],
     cells: (d) => { const [t, l] = state(d); return <><td><Link className="num" href={`/app/sales-orders/${d.id}`}>{d.number}</Link></td><td>{fmtDay(d.date)}</td><td>{d.partyName}</td><td>{d.agentName ?? "Direct"}</td><td className="r">{d.qty.toLocaleString("en-IN")}</td><td className="r">{rs(d.total)}</td><td><span className={`pill ${t}`}>{l}</span></td></>; },
     kpis: err ? <p className="err" role="alert">{err}</p> : undefined,
   };

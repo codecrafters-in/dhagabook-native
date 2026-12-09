@@ -83,10 +83,10 @@ export function TransfersView({ openNew }: { openNew?: boolean }) {
           <Drop label="From godown" value={from} options={gopts.map((o) => ({ ...o, label: o.id ? o.label : "From godown" }))} onChange={setFrom} active={!!from} />
           <Drop label="To godown" value={to} options={gopts.map((o) => ({ ...o, label: o.id ? o.label : "To godown" }))} onChange={setTo} active={!!to} />
         </div>
-        <Btn kind="secondary" icon="download" onClick={() => downloadCsv("transfers.csv", [["Transfer", "Date", "From", "To", "Items", "Qty (m)", "Status"], ...(rows ?? []).map((r) => [r.number, r.date, r.from, r.to, r.items, r.qty, r.status === "transit" ? "On the way" : "Received"])])}>Export</Btn>
+        <Btn kind="secondary" icon="download" onClick={() => downloadCsv("transfers.csv", [["Transfer", "Date", "From", "To", "Items", "Qty", "Status"], ...(rows ?? []).map((r) => [r.number, r.date, r.from, r.to, r.items, r.qty, r.status === "transit" ? "On the way" : "Received"])])}>Export</Btn>
       </div>
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl min={760} head={[{ label: "Transfer" }, { label: "Date" }, { label: "From" }, { label: "To" }, { label: "Items", right: true }, { label: "Qty (m)", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
+      <Tbl min={760} head={[{ label: "Transfer" }, { label: "Date" }, { label: "From" }, { label: "To" }, { label: "Items", right: true }, { label: "Qty", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
         {!rows ? <SkelRows cols={8} /> : rows.length === 0 ? <tr><td colSpan={8}><Empty>No transfers here yet.</Empty></td></tr> : rows.map((r) => (
           <tr key={r.id}><td className="b">{r.number}</td><td>{dmy(r.date)}</td><td>{r.from}</td><td>{r.to}</td><td className="r">{r.items}</td><td className="r">{qty(r.qty)}</td>
             <td><Chip tone={r.status === "transit" ? "yellow" : "green"}>{r.status === "transit" ? "On the way" : "Received"}</Chip></td>

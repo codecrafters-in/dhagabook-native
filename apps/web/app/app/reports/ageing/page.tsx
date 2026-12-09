@@ -7,10 +7,11 @@ import { downloadCsv } from "../../../lib/csv";
 import { Btn, Card, Empty, Fld, Ico, PageHead, Sel, Tbl, usePop } from "../../../components/ds";
 import { longDate, rupee } from "../../parties/_c/fmt";
 import { useSession } from "../../session";
+import { isoLocal } from "../../../lib/dates";
 
 const dash = (n: number) => (n ? rupee(n) : "-");
 const b030 = (r: AgeingRow) => r.notDue + r.d1_30;
-const iso = (d: Date) => d.toISOString().slice(0, 10);
+const iso = (d: Date) => isoLocal(d);
 
 function Inner() {
   const s = useSession(), pop = usePop();

@@ -37,7 +37,7 @@ export default function PurchaseOrders() {
   const allOn = rows.length > 0 && rows.every((r) => sel.has(r.id));
   const exportCsv = () => {
     const pick = sel.size ? rows.filter((r) => sel.has(r.id)) : rows;
-    downloadCsv("purchase-orders.csv", [["Order", "Date", "Vendor", "Expected", "Qty (m)", "Amount", "Status"], ...pick.map((r) => [r.number, r.date, r.partyName, r.expectedDate ?? "", r.qty, r.total, r.status])]);
+    downloadCsv("purchase-orders.csv", [["Order", "Date", "Vendor", "Expected", "Qty", "Amount", "Status"], ...pick.map((r) => [r.number, r.date, r.partyName, r.expectedDate ?? "", r.qty, r.total, r.status])]);
   };
   const canEdit = s.can("purchase", "edit");
 
@@ -59,7 +59,7 @@ export default function PurchaseOrders() {
         </div>
       </div>
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Order" }, { label: "Date" }, { label: "Vendor" }, { label: "Expected" }, { label: "Qty (m)", right: true }, { label: "Amount", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
+      <Tbl min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Order" }, { label: "Date" }, { label: "Vendor" }, { label: "Expected" }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
         {items === null && !error ? <SkelRows cols={9} />
           : rows.length === 0 ? <tr><td colSpan={9}><Empty>No purchase orders yet. Use New order to place one with a vendor.</Empty></td></tr>
           : pg.view.map((r) => (

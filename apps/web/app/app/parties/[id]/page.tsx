@@ -7,6 +7,7 @@ import { ApiError, parties, payments } from "../../../lib/api";
 import { Area, Btn, Card, Empty, Ico, Kpi, LinkBtn, PageHead, Seg, TabsBar, Tbl } from "../../../components/ds";
 import { useSession } from "../../session";
 import { longDate, maskGstin, rupee } from "../_c/fmt";
+import { todayIso } from "../../../lib/dates";
 
 const TABS = [{ id: "ledger", label: "Ledger" }, { id: "invoices", label: "Invoices" }, { id: "payments", label: "Payments" }, { id: "items", label: "Items bought" }, { id: "notes", label: "Notes" }];
 const KIND = { customer: "Customer", vendor: "Vendor", agent: "Agent", transporter: "Transporter" } as const;
@@ -32,7 +33,7 @@ export default function PartyPage() {
   const place = [p.city, stateNameOf(p.stateCode)].filter(Boolean).join(", ");
   const edit = s.can("parties", "edit");
   const left = p.creditLimit > 0 ? Math.max(0, p.creditLimit - p.owes) : null;
-  const statement = `${p.name}: balance ${rupee(owes)} as on ${longDate(new Date().toISOString().slice(0, 10))}.`;
+  const statement = `${p.name}: balance ${rupee(owes)} as on ${longDate(todayIso())}.`;
   const invoices = (led?.rows ?? []).filter((x) => x.kind === "invoice" || x.kind === "bill" || x.kind === "credit_note" || x.kind === "debit_note");
   const wa = whatsappLink(p.phone, statement);
   async function del() { if (!confirm("Delete this party?")) return; try { await parties.remove(s.team.id, id); r.push("/app/customers"); } catch (x) { setError(x instanceof ApiError ? x.message : "Could not delete."); } }

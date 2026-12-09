@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { Btn, Ico, usePop } from "./ds";
+import { todayIso } from "../lib/dates";
 
 /** Helpers shared by the stock and accounts screens (modal, drop-down filter, row menu, money and date formats). */
 
@@ -11,7 +12,7 @@ export const qty = (n: number) => n.toLocaleString("en-IN", { maximumFractionDig
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** 2026-12-07 to "07 Dec" (or "07 Dec 2026"). */
 export const dmy = (iso: string, year = false) => { const [y, m, d] = iso.split("-"); return `${d} ${MONTHS[Number(m) - 1]}${year ? ` ${y}` : ""}`; };
-export const today = () => new Date().toISOString().slice(0, 10);
+export const today = () => todayIso();
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 export type Period = "month" | "last" | "year" | "all";
