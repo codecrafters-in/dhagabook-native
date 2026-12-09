@@ -50,7 +50,7 @@ describe("security headers and CORS (S8-AT-05)", () => {
     expect((await get("/parties?limit=100")).body.items.length).toBeGreaterThan(0);
   });
   it("an oversized JSON body is refused", async () => {
-    const r = await api.app.inject({ method: "POST", url: `${T()}/parties`, headers: { authorization: `Bearer ${o.token}`, "content-type": "application/json" }, payload: JSON.stringify({ name: "x".repeat(2_000_000), kinds: ["customer"] }) });
+    const r = await api.app.inject({ method: "POST", url: `${T()}/parties`, headers: { authorization: `Bearer ${o.token}`, "content-type": "application/json" }, payload: JSON.stringify({ name: "x".repeat(5_000_000), kinds: ["customer"] }) });
     expect(r.statusCode).toBe(413);
   });
 });

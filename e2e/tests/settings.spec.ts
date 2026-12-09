@@ -32,6 +32,7 @@ const users = [
   { id: "i1", kind: "invite", name: "Vikas Jain", email: "vikas@example.com", phone: "+91 95XXX XXXXX", role: "staff", godown: "Mumbai agent stock", lastSeen: null, status: "Invited" },
 ];
 
+const wa: { status: { connected: boolean; displayNumber: string; verifiedName: string; sentThisMonth: number; recent: never[] }; calls: string[] } = { status: { connected: false, displayNumber: "", verifiedName: "", sentThisMonth: 0, recent: [] }, calls: [] };
 async function boot(page: Page, role: string) {
   await page.addInitScript((t) => localStorage.setItem("dhagabook.tokens", JSON.stringify(t)), tokenPair);
   await page.route("**/auth/me", (r) => r.fulfill({ json: { userId: "u", email: "asha@example.com", emailVerified: true, teamId: "t1" } }));
@@ -43,6 +44,9 @@ async function boot(page: Page, role: string) {
     r.fulfill({ json: MASTERS[kind] ?? [] });
   });
   await page.route("**/teams/t1/prefs/*", (r) => r.fulfill({ json: PREFS[new URL(r.request().url()).pathname.split("/").at(-1)!] ?? {} }));
+  await page.route("**/teams/t1/whatsapp/status", (r) => r.fulfill({ json: wa.status }));
+  await page.route("**/teams/t1/whatsapp/connection", (r) => { wa.calls.push(`${r.request().method()} ${JSON.stringify(r.request().postDataJSON() ?? null)}`); wa.status = r.request().method() === "PUT" ? { connected: true, displayNumber: "+1 555 000 111", verifiedName: "Test Textiles", sentThisMonth: 0, recent: [] } : { connected: false, displayNumber: "", verifiedName: "", sentThisMonth: 0, recent: [] }; return r.fulfill({ json: wa.status }); });
+  await page.route("**/teams/t1/whatsapp/test", (r) => { wa.calls.push(`TEST ${JSON.stringify(r.request().postDataJSON())}`); return r.fulfill({ json: wa.status }); });
   await page.route("**/teams/t1/company", (r) => r.fulfill({ json: company }));
   await page.route("**/teams/t1/numbering", (r) => r.fulfill({ json: series }));
   await page.route("**/teams/t1/users", (r) => r.fulfill(r.request().method() === "POST" ? { status: 201, json: { users, link: "https://app.example/invite?token=abc123", mailed: false } } : { json: users }));
@@ -157,12 +161,15 @@ test("integrations are saved but clearly marked not connected", async ({ page })
   }
   await page.goto("/app/settings/whatsapp");
   await expect(page.getByText("Every 7 days")).toBeVisible();
-  await expect(page.getByText("Send a test message", { exact: true })).not.toHaveAttribute("href", /.+/);
+  await expect(page.getByText("Open a test chat", { exact: true })).not.toHaveAttribute("href", /.+/);
   await page.getByLabel("WhatsApp number").fill("098765 43210");
   await expect(page.getByText("Opens chat with +919876543210")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Send a test message" })).toHaveAttribute("href", /^https:\/\/wa\.me\/919876543210\?text=/);
+  await expect(page.getByRole("link", { name: "Open a test chat" })).toHaveAttribute("href", /^https:\/\/wa\.me\/919876543210\?text=/);
   await page.goto("/app/settings/language");
-  for (const l of ["English", "ગુજરાતી", "हिन्दी", "मराठी", "ਪੰਜਾਬੀ", "বাংলা", "ଓଡ଼ିଆ", "తెలుగు", "ಕನ್ನಡ", "தமிழ்", "മലയാളം"]) await expect(page.getByRole("button", { name: l, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "English", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "हिन्दी", exact: true })).toHaveCount(0);
+  await expect(page.getByText("English is the only language for now.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /change language/ })).toHaveCount(0);
   await page.goto("/app/settings/branding");
   for (const t of ["Classic", "Modern", "Simple", "With photos"]) await expect(page.getByRole("button", { name: t })).toBeVisible();
   await expect(page.getByLabel("Invoice footer note")).toHaveValue(/Subject to Surat jurisdiction/);
@@ -194,4 +201,32 @@ test("settings screens fit the phone width and pass axe", async ({ page }) => {
     const bad = (await new AxeBuilder({ page }).exclude(".side").exclude(".tabbar").analyze()).violations.filter((v) => v.impact === "serious" || v.impact === "critical");
     expect(bad, p).toEqual([]);
   }
+});
+
+test("WhatsApp: connect with the Phone number ID and token, send a test message, disconnect", async ({ page }) => {
+  await boot(page, "owner");
+  wa.calls.length = 0; wa.status = { connected: false, displayNumber: "", verifiedName: "", sentThisMonth: 0, recent: [] };
+  await page.goto("/app/settings/whatsapp");
+  await expect(page.getByText("Not connected").first()).toBeVisible();
+  const connect = page.getByRole("button", { name: "Connect WhatsApp" });
+  await expect(connect).toBeDisabled();
+  await page.getByLabel("Phone number ID").fill("555000111");
+  await page.getByLabel("Access token").fill("EAAtesttoken0123456789abcdef");
+  await connect.click();
+  await expect(page.getByText(/Sending from/)).toContainText("+1 555 000 111");
+  expect(wa.calls[0]).toBe('PUT {"phoneNumberId":"555000111","token":"EAAtesttoken0123456789abcdef"}');
+  await expect(page.getByLabel("Access token")).toHaveCount(0); // the token is never shown again
+  await page.getByLabel("Send a test message to").fill("098765 43210");
+  await expect(page.getByText("Goes to +919876543210")).toBeVisible();
+  await page.getByRole("button", { name: "Send test message" }).click();
+  await expect(page.getByText(/Test message sent/)).toBeVisible();
+  expect(wa.calls[1]).toBe('TEST {"to":"098765 43210"}');
+  await page.getByRole("button", { name: "Disconnect" }).click();
+  await expect(page.getByRole("button", { name: "Connect WhatsApp" })).toBeVisible();
+});
+
+test("language: English only, and no language switch in the top bar", async ({ page }) => {
+  await boot(page, "owner");
+  await page.goto("/app");
+  await expect(page.getByRole("button", { name: /change language/ })).toHaveCount(0);
 });

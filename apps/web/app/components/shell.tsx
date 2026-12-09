@@ -69,7 +69,6 @@ export function Sidebar({ path, session, onNavigate }: { path: string; session: 
   );
 }
 
-const LANGS = [["en", "English"], ["gu", "ગુજરાતી"], ["hi", "हिन्दी"], ["mr", "मराठी"], ["pa", "ਪੰਜਾਬੀ"], ["bn", "বাংলা"], ["or", "ଓଡ଼ିଆ"], ["te", "తెలుగు"], ["kn", "ಕನ್ನಡ"], ["ta", "தமிழ்"], ["ml", "മലയാളം"]] as const;
 const NEW_ITEMS: { href: string; label: string; icon: IconName; mod?: Module }[] = [
   { href: "/app/invoices/new", label: "New invoice", icon: "receipt", mod: "sales" }, { href: "/app/quotations", label: "New quotation", icon: "edit", mod: "sales" },
   { href: "/app/vendor-bills/new", label: "New vendor bill", icon: "cart", mod: "purchase" }, { href: "/app/products/new", label: "Add product", icon: "box", mod: "products" },
@@ -81,8 +80,7 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
   const s = useSession();
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ id: string; name: string; sub: string }[]>([]);
-  const search = usePop(), lang = usePop(), neu = usePop(), bell = usePop(), user = usePop();
-  const [cur, setCur] = useState("en");
+  const search = usePop(), neu = usePop(), bell = usePop(), user = usePop();
   useEffect(() => {
     if (q.trim().length < 2 || !s.can("parties", "view")) { setHits([]); return; }
     const ac = new AbortController();
@@ -109,10 +107,6 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
       </div>
       <div className="spacer" />
       <span className="fy">FY 2026-27</span>
-      <div className="rel hide-sm" ref={lang.ref}>
-        <button type="button" className="tbtn" aria-label={`${cur.toUpperCase()}, change language`} aria-expanded={lang.open} onClick={() => lang.setOpen(!lang.open)}><Ico n="globe" size={18} />{cur.toUpperCase()}<Ico n="chevron" size={16} /></button>
-        {lang.open && <div className="pop r" style={{ width: 220 }}>{LANGS.map(([c, n]) => <button type="button" key={c} className={`pi${c === cur ? " cur" : ""}`} onClick={() => { setCur(c); lang.setOpen(false); }}>{n}{c === cur && <Ico n="check" size={16} />}</button>)}</div>}
-      </div>
       <div className="rel" ref={neu.ref}>
         <button type="button" className="tbtn new" aria-expanded={neu.open} onClick={() => neu.setOpen(!neu.open)}><Ico n="plus" size={18} />New<Ico n="chevron" size={16} /></button>
         {neu.open && <div className="pop r" style={{ width: 260 }}>{NEW_ITEMS.filter((i) => !i.mod || s.can(i.mod, "create")).map((i) => <Link key={i.label} href={i.href} onClick={() => neu.setOpen(false)}><Ico n={i.icon} size={18} />{i.label}</Link>)}</div>}

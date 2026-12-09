@@ -1,5 +1,6 @@
 import type { DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, DayBook, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
+import type { WhatsappStatus } from "@dhagabook/shared";
 import type { StockMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferRow } from "@dhagabook/shared";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -241,6 +242,15 @@ export interface DocFilter { kind?: string; status?: string; state?: string; q?:
 const qsOf = (f: Record<string, string | undefined>, limit = 30) => { const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]); qs.set("limit", String(limit)); return qs; };
 const idem = (key: string) => ({ "idempotency-key": key });
 /** Sales documents (quotation, order, invoice, credit note). Vendor bills use the same tables, read through /purchase/*. */
+/** WhatsApp's own refusal comes back as an answer with `error`; callers treat it like any other failure. */
+const refusal = (r: WhatsappStatus) => { if (r.error) throw new ApiError(400, r.error); return r; };
+export const whatsapp = {
+  status: (tid: string) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/status`, { auth: true }),
+  connect: (tid: string, body: { phoneNumberId: string; token: string }) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/connection`, { method: "PUT", body, auth: true }),
+  disconnect: (tid: string) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/connection`, { method: "DELETE", auth: true }),
+  test: (tid: string, to: string) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/test`, { body: { to }, auth: true }).then(refusal),
+  send: (tid: string, body: { to: string; text: string; pdf?: { filename: string; base64: string } }) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/send`, { body, auth: true }).then(refusal),
+};
 export const sales = {
   list: (tid: string, f: DocFilter, signal?: AbortSignal) => api<SalesDocPage>(`/teams/${tid}/${f.kind === "bill" || f.kind === "debit_note" ? "purchase/docs" : "sales/docs"}?${qsOf({ ...f }, 30)}`, { auth: true, signal }),
   get: (tid: string, id: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}`, { auth: true }),
