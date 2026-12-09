@@ -23,42 +23,63 @@ test("agents list, rules, statement and payout", async ({ page }) => {
   await expect(page.getByRole("cell", { name: "2% on payment received, 1 rule" })).toBeVisible();
   await clean(page);
 
-  await page.getByRole("button", { name: "Open Rakesh Bhai" }).click();
-  const dlg = page.getByRole("dialog", { name: "Rakesh Bhai, commission" });
-  await expect(dlg.getByTestId("agent-due")).toContainText("₹3,000");
-  await expect(dlg.getByRole("cell", { name: "Sarees", exact: true })).toBeVisible();
-
-  let rule = "";
-  await page.route("**/teams/t1/commission/agents/a1/rules", (r) => { rule = r.request().postData() ?? ""; return r.fulfill({ json: { id: "r2" } }); });
-  // Customers are listed straight away (no typing needed), and each shows its name and city.
-  await expect(dlg.getByRole("button", { name: /Fashion Hub/ })).toBeVisible();
-  await expect(dlg.getByRole("button", { name: /Raj Textiles/ })).toBeVisible();
-  await expect(dlg.getByRole("button", { name: "Add rule" })).toBeDisabled();
-  await dlg.getByRole("button", { name: "Category", exact: true }).click();
-  await dlg.getByRole("button", { name: "Kurtas" }).click();
-  await dlg.getByLabel("Commission %").fill("7.5");
-  await dlg.getByRole("button", { name: "Add rule" }).click();
-  await expect.poll(() => rule).toContain('"scope":"category","targetId":"c2","rate":7.5');
-  await dlg.getByRole("button", { name: "Customer", exact: true }).click();
-  await dlg.getByRole("button", { name: /Fashion Hub/ }).click();
-  await dlg.getByLabel("Commission %").fill("3");
-  await dlg.getByRole("button", { name: "Add rule" }).click();
-  await expect.poll(() => rule).toContain('"scope":"customer","targetId":"p1","rate":3');
-
-  await dlg.getByRole("tab", { name: "Statement" }).click();
-  await expect(dlg.getByTestId("stmt-totals")).toContainText("₹3,500");
-  await expect(dlg.getByRole("cell", { name: "Fashion Hub" })).toBeVisible();
+  // The whole row opens the agent's page (not just the Open button).
+  await page.getByRole("cell", { name: "Surat" }).click();
+  await expect(page).toHaveURL(/\/app\/agents\/a1$/);
+  const dlg = page.locator("main, .main").first();
+  await expect(page.getByRole("heading", { name: "Rakesh Bhai" })).toBeVisible();
+  await expect(page.getByTestId("agent-due")).toContainText("₹3,000");
+  await expect(page.getByRole("cell", { name: "Sarees", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add rule" })).toHaveCount(0);
+  await page.getByRole("tab", { name: "Statement" }).click();
+  await expect(page.getByTestId("stmt-totals")).toContainText("₹3,500");
+  await expect(page.getByRole("cell", { name: "Fashion Hub" })).toBeVisible();
   await clean(page);
 
   let payout = "";
   await page.route("**/teams/t1/commission/agents/a1/payouts", (r) => { payout = r.request().postData() ?? ""; return r.fulfill({ status: 201, json: { id: "p2" } }); });
-  await dlg.getByRole("button", { name: "Record payout" }).click();
+  await page.getByRole("button", { name: "Record payout" }).click();
   const pd = page.getByRole("dialog", { name: "Record payout" });
   await pd.getByLabel("Amount").fill("1500");
   await pd.getByLabel("Mode").selectOption("bank");
   await pd.getByRole("button", { name: "Save payout" }).click();
   await expect.poll(() => payout).toContain('"amount":1500');
   await expect.poll(() => payout).toContain('"mode":"bank"');
+});
+
+const full = (extra: object = {}) => ({ id: "a1", name: "Rakesh Bhai", kinds: ["agent"], phone: "9000000001", city: "Surat", gstin: "", archived: false, email: "", stateCode: "24", address: "", pincode: "", pricelistId: null, agentId: null, notes: "", openings: [], receivable: 0, payable: 0, pan: "", contactPerson: "", deliveryAddress: "", creditLimit: 0, creditDays: 30, bankAccountName: "", bankAccountNo: "", bankIfsc: "", extra: [], pricelistName: "", owes: 0, owe: 0, lastPayment: null, commissionRate: 2, commissionBasis: "payment", ...extra });
+
+test("agent form: rules are set while creating and edited on the same form", async ({ page }) => {
+  await boot(page);
+  const calls: string[] = [];
+  await page.route("**/teams/t1/categories", (r) => r.fulfill({ json: [{ id: "c1", name: "Sarees", archived: false }, { id: "c2", name: "Kurtas", archived: false }] }));
+  await page.route("**/teams/t1/parties?*", (r) => r.fulfill({ json: { items: [{ id: "p1", name: "Fashion Hub", kinds: ["customer"], city: "Surat", phone: "9000000002" }], nextCursor: null } }));
+  await page.route("**/teams/t1/parties", (r) => r.fulfill({ status: 201, json: { id: "a1" } }));
+  await page.route("**/teams/t1/commission/agents/a1/rules", (r) => { calls.push("set " + r.request().postData()); return r.fulfill({ json: { id: "r9" } }); });
+  await page.route("**/teams/t1/commission/rules/r1", (r) => { calls.push("del"); return r.fulfill({ json: {} }); });
+  await page.route("**/teams/t1/commission/agents/a1", (r) => r.fulfill({ json: detail }));
+  await page.route("**/teams/t1/commission/agents/a1/statement?*", (r) => r.fulfill({ json: stmt }));
+  await page.route("**/teams/t1/parties/a1", (r) => r.fulfill({ json: full() }));
+  await page.route("**/teams/t1/parties/a1/ledger*", (r) => r.fulfill({ json: { rows: [], closing: 0 } }));
+  await page.goto("/app/parties/new?kind=agent");
+  await expect(page.getByRole("heading", { name: "Commission rules" })).toBeVisible();
+  await page.getByLabel("Business name").fill("Rakesh Bhai");
+  await page.getByRole("button", { name: "Category", exact: true }).click();
+  await page.getByRole("button", { name: "Kurtas" }).click();
+  await page.getByLabel("Commission %").fill("6");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("cell", { name: "Kurtas", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Save party" }).click();
+  await expect.poll(() => calls.join("|")).toContain('"scope":"category","targetId":"c2","rate":6');
+  await expect(page).toHaveURL(/\/app\/agents\/a1$/);
+
+  calls.length = 0;
+  await page.getByRole("link", { name: "Edit" }).click();
+  await expect(page.getByRole("cell", { name: "Sarees", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Remove rule for Sarees" }).click();
+  await page.getByRole("button", { name: "Save party" }).click();
+  await expect.poll(() => calls.join("|")).toContain("del");
+  await clean(page);
 });
 
 test("empty state", async ({ page }) => {

@@ -5,6 +5,8 @@ import { GST_STATES, GSTIN_MESSAGES, PARTY_KINDS, gstinProblem, type PartyDetail
 import { ApiError, catalog, parties } from "../../../lib/api";
 import { Btn, Card, Input, LinkBtn, PageHead, Sel } from "../../../components/ds";
 import { useSession } from "../../session";
+import { commission } from "../../../lib/commission-api";
+import { RuleBuilder, type DraftRule } from "../../agents/_c/rule-builder";
 
 const LABEL: Record<PartyKind, string> = { customer: "Customer", vendor: "Vendor", agent: "Agent", transporter: "Transporter" };
 const TERMS = [0, 7, 10, 15, 30, 45, 60, 90];
@@ -15,6 +17,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
   const [kinds, setKinds] = useState<PartyKind[]>([firstKind ?? "customer"]);
   const [f, setF] = useState({ name: "", gstin: "", pan: "", contactPerson: "", phone: "", email: "", address: "", city: "", stateCode: "", pincode: "", delivery: "same", deliveryAddress: "",
     creditDays: "30", creditLimit: "", pricelistId: "", agentId: "", opening: "", openingType: "receivable", bankAccountName: "", bankAccountNo: "", bankIfsc: "", commissionRate: "", commissionBasis: "payment", notes: "" });
+  const [rules, setRules] = useState<DraftRule[]>([]), [saved, setSaved] = useState<DraftRule[]>([]);
   const [extra, setExtra] = useState<{ label: string; value: string }[]>([{ label: "Market or shop no", value: "" }]);
   const [lists, setLists] = useState<{ id: string; name: string }[]>([]), [agents, setAgents] = useState<PartyRow[]>([]);
   const [error, setError] = useState<string>(), [dup, setDup] = useState<string>(), [note, setNote] = useState<string>(), [busy, setBusy] = useState(false);
@@ -31,6 +34,10 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
       if (p.extra.length) setExtra(p.extra);
     }, (e) => setError(e instanceof ApiError ? e.message : "Could not load."));
   }, [s.team.id, id]);
+  useEffect(() => {
+    if (!id) return;
+    void commission.agent(s.team.id, id).then((d) => { const l = d.rules.map((r) => ({ id: r.id, scope: r.scope, targetId: r.targetId, targetName: r.targetName, rate: r.rate })); setRules(l); setSaved(l); }, () => undefined);
+  }, [s.team.id, id]);
   const g = f.gstin.trim().toUpperCase();
   const gErr = g ? (g.length < 15 ? "GSTIN has 15 characters" : (() => { const p = gstinProblem(g); return p ? GSTIN_MESSAGES[p] : ""; })()) : "";
   const fetchGst = () => {
@@ -46,11 +53,18 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
       bankAccountName: f.bankAccountName, bankAccountNo: f.bankAccountNo, bankIfsc: f.bankIfsc.toUpperCase(), commissionRate: num(f.commissionRate), commissionBasis: f.commissionBasis as "payment" | "billing",
       extra: extra.filter((x) => x.label.trim()), notes: f.notes, opening: f.opening || id ? { amount: num(f.opening), type: f.openingType as "receivable", book: "gst" as const } : undefined, force,
     };
-    try { const p = id ? await parties.update(s.team.id, id, body) : await parties.create(s.team.id, body); r.push(`/app/parties/${p.id}`); }
+    try {
+      const p = id ? await parties.update(s.team.id, id, body) : await parties.create(s.team.id, body);
+      if (kinds.includes("agent")) {
+        for (const o of saved) if (o.id && !rules.some((x) => x.scope === o.scope && x.targetId === o.targetId)) await commission.deleteRule(s.team.id, o.id);
+        for (const x of rules) { const o = saved.find((y) => y.scope === x.scope && y.targetId === x.targetId); if (!o || o.rate !== x.rate) await commission.setRule(s.team.id, p.id, { scope: x.scope, targetId: x.targetId, rate: x.rate }); }
+      }
+      r.push(kinds.includes("agent") ? `/app/agents/${p.id}` : `/app/parties/${p.id}`);
+    }
     catch (e) { if (e instanceof ApiError && e.status === 409 && /phone number/.test(e.message)) setDup(e.message); else setError(e instanceof ApiError ? e.message : "Could not reach the server."); }
     finally { setBusy(false); }
   }
-  const back = id ? `/app/parties/${id}` : "/app/customers";
+  const back = id ? (firstKind === "agent" || kinds.includes("agent") ? `/app/agents/${id}` : `/app/parties/${id}`) : "/app/customers";
   const isAgent = kinds.includes("agent");
   return (
     <form onSubmit={(e) => { e.preventDefault(); void save(); }} style={{ display: "contents" }}>
@@ -113,6 +127,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
           </Card>
         </div>
       </div>
+      {isAgent && <Card title="Commission rules"><p className="sub" style={{ margin: 0 }}>The default rate above applies to every sale. Add a rule to pay a different rate for one customer, category or product. The most specific rule wins: product, then category, then customer.</p><RuleBuilder rules={rules} onChange={setRules} /></Card>}
     </form>
   );
 }
