@@ -27,6 +27,25 @@ export async function paperToPdf(papers: HTMLElement[]): Promise<Blob> {
   return pdf.output("blob");
 }
 
+/** One PDF page per element, each page exactly `mm` wide and high (A4 sheets of labels, one label per page for a roll, a poster). */
+export async function pagesToPdf(pages: HTMLElement[], mm: [number, number]): Promise<Blob> {
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas-pro"), import("jspdf")]);
+  const [W, H] = mm;
+  const pdf = new jsPDF({ unit: "mm", format: [W, H], orientation: W > H ? "landscape" : "portrait", compress: true });
+  for (const [n, el] of pages.entries()) {
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;left:-10000px;top:0;background:#fff";
+    const copy = el.cloneNode(true) as HTMLElement;
+    box.appendChild(copy); document.body.appendChild(box);
+    try {
+      const c = await html2canvas(copy, { scale: 3.2, backgroundColor: "#ffffff", useCORS: true, logging: false });
+      if (n > 0) pdf.addPage([W, H], W > H ? "landscape" : "portrait");
+      pdf.addImage(c.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, W, H);
+    } finally { box.remove(); }
+  }
+  return pdf.output("blob");
+}
+
 export function downloadBlob(blob: Blob, name: string) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = name; a.click();

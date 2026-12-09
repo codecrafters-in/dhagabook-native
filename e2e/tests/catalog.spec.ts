@@ -194,6 +194,38 @@ test("barcode labels: product from the link fills the table, totals and sheet co
   await expect(page.locator('[aria-label^="QR code"] svg').first()).toBeVisible();
 });
 
+test("labels: the product picker is one tidy row per product; Download PDF is a real PDF; print shows only the label pages", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/products?*", (r) => r.fulfill({ json: { items: [item(1), item(2)], nextCursor: null, total: 2 } }));
+  await page.goto("/app/barcode-labels?products=p1");
+  await page.getByRole("button", { name: "Pick products" }).click();
+  const rows = page.locator(".pickrow");
+  await expect(rows).toHaveCount(2);
+  const [a, b] = await Promise.all([rows.nth(0).boundingBox(), rows.nth(1).boundingBox()]);
+  expect(Math.abs(a!.x - b!.x)).toBeLessThan(2); // one column: both rows start at the same left edge
+  expect(b!.y).toBeGreaterThan(a!.y + a!.height - 2); // the second row is below the first
+  await page.getByRole("button", { name: "Cancel" }).click();
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download PDF" }).click()]);
+  expect(dl.suggestedFilename()).toBe("barcode-labels.pdf");
+  const bytes = await (await import("node:fs/promises")).readFile((await dl.path())!);
+  expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator(".lbl-page").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Barcode labels" })).toBeHidden();
+  await expect(page.locator(".lbl-page")).toHaveCount(1);
+});
+
+test("QR labels and the shop payment QR download a real PDF", async ({ page }) => {
+  await boot(page);
+  await page.goto("/app/qr-labels?products=p1");
+  const [d1] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download PDF" }).click()]);
+  expect(d1.suggestedFilename()).toBe("qr-labels.pdf");
+  await page.getByRole("tab", { name: "Shop payment QR" }).click();
+  await page.getByLabel("UPI ID").fill("shop@bank");
+  const [d2] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download PDF" }).click()]);
+  expect(d2.suggestedFilename()).toBe("shop-payment-qr.pdf");
+});
+
 test("import sends big files in chunks of 500 and lists the rows that failed", async ({ page }) => {
   await boot(page);
   const offsets: string[] = [];

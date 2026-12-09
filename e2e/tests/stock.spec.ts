@@ -105,6 +105,9 @@ test("bundles and rolls: rolls tab lists rolls with status", async ({ page }) =>
   await page.route("**/teams/t1/rolls*", (r) => r.fulfill({ json: [{ id: "r1", number: "R-10421", kind: "roll", variantId: "v1", productId: "p1", designNo: "K-1", name: "Cotton Poplin Dobby", colour: "Indigo", size: "58", length: 90, godownId: "g1", godown: "Surat godown", status: "promised", promisedTo: "SO-0211" }] }));
   await page.route("**/teams/t1/bundles", (r) => r.fulfill({ json: [] }));
   await page.goto("/app/bundles");
+  await expect(page.getByRole("tab", { name: "Bundles" })).toHaveAttribute("aria-selected", "true"); // Bundles come first
+  expect(await page.getByRole("tab").allTextContents()).toEqual(["Bundles", "Rolls", "Cut pieces"]);
+  await page.getByRole("tab", { name: "Rolls" }).click();
   await expect(page.getByRole("cell", { name: "R-10421", exact: true })).toBeVisible();
   await expect(page.getByText("Promised to SO-0211")).toBeVisible();
   await clean(page);

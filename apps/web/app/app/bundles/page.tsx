@@ -105,7 +105,7 @@ function Move({ b, kind, godowns, onClose, onDone }: { b: BundleInfo; kind: "mak
 
 export default function Bundles() {
   const s = useSession();
-  const [tab, setTab] = useState<Tab>("roll");
+  const [tab, setTab] = useState<Tab>("bundle");
   const [godowns, setGodowns] = useState<MasterItem[]>([]);
   const [view, setView] = useState<"grid" | "list">("grid"), [q, setQ] = useState(""), [gf, setGf] = useState(""), [pf, setPf] = useState(""), [free, setFree] = useState(false);
   const [rolls, setRolls] = useState<RollRow[] | null>(null), [bundles, setBundles] = useState<BundleInfo[] | null>(null);
@@ -143,7 +143,7 @@ export default function Bundles() {
         {create && tab !== "bundle" && <Btn kind="secondary" icon="plus" onClick={() => setAddRoll(true)}>{tab === "roll" ? "Add roll" : "Add cut piece"}</Btn>}
         {create && <Btn icon="layers" onClick={() => setMake(true)}>Make bundle</Btn>}
       </PageHead>
-      <TabsBar items={[{ id: "roll", label: "Rolls" }, { id: "bundle", label: "Bundles" }, { id: "cut", label: "Cut pieces" }]} value={tab} onChange={(v) => { setTab(v as Tab); setPf(""); }} />
+      <TabsBar items={[{ id: "bundle", label: "Bundles" }, { id: "roll", label: "Rolls" }, { id: "cut", label: "Cut pieces" }]} value={tab} onChange={(v) => { setTab(v as Tab); setPf(""); }} />
       {done && <p className="ok" role="status">{done}</p>}
       {error && <p className="err" role="alert">{error}</p>}
       <div className="stk-bar">
