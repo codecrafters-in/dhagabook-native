@@ -79,21 +79,25 @@ describe("import, list, search, pagination (S3-AT-06, S3-TC-04, S3-TC-05, S3-AT-
   const rows = Array.from({ length: ROWS }, (_, i) => ({
     designNo: `IMP-${String(i + 1).padStart(5, "0")}`, name: i % 2 ? `Kurta ${i}` : `Saree ${i}`, category: ["Cotton", "Rayon", "Linen"][i % 3], hsn: "6104", unit: "Piece", tax: "GST 5%",
     mrp: 500 + (i % 50), sizes: "36 inch,44 inch,58 inch", colours: i % 4 === 0 ? "Indigo" : "Indigo,Sky blue",
-    ...(i === 9 ? { colours: "Purple?" } : {}), ...(i === 19 ? { name: "" } : {}), ...(i === 29 ? { sizes: "" } : {}),
+    ...(i === 9 ? { colours: "Purple?" } : {}), ...(i === 19 ? { name: "" } : {}), ...(i === 29 ? { sizes: "" } : {}), ...(i === 39 ? { tax: "Exempt", unit: "Bolt", category: "Silk" } : {}),
   }));
 
-  it("imports 5,000 rows in chunks of 500; bad rows are reported by row number and the rest go in", async () => {
+  it("imports 5,000 rows in chunks of 500; names the shop lacks are added, bad rows are reported once by row number and the rest go in", async () => {
     const t0 = Date.now();
     const total: ImportResult = { created: 0, updated: 0, variants: 0, errors: [] };
+    const made: string[] = [];
     for (let i = 0; i < ROWS; i += 500) {
       const r = await api.call<ImportResult>("POST", `${T()}/products/import?offset=${i}`, { token: o.token, body: { rows: rows.slice(i, i + 500) } });
       expect(r.status).toBe(200);
-      total.created += r.body.created; total.updated += r.body.updated; total.variants += r.body.variants; total.errors.push(...r.body.errors);
+      total.created += r.body.created; total.updated += r.body.updated; total.variants += r.body.variants; total.errors.push(...r.body.errors); made.push(...(r.body.madeMasters ?? []));
     }
     expect(Date.now() - t0).toBeLessThan(60_000);
-    expect(total.errors.map((e) => e.row).sort((a, b) => a - b)).toEqual([10, 20, 30]);
-    expect(total.errors.find((e) => e.row === 10)!.message).toMatch(/Unknown colour "Purple\?"/);
-    expect(total.created).toBe(ROWS - 3);
+    // Row 10 (a colour the shop lacks) and row 30 (no size, so "Free size") go in; row 20 has no name; row 40 has a tax name with no number.
+    expect(total.errors.map((e) => e.row).sort((a, b) => a - b)).toEqual([20, 40]);
+    expect(total.errors.find((e) => e.row === 40)!.message).toBe('Unknown tax rate "Exempt"');
+    expect(made).toContain("1 colours"); expect(made).toContain("1 units"); expect(made).toContain("1 categories");
+    expect((await api.call<{ name: string }[]>("GET", `${T()}/masters/colours`, { token: o.token })).body.map((c) => c.name)).toContain("Purple?");
+    expect(total.created).toBe(ROWS - 2);
     const again = await api.call<ImportResult>("POST", `${T()}/products/import`, { token: o.token, body: { rows: rows.slice(0, 500) } });
     expect(again.body.created).toBe(0); expect(again.body.variants).toBe(0); // same file again changes nothing
   });

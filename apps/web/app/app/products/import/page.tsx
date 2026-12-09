@@ -26,12 +26,12 @@ export default function ImportPage() {
     const head = (table[0] ?? []).map((h) => { const k = h.trim().toLowerCase(); return ALIASES[k] ?? COLUMNS.find((c) => c.toLowerCase() === k) ?? k; });
     if (!head.includes("designNo") || !head.includes("name")) return setError("The first row must have the columns designNo and name (and optionally category, hsn, tax, unit, mrp, wholesale, cost, lowest, sizes, colours).");
     const data = table.slice(1).map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? "").trim()]).filter(([, v]) => v !== "")));
-    const total: ImportResult = { created: 0, updated: 0, variants: 0, errors: [] };
+    const total: ImportResult = { created: 0, updated: 0, variants: 0, errors: [], madeMasters: [] };
     setProgress({ done: 0, total: data.length });
     try {
       for (let i = 0; i < data.length; i += 500) {
         const r = await catalog.importRows(s.team.id, data.slice(i, i + 500), i);
-        total.created += r.created; total.updated += r.updated; total.variants += r.variants; total.errors.push(...r.errors);
+        total.created += r.created; total.updated += r.updated; total.variants += r.variants; total.errors.push(...r.errors); total.madeMasters = [...(total.madeMasters ?? []), ...(r.madeMasters ?? [])];
         setProgress({ done: Math.min(i + 500, data.length), total: data.length });
       }
       setResult(total);
@@ -51,12 +51,12 @@ export default function ImportPage() {
         </div>
         <input ref={input} type="file" accept=".csv,.txt,text/csv,text/plain,application/vnd.ms-excel" hidden aria-label="Import file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void onFile(f); }} />
         <div className="mrow"><strong>Products and stock</strong><a className="btn secondary" href={template} download="products-template.csv">Download sample</a></div>
-        <p className="mnote">Category, tax, unit, widths and colors must match the names in Settings. Widths and colors are lists separated by commas. A product that already exists is updated and gets any missing colors and widths.</p>
+        <p className="mnote">Categories, units, widths and colors that are not in Settings yet are added for you, so check your spelling (Cotton and Cotten would be two categories). Widths and colors are lists separated by commas. A product with no width gets "Free size". A product that already exists is updated and gets any missing colors and widths.</p>
         <ErrorText>{error}</ErrorText>
         {progress && <p role="status" style={{ margin: 0 }}>Importing… {progress.done} of {progress.total}</p>}
         {result && (
           <>
-            <Notice>{result.created} new, {result.updated} updated, {result.variants} variants added, {result.errors.length} row{result.errors.length === 1 ? "" : "s"} skipped.</Notice>
+            <Notice>{result.created} new, {result.updated} updated, {result.variants} variants added, {result.errors.length} row{result.errors.length === 1 ? "" : "s"} skipped.{result.madeMasters?.length ? ` Added to your lists: ${result.madeMasters.join(", ")}.` : ""}</Notice>
             {result.errors.length > 0 && <Tbl min={420} head={[{ label: "Row", w: 80 }, { label: "Problem" }]}>{result.errors.slice(0, 200).map((e) => <tr key={`${e.row}-${e.message}`}><td>{e.row + 1}</td><td>{e.message}</td></tr>)}</Tbl>}
             <div className="ph-a"><Btn kind="secondary" onClick={() => setResult(null)}>Import another file</Btn></div>
           </>

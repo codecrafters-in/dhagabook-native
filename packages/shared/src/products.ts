@@ -65,7 +65,7 @@ export const ImportRowSchema = z.object({
 });
 export const ImportSchema = z.object({ rows: z.array(z.unknown()).min(1).max(500) });
 export type ImportRow = z.infer<typeof ImportRowSchema>;
-export interface ImportResult { created: number; updated: number; variants: number; errors: { row: number; message: string }[] }
+export interface ImportResult { created: number; updated: number; variants: number; errors: { row: number; message: string }[]; /** Categories, sizes, colours, units and tax rates the file named that did not exist yet and were added. */ madeMasters?: string[] }
 
 export const MatrixAddSchema = z.object({
   colourIds: z.array(uuid).max(40).default([]),
