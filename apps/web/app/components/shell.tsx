@@ -94,9 +94,9 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
   const initials = (session.email.split("@")[0] ?? "U").slice(0, 2).toUpperCase();
   return (
     <header className="topbar">
-      <button type="button" className="tbtn icon menu-btn" aria-label="Open menu" onClick={onMenu}><Ico n="more" /></button>
+      <button type="button" className="tbtn icon menu-btn" aria-label="Open menu" onClick={onMenu}><Ico n="menu" /></button>
       <div className="tsearch rel" ref={search.ref}>
-        <label><Ico n="search" size={18} /><input id="gsearch" aria-label="Search everything" placeholder="Search products, parties, invoices" value={q} onFocus={() => search.setOpen(true)} onChange={(e) => { setQ(e.target.value); search.setOpen(true); }} /><kbd>/</kbd></label>
+        <label><Ico n="search" size={18} /><input id="gsearch" aria-label="Search everything" placeholder="Search" value={q} onFocus={() => search.setOpen(true)} onChange={(e) => { setQ(e.target.value); search.setOpen(true); }} /><kbd>/</kbd></label>
         {search.open && q.trim().length >= 2 && (
           <div className="pop" style={{ insetInline: 0, padding: 12, gap: 4 }}>
             <span className="ph2">PARTIES</span>
@@ -116,7 +116,7 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
         {bell.open && <div className="pop r" style={{ width: 320 }}><div className="flex sb" style={{ padding: "6px 12px" }}><strong>Notifications</strong><Link href="/app/notifications" onClick={() => bell.setOpen(false)} style={{ minHeight: 0, padding: 0, width: "auto" }}>See all</Link></div><span className="sub" style={{ padding: "6px 12px 10px" }}>You are all caught up.</span></div>}
       </div>
       <div className="rel" ref={user.ref}>
-        <button type="button" className="tbtn" aria-label={`${initials}, account menu`} aria-expanded={user.open} onClick={() => user.setOpen(!user.open)} style={{ borderRadius: 999, paddingInlineStart: 6 }}><span className="avt">{initials}</span><Ico n="chevron" size={16} /></button>
+        <button type="button" className="tbtn" aria-label={`${initials}, account menu`} aria-expanded={user.open} onClick={() => user.setOpen(!user.open)} style={{ borderRadius: 999, paddingInlineStart: 6 }}><span className="avt">{initials}</span><Ico n="chevron" size={16} className="hide-sm" /></button>
         {user.open && (
           <div className="pop r" style={{ width: 260 }}>
             <div className="two" style={{ padding: "8px 12px" }}><strong>{session.email.split("@")[0]}</strong><small>{session.team.role} · {session.team.name}</small></div>

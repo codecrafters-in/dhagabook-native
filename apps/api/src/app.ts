@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import rateLimit from "@fastify/rate-limit";
 import { HttpException, HttpStatus } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
@@ -25,6 +26,15 @@ export async function configureApp(app: NestFastifyApplication): Promise<void> {
       .header("cross-origin-resource-policy", "cross-origin").header("permissions-policy", "camera=(), microphone=(), geolocation=()");
     if (!req.url.startsWith("/images/") && !reply.hasHeader("cache-control")) reply.header("cache-control", "no-store");
     return payload;
+  });
+  // Meta signs the exact bytes it posts to the WhatsApp webhook, so keep them before they are parsed.
+  app.getHttpAdapter().getInstance().addHook("preParsing", async (req, _reply, payload) => {
+    if (req.method !== "POST" || !req.url.startsWith("/whatsapp/webhook/")) return payload;
+    const chunks: Buffer[] = [];
+    for await (const c of payload) chunks.push(Buffer.from(c as Buffer));
+    const raw = Buffer.concat(chunks);
+    (req as unknown as { rawBody?: Buffer }).rawBody = raw;
+    return Readable.from(raw);
   });
   app.getHttpAdapter().getInstance().addContentTypeParser(/^image\/(jpeg|png|webp)$/, { parseAs: "buffer", bodyLimit: MAX_IMAGE_BYTES }, (_req, body, done) => done(null, body));
 }

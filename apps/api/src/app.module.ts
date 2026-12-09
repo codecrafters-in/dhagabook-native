@@ -44,13 +44,15 @@ import { CommissionController } from "./commission/commission.controller";
 import { CommissionService } from "./commission/commission.service";
 import { WhatsappController } from "./whatsapp/whatsapp.controller";
 import { WhatsappService } from "./whatsapp/whatsapp.service";
+import { WhatsappWebhookController } from "./whatsapp/webhook.controller";
+import { WhatsappWebhookService } from "./whatsapp/webhook.service";
 
 @Module({
-  controllers: [WhatsappController, HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController, SalesController, PaymentsController, AuditController, ReportsController, PurchaseOrdersController, GstController, ProductionController, HrController, CrmController, CommissionController],
+  controllers: [WhatsappController, WhatsappWebhookController, HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController, SalesController, PaymentsController, AuditController, ReportsController, PurchaseOrdersController, GstController, ProductionController, HrController, CrmController, CommissionController],
   providers: [
     { provide: CONFIG, useFactory: () => loadConfig() },
     { provide: MAILER, inject: [Db], useFactory: (db: Db) => (process.env.RESEND_API_KEY && process.env.MAIL_FROM ? new ResendMailer(process.env.RESEND_API_KEY, process.env.MAIL_FROM) : process.env.DEV_MAILBOX === "true" ? new DbMailer(db) : new ConsoleMailer()) },
-    Db, WhatsappService, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, UsersService, ProductsService, PricelistsService, PartiesService, StockService, SalesService, PaymentsService, AuditService, ReportsService, PurchaseOrdersService, ReportsGstService, GstDocsService, ProductionService, HrService, CrmService, CommissionService,
+    Db, WhatsappService, WhatsappWebhookService, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, UsersService, ProductsService, PricelistsService, PartiesService, StockService, SalesService, PaymentsService, AuditService, ReportsService, PurchaseOrdersService, ReportsGstService, GstDocsService, ProductionService, HrService, CrmService, CommissionService,
   ],
 })
 export class AppModule {}

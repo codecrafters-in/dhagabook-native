@@ -5,6 +5,7 @@ import { bootApi, type TestApi } from "./testing/api";
 
 // A stand-in for Meta's Graph API: records what it was sent and refuses what a test asks it to.
 let api: TestApi, graph: Server, o: Awaited<ReturnType<TestApi["newOwner"]>>;
+let n = 0;
 const seen: { path: string; auth: string; body: string }[] = [];
 const T = (t = o) => `/teams/${t.teamId}/whatsapp`;
 const ST = (t = o) => `${T(t)}/status`;
@@ -24,7 +25,7 @@ beforeAll(async () => {
       if (path.startsWith("/999")) return send(400, { error: { code: 100, message: "Unsupported get request" } });
       if (path.endsWith("/media")) return send(200, { id: "media-1" });
       if (body.includes("919000000024")) return send(400, { error: { code: 131047, message: "Re-engagement message" } });
-      return send(200, { messages: [{ id: "wamid.X" }] });
+      return send(200, { messages: [{ id: `wamid.${++n}` }] });
     });
   });
   await new Promise<void>((r) => graph.listen(0, r));
