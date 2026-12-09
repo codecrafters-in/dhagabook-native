@@ -3,10 +3,11 @@ import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
 import { type BookSel, ReportsService } from "./reports.service";
+import { istToday } from "../today";
 
 const dateRe = /^\d{4}-\d{2}-\d{2}$/;
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => istToday();
 const sel = (b?: string): BookSel => { if (b === undefined) return "both"; if (b === "gst" || b === "ch" || b === "both") return b; throw new NotFoundException(); };
 
 @Controller("teams/:tid")

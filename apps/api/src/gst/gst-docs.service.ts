@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from "@nestjs/common";
 import type { EInvoiceList, EInvoiceRow, EWayBillList, EWayBillRow, EWayInvoiceOption } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { insertRow, updateRow } from "../common/rows";
+import { istToday } from "../today";
 
 /** e-Invoice and e-Way bill records. No GSP provider is connected, so nothing is sent and no IRN or bill number is made up. */
 @Injectable()
@@ -29,7 +30,7 @@ export class GstDocsService {
     const rows = await this.db.q<EWayBillRow>(`SELECT w.id, w.bill_no AS "billNo", w.doc_id AS "docId", d.number AS invoice, p.name AS party, w.vehicle_no AS "vehicleNo", to_char(w.valid_till AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "validTill",
         w.status, coalesce(t.name, '') AS transporter, w.mode, w.distance_km AS "distanceKm", w.from_place AS "fromPlace", w.to_place AS "toPlace", d.total::float8 AS total, to_char(w.created_at, 'YYYY-MM-DD') AS "madeOn"
       FROM eway_bills w JOIN sales_docs d ON d.id = w.doc_id JOIN parties p ON p.id = d.party_id LEFT JOIN parties t ON t.id = w.transporter_id ORDER BY w.created_at DESC LIMIT 500`);
-    const today = new Date().toISOString().slice(0, 10), month = today.slice(0, 7);
+    const today = istToday(), month = today.slice(0, 7);
     return {
       rows, gspConnected: false,
       active: rows.filter((r) => r.status === "active" || r.status === "draft").length,
