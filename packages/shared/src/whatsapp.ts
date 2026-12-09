@@ -59,3 +59,18 @@ export const STARTER_TEMPLATES: { title: string; t: Omit<WhatsappTemplate, "id" 
   { title: "New arrivals", t: { name: "new_arrivals", language: "en", category: "MARKETING", headerText: "New arrivals", body: "Hello {{1}}, our new collection is in. Message us to see designs and rates.", footer: "Reply STOP to opt out", examples: ["Mehta"] } },
   { title: "Festival offer", t: { name: "festival_offer", language: "en", category: "MARKETING", headerText: "Festival offer", body: "Hello {{1}}, enjoy {{2}} off on selected designs till {{3}}. Visit or message us now.", footer: "Reply STOP to opt out", examples: ["Mehta", "10%", "20 Dec"] } },
 ];
+
+// ---- Automatic messages ----
+export const AUTO_EVENTS = ["invoice_confirmed", "payment_received", "due_soon", "overdue"] as const;
+export type AutoEvent = (typeof AUTO_EVENTS)[number];
+export const AUTO_INFO: Record<AutoEvent, { title: string; when: string; vars: string[]; daysLabel?: string }> = {
+  invoice_confirmed: { title: "Invoice confirmed", when: "When an invoice is confirmed", vars: ["Customer name", "Invoice number", "Invoice amount"] },
+  payment_received: { title: "Payment received", when: "When a payment is received", vars: ["Customer name", "Amount received"] },
+  due_soon: { title: "Payment due soon", when: "Before an invoice falls due", vars: ["Customer name", "Amount still due", "Due date"], daysLabel: "days before the due date" },
+  overdue: { title: "Payment overdue", when: "Repeats while an invoice stays unpaid after its due date", vars: ["Customer name", "Amount still due", "Due date"], daysLabel: "days between reminders" },
+};
+export const WhatsappAutoRuleSchema = z.object({ enabled: z.boolean(), templateId: z.string().uuid().nullable(), days: z.number().int().min(1).max(60).default(2) });
+export interface WhatsappAutoRule { event: AutoEvent; enabled: boolean; templateId: string | null; days: number }
+export interface WhatsappQueueRow { id: string; event: AutoEvent; partyName: string; peer: string; status: "queued" | "sent" | "failed" | "skipped"; attempts: number; error: string; at: string }
+export interface WhatsappAutoState { rules: WhatsappAutoRule[]; queue: WhatsappQueueRow[]; counts: { queued: number; sent: number; failed: number; skipped: number } }
+export interface WhatsappAutoRun { queued: number; sent: number; failed: number; skipped: number }
