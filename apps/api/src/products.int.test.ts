@@ -309,6 +309,16 @@ describe("catalogue UI fields (migration 020)", () => {
     expect((await api.call<ProductDetail>("GET", `${T()}/products/${row.id}`, { token: o.token })).body.priceLowest).toBe(130);
   });
 
+  it("lists can be narrowed by price range and GST rate", async () => {
+    const res = (q: string) => api.call<ProductPage>("GET", `${T()}/products?${q}`, { token: o.token });
+    const cheap = (await res("q=IMP-W1&minPrice=160&maxPrice=170")).body.items.map((x) => x.designNo);
+    expect(cheap).toEqual(["IMP-W1"]);
+    expect((await res("q=IMP-W1&minPrice=170")).body.items).toHaveLength(0);
+    expect((await res("q=IMP-W1&maxPrice=160")).body.items).toHaveLength(0);
+    const tax = (await api.call<{ id: string }[]>("GET", `${T()}/masters/taxes`, { token: o.token })).body[0]!.id;
+    expect((await res(`taxRateId=${tax}&limit=1`)).status).toBe(200);
+  });
+
   it("each product shows its price in every active price list", async () => {
     const p = (await api.call<ProductDetail>("POST", `${T()}/products`, { token: o.token, body: { designNo: "PP-1", name: "Per list", sizeIds: [ids.sizes["36 inch"]] } })).body;
     const pl = (await api.call<{ id: string }>("POST", `${T()}/pricelists`, { token: o.token, body: { name: "Dealer", priceCode: "DL" } })).body;

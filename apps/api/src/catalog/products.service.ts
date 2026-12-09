@@ -34,7 +34,7 @@ export class ProductsService {
     throw e;
   }
 
-  async list(f: { q?: string; categoryId?: string; colourId?: string; sizeId?: string; vendorId?: string; stock?: "low" | "in" | "out"; sort?: "newest" | "name" | "code" | "stock"; archived?: string; cursor?: string; limit: number }): Promise<ProductPage> {
+  async list(f: { q?: string; categoryId?: string; colourId?: string; sizeId?: string; vendorId?: string; taxRateId?: string; minPrice?: number; maxPrice?: number; stock?: "low" | "in" | "out"; sort?: "newest" | "name" | "code" | "stock"; archived?: string; cursor?: string; limit: number }): Promise<ProductPage> {
     const where: string[] = [f.archived === "1" ? "TRUE" : f.archived === "only" ? "p.archived" : "NOT p.archived"];
     const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
@@ -43,6 +43,9 @@ export class ProductsService {
     if (f.colourId) where.push(`EXISTS (SELECT 1 FROM product_variants v WHERE v.team_id = p.team_id AND v.product_id = p.id AND v.colour_id = ANY(${arg(f.colourId.split(","))}::uuid[]))`);
     if (f.sizeId) where.push(`EXISTS (SELECT 1 FROM product_variants v WHERE v.team_id = p.team_id AND v.product_id = p.id AND v.size_id = ANY(${arg(f.sizeId.split(","))}::uuid[]))`);
     if (f.vendorId) where.push(`p.vendor_id = ${arg(f.vendorId)}`);
+    if (f.taxRateId) where.push(`p.tax_rate_id = ${arg(f.taxRateId)}`);
+    if (f.minPrice != null) where.push(`p.mrp >= ${arg(f.minPrice)}`);
+    if (f.maxPrice != null) where.push(`p.mrp <= ${arg(f.maxPrice)}`);
     if (f.stock === "low") where.push("s.low_count > 0");
     if (f.stock === "out") where.push("s.stock <= 0");
     if (f.stock === "in") where.push("s.stock > 0");

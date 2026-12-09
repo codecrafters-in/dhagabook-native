@@ -4,14 +4,14 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { bundlePart, type BundleInfo, type CategoryRow, type MasterItem, type ProductListItem } from "@dhagabook/shared";
 import { ApiError, catalog, settings, stock } from "../../lib/api";
 import { plural, qtyText, rs, unitShort } from "../../lib/catalog";
-import { Btn, Empty, Ico, LinkBtn, PageHead, Pills, SearchBox, Seg, Swatch, Tbl, usePop } from "../../components/ds";
+import { Btn, Empty, Ico, LinkBtn, PageHead, Pills, SearchBox, Seg, Tbl, usePop } from "../../components/ds";
 import { Photo } from "../../components/photo";
 import { useDebounced } from "../../components/use-debounced";
 import { ErrorText, Skeleton } from "../../components/ui";
 import { useSession } from "../session";
 
-type Vendor = { id: string; name: string };
 const SORTS = [["newest", "Newest"], ["name", "Name"], ["code", "Code"], ["stock", "Most stock"]] as const;
+const PRICES = [["", "Any price", {}], ["u500", "Under ₹500", { maxPrice: "499.99" }], ["500", "₹500 to ₹1,000", { minPrice: "500", maxPrice: "1000" }], ["1000", "₹1,000 to ₹2,000", { minPrice: "1000.01", maxPrice: "2000" }], ["2000", "Above ₹2,000", { minPrice: "2000.01" }]] as const;
 const STOCKS = [["", "All stock"], ["low", "Low stock"], ["in", "In stock"], ["out", "Out of stock"]] as const;
 
 /** A filter button with a popover, as drawn in the design. `children` gets a close function. */
@@ -32,10 +32,10 @@ export default function Products() {
   const [q, setQ] = useState("");
   const dq = useDebounced(q, 300);
   const [categoryId, setCategoryId] = useState("");
-  const [colourIds, setColourIds] = useState<string[]>([]), [sizeIds, setSizeIds] = useState<string[]>([]);
-  const [stockLevel, setStockLevel] = useState(""), [vendorId, setVendorId] = useState(""), [sort, setSort] = useState("newest");
+  const [price, setPrice] = useState(""), [taxId, setTaxId] = useState("");
+  const [stockLevel, setStockLevel] = useState(""), [sort, setSort] = useState("newest");
   const [view, setView] = useState<"grid" | "list">("grid"), [drafts, setDrafts] = useState(false);
-  const [cats, setCats] = useState<CategoryRow[]>([]), [cols, setCols] = useState<MasterItem[]>([]), [sizes, setSizes] = useState<MasterItem[]>([]), [vendors, setVendors] = useState<Vendor[]>([]);
+  const [cats, setCats] = useState<CategoryRow[]>([]), [taxes, setTaxes] = useState<MasterItem[]>([]);
   const [items, setItems] = useState<ProductListItem[] | null>(null);
   const [total, setTotal] = useState<number | null>(null);
   const [next, setNext] = useState<string | null>(null);
@@ -49,20 +49,19 @@ export default function Products() {
 
   useEffect(() => { const c = new URLSearchParams(window.location.search).get("category"); if (c) setCategoryId(c); }, []);
   useEffect(() => {
-    void Promise.all([catalog.categories(tid), settings.masters(tid, "colours"), settings.masters(tid, "sizes")]).then(([c, co, sz]) => { setCats(c); setCols(co); setSizes(sz); }, () => undefined);
-    if (canParties) void catalog.vendors(tid).then((v) => setVendors(v.items), () => undefined);
+    void Promise.all([catalog.categories(tid), settings.masters(tid, "taxes")]).then(([c, t]) => { setCats(c); setTaxes(t); }, () => undefined);
   }, [tid, canParties]);
 
   const run = useCallback(async (cursor?: string) => {
     abort.current?.abort(); // a newer search cancels the older one: no stale results, no duplicate work
     const ac = (abort.current = new AbortController());
     try {
-      const page = await catalog.list(tid, { q: dq, categoryId, colourId: colourIds.join(","), sizeId: sizeIds.join(","), vendorId, stock: stockLevel, sort: sort === "newest" ? "" : sort, archived: drafts ? "only" : undefined, cursor }, ac.signal);
+      const page = await catalog.list(tid, { q: dq, categoryId, ...(PRICES.find(([id]) => id === price)?.[2] ?? {}), taxRateId: taxId, stock: stockLevel, sort: sort === "newest" ? "" : sort, archived: drafts ? "only" : undefined, cursor }, ac.signal);
       setItems((cur) => (cursor && cur ? [...cur, ...page.items] : page.items)); setNext(page.nextCursor); setError(undefined);
       if (!cursor) setTotal(page.total);
     } catch (e) { if (!(e instanceof DOMException && e.name === "AbortError") && !ac.signal.aborted) setError(e instanceof ApiError ? e.message : "Could not load products."); }
     finally { setLoadingMore(false); }
-  }, [tid, dq, categoryId, colourIds, sizeIds, vendorId, stockLevel, sort, drafts]);
+  }, [tid, dq, categoryId, price, taxId, stockLevel, sort, drafts]);
   useEffect(() => { setItems(null); setPicked([]); void run(); return () => abort.current?.abort(); }, [run]);
 
   useEffect(() => { if (s.can("stock", "view")) void stock.bundles(tid).then((b) => setBundles(b.filter((x) => !x.archived)), () => undefined); }, [tid, s]);
@@ -94,11 +93,10 @@ export default function Products() {
       <div className="frow">
         <div className="fgroup">
           <SearchBox value={q} onChange={setQ} placeholder="Search name, code or barcode" width={300} />
-          {view === "list" && <Filter label={categoryId ? catName(categoryId) : "All categories"} active={!!categoryId}>{radioPop("Category", [["", "All categories"], ...cats.map((c) => [c.id, c.parentId ? `${catName(c.parentId)} / ${c.name}` : c.name] as const)], categoryId, setCategoryId)}</Filter>}
-          <Filter label="Color" active={colourIds.length > 0} width={300}>{(close) => <ChipPick title="Color" items={cols} value={colourIds} onApply={(v) => { setColourIds(v); close(); }} swatch />}</Filter>
-          {view === "grid" && <Filter label="Width" active={sizeIds.length > 0} width={300}>{(close) => <ChipPick title="Width" items={sizes} value={sizeIds} onApply={(v) => { setSizeIds(v); close(); }} />}</Filter>}
+          <Filter label={categoryId ? catName(categoryId) : "All categories"} active={!!categoryId}>{radioPop("Category", [["", "All categories"], ...cats.map((c) => [c.id, c.parentId ? `${catName(c.parentId)} / ${c.name}` : c.name] as const)], categoryId, setCategoryId)}</Filter>
           <Filter label="Stock level" active={!!stockLevel}>{radioPop("Stock level", STOCKS, stockLevel, setStockLevel)}</Filter>
-          {view === "grid" && canParties && <Filter label="Vendor" active={!!vendorId}>{radioPop("Vendor", [["", "All vendors"], ...vendors.map((v) => [v.id, v.name] as const)], vendorId, setVendorId)}</Filter>}
+          <Filter label={price ? PRICES.find(([id]) => id === price)![1] : "Price"} active={!!price}>{radioPop("Price", PRICES.map(([id, n]) => [id, n] as const), price, setPrice)}</Filter>
+          <Filter label={taxId ? (taxes.find((t) => t.id === taxId)?.name ?? "GST") : "GST rate"} active={!!taxId}>{radioPop("GST rate", [["", "All rates"], ...taxes.map((t) => [t.id, t.name] as const)], taxId, setTaxId)}</Filter>
         </div>
         <div className="fgroup">
           {view === "list" && <><Btn kind="secondary" icon="download" onClick={exportCsv} disabled={!items?.length}>Export</Btn><button type="button" className="iconbtn bordered" aria-label="Print" onClick={() => window.print()}><Ico n="print" /></button></>}
@@ -161,23 +159,5 @@ export default function Products() {
       {picked.length > 0 && <p style={{ margin: 0 }}><LinkBtn kind="secondary" icon="barcode" href={`/app/barcode-labels?products=${picked.join(",")}`}>Print labels for {picked.length} selected</LinkBtn></p>}
       {next && <p style={{ textAlign: "center", margin: 0 }}><Btn kind="secondary" busy={loadingMore} onClick={() => { setLoadingMore(true); void run(next); }}>Load more</Btn></p>}
     </>
-  );
-}
-
-/** Colour / width chooser: tick any number, then Apply. */
-function ChipPick({ title, items, value, onApply, swatch }: { title: string; items: MasterItem[]; value: string[]; onApply: (v: string[]) => void; swatch?: boolean }) {
-  const [v, setV] = useState(value);
-  return (
-    <div className="fl">
-      <strong>{title}</strong>
-      <div className="fchips">
-        {items.map((c) => (
-          <button type="button" key={c.id} className="fchip" aria-pressed={v.includes(c.id)} onClick={() => setV(v.includes(c.id) ? v.filter((x) => x !== c.id) : [...v, c.id])}>
-            {swatch && <Swatch hex={(c.hex as string | null) ?? "#DCE8E1"} size={36} />}<span>{c.name}</span>
-          </button>
-        ))}
-      </div>
-      <div className="fact"><Btn kind="secondary" onClick={() => onApply([])}>Clear</Btn><Btn onClick={() => onApply(v)}>Apply</Btn></div>
-    </div>
   );
 }

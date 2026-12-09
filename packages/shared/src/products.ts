@@ -43,6 +43,10 @@ export const ProductListQuerySchema = z.object({
   sizeId: z.string().regex(/^[0-9a-f-]{36}(,[0-9a-f-]{36})*$/i).optional(),
   vendorId: uuid.optional(),
   stock: z.enum(["low", "in", "out"]).optional(),
+  taxRateId: uuid.optional(),
+  /** Selling price (MRP) range. */
+  minPrice: z.coerce.number().min(0).optional(),
+  maxPrice: z.coerce.number().min(0).optional(),
   sort: z.enum(["newest", "name", "code", "stock"]).default("newest"),
   archived: z.enum(["0", "1", "only"]).optional(),
   cursor: z.string().max(200).optional(),
