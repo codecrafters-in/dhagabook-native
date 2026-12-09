@@ -249,13 +249,10 @@ test("point of sale: tap products, GST is included in the price, pay and print t
 
 test("point of sale: a design with options is one card, and its colours are picked and added together", async ({ page }) => {
   await boot(page);
-  let inv: { lines: { variantId: string; qty: number }[] } | null = null;
   const v = (id: string, colour: string, size: string, o: object = {}) => ({ variantId: id, sku: id, label: `${colour} ${size}`, designNo: "AK-1", name: "Anarkali", colour, size, hex: "#B03060", rate: 500, taxPct: 5, stock: 12, thumbUrl: null, colourImage: false, ...o });
   await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [v("a1", "Red", "S"), v("a2", "Red", "M"), v("a3", "Blue", "S", { rate: 600 }), { ...v("k1", "Cream", "Free"), designNo: "KT-2", name: "Cotton Kurti" }] }));
   await page.route("**/teams/t1/parties/search*", (r) => r.fulfill({ json: [{ ...customer, id: "w1", name: "Walk-in customer", gstin: "" }] }));
   await page.route("**/teams/t1/accounts", (r) => r.fulfill({ json: [] }));
-  await page.route("**/teams/t1/sales/invoices", (r) => { inv = r.request().postDataJSON(); return r.fulfill({ status: 201, json: full({ id: "d1" }) }); });
-  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
   await page.goto("/app/pos");
   // 3 Anarkali options + 1 Kurti = 2 cards, not 4.
   await expect(page.getByRole("button", { name: /Choose options for Anarkali/ })).toBeVisible();
