@@ -27,3 +27,35 @@ export interface WhatsappConversation { peer: string; partyId: string | null; pa
 export interface WhatsappChatMessage { id: string; direction: "out" | "in"; kind: string; body: string; status: string; error: string; at: string; filename: string; mime: string; hasMedia: boolean }
 /** One chat: who it is, whether free-form replies are still allowed (24 hours after their last message), and the messages oldest first. */
 export interface WhatsappThread { peer: string; partyId: string | null; partyName: string | null; windowOpen: boolean; windowEndsAt: string | null; optedOut: boolean; more: boolean; messages: WhatsappChatMessage[]; error?: string }
+
+// ---- Templates ----
+/** The highest {{n}} in a text (0 when there are no variables). */
+export const templateVarCount = (text: string): number => Math.max(0, ...[...text.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1])));
+/** Fills {{1}}, {{2}} … with the given values (unfilled ones stay as they are). */
+export const fillTemplate = (text: string, vars: string[]): string => text.replace(/\{\{(\d+)\}\}/g, (m, n: string) => vars[Number(n) - 1]?.trim() || m);
+export const WhatsappTemplateSchema = z.object({
+  name: z.string().trim().regex(/^[a-z][a-z0-9_]{0,59}$/, "Use small letters, numbers and underscores, starting with a letter"),
+  language: z.string().trim().regex(/^[a-z]{2}(_[A-Z]{2})?$/, "Pick a language"),
+  category: z.enum(["UTILITY", "MARKETING"]),
+  headerText: z.string().trim().max(60).default(""),
+  body: z.string().trim().min(1, "Write the message").max(1024),
+  footer: z.string().trim().max(60).default(""),
+  examples: z.array(z.string().trim().max(100)).max(10).default([]),
+}).superRefine((t, ctx) => {
+  const n = templateVarCount(t.body);
+  const used = new Set([...t.body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1])));
+  for (let i = 1; i <= n; i++) if (!used.has(i)) { ctx.addIssue({ code: "custom", path: ["body"], message: `Variables must go {{1}}, {{2}}, {{3}} without gaps ({{${i}}} is missing)` }); break; }
+  if (n > 10) ctx.addIssue({ code: "custom", path: ["body"], message: "At most 10 variables" });
+  if (/^\s*\{\{|\}\}\s*$/.test(t.body)) ctx.addIssue({ code: "custom", path: ["body"], message: "WhatsApp does not allow a variable at the very start or end of the message" });
+  if (t.examples.filter((e) => e).length < n) ctx.addIssue({ code: "custom", path: ["examples"], message: "Give an example value for every variable (Meta needs them to approve)" });
+});
+export const WhatsappTemplateSendSchema = z.object({ templateId: z.string().uuid(), vars: z.array(z.string().trim().max(200)).max(10).default([]) });
+export interface WhatsappTemplate { id: string; name: string; language: string; category: "UTILITY" | "MARKETING"; headerText: string; body: string; footer: string; examples: string[]; status: "draft" | "pending" | "approved" | "rejected" | "paused" | "disabled"; rejectReason: string; updatedAt: string }
+export const STARTER_TEMPLATES: { title: string; t: Omit<WhatsappTemplate, "id" | "status" | "rejectReason" | "updatedAt"> }[] = [
+  { title: "Invoice ready", t: { name: "invoice_ready", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, your invoice {{2}} for Rs {{3}} is ready. Thank you for your business.", footer: "", examples: ["Mehta", "INV-0451", "12,500"] } },
+  { title: "Payment received", t: { name: "payment_received", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, we received your payment of Rs {{2}}. Thank you.", footer: "", examples: ["Mehta", "5,000"] } },
+  { title: "Payment reminder", t: { name: "payment_reminder", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, a friendly reminder: Rs {{2}} is due on {{3}}. Please ignore this if already paid.", footer: "", examples: ["Mehta", "12,500", "15 Dec"] } },
+  { title: "Order dispatched", t: { name: "order_dispatched", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, your order {{2}} has been dispatched by {{3}}. LR number: {{4}}.", footer: "", examples: ["Mehta", "SO-0102", "Shree Transport", "LR55821"] } },
+  { title: "New arrivals", t: { name: "new_arrivals", language: "en", category: "MARKETING", headerText: "New arrivals", body: "Hello {{1}}, our new collection is in. Message us to see designs and rates.", footer: "Reply STOP to opt out", examples: ["Mehta"] } },
+  { title: "Festival offer", t: { name: "festival_offer", language: "en", category: "MARKETING", headerText: "Festival offer", body: "Hello {{1}}, enjoy {{2}} off on selected designs till {{3}}. Visit or message us now.", footer: "Reply STOP to opt out", examples: ["Mehta", "10%", "20 Dec"] } },
+];

@@ -1,6 +1,6 @@
 import type { DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, DayBook, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
-import type { WhatsappConversation, WhatsappStatus, WhatsappThread } from "@dhagabook/shared";
+import type { WhatsappConversation, WhatsappStatus, WhatsappTemplate, WhatsappThread } from "@dhagabook/shared";
 import type { StockMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferRow } from "@dhagabook/shared";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -265,6 +265,14 @@ export const whatsapp = {
     if (!r.ok) throw new ApiError(r.status, "Could not open the file");
     return URL.createObjectURL(await r.blob());
   },
+  templates: (tid: string) => api<WhatsappTemplate[]>(`/teams/${tid}/whatsapp/templates`, { auth: true }),
+  saveTemplate: (tid: string, body: Omit<WhatsappTemplate, "id" | "status" | "rejectReason" | "updatedAt">, id?: string) => id
+    ? api<WhatsappTemplate>(`/teams/${tid}/whatsapp/templates/${id}`, { method: "PUT", body, auth: true })
+    : api<WhatsappTemplate>(`/teams/${tid}/whatsapp/templates`, { body, auth: true }),
+  deleteTemplate: (tid: string, id: string) => api(`/teams/${tid}/whatsapp/templates/${id}`, { method: "DELETE", auth: true }),
+  submitTemplate: (tid: string, id: string) => api<WhatsappTemplate & { error?: string }>(`/teams/${tid}/whatsapp/templates/${id}/submit`, { method: "POST", auth: true }),
+  syncTemplates: (tid: string) => api<{ templates: WhatsappTemplate[]; error?: string }>(`/teams/${tid}/whatsapp/templates/sync`, { method: "POST", auth: true }),
+  sendTemplate: (tid: string, peer: string, body: { templateId: string; vars: string[] }) => api<WhatsappThread>(`/teams/${tid}/whatsapp/conversations/${peer}/template`, { body, auth: true }),
   send: (tid: string, body: { to: string; text: string; pdf?: { filename: string; base64: string } }) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/send`, { body, auth: true }).then(refusal),
 };
 export const sales = {

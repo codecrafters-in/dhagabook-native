@@ -1,16 +1,17 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, StreamableFile } from "@nestjs/common";
-import { WhatsappChatSendSchema, WhatsappConnectSchema, WhatsappOptOutSchema, WhatsappSecretSchema, WhatsappSendSchema, WhatsappTestSchema } from "@dhagabook/shared";
+import { WhatsappChatSendSchema, WhatsappConnectSchema, WhatsappOptOutSchema, WhatsappTemplateSchema, WhatsappTemplateSendSchema, WhatsappSecretSchema, WhatsappSendSchema, WhatsappTestSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
 import { parse } from "../common/zod";
 import { WhatsappInboxService } from "./inbox.service";
+import { WhatsappTemplatesService } from "./templates.service";
 import { WhatsappService } from "./whatsapp.service";
 
 @Controller("teams/:tid/whatsapp")
 @TeamScoped()
 export class WhatsappController {
-  constructor(private readonly wa: WhatsappService, private readonly inbox: WhatsappInboxService) {}
+  constructor(private readonly wa: WhatsappService, private readonly inbox: WhatsappInboxService, private readonly tpl: WhatsappTemplatesService) {}
   @TenantResource() @Can("settings", "view") @Get("status") status() { return this.wa.status(); }
   @TenantResource() @Can("settings", "edit") @Put("connection") connect(@Req() r: AuthedRequest, @Body() b: unknown) { return this.wa.connect(r.auth.userId, parse(WhatsappConnectSchema, b)); }
   @TenantResource() @Can("settings", "view") @Get("optouts") optouts() { return this.wa.optouts(); }
@@ -37,5 +38,19 @@ export class WhatsappController {
     const m = await this.wa.media(id);
     const inline = /^(image\/(jpeg|png|webp|gif)|video\/(mp4|3gpp)|audio\/(ogg|mpeg|mp4|aac|amr))/.test(m.mime);
     return new StreamableFile(m.bytes, { type: inline ? m.mime : "application/octet-stream", disposition: `${inline ? "inline" : "attachment"}; filename="${(m.filename || "file").replace(/[^\w. -]/g, "_")}"` });
+  }
+
+  // ---- Templates ----
+  @TenantResource() @Can("crm", "view") @Get("templates") templates() { return this.tpl.list(); }
+  @TenantResource() @Can("crm", "create") @Post("templates") createTemplate(@Body() b: unknown) { return this.tpl.create(parse(WhatsappTemplateSchema, b)); }
+  @TenantResource() @Can("crm", "edit") @Post("templates/sync") @HttpCode(200) syncTemplates() { return this.tpl.sync(); }
+  @TenantResource() @Can("crm", "edit") @Put("templates/:id") updateTemplate(@Param("id", new ParseUUIDPipe()) id: string, @Body() b: unknown) { return this.tpl.update(id, parse(WhatsappTemplateSchema, b)); }
+  @TenantResource() @Can("crm", "delete") @Delete("templates/:id") @HttpCode(204) async deleteTemplate(@Param("id", new ParseUUIDPipe()) id: string) { await this.tpl.remove(id); }
+  @TenantResource() @Can("crm", "edit") @Post("templates/:id/submit") @HttpCode(200) submitTemplate(@Param("id", new ParseUUIDPipe()) id: string) { return this.tpl.submit(id); }
+  @TenantResource() @Can("crm", "create") @Post("conversations/:peer/template") @HttpCode(200)
+  async sendTemplate(@Param("peer") peer: string, @Body() b: unknown) {
+    const p = this.peer(peer), body = parse(WhatsappTemplateSendSchema, b);
+    const r = await this.tpl.sendTo(p, body.templateId, body.vars);
+    return { ...(await this.inbox.thread(p)), ...(r.error ? { error: r.error } : {}) };
   }
 }
