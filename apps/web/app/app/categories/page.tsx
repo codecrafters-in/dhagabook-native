@@ -78,7 +78,7 @@ function OptionBlock({ b, canEdit, canCreate, guard }: { b: Block; canEdit: bool
     <Card title={b.title} sub={b.hint} action={canEdit && b.items.length > 0 ? <Btn kind="ghost" className="text" aria-pressed={edit} aria-label={`${edit ? "Done editing" : "Edit"} ${b.title}`} onClick={() => setEdit(!edit)}>{edit ? "Done" : "Edit"}</Btn> : undefined}>
       <div className="opts">
         {b.items.map((i) => (
-          <span key={i.id} className="opt">{b.colour && <Swatch hex={i.hex ?? "#DCE8E1"} size={18} />}{i.name}
+          <span key={i.id} className="optchip">{b.colour && <Swatch hex={i.hex ?? "#DCE8E1"} size={18} />}{i.name}
             {edit && <button type="button" className="optx" aria-label={`Remove ${i.name}`} onClick={() => void guard(() => b.remove(i.id))}><Ico n="close" size={14} /></button>}
           </span>
         ))}

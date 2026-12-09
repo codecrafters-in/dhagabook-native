@@ -144,17 +144,20 @@ export const catalog = {
   createPricelist: (tid: string, body: { name: string; priceCode?: string }) => api(`/teams/${tid}/pricelists`, { body, auth: true }),
   pricelistItems: (tid: string, id: string) => api<{ productId: string; designNo: string; name: string; price: number }[]>(`/teams/${tid}/pricelists/${id}/items`, { auth: true }),
   setPricelistItems: (tid: string, id: string, items: { productId: string; price: number }[]) => api(`/teams/${tid}/pricelists/${id}/items`, { method: "PUT", body: { items }, auth: true }),
-  /** Photos are shrunk in the browser first (saves mobile data, and Vercel caps request bodies at 4.5 MB). */
   async uploadImage(tid: string, productId: string, file: Blob, slot?: string, colourId?: string): Promise<ImageInfo> {
+    return postImage<ImageInfo>(`/teams/${tid}/products/${productId}/images${slot ? `?slot=${slot}` : colourId ? `?colourId=${colourId}` : ""}`, file);
+  },
+};
+/** Photos are shrunk in the browser first (saves mobile data, and Vercel caps request bodies at 4.5 MB). */
+async function postImage<T>(path: string, file: Blob): Promise<T> {
     const shrunk = await shrinkImage(file);
-    const run = async (token: string) => fetch(`${API_URL}/teams/${tid}/products/${productId}/images${slot ? `?slot=${slot}` : colourId ? `?colourId=${colourId}` : ""}`, { method: "POST", body: shrunk, headers: { "content-type": shrunk.type, authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
+    const run = async (token: string) => fetch(`${API_URL}${path}`, { method: "POST", body: shrunk, headers: { "content-type": shrunk.type, authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
     let t = tokens.get();
     if (!t) throw new ApiError(401, "Please sign in");
     let r = await run(t.accessToken);
     if (r.status === 401 && (t = await refresh())) r = await run(t.accessToken);
-    return parse<ImageInfo>(r);
-  },
-};
+    return parse<T>(r);
+}
 export interface LabelRow { variantId: string; sku: string; ean13: string; designNo: string; name: string; size: string; colour: string | null; price: number; priceCode: string }
 
 async function shrinkImage(file: Blob, max = 2000): Promise<Blob> {
@@ -210,6 +213,7 @@ export const stock = {
   settings: (tid: string) => api<{ allowNegative: boolean }>(`/teams/${tid}/stock/settings`, { auth: true }),
   setSettings: (tid: string, allowNegative: boolean) => api<{ allowNegative: boolean }>(`/teams/${tid}/stock/settings`, { method: "PUT", body: { allowNegative }, auth: true }),
   bundles: (tid: string) => api<BundleInfo[]>(`/teams/${tid}/bundles`, { auth: true }),
+  uploadBundleImage: (tid: string, id: string, file: Blob) => postImage<{ imageUrl: string; thumbUrl: string; lqip: string }>(`/teams/${tid}/bundles/${id}/image`, file),
   createBundle: (tid: string, body: Record<string, unknown>) => api<BundleInfo[]>(`/teams/${tid}/bundles`, { body, auth: true }),
   bundleMove: (tid: string, id: string, kind: "make" | "open", body: { godownId: string; count: number }) => api<StockDoc>(`/teams/${tid}/bundles/${id}/${kind}`, { body, auth: true }),
   archiveBundle: (tid: string, id: string, archived: boolean) => api<BundleInfo[]>(`/teams/${tid}/bundles/${id}`, { method: "PATCH", body: { archived }, auth: true }),

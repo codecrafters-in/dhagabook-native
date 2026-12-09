@@ -165,9 +165,27 @@ test("bundle list shows each piece's stock and adds stock in place", async ({ pa
   await page.route("**/teams/t1/stock/adjust", (r) => { sent = r.request().postDataJSON(); return r.fulfill({ status: 201, json: {} }); });
   await page.goto("/app/bundles");
   await page.getByRole("tab", { name: "Bundles" }).click();
+  await page.getByRole("button", { name: "List", exact: true }).click();
   await page.getByRole("button", { name: /update stock for 111 S/ }).click();
   await page.getByLabel("How many to add").fill("20");
   await page.getByRole("button", { name: "Save stock" }).click();
   await expect(page.getByRole("button", { name: /update stock for 111 S/ })).toContainText("20");
   expect(sent).toMatchObject({ godownId: "g1", lines: [{ variantId: "va", qty: 20 }] });
+});
+
+test("bundles show as a photo grid, and a photo can be added", async ({ page }) => {
+  await boot(page);
+  let b = [{ id: "b1", productId: "pr1", designNo: "B1903", colourId: null, name: "111 set", archived: false, items: [{ sizeId: "s1", size: "S", colourId: null, colour: "", qty: 2 }], onHand: [{ godownId: "g1", qty: 3 }], imageUrl: null as string | null, thumbUrl: null as string | null, lqip: null }];
+  let uploaded = "";
+  await page.route("**/teams/t1/bundles", (r) => r.fulfill({ json: b }));
+  await page.route("**/teams/t1/bundles/b1/image", (r) => { uploaded = r.request().headers()["content-type"] ?? ""; b = [{ ...b[0]!, imageUrl: "/img/x/large", thumbUrl: "/img/x/thumb" }]; return r.fulfill({ status: 201, json: { imageUrl: "/img/x/large", thumbUrl: "/img/x/thumb", lqip: "" } }); });
+  await page.goto("/app/bundles");
+  await page.getByRole("tab", { name: "Bundles" }).click();
+  await expect(page.getByText("111 set")).toBeVisible();
+  await expect(page.getByText("3 made")).toBeVisible();
+  await expect(page.getByText("No photo")).toBeVisible();
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  await page.getByLabel("Add photo for 111 set").setInputFiles({ name: "b.png", mimeType: "image/png", buffer: png });
+  await expect.poll(() => uploaded).toContain("image/");
+  await expect(page.getByLabel("Change photo for 111 set")).toHaveCount(1);
 });

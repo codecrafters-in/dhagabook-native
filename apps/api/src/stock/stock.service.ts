@@ -1,8 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
 import type { BundleInfo, CountDetail, CountLine, CountSummary, RollRow, StockDoc, StockDocItem, StockLevelPage, StockLevelRow, StockMoveRow, StockOverview, StockOverviewRow, StockSummaryRow, StockVariantHit, TransferRow } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { AuditService } from "../audit/audit.service";
+import { CONFIG, type AppConfig } from "../config";
+import { processImage, signImage } from "../catalog/images";
 
 type Kind = StockDoc["kind"];
 const like = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -13,7 +15,8 @@ function dec<T extends z.ZodType>(s: string, schema: T): z.output<T> {
 
 @Injectable()
 export class StockService {
-  constructor(private readonly db: Db, private readonly audit: AuditService) {}
+  constructor(private readonly db: Db, private readonly audit: AuditService, @Inject(CONFIG) private readonly cfg: AppConfig) {}
+  private url = (id: string, size: "large" | "thumb") => `/img/${id}/${size}?s=${signImage(this.cfg.jwtSecret, id)}`;
 
   async allowNegative(): Promise<boolean> { return (await this.db.one<{ v: boolean }>("SELECT allow_negative_stock AS v FROM team_company"))?.v ?? false; }
   async setAllowNegative(teamId: string, userId: string, v: boolean) {
@@ -347,12 +350,23 @@ export class StockService {
 
   // ---- bundles ----
   async bundles(): Promise<BundleInfo[]> {
-    const rows = await this.db.q<BundleInfo & { designNo: string }>(
+    const rows = await this.db.q<Omit<BundleInfo, "imageUrl" | "thumbUrl" | "lqip"> & { imageId: string | null; lqip: string | null }>(
       `SELECT b.id, b.product_id AS "productId", p.design_no AS "designNo", b.colour_id AS "colourId", b.name, b.archived,
          coalesce((SELECT json_agg(json_build_object('sizeId', i.size_id, 'size', s.name, 'colourId', coalesce(i.colour_id, b.colour_id), 'colour', coalesce(ic.name, ''), 'qty', i.qty) ORDER BY s.sort, ic.name) FROM bundle_items i JOIN sizes s ON s.id = i.size_id LEFT JOIN colours ic ON ic.id = coalesce(i.colour_id, b.colour_id) WHERE i.bundle_id = b.id), '[]') AS items,
-         coalesce((SELECT json_agg(json_build_object('godownId', bl.godown_id, 'qty', bl.qty)) FROM bundle_levels bl WHERE bl.bundle_id = b.id AND bl.qty <> 0), '[]') AS "onHand"
-       FROM bundles b JOIN products p ON p.id = b.product_id ORDER BY b.name`);
-    return rows;
+         coalesce((SELECT json_agg(json_build_object('godownId', bl.godown_id, 'qty', bl.qty)) FROM bundle_levels bl WHERE bl.bundle_id = b.id AND bl.qty <> 0), '[]') AS "onHand",
+         bi.id AS "imageId", bi.lqip
+       FROM bundles b JOIN products p ON p.id = b.product_id LEFT JOIN bundle_images bi ON bi.team_id = b.team_id AND bi.bundle_id = b.id ORDER BY b.name`);
+    return rows.map(({ imageId, ...r }) => ({ ...r, imageUrl: imageId ? this.url(imageId, "large") : null, thumbUrl: imageId ? this.url(imageId, "thumb") : null }));
+  }
+
+  /** One photo per bundle: a new upload replaces the old one. */
+  async setBundleImage(bundleId: string, raw: Buffer): Promise<{ imageUrl: string; thumbUrl: string; lqip: string }> {
+    if (!Buffer.isBuffer(raw) || raw.length === 0) throw new BadRequestException("Send the image as the request body");
+    if (!(await this.db.one("SELECT 1 FROM bundles WHERE id = $1", [bundleId]))) throw new NotFoundException("Bundle not found");
+    const p = await processImage(raw);
+    await this.db.q("DELETE FROM bundle_images WHERE bundle_id = $1", [bundleId]);
+    const r = await this.db.one<{ id: string }>("INSERT INTO bundle_images (team_id, bundle_id, width, height, large, thumb, lqip) VALUES (app_tid(), $1, $2, $3, $4, $5, $6) RETURNING id", [bundleId, p.width, p.height, p.large, p.thumb, p.lqip]);
+    return { imageUrl: this.url(r!.id, "large"), thumbUrl: this.url(r!.id, "thumb"), lqip: p.lqip };
   }
 
   async createBundle(b: { productId: string; colourId?: string | null; name: string; items: { sizeId: string; colourId?: string | null; qty: number }[] }): Promise<BundleInfo[]> {

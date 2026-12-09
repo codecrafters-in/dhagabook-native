@@ -198,7 +198,8 @@ export class ProductsService {
 
   /** Public, signature-checked read of one image's bytes (no user, no team: the policy allows exactly this id). */
   readImage(id: string, size: "large" | "thumb"): Promise<Buffer | null> {
-    return this.db.scoped({ "app.image_id": id }, async () => (await this.db.one<{ b: Buffer }>(`SELECT ${size} AS b FROM product_images WHERE id = $1`, [id]))?.b ?? null);
+    return this.db.scoped({ "app.image_id": id }, async () => (await this.db.one<{ b: Buffer }>(`SELECT ${size} AS b FROM product_images WHERE id = $1`, [id]))?.b
+      ?? (await this.db.one<{ b: Buffer }>(`SELECT ${size} AS b FROM bundle_images WHERE id = $1`, [id]))?.b ?? null);
   }
 
   async labels(ids: string[], pricelistId?: string) {
