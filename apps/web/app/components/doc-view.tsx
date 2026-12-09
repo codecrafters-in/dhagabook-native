@@ -204,7 +204,7 @@ function Inner({ kind }: { kind: DocKind }) {
                 <LinkBtn kind="secondary" href={`/app/invoices/${linked.id}/print`}>Print invoice {linked.number}</LinkBtn>
                 <Link className="btn ghost" href={`/app/invoices/${linked.id}`}>Open invoice</Link>
               </>}
-              {live && d.status !== "converted" && d.status !== "invoiced" && d.kind !== "credit_note" && d.kind !== "debit_note" && s.can(bill ? "purchase" : "sales", "delete") && <Btn kind="danger" onClick={() => setCancel(true)}>Cancel {one.toLowerCase()}</Btn>}
+              {live && d.kind !== "credit_note" && d.kind !== "debit_note" && s.can(bill ? "purchase" : "sales", "delete") && <Btn kind="danger" onClick={() => setCancel(true)}>Delete {one.toLowerCase()}</Btn>}
               {d.pairId && s.team.ch && <Link className="btn ghost" href={`${base}/${d.pairId}`}>Open the CH bill</Link>}
             </div>
           </Card>

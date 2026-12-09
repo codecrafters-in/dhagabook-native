@@ -56,9 +56,19 @@ test("invoices list: tiles, tabs, design columns, row menu, filters sent to the 
   await expect(page.getByText("Not needed", { exact: true })).toBeVisible();
   await shot(page, "Invoices");
   await page.getByRole("button", { name: "Row actions" }).first().click();
-  for (const m of ["View invoice", "Duplicate", "Print", "Create e-invoice", "Make e-way bill", "Make credit note", "Cancel invoice"]) await expect(page.getByRole("menuitem", { name: m })).toBeVisible();
+  for (const m of ["View invoice", "Duplicate", "Print", "Create e-invoice", "Make e-way bill", "Make credit note", "Delete invoice"]) await expect(page.getByRole("menuitem", { name: m })).toBeVisible();
   await shot(page, "Invoices-RowMenu");
+  // Delete warns when something depends on the invoice, links to it, and does not delete.
+  await page.route("**/teams/t1/sales/docs/*/delete-check", (r) => r.fulfill({ json: { blockers: [{ text: "Receipt RC-0007 was recorded against this. Go there and cancel it first.", href: "/app/payments/pay7" }] } }));
+  await page.getByRole("menuitem", { name: "Delete invoice" }).click();
+  const del = page.getByRole("dialog", { name: /Delete invoice/ });
+  await expect(del.getByText("This cannot be deleted yet")).toBeVisible();
+  await expect(del.getByText(/Receipt RC-0007/)).toBeVisible();
+  await expect(del.getByRole("link", { name: "Open" })).toHaveAttribute("href", "/app/payments/pay7");
+  await del.getByLabel("Reason").fill("Wrong customer");
+  await expect(del.getByRole("button", { name: "Delete invoice" })).toBeDisabled();
   await page.keyboard.press("Escape");
+  await del.getByRole("button", { name: "Close" }).click();
   seen.length = 0;
   await page.getByRole("tab", { name: "Unpaid" }).click();
   await expect.poll(() => seen.at(-1)?.get("pay")).toBe("unpaid");

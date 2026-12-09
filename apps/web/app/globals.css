@@ -1093,3 +1093,6 @@ button{font-family:inherit}
 /* Whole row opens the record */
 tr.rowlink{cursor:pointer}
 tr.rowlink:hover td{background:var(--g-t)}
+.warnbox{border:1px solid #F2D9BE;background:#FBEFE3;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;font-size:14px}
+.warnbox ul{margin:0;padding-inline-start:18px;display:flex;flex-direction:column;gap:4px}
+.warnbox a{font-weight:600;text-decoration:underline}
