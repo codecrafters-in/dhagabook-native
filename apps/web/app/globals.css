@@ -1108,3 +1108,16 @@ tr.rowlink:hover td{background:var(--g-t)}
 
 .skelblock{display:flex;flex-direction:column;gap:12px;padding:6px 0}
 .skelrow td{padding-block:16px}
+
+/* POS: one card per design, options in a picker */
+.sl-pos .tile .tph{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:10px;background:var(--line)}
+.optbadge{margin-top:2px;font-size:11px;font-weight:700;color:var(--g);background:var(--g-t);padding:3px 8px;border-radius:999px}
+.optlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;max-height:min(56dvh,460px);overflow-y:auto;overscroll-behavior:contain}
+.optlist li{display:flex;align-items:center;gap:12px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.optlist li[data-on=true]{border-color:var(--g);background:var(--g-t)}
+.optlist .ol-name{display:flex;flex-direction:column;min-width:0;flex:1}.optlist .ol-name small{color:var(--mut);font-size:12px}
+.optlist .ol-empty{justify-content:center;color:var(--mut)}
+.stepper{display:inline-flex;align-items:center;gap:6px}
+.stepper button{width:40px;height:40px;border-radius:10px;border:1px solid var(--ctl);background:#fff;font-size:20px;cursor:pointer}
+.stepper button:disabled{opacity:.4;cursor:default}
+.stepper input{width:64px;height:40px;text-align:center;border:1px solid var(--ctl);border-radius:10px;font:600 15px Inter,system-ui,sans-serif}

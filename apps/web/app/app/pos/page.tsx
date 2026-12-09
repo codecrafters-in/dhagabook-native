@@ -2,13 +2,26 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { computeTotals, type AccountInfo, type MasterItem, type SalesItem } from "@dhagabook/shared";
-import { ApiError, parties, payments, sales, settings } from "../../lib/api";
+import { ApiError, imgSrc, parties, payments, sales, settings } from "../../lib/api";
 import { Btn, Card, Empty, Ico, PageHead, SearchBox, Swatch, SkelBlock } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
 import { rs, rs2 } from "../../components/sales-bits";
+import { Modal } from "../../components/acct-ui";
 import { useSession } from "../session";
 
 interface Row { item: SalesItem; qty: number }
+/** One card per design: the colours and sizes of Anarkali are options inside it, not separate cards. */
+interface Design { key: string; name: string; designNo: string; items: SalesItem[]; thumb: string | null; lo: number; hi: number; stock: number }
+const group = (l: SalesItem[]): Design[] => {
+  const m = new Map<string, Design>();
+  for (const i of l) {
+    const k = i.designNo || i.name;
+    const g = m.get(k) ?? { key: k, name: i.name, designNo: i.designNo, items: [], thumb: null, lo: i.rate, hi: i.rate, stock: 0 };
+    g.items.push(i); g.lo = Math.min(g.lo, i.rate); g.hi = Math.max(g.hi, i.rate); g.stock += i.stock; g.thumb ??= i.thumbUrl;
+    m.set(k, g);
+  }
+  return [...m.values()];
+};
 type Method = "Cash" | "UPI" | "Card";
 const r4 = (n: number) => Math.round((n + Number.EPSILON) * 10000) / 10000;
 
@@ -21,6 +34,8 @@ export default function Pos() {
   const [cats, setCats] = useState<MasterItem[]>([]);
   const [tiles, setTiles] = useState<SalesItem[] | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
+  const [pick, setPick] = useState<Design | null>(null);
+  const designs = useMemo(() => group(tiles ?? []), [tiles]);
   const [method, setMethod] = useState<Method>("Cash");
   const [walkin, setWalkin] = useState<{ id: string; name: string } | null>(null);
   const [accounts, setAccounts] = useState<AccountInfo[]>([]);
@@ -78,7 +93,17 @@ export default function Pos() {
           <SearchBox value={q} onChange={setQ} placeholder="Scan barcode or search product" />
           <div className="pills" role="group" aria-label="Category"><button type="button" aria-pressed={cat === ""} onClick={() => setCat("")}>All</button>{cats.map((c) => <button type="button" key={c.id} aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>{c.name}</button>)}</div>
           {tiles === null ? <SkelBlock /> : tiles.length === 0 ? <Empty>No products match.</Empty> : (
-            <div className="grid">{tiles.map((i) => <button type="button" className="tile" key={i.variantId} onClick={() => add(i)} aria-label={`Add ${i.name} ${i.colour}`}><Swatch hex={i.hex ?? "#DDD0B6"} size={56} /><strong>{i.name}</strong><small>{[i.colour, i.size].filter(Boolean).join(" · ")}</small><small>{rs(i.rate)} per m</small></button>)}</div>)}
+            <div className="grid">{designs.map((g) => {
+              const one = g.items.length === 1 ? g.items[0]! : null;
+              return (
+                <button type="button" className="tile" key={g.key} onClick={() => (one ? add(one) : setPick(g))} aria-label={one ? `Add ${one.name} ${one.colour}` : `Choose options for ${g.name}`}>
+                  {g.thumb ? <img className="tph" src={imgSrc(g.thumb)} alt="" loading="lazy" /> : <Swatch hex={one?.hex ?? g.items[0]?.hex ?? "#DDD0B6"} size={56} />}
+                  <strong>{g.name}</strong>
+                  <small>{one ? [one.colour, one.size].filter(Boolean).join(" · ") : `${g.items.length} options`}</small>
+                  <small>{g.lo === g.hi ? `${rs(g.lo)} per m` : `${rs(g.lo)} to ${rs(g.hi)} per m`}</small>
+                  {!one && <span className="optbadge">Choose options</span>}
+                </button>);
+            })}</div>)}
         </div>
         <Card title="Bill">
           <div className="stack">
@@ -96,6 +121,39 @@ export default function Pos() {
           </div>
         </Card>
       </div>
+      {pick && <OptionPicker d={pick} have={rows} onClose={() => setPick(null)} onApply={(chosen) => { setRows((cur) => { const rest = cur.filter((x) => !pick.items.some((i) => i.variantId === x.item.variantId)); return [...rest, ...chosen]; }); setPick(null); }} />}
     </>
+  );
+}
+
+/** Pick the colours and sizes of one design and a quantity for each, then add them all to the bill. */
+function OptionPicker({ d, have, onClose, onApply }: { d: Design; have: Row[]; onClose: () => void; onApply: (rows: Row[]) => void }) {
+  const s = useSession();
+  const [items, setItems] = useState<SalesItem[]>(d.items);
+  const [qty, setQty] = useState<Record<string, number>>(() => Object.fromEntries(have.filter((x) => d.items.some((i) => i.variantId === x.item.variantId)).map((x) => [x.item.variantId, x.qty])));
+  const [find, setFind] = useState("");
+  // The card list is capped, so ask for every option of this design.
+  useEffect(() => { void sales.items(s.team.id, d.designNo || d.name).then((all) => { const mine = all.filter((i) => (i.designNo || i.name) === d.key); if (mine.length > d.items.length) setItems(mine); }, () => undefined); }, [s.team.id, d]);
+  const shown = items.filter((i) => !find.trim() || `${i.colour} ${i.size}`.toLowerCase().includes(find.trim().toLowerCase()));
+  const set = (id: string, n: number) => setQty((c) => ({ ...c, [id]: Math.max(0, n) }));
+  const total = Object.values(qty).reduce((a, n) => a + (n > 0 ? 1 : 0), 0);
+  return (
+    <Modal title={d.name} wide onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn disabled={total === 0} onClick={() => onApply(items.filter((i) => (qty[i.variantId] ?? 0) > 0).map((i) => ({ item: i, qty: qty[i.variantId]! })))}>Add {total || ""} {total === 1 ? "option" : "options"} to bill</Btn></>}>
+      <p className="sub" style={{ margin: 0 }}>{d.designNo && `${d.designNo} · `}Choose the colours and sizes the customer wants, then set the metres for each.</p>
+      {items.length > 8 && <SearchBox value={find} onChange={setFind} placeholder="Find a colour or size" />}
+      <ul className="optlist" aria-label="Options">
+        {shown.map((i) => (
+          <li key={i.variantId} data-on={(qty[i.variantId] ?? 0) > 0}>
+            <Swatch hex={i.hex ?? "#DDD0B6"} size={36} />
+            <span className="ol-name"><b>{[i.colour, i.size].filter(Boolean).join(" · ") || i.sku}</b><small>{rs(i.rate)} per m · {i.stock > 0 ? `${i.stock} in stock` : "Out of stock"}</small></span>
+            <span className="stepper">
+              <button type="button" aria-label={`Less ${i.colour} ${i.size}`} onClick={() => set(i.variantId, (qty[i.variantId] ?? 0) - 1)} disabled={(qty[i.variantId] ?? 0) === 0}>−</button>
+              <input aria-label={`Metres of ${i.colour} ${i.size}`} type="number" min={0} inputMode="decimal" value={qty[i.variantId] ?? 0} onChange={(e) => set(i.variantId, Number(e.target.value) || 0)} />
+              <button type="button" aria-label={`More ${i.colour} ${i.size}`} onClick={() => set(i.variantId, (qty[i.variantId] ?? 0) + 1)}>+</button>
+            </span>
+          </li>))}
+        {shown.length === 0 && <li className="ol-empty">No option matches.</li>}
+      </ul>
+    </Modal>
   );
 }

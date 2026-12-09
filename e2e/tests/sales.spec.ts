@@ -247,6 +247,38 @@ test("point of sale: tap products, GST is included in the price, pay and print t
   expect(inv!.lines[0]!.rate).toBeCloseTo(148 / 1.05, 3);
 });
 
+test("point of sale: a design with options is one card, and its colours are picked and added together", async ({ page }) => {
+  await boot(page);
+  const v = (id: string, colour: string, size: string, o: object = {}) => ({ variantId: id, sku: id, label: `${colour} ${size}`, designNo: "AK-1", name: "Anarkali", colour, size, hex: "#B03060", rate: 500, taxPct: 5, stock: 12, thumbUrl: null, colourImage: false, ...o });
+  await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [v("a1", "Red", "S"), v("a2", "Red", "M"), v("a3", "Blue", "S", { rate: 600 }), { ...v("k1", "Cream", "Free"), designNo: "KT-2", name: "Cotton Kurti" }] }));
+  await page.route("**/teams/t1/parties/search*", (r) => r.fulfill({ json: [{ ...customer, id: "w1", name: "Walk-in customer", gstin: "" }] }));
+  await page.route("**/teams/t1/accounts", (r) => r.fulfill({ json: [] }));
+  await page.goto("/app/pos");
+  // 3 Anarkali options + 1 Kurti = 2 cards, not 4.
+  await expect(page.getByRole("button", { name: /Choose options for Anarkali/ })).toBeVisible();
+  await expect(page.getByText("3 options")).toBeVisible();
+  await expect(page.getByText("₹500 to ₹600 per m")).toBeVisible();
+  await expect(page.locator(".sl-pos .tile")).toHaveCount(2);
+  await page.getByRole("button", { name: /Choose options for Anarkali/ }).click();
+  const dlg = page.getByRole("dialog", { name: "Anarkali" });
+  await expect(dlg.getByRole("listitem")).toHaveCount(3);
+  await expect(dlg.getByRole("button", { name: /Add .* to bill/ })).toBeDisabled();
+  await shot(page, "POS-Options");
+  await dlg.getByLabel("Metres of Red S").fill("3");
+  await dlg.getByRole("button", { name: "More Blue S" }).click();
+  await dlg.getByRole("button", { name: "More Blue S" }).click();
+  await dlg.getByRole("button", { name: "Add 2 options to bill" }).click();
+  await expect(dlg).toBeHidden();
+  await expect(page.getByLabel("Quantity of Anarkali Red")).toHaveValue("3");
+  await expect(page.getByLabel("Quantity of Anarkali Blue")).toHaveValue("2");
+  // A design with a single option is added straight away.
+  await page.getByRole("button", { name: "Add Cotton Kurti Cream" }).click();
+  await expect(page.getByLabel("Quantity of Cotton Kurti Cream")).toHaveValue("1");
+  // Opening the picker again shows what is already on the bill.
+  await page.getByRole("button", { name: /Choose options for Anarkali/ }).click();
+  await expect(page.getByRole("dialog", { name: "Anarkali" }).getByLabel("Metres of Red S")).toHaveValue("3");
+});
+
 test("order page: invoice and deliver in one click, then receive payment, without leaving the page", async ({ page }) => {
   await boot(page);
   let invoiced = false; let convertBody: unknown; let payBody: Record<string, unknown> | undefined;
