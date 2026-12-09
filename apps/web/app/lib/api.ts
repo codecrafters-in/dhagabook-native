@@ -1,6 +1,6 @@
 import type { DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, DayBook, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
-import type { WhatsappStatus } from "@dhagabook/shared";
+import type { WhatsappConversation, WhatsappStatus, WhatsappThread } from "@dhagabook/shared";
 import type { StockMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferRow } from "@dhagabook/shared";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -254,6 +254,17 @@ export const whatsapp = {
   saveSecret: (tid: string, appSecret: string) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/secret`, { method: "PUT", body: { appSecret }, auth: true }),
   disconnect: (tid: string) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/connection`, { method: "DELETE", auth: true }),
   test: (tid: string, to: string) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/test`, { body: { to }, auth: true }).then(refusal),
+  chats: (tid: string, q = "", before?: string) => api<{ items: WhatsappConversation[]; next: string | null }>(`/teams/${tid}/whatsapp/conversations?q=${encodeURIComponent(q)}${before ? `&before=${encodeURIComponent(before)}` : ""}`, { auth: true }),
+  unread: (tid: string) => api<{ unread: number }>(`/teams/${tid}/whatsapp/unread`, { auth: true }),
+  thread: (tid: string, peer: string) => api<WhatsappThread>(`/teams/${tid}/whatsapp/conversations/${peer}`, { auth: true }),
+  markRead: (tid: string, peer: string) => api(`/teams/${tid}/whatsapp/conversations/${peer}/read`, { method: "POST", auth: true }),
+  optOut: (tid: string, peer: string, out: boolean) => api(`/teams/${tid}/whatsapp/conversations/${peer}/optout`, { method: "PUT", body: { out }, auth: true }),
+  reply: (tid: string, peer: string, body: { text: string; file?: { filename: string; mime: string; base64: string } }) => api<WhatsappThread>(`/teams/${tid}/whatsapp/conversations/${peer}/messages`, { body, auth: true }),
+  mediaUrl: async (tid: string, id: string): Promise<string> => {
+    const t = tokens.get(); const r = await fetch(`${API_URL}/teams/${tid}/whatsapp/media/${id}`, { headers: { authorization: `Bearer ${t?.accessToken ?? ""}` } });
+    if (!r.ok) throw new ApiError(r.status, "Could not open the file");
+    return URL.createObjectURL(await r.blob());
+  },
   send: (tid: string, body: { to: string; text: string; pdf?: { filename: string; base64: string } }) => api<WhatsappStatus>(`/teams/${tid}/whatsapp/send`, { body, auth: true }).then(refusal),
 };
 export const sales = {

@@ -1143,3 +1143,29 @@ tr.rowlink:hover td{background:var(--g-t)}
 .wa-list .wl-tick{grid-column:2;text-align:end;align-self:start}
 .wa-list .wl-err{grid-column:1/-1;font-size:12px;color:#B42318}
 .wa-list li[data-dir=in] .wl-msg{background:var(--th);border-radius:12px;padding:8px 10px;justify-self:start}
+
+/* WhatsApp chats */
+.ch-wrap{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;align-items:start}
+.ch-list,.ch-pane{background:#fff;border:1px solid var(--line);border-radius:16px;min-width:0}
+.ch-list{padding:10px;max-height:calc(100vh - 190px);overflow:auto}.ch-list ul{list-style:none;margin:8px 0 0;padding:0}
+.ch-search{width:100%;min-height:40px;border:1px solid var(--line);border-radius:10px;padding:0 12px;font:inherit}
+.ch-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:10px;border-radius:12px;text-decoration:none;color:inherit;position:relative;min-height:56px}
+.ch-row:hover,.ch-row.on{background:var(--th)}.ch-name{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ch-last{grid-column:1;color:var(--mut);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ch-unread{grid-column:2;grid-row:2;background:#0B6B4F;color:#fff;border-radius:999px;font-size:12px;font-weight:700;min-width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
+.ch-pane{min-height:420px;display:flex;flex-direction:column}.ch-back{display:none}
+.ch-thread{display:flex;flex-direction:column;min-height:0;flex:1}
+.ch-head{padding:12px 16px;border-bottom:1px solid var(--line)}.ch-link{margin-inline-start:10px;font-size:13px;text-decoration:underline}
+.ch-msgs{padding:14px 16px;display:flex;flex-direction:column;gap:8px;overflow:auto;max-height:calc(100vh - 380px);min-height:240px}
+.ch-b{max-width:78%;padding:8px 12px;border-radius:14px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
+.ch-b.in{background:var(--th);align-self:flex-start}.ch-b.out{background:#DCF1E6;align-self:flex-end}
+.ch-meta{color:var(--mut);font-size:11px;align-self:flex-end}.ch-img{max-width:100%;max-height:260px;border-radius:10px}
+.ch-file{display:inline-flex;gap:6px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px 10px;font:inherit;min-height:36px}
+.ch-win{margin:0;padding:8px 16px;font-size:12px;color:var(--mut);border-top:1px solid var(--line)}.ch-win.closed{background:#FFF4DB;color:#6B4A00}
+.ch-err{margin:0;padding:8px 16px;color:#B42318;font-size:13px}
+.ch-form{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);align-items:center}
+.ch-attach{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:12px;cursor:pointer}
+.ch-in{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}.ch-in input{width:100%;min-height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;font:inherit}
+.ch-chip{font-size:12px;background:var(--th);border-radius:999px;padding:2px 10px;align-self:flex-start;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ch-chip button{border:0;background:none;margin-inline-start:6px;cursor:pointer;min-width:24px}
+@media(max-width:800px){.ch-wrap{grid-template-columns:minmax(0,1fr)}.ch-wrap .ch-pane{display:none}.ch-wrap.open .ch-list{display:none}.ch-wrap.open .ch-pane{display:flex}
+.ch-back{display:inline-flex;align-items:center;gap:4px;padding:10px 14px;text-decoration:none;color:inherit;font-weight:600;border-bottom:1px solid var(--line)}.ch-back svg{transform:rotate(90deg)}.ch-list{max-height:none}.ch-msgs{max-height:55vh}.ch-b{max-width:88%}}
