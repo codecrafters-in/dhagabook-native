@@ -25,5 +25,6 @@ export class PurchaseOrdersController {
   @TenantResource() @Can("purchase", "edit") @Put("purchase/orders/:poId") update(@Req() r: AuthedRequest, @Param("poId", uuid) id: string, @Body() b: unknown) { return this.orders.update(ctx(r), id, parse(PurchaseOrderSchema, b)); }
   @TenantResource() @Can("purchase", "edit") @Post("purchase/orders/:poId/receive") @HttpCode(201) receive(@Req() r: AuthedRequest, @Headers("idempotency-key") k: string | undefined, @Param("poId", uuid) id: string, @Body() b: unknown) { return this.orders.receive(ctx(r), id, key(k), parse(PoReceiveSchema, b)); }
   @TenantResource() @Can("purchase", "create") @Post("purchase/orders/:poId/bill") @HttpCode(201) convert(@Req() r: AuthedRequest, @Headers("idempotency-key") k: string | undefined, @Param("poId", uuid) id: string, @Body() b: unknown) { return this.orders.convert(ctx(r), id, key(k), parse(PoConvertSchema, b)); }
+  @TenantResource() @Can("purchase", "delete") @Get("purchase/orders/:poId/delete-check") deleteCheck(@Param("poId", uuid) id: string) { return this.orders.deleteCheck(id); }
   @TenantResource() @Can("purchase", "delete") @Post("purchase/orders/:poId/cancel") @HttpCode(200) cancel(@Req() r: AuthedRequest, @Param("poId", uuid) id: string, @Body() b: unknown) { return this.orders.cancel(ctx(r), id, parse(PoCancelSchema, b).reason); }
 }

@@ -9,6 +9,7 @@ import { downloadCsv } from "../../lib/csv";
 import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, TabsBar, Tbl, SkelRows } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
+import { BulkDelete } from "../../components/delete-flow";
 import { FilterMenu, PERIODS, RowMenu, StatusChip, fmtDay, periodRange, useVendors, type Period, rupee } from "./bits";
 
 const TABS = [{ id: "all", label: "All" }, { id: "sent", label: "Ordered" }, { id: "part_received", label: "Part received" }, { id: "received", label: "Received" }];
@@ -39,7 +40,9 @@ export default function PurchaseOrders() {
     const pick = sel.size ? rows.filter((r) => sel.has(r.id)) : rows;
     downloadCsv("purchase-orders.csv", [["Order", "Date", "Vendor", "Expected", "Qty", "Amount", "Status"], ...pick.map((r) => [r.number, r.date, r.partyName, r.expectedDate ?? "", r.qty, r.total, r.status])]);
   };
-  const canEdit = s.can("purchase", "edit");
+  const canEdit = s.can("purchase", "edit"), canDel = s.can("purchase", "delete");
+  const [bulk, setBulk] = useState(false);
+  const pickedPo = rows.filter((r) => sel.has(r.id) && r.status !== "cancelled");
 
   return (
     <>
@@ -54,6 +57,7 @@ export default function PurchaseOrders() {
           <FilterMenu label="All vendors" value={vendor} options={[{ id: "all", label: "All vendors" }, ...vendors.map((v) => ({ id: v.id, label: v.name }))]} onChange={setVendor} />
         </div>
         <div className="grp">
+          {canDel && pickedPo.length > 0 && <Btn kind="secondary" onClick={() => setBulk(true)}>Cancel {pickedPo.length} selected</Btn>}
           <Btn kind="secondary" icon="download" onClick={exportCsv} disabled={rows.length === 0}>Export</Btn>
           <button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button>
         </div>
@@ -68,10 +72,13 @@ export default function PurchaseOrders() {
               <td><Link className="num" href={`/app/purchase-orders/${r.id}`}>{r.number}</Link></td>
               <td>{fmtDay(r.date)}</td><td>{r.partyName}</td><td>{fmtDay(r.expectedDate)}</td>
               <td className="r">{r.qty.toLocaleString("en-IN")}</td><td className="r">{rupee(r.total)}</td><td><StatusChip status={r.status} /></td>
-              <RowMenu items={[{ label: "Open", href: `/app/purchase-orders/${r.id}` }, canEdit && (r.status === "draft" || r.status === "sent") && { label: "Edit", href: `/app/purchase-orders/${r.id}/edit` }]} />
+              <RowMenu items={[{ label: "Open", href: `/app/purchase-orders/${r.id}` }, canEdit && (r.status === "draft" || r.status === "sent") && { label: "Edit", href: `/app/purchase-orders/${r.id}/edit` }, canDel && r.status !== "cancelled" && { label: "Cancel order", href: `/app/purchase-orders/${r.id}?cancel=1` }]} />
             </tr>))}
       </Tbl>
       {pg.node}
+      {bulk && <BulkDelete title={`Cancel ${pickedPo.length} purchase ${pickedPo.length === 1 ? "order" : "orders"}?`} noun="order" needReason hint="Orders with goods received or a vendor bill are left alone."
+        items={pickedPo.map((o) => ({ id: o.id, name: o.number }))} check={async (id) => (await purchaseOrders.deleteCheck(s.team.id, id)).blockers}
+        remove={async (id, reason) => { await purchaseOrders.cancel(s.team.id, id, reason); }} onClose={() => setBulk(false)} onDone={() => { setSel(new Set()); setItems(null); void load(); }} />}
     </>
   );
 }

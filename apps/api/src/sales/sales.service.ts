@@ -210,10 +210,11 @@ export class SalesService {
 
   /** What still depends on this document. Deleting is refused until each one is deleted or cancelled first. */
   async deleteCheck(id: string): Promise<{ blockers: { text: string; href: string }[] }> {
-    const d = await this.db.one<{ kind: DocKind; book: Book; status: string; pair_id: string | null }>("SELECT kind, book, status, pair_id FROM sales_docs WHERE id = $1", [id]);
+    const d = await this.db.one<{ kind: DocKind; book: Book; status: string; pair_id: string | null; fulfil: string }>("SELECT kind, book, status, pair_id, fulfil_status AS fulfil FROM sales_docs WHERE id = $1", [id]);
     if (!d) throw new NotFoundException();
     const base: Record<DocKind, [string, string]> = { quotation: ["quotation", "/app/quotations"], order: ["order", "/app/sales-orders"], invoice: ["invoice", "/app/invoices"], bill: ["bill", "/app/vendor-bills"], credit_note: ["credit note", "/app/credit-notes"], debit_note: ["debit note", "/app/debit-notes"] } as Record<DocKind, [string, string]>;
     const out: { text: string; href: string }[] = [];
+    if (d.kind === "order" && d.status === "confirmed" && d.fulfil === "delivered") out.push({ text: "This order is marked Delivered. Set it back to To pack (cancel the delivery) first.", href: `/app/sales-orders/${id}` });
     const kids = await this.db.q<{ id: string; kind: DocKind; number: string }>("SELECT id, kind, number FROM sales_docs WHERE parent_id = $1 AND status <> 'cancelled' ORDER BY created_at", [id]);
     for (const k of kids) { const [w, h] = base[k.kind]; out.push({ text: `The ${w} ${k.number} was made from this. Go there and delete it first.`, href: `${h}/${k.id}` }); }
     if (d.kind === "invoice" || d.kind === "bill") {
@@ -281,9 +282,11 @@ export class SalesService {
         const lines = await this.db.q<{ variantId: string; qty: number }>(`SELECT variant_id AS "variantId", qty FROM sales_lines WHERE doc_id = $1`, [id]);
         await this.stock.postSale(d.kind === "bill" ? "purchase_return" : "return", ctx.userId, d.godown_id, lines, d.kind === "bill" ? "Bill cancelled" : "Invoice cancelled");
       }
-      if (d.parent_id) await this.db.q("UPDATE sales_docs SET status = 'confirmed' WHERE id = $1 AND kind = 'order' AND NOT EXISTS (SELECT 1 FROM sales_docs i WHERE i.parent_id = $1 AND i.kind = 'invoice' AND i.status <> 'cancelled' AND i.id <> $2)", [d.parent_id, id]);
+      if (d.parent_id) await this.db.q("UPDATE sales_docs SET status = 'confirmed', fulfil_status = 'to_pack' WHERE id = $1 AND kind = 'order' AND NOT EXISTS (SELECT 1 FROM sales_docs i WHERE i.parent_id = $1 AND i.kind = 'invoice' AND i.status <> 'cancelled' AND i.id <> $2)", [d.parent_id, id]);
     } else if (!inChain && (d.status === "converted" || d.status === "invoiced")) throw new ConflictException("This document has already been used");
     await this.db.q("UPDATE sales_docs SET status = 'cancelled', cancel_reason = $2 WHERE id = $1", [id, reason]);
+    // A quotation whose order was cancelled is open again: it can be converted again or deleted on its own.
+    if (d.kind === "order" && d.parent_id) await this.db.q("UPDATE sales_docs SET status = 'draft' WHERE id = $1 AND kind = 'quotation' AND status = 'converted' AND NOT EXISTS (SELECT 1 FROM sales_docs o WHERE o.parent_id = $1 AND o.status <> 'cancelled')", [d.parent_id]);
     await this.audit.log(ctx.teamId, ctx.userId, "cancel", d.kind, id, reason, d.book);
     return this.get(id, ctx);
   }

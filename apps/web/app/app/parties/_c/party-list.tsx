@@ -7,6 +7,9 @@ import { ApiError, parties } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
 import { useDebounced } from "../../../components/use-debounced";
 import { Btn, Card, Empty, Ico, Kpi, LinkBtn, PageHead, SearchBox, Sel, Tbl } from "../../../components/ds";
+import { RowMenu } from "../../../components/acct-ui";
+import { DeleteParty } from "../../../components/delete-party";
+import { BulkDelete } from "../../../components/delete-flow";
 import { useSession } from "../../session";
 import { maskGstin, rupee, shortDate } from "./fmt";
 
@@ -25,7 +28,7 @@ export function PartyList({ kind }: { kind: PartyKind }) {
   const pg = usePager(items ?? [], !!next, () => (next ? run(next) : undefined));
   const [sum, setSum] = useState<PartySummary | null>(null), [agents, setAgents] = useState<PartyRow[]>([]);
   const [error, setError] = useState<string>();
-  const [sel, setSel] = useState<string[]>([]);
+  const [sel, setSel] = useState<string[]>([]), [drop, setDrop] = useState<{ id: string; name: string } | null>(null), [bulk, setBulk] = useState(false);
   const ac = useRef<AbortController | null>(null);
   const run = useCallback(async (cursor?: string) => {
     ac.current?.abort(); const a = (ac.current = new AbortController());
@@ -77,12 +80,14 @@ export function PartyList({ kind }: { kind: PartyKind }) {
               <td><input type="checkbox" aria-label="Select row" checked={sel.includes(p.id)} onChange={(e) => setSel(e.target.checked ? [...sel, p.id] : sel.filter((x) => x !== p.id))} /></td>
               <td className="b"><Link href={`/app/parties/${p.id}`}>{p.name}</Link></td>
               {cells(p).map((v, i) => <td key={i} className={i + 1 >= rightFrom ? "r" : undefined}>{v}</td>)}
-              <td><Link className="iconbtn" aria-label="Row actions" href={`/app/parties/${p.id}/edit`}><Ico n="more" /></Link></td>
+              <td><RowMenu items={[...(s.can("parties", "edit") ? [{ label: "Edit", href: `/app/parties/${p.id}/edit` }] : [{ label: "Open", href: `/app/parties/${p.id}` }]), ...(s.can("parties", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop({ id: p.id, name: p.name }) }] : [])]} /></td>
             </tr>
           ))}
         </Tbl>
       )}
-      {pick.length > 0 && <p className="sub">{pick.length} selected</p>}
+      {pick.length > 0 && <p className="sub">{pick.length} selected{s.can("parties", "delete") && <> <Btn kind="secondary" onClick={() => setBulk(true)}>Delete {pick.length} selected</Btn></>}</p>}
+      {drop && <DeleteParty tid={s.team.id} id={drop.id} name={drop.name} onClose={() => setDrop(null)} onDone={() => { setDrop(null); void run(); }} />}
+      {bulk && <BulkDelete title={`Delete ${pick.length} ${pick.length === 1 ? c.one : c.title.toLowerCase()}?`} noun={c.one} items={pick.map((p) => ({ id: p.id, name: p.name }))} check={async (id) => (await parties.deleteCheck(s.team.id, id)).blockers} remove={(id) => parties.remove(s.team.id, id)} hint="Those with documents, balances or open orders are left alone." onClose={() => setBulk(false)} onDone={() => { setSel([]); void run(); }} />}
       {pg.node}
     </>
   );

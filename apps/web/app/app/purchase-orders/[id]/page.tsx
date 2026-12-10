@@ -1,13 +1,14 @@
 "use client";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { whatsappLink, type Company, type PartyDetail, type PurchaseOrder, type SalesDoc } from "@dhagabook/shared";
+import { whatsappLink, type Company, type DeleteBlocker, type PartyDetail, type PurchaseOrder, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, api, parties, sales, settings } from "../../../lib/api";
 import { QuickPay } from "../../../components/quick-pay";
 import { purchaseOrders } from "../../../lib/api-purchase";
 import { Area, Btn, Card, Input, LinkBtn, PageHead, Sel, SkelBlock } from "../../../components/ds";
 import { useSession } from "../../session";
 import { StatusChip, fmtDay, rupee } from "../bits";
+import { Blockers } from "../../../components/delete-flow";
 import { PoPaper } from "../po-paper";
 import { downloadBlob, paperToPdf } from "../../../lib/pdf";
 
@@ -29,7 +30,10 @@ export default function PurchaseOrderView() {
   const key = useRef(crypto.randomUUID());
   const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : "Could not reach the server. Try again.");
   const load = useCallback(() => purchaseOrders.get(s.team.id, id).then((p) => { setPo(p); setGodown((g) => g || p.godownId || ""); }, fail), [s.team.id, id]);
+  const [stop, setStop] = useState<DeleteBlocker[] | null>(null);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (mode === "cancel") void purchaseOrders.deleteCheck(s.team.id, id).then((r) => setStop(r.blockers), () => setStop([])); }, [mode, s.team.id, id]);
+  useEffect(() => { if (po && po.status !== "cancelled" && new URLSearchParams(window.location.search).get("cancel") === "1") setMode("cancel"); }, [po?.status]);
   useEffect(() => { void api<{ id: string; name: string }[]>(`/teams/${s.team.id}/masters/godowns`, { auth: true }).then((g) => { setGodowns(g); setGodown((c) => c || g[0]?.id || ""); }, () => undefined); }, [s.team.id]);
 
   const open = (m: Mode) => {
@@ -109,8 +113,9 @@ export default function PurchaseOrderView() {
       )}
       {mode === "cancel" && (
         <Card title="Cancel this order">
+          {stop && stop.length > 0 && <Blockers list={stop} title="This cannot be cancelled yet. Do these first" />}
           <div style={{ marginTop: 12, maxWidth: 480 }}><Area label="Reason" rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
-          <p style={{ margin: "16px 0 0", display: "flex", gap: 8 }}><Btn kind="danger" busy={busy} disabled={reason.trim().length < 3} onClick={() => run(() => purchaseOrders.cancel(s.team.id, po.id, reason.trim()))}>Cancel order</Btn><Btn kind="secondary" onClick={() => setMode("")}>Keep order</Btn></p>
+          <p style={{ margin: "16px 0 0", display: "flex", gap: 8 }}><Btn kind="danger" busy={busy} disabled={reason.trim().length < 3 || stop === null || stop.length > 0} onClick={() => run(() => purchaseOrders.cancel(s.team.id, po.id, reason.trim()))}>Cancel order</Btn><Btn kind="secondary" onClick={() => setMode("")}>Keep order</Btn></p>
         </Card>
       )}
       <div className="sl-form">

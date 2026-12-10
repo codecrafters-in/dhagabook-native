@@ -112,9 +112,24 @@ export class PurchaseOrdersService {
     return { billId: bill.id, order: await this.get(id) };
   }
 
+  /** What stops this order from being cancelled: a bill made from it, or goods already received. */
+  async deleteCheck(id: string): Promise<{ blockers: { text: string; href: string; step?: number }[] }> {
+    const o = await this.db.one<{ status: string; number: string; bill_id: string | null; qty: number }>("SELECT o.status, o.number, o.bill_id, coalesce((SELECT sum(l.received_qty) FROM purchase_order_lines l WHERE l.po_id = o.id), 0)::int AS qty FROM purchase_orders o WHERE o.id = $1", [id]);
+    if (!o) throw new NotFoundException();
+    const out: { text: string; href: string; step?: number }[] = [];
+    if (o.bill_id) {
+      const b = await this.db.one<{ number: string; status: string }>("SELECT number, status FROM sales_docs WHERE id = $1", [o.bill_id]);
+      if (b && b.status !== "cancelled") out.push({ step: 1, text: `Vendor bill ${b.number} was made from this order. Cancel it first.`, href: `/app/vendor-bills/${o.bill_id}` });
+    }
+    if (o.status === "part_received" || o.status === "received") out.push({ step: 2, text: `${o.qty.toLocaleString("en-IN")} received into stock against this order. Reverse that stock under Stock first, then the order can be closed.`, href: "/app/stock" });
+    return { blockers: out };
+  }
+
   async cancel(ctx: Ctx, id: string, reason: string): Promise<PurchaseOrder> {
     const o = await this.lock(id);
     if (o.status === "cancelled") throw new ConflictException("Already cancelled");
+    const stop = (await this.deleteCheck(id)).blockers[0];
+    if (stop) throw new ConflictException(stop.text);
     if (o.status !== "draft" && o.status !== "sent") throw new ConflictException("Goods have been received against this order");
     await this.db.q("UPDATE purchase_orders SET status = 'cancelled', cancel_reason = $2 WHERE id = $1", [id, reason]);
     await this.audit.log(ctx.teamId, ctx.userId, "cancel", "purchase_order", id, reason, "gst");

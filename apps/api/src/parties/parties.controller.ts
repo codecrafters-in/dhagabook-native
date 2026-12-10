@@ -39,6 +39,7 @@ export class PartiesController {
 
   @TenantResource() @Can("parties", "view") @Get("parties/:partyId") get(@Param("partyId", uuid) id: string) { return this.parties.get(id); }
   @TenantResource() @Can("parties", "edit") @Patch("parties/:partyId") update(@Req() r: AuthedRequest, @Param("partyId", uuid) id: string, @Body() b: unknown) { return this.parties.update(id, parse(PartyPatchSchema, b) as never, r.auth.teamId!, !!r.auth.ch); }
+  @TenantResource() @Can("parties", "delete") @Get("parties/:partyId/delete-check") deleteCheck(@Param("partyId", uuid) id: string) { return this.parties.deleteCheck(id); }
   @TenantResource() @Can("parties", "delete") @Delete("parties/:partyId") @HttpCode(204) async remove(@Param("partyId", uuid) id: string) { await this.parties.remove(id); }
 
   @TenantResource() @Can("parties", "create") @Post("parties/:partyId/openings")
