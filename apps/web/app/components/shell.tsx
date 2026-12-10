@@ -75,7 +75,7 @@ const NEW_ITEMS: { href: string; label: string; icon: IconName; mod?: Module }[]
   { href: "/app/invoices/new", label: "New invoice", icon: "receipt", mod: "sales" }, { href: "/app/quotations/new", label: "New quotation", icon: "edit", mod: "sales" },
   { href: "/app/vendor-bills/new", label: "New vendor bill", icon: "cart", mod: "purchase" }, { href: "/app/products/new", label: "Add product", icon: "box", mod: "products" },
   { href: "/app/parties/new", label: "Add party", icon: "users", mod: "parties" }, { href: "/app/payments/new", label: "Receive payment", icon: "wallet", mod: "payments" },
-  { href: "/app/expenses", label: "Add expense", icon: "tag", mod: "payments" }, { href: "/app/barcode-labels", label: "Print labels", icon: "barcode", mod: "products" },
+  { href: "/app/expenses/new", label: "Add expense", icon: "tag", mod: "payments" }, { href: "/app/barcode-labels", label: "Print labels", icon: "barcode", mod: "products" },
 ];
 
 export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSignOut: () => void; onMenu: () => void }) {
