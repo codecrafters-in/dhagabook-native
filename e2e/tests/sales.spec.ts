@@ -445,6 +445,24 @@ test("invoice: Download PDF makes a real PDF, and the print view shows the bill"
   await expect(page.locator(".sl-inv").getByText("INV-0451").first()).toBeVisible();
 });
 
+test("invoice print: amount in words, balance due, bank details and a UPI QR for what is still owed; Print opens the print sheet at once", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/company", (r) => r.fulfill({ json: { legalName: "Shree Ganesh Textiles", gstin: "24ABCDE1234F1Z6", address: "Ring Road", city: "Surat", state: "Gujarat", pincode: "395002", phone: "+91 261 000 0000", email: "", fyStartMonth: 4, bankName: "State Bank of India", bankHolder: "Shree Ganesh Textiles", bankAccount: "00112233445", bankIfsc: "SBIN0001234", upiId: "shreeganesh@sbi" } }));
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: { ...full(), paid: 1000, outstanding: 1330 } }));
+  await page.addInitScript(() => { (window as unknown as { printed: number }).printed = 0; window.print = () => { (window as unknown as { printed: number }).printed++; }; });
+  await page.goto("/app/invoices/d1/print?auto=1");
+  const paper = page.locator(".sl-inv").first();
+  await expect(paper.getByText("Amount in words:")).toBeVisible();
+  await expect(paper.getByText(/Rupees .* only/)).toBeVisible();
+  await expect(paper.getByText("Balance due")).toBeVisible();
+  await expect(paper.getByText("A/c 00112233445 · IFSC SBIN0001234")).toBeVisible();
+  await expect(paper.getByAltText(/Scan to pay/)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
+  await page.goto("/app/invoices/d1/print");
+  await expect(page.locator(".sl-inv").first()).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(0);
+});
+
 test("share on WhatsApp sends the PDF file itself where the device can share files", async ({ page }) => {
   await boot(page);
   await page.addInitScript(() => {

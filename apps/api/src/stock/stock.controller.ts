@@ -10,7 +10,7 @@ import { StockService } from "./stock.service";
 const uuid = new ParseUUIDPipe();
 const LevelQuery = z.object({ godownId: z.string().uuid().optional(), q: z.string().trim().max(60).optional(), cursor: z.string().max(500).optional(), limit: z.coerce.number().int().min(1).max(200).default(50) });
 
-const OverviewQuery = z.object({ godownId: z.string().uuid().optional(), q: z.string().trim().max(60).optional(), categoryId: z.string().uuid().optional(), below: z.enum(["1", "0"]).optional(), offset: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(200).default(100) });
+const OverviewQuery = z.object({ godownId: z.string().uuid().optional(), q: z.string().trim().max(60).optional(), categoryId: z.string().uuid().optional(), below: z.enum(["1", "0"]).optional(), slow: z.enum(["1", "0"]).optional(), offset: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(200).default(100) });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional();
 const TransferQuery = z.object({ status: z.enum(["transit", "received"]).optional(), from: z.string().uuid().optional(), to: z.string().uuid().optional(), fromDate: day, toDate: day, q: z.string().trim().max(30).optional() });
 const RollQuery = z.object({ kind: z.enum(["roll", "cut"]).optional(), godownId: z.string().uuid().optional(), productId: z.string().uuid().optional(), free: z.enum(["1", "0"]).optional(), q: z.string().trim().max(60).optional() });
@@ -26,7 +26,7 @@ export class StockController {
   @TenantResource() @Can("stock", "view") @Get("stock/docs/:docId") doc(@Param("docId", uuid) id: string) { return this.stock.doc(id); }
   @TenantResource() @Can("stock", "view") @Get("stock/ledger/:vid") ledger(@Param("vid", uuid) id: string) { return this.stock.ledger(id); }
 
-  @TenantResource() @Can("stock", "view") @Get("stock/overview") overview(@Query() q: unknown) { const f = parse(OverviewQuery, q); return this.stock.overview({ ...f, below: f.below === "1" }); }
+  @TenantResource() @Can("stock", "view") @Get("stock/overview") overview(@Query() q: unknown) { const f = parse(OverviewQuery, q); return this.stock.overview({ ...f, below: f.below === "1", slow: f.slow === "1" }); }
   @TenantResource() @Can("stock", "edit") @Put("stock/alerts/:vid") alert(@Param("vid", uuid) id: string, @Body() b: unknown) { return this.stock.setAlert(id, parse(AlertSchema, b).below); }
   @TenantResource() @Can("stock", "view") @Get("stock/variants") variants(@Query("q") q?: string, @Query("godownId") g?: string, @Query("variantId") v?: string) { const id = (x?: string) => (x && /^[0-9a-f-]{36}$/i.test(x) ? x : undefined); return this.stock.variants((q ?? "").slice(0, 60), id(g), id(v)); }
   @TenantResource() @Can("stock", "view") @Get("stock/transfers") transfers(@Query() q: unknown) { return this.stock.transfers(parse(TransferQuery, q)); }

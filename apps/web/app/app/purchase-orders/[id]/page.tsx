@@ -9,6 +9,7 @@ import { Area, Btn, Card, Input, LinkBtn, PageHead, Sel, SkelBlock } from "../..
 import { useSession } from "../../session";
 import { StatusChip, fmtDay, rupee } from "../bits";
 import { PoPaper } from "../po-paper";
+import { downloadBlob, paperToPdf } from "../../../lib/pdf";
 
 type Mode = "" | "receive" | "cancel";
 
@@ -79,7 +80,8 @@ export default function PurchaseOrderView() {
     <>
       <PageHead title={po.number} sub={<>{po.partyName} · <StatusChip status={po.status} /></>} crumbs={[{ href: "/app/purchase-orders", label: "Purchase orders" }, { label: po.number }]}>
         {canEdit && (po.status === "draft" || po.status === "sent") && <LinkBtn kind="secondary" icon="edit" href={`/app/purchase-orders/${po.id}/edit`}>Edit</LinkBtn>}
-        <LinkBtn kind="secondary" href={`/app/purchase-orders/${po.id}/print`}>Print</LinkBtn>
+        <LinkBtn kind="secondary" href={`/app/purchase-orders/${po.id}/print?auto=1`}>Print</LinkBtn>
+        <Btn kind="secondary" icon="download" onClick={() => void paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]).then((b) => downloadBlob(b, `${po.number.replace(/[^\w.-]+/g, "-")}.pdf`), () => setError("Could not make the PDF. Try Print, then Save as PDF."))}>Download PDF</Btn>
         <a className="btn" target="_blank" rel="noreferrer" href={whatsappLink(vendorPhone, msg)}>Send to vendor on WhatsApp</a>
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}

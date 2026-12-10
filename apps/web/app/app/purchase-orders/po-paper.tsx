@@ -1,21 +1,23 @@
 "use client";
 import type { Company, PartyDetail, PurchaseOrder } from "@dhagabook/shared";
 import { fmtDay, rupee } from "./bits";
+import { useSession } from "../session";
 
 const n2 = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** The purchase order as it is printed or sent to the vendor. Also the document shown on the order page. */
 export function PoPaper({ po, co, vendor }: { po: PurchaseOrder; co: Company | null; vendor: PartyDetail | null }) {
+  const team = useSession().team.name;
   const rates = [...new Set(po.lines.map((l) => l.taxPct))];
   return (
     <div className="sl-inv">
       <div className="top">
-        <div className="col2"><strong>{co?.legalName || "Your company"}</strong><span>{[co?.address, co?.city, co?.state, co?.pincode].filter(Boolean).join(", ")}</span><span>{[co?.gstin && `GSTIN ${co.gstin}`, co?.phone && `Phone ${co.phone}`].filter(Boolean).join(" · ")}</span></div>
+        <div className="col2"><strong>{co?.legalName || team}</strong><span>{[co?.address, co?.city, co?.state, co?.pincode].filter(Boolean).join(", ")}</span><span>{[co?.gstin && `GSTIN ${co.gstin}`, co?.phone && `Phone ${co.phone}`].filter(Boolean).join(" · ")}</span></div>
         <div className="col2 r"><strong>PURCHASE ORDER</strong><span>{po.number} · {fmtDay(po.date)}</span>{po.expectedDate && <span>Expected {fmtDay(po.expectedDate)}</span>}</div>
       </div>
       <div className="two2">
         <div className="col2"><span className="k">VENDOR</span><strong>{po.partyName}</strong><span>{[vendor?.address, vendor?.city].filter(Boolean).join(", ")}</span>{vendor?.gstin && <span>GSTIN {vendor.gstin}</span>}{vendor?.phone && <span>Phone {vendor.phone}</span>}</div>
-        <div className="col2"><span className="k">DELIVER TO</span><strong>{co?.legalName || "Your company"}</strong><span>{[co?.address, co?.city, co?.pincode].filter(Boolean).join(", ")}</span></div>
+        <div className="col2"><span className="k">DELIVER TO</span><strong>{co?.legalName || team}</strong><span>{[co?.address, co?.city, co?.pincode].filter(Boolean).join(", ")}</span></div>
       </div>
       <div className="tw" tabIndex={0}>
         <table className="tb" style={{ minWidth: 520 }}>

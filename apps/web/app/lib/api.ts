@@ -1,4 +1,4 @@
-import type { UndoPlan, DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, DayBook, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { ProfitLoss, UndoPlan, DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, DayBook, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 import type { WhatsappHealth, WhatsappAudienceEstimate, WhatsappBroadcast, WhatsappBroadcastDetail, AutoEvent, WhatsappAutoRule, WhatsappAutoRun, WhatsappAutoState, WhatsappConversation, WhatsappStatus, WhatsappTemplate, WhatsappThread } from "@dhagabook/shared";
 import type { StockMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferRow } from "@dhagabook/shared";
@@ -217,8 +217,8 @@ export const stock = {
   createBundle: (tid: string, body: Record<string, unknown>) => api<BundleInfo[]>(`/teams/${tid}/bundles`, { body, auth: true }),
   bundleMove: (tid: string, id: string, kind: "make" | "open", body: { godownId: string; count: number }) => api<StockDoc>(`/teams/${tid}/bundles/${id}/${kind}`, { body, auth: true }),
   archiveBundle: (tid: string, id: string, archived: boolean) => api<BundleInfo[]>(`/teams/${tid}/bundles/${id}`, { method: "PATCH", body: { archived }, auth: true }),
-  overview: (tid: string, f: { godownId?: string; q?: string; categoryId?: string; below?: boolean; offset?: number }, signal?: AbortSignal) => {
-    const qs = new URLSearchParams(Object.entries({ ...f, below: f.below ? "1" : "", offset: f.offset ? String(f.offset) : "" }).filter(([, v]) => v) as [string, string][]);
+  overview: (tid: string, f: { godownId?: string; q?: string; categoryId?: string; below?: boolean; slow?: boolean; offset?: number }, signal?: AbortSignal) => {
+    const qs = new URLSearchParams(Object.entries({ ...f, below: f.below ? "1" : "", slow: f.slow ? "1" : "", offset: f.offset ? String(f.offset) : "" }).filter(([, v]) => v) as [string, string][]);
     return api<StockOverview>(`/teams/${tid}/stock/overview?${qs}`, { auth: true, signal });
   },
   setAlert: (tid: string, variantId: string, below: number) => api(`/teams/${tid}/stock/alerts/${variantId}`, { method: "PUT", body: { below }, auth: true }),
@@ -349,6 +349,8 @@ export const payments = {
 
 export const reports = {
   dashboard: (tid: string, book: string) => api<DashboardData & DashboardExtra>(`/teams/${tid}/reports/dashboard?book=${book}`, { auth: true }),
+  purchaseByVendor: (tid: string, from: string, to: string, book: string) => api<SalesByRow[]>(`/teams/${tid}/reports/purchase-by-vendor?from=${from}&to=${to}&book=${book}`, { auth: true }),
+  profitLoss: (tid: string, from: string, to: string, book: string) => api<ProfitLoss>(`/teams/${tid}/reports/profit-loss?from=${from}&to=${to}&book=${book}`, { auth: true }),
   salesBy: (tid: string, dim: string, from: string, to: string, book: string) => api<SalesByRow[]>(`/teams/${tid}/reports/sales-by?dim=${dim}&from=${from}&to=${to}&book=${book}`, { auth: true }),
   stock: (tid: string) => api<StockSummaryDesign[]>(`/teams/${tid}/reports/stock`, { auth: true }),
   salesByDesignColour: (tid: string, from: string, to: string, book: string, categoryId?: string) => api<SalesByDesignColour[]>(`/teams/${tid}/reports/sales-by-design-colour?from=${from}&to=${to}&book=${book}${categoryId ? `&categoryId=${categoryId}` : ""}`, { auth: true }),

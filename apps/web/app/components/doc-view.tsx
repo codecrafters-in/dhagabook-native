@@ -11,6 +11,8 @@ import { MakeBill } from "../app/e-way-bill/eway-list";
 import { gst } from "../lib/ext-api";
 import { fmtDay, rs, rs2 } from "./sales-bits";
 import { downloadBlob, paperToPdf, sharePdf } from "../lib/pdf";
+import QRCode from "qrcode";
+import { rupeesInWords } from "../lib/words";
 import { useSession } from "../app/session";
 
 const NAME: Record<DocKind, [string, string, string]> = {
@@ -32,6 +34,11 @@ function Paper({ d, co }: { d: SalesDoc; co: Company | null }) {
   const rates = [...new Set(d.lines.map((l) => l.taxPct))];
   const rt = (n: number) => (rates.length === 1 ? ` ${rates[0]! / n}%` : "");
   const tag = d.book === "ch" ? "BILL" : PAPER[d.kind];
+  const due = d.kind === "invoice" && d.status !== "cancelled" ? d.outstanding : 0;
+  const upi = d.kind === "invoice" && co?.upiId && due > 0 ? `upi://pay?pa=${encodeURIComponent(co.upiId)}&pn=${encodeURIComponent(co.legalName || team)}&am=${due.toFixed(2)}&cu=INR&tn=${encodeURIComponent(d.number)}` : "";
+  const [qr, setQr] = useState("");
+  useEffect(() => { if (!upi) { setQr(""); return; } void QRCode.toDataURL(upi, { margin: 1, width: 160 }).then(setQr, () => setQr("")); }, [upi]);
+  const bank = d.kind === "invoice" && co && (co.bankAccount || co.upiId);
   return (
     <div className="sl-inv">
       <div className="top">
@@ -57,10 +64,18 @@ function Paper({ d, co }: { d: SalesDoc; co: Company | null }) {
           {d.igst > 0 && <div className="tr"><span>IGST{rt(1)}</span><span>{n2(d.igst)}</span></div>}
           {d.roundOff !== 0 && <div className="tr"><span>Round off</span><span>{n2(d.roundOff)}</span></div>}
           <div className="grand"><strong>Total</strong><strong data-testid="total">{rs2(d.total)}</strong></div>
+          {d.kind === "invoice" && d.status !== "cancelled" && d.paid > 0 && <div className="tr"><span>Received</span><span>{n2(d.paid)}</span></div>}
+          {d.kind === "invoice" && d.status !== "cancelled" && <div className="tr"><strong>{d.outstanding > 0 ? "Balance due" : "Paid in full"}</strong><strong>{n2(Math.max(0, d.outstanding))}</strong></div>}
         </div>
       </div>
+      <p className="words" style={{ margin: 0, fontSize: 13 }}><b>Amount in words:</b> {rupeesInWords(d.total)}</p>
+      {bank && (
+        <div className="top pay-box" style={{ alignItems: "center" }}>
+          <div className="col2"><strong>Pay to</strong>{co.bankName && <span>{co.bankName}{co.bankHolder ? `, ${co.bankHolder}` : ""}</span>}{co.bankAccount && <span>A/c {co.bankAccount}{co.bankIfsc ? ` · IFSC ${co.bankIfsc}` : ""}</span>}{co.upiId && <span>UPI {co.upiId}</span>}</div>
+          {qr && <div className="col2 r"><img src={qr} alt={`Scan to pay ${rs2(due)} by UPI`} width={96} height={96} /><span style={{ fontSize: 11 }}>Scan to pay {rs2(due)}</span></div>}
+        </div>)}
       {d.note && <p className="muted" style={{ margin: 0 }}>{d.note}</p>}
-      <div className="top"><span className="muted" style={{ fontSize: 13 }}>{d.cancelReason && `Cancelled: ${d.cancelReason}`}</span><span style={{ fontSize: 13, textAlign: "end" }}>For {co?.legalName || "your company"}<br /><br />Authorised signatory</span></div>
+      <div className="top"><span className="muted" style={{ fontSize: 13 }}>{d.cancelReason && `Cancelled: ${d.cancelReason}`}</span><span style={{ fontSize: 13, textAlign: "end" }}>For {co?.legalName || team}<br /><br />Authorised signatory</span></div>
     </div>
   );
 }
@@ -179,7 +194,7 @@ function Inner({ kind }: { kind: DocKind }) {
     <>
       <PageHead title={d.number} sub={sub} crumbs={[{ label: many, href: base }, { label: d.number }]}>
         {edit && s.can("sales", "edit") && <LinkBtn kind="secondary" href={`${base}/new?edit=${d.id}`}>Edit</LinkBtn>}
-        <LinkBtn kind="secondary" href={`${base}/${d.id}/print`}>Print</LinkBtn>
+        <LinkBtn kind="secondary" href={`${base}/${d.id}/print?auto=1`}>Print</LinkBtn>
         <Btn kind="secondary" busy={pdfBusy} onClick={() => void downloadPdf()}>Download PDF</Btn>
         <Btn onClick={() => setShare(true)}>Share</Btn>
       </PageHead>
@@ -229,8 +244,10 @@ function Inner({ kind }: { kind: DocKind }) {
 export function DocView({ kind }: { kind: DocKind }) { return <Suspense><Inner kind={kind} /></Suspense>; }
 
 /** The print page: the GST document and, for a split sale, its CH bill on the next page. The browser's Print also saves PDF. */
-export function DocPrint() {
+export function DocPrint() { return <Suspense><PrintInner /></Suspense>; }
+function PrintInner() {
   const { id } = useParams<{ id: string }>();
+  const auto = useSearchParams().get("auto") === "1";
   const s = useSession();
   const [docs, setDocs] = useState<SalesDoc[] | null>(null); const [co, setCo] = useState<Company | null>(null);
   useEffect(() => {
@@ -242,6 +259,7 @@ export function DocPrint() {
       setDocs(pair ? (d.book === "gst" ? [d, pair] : [pair, d]) : [d]);
     })();
   }, [s.team.id, s.team.ch, id]);
+  useEffect(() => { if (docs && auto) { const t = setTimeout(() => window.print(), 400); return () => clearTimeout(t); } }, [docs, auto]);
   if (!docs) return <SkelBlock />;
   return (
     <div className="print-root">

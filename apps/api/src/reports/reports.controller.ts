@@ -23,10 +23,24 @@ export class ReportsController {
 
   @TenantResource() @Can("reports", "view") @Get("reports/sales-by")
   salesBy(@Req() r: AuthedRequest, @Query("dim") dim?: string, @Query("from") from?: string, @Query("to") to?: string, @Query("book") b?: string) {
-    if (dim !== "design" && dim !== "colour" && dim !== "size" && dim !== "customer") throw new NotFoundException();
+    if (dim !== "design" && dim !== "colour" && dim !== "size" && dim !== "customer" && dim !== "agent") throw new NotFoundException();
     const t = to ?? today(), f = from ?? `${t.slice(0, 7)}-01`;
     if (!dateRe.test(f) || !dateRe.test(t)) throw new NotFoundException();
     return this.reports.salesBy(dim, f, t, sel(b), !!r.auth.ch);
+  }
+
+  @TenantResource() @Can("reports", "view") @Get("reports/purchase-by-vendor")
+  purchaseByVendor(@Req() r: AuthedRequest, @Query("from") from?: string, @Query("to") to?: string, @Query("book") b?: string) {
+    const t = to ?? today(), f = from ?? `${t.slice(0, 7)}-01`;
+    if (!dateRe.test(f) || !dateRe.test(t)) throw new NotFoundException();
+    return this.reports.purchaseByVendor(f, t, sel(b), !!r.auth.ch);
+  }
+
+  @TenantResource() @Can("reports", "view") @Get("reports/profit-loss")
+  profitLoss(@Req() r: AuthedRequest, @Query("from") from?: string, @Query("to") to?: string, @Query("book") b?: string) {
+    const t = to ?? today(), f = from ?? `${t.slice(0, 7)}-01`;
+    if (!dateRe.test(f) || !dateRe.test(t)) throw new NotFoundException();
+    return this.reports.profitLoss(f, t, sel(b), !!r.auth.ch);
   }
 
   @TenantResource() @Can("reports", "view") @Get("reports/sales-by-design-colour")

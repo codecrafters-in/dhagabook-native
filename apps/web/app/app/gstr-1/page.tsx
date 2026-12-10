@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Btn, Card, Empty, Kpi, PageHead, TabsBar, Tbl } from "../../components/ds";
 import { gst } from "../../lib/ext-api";
 import { useSession } from "../session";
@@ -13,6 +13,9 @@ export default function Gstr1() {
   const s = useSession();
   const [month, setMonth] = useState(thisMonth()), [tab, setTab] = useState<Tab>("b2b"), [err, setErr] = useState<string>();
   const { data: g, error } = useLoad(() => gst.gstr1(s.team.id, month), [s.team.id, month]);
+  const picked = useRef(false);
+  // Open on the first tab that has something in it, unless the user already chose one.
+  useEffect(() => { if (g && !picked.current) setTab(g.b2b.length ? "b2b" : g.b2c.length ? "b2c" : g.creditNotes.length ? "cn" : "b2b"); }, [g]);
   const json = async () => { try { downloadJson(`GSTR1-${month}.json`, await gst.gstr1Json(s.team.id, month)); } catch (e) { setErr(errMsg(e)); } };
   const csv = () => {
     if (!g) return;
@@ -26,11 +29,12 @@ export default function Gstr1() {
   const hdr = (first: string) => [{ label: first }, { label: "Invoices", right: true }, { label: "Taxable value", right: true }, { label: "IGST", right: true }, { label: "CGST", right: true }, { label: "SGST", right: true }];
   return (
     <>
-      <PageHead title="GSTR-1" sub={`Sales return for ${monthName(month)}.${g ? ` Due ${dmy(g.due)}.` : ""}`}>
+      <PageHead title="GSTR-1" sub={`Outward supplies (your sales) for ${monthName(month)}.${g ? ` Due ${dmy(g.due)}.` : ""}`}>
         <MonthPick value={month} onChange={setMonth} />
         <Btn kind="secondary" icon="download" onClick={() => void json()} disabled={!g}>Download JSON</Btn>
         <Btn kind="secondary" icon="download" onClick={csv} disabled={!g}>Download Excel</Btn>
         <Btn icon="check" disabled title="Filing on the GST portal needs a GSP provider, which is not connected">Mark as filed</Btn>
+        <span className="hint" style={{ flexBasis: "100%" }}>Filing from here needs a GST provider connection, which is not set up. Download the JSON and upload it on the GST portal.</span>
       </PageHead>
       <Err>{error ?? err}</Err>
       <div className="kpis">
@@ -45,7 +49,7 @@ export default function Gstr1() {
           ))}</div>
         </Card>
       )}
-      <TabsBar items={[{ id: "b2b", label: "B2B" }, { id: "b2c", label: "B2C" }, { id: "cn", label: "Credit notes" }, { id: "hsn", label: "HSN summary" }, { id: "docs", label: "Documents" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
+      <TabsBar items={[{ id: "b2b", label: "B2B" }, { id: "b2c", label: "B2C" }, { id: "cn", label: "Credit notes" }, { id: "hsn", label: "HSN summary" }, { id: "docs", label: "Documents" }]} value={tab} onChange={(v) => { picked.current = true; setTab(v as Tab); }} />
       {g && tab === "b2b" && (g.b2b.length === 0 ? <Card><Empty>No B2B invoices in this month.</Empty></Card> : <Tbl min={720} head={hdr("Customer GSTIN")} foot={foot(t(g.b2b))}>
         {g.b2b.map((r) => <tr key={r.gstin}><td className="b">{mask(r.gstin)} · {r.name}</td><td className="r">{r.invoices}</td><td className="r">{rs(r.taxable)}</td><td className="r">{rs(r.igst)}</td><td className="r">{rs(r.cgst)}</td><td className="r">{rs(r.sgst)}</td></tr>)}</Tbl>)}
       {g && tab === "b2c" && (g.b2c.length === 0 ? <Card><Empty>No B2C sales in this month.</Empty></Card> : <Tbl min={720} head={[{ label: "Place of supply · rate" }, ...hdr("").slice(1)]} foot={foot(t(g.b2c), "Total", true)}>
