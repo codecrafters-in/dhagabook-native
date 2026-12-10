@@ -22,3 +22,15 @@ it("shows only the mail sent to the asked address when on", async () => {
   expect(r.status).toBe(200);
   expect(r.body.map((m) => m.body)).toEqual(["Your code is 123456"]);
 });
+
+it("stays off in production even when DEV_MAILBOX=true", async () => {
+  process.env.DEV_MAILBOX = "true";
+  const before = process.env.NODE_ENV;
+  try {
+    process.env.NODE_ENV = "production";
+    expect((await api.call("GET", "/dev/mailbox?email=a@example.com")).status).toBe(404);
+    process.env.NODE_ENV = before;
+    process.env.VERCEL = "1";
+    expect((await api.call("GET", "/dev/mailbox?email=a@example.com")).status).toBe(404);
+  } finally { process.env.NODE_ENV = before; delete process.env.VERCEL; }
+});

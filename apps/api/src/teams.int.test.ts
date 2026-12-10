@@ -121,3 +121,25 @@ describe("pending invites", () => {
   });
 });
 
+
+describe("team members hardening", () => {
+  it("chAccess=false really removes CH access, even from a CH manager; managers and the owner keep their rules", async () => {
+    const o = await api.newOwner("chrm"), m = await api.joinTeam(o, "chrmacc", "accountant");
+    const patch = (body: object) => api.call<MemberInfo>("PATCH", `/teams/${o.teamId}/members/${m.userId}`, { token: o.token, body });
+    expect((await patch({ chManager: true })).body).toMatchObject({ chAccess: true, chManager: true });
+    const r = await patch({ chAccess: false });
+    expect(r.body).toMatchObject({ chAccess: false, chManager: false });
+    expect((await patch({ chAccess: true })).body).toMatchObject({ chAccess: true, chManager: false });
+    expect((await patch({ chManager: false })).body).toMatchObject({ chAccess: true, chManager: false });
+    expect((await api.call("PATCH", `/teams/${o.teamId}/members/${o.userId}`, { token: o.token, body: { chAccess: false } })).status).toBe(403);
+    expect((await api.call("PATCH", `/teams/${o.teamId}/members/${m.userId}`, { token: m.token, body: { chAccess: true } })).status).toBe(403);
+  });
+
+  it("only owners and managers see member emails", async () => {
+    const o = await api.newOwner("memail"), s = await api.joinTeam(o, "memailstaff", "staff"), mg = await api.joinTeam(o, "memailmgr", "manager");
+    const list = async (t: string) => (await api.call<MemberInfo[]>("GET", `/teams/${o.teamId}/members`, { token: t })).body;
+    expect((await list(s.token)).every((x) => x.email === "" && x.name)).toBe(true);
+    expect((await list(mg.token)).every((x) => x.email.includes("@"))).toBe(true);
+    expect((await list(o.token)).every((x) => x.email.includes("@"))).toBe(true);
+  });
+});

@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { whatsappLink, type MasterItem, type TeamUser } from "@dhagabook/shared";
 import { Btn, Card, Chip, Input, PageHead, Sel, Tbl } from "../../components/ds";
@@ -40,6 +41,7 @@ export function Users() {
         {canInvite && <Btn icon="plus" onClick={() => setOpen(true)}>Add user</Btn>}
       </PageHead>
       {error && !open && <p className="set-err" role="alert">{error}</p>}
+      <p className="sub" style={{ margin: 0 }}>To change a role, give CH access, remove someone or leave the team, use the <Link href="/app/team" style={{ textDecoration: "underline" }}>Team page</Link>.</p>
       <Card>
         <Tbl head={[{ label: "Name" }, { label: "Phone" }, { label: "Role" }, { label: "Godown" }, { label: "Last seen" }, { label: "Status" }]} min={720}>
           {(list ?? []).map((u) => (

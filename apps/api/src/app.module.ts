@@ -52,13 +52,14 @@ import { WhatsappLogService } from "./whatsapp/log.service";
 import { WhatsappTemplatesService } from "./whatsapp/templates.service";
 import { WhatsappService } from "./whatsapp/whatsapp.service";
 import { WhatsappWebhookController } from "./whatsapp/webhook.controller";
+import { devMailboxOn } from "./common/env";
 import { WhatsappWebhookService } from "./whatsapp/webhook.service";
 
 @Module({
   controllers: [WhatsappController, WhatsappWebhookController, WhatsappCronController, HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController, SalesController, PaymentsController, AuditController, ReportsController, PurchaseOrdersController, GstController, ProductionController, HrController, PublicPunchController, CrmController, CommissionController],
   providers: [
     { provide: CONFIG, useFactory: () => loadConfig() },
-    { provide: MAILER, inject: [Db], useFactory: (db: Db) => (process.env.RESEND_API_KEY && process.env.MAIL_FROM ? new ResendMailer(process.env.RESEND_API_KEY, process.env.MAIL_FROM) : process.env.DEV_MAILBOX === "true" ? new DbMailer(db) : new ConsoleMailer()) },
+    { provide: MAILER, inject: [Db], useFactory: (db: Db) => (process.env.RESEND_API_KEY && process.env.MAIL_FROM ? new ResendMailer(process.env.RESEND_API_KEY, process.env.MAIL_FROM) : devMailboxOn() ? new DbMailer(db) : new ConsoleMailer()) },
     Db, WhatsappService, WhatsappInboxService, WhatsappTemplatesService, WhatsappHealthService, WhatsappLogService, WhatsappBroadcastService, WhatsappAutomationService, WhatsappWebhookService, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, UsersService, ProductsService, PricelistsService, PartiesService, StockService, SalesService, PaymentsService, AuditService, ReportsService, PurchaseOrdersService, ReportsGstService, GstDocsService, ProductionService, HrService, CrmService, CommissionService,
   ],
 })
