@@ -39,7 +39,7 @@ export default function Followups() {
         <ExportPrint onExport={() => exportRows("follow-ups.csv", ["When", "Party", "About", "Owner"], shown.map((r) => [r.dueAt, r.partyName, r.about, r.ownerName]))} />
       </div>
       {shown.length === 0 ? <Card><Empty>Nothing due here.</Empty></Card> : (
-        <Tbl min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "When" }, { label: "Party" }, { label: "About" }, { label: "Owner" }, { label: <span className="sr">Call</span> }, { label: <span className="sr">Actions</span>, w: 56 }]}>
+        <Tbl cards min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "When" }, { label: "Party" }, { label: "About" }, { label: "Owner" }, { label: <span className="sr">Call</span> }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b">{when(r.dueAt)}</td><td>{r.partyName}</td><td>{r.about}</td><td>{r.ownerName}</td>
@@ -127,7 +127,7 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
         <ExportPrint onExport={() => exportRows("payment-dues.csv", ["Customer", "Overdue", "Oldest", "Level"], rows.map((r) => [r.name, String(r.over), oldest(r), LEVELS[r.lv]![0]]))} />
       </div>
       {rows.length === 0 ? <Card>{dues.data ? <Empty>No overdue payments. Nothing to chase.</Empty> : <SkelBlock lines={5} />}</Card> : (
-        <Tbl min={900} head={[{ label: "Customer" }, { label: "Overdue", right: true }, { label: "Oldest" }, { label: "Level" }, { label: "Last contact" }, { label: "Next action" }, { label: <span className="sr">Actions</span> }]}>
+        <Tbl cards min={900} head={[{ label: "Customer" }, { label: "Overdue", right: true }, { label: "Oldest" }, { label: "Level" }, { label: "Last contact" }, { label: "Next action" }, { label: <span className="sr">Actions</span> }]}>
           {rows.map((r) => (
             <tr key={r.partyId}>
               <td className="b"><Link href={`/app/parties/${r.partyId}`}>{r.name}</Link><small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>{phones[r.partyId] || "No phone saved"}</small></td>

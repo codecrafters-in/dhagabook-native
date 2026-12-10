@@ -28,7 +28,7 @@ test("stock shows KPIs, low badge, one search request, and passes axe", async ({
   await page.goto("/app/stock");
   await expect(page.getByRole("heading", { name: "Stock", exact: true })).toBeVisible();
   await expect(page.getByText("₹48,62,300")).toBeVisible();
-  await expect(page.getByRole("cell", { name: "Cotton Poplin Dobby", exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: /Cotton Poplin Dobby$/ })).toBeVisible();
   await expect(page.getByText("Low", { exact: true })).toBeVisible();
   seen.length = 0;
   await page.getByLabel("Search product or color").fill("indigo");

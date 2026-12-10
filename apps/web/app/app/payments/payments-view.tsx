@@ -121,7 +121,7 @@ export function PaymentsView({ openNew }: { openNew?: "receipt" | "payment" }) {
         <div><Btn kind="secondary" icon="download" onClick={exportCsv}>Export</Btn><button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button></div>
       </div>
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl min={760} head={head}>
+      <Tbl cards min={760} head={head}>
         {!rows ? <SkelRows cols={cols} /> : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{tab === "cheques" ? "No cheques." : "No payments here yet."}</Empty></td></tr> : pg.view.map((r) => (
           <tr key={r.id} style={r.status === "cancelled" ? { opacity: 0.6 } : undefined} {...open(`/app/payments/${r.id}`)}>
             <td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.number}`} checked={sel.has(r.id)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>

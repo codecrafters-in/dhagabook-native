@@ -71,7 +71,7 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
         </div>
       </div>
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl min={680} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, ...cfg.head.map((h) => ({ label: h.label, right: h.right })), { label: "", w: 56 }]}>
+      <Tbl cards min={680} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, ...cfg.head.map((h) => ({ label: h.label, right: h.right })), { label: "", w: 56 }]}>
         {items === null && !error ? <SkelRows cols={cols} />
           : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{cfg.tabs?.find((x) => x.id === tab)?.drafts ? "No drafts. A bill you save without confirming shows up here." : q || party !== "all" || status !== "all" ? "Nothing matches these filters." : cfg.empty}</Empty></td></tr>
           : pg.view.map((r) => (
