@@ -18,7 +18,14 @@ type Item = { id: string; name: string };
 beforeAll(async () => {
   api = await bootApi();
   owner = await api.newOwner("s2own");
-  for (const r of ROLES.filter((x) => x !== "owner")) members[r] = await api.joinTeam(owner, `s2${r}`, r);
+  for (const r of ROLES.filter((x) => x !== "owner" && x !== "employee")) members[r] = await api.joinTeam(owner, `s2${r}`, r);
+  // an employee cannot be invited: the owner gives an employee record a login instead
+  const emp = await api.call("POST", `/teams/${owner.teamId}/employees`, { token: owner.token, body: { name: "Matrix Employee", basic: 1 } });
+  const email = api.uniqueEmail("s2emp");
+  await api.call("PUT", `/teams/${owner.teamId}/employees/${emp.body.id}/login`, { token: owner.token, body: { email, password: "employee-password-1" } });
+  const li = await api.call("POST", "/auth/login", { body: { email, password: "employee-password-1" } });
+  const sw = await api.call("POST", `/teams/${owner.teamId}/switch`, { token: li.body.accessToken });
+  members.employee = { token: sw.body.accessToken } as (typeof members)[string];
 });
 afterAll(async () => { await api.app.close(); });
 
