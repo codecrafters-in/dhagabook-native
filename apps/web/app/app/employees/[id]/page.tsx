@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Btn, Card, Empty, Input, Kpi, PageHead, Tbl } from "../../../components/ds";
 import { hr } from "../../../lib/ext-api";
 import { useSession } from "../../session";
+import { AttendanceCalendar } from "../../_ext/calendar";
 import { Err, Modal, MonthPick, dmy, errMsg, hrs, monthName, thisMonth, useLoad } from "../../_ext/ui";
 
 const KIND: Record<string, string> = { in: "Punched in", break_start: "Break started", break_end: "Break ended", out: "Punched out" };
@@ -54,7 +55,7 @@ function Photos({ id, day, onClose }: { id: string; day: string; onClose: () => 
 export default function EmployeeDetail() {
   const { id } = useParams<{ id: string }>();
   const s = useSession();
-  const [month, setMonth] = useState(thisMonth()), [login, setLogin] = useState(false), [pinOpen, setPinOpen] = useState(false), [photoDay, setPhotoDay] = useState<string>(), [err, setErr] = useState<string>();
+  const [month, setMonth] = useState(thisMonth()), [login, setLogin] = useState(false), [pinOpen, setPinOpen] = useState(false), [photoDay, setPhotoDay] = useState<string>(), [view, setView] = useState<"list" | "calendar">("calendar"), [err, setErr] = useState<string>();
   const { data: d, error, reload } = useLoad(() => hr.employeeLog(s.team.id, id, month), [s.team.id, id, month]);
   const canLogin = s.can("team", "create");
   const remove = async () => { setErr(undefined); try { await hr.removeLogin(s.team.id, id); await reload(); } catch (e) { setErr(errMsg(e)); } };
@@ -79,7 +80,11 @@ export default function EmployeeDetail() {
             <Kpi tone="green" label="Days present" value={d.daysPresent} note={monthName(month)} testId="emp-days" />
             <Kpi tone="blue" label="Hours worked" value={hrs(d.workedMin)} note="From punches" />
           </div>
-          {d.rows.length === 0 ? <Card><Empty>No attendance for this month yet.</Empty></Card> : (
+          <div className="hist-tabs" role="group" aria-label="View">
+            <Btn kind={view === "calendar" ? "primary" : "secondary"} onClick={() => setView("calendar")}>Calendar</Btn>
+            <Btn kind={view === "list" ? "primary" : "secondary"} onClick={() => setView("list")}>List</Btn>
+          </div>
+          {view === "calendar" ? <Card><AttendanceCalendar month={month} rows={d.rows} onDay={setPhotoDay} /></Card> : d.rows.length === 0 ? <Card><Empty>No attendance for this month yet.</Empty></Card> : (
             <Tbl cards min={560} head={[{ label: "Date" }, { label: "Status" }, { label: "In" }, { label: "Out" }, { label: "Break", right: true }, { label: "Worked", right: true }, { label: "Selfies" }]}>
               {d.rows.map((r) => <tr key={r.date}><td className="b">{dmy(r.date)}</td><td>{MARK[r.mark]}</td><td>{r.inAt ?? "-"}</td><td>{r.outAt ?? "-"}</td><td className="r">{r.inAt ? hrs(r.breakMin) : "-"}</td><td className="r">{r.inAt ? hrs(r.workedMin) : "-"}</td><td>{r.inAt ? <button type="button" className="xt-act" onClick={() => setPhotoDay(r.date)}>View</button> : null}</td></tr>)}
             </Tbl>

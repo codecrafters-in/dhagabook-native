@@ -4,7 +4,8 @@ import type { DayStatus } from "@dhagabook/shared";
 import { Btn, Card, Chip, Empty, Kpi, PageHead, Tbl } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { Err, dmy, errMsg, hrs, useLoad } from "../_ext/ui";
+import { AttendanceCalendar } from "../_ext/calendar";
+import { Err, MonthPick, thisMonth, dmy, errMsg, hrs, useLoad } from "../_ext/ui";
 
 const LABEL: Record<DayStatus, [string, "green" | "yellow" | "grey" | "blue"]> = { not_in: ["Not punched in", "grey"], working: ["Working", "green"], on_break: ["On a break", "yellow"], out: ["Done for today", "blue"], leave: ["On leave today", "yellow"] };
 const EV: Record<string, string> = { in: "Punched in", break_start: "Break started", break_end: "Break ended", out: "Punched out" };
@@ -13,7 +14,8 @@ const MARK: Record<string, string> = { P: "Present", L: "Leave", W: "Weekly off"
 /** The only screen an employee login sees: punch in, take a break, punch out. */
 export default function MyAttendance() {
   const s = useSession();
-  const { data: d, error, reload } = useLoad(() => hr.myDay(s.team.id), [s.team.id]);
+  const [month, setMonth] = useState(thisMonth()), [view, setView] = useState<"list" | "calendar">("calendar");
+  const { data: d, error, reload } = useLoad(() => hr.myDay(s.team.id, month), [s.team.id, month]);
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false), [now, setNow] = useState(() => new Date());
   useEffect(() => { const i = setInterval(() => { setNow(new Date()); void reload(); }, 60_000); return () => clearInterval(i); }, [reload]);
   const go = async (kind: string) => { setBusy(true); setErr(undefined); try { await hr.punch(s.team.id, kind); await reload(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
@@ -46,7 +48,12 @@ export default function MyAttendance() {
             <Kpi tone="green" label="Days present" value={d.month.daysPresent} note="This month" testId="my-days" />
             <Kpi tone="blue" label="Hours worked" value={hrs(d.month.workedMin)} note="This month" />
           </div>
-          {d.month.rows.length === 0 ? <Card><Empty>Your days will show here after you punch in.</Empty></Card> : (
+          <div className="hist-tabs" role="group" aria-label="View">
+            <MonthPick value={month} onChange={setMonth} />
+            <Btn kind={view === "calendar" ? "primary" : "secondary"} onClick={() => setView("calendar")}>Calendar</Btn>
+            <Btn kind={view === "list" ? "primary" : "secondary"} onClick={() => setView("list")}>List</Btn>
+          </div>
+          {view === "calendar" ? <Card><AttendanceCalendar month={month} rows={d.month.rows} /></Card> : d.month.rows.length === 0 ? <Card><Empty>Your days will show here after you punch in.</Empty></Card> : (
             <Tbl cards min={560} head={[{ label: "Date" }, { label: "Status" }, { label: "In" }, { label: "Out" }, { label: "Break", right: true }, { label: "Worked", right: true }]}>
               {d.month.rows.map((r) => <tr key={r.date}><td className="b">{dmy(r.date)}</td><td>{MARK[r.mark]}</td><td>{r.inAt ?? "-"}</td><td>{r.outAt ?? "-"}</td><td className="r">{hrs(r.breakMin)}</td><td className="r">{hrs(r.workedMin)}</td></tr>)}
             </Tbl>

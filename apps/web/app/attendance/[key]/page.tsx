@@ -31,7 +31,7 @@ export default function PunchPage() {
     return stopCam;
   }, [day === null, stopCam]);
 
-  const check = async (e: React.FormEvent) => { e.preventDefault(); setBusy(true); setErr(undefined); setDone(undefined); try { setDay(await api<MyDay>(base, { body: { employeeId: who, pin } })); } catch (x) { setErr(msg(x)); } finally { setBusy(false); } };
+  const check = async (e: React.FormEvent) => { e.preventDefault(); setBusy(true); setErr(undefined); setDone(undefined); try { setDay(await api<MyDay>(base, { body: { employeeId: who, ...(pin ? { pin } : {}) } })); } catch (x) { setErr(msg(x)); } finally { setBusy(false); } };
   const snap = () => {
     const v = video.current; if (!v || !v.videoWidth) return null;
     const c = document.createElement("canvas"), s = 240; c.width = s; c.height = Math.round((v.videoHeight / v.videoWidth) * s);
@@ -43,7 +43,7 @@ export default function PunchPage() {
     if (!photo) { setErr("The camera is not ready. Allow it and try again."); return; }
     setBusy(true); setErr(undefined);
     try {
-      const r = await api<MyDay>(base, { body: { employeeId: who, pin, kind, photo } });
+      const r = await api<MyDay>(base, { body: { employeeId: who, ...(pin ? { pin } : {}), kind, photo } });
       stopCam(); setDay(null); setPin(""); setWho("");
       setDone(`${r.employee.name}: ${kind === "in" ? "punched in" : kind === "out" ? "punched out" : kind === "break_start" ? "break started" : "break ended"} at ${r.events.at(-1)?.t ?? ""}.`);
     } catch (x) { setErr(msg(x)); } finally { setBusy(false); }
@@ -52,6 +52,7 @@ export default function PunchPage() {
   if (bad) return <main className="punch-pub"><h1>Attendance</h1><p role="alert">This attendance link is not active. Ask your manager for the new link.</p></main>;
   if (!page) return <main className="punch-pub" aria-busy="true"><h1>Attendance</h1></main>;
   const st = day ? STATUS[day.status]! : null;
+  const needsPin = !!page.employees.find((e) => e.id === who)?.needsPin;
   return (
     <main className="punch-pub">
       <h1>{page.team}</h1>
@@ -60,11 +61,11 @@ export default function PunchPage() {
       {!day ? (
         <form onSubmit={check} className="stack" style={{ gap: 12 }}>
           <label className="pfld"><span>Your name</span>
-            <select value={who} onChange={(e) => setWho(e.target.value)} required><option value="">Choose your name</option>{page.employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
-          <label className="pfld"><span>Your PIN</span>
-            <input type="password" inputMode="numeric" autoComplete="off" pattern="\d{4,6}" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} required /></label>
+            <select value={who} onChange={(e) => { setWho(e.target.value); setPin(""); }} required><option value="">Choose your name</option>{page.employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
+          {needsPin && <label className="pfld"><span>Your PIN</span>
+            <input type="password" inputMode="numeric" autoComplete="off" pattern="\d{4,6}" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} required /></label>}
           {err && <p className="err" role="alert">{err}</p>}
-          <Btn type="submit" busy={busy} disabled={!who || pin.length < 4}>Continue</Btn>
+          <Btn type="submit" busy={busy} disabled={!who || (needsPin && pin.length < 4)}>Continue</Btn>
         </form>
       ) : (
         <div className="stack" style={{ gap: 12 }}>

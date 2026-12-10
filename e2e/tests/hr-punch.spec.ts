@@ -8,7 +8,7 @@ test("an employee login sees only their punch screen: in, break, out", async ({ 
   await page.route("**/teams", (r) => r.fulfill({ json: [{ id: "t1", name: "Asha Textiles", role: "employee", ch: false, chManager: false }] }));
   let state = day({});
   const sent: string[] = [];
-  await page.route("**/teams/t1/me/attendance", (r) => r.fulfill({ json: state }));
+  await page.route("**/teams/t1/me/attendance?*", (r) => r.fulfill({ json: state }));
   await page.route("**/teams/t1/me/attendance/punch", (r) => {
     const k = JSON.parse(r.request().postData() ?? "{}").kind as string; sent.push(k);
     state = day(k === "in" ? { status: "working", inAt: "09:01", events: [{ kind: "in", t: "09:01" }] } : k === "break_start" ? { status: "on_break", inAt: "09:01", events: [{ kind: "in", t: "09:01" }, { kind: "break_start", t: "13:00" }] } : k === "break_end" ? { status: "working", inAt: "09:01", breakMin: 30, events: [] } : { status: "out", inAt: "09:01", outAt: "18:00", breakMin: 30, workedMin: 509, events: [] });
@@ -39,8 +39,16 @@ test("owner opens an employee, sees punches and gives a login", async ({ page })
   await page.goto("/app/employees/e1");
   await expect(page.getByRole("heading", { name: "Ravi Patel" })).toBeVisible();
   await expect(page.getByTestId("emp-days")).toContainText("3");
+  await expect(page.getByRole("button", { name: /9 Present .*8h 00m/ })).toBeVisible();   // calendar is the default view
+  await clean(page);
+  await page.getByRole("button", { name: "List", exact: true }).click();
   await expect(page.getByText("8h 00m").first()).toBeVisible();
   await clean(page);
+  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+  await page.route("**/teams/t1/employees/e1/punch-photos?*", (r) => r.fulfill({ json: [{ kind: "in", t: "09:00", photo: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==" }] }));
+  await page.getByRole("button", { name: /9 Present/ }).click();
+  await expect(page.getByRole("dialog", { name: /Selfies/ })).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).last().click();
   await page.getByRole("button", { name: "Give a login" }).first().click();
   const dlg = page.getByRole("dialog");
   await dlg.getByLabel("Login email").fill("ravi@example.com");

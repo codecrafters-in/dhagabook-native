@@ -13,7 +13,7 @@ test("staff open the shop link, give name + PIN, take a selfie and punch in", as
   let body: { employeeId?: string; pin?: string; kind?: string; photo?: string } = {};
   let status = "not_in";
   const day = () => ({ employee: { id: "e1", name: "Ravi Patel" }, date: "2026-12-10", status, since: null, events: status === "working" ? [{ kind: "in", t: "09:03" }] : [], inAt: status === "working" ? "09:03" : null, outAt: null, breakMin: 0, workedMin: 0, month: { daysPresent: 0, workedMin: 0, rows: [] } });
-  await page.route("**/public/punch/k1", (r) => r.request().method() === "GET" ? r.fulfill({ json: { team: "Asha Textiles", employees: [{ id: "e1", name: "Ravi Patel" }] } }) : (body = JSON.parse(r.request().postData() ?? "{}"), body.pin === "0000" ? r.fulfill({ status: 400, json: { message: "Wrong name or PIN" } }) : body.kind ? (status = "working", r.fulfill({ json: day() })) : r.fulfill({ json: day() })));
+  await page.route("**/public/punch/k1", (r) => r.request().method() === "GET" ? r.fulfill({ json: { team: "Asha Textiles", employees: [{ id: "e1", name: "Ravi Patel", needsPin: true }, { id: "e2", name: "Sita Devi", needsPin: false }] } }) : (body = JSON.parse(r.request().postData() ?? "{}"), body.pin === "0000" ? r.fulfill({ status: 400, json: { message: "Wrong name or PIN" } }) : body.kind ? (status = "working", r.fulfill({ json: day() })) : r.fulfill({ json: day() })));
   await page.goto("/attendance/k1");
   await expect(page.getByRole("heading", { name: "Asha Textiles" })).toBeVisible();
   await clean(page);
@@ -31,6 +31,19 @@ test("staff open the shop link, give name + PIN, take a selfie and punch in", as
   await expect(page.getByRole("status")).toContainText("Ravi Patel: punched in");
   expect(body.kind).toBe("in");
   expect(body.photo).toMatch(/^data:image\/jpeg;base64,/);
+});
+
+test("a PIN is optional: someone without one only picks their name", async ({ page }) => {
+  let body: { pin?: string } = {};
+  await page.route("**/public/punch/k1", (r) => r.request().method() === "GET" ? r.fulfill({ json: { team: "Asha Textiles", employees: [{ id: "e1", name: "Ravi Patel", needsPin: true }, { id: "e2", name: "Sita Devi", needsPin: false }] } }) : (body = JSON.parse(r.request().postData() ?? "{}"), r.fulfill({ json: { employee: { id: "e2", name: "Sita Devi" }, date: "2026-12-10", status: "not_in", since: null, events: [], inAt: null, outAt: null, breakMin: 0, workedMin: 0, month: { daysPresent: 0, workedMin: 0, rows: [] } } })));
+  await page.goto("/attendance/k1");
+  await page.getByLabel("Your name").selectOption("e1");
+  await expect(page.getByLabel("Your PIN")).toBeVisible();
+  await page.getByLabel("Your name").selectOption("e2");
+  await expect(page.getByLabel("Your PIN")).toHaveCount(0);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("Not punched in")).toBeVisible();
+  expect(body.pin).toBeUndefined();
 });
 
 test("a dead link says so", async ({ page }) => {
