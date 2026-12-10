@@ -1,7 +1,10 @@
+import { subKey } from "../common/env";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
 /** AES-256-GCM with a key derived from the server's JWT secret, so a database leak alone does not reveal customers' WhatsApp tokens. */
-const key = (secret: string) => createHash("sha256").update(`dhagabook:whatsapp-token:${secret}`).digest();
+const key = (secret: string) => subKey(secret, "whatsapp-token");
+/** Tokens sealed before the key split used this derivation; they still open. */
+const legacyKey = (secret: string) => createHash("sha256").update(`dhagabook:whatsapp-token:${secret}`).digest();
 
 export function seal(plain: string, secret: string): string {
   const iv = randomBytes(12), c = createCipheriv("aes-256-gcm", key(secret), iv);
@@ -11,7 +14,6 @@ export function seal(plain: string, secret: string): string {
 
 export function open(sealed: string, secret: string): string {
   const [iv, tag, enc] = sealed.split(".").map((x) => Buffer.from(x, "base64"));
-  const d = createDecipheriv("aes-256-gcm", key(secret), iv!);
-  d.setAuthTag(tag!);
-  return Buffer.concat([d.update(enc!), d.final()]).toString("utf8");
+  const run = (k: Buffer) => { const d = createDecipheriv("aes-256-gcm", k, iv!); d.setAuthTag(tag!); return Buffer.concat([d.update(enc!), d.final()]).toString("utf8"); };
+  try { return run(key(secret)); } catch { return run(legacyKey(secret)); }
 }

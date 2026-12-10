@@ -4,9 +4,10 @@ import { HttpException, HttpStatus } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fastify";
 import { AppModule } from "./app.module";
+import { trustProxy } from "./common/env";
 import { CONFIG, type AppConfig } from "./config";
 
-export const fastifyAdapter = () => new FastifyAdapter({ trustProxy: process.env.TRUST_PROXY === "true", bodyLimit: 4 * 1024 * 1024 });
+export const fastifyAdapter = () => new FastifyAdapter({ trustProxy: trustProxy(), bodyLimit: 4 * 1024 * 1024 });
 
 /** Plugins shared by the real app and the test app: stricter rate limit on /auth, looser elsewhere. */
 export async function configureApp(app: NestFastifyApplication): Promise<void> {
