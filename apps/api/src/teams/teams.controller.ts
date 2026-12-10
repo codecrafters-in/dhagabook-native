@@ -19,7 +19,7 @@ export class TeamsController {
 
   @TenantResource() @Get("teams/:id") get(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.get(r.auth, id); }
   @TenantResource() @Get("teams/:id/books") books(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.books(r.auth, id); }
-  @TenantResource() @Put("teams/:id/books") setBooks(@Req() r: AuthedRequest, @Param("id", uuid) id: string, @Body() b: unknown) { return this.teams.setBooks(r.auth, id, parse(z.object({ chEnabled: z.boolean() }), b).chEnabled); }
+  @TenantResource() @Put("teams/:id/books") async setBooks(@Req() r: AuthedRequest, @Param("id", uuid) id: string, @Body() b: unknown) { await this.teams.get(r.auth, id); /* 404 for a team that is not yours, before anything else */ return this.teams.setBooks(r.auth, id, parse(z.object({ chEnabled: z.boolean() }), b).chEnabled); }
   @TenantResource() @Post("teams/:id/switch") @HttpCode(200) switchTo(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.switchTo(r.auth, id); }
   @TenantResource() @Get("teams/:id/members") members(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.members(r.auth, id); }
   @TenantResource() @Get("teams/:id/invites") pendingInvites(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.pendingInvites(r.auth, id); }

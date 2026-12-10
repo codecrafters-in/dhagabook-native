@@ -14,7 +14,7 @@ export default function Gstr1() {
   const s = useSession();
   const [month, setMonth] = useState(thisMonth()), [tab, setTab] = useState<Tab>("b2b"), [err, setErr] = useState<string>();
   const { data: g, error } = useLoad(() => gst.gstr1(s.team.id, month), [s.team.id, month]);
-  const picked = useRef(false);
+  const picked = useRef(false), [sheet, setSheet] = useState(false); // the filing sheet exists only while printing
   // Open on the first tab that has something in it, unless the user already chose one.
   useEffect(() => { if (g && !picked.current) setTab(g.b2b.length ? "b2b" : g.b2c.length ? "b2c" : g.creditNotes.length ? "cn" : "b2b"); }, [g]);
   const json = async () => { try { downloadJson(`GSTR1-${month}.json`, await gst.gstr1Json(s.team.id, month)); } catch (e) { setErr(errMsg(e)); } };
@@ -35,7 +35,7 @@ export default function Gstr1() {
         <MonthPick value={month} onChange={setMonth} />
         <Btn kind="secondary" icon="download" onClick={() => void json()} disabled={!g}>Download JSON</Btn>
         <Btn kind="secondary" icon="download" onClick={csv} disabled={!g}>Download CSV</Btn>
-        <Btn kind="secondary" icon="print" onClick={() => window.print()} disabled={!g}>Print filing sheet</Btn>
+        <Btn kind="secondary" icon="print" onClick={() => { setSheet(true); setTimeout(() => { window.print(); setSheet(false); }, 150); }} disabled={!g}>Print filing sheet</Btn>
         <Btn icon="check" disabled title="Filing on the GST portal needs a GSP provider, which is not connected">Mark as filed</Btn>
         <span className="hint" style={{ flexBasis: "100%" }}>Filing from here needs a GST provider connection, which is not set up. Download the JSON and upload it on the GST portal.</span>
       </PageHead>
@@ -65,7 +65,7 @@ export default function Gstr1() {
       {g && tab === "docs" && <Tbl min={560} head={[{ label: "Document type" }, { label: "From" }, { label: "To" }, { label: "Total", right: true }, { label: "Cancelled", right: true }]}>
         {g.documents.map((d) => <tr key={d.type}><td className="b">{d.type}</td><td>{d.from || "-"}</td><td>{d.to || "-"}</td><td className="r">{d.total}</td><td className="r">{d.cancelled}</td></tr>)}</Tbl>}
       </div>
-      {g && (
+      {g && sheet && (
         <div className="fs-only">
           <h2>GSTR-1 filing sheet · {monthName(month)}</h2>
           <p>{s.team.name} · Due {dmy(g.due)} · Taxable {rs(g.taxable)} · Tax {rs(g.tax)}</p>
