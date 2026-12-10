@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 const tokenPair = { accessToken: "a", refreshToken: "r", expiresIn: 900 };
 const godowns = [{ id: "g1", name: "Surat godown", sort: 0, archived: false }, { id: "g2", name: "Shop", sort: 1, archived: false }];
 const row = (o: object = {}) => ({ variantId: "v1", productId: "p1", designNo: "K-1", name: "Cotton Poplin Dobby", categoryId: null, size: "58 inch", colour: "Indigo", colourHex: "#2B3A8C", onHand: 42, promised: 0, free: 42, alertBelow: 45, low: true, unit: "m", ...o });
-const hit = { variantId: "v1", sku: "K1", label: "Cotton Poplin Dobby, Indigo 58 inch", qty: 42 };
+const hit = { variantId: "v1", sku: "K1", label: "Cotton Poplin Dobby, Indigo 58 inch", qty: 42, unit: "m" };
 
 async function boot(page: Page) {
   await page.addInitScript((t) => localStorage.setItem("dhagabook.tokens", JSON.stringify(t)), tokenPair);

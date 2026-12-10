@@ -122,7 +122,7 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
         {create && <Btn kind="secondary" icon="edit" onClick={() => setAdj({})}>Adjust stock</Btn>}
         {create && <Link href="/app/transfers/new" className="btn primary stk-sec"><Ico n="plus" size={18} />New transfer</Link>}
       </PageHead>
-      <div className="kpis stk-kpis">
+      <div className="kpis stk-kpis" role="group" aria-label="Stock summary" tabIndex={0}>
         <Kpi tone="purple" label="Stock value" value={k ? rs(k.stockValue) : "…"} note="at purchase cost" />
         <Kpi tone="green" label="Total on hand" value={k ? ((k.totals ?? []).map((t) => `${qty(t.qty)}${t.unit ? ` ${t.unit}` : ""}`).join(" + ") || "0") : "…"} note={k ? `${k.designs} designs` : ""} />
         <Kpi tone="red" label="Below alert" value={k ? `${k.belowAlert} designs` : "…"} note="Reorder now" />

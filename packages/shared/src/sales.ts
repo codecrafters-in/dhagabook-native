@@ -32,7 +32,7 @@ export const InvoiceSchema = z.object({
   godownId: uuid,
   lines: z.array(SalesLineSchema).min(1, "Add at least one item").max(200),
 }).merge(DocExtraSchema);
-export const BillSchema = InvoiceSchema.extend({ vendorBillNo: z.string().trim().max(60).default(""), vendorBillDate: date.nullable().optional() });
+export const BillSchema = InvoiceSchema.extend({ vendorBillNo: z.string().trim().max(60).default(""), vendorBillDate: date.nullable().optional(), /** The purchase order this bill is made from: its received goods are billed and not taken into stock again. */ purchaseOrderId: uuid.nullable().optional() });
 /** A saved, unnumbered invoice or bill: the same fields, but nothing is required except a party, so half-finished work can be kept. */
 export const DraftSchema = z.object({
   kind: z.enum(["invoice", "bill"]).default("invoice"), partyId: uuid, date: date.optional(), note: z.string().trim().max(300).default(""),
