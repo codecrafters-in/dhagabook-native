@@ -4,9 +4,11 @@ import { z } from "zod";
 const bool = z.boolean();
 const str = (max = 120) => z.string().trim().max(max);
 
+/** 250 KB of image is about 334k base64 characters; the Settings screen refuses larger files and so does the server. */
+export const LOGO_MAX_CHARS = 340_000;
 export const PREF_SCHEMAS = {
   branding: z.object({
-    logo: z.string().max(400_000).nullable(), template: z.enum(["classic", "modern", "simple", "photos"]),
+    logo: z.string().max(LOGO_MAX_CHARS).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/, "Logo must be a PNG, JPEG or WebP image").nullable(), template: z.enum(["classic", "modern", "simple", "photos"]),
     showPhotos: bool, showUpiQr: bool, showTerms: bool,
     invoicePaper: str(40), challanPaper: str(40), thermal: str(40), labelSize: str(40), footerNote: str(300),
   }),

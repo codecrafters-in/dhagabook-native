@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { BadRequestException } from "@nestjs/common";
 import sharp from "sharp";
+import { subKey } from "../common/env";
 
 export interface Processed { large: Buffer; thumb: Buffer; lqip: string; width: number; height: number }
 
@@ -18,9 +19,11 @@ export async function processImage(input: Buffer): Promise<Processed> {
 }
 
 /** Image URLs are capability links: the id is unguessable and the signature stops anyone minting links for other ids. */
-export const signImage = (secret: string, id: string) => createHmac("sha256", secret).update(`img:${id}`).digest("hex").slice(0, 32);
+const mac = (key: string | Buffer, id: string) => createHmac("sha256", key).update(`img:${id}`).digest("hex").slice(0, 32);
+export const signImage = (secret: string, id: string) => mac(subKey(secret, "image"), id);
 export function verifyImage(secret: string, id: string, sig: string | undefined): boolean {
   if (!sig) return false;
-  const a = Buffer.from(signImage(secret, id)), b = Buffer.from(sig);
-  return a.length === b.length && timingSafeEqual(a, b);
+  const b = Buffer.from(sig);
+  // Links minted before the key split were signed with the raw secret and stay valid.
+  return [signImage(secret, id), mac(secret, id)].some((w) => { const a = Buffer.from(w); return a.length === b.length && timingSafeEqual(a, b); });
 }

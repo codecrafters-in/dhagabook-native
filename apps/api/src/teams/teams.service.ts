@@ -61,8 +61,9 @@ export class TeamsService {
 
   async members(a: AuthInfo, id: string): Promise<MemberInfo[]> {
     this.requireActive(a, id);
+    const canSeeEmail = a.role === "owner" || a.role === "manager"; // staff see names only
     return this.db.q<MemberInfo>(
-      `SELECT u.id AS "userId", u.name, u.email, m.role, (m.role = 'owner' OR m.ch_access OR m.ch_manager) AS "chAccess", (m.role = 'owner' OR m.ch_manager) AS "chManager" FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 ORDER BY u.name`, [id]);
+      `SELECT u.id AS "userId", u.name, CASE WHEN $2 THEN u.email ELSE '' END AS email, m.role, (m.role = 'owner' OR m.ch_access OR m.ch_manager) AS "chAccess", (m.role = 'owner' OR m.ch_manager) AS "chManager" FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 ORDER BY u.name`, [id, canSeeEmail]);
   }
 
   /** Invites that were sent and not yet accepted or expired. */
@@ -100,10 +101,11 @@ export class TeamsService {
     const m = await this.db.one<{ role: string }>("SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2", [a.teamId, userId]);
     if (!m) throw new NotFoundException("Member not found");
     if (m.role === "owner") throw new ForbiddenException("The owner's role cannot be changed");
-    const chManager = p.chManager;
+    // CH manager implies CH access: granting manager grants access, and removing access also removes manager.
+    const chManager = p.chManager ?? (p.chAccess === false ? false : undefined);
     const chAccess = chManager ? true : p.chAccess;
     await this.db.q(
-      "UPDATE team_members SET role = coalesce($3, role), ch_access = coalesce($4, ch_access) OR coalesce($5, ch_manager), ch_manager = coalesce($5, ch_manager) WHERE team_id = $1 AND user_id = $2",
+      "UPDATE team_members SET role = coalesce($3, role), ch_access = coalesce($4, ch_access), ch_manager = coalesce($5, ch_manager) WHERE team_id = $1 AND user_id = $2",
       [a.teamId, userId, p.role ?? null, chAccess ?? null, chManager ?? null]);
     const list = await this.members(a, a.teamId!);
     return list.find((x) => x.userId === userId)!;
