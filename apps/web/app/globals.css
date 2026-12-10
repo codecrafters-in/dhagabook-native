@@ -1258,5 +1258,5 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 @media (max-width:700px){.punch-btns{width:100%}.punch-btns .btn{flex:1}}
 .lnk{color:inherit;font-weight:600;text-decoration:none}.lnk:hover{text-decoration:underline}
 .punch-pub{max-width:420px;margin:0 auto;padding:24px 16px 48px}.punch-pub h1{margin:0 0 2px;font:700 24px Inter,system-ui,sans-serif}.punch-cam{width:100%;max-width:320px;aspect-ratio:1;object-fit:cover;border-radius:16px;background:#1d2b26;transform:scaleX(-1)}
-.fld{display:grid;gap:6px;font:600 14px Inter,system-ui,sans-serif}.fld select,.fld input{min-height:48px;border:1px solid var(--ctl);border-radius:12px;padding:0 12px;font:500 16px Inter,system-ui,sans-serif;background:#fff}
+.pfld{display:grid;gap:6px;font:600 14px Inter,system-ui,sans-serif}.pfld select,.pfld input{min-height:48px;border:1px solid var(--ctl);border-radius:12px;padding:0 12px;font:500 16px Inter,system-ui,sans-serif;background:#fff}
 .photo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px}.photo-grid figure{margin:0}.photo-grid img,.nophoto{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:#eef3f0;display:grid;place-items:center;font-size:12px}.photo-grid figcaption{font:600 12px Inter,system-ui,sans-serif;margin-top:4px}

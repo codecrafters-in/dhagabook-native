@@ -59,9 +59,9 @@ export default function PunchPage() {
       {done && <p className="ok" role="status">{done}</p>}
       {!day ? (
         <form onSubmit={check} className="stack" style={{ gap: 12 }}>
-          <label className="fld"><span>Your name</span>
+          <label className="pfld"><span>Your name</span>
             <select value={who} onChange={(e) => setWho(e.target.value)} required><option value="">Choose your name</option>{page.employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
-          <label className="fld"><span>Your PIN</span>
+          <label className="pfld"><span>Your PIN</span>
             <input type="password" inputMode="numeric" autoComplete="off" pattern="\d{4,6}" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} required /></label>
           {err && <p className="err" role="alert">{err}</p>}
           <Btn type="submit" busy={busy} disabled={!who || pin.length < 4}>Continue</Btn>
