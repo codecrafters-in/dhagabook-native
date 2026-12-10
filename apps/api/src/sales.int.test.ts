@@ -161,7 +161,7 @@ describe("Undo this sale", () => {
     const before = await stockOf(vS);
     const cash = (await post<{ id: string }>("/accounts", { name: "Cash", kind: "cash", book: "gst", openingAmount: 0 })).body.id;
     const rc = await post<{ id: string; number: string }>("/payments", { partyId: party, accountId: cash, amount: 500 }, o, { "idempotency-key": key() });
-    expect(rc.status).toBe(201);
+    expect(rc.status, JSON.stringify(rc.body)).toBe(201);
     const plan = (await get<{ items: { label: string; number: string }[] }>(`/sales/docs/${order.id}/undo-check`)).body;
     expect(plan.items.map((x) => x.label)).toEqual(["Receipt", "Invoice", "Order", "Quotation"]);
     expect((await post(`/sales/docs/${order.id}/undo`, { reason: "x" })).status).toBe(400); // reason too short
