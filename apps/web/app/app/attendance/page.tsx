@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Btn, Card, Empty, PageHead } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { Err, MonthPick, errMsg, monthName, thisMonth, useLoad } from "../_ext/ui";
+import { Err, MonthPick, errMsg, hrs, monthName, thisMonth, useLoad } from "../_ext/ui";
 import { todayIso } from "../../lib/dates";
 
 const CYCLE = ["P", "L", "W", "A", ""] as const;
@@ -13,6 +13,7 @@ export default function Attendance() {
   const s = useSession();
   const [month, setMonth] = useState(thisMonth()), [err, setErr] = useState<string>(), [info, setInfo] = useState<string>();
   const { data: g, error, reload } = useLoad(() => hr.attendance(s.team.id, month), [s.team.id, month]);
+  const board = useLoad(() => hr.board(s.team.id), [s.team.id]);
   const can = s.can("hr", "edit");
   const click = async (id: string, d: number, cur: string) => {
     const next = CYCLE[(CYCLE.indexOf((cur || "") as (typeof CYCLE)[number]) + 1) % CYCLE.length]!;
@@ -20,7 +21,7 @@ export default function Attendance() {
   };
   const markToday = async () => { try { const r = await hr.markToday(s.team.id); setInfo(r.marked === 0 ? "Everyone is already marked for today. Tap a name below to change one." : `${r.marked} marked present.`); setMonth(thisMonth()); await reload(); } catch (e) { setErr(errMsg(e)); } };
   const today = todayIso(), dayNo = month === today.slice(0, 7) ? +today.slice(8, 10) : month > today.slice(0, 7) ? 0 : 99;
-  const setToday = async (id: string, mark: string) => { try { await hr.mark(s.team.id, { employeeId: id, date: today, mark }); await reload(); } catch (e) { setErr(errMsg(e)); } };
+  const setToday = async (id: string, mark: string) => { try { await hr.mark(s.team.id, { employeeId: id, date: today, mark }); await reload(); await board.reload(); } catch (e) { setErr(errMsg(e)); } };
   const days = Array.from({ length: g?.days ?? 0 }, (_, i) => i + 1);
   return (
     <>
@@ -29,11 +30,13 @@ export default function Attendance() {
         {can && <Btn icon="check" onClick={() => void markToday()}>Mark today</Btn>}
       </PageHead>
       <Err>{error ?? err}</Err>{info && <p className="ok" role="status">{info}</p>}
-      {g && g.employees.length > 0 && month === today.slice(0, 7) && (
-        <Card title="Today">
+      {board.data && board.data.length > 0 && month === today.slice(0, 7) && (
+        <Card title="Today" sub="Who is in, on a break or gone home. Employees with a login punch themselves; you can still set anyone by hand.">
           <ul className="att-today" aria-label="Today">
-            {g.employees.map((e) => { const m = e.marks[String(+today.slice(8, 10))] ?? ""; return (
-              <li key={e.id}><b>{e.name}</b>
+            {(board.data ?? []).map((e) => { const m = e.mark; return (
+              <li key={e.id}>
+                <span><b>{e.name}</b>
+                  <span className="sub" style={{ display: "block" }}>{e.status === "working" ? `In since ${e.inAt}` : e.status === "on_break" ? `On a break (in ${e.inAt})` : e.status === "out" ? `${e.inAt} to ${e.outAt} · break ${hrs(e.breakMin)} · worked ${hrs(e.workedMin)}` : e.status === "leave" ? "On leave" : e.hasLogin ? "Has not punched in" : "Marked by you"}</span></span>
                 <span className="att-btns" role="group" aria-label={`${e.name} today`}>
                   {(["P", "A", "L"] as const).map((k) => <button key={k} type="button" className={`att-b ${k}${m === k ? " on" : ""}`} aria-pressed={m === k} disabled={!can} onClick={() => void setToday(e.id, m === k ? "" : k)}>{k === "P" ? "Present" : k === "A" ? "Absent" : "Leave"}</button>)}
                 </span></li>); })}

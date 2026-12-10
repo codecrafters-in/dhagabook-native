@@ -106,3 +106,6 @@ export function usePartyOptions(tid: string, kind: string) {
   useEffect(() => { void parties.search(tid, "", kind).then(setList).catch(() => undefined); }, [tid, kind]);
   return list;
 }
+
+/** 95 -> "1h 35m", 0 -> "0m" */
+export const hrs = (min: number) => (min >= 60 ? `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, "0")}m` : `${min}m`);

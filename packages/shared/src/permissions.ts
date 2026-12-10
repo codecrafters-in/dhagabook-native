@@ -20,6 +20,8 @@ export const ROLE_PERMISSIONS: Record<Role, Partial<Record<Module, readonly Acti
   salesperson: { masters: V, products: RW, parties: RW, stock: V, sales: RW, payments: ["view", "create"], reports: V, crm: RW },
   accountant: { settings: V, masters: V, products: V, parties: V, stock: V, sales: V, purchase: RW, payments: ALL, reports: V, production: V, hr: RW },
   staff: { masters: V, products: V, parties: V, stock: RW, production: V },
+  /** Self-service only: punches in and out for themselves (the /me endpoints need no module right). */
+  employee: {},
 };
 
 export function can(role: string | null | undefined, module: Module, action: Action): boolean {

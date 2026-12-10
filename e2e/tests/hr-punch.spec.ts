@@ -1,0 +1,49 @@
+import { expect, test } from "@playwright/test";
+import { boot, clean } from "./ext-helpers";
+
+const day = (over: object) => ({ employee: { id: "e1", name: "Ravi Patel" }, date: "2026-12-10", status: "not_in", since: null, events: [], inAt: null, outAt: null, breakMin: 0, workedMin: 0, month: { daysPresent: 4, workedMin: 1920, rows: [{ date: "2026-12-09", mark: "P", inAt: "09:00", outAt: "18:00", breakMin: 60, workedMin: 480 }] }, ...over });
+
+test("an employee login sees only their punch screen: in, break, out", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams", (r) => r.fulfill({ json: [{ id: "t1", name: "Asha Textiles", role: "employee", ch: false, chManager: false }] }));
+  let state = day({}), sent: string[] = [];
+  await page.route("**/teams/t1/me/attendance", (r) => r.fulfill({ json: state }));
+  await page.route("**/teams/t1/me/attendance/punch", (r) => {
+    const k = JSON.parse(r.request().postData() ?? "{}").kind as string; sent.push(k);
+    state = day(k === "in" ? { status: "working", inAt: "09:01", events: [{ kind: "in", t: "09:01" }] } : k === "break_start" ? { status: "on_break", inAt: "09:01", events: [{ kind: "in", t: "09:01" }, { kind: "break_start", t: "13:00" }] } : k === "break_end" ? { status: "working", inAt: "09:01", breakMin: 30, events: [] } : { status: "out", inAt: "09:01", outAt: "18:00", breakMin: 30, workedMin: 509, events: [] });
+    return r.fulfill({ json: state });
+  });
+  await page.goto("/app");
+  await expect(page).toHaveURL(/my-attendance/);                       // everything else is out of reach
+  await expect(page.getByRole("link", { name: "Invoices" })).toHaveCount(0);
+  await expect(page.getByText("Not punched in")).toBeVisible();
+  await clean(page);
+  await page.getByRole("button", { name: "Punch in" }).click();
+  await expect(page.getByText("Working", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Start break" }).click();
+  await expect(page.getByRole("button", { name: "End break" })).toBeVisible();
+  await page.getByRole("button", { name: "End break" }).click();
+  await page.getByRole("button", { name: "Punch out" }).click();
+  await expect(page.getByText("Done for today", { exact: true })).toBeVisible();
+  expect(sent).toEqual(["in", "break_start", "break_end", "out"]);
+  await expect(page.getByTestId("my-days")).toContainText("4");
+  await clean(page);
+});
+
+test("owner opens an employee, sees punches and gives a login", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/employees/e1/attendance-log?*", (r) => r.fulfill({ json: { employee: { id: "e1", name: "Ravi Patel", loginEmail: null }, month: "2026-12", daysPresent: 3, workedMin: 1500, rows: [{ date: "2026-12-09", mark: "P", inAt: "09:00", outAt: "18:00", breakMin: 60, workedMin: 480 }] } }));
+  let put = "";
+  await page.route("**/teams/t1/employees/e1/login", (r) => { put = r.request().postData() ?? ""; return r.fulfill({ status: 204, body: "" }); });
+  await page.goto("/app/employees/e1");
+  await expect(page.getByRole("heading", { name: "Ravi Patel" })).toBeVisible();
+  await expect(page.getByTestId("emp-days")).toContainText("3");
+  await expect(page.getByText("8h 00m").first()).toBeVisible();
+  await clean(page);
+  await page.getByRole("button", { name: "Give a login" }).first().click();
+  const dlg = page.getByRole("dialog");
+  await dlg.getByLabel("Login email").fill("ravi@example.com");
+  await dlg.getByLabel(/Password/).fill("ravi-password-1");
+  await dlg.getByRole("button", { name: "Save login" }).click();
+  await expect.poll(() => put).toContain("ravi@example.com");
+});

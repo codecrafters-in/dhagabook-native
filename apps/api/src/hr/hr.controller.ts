@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import { z } from "zod";
-import { AttendanceMarkSchema, EmployeeSchema, EmployeeUpdateSchema, LeaveSchema, MonthSchema, PayrollPaySchema, PayrollRunSchema, PayrollUndoSchema } from "@dhagabook/shared";
+import { AttendanceMarkSchema, EmployeeLoginSchema, EmployeeSchema, EmployeeUpdateSchema, LeaveSchema, MonthSchema, PayrollPaySchema, PayrollRunSchema, PayrollUndoSchema, PunchSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { must } from "../common/rows";
@@ -28,6 +28,14 @@ export class HrController {
   @TenantResource() @Can("hr", "edit") @Patch("employees/:empId") async setEmp(@Param("empId", uuid) id: string, @Body() b: unknown) { await must(this.db, "employees", id); await this.s.updateEmployee(id, parse(EmployeeUpdateSchema, b)); return { id }; }
 
   @TenantResource() @Can("hr", "delete") @Delete("employees/:empId") @HttpCode(204) async delEmp(@Param("empId", uuid) id: string) { await must(this.db, "employees", id); await this.s.deleteEmployee(id); }
+
+  @TenantResource() @Can("team", "create") @Put("employees/:empId/login") @HttpCode(204) async setLogin(@Req() r: AuthedRequest, @Param("empId", uuid) id: string, @Body() b: unknown) { await must(this.db, "employees", id); const x = parse(EmployeeLoginSchema, b); await this.s.setLogin(r.auth.teamId!, id, x.email, x.password); }
+  @TenantResource() @Can("team", "create") @Delete("employees/:empId/login") @HttpCode(204) async removeLogin(@Param("empId", uuid) id: string) { await must(this.db, "employees", id); await this.s.removeLogin(id); }
+  @TenantResource() @Can("hr", "view") @Get("employees/:empId/attendance-log") async empLog(@Param("empId", uuid) id: string, @Query("month") m?: string) { await must(this.db, "employees", id); return this.s.employeeLog(id, monthOf(m)); }
+  @TenantResource() @Can("hr", "view") @Get("attendance/today") board() { return this.s.todayBoard(); }
+  /** Self-service for a member linked to an employee: no module right needed, only their own record is reachable. */
+  @TenantResource() @Get("me/attendance") myDay(@Req() r: AuthedRequest) { return this.s.myDay(r.auth.userId); }
+  @TenantResource() @Post("me/attendance/punch") @HttpCode(200) punch(@Req() r: AuthedRequest, @Body() b: unknown) { return this.s.punch(r.auth.userId, r.auth.teamId!, parse(PunchSchema, b).kind); }
 
   @TenantResource() @Can("hr", "view") @Get("attendance") attendance(@Query("month") m?: string) { return this.s.attendance(monthOf(m)); }
   @TenantResource() @Can("hr", "edit") @Put("attendance") @HttpCode(204) async mark(@Req() r: AuthedRequest, @Body() b: unknown) { const x = parse(AttendanceMarkSchema, b); await this.s.mark(x.employeeId, r.auth.teamId!, x.date, x.mark); }

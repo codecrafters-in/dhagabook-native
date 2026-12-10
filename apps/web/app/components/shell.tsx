@@ -11,6 +11,7 @@ import type { IconName } from "./icons";
 type Leaf = { href: string; label: string };
 type Group = { id: string; label: string; icon: IconName; mod?: Module; items: Leaf[] } | { id: string; label: string; icon: IconName; mod?: Module; href: string };
 const MENU: Group[] = [
+  { id: "me", label: "My attendance", icon: "staff", href: "/app/my-attendance" },
   { id: "home", label: "Home", icon: "home", href: "/app" },
   { id: "sales", label: "Sales", icon: "receipt", mod: "sales", items: [
     { href: "/app/quotations", label: "Quotations" }, { href: "/app/sales-orders", label: "Sales orders" }, { href: "/app/invoices", label: "Invoices" },
@@ -42,7 +43,8 @@ const MENU: Group[] = [
 const on = (path: string, href: string) => (href === "/app" ? path === "/app" : path === href || path.startsWith(href + "/"));
 
 export function Sidebar({ path, session, onNavigate }: { path: string; session: Session; onNavigate: () => void }) {
-  const groups = MENU.filter((g) => !g.mod || session.can(g.mod, "view"));
+  const emp = session.team.role === "employee"; // employees see only their own attendance
+  const groups = MENU.filter((g) => (emp ? g.id === "me" : g.id !== "me") && (!g.mod || session.can(g.mod, "view")));
   const activeGroup = groups.find((g) => "items" in g && g.items.some((i) => on(path, i.href)))?.id;
   const [open, setOpen] = useState<Record<string, boolean>>({});
   useEffect(() => { if (activeGroup) setOpen((o) => ({ ...o, [activeGroup]: true })); }, [activeGroup]);

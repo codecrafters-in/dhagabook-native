@@ -272,3 +272,66 @@ describe("HR flow: attendance, leave and payroll stay in step", () => {
     expect((await call<PayrollView>("GET", `/payroll?month=${month}`, undefined, other)).body.rows).toEqual([]);
   });
 });
+
+describe("Employee login: punch in, breaks, punch out", () => {
+  it("the owner gives an employee a login; they punch in, take a break, punch out, and only see their own attendance", async () => {
+    const id = (await call("POST", "/employees", { name: "Login Lata", basic: 12000, joinedOn: "2026-01-01" })).body.id as string;
+    const email = api.uniqueEmail("lata");
+    expect((await call("PUT", `/employees/${id}/login`, { email, password: "short" })).status).toBe(400);
+    expect((await call("PUT", `/employees/${id}/login`, { email, password: "lata-password-1" }, sales)).status).toBe(403);
+    expect((await call("PUT", `/employees/${id}/login`, { email, password: "lata-password-1" })).status).toBe(204);
+    expect((await call("PUT", `/employees/${(await call("POST", "/employees", { name: "Twin", basic: 1 })).body.id}/login`, { email, password: "lata-password-1" })).status).toBe(409);
+    expect((await call<EmployeeList>("GET", "/employees")).body.rows.find((r) => r.id === id)!.loginEmail).toBe(email);
+
+    const li = await api.call<{ accessToken: string }>("POST", "/auth/login", { body: { email, password: "lata-password-1" } });
+    expect(li.status).toBe(200);
+    const sw = await api.call<{ accessToken: string }>("POST", `/teams/${o.teamId}/switch`, { token: li.body.accessToken });
+    const me = { token: sw.body.accessToken, teamId: o.teamId };
+    expect((await api.call("GET", "/auth/me", { token: me.token })).status).toBe(200);
+    // an employee cannot open anything but their own punch screen
+    expect((await call("GET", "/employees", undefined, me)).status).toBe(403);
+    expect((await call("GET", "/payroll", undefined, me)).status).toBe(403);
+    expect((await call("GET", "/parties", undefined, me)).status).toBe(403);
+
+    const day = () => call("GET", "/me/attendance", undefined, me).then((r) => r.body);
+    expect((await day()).status).toBe("not_in");
+    expect((await call("POST", "/me/attendance/punch", { kind: "out" }, me)).status).toBe(409);        // must punch in first
+    expect((await call("POST", "/me/attendance/punch", { kind: "in" }, me)).body.status).toBe("working");
+    expect((await call("POST", "/me/attendance/punch", { kind: "in" }, me)).status).toBe(409);         // already in
+    expect((await call("POST", "/me/attendance/punch", { kind: "break_start" }, me)).body.status).toBe("on_break");
+    expect((await call("POST", "/me/attendance/punch", { kind: "out" }, me)).status).toBe(409);        // end the break first
+    expect((await call("POST", "/me/attendance/punch", { kind: "break_end" }, me)).body.status).toBe("working");
+    const done = (await call("POST", "/me/attendance/punch", { kind: "out" }, me)).body;
+    expect(done.status).toBe("out");
+    expect(done.events.map((e: { kind: string }) => e.kind)).toEqual(["in", "break_start", "break_end", "out"]);
+    expect((await call("POST", "/me/attendance/punch", { kind: "in" }, me)).status).toBe(409);         // one shift a day
+
+    // punching in marked the day present for payroll; the owner sees it on the board and in the log
+    const row = (await call<{ id: string; status: string; mark: string; inAt: string }[]>("GET", "/attendance/today")).body.find((r) => r.id === id)!;
+    expect(row).toMatchObject({ status: "out", mark: "P" });
+    expect(row.inAt).toMatch(/^\d\d:\d\d$/);
+    const log = (await call("GET", `/employees/${id}/attendance-log`)).body;
+    expect(log.daysPresent).toBe(1);
+    expect(log.rows[0]).toMatchObject({ mark: "P" });
+    expect(log.employee.loginEmail).toBe(email);
+
+    // taking the login away ends their access; the history stays
+    expect((await call("DELETE", `/employees/${id}/login`)).status).toBe(204);
+    expect((await call("GET", "/me/attendance", undefined, me)).status).toBeGreaterThanOrEqual(403);
+    expect((await call("GET", `/employees/${id}/attendance-log`)).body.rows).toHaveLength(1);
+    // another team's employee is not reachable
+    expect((await call("GET", `/employees/${id}/attendance-log`, undefined, other)).status).toBeGreaterThanOrEqual(400);
+  });
+  it("an approved leave stops punching in", async () => {
+    const id = (await call("POST", "/employees", { name: "Leave Lalit", basic: 12000, joinedOn: "2026-01-01" })).body.id as string;
+    const email = api.uniqueEmail("lalit");
+    await call("PUT", `/employees/${id}/login`, { email, password: "lalit-password-1" });
+    const li = await api.call<{ accessToken: string }>("POST", "/auth/login", { body: { email, password: "lalit-password-1" } });
+    const me = { token: (await api.call<{ accessToken: string }>("POST", `/teams/${o.teamId}/switch`, { token: li.body.accessToken })).body.accessToken, teamId: o.teamId };
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const l = await call("POST", "/leave-requests", { employeeId: id, type: "casual", fromDate: today, toDate: today });
+    await call("POST", `/leave-requests/${l.body.id}/decision`, { status: "approved" });
+    expect((await call("GET", "/me/attendance", undefined, me)).body.status).toBe("leave");
+    expect((await call("POST", "/me/attendance/punch", { kind: "in" }, me)).status).toBe(409);
+  });
+});

@@ -1,4 +1,6 @@
 "use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { EmployeeRow } from "@dhagabook/shared";
 import { Avatar, Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Tbl } from "../../components/ds";
@@ -10,7 +12,7 @@ const TODAY = { present: ["green", "Present"], leave: ["yellow", "On leave"], ab
 const joined = (iso: string | null) => (iso ? monthName(iso.slice(0, 7)).replace(/^(\w{3})\w*/, "$1") : "");
 
 export default function Employees() {
-  const s = useSession();
+  const s = useSession(), router = useRouter();
   const { data, error, reload } = useLoad(() => hr.employees(s.team.id), [s.team.id]);
   const [q, setQ] = useState(""), [role, setRole] = useState(""), [place, setPlace] = useState("");
   const { sel, toggle, all } = useSelection();
@@ -37,10 +39,10 @@ export default function Employees() {
           {shown.map((r) => (
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td>
-              <td className="b"><span className="cellp"><Avatar name={r.name} />{r.name}{!r.active && <Chip tone="grey">Left</Chip>}</span></td>
+              <td className="b"><span className="cellp"><Avatar name={r.name} /><Link href={`/app/employees/${r.id}`} className="lnk">{r.name}</Link>{r.loginEmail && <Chip tone="blue">App login</Chip>}{!r.active && <Chip tone="grey">Left</Chip>}</span></td>
               <td>{r.role}</td><td>{r.place}</td><td>{r.phone}</td><td>{joined(r.joinedOn)}</td>
               <td>{r.active ? <Chip tone={TODAY[r.today][0]}>{TODAY[r.today][1]}</Chip> : null}</td>
-              <td className="r">{(s.can("hr", "edit") || s.can("hr", "delete")) && <RowMenu items={[...(s.can("hr", "edit") ? [{ label: "Edit", onClick: () => setEdit(r) }, { label: r.active ? "Mark as left" : "Mark as working", onClick: () => void hr.setEmployee(s.team.id, r.id, { active: !r.active }).then(reload) }] : []), ...(s.can("hr", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDel(r) }] : [])]} />}</td>
+              <td className="r">{(s.can("hr", "edit") || s.can("hr", "delete")) && <RowMenu items={[{ label: "View details", onClick: () => router.push(`/app/employees/${r.id}`) }, ...(s.can("hr", "edit") ? [{ label: "Edit", onClick: () => setEdit(r) }, { label: r.active ? "Mark as left" : "Mark as working", onClick: () => void hr.setEmployee(s.team.id, r.id, { active: !r.active }).then(reload) }] : []), ...(s.can("hr", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDel(r) }] : [])]} />}</td>
             </tr>
           ))}
         </Tbl>
