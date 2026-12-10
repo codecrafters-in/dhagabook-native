@@ -544,26 +544,6 @@ test("share on WhatsApp sends the PDF file itself where the device can share fil
   expect(shared.text).toContain("INV-0451");
 });
 
-test("share: with a connected business number, Send PDF now sends the PDF from the app; a refusal is shown and the phone fallback appears", async ({ page }) => {
-  await boot(page);
-  const sent: { to: string; text: string; pdf?: { filename: string; base64: string } }[] = [];
-  let refuse = false;
-  await page.route("**/teams/t1/whatsapp/status", (r) => r.fulfill({ json: { connected: true, displayNumber: "+1 555 000 111", verifiedName: "Test Textiles", sentThisMonth: 0, recent: [] } }));
-  await page.route("**/teams/t1/whatsapp/send", (r) => { sent.push(r.request().postDataJSON()); return refuse ? r.fulfill({ json: { connected: true, error: "This customer has not messaged you in the last 24 hours." } }) : r.fulfill({ json: { connected: true } }); });
-  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full({ partyPhone: "98765 43210" }) }));
-  await page.goto("/app/invoices/d1");
-  await page.getByRole("button", { name: "Share" }).click();
-  const dlg = page.getByRole("dialog", { name: "Share INV-0451" });
-  await dlg.getByRole("button", { name: "Send PDF now" }).click();
-  await expect(dlg.getByText("PDF sent to 98765 43210 on WhatsApp.")).toBeVisible();
-  expect(sent[0]).toMatchObject({ to: "98765 43210", pdf: { filename: "INV-0451.pdf" } });
-  expect(Buffer.from(sent[0]!.pdf!.base64, "base64").subarray(0, 5).toString()).toBe("%PDF-");
-  refuse = true;
-  await dlg.getByRole("button", { name: "Send PDF now" }).click();
-  await expect(dlg.getByText(/24 hours/)).toBeVisible();
-  await expect(dlg.getByRole("button", { name: "Send PDF", exact: true })).toBeVisible();
-});
-
 test("printing a list gives a clean table: no filters or buttons, only the ticked rows", async ({ page }) => {
   await boot(page);
   await page.route("**/teams/t1/sales/docs?*", (r) => r.fulfill({ json: { items: [item(), item({ id: "d2", number: "INV-0450", partyName: "Rajesh Garments", total: 28640 }), item({ id: "d3", number: "INV-0449", total: 3250 })], nextCursor: null } }));
@@ -580,4 +560,25 @@ test("printing a list gives a clean table: no filters or buttons, only the ticke
   await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
   await page.emulateMedia({ media: "screen" });
   await expect(page.getByRole("link", { name: "INV-0451" })).toBeVisible();
+});
+
+test("Share on WhatsApp uses your approved template with the same name, and attaches the PDF", async ({ page }) => {
+  await boot(page);
+  let sent: { templateId?: string; vars?: string[]; buttonVars?: string[]; file?: { filename: string; mime: string } } = {};
+  const tpl = { id: "tp1", name: "invoice", language: "en", category: "UTILITY", status: "approved", headerText: "", headerFormat: "DOCUMENT", body: "Hello {{1}}, invoice {{2}} for {{3}} is attached.", footer: "", examples: ["Deco", "INV/1", "₹1"], rejectReason: "", updatedAt: "2026-01-01T00:00:00Z", unsupported: "", buttons: [{ type: "URL", text: "Pay now", url: "https://pay.example.com/{{1}}" }] };
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
+  await page.route("**/teams/t1/whatsapp/status", (r) => r.fulfill({ json: { connected: true, displayNumber: "+1", verifiedName: "T", sentThisMonth: 0, receivedThisMonth: 0, webhook: null, recent: [] } }));
+  await page.route("**/teams/t1/whatsapp/templates", (r) => r.fulfill({ json: [tpl] }));
+  await page.route("**/teams/t1/whatsapp/conversations/*/template", (r) => { sent = r.request().postDataJSON(); return r.fulfill({ json: { peer: "x", messages: [] } }); });
+  await page.goto("/app/invoices/d1");
+  await page.getByRole("button", { name: "Share" }).click();
+  const dlg = page.getByRole("dialog", { name: "Share INV-0451" });
+  await expect(dlg.getByText("approved template")).toBeVisible();
+  await expect(dlg.getByLabel("Variable {{2}}")).toHaveValue("INV-0451");
+  await dlg.getByRole("button", { name: "Send now" }).click();
+  await expect(dlg.getByText(/Sent to \+/)).toBeVisible();
+  expect(sent.templateId).toBe("tp1");
+  expect(sent.vars?.[1]).toBe("INV-0451");
+  expect(sent.buttonVars).toEqual(["d1"]);
+  expect(sent.file?.mime).toBe("application/pdf");
 });

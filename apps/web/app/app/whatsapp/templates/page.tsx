@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { STARTER_TEMPLATES, templateEditableHere, templateVarCount, whatsappNumber, type WhatsappTemplate } from "@dhagabook/shared";
+import { STARTER_EQUIV, STARTER_TEMPLATES, templateEditableHere, templateVarCount, whatsappNumber, type WhatsappTemplate } from "@dhagabook/shared";
 import { whatsapp } from "../../../lib/api";
 import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, SkelBlock, TabsBar } from "../../../components/ds";
 import { TemplatePreview } from "../../../components/wa-preview";
@@ -136,7 +136,7 @@ export default function Templates() {
           {list.length > 0 && !list.some((t) => t.status === "approved") && <p className="ch-win closed" role="status">No approved template yet. Made some in Meta? Press Import from Meta. Otherwise start from an example below and send it for approval.</p>}
           <Card title="Start from an example">
             <ul className="wa-starters">
-              {STARTER_TEMPLATES.filter((s) => !list.some((t) => t.name === s.t.name && t.language === s.t.language)).map((s) => (
+              {STARTER_TEMPLATES.filter((s) => !list.some((t) => t.name === s.t.name || (STARTER_EQUIV[s.t.name] ?? []).includes(t.name))).map((s) => (
                 <li key={s.t.name}><span><b>{s.title}</b><small className="hint">{s.t.category === "UTILITY" ? "Utility" : "Marketing"}</small></span><Btn kind="secondary" onClick={() => { setMsg(null); setEdit({ d: { ...s.t } }); }}>Use</Btn></li>))}
             </ul>
           </Card>

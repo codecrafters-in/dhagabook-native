@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { GST_STATES, whatsappLink, type Company, type DocKind, type SalesDoc } from "@dhagabook/shared";
+import { DOC_TEMPLATE, GST_STATES, templateVarCount, whatsappLink, whatsappNumber, type WhatsappTemplate, type Company, type DocKind, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, sales, settings, whatsapp } from "../lib/api";
 import { Btn, Card, LinkBtn, PageHead, Sel, Input, Area, Ico, SkelBlock } from "./ds";
 import { CancelDialog } from "./cancel-dialog";
@@ -89,21 +89,36 @@ function Share({ d, onClose }: { d: SalesDoc; onClose: () => void }) {
   const [done, setDone] = useState<string>();
   const [working, setWorking] = useState(false);
   const s = useSession();
-  const [auto, setAuto] = useState(false), [failed, setFailed] = useState(false);
-  useEffect(() => { void whatsapp.status(s.team.id).then((x) => setAuto(x.connected), () => undefined); }, [s.team.id]);
-  /** With a connected business number the app sends the PDF itself. */
+  const [tpls, setTpls] = useState<WhatsappTemplate[] | null>(null), [vars, setVars] = useState<string[]>([]), [btn, setBtn] = useState("");
+  useEffect(() => { void whatsapp.status(s.team.id).then((x) => (x.connected ? whatsapp.templates(s.team.id) : []), () => []).then(setTpls, () => setTpls([])); }, [s.team.id]);
+  /** The approved template with this document's exact name (for example "invoice"), if it was imported or created. */
+  const tpl = tpls?.find((t) => t.status === "approved" && !t.unsupported && (DOC_TEMPLATE[d.kind] ?? []).includes(t.name) && (t.headerFormat === "DOCUMENT" || !t.headerFormat || t.headerFormat === "NONE" || t.headerFormat === "TEXT"));
+  const auto = !!tpl;
+  const urlBtn = (tpl?.buttons ?? []).find((b) => b.type === "URL" && /\{\{\d\}\}$/.test(b.url ?? ""));
+  useEffect(() => {
+    if (!tpl) return;
+    const pool = [d.partyName, d.number, rs(d.total), d.dueDate ? fmtDay(d.dueDate, true) : fmtDay(d.date, true), s.team.name];
+    setVars(Array.from({ length: templateVarCount(tpl.body) }, (_, i) => pool[i] ?? tpl.examples[i] ?? ""));
+    setBtn(d.id);
+  }, [tpl?.id]);
+  /** Sends the approved template with the PDF attached (WhatsApp allows nothing else to a customer who did not message first). */
   const sendAuto = async () => {
-    setWorking(true); setDone(undefined); setFailed(false);
+    if (!tpl) return;
+    setWorking(true); setDone(undefined);
     try {
-      const pdf = await pagePdf();
-      const base64 = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] ?? ""); r.onerror = () => rej(r.error); r.readAsDataURL(pdf); });
-      await whatsapp.send(s.team.id, { to: to, text: msg, pdf: { filename: pdfName(d), base64 } });
-      setDone(`PDF sent to ${to} on WhatsApp.`);
-    } catch (e) { setFailed(true); setDone(e instanceof ApiError ? e.message : "Could not send. Check your connection and try again."); }
+      const needPdf = tpl.headerFormat === "DOCUMENT";
+      let file: { filename: string; mime: string; base64: string } | undefined;
+      if (needPdf) {
+        const pdf = await pagePdf();
+        file = { filename: pdfName(d), mime: "application/pdf", base64: await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] ?? ""); r.onerror = () => rej(r.error); r.readAsDataURL(pdf); }) };
+      }
+      const r = await whatsapp.sendTemplate(s.team.id, whatsappNumber(to), { templateId: tpl.id, vars, buttonVars: urlBtn ? [btn] : [], ...(file ? { file } : {}) });
+      if (r.error) { setDone(r.error); } else setDone(`Sent to +${whatsappNumber(to)} with the "${tpl.name}" template.`);
+    } catch (e) { setDone(e instanceof ApiError ? e.message : "Could not send. Check your connection and try again."); }
     finally { setWorking(false); }
   };
   const send = async () => {
-    if (how === "whatsapp" && auto && !failed) return sendAuto();
+    if (how === "whatsapp" && auto) return sendAuto();
     const url = `${location.origin}${NAME[d.kind][2]}/${d.id}`;
     if (how === "whatsapp" || how === "pdf") {
       setWorking(true); setDone(undefined);
@@ -132,10 +147,16 @@ function Share({ d, onClose }: { d: SalesDoc; onClose: () => void }) {
         <div className="mdl-b">
           <div className="seg2" role="group" aria-label="How to share">{([["whatsapp", "WhatsApp"], ["email", "Email"], ["link", "Copy link"], ["pdf", "Download PDF"]] as const).map(([k, l]) => <button type="button" key={k} aria-pressed={how === k} onClick={() => setHow(k)}>{l}</button>)}</div>
           {(how === "whatsapp" || how === "email") && <Input label="Send to" value={to} onChange={(e) => setTo(e.target.value)} />}
-          {(how === "whatsapp" || how === "email") && <Area label="Message" value={msg} onChange={(e) => setMsg(e.target.value)} />}
+          {how === "whatsapp" && auto && tpl && <>
+            <p className="hint" style={{ margin: 0 }}>Sent with your approved template <b>{tpl.name}</b>{tpl.headerFormat === "DOCUMENT" ? ", with the PDF attached" : ""}.</p>
+            {vars.map((v, i) => <Input key={i} label={`Variable {{${i + 1}}}`} value={v} onChange={(e) => setVars(vars.map((x, j) => (j === i ? e.target.value : x)))} />)}
+            {urlBtn && <Input label={`Button "${urlBtn.text}" value`} value={btn} onChange={(e) => setBtn(e.target.value)} hint={urlBtn.url} />}
+          </>}
+          {how === "whatsapp" && tpls && !auto && <p className="hint" style={{ margin: 0 }}>{(DOC_TEMPLATE[d.kind] ?? []).length ? `No approved template named "${(DOC_TEMPLATE[d.kind] ?? [])[0]}" yet. Create it in Meta with exactly this name, then press Import from Meta in WhatsApp, Templates.` : "This opens WhatsApp so you can attach the PDF yourself."}</p>}
+          {(how === "email" || (how === "whatsapp" && !auto)) && <Area label="Message" value={msg} onChange={(e) => setMsg(e.target.value)} />}
           {done && <p role="status" style={{ margin: 0 }}>{done}</p>}
         </div>
-        <div className="mdl-f"><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={working} onClick={() => void send()}>{how === "pdf" ? "Download" : how === "whatsapp" ? (auto && !failed ? "Send PDF now" : "Send PDF") : "Send"}</Btn></div>
+        <div className="mdl-f"><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={working} onClick={() => void send()}>{how === "pdf" ? "Download" : how === "whatsapp" ? (auto ? "Send now" : "Send PDF") : "Send"}</Btn></div>
       </div>
     </div>
   );
