@@ -7,6 +7,7 @@ import { AuthLayout, Button, ErrorText, Field, Skeleton } from "../components/ui
 import { useSubmit } from "../components/use-form";
 import { canDo, SessionCtx, type Session } from "./session";
 import { Sidebar, Topbar } from "../components/shell";
+import { PrintMeta } from "../components/print";
 
 type Raw = { userId: string; email: string; emailVerified: boolean; teamId: string | null; list: TeamSummary[] };
 
@@ -69,7 +70,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         <Sidebar path={path} session={session} onNavigate={() => setMenu(false)} />
         <div className="col">
           <Topbar session={session} onSignOut={signOut} onMenu={() => setMenu((m) => !m)} />
-          <main className="main" id="main">{children}</main>
+          <main className="main" id="main"><PrintMeta team={session.team.name} />{children}</main>
         </div>
       </div>
     </SessionCtx.Provider>

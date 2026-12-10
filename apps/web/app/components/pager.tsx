@@ -1,12 +1,17 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Btn } from "./ds";
+import { onPrint } from "./print";
 
 const SIZES = [10, 25, 50, 100];
 
 /** The same page controls on every list: rows per page, Previous and Next. The lists load from the server in chunks, so Next fetches the next chunk when it is needed. */
 export function usePager<T>(rows: T[], more: boolean, loadMore: () => void | Promise<unknown>) {
   const [page, setPage] = useState(0), [size, setSize] = useState(25);
+  // On paper every loaded row prints, not only the page on screen.
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => onPrint(() => flushSync(() => setPrinting(true)), () => setPrinting(false)), []);
   const last = Math.max(0, Math.ceil(rows.length / size) - 1);
   useEffect(() => { if (rows.length === 0) setPage(0); else if (page > last) setPage(last); }, [rows.length, last]);
   // A new search or filter starts again at the first page.
@@ -19,7 +24,7 @@ export function usePager<T>(rows: T[], more: boolean, loadMore: () => void | Pro
     busy.current = true;
     void Promise.resolve(loadMore()).catch(() => undefined).finally(() => { busy.current = false; });
   }, [more, rows.length, page, size]);
-  const view = rows.slice(page * size, (page + 1) * size);
+  const view = printing ? rows : rows.slice(page * size, (page + 1) * size);
   const hasNext = (page + 1) * size < rows.length;
   const next = () => setPage(page + 1);
   const node = rows.length === 0 ? null : (

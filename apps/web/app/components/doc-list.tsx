@@ -34,7 +34,7 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [sel, setSel] = useState<Set<string>>(new Set());
-  const [tick, setTick] = useState(0), [bulk, setBulk] = useState(false);
+  const [tick, setTick] = useState(0), [bulk, setBulk] = useState(false), [fopen, setFopen] = useState(false);
   const load = useCallback((cursor?: string) => {
     const t = cfg.tabs?.find((x) => x.id === tab);
     const st = cfg.status?.find((x) => x.id === status);
@@ -67,10 +67,13 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
       <div className="po-tools">
         <div className="grp">
           <SearchBox value={q} onChange={setQ} placeholder={cfg.searchPh} width={300} />
+          <button type="button" className="tbtn fil-btn" aria-expanded={fopen} onClick={() => setFopen((o) => !o)}>Filters{fopen ? " ▴" : " ▾"}</button>
+          <div className={`fil${fopen ? " open" : ""}`}>
           {!cfg.tabs?.find((x) => x.id === tab)?.drafts && <FilterMenu label="Period" value={period} options={PERIODS} onChange={(v) => setPeriod(v as Period)} />}
           <FilterMenu label={cfg.who === "vendor" ? "All vendors" : "All customers"} value={party} options={[{ id: "all", label: cfg.who === "vendor" ? "All vendors" : "All customers" }, ...people.map((p) => ({ id: p.id, label: p.name }))]} onChange={setParty} />
           {cfg.agents && <FilterMenu label="All agents" value={agent} options={[{ id: "all", label: "All agents" }, { id: "none", label: "Direct" }, ...agents.map((p) => ({ id: p.id, label: p.name }))]} onChange={setAgent} />}
           {cfg.status && <FilterMenu label={cfg.allStatus ?? "All status"} value={status} options={[{ id: "all", label: cfg.allStatus ?? "All status" }, ...cfg.status.map((x) => ({ id: x.id, label: x.label }))]} onChange={setStatus} />}
+          </div>
         </div>
         <div className="grp">
           {canBulk && <Btn kind="secondary" onClick={() => setBulk(true)}>{verb} {sel.size} selected</Btn>}

@@ -71,7 +71,7 @@ export default function Pos() {
     setBusy(true); setErr(undefined);
     try {
       const d = await sales.invoice(s.team.id, { partyId: walkin.id, godownId, book: "gst", note: `Counter sale, ${method}`, termsDays: 0, lines: rows.map((x, n) => ({ variantId: x.item.variantId, qty: x.qty, rate: lines[n]!.rate, taxPct: x.item.taxPct })) }, key.current);
-      if (account && s.can("payments", "create")) await payments.create(s.team.id, { kind: "receipt", partyId: walkin.id, accountId: account.id, amount: d.total, book: "gst", note: `${d.number} (${method})` }, crypto.randomUUID());
+      if (account && s.can("payments", "create")) await payments.create(s.team.id, { kind: "receipt", mode: method.toLowerCase(), partyId: walkin.id, accountId: account.id, amount: d.total, book: "gst", againstId: d.id, note: `${d.number} (${method})` }, crypto.randomUUID());
       key.current = crypto.randomUUID(); setRows([]); setOk(`${d.number} saved, ${rs(d.total)} received by ${method.toLowerCase()}.`);
       r.push(`/app/invoices/${d.id}/print`);
     } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second bill."); } finally { setBusy(false); }
@@ -105,13 +105,13 @@ export default function Pos() {
                 </button>);
             })}</div>)}
         </div>
-        <Card title="Bill">
+        <div id="pos-bill"><Card title="Bill">
           <div className="stack">
             <label className="fld">Customer<span className="box"><input readOnly value={walkin?.name ?? ""} aria-label="Customer" /></span></label>
             <div className="tw"><table className="tb" style={{ minWidth: 0 }}><thead><tr><th>Item</th><th className="r">Qty</th><th className="r">Amount</th><th /></tr></thead><tbody>
               {rows.length === 0 ? <tr><td colSpan={4}><Empty>Tap a product to add it.</Empty></td></tr> : rows.map((x) => (
                 <tr key={x.item.variantId}><td>{x.item.name}<br /><small className="muted">{x.item.colour}</small></td>
-                  <td className="r"><input aria-label={`Quantity of ${x.item.name} ${x.item.colour}`} type="number" min={1} value={x.qty} style={{ width: 64, minHeight: 36, textAlign: "end" }} onChange={(e) => setRows(rows.map((y) => (y === x ? { ...y, qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) } : y)))} /></td>
+                  <td className="r"><input aria-label={`Quantity of ${x.item.name} ${x.item.colour}`} type="number" min={0.1} step="any" inputMode="decimal" value={x.qty} style={{ width: 64, minHeight: 36, textAlign: "end" }} onChange={(e) => setRows(rows.map((y) => (y === x ? { ...y, qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) } : y)))} /></td>
                   <td className="r">{rs2(x.qty * x.item.rate)}</td><td><button type="button" className="iconbtn" aria-label={`Remove ${x.item.name} ${x.item.colour}`} onClick={() => setRows(rows.filter((y) => y !== x))}><Ico n="close" size={16} /></button></td></tr>))}
             </tbody></table></div>
             <div className="sl-rows"><div className="tr"><span>GST {rateTxt.length === 1 ? `${rateTxt[0]}% ` : ""}included</span><strong>{rs2(t.tax)}</strong></div><div className="tr"><strong>To pay</strong><strong data-testid="total" style={{ fontSize: 24 }}>{rs(t.total)}</strong></div></div>
@@ -119,8 +119,9 @@ export default function Pos() {
             {!account && s.can("payments", "create") && <p className="muted" style={{ margin: 0, fontSize: 12 }}>No cash or bank account yet, so the bill is saved without a receipt.</p>}
             <Btn kind="soft" icon="print" block busy={busy} disabled={!rows.length || !walkin || !s.can("sales", "create")} onClick={() => void pay()}>Print receipt</Btn>
           </div>
-        </Card>
+        </Card></div>
       </div>
+      {rows.length > 0 && <div className="pos-bar" role="region" aria-label="Bill total"><span><b>{rows.length} {rows.length === 1 ? "item" : "items"}</b><small>{rs2(t.total)} to pay</small></span><Btn onClick={() => document.getElementById("pos-bill")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Review and pay</Btn></div>}
       {pick && <OptionPicker d={pick} have={rows} onClose={() => setPick(null)} onApply={(chosen) => { setRows((cur) => { const rest = cur.filter((x) => !pick.items.some((i) => i.variantId === x.item.variantId)); return [...rest, ...chosen]; }); setPick(null); }} />}
     </>
   );

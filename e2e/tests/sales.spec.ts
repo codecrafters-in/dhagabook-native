@@ -563,3 +563,21 @@ test("share: with a connected business number, Send PDF now sends the PDF from t
   await expect(dlg.getByText(/24 hours/)).toBeVisible();
   await expect(dlg.getByRole("button", { name: "Send PDF", exact: true })).toBeVisible();
 });
+
+test("printing a list gives a clean table: no filters or buttons, only the ticked rows", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/sales/docs?*", (r) => r.fulfill({ json: { items: [item(), item({ id: "d2", number: "INV-0450", partyName: "Rajesh Garments", total: 28640 }), item({ id: "d3", number: "INV-0449", total: 3250 })], nextCursor: null } }));
+  await page.goto("/app/invoices");
+  await expect(page.getByRole("link", { name: "INV-0451" })).toBeVisible();
+  await page.getByRole("checkbox", { name: "Select row" }).nth(1).check();
+  await page.emulateMedia({ media: "print" });
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await expect(page.getByRole("button", { name: "Export" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Row actions" }).first()).toBeHidden();
+  await expect(page.getByRole("link", { name: "INV-0450" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "INV-0451" })).toBeHidden();
+  await expect(page.locator(".pm-what")).toContainText("1 selected");
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await page.emulateMedia({ media: "screen" });
+  await expect(page.getByRole("link", { name: "INV-0451" })).toBeVisible();
+});

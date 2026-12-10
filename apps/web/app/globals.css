@@ -1240,7 +1240,7 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .sl-pick .res-add span{color:#0B6B4F;font-weight:700}
 @media(max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}
 
-@media(max-width:700px){
+@media screen and (max-width:700px){
 .tw.cards{border:0;background:transparent;overflow:visible}
 .tb.cards{min-width:0 !important;width:100%;display:block}
 .tb.cards thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -1267,3 +1267,66 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .acal-t,.acal-w{color:var(--ink2)}
 @media (max-width:700px){.acal-grid{gap:3px}.acal-c{min-height:64px;padding:4px}.acal-t{display:none}.acal-m{font-size:10px;padding:1px 4px}}
 .hist-tabs{display:flex;gap:8px;margin:0 0 12px}
+
+/* ---------- print: a list prints as a clean table, never the whole screen ---------- */
+.print-meta{display:none}
+@page{size:A4;margin:12mm 10mm 14mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font:9px Inter,system-ui,sans-serif;color:#555}}
+@media print{
+ html,body,.app,.shell,.main,#main{background:#fff!important;color:#000!important}
+ .side,.topbar,.tabbar,.no-print,.ph-a,.tabsbar,.pills,.po-tools,.xt-bar,.pager,.help,.sl-confirm,.skel,[data-np]{display:none!important}
+ .app,.shell{display:block!important}
+ .main{padding:0!important;max-width:none!important}
+ /* list screens only: the invoice paper (.sl-inv) keeps its own look */
+ main:not(:has(.sl-inv)){
+  .kpis{display:none!important}
+  .print-meta{display:flex!important;flex-wrap:wrap;justify-content:space-between;gap:2px 16px;border-bottom:2px solid #000;padding-bottom:4px;margin-bottom:8px;font-size:9pt}
+  .print-meta b{font-size:11pt}.print-meta .pm-what{flex:1 1 100%;order:3;font-weight:600}.print-meta .pm-when{color:#444}
+  .ph{display:block;margin:0 0 6px}.ph h1{font-size:16pt;margin:0}.ph .sub{display:none}
+  .tw{overflow:visible!important;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
+  .tb{min-width:0!important;width:100%;font-size:9.5pt;border-collapse:collapse}
+  .tb th{background:#e9eeeb!important;color:#000!important;border-top:1px solid #000;border-bottom:1.5px solid #000;padding:5px 6px;font-size:8.5pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .tb td{padding:4px 6px;border-top:.5px solid #aaa;white-space:normal;color:#000;background:none!important}
+  .tb tfoot td{border-top:1.5px solid #000;font-weight:700}
+  .pill{background:none!important;border:0!important;padding:0!important;color:#000!important;font-size:9pt;font-weight:600}
+  .tb .av{display:none}
+  a{color:inherit!important;text-decoration:none!important}
+ }
+ thead{display:table-header-group}tfoot{display:table-footer-group}tr{break-inside:avoid;page-break-inside:avoid}
+}
+
+.pos-bar{display:none}
+@media screen and (max-width:1000px){
+ .pos-bar{position:fixed;left:0;right:0;bottom:0;z-index:55;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line);box-shadow:0 -6px 20px rgba(22,48,42,.1)}
+ .pos-bar span{display:flex;flex-direction:column}.pos-bar small{color:var(--mut);font-size:13px}.pos-bar .btn{min-height:48px}
+ main:has(.pos-bar){padding-bottom:96px}
+}
+@media print{.pos-bar{display:none!important}}
+/* phone cards: keep "Select all" visible (the heading row is otherwise hidden) */
+@media screen and (max-width:700px){
+ .tb.cards thead{position:static;width:auto;height:auto;clip:auto;overflow:visible;display:block}
+ .tb.cards thead tr{display:flex;background:none;border:0;border-radius:0;padding:0 2px 8px;margin:0}
+ .tb.cards thead th{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);padding:0;border:0}
+ .tb.cards thead th:has(input[type=checkbox]){position:static;width:auto;height:auto;overflow:visible;clip:auto;display:flex;align-items:center;gap:10px;background:none;padding:0;width:auto!important}
+ .tb.cards thead th:has(input[type=checkbox])::after{content:"Select all";font:600 14px Inter,system-ui,sans-serif;color:var(--ink)}
+}
+
+/* phone lists: compact tiles, one scrolling row of tabs, filters behind one button */
+.fil{display:contents}.fil-btn{display:none}
+@media screen and (max-width:700px){
+ .kpis{gap:8px}.kpi{padding:10px 12px;gap:2px;border-radius:12px}.kpi .k-v{font-size:20px}.kpi .k-l,.kpi .k-n{font-size:12px}
+ .kpi .k-n{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+ .tabsbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.tabsbar::-webkit-scrollbar{display:none}.tabsbar button,.tabsbar a{flex:none}
+ .po-tools{gap:8px}.po-tools .grp{display:contents}.po-tools .grp:first-child>:first-child{flex:1 1 100%;width:100%!important;max-width:none}
+ .fil-btn{display:inline-flex;align-items:center;min-height:44px}
+ .fil{display:none;width:100%;flex-wrap:wrap;gap:10px}.fil.open{display:flex}
+}
+/* phone cards: tighter, tick box and row menu sit in the corner instead of taking rows */
+@media screen and (max-width:700px){
+ .tb.cards tr{position:relative;padding:8px 12px;margin:0 0 8px}
+ .tb.cards td{min-height:0;padding:3px 0;font-size:14px}
+ .tb.cards td.chkc{position:absolute;top:8px;right:10px;padding:0;min-height:0}
+ .tb.cards td:has([aria-label="Row actions"]){position:absolute;top:2px;right:10px;padding:0}
+ .tb.cards td.chkc ~ td:has([aria-label="Row actions"]){right:44px}
+ .tb.cards td.chkc + td,.tb.cards tr>td:first-child:not(.chkc){padding-inline-end:90px}
+ .tb.cards td.chkc + td{font-size:15px}
+}
