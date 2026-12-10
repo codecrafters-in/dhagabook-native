@@ -87,7 +87,7 @@ test("receivable ageing merges 0 to 30, totals, exports CSV and compares with la
   for (const m of ["PDF", "CSV (opens in Excel)", "Email (opens your mail app)"]) await expect(page.getByRole("menuitem", { name: m })).toBeVisible();
   const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "CSV" }).click()]);
   const text = await (await import("node:fs/promises")).readFile((await dl.path())!, "utf8");
-  expect(text.split("\n")[0]).toBe("Party,0 to 30 days,31 to 60,61 to 90,Over 90,Total");
+  expect(text.replace(/^\uFEFF/, "").split("\n")[0]).toBe("Party,0 to 30 days,31 to 60,61 to 90,Over 90,Total");
   await clean(page);
 });
 

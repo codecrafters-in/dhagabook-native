@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { r2 } from "@dhagabook/shared";
 import { Btn, Card, Empty, Kpi, PageHead, TabsBar, Tbl } from "../../components/ds";
 import { gst } from "../../lib/ext-api";
 import { useSession } from "../session";
@@ -13,15 +14,16 @@ export default function Gstr1() {
   const s = useSession();
   const [month, setMonth] = useState(thisMonth()), [tab, setTab] = useState<Tab>("b2b"), [err, setErr] = useState<string>();
   const { data: g, error } = useLoad(() => gst.gstr1(s.team.id, month), [s.team.id, month]);
-  const picked = useRef(false);
+  const picked = useRef(false), [sheet, setSheet] = useState(false); // the filing sheet exists only while printing
   // Open on the first tab that has something in it, unless the user already chose one.
   useEffect(() => { if (g && !picked.current) setTab(g.b2b.length ? "b2b" : g.b2c.length ? "b2c" : g.creditNotes.length ? "cn" : "b2b"); }, [g]);
   const json = async () => { try { downloadJson(`GSTR1-${month}.json`, await gst.gstr1Json(s.team.id, month)); } catch (e) { setErr(errMsg(e)); } };
   const csv = () => {
     if (!g) return;
-    exportRows(`GSTR1-${month}.csv`, ["Section", "Invoice / GSTIN", "Date", "Party", "Place", "Taxable value", "IGST", "CGST", "SGST", "Total"], [
-      ...g.invoices.map((i) => [i.gstin ? "B2B" : "B2C", i.number, i.date, i.party, i.place, i.taxable, i.igst, i.cgst, i.sgst, i.total]),
-      ...g.creditNotes.map((n) => ["Credit note", n.number, n.date, n.party, "", n.taxable, n.igst, n.cgst, n.sgst, n.total]),
+    exportRows(`GSTR1-${month}.csv`, ["Section", "Invoice / note no.", "Date", "Customer GSTIN", "Party", "Place of supply", "Taxable value", "IGST", "CGST", "SGST", "Total"], [
+      ...g.invoices.map((i) => [i.gstin ? "B2B" : "B2C", i.number, dmy(i.date), i.gstin, i.party, i.place, i.taxable, i.igst, i.cgst, i.sgst, i.total]),
+      ...g.creditNotes.map((n) => ["Credit note", n.number, dmy(n.date), n.gstin, n.party, "", -n.taxable, -n.igst, -n.cgst, -n.sgst, -n.total]),
+      ...g.hsn.map((h) => ["HSN", h.hsn || "Missing", "", "", h.description, `${h.qty} @ ${h.rate}%`, h.taxable, h.igst, h.cgst, h.sgst, r2(h.taxable + h.igst + h.cgst + h.sgst)]),
     ]);
   };
   const t = (rows: { taxable: number; igst: number; cgst: number; sgst: number; invoices?: number }[]) => ({ n: rows.reduce((a, r) => a + (r.invoices ?? 0), 0), taxable: rows.reduce((a, r) => a + r.taxable, 0), igst: rows.reduce((a, r) => a + r.igst, 0), cgst: rows.reduce((a, r) => a + r.cgst, 0), sgst: rows.reduce((a, r) => a + r.sgst, 0) });
@@ -33,23 +35,25 @@ export default function Gstr1() {
         <MonthPick value={month} onChange={setMonth} />
         <Btn kind="secondary" icon="download" onClick={() => void json()} disabled={!g}>Download JSON</Btn>
         <Btn kind="secondary" icon="download" onClick={csv} disabled={!g}>Download CSV</Btn>
+        <Btn kind="secondary" icon="print" onClick={() => { setSheet(true); setTimeout(() => { window.print(); setSheet(false); }, 150); }} disabled={!g}>Print filing sheet</Btn>
         <Btn icon="check" disabled title="Filing on the GST portal needs a GSP provider, which is not connected">Mark as filed</Btn>
         <span className="hint" style={{ flexBasis: "100%" }}>Filing from here needs a GST provider connection, which is not set up. Download the JSON and upload it on the GST portal.</span>
       </PageHead>
       <Err>{error ?? err}</Err>
-      <div className="kpis">
+      <div className="kpis fs-hide">
         <Kpi tone="green" label="Taxable value" value={rs(g?.taxable ?? 0)} note={`${g?.invoiceCount ?? 0} invoices`} testId="g1-taxable" />
         <Kpi tone="blue" label="Tax" value={rs(g?.tax ?? 0)} note={`IGST ${rs(g?.igst ?? 0)} · CGST/SGST ${rs((g?.cgst ?? 0) + (g?.sgst ?? 0))}`} testId="g1-tax" />
         <Kpi tone="orange" label="To fix" value={g?.issues.length ?? 0} note="before filing" />
       </div>
       {g && g.issues.length > 0 && (
-        <Card title={`${g.issues.length} thing${g.issues.length === 1 ? "" : "s"} to fix`}>
+        <Card className="fs-hide" title={`${g.issues.length} thing${g.issues.length === 1 ? "" : "s"} to fix`}>
           <div className="xt-fix">{g.issues.map((i) => (
             <div key={i.ref + i.title} className="attn orange"><span><b>{i.title}</b><small>{i.hint}</small></span><Link className="btn secondary" href={i.title.includes("HSN") ? "/app/products" : "/app/customers"}>Fix</Link></div>
           ))}</div>
         </Card>
       )}
-      <TabsBar items={[{ id: "b2b", label: "B2B" }, { id: "b2c", label: "B2C" }, { id: "cn", label: "Credit notes" }, { id: "hsn", label: "HSN summary" }, { id: "docs", label: "Documents" }]} value={tab} onChange={(v) => { picked.current = true; setTab(v as Tab); }} />
+      <div className="fs-hide"><TabsBar items={[{ id: "b2b", label: "B2B" }, { id: "b2c", label: "B2C" }, { id: "cn", label: "Credit notes" }, { id: "hsn", label: "HSN summary" }, { id: "docs", label: "Documents" }]} value={tab} onChange={(v) => { picked.current = true; setTab(v as Tab); }} /></div>
+      <div className="fs-hide">
       {g && tab === "b2b" && (g.b2b.length === 0 ? <Card><Empty>No B2B invoices in this month.</Empty></Card> : <Tbl min={720} head={hdr("Customer GSTIN")} foot={foot(t(g.b2b))}>
         {g.b2b.map((r) => <tr key={r.gstin}><td className="b">{mask(r.gstin)} · {r.name}</td><td className="r">{r.invoices}</td><td className="r">{rs(r.taxable)}</td><td className="r">{rs(r.igst)}</td><td className="r">{rs(r.cgst)}</td><td className="r">{rs(r.sgst)}</td></tr>)}</Tbl>)}
       {g && tab === "b2c" && (g.b2c.length === 0 ? <Card><Empty>No B2C sales in this month.</Empty></Card> : <Tbl min={720} head={[{ label: "Place of supply · rate" }, ...hdr("").slice(1)]} foot={foot(t(g.b2c), "Total", true)}>
@@ -60,6 +64,28 @@ export default function Gstr1() {
         {g.hsn.map((h) => <tr key={h.hsn + h.rate}><td className="b">{h.hsn || "Missing"}</td><td>{h.description}</td><td className="r">{h.qty}</td><td className="r">{h.rate}%</td><td className="r">{rs(h.taxable)}</td><td className="r">{rs(h.igst)}</td><td className="r">{rs(h.cgst)}</td><td className="r">{rs(h.sgst)}</td></tr>)}</Tbl>)}
       {g && tab === "docs" && <Tbl min={560} head={[{ label: "Document type" }, { label: "From" }, { label: "To" }, { label: "Total", right: true }, { label: "Cancelled", right: true }]}>
         {g.documents.map((d) => <tr key={d.type}><td className="b">{d.type}</td><td>{d.from || "-"}</td><td>{d.to || "-"}</td><td className="r">{d.total}</td><td className="r">{d.cancelled}</td></tr>)}</Tbl>}
+      </div>
+      {g && sheet && (
+        <div className="fs-only">
+          <h2>GSTR-1 filing sheet · {monthName(month)}</h2>
+          <p>{s.team.name} · Due {dmy(g.due)} · Taxable {rs(g.taxable)} · Tax {rs(g.tax)}</p>
+          <h3>4. B2B invoices</h3>
+          <table className="tb"><thead><tr><th>Customer GSTIN</th><th>Customer</th><th>Invoice</th><th>Date</th><th>Place of supply</th><th className="r">Taxable</th><th className="r">IGST</th><th className="r">CGST</th><th className="r">SGST</th><th className="r">Invoice value</th></tr></thead>
+            <tbody>{g.invoices.filter((i) => i.gstin).map((i) => <tr key={i.number}><td>{i.gstin}</td><td>{i.party}</td><td>{i.number}</td><td>{dmy(i.date)}</td><td>{i.place}</td><td className="r">{rs(i.taxable)}</td><td className="r">{rs(i.igst)}</td><td className="r">{rs(i.cgst)}</td><td className="r">{rs(i.sgst)}</td><td className="r">{rs(i.total)}</td></tr>)}</tbody></table>
+          <h3>7. B2C (small) by place of supply and rate</h3>
+          <table className="tb"><thead><tr><th>Place of supply</th><th className="r">Rate</th><th className="r">Taxable</th><th className="r">IGST</th><th className="r">CGST</th><th className="r">SGST</th></tr></thead>
+            <tbody>{g.b2c.map((r) => <tr key={r.place + r.rate}><td>{r.place}</td><td className="r">{r.rate}%</td><td className="r">{rs(r.taxable)}</td><td className="r">{rs(r.igst)}</td><td className="r">{rs(r.cgst)}</td><td className="r">{rs(r.sgst)}</td></tr>)}</tbody></table>
+          <h3>9B. Credit notes</h3>
+          <table className="tb"><thead><tr><th>Note</th><th>Date</th><th>Against</th><th>Customer GSTIN</th><th className="r">Taxable</th><th className="r">IGST</th><th className="r">CGST</th><th className="r">SGST</th></tr></thead>
+            <tbody>{g.creditNotes.map((n) => <tr key={n.number}><td>{n.number}</td><td>{dmy(n.date)}</td><td>{n.against}</td><td>{n.gstin || "Unregistered"}</td><td className="r">{rs(n.taxable)}</td><td className="r">{rs(n.igst)}</td><td className="r">{rs(n.cgst)}</td><td className="r">{rs(n.sgst)}</td></tr>)}</tbody></table>
+          <h3>12. HSN summary</h3>
+          <table className="tb"><thead><tr><th>HSN</th><th>Description</th><th className="r">Qty</th><th className="r">Rate</th><th className="r">Taxable</th><th className="r">IGST</th><th className="r">CGST</th><th className="r">SGST</th></tr></thead>
+            <tbody>{g.hsn.map((h) => <tr key={h.hsn + h.rate}><td>{h.hsn || "Missing"}</td><td>{h.description}</td><td className="r">{h.qty}</td><td className="r">{h.rate}%</td><td className="r">{rs(h.taxable)}</td><td className="r">{rs(h.igst)}</td><td className="r">{rs(h.cgst)}</td><td className="r">{rs(h.sgst)}</td></tr>)}</tbody></table>
+          <h3>13. Documents issued</h3>
+          <table className="tb"><thead><tr><th>Type</th><th>From</th><th>To</th><th className="r">Total</th><th className="r">Cancelled</th></tr></thead>
+            <tbody>{g.documents.map((d) => <tr key={d.type}><td>{d.type}</td><td>{d.from || "-"}</td><td>{d.to || "-"}</td><td className="r">{d.total}</td><td className="r">{d.cancelled}</td></tr>)}</tbody></table>
+        </div>
+      )}
     </>
   );
 }

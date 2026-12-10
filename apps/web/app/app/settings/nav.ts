@@ -5,7 +5,7 @@ export interface SetItem { k: string; label: string; icon: IconName; need?: "set
 export const SET_GROUPS: { title: string; cols: number; items: SetItem[] }[] = [
   { title: "Business", cols: 4, items: [
     { k: "company", label: "Company details", icon: "users", need: "settings" }, { k: "branding", label: "Logo and print look", icon: "image", need: "settings" },
-    { k: "numbering", label: "Numbering", icon: "tag", need: "settings" }, { k: "godowns", label: "Godowns and shops", icon: "box", need: "masters" }] },
+    { k: "numbering", label: "Numbering", icon: "tag", need: "settings" }, { k: "books", label: "Books (CH)", icon: "layers", need: "settings" }, { k: "godowns", label: "Godowns and shops", icon: "box", need: "masters" }] },
   { title: "Products", cols: 4, items: [
     { k: "attributes", label: "Categories and options", icon: "layers", need: "masters" }, { k: "units", label: "Units", icon: "grid", need: "masters" },
     { k: "taxes", label: "Taxes and GST rates", icon: "gst", need: "masters" }, { k: "terms", label: "Payment terms", icon: "clock", need: "masters" }] },

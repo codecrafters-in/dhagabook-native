@@ -43,9 +43,15 @@ describe("GSTR-1, GSTR-3B and HSN summary from the GST book", () => {
     expect(g.documents[0]).toMatchObject({ total: 2, cancelled: 0 });
   });
   it("JSON export has the GSTN sections; HSN and 3B reconcile with GSTR-1", async () => {
+    expect((await call("GET", `/reports/gstr1/json?month=${month}`)).status).toBe(400); // no company GSTIN yet
+    expect((await call("PUT", "/company", { legalName: "Aura Textiles", gstin: gstin("27AABCU9603R1Z") })).status).toBe(200);
     const j = (await call("GET", `/reports/gstr1/json?month=${month}`)).body;
     expect(j.fp).toBe(month.slice(5) + month.slice(0, 4));
     expect(j.b2b[0].inv).toHaveLength(1);
+    expect(j.b2b[0].inv[0]).toMatchObject({ pos: "27", rchrg: "N", inv_typ: "R" });
+    expect(j.b2b[0].inv[0].itms[0].itm_det).toMatchObject({ rt: 12, txval: 10000 });
+    expect(j.b2cs[0]).toMatchObject({ pos: "27", rt: 5, typ: "OE" }); // unknown place of supply falls back to the seller's state, never "No"
+    expect(j.doc_issue.doc_det[0]).toMatchObject({ doc_num: 1 });
     const h = (await call<HsnSummary>("GET", `/reports/hsn-summary?month=${month}`)).body;
     expect(h.totals.taxable).toBe(16000);
     expect(h.rows.map((r) => r.hsn).sort()).toEqual(["", "6204"]);

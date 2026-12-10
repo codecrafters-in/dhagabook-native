@@ -7,6 +7,18 @@ beforeAll(async () => { api = await bootApi(); });
 afterAll(async () => { await api.app.close(); });
 
 describe("teams", () => {
+  it("an owner can hide the CH book for the whole team and bring it back; nobody else can change it", async () => {
+    const o = await api.newOwner("chhide"), m = await api.joinTeam(o, "chhidestaff", "accountant");
+    const ch = async () => (await api.call<TeamSummary>("GET", `/teams/${o.teamId}`, { token: o.token })).body.ch;
+    expect(await ch()).toBe(true);
+    expect((await api.call("PUT", `/teams/${o.teamId}/books`, { token: m.token, body: { chEnabled: false } })).status).toBe(403);
+    expect((await api.call("PUT", `/teams/${o.teamId}/books`, { token: o.token, body: { chEnabled: false } })).status).toBe(200);
+    expect(await ch()).toBe(false);
+    expect((await api.call("GET", `/teams/${o.teamId}/books`, { token: o.token })).body).toEqual({ chEnabled: false });
+    expect((await api.call("PUT", `/teams/${o.teamId}/books`, { token: o.token, body: { chEnabled: true } })).status).toBe(200);
+    expect(await ch()).toBe(true);
+  });
+
   it("a new user has no team; creating one makes them owner and scopes the token", async () => {
     const u = await api.newUser("fresh");
     expect((await api.call<TeamSummary[]>("GET", "/teams", { token: u.token })).body).toEqual([]);

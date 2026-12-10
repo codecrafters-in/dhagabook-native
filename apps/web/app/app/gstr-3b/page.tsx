@@ -17,6 +17,7 @@ export default function Gstr3b() {
       <PageHead title="GSTR-3B" sub={`Monthly summary for ${monthName(month)}.${g ? ` Due ${dmy(g.due)}.` : ""}`}>
         <MonthPick value={month} onChange={setMonth} />
         <Btn kind="secondary" icon="download" onClick={csv} disabled={!g}>Download CSV</Btn>
+        <Btn kind="secondary" icon="print" onClick={() => window.print()} disabled={!g}>Print</Btn>
         <Btn icon="check" disabled title="Filing on the GST portal needs a GSP provider, which is not connected">Mark as filed</Btn>
       </PageHead>
       <Err>{error}</Err>
