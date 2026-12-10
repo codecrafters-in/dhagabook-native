@@ -5,7 +5,6 @@ import { shot } from "./report";
 const PREF = { number: "", sendOnConfirm: false, remindBefore: false, remindBeforeDays: 3, remindOverdue: false, overdueEveryDays: 7, thankAfterPayment: false };
 const base = { connected: true, displayNumber: "+1 555 000 111", verifiedName: "Test Textiles", sentThisMonth: 4, receivedThisMonth: 2 };
 const hook = (secured: boolean) => ({ path: "/whatsapp/webhook/t1", verifyToken: "verify-token-for-tests", secured, wabaId: "123456789012" });
-const row = (o: object) => ({ id: Math.random().toString(36).slice(2), to: "", peer: "919876543210", direction: "out", kind: "text", body: "", status: "sent", error: "", at: "2026-12-09T10:00:00Z", partyName: null, ...o });
 
 test("W1 settings: the webhook address and verify token to paste into Meta, with copy buttons", async ({ page }, info) => {
   await boot(page);

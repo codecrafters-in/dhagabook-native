@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { TIER_LIMIT, type WhatsappLimitsSchema, type WhatsappLog, type WhatsappLogQuerySchema, type WhatsappUsage } from "@dhagabook/shared";
+import { type WhatsappLimitsSchema, type WhatsappLog, type WhatsappLogQuerySchema, type WhatsappUsage } from "@dhagabook/shared";
 import type { z } from "zod";
 import { Db } from "../db/db.service";
 
@@ -39,4 +39,3 @@ export class WhatsappLogService {
     return this.usage();
   }
 }
-export const tierPerDay = (tier: string): number | null => TIER_LIMIT[tier]?.perDay ?? null;
