@@ -221,6 +221,17 @@ describe("company, prefs, usage and users (settings screens)", () => {
     expect(ok.body).toMatchObject({ tradeName: "SGT", pan: "ABCDE1234F", bankIfsc: "SBIN0000123", upiId: "sge@upi", booksLockedTill: "2026-03-31" });
   });
 
+  it("the logo must be a small PNG, JPEG or WebP data URL: the server refuses anything else", async () => {
+    const def = (await api.call<Record<string, unknown>>("GET", `${T()}/prefs/branding`, { token: owner.token })).body;
+    const put = (logo: string | null) => api.call("PUT", `${T()}/prefs/branding`, { token: owner.token, body: { ...def, logo } });
+    expect((await put("data:image/png;base64,iVBORw0KGgo=")).status).toBe(200);
+    expect((await put("data:image/png;base64," + "A".repeat(341_000))).status).toBe(400);
+    expect((await put("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=")).status).toBe(400);
+    expect((await put("data:text/html;base64,PGI+")).status).toBe(400);
+    expect((await put("https://evil.example/x.png")).status).toBe(400);
+    expect((await put(null)).status).toBe(200);
+  });
+
   it("preference blocks start as the design defaults, save, and are refused for non-editors", async () => {
     const def = await api.call<{ template: string; footerNote: string }>("GET", `${T()}/prefs/branding`, { token: owner.token });
     expect(def.body.template).toBe("modern");
