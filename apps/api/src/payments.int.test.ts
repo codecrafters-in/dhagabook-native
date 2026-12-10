@@ -55,6 +55,15 @@ describe("receive payment, oldest first (S7-AT-01, S7-TC-01, BC1)", () => {
     expect((await bills(p))[0]).toMatchObject({ target: "invoice", outstanding: 1500 });
   });
 
+  it("paying from an invoice settles that invoice first, even when an older opening balance exists", async () => {
+    const p = await newParty("FromInvoice");
+    await opening(p, 5000, "2020-01-01");
+    const inv = (await post("/sales/invoices", { partyId: p, godownId: godown, lines: [{ variantId: vS, qty: 1, rate: 1000, taxPct: 0 }] })).body;
+    const r = await receive(p, 291, { againstId: inv.id });
+    expect(r.body.allocations.map((a) => [a.target, a.amount])).toEqual([["invoice", 291]]);
+    const r2 = await receive(p, 1000, { againstId: inv.id });
+    expect(r2.body.allocations.map((a) => [a.target, a.amount])).toEqual([["invoice", 709], ["opening", 291]]);
+  });
   it("the same Idempotency-Key sent five times at once makes one payment", async () => {
     const p = await newParty("Idem"); await opening(p, 900, "2026-01-01");
     const k = key();

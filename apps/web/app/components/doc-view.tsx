@@ -149,6 +149,7 @@ function Inner({ kind }: { kind: DocKind }) {
   const [d, setD] = useState<SalesDoc | null>(null);
   const [co, setCo] = useState<Company | null>(null);
   const [error, setError] = useState<string>();
+  useEffect(() => { const m = new URLSearchParams(window.location.search).get("error"); if (m) setError(m); }, []);
   const [share, setShare] = useState(false), [cancel, setCancel] = useState(false), [pdfBusy, setPdfBusy] = useState(false);
   const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]); const [godownId, setGodown] = useState("");
   const [busy, setBusy] = useState(false);
@@ -178,7 +179,7 @@ function Inner({ kind }: { kind: DocKind }) {
       order = await sales.convert(s.team.id, d.id, {}, key.current);
       await sales.convert(s.team.id, order.id, { godownId }, crypto.randomUUID());
       key.current = crypto.randomUUID(); r.push(`/app/sales-orders/${order.id}`);
-    } catch (e) { if (order) { r.push(`/app/sales-orders/${order.id}`); return; } setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again."); setBusy(false); }
+    } catch (e) { if (order) { r.push(`/app/sales-orders/${order.id}?error=${encodeURIComponent(`The order is made, but the invoice could not be: ${e instanceof ApiError ? e.message : "could not reach the server"}`)}`); return; } setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again."); setBusy(false); }
   };
   const invoiceHere = async () => {
     setBusy(true); setError(undefined);

@@ -32,7 +32,7 @@ export function QuickPay({ d, onClose, onDone }: { d: SalesDoc; onClose: () => v
     if (!accountId) return setError("Choose where the money goes. Add a cash or bank account under Cash and bank first.");
     setBusy(true); setError(undefined);
     try {
-      await payments.create(s.team.id, { kind: bill ? "payment" : "receipt", mode, partyId: d.partyId, accountId, book: d.book, amount: n, reference }, key.current);
+      await payments.create(s.team.id, { kind: bill ? "payment" : "receipt", mode, partyId: d.partyId, accountId, book: d.book, amount: n, reference, againstId: d.id }, key.current);
       onDone(); onClose();
     } catch (x) { setError(x instanceof ApiError ? x.message : "Could not reach the server. Press the button again: it will not record twice."); setBusy(false); }
   };

@@ -9,7 +9,7 @@ import type { Ctx } from "../sales/sales.service";
 
 type Book = "gst" | "ch";
 const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
-interface PayIn { kind: "receipt" | "payment"; mode?: string; reference?: string; partyId: string; accountId: string; book: Book; amount: number; deduction: number; deductionKind?: string; date?: string; note: string }
+interface PayIn { againstId?: string; kind: "receipt" | "payment"; mode?: string; reference?: string; partyId: string; accountId: string; book: Book; amount: number; deduction: number; deductionKind?: string; date?: string; note: string }
 
 @Injectable()
 export class PaymentsService {
@@ -56,6 +56,7 @@ export class PaymentsService {
     if (acc.book !== b.book) throw new BadRequestException(`That account belongs to the ${acc.book.toUpperCase()} book`);
     const settle = r2(b.amount + b.deduction);
     const bills = await this.openBills(b.partyId, b.book, b.kind);
+    if (b.againstId) bills.sort((x, y) => Number(y.id === b.againstId) - Number(x.id === b.againstId)); // stable: the chosen document first, the others keep their oldest-first order
     let left = settle; const allocs: { target: string; id: string; amount: number }[] = [];
     for (const bill of bills) { if (left <= 0) break; const a = Math.min(left, r2(bill.outstanding)); allocs.push({ target: bill.target, id: bill.id, amount: r2(a) }); left = r2(left - a); }
     const number = await this.company.next(b.kind, b.book);
