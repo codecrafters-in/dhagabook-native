@@ -9,6 +9,29 @@ import { todayIso } from "../../lib/dates";
 const CYCLE = ["P", "L", "W", "A", ""] as const;
 const NAME: Record<string, string> = { P: "Present", L: "Leave", W: "Weekly off", A: "Absent", "": "Not marked" };
 
+/** The shop link employees open on any phone: name, PIN, selfie. Only an owner or manager sees this. */
+function LinkCard() {
+  const s = useSession();
+  const { data, reload, error } = useLoad(() => hr.link(s.team.id), [s.team.id]);
+  const [err, setErr] = useState<string>(), [copied, setCopied] = useState(false);
+  const url = data?.key ? `${window.location.origin}/attendance/${data.key}` : "";
+  const make = async () => { setErr(undefined); try { await hr.newLink(s.team.id); await reload(); } catch (e) { setErr(errMsg(e)); } };
+  const stop = async () => { setErr(undefined); try { await hr.stopLink(s.team.id); await reload(); } catch (e) { setErr(errMsg(e)); } };
+  const copy = async () => { try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setErr("Copy failed. Select the link and copy it by hand."); } };
+  return (
+    <Card title="Attendance link" sub="Send this link to your team. They choose their name, enter their PIN and take a selfie. Set each PIN on the employee page.">
+      <Err>{error ?? err}</Err>
+      {url ? <p style={{ margin: "0 0 12px", wordBreak: "break-all" }}><code>{url}</code></p> : <p style={{ margin: "0 0 12px" }}>No link yet.</p>}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {url && <Btn kind="secondary" onClick={() => void copy()}>{copied ? "Copied" : "Copy link"}</Btn>}
+        <Btn kind="secondary" onClick={() => void make()}>{url ? "Make a new link" : "Make a link"}</Btn>
+        {url && <Btn kind="secondary" onClick={() => void stop()}>Stop the link</Btn>}
+      </div>
+      {url && <p className="sub" style={{ margin: "10px 0 0" }}>A new link stops the old one at once.</p>}
+    </Card>
+  );
+}
+
 export default function Attendance() {
   const s = useSession();
   const [month, setMonth] = useState(thisMonth()), [err, setErr] = useState<string>(), [info, setInfo] = useState<string>();
@@ -43,6 +66,7 @@ export default function Attendance() {
           </ul>
         </Card>
       )}
+      {s.can("team", "create") && <LinkCard />}
       <Card>
         {g && g.employees.length === 0 ? <Empty>No working employees yet. Add them under Employees.</Empty> : g && (
           <div className="tw" tabIndex={0}>

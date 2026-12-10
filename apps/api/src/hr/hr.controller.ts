@@ -1,6 +1,6 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import { z } from "zod";
-import { AttendanceMarkSchema, EmployeeLoginSchema, EmployeeSchema, EmployeeUpdateSchema, LeaveSchema, MonthSchema, PayrollPaySchema, PayrollRunSchema, PayrollUndoSchema, PunchSchema } from "@dhagabook/shared";
+import { AttendanceMarkSchema, LinkPunchSchema, EmployeeLoginSchema, EmployeeSchema, EmployeeUpdateSchema, LeaveSchema, MonthSchema, PayrollPaySchema, PinSchema, PayrollRunSchema, PayrollUndoSchema, PunchSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { must } from "../common/rows";
@@ -32,6 +32,11 @@ export class HrController {
   @TenantResource() @Can("team", "create") @Put("employees/:empId/login") @HttpCode(204) async setLogin(@Req() r: AuthedRequest, @Param("empId", uuid) id: string, @Body() b: unknown) { await must(this.db, "employees", id); const x = parse(EmployeeLoginSchema, b); await this.s.setLogin(r.auth.teamId!, id, x.email, x.password); }
   @TenantResource() @Can("team", "create") @Delete("employees/:empId/login") @HttpCode(204) async removeLogin(@Param("empId", uuid) id: string) { await must(this.db, "employees", id); await this.s.removeLogin(id); }
   @TenantResource() @Can("hr", "view") @Get("employees/:empId/attendance-log") async empLog(@Param("empId", uuid) id: string, @Query("month") m?: string) { await must(this.db, "employees", id); return this.s.employeeLog(id, monthOf(m)); }
+  @TenantResource() @Can("team", "create") @Put("employees/:empId/pin") @HttpCode(204) async setPin(@Param("empId", uuid) id: string, @Body() b: unknown) { await must(this.db, "employees", id); await this.s.setPin(id, parse(PinSchema, b).pin); }
+  @TenantResource() @Can("team", "create") @Get("punch-link") link() { return this.s.getLink(); }
+  @TenantResource() @Can("team", "create") @Post("punch-link") @HttpCode(200) newLink(@Req() r: AuthedRequest) { return this.s.newLink(r.auth.teamId!); }
+  @TenantResource() @Can("team", "create") @Delete("punch-link") @HttpCode(204) async stopLink() { await this.s.stopLink(); }
+  @TenantResource() @Can("hr", "view") @Get("employees/:empId/punch-photos") async photos(@Param("empId", uuid) id: string, @Query("day") d?: string) { await must(this.db, "employees", id); return this.s.photos(id, parse(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), d)); }
   @TenantResource() @Can("hr", "view") @Get("attendance/today") board() { return this.s.todayBoard(); }
   /** Self-service for a member linked to an employee: no module right needed, only their own record is reachable. */
   @TenantResource() @Get("me/attendance") myDay(@Req() r: AuthedRequest) { return this.s.myDay(r.auth.userId); }
@@ -50,4 +55,32 @@ export class HrController {
   @TenantResource() @Can("hr", "create") @Post("payroll/run") @HttpCode(200) run(@Req() r: AuthedRequest, @Body() b: unknown) { return this.s.runPayroll(r.auth.teamId!, r.auth.userId, parse(PayrollRunSchema, b).month); }
   @TenantResource() @Can("hr", "edit") @Post("payroll/pay") @HttpCode(200) pay(@Req() r: AuthedRequest, @Body() b: unknown) { const x = parse(PayrollPaySchema, b); return this.s.pay(ctx(r), x.month, x.accountId, x.date, x.employeeIds); }
   @TenantResource() @Can("hr", "edit") @Post("payroll/unpay") @HttpCode(200) unpay(@Req() r: AuthedRequest, @Body() b: unknown) { const x = parse(PayrollUndoSchema, b); return this.s.undoPay(ctx(r), x.month, x.employeeId); }
+}
+
+/** Public attendance link: no account. Safe by an unguessable key in the URL, a PIN per person, a lock after wrong PINs and the strict per-IP rate limit. */
+@Controller("public/punch/:key")
+export class PublicPunchController {
+  constructor(private readonly s: HrService, private readonly db: Db) {}
+
+  private async inTeam<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const link = await this.db.scoped({ "app.punch_key": key }, () => this.db.one<{ team_id: string }>("SELECT team_id FROM punch_links WHERE key = $1", [key]));
+    if (!link) throw new NotFoundException("This attendance link is not active");
+    return this.db.scoped({ "app.team_id": link.team_id }, fn);
+  }
+  @Get() page(@Param("key") key: string) { return this.inTeam(key, () => this.s.publicPage()); }
+
+  /** With no `kind` this only checks the PIN and returns today's state; with one it punches and keeps the selfie. */
+  @Post() @HttpCode(200) async punch(@Param("key") key: string, @Body() b: unknown) {
+    const x = parse(LinkPunchSchema, b);
+    const out = await this.inTeam(key, async () => {
+      const who = await this.s.checkPin(x.employeeId, x.pin);
+      if ("error" in who) return who;
+      const teamId = (await this.db.one<{ t: string }>("SELECT app_tid()::text AS t"))!.t;
+      if (!x.kind) return { day: await this.s.dayFor(who) };
+      if (!x.photo) throw new BadRequestException("Take a selfie first");
+      return { day: await this.s.punchAs(who, teamId, x.kind, "link", Buffer.from(x.photo.split(",")[1]!, "base64")) };
+    });
+    if ("error" in out) throw new BadRequestException(out.error);
+    return out.day;
+  }
 }

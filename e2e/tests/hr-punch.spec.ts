@@ -33,7 +33,7 @@ test("an employee login sees only their punch screen: in, break, out", async ({ 
 
 test("owner opens an employee, sees punches and gives a login", async ({ page }) => {
   await boot(page);
-  await page.route("**/teams/t1/employees/e1/attendance-log?*", (r) => r.fulfill({ json: { employee: { id: "e1", name: "Ravi Patel", loginEmail: null }, month: "2026-12", daysPresent: 3, workedMin: 1500, rows: [{ date: "2026-12-09", mark: "P", inAt: "09:00", outAt: "18:00", breakMin: 60, workedMin: 480 }] } }));
+  await page.route("**/teams/t1/employees/e1/attendance-log?*", (r) => r.fulfill({ json: { employee: { id: "e1", name: "Ravi Patel", loginEmail: null, hasPin: false }, month: "2026-12", daysPresent: 3, workedMin: 1500, rows: [{ date: "2026-12-09", mark: "P", inAt: "09:00", outAt: "18:00", breakMin: 60, workedMin: 480 }] } }));
   let put = "";
   await page.route("**/teams/t1/employees/e1/login", (r) => { put = r.request().postData() ?? ""; return r.fulfill({ status: 204, body: "" }); });
   await page.goto("/app/employees/e1");

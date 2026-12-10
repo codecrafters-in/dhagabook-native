@@ -12,11 +12,11 @@ export const fastifyAdapter = () => new FastifyAdapter({ trustProxy: process.env
 export async function configureApp(app: NestFastifyApplication): Promise<void> {
   const cfg = app.get<AppConfig>(CONFIG);
   await app.register(rateLimit, {
-    max: (req) => (req.url.startsWith("/auth") ? cfg.rateLimit.auth : cfg.rateLimit.other),
+    max: (req) => (req.url.startsWith("/auth") || req.url.startsWith("/public") ? cfg.rateLimit.auth : cfg.rateLimit.other),
     timeWindow: cfg.rateLimit.windowMs,
     // Nest only maps HttpException to a status; a plain error from the plugin would become a 500.
     errorResponseBuilder: () => new HttpException("Too many requests. Slow down and try again shortly.", HttpStatus.TOO_MANY_REQUESTS),
-    keyGenerator: (req) => `${req.ip}:${req.url.startsWith("/auth") ? "auth" : "api"}`,
+    keyGenerator: (req) => `${req.ip}:${req.url.startsWith("/auth") ? "auth" : req.url.startsWith("/public") ? "public" : "api"}`,
   });
   app.enableCors({ origin: allowedOrigins(), methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"], allowedHeaders: ["Authorization", "Content-Type", "Idempotency-Key"], maxAge: 600 });
   // The API only ever returns JSON: tell browsers not to sniff, frame, cache or run anything from it.

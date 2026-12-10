@@ -335,3 +335,54 @@ describe("Employee login: punch in, breaks, punch out", () => {
     expect((await call("POST", "/me/attendance/punch", { kind: "in" }, me)).status).toBe(409);
   });
 });
+
+describe("Shop attendance link: name + PIN + selfie, no account", () => {
+  const selfie = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==";
+  it("the owner makes a link and PINs; staff punch from it with a selfie; wrong PINs lock; a new link kills the old one", async () => {
+    const id = (await call("POST", "/employees", { name: "Link Lakhan", basic: 9000, joinedOn: "2026-01-01" })).body.id as string;
+    expect((await call("PUT", `/employees/${id}/pin`, { pin: "12" })).status).toBe(400);
+    expect((await call("PUT", `/employees/${id}/pin`, { pin: "4821" }, sales)).status).toBe(403);
+    expect((await call("PUT", `/employees/${id}/pin`, { pin: "4821" })).status).toBe(204);
+    expect((await call("POST", "/punch-link", {}, sales)).status).toBe(403);
+    const key = (await call("POST", "/punch-link", {})).body.key as string;
+    expect((await call("GET", "/punch-link")).body.key).toBe(key);
+
+    const page = (await api.call("GET", `/public/punch/${key}`)).body;
+    expect(page.employees.map((e: { name: string }) => e.name)).toContain("Link Lakhan");
+    expect(JSON.stringify(page)).not.toMatch(/pin|basic|phone/i);
+    expect((await api.call("GET", "/public/punch/not-a-real-key")).status).toBe(404);
+
+    const go = (kind: string | undefined, pin = "4821", photo: string | undefined = selfie) => api.call("POST", `/public/punch/${key}`, { body: { employeeId: id, pin, kind, photo } });
+    expect((await go(undefined, "0000")).status).toBe(400);                         // wrong PIN
+    expect((await go("in", "4821", undefined)).status).toBe(400);                   // no selfie
+    expect((await go(undefined)).body.status).toBe("not_in");                       // PIN check only
+    expect((await go("in")).body.status).toBe("working");
+    expect((await go("break_start")).body.status).toBe("on_break");
+    expect((await go("out")).status).toBe(409);
+    expect((await go("break_end")).body.status).toBe("working");
+    expect((await go("out")).body.status).toBe("out");
+    // owner sees it as a punch from the link, with the selfie, and payroll counts the day
+    expect((await call<{ id: string; status: string; mark: string }[]>("GET", "/attendance/today")).body.find((r) => r.id === id)).toMatchObject({ status: "out", mark: "P" });
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const ph = (await call("GET", `/employees/${id}/punch-photos?day=${today}`)).body as { kind: string; photo: string | null }[];
+    expect(ph.map((p) => p.kind)).toEqual(["in", "break_start", "break_end", "out"]);
+    expect(ph.every((p) => p.photo?.startsWith("data:image/jpeg"))).toBe(true);
+    expect((await call("GET", `/employees/${id}/punch-photos?day=${today}`, undefined, other)).status).toBeGreaterThanOrEqual(400);
+
+    // five wrong PINs lock the person, even for the right PIN
+    const id2 = (await call("POST", "/employees", { name: "Link Locked", basic: 9000 })).body.id as string;
+    await call("PUT", `/employees/${id2}/pin`, { pin: "1111" });
+    for (let i = 0; i < 5; i++) expect((await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id2, pin: "2222" } })).status).toBe(400);
+    const locked = await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id2, pin: "1111" } });
+    expect(locked.status).toBe(400);
+    expect(JSON.stringify(locked.body)).toMatch(/Too many wrong PINs/);
+
+    // a new link replaces the old; stopping it closes it
+    const key2 = (await call("POST", "/punch-link", {})).body.key as string;
+    expect(key2).not.toBe(key);
+    expect((await api.call("GET", `/public/punch/${key}`)).status).toBe(404);
+    expect((await api.call("GET", `/public/punch/${key2}`)).status).toBe(200);
+    expect((await call("DELETE", "/punch-link")).status).toBe(204);
+    expect((await api.call("GET", `/public/punch/${key2}`)).status).toBe(404);
+  });
+});

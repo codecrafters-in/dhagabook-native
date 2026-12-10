@@ -61,7 +61,7 @@ export interface PlanRow { id: string; number: string; item: string; bomId: stri
 // ---- HR ----
 export const EmployeeSchema = z.object({ name, role: text(60).default(""), place: text(80).default(""), phone: text(20).regex(/^(|[0-9+\- ()]{6,20})$/, "Enter a phone number with digits only").default(""), joinedOn: date.nullable().optional(), basic: qty.default(0), advance: qty.default(0), active: z.boolean().default(true) });
 export const EmployeeUpdateSchema = patchOf(EmployeeSchema);
-export interface EmployeeRow { loginEmail: string | null; id: string; name: string; role: string; place: string; phone: string; joinedOn: string | null; basic: number; advance: number; active: boolean; today: "present" | "leave" | "absent" | "off" | "unmarked" }
+export interface EmployeeRow { loginEmail: string | null; hasPin: boolean; id: string; name: string; role: string; place: string; phone: string; joinedOn: string | null; basic: number; advance: number; active: boolean; today: "present" | "leave" | "absent" | "off" | "unmarked" }
 export interface EmployeeList { rows: EmployeeRow[]; total: number; presentToday: number; onLeaveToday: number }
 export const MARKS = ["P", "L", "W", "A"] as const;
 export const AttendanceMarkSchema = z.object({ employeeId: z.string().uuid(), date, mark: z.enum(MARKS).nullable() });
@@ -69,12 +69,18 @@ export interface AttendanceGrid { month: string; days: number; employees: { id: 
 export const PUNCH_KINDS = ["in", "break_start", "break_end", "out"] as const;
 export const PunchSchema = z.object({ kind: z.enum(PUNCH_KINDS) });
 export const EmployeeLoginSchema = z.object({ email: EmailSchema, password: PasswordSchema });
+export const PinSchema = z.object({ pin: z.string().regex(/^\d{4,6}$/, "PIN is 4 to 6 digits") });
+/** The public attendance link: picks a name, PIN, a small selfie (data URL) and what they are doing. */
+export const LinkPunchSchema = z.object({ employeeId: z.string().uuid(), pin: z.string().regex(/^\d{4,6}$/, "PIN is 4 to 6 digits"), kind: z.enum(PUNCH_KINDS).optional(), photo: z.string().regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/, "Take a selfie first").max(150_000, "Photo is too large").optional() });
+export interface PunchLinkInfo { key: string | null }
+export interface PublicPunchPage { team: string; employees: { id: string; name: string }[] }
 export type DayStatus = "not_in" | "working" | "on_break" | "out" | "leave";
 /** One day of an employee's punches: first in, last out, total break and the time actually worked (minutes). */
 export interface DayLog { date: string; mark: string; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number }
 export interface MyDay { employee: { id: string; name: string }; date: string; status: DayStatus; since: string | null; events: { kind: string; t: string }[]; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; month: { daysPresent: number; workedMin: number; rows: DayLog[] } }
 export interface TodayRow { id: string; name: string; mark: string; status: DayStatus; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; hasLogin: boolean }
-export interface EmployeeLog { employee: { id: string; name: string; loginEmail: string | null }; month: string; daysPresent: number; workedMin: number; rows: DayLog[] }
+export interface PunchPhoto { kind: string; t: string; photo: string | null }
+export interface EmployeeLog { employee: { id: string; name: string; loginEmail: string | null; hasPin: boolean }; month: string; daysPresent: number; workedMin: number; rows: DayLog[] }
 export const LEAVE_TYPES = ["casual", "sick", "earned", "unpaid"] as const;
 export const LeaveSchema = z.object({ employeeId: z.string().uuid(), type: z.enum(LEAVE_TYPES).default("casual"), fromDate: date, toDate: date, reason: text(200).default("") }).refine((v) => v.toDate >= v.fromDate, { message: "End date is before the start date", path: ["toDate"] });
 export interface LeaveRow { id: string; employeeId: string; name: string; type: string; fromDate: string; toDate: string; days: number; reason: string; status: "pending" | "approved" | "rejected" | "cancelled" }
