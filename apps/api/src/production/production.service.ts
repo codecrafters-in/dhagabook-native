@@ -16,8 +16,9 @@ export class ProductionService {
 
   private async variant(id: string | null | undefined) { if (id && !(await this.db.one("SELECT 1 FROM product_variants WHERE id = $1", [id]))) throw new BadRequestException("Unknown product variant"); }
   private async godown(id: string | null | undefined) { if (id && !(await this.db.one("SELECT 1 FROM godowns WHERE id = $1 AND NOT archived", [id]))) throw new BadRequestException("Unknown or archived godown"); }
-  private async defaultGodown(): Promise<string> {
-    const g = await this.db.one<{ id: string }>("SELECT id FROM godowns WHERE NOT archived ORDER BY created_at, id LIMIT 1");
+  /** The godown that holds the most of the given item (so the usual one is chosen), else the oldest active godown. */
+  private async defaultGodown(variantId?: string | null): Promise<string> {
+    const g = await this.db.one<{ id: string }>("SELECT g.id FROM godowns g LEFT JOIN stock_levels l ON l.godown_id = g.id AND l.variant_id = $1 WHERE NOT g.archived ORDER BY coalesce(l.qty, 0) DESC, g.created_at, g.id LIMIT 1", [variantId ?? null]);
     if (!g) throw new BadRequestException("Add a godown first: stock needs somewhere to move");
     return g.id;
   }
@@ -40,7 +41,7 @@ export class ProductionService {
     const linked = !!b.materialVariantId;
     if (linked && b.receivedM > 0) throw new BadRequestException("Send first, then record what comes back with Receive");
     const number = await nextNumber(this.db, "job_works", "JW", teamId);
-    const issued = linked ? units(b.sentM) : 0, godown = linked ? b.godownId ?? await this.defaultGodown() : b.godownId ?? null;
+    const issued = linked ? units(b.sentM) : 0, godown = linked ? b.godownId ?? await this.defaultGodown(b.materialVariantId) : b.godownId ?? null;
     const id = await insertRow(this.db, "job_works", teamId, { ...b, godownId: godown, number, createdBy: userId, issuedQty: issued });
     if (linked) {
       const doc = await this.stock.postMoves("job_work", userId, godown!, [{ variantId: b.materialVariantId!, qty: -issued }], `Sent to job worker, ${number}`);
@@ -153,7 +154,7 @@ export class ProductionService {
     for (const l of bom?.lines ?? []) if (l.variantId) lines.push({ variantId: l.variantId, qty: -units((l.qty * p.qty) / bom!.output_qty) });
     if (!lines.length && !out) return; // nothing is linked to stock: the plan is only a record
     if (out) lines.push({ variantId: out, qty: units(p.qty) });
-    const godown = p.godown_id ?? await this.defaultGodown();
+    const godown = p.godown_id ?? await this.defaultGodown(lines.find((l) => l.qty < 0)?.variantId);
     const doc = await this.stock.postMoves("production", userId, godown, lines, `Production ${p.number}`);
     await this.db.q("UPDATE production_plans SET stock_doc_id = $2, godown_id = $3 WHERE id = $1", [id, doc, godown]);
   }
