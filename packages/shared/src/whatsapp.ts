@@ -49,13 +49,27 @@ export const WhatsappTemplateSchema = z.object({
   if (/^\s*\{\{|\}\}\s*$/.test(t.body)) ctx.addIssue({ code: "custom", path: ["body"], message: "WhatsApp does not allow a variable at the very start or end of the message" });
   if (t.examples.filter((e) => e).length < n) ctx.addIssue({ code: "custom", path: ["examples"], message: "Give an example value for every variable (Meta needs them to approve)" });
 });
-export const WhatsappTemplateSendSchema = z.object({ templateId: z.string().uuid(), vars: z.array(z.string().trim().max(200)).max(10).default([]) });
-export interface WhatsappTemplate { id: string; name: string; language: string; category: "UTILITY" | "MARKETING"; headerText: string; body: string; footer: string; examples: string[]; status: "draft" | "pending" | "approved" | "rejected" | "paused" | "disabled"; rejectReason: string; updatedAt: string }
+export const WhatsappTemplateSendSchema = z.object({
+  templateId: z.string().uuid(), vars: z.array(z.string().trim().max(200)).max(10).default([]),
+  /** Values for URL buttons that end in {{1}}, in button order. */
+  buttonVars: z.array(z.string().trim().max(200)).max(3).default([]),
+  /** The PDF or photo a template with a document or image header needs. */
+  file: z.object({ filename: z.string().trim().min(1).max(120), mime: z.string().max(100), base64: z.string().max(12_000_000) }).optional(),
+});
+export type TemplateButton = { type: "URL" | "QUICK_REPLY" | "PHONE_NUMBER"; text: string; url?: string; phone?: string };
+/** Does sending this template need something beyond the body variables (a file, a link value)? Such templates are sent one by one from Templates, not in bulk or automatically. */
+export const templateNeedsInput = (t: Pick<WhatsappTemplate, "headerFormat" | "buttons">): boolean => (t.headerFormat === "DOCUMENT" || t.headerFormat === "IMAGE") || (t.buttons ?? []).some((b) => b.type === "URL" && /\{\{\d\}\}$/.test(b.url ?? ""));
+export interface WhatsappTemplate { id: string; name: string; language: string; category: "UTILITY" | "MARKETING"; headerText: string; body: string; footer: string; examples: string[]; headerFormat?: "NONE" | "TEXT" | "DOCUMENT" | "IMAGE" | "VIDEO" | "LOCATION"; buttons?: TemplateButton[]; /** Why this template cannot be sent from here (set when it was made in Meta with parts we do not support yet). */ unsupported?: string; status: "draft" | "pending" | "approved" | "rejected" | "paused" | "disabled"; rejectReason: string; updatedAt: string }
 export const STARTER_TEMPLATES: { title: string; t: Omit<WhatsappTemplate, "id" | "status" | "rejectReason" | "updatedAt"> }[] = [
   { title: "Invoice ready", t: { name: "invoice_ready", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, your invoice {{2}} for Rs {{3}} is ready. Thank you for your business.", footer: "", examples: ["Mehta", "INV-0451", "12,500"] } },
   { title: "Payment received", t: { name: "payment_received", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, we received your payment of Rs {{2}}. Thank you.", footer: "", examples: ["Mehta", "5,000"] } },
   { title: "Payment reminder", t: { name: "payment_reminder", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, a friendly reminder: Rs {{2}} is due on {{3}}. Please ignore this if already paid.", footer: "", examples: ["Mehta", "12,500", "15 Dec"] } },
   { title: "Order dispatched", t: { name: "order_dispatched", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, your order {{2}} has been dispatched by {{3}}. LR number: {{4}}.", footer: "", examples: ["Mehta", "SO-0102", "Shree Transport", "LR55821"] } },
+  { title: "Quotation ready", t: { name: "quotation_ready", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, your quotation {{2}} for Rs {{3}} is ready. Reply here to confirm the order.", footer: "", examples: ["Mehta", "QT-0210", "48,000"] } },
+  { title: "Order confirmed", t: { name: "order_confirmed", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, your order {{2}} is confirmed. We will let you know when it is packed and dispatched.", footer: "", examples: ["Mehta", "SO-0102"] } },
+  { title: "Delivery confirmed", t: { name: "delivery_done", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, your order {{2}} has been delivered. Please tell us if anything is missing or damaged.", footer: "", examples: ["Mehta", "SO-0102"] } },
+  { title: "Order ready to pick up", t: { name: "order_ready", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, your order {{2}} is packed and ready. You can collect it from our shop.", footer: "", examples: ["Mehta", "SO-0102"] } },
+  { title: "Bring a quiet customer back", t: { name: "checking_in", language: "en", category: "MARKETING", headerText: "", body: "Hello {{1}}, it has been a while. Our new designs and rates are ready. Reply here to see them.", footer: "Reply STOP to opt out", examples: ["Mehta"] } },
   { title: "New arrivals", t: { name: "new_arrivals", language: "en", category: "MARKETING", headerText: "New arrivals", body: "Hello {{1}}, our new collection is in. Message us to see designs and rates.", footer: "Reply STOP to opt out", examples: ["Mehta"] } },
   { title: "Festival offer", t: { name: "festival_offer", language: "en", category: "MARKETING", headerText: "Festival offer", body: "Hello {{1}}, enjoy {{2}} off on selected designs till {{3}}. Visit or message us now.", footer: "Reply STOP to opt out", examples: ["Mehta", "10%", "20 Dec"] } },
 ];

@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { AUTO_EVENTS, AUTO_INFO, type AutoEvent, type WhatsappAutoRule, type WhatsappAutoState, type WhatsappTemplate } from "@dhagabook/shared";
+import { AUTO_EVENTS, AUTO_INFO, templateNeedsInput, type AutoEvent, type WhatsappAutoRule, type WhatsappAutoState, type WhatsappTemplate } from "@dhagabook/shared";
 import { whatsapp } from "../../../lib/api";
 import { Btn, Card, Chip, Empty, LinkBtn, PageHead, SkelBlock } from "../../../components/ds";
 import { fmtDay } from "../../../components/sales-bits";
@@ -41,7 +41,7 @@ export default function Automation() {
   const [tpls, setTpls] = useState<WhatsappTemplate[]>([]);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => { const [a, t] = await Promise.all([whatsapp.automation(tid), whatsapp.templates(tid)]); setSt(a); setTpls(t.filter((x) => x.status === "approved")); }, [tid]);
+  const load = useCallback(async () => { const [a, t] = await Promise.all([whatsapp.automation(tid), whatsapp.templates(tid)]); setSt(a); setTpls(t.filter((x) => !x.unsupported && !templateNeedsInput(x) && x.status === "approved")); }, [tid]);
   useEffect(() => { void load().catch(() => setSt({ rules: [], queue: [], counts: { queued: 0, sent: 0, failed: 0, skipped: 0 } })); }, [load]);
   async function run() {
     setBusy(true); setMsg("");

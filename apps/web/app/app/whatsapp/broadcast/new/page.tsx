@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { templateVarCount, type WhatsappAudienceEstimate, type WhatsappTemplate } from "@dhagabook/shared";
+import { templateNeedsInput, templateVarCount, type WhatsappAudienceEstimate, type WhatsappTemplate } from "@dhagabook/shared";
 import { whatsapp } from "../../../../lib/api";
 import { Btn, Card, LinkBtn, PageHead, SkelBlock } from "../../../../components/ds";
 import { TemplatePreview } from "../../../../components/wa-preview";
@@ -20,7 +20,7 @@ export default function NewBroadcast() {
   const [est, setEst] = useState<WhatsappAudienceEstimate | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  useEffect(() => { void whatsapp.templates(tid).then((l) => setTpls(l.filter((t) => t.status === "approved")), () => setTpls([])); }, [tid]);
+  useEffect(() => { void whatsapp.templates(tid).then((l) => setTpls(l.filter((t) => t.status === "approved" && !t.unsupported && !templateNeedsInput(t))), () => setTpls([])); }, [tid]);
   useEffect(() => { const h = setTimeout(() => { void whatsapp.estimate(tid, kind, city.trim()).then(setEst, () => setEst(null)); }, 250); return () => clearTimeout(h); }, [tid, kind, city]);
   const t = tpls?.find((x) => x.id === tplId);
   const n = t ? templateVarCount(t.body) : 0;

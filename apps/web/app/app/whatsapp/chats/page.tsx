@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { templateVarCount, type WhatsappChatMessage, type WhatsappConversation, type WhatsappTemplate, type WhatsappThread } from "@dhagabook/shared";
+import { templateNeedsInput, templateVarCount, type WhatsappChatMessage, type WhatsappConversation, type WhatsappTemplate, type WhatsappThread } from "@dhagabook/shared";
 import { whatsapp } from "../../../lib/api";
 import { Btn, Chip, Empty, Ico, LinkBtn, PageHead, SkelBlock } from "../../../components/ds";
 import { Ticks } from "../../../components/wa-bits";
@@ -32,7 +32,7 @@ function TemplateSender({ tid, peer, onSent, name }: { tid: string; peer: string
   const [vars, setVars] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  useEffect(() => { void whatsapp.templates(tid).then((l) => { const a = l.filter((x) => x.status === "approved"); setList(a); }, () => setList([])); }, [tid]);
+  useEffect(() => { void whatsapp.templates(tid).then((l) => { const a = l.filter((x) => x.status === "approved" && !x.unsupported && !templateNeedsInput(x)); setList(a); }, () => setList([])); }, [tid]);
   const t = list?.find((x) => x.id === id);
   const n = t ? templateVarCount(t.body) : 0;
   function pick(v: string) { setId(v); const x = list?.find((q) => q.id === v); setVars(x ? Array.from({ length: templateVarCount(x.body) }, (_, i) => (i === 0 && name ? name : "")) : []); setErr(""); }
