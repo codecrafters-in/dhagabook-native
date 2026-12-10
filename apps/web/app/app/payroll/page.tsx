@@ -1,47 +1,81 @@
 "use client";
-import { useState } from "react";
-import type { PayrollRow } from "@dhagabook/shared";
-import { Btn, Card, Empty, Kpi, PageHead, Tbl } from "../../components/ds";
+import { useEffect, useState } from "react";
+import type { AccountBalance, Company, PayrollRow } from "@dhagabook/shared";
+import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
+import { payments, settings } from "../../lib/api";
 import { useSession } from "../session";
-import { Err, Modal, MonthPick, errMsg, exportRows, monthName, rs, thisMonth, useLoad } from "../_ext/ui";
+import { Err, Modal, MonthPick, dmy, errMsg, exportRows, monthName, rs, thisMonth, useLoad } from "../_ext/ui";
+import { todayIso } from "../../lib/dates";
 
-const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const payBy = (m: string) => { const n = +m.slice(5, 7); return `05 ${MON[n % 12]}`; };
+/** Choose the account the salary comes out of. Each paid salary becomes an expense there, so Cash and bank, Expenses and the Day book all show it. */
+function PayDialog({ month, who, onClose, onDone }: { month: string; who: PayrollRow[]; onClose: () => void; onDone: () => void }) {
+  const s = useSession();
+  const [accs, setAccs] = useState<AccountBalance[] | null>(null), [acc, setAcc] = useState(""), [date, setDate] = useState(todayIso() < `${month}-01` ? `${month}-01` : todayIso());
+  const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  useEffect(() => { void payments.balances(s.team.id).then((a) => { setAccs(a); setAcc((c) => c || a[0]?.id || ""); }, () => setAccs([])); }, [s.team.id]);
+  const total = who.reduce((t, r) => t + r.netPay, 0);
+  const go = async () => { setBusy(true); setErr(undefined); try { await hr.payPayroll(s.team.id, { month, accountId: acc, date, employeeIds: who.map((r) => r.employeeId) }); onDone(); } catch (e) { setErr(errMsg(e)); setBusy(false); } };
+  return (
+    <Modal title={who.length === 1 ? `Pay ${who[0]!.name}` : `Pay ${who.length} salaries`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} disabled={!acc} onClick={() => void go()}>Pay {rs(total)}</Btn></>}>
+      <p style={{ margin: 0 }}>{rs(total)} for {monthName(month)}. It is recorded as a Salary expense, any advance is taken off, and this month is locked for {who.length === 1 ? "them" : "these people"} (undo the payment to change it).</p>
+      {accs && accs.length === 0 && <p className="err" role="alert">Add a cash or bank account under Cash and bank first.</p>}
+      <div className="fgrid">
+        <Sel label="Pay from" value={acc} onChange={(e) => setAcc(e.target.value)}>{(accs ?? []).map((a) => <option key={a.id} value={a.id}>{a.name} ({rs(a.balance)})</option>)}</Sel>
+        <Input label="Date paid" type="date" value={date} min={`${month}-01`} onChange={(e) => setDate(e.target.value)} />
+      </div>
+      <Err>{err}</Err>
+    </Modal>
+  );
+}
 
 export default function Payroll() {
   const s = useSession();
-  const [month, setMonth] = useState(thisMonth()), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false), [slip, setSlip] = useState<PayrollRow>();
+  const [month, setMonth] = useState(thisMonth()), [err, setErr] = useState<string>();
+  const [slip, setSlip] = useState<PayrollRow>(), [paying, setPaying] = useState<PayrollRow[] | null>(null), [co, setCo] = useState<Company>();
   const { data: p, error, reload } = useLoad(() => hr.payroll(s.team.id, month), [s.team.id, month]);
-  const run = async () => { setBusy(true); setErr(undefined); try { await hr.runPayroll(s.team.id, month); await reload(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
+  useEffect(() => { void settings.company(s.team.id).then(setCo, () => undefined); }, [s.team.id]);
+  const canPay = s.can("hr", "edit");
+  const undo = async (r: PayrollRow) => { setErr(undefined); try { await hr.unpayPayroll(s.team.id, month, r.employeeId); setSlip(undefined); await reload(); } catch (e) { setErr(errMsg(e)); } };
   const n = p?.rows.length ?? 0, adv = p?.rows.filter((r) => r.advance > 0).length ?? 0;
-  const slips = () => p && exportRows(`salary-slips-${month}.csv`, ["Name", "Month", "Basic", "Days paid", "Advance", "Net pay"], p.rows.map((r) => [r.name, month, r.basic, r.daysPaid, r.advance, r.netPay]));
+  const open = (p?.rows ?? []).filter((r) => !r.paidOn), paidN = n - open.length;
+  const slips = () => p && exportRows(`salary-${month}.csv`, ["Name", "Month", "Basic", "Days paid", "Advance", "Net pay", "Paid on"], p.rows.map((r) => [r.name, month, r.basic, r.daysPaid, r.advance, r.netPay, r.paidOn ?? ""]));
   return (
     <>
       <PageHead title="Payroll" sub={`Salary for ${monthName(month)}`}>
         <MonthPick value={month} onChange={setMonth} />
-        <Btn kind="secondary" icon="download" onClick={slips} disabled={n === 0}>Download salary slips</Btn>
-        {s.can("hr", "create") && <Btn icon="check" busy={busy} onClick={() => void run()}>Run payroll</Btn>}
+        <Btn kind="secondary" icon="download" onClick={slips} disabled={n === 0}>Download CSV</Btn>
+        {canPay && <Btn icon="check" disabled={open.length === 0} onClick={() => setPaying(open)}>{open.length > 1 ? `Pay all ${open.length}` : "Pay salary"}</Btn>}
       </PageHead>
       <Err>{error ?? err}</Err>
+      <p className="sub" style={{ margin: "0 0 12px" }}>This sheet follows attendance and leave by itself. Once a salary is paid it is locked.</p>
       <div className="kpis">
         <Kpi tone="green" label="Total salary" value={rs(p?.total ?? 0)} note={`${n} people`} testId="pay-total" />
         <Kpi tone="orange" label="Advance to cut" value={rs(p?.advance ?? 0)} note={`${adv} person${adv === 1 ? "" : "s"}`} />
-        <Kpi tone="blue" label="To pay" value={rs(p?.toPay ?? 0)} note={`by ${payBy(month)}`} testId="pay-topay" />
+        <Kpi tone="blue" label="To pay" value={rs(p?.toPay ?? 0)} note={`${open.length} not paid yet`} testId="pay-topay" />
+        <Kpi tone="purple" label="Paid" value={paidN} note={`of ${n}`} />
       </div>
-      {n === 0 ? <Card><Empty>Payroll for this month is not run yet. Mark attendance, then press Run payroll.</Empty></Card> : (
-        <Tbl min={640} head={[{ label: "Name" }, { label: "Basic", right: true }, { label: "Days paid", right: true }, { label: "Advance", right: true }, { label: "Net pay", right: true }, { label: "Slip" }]}>
-          {p!.rows.map((r) => <tr key={r.id}><td className="b">{r.name}</td><td className="r">{rs(r.basic)}</td><td className="r">{r.daysPaid}</td><td className="r">{rs(r.advance)}</td><td className="r">{rs(r.netPay)}</td><td><button type="button" className="xt-act" onClick={() => setSlip(r)}>View</button></td></tr>)}
+      {n === 0 ? <Card><Empty>Nobody to pay yet. Add employees with a basic salary and mark attendance: this sheet fills itself.</Empty></Card> : (
+        <Tbl cards min={720} head={[{ label: "Name" }, { label: "Basic", right: true }, { label: "Days paid", right: true }, { label: "Advance", right: true }, { label: "Net pay", right: true }, { label: "Status" }, { label: "Slip" }]}>
+          {p!.rows.map((r) => <tr key={r.employeeId}><td className="b">{r.name}</td><td className="r">{rs(r.basic)}</td><td className="r">{r.daysPaid}</td><td className="r">{rs(r.advance)}</td><td className="r b">{rs(r.netPay)}</td>
+            <td>{r.paidOn ? <span className="pill green">Paid {dmy(r.paidOn)}</span> : canPay ? <button type="button" className="xt-act" onClick={() => setPaying([r])}>Pay {rs(r.netPay)}</button> : <span className="pill yellow">Not paid</span>}</td>
+            <td><button type="button" className="xt-act" onClick={() => setSlip(r)}>View</button></td></tr>)}
         </Tbl>
       )}
+      {paying && <PayDialog month={month} who={paying} onClose={() => setPaying(null)} onDone={() => { setPaying(null); void reload(); }} />}
       {slip && (
-        <Modal title={`Salary slip, ${monthName(month)}`} onClose={() => setSlip(undefined)} footer={<><Btn kind="secondary" onClick={() => setSlip(undefined)}>Close</Btn><Btn icon="print" onClick={() => window.print()}>Print</Btn></>}>
+        <Modal title={`Salary slip, ${monthName(month)}`} onClose={() => setSlip(undefined)} footer={<><Btn kind="secondary" onClick={() => setSlip(undefined)}>Close</Btn>{canPay && slip.paidOn && <Btn kind="secondary" onClick={() => void undo(slip)}>Undo payment</Btn>}<Btn icon="print" onClick={() => window.print()}>Print</Btn></>}>
           <div className="stack" style={{ gap: 8 }}>
+            <div className="xt-item"><span>Company</span><strong>{co?.legalName || s.team.name}</strong></div>
             <div className="xt-item"><span>Name</span><strong>{slip.name}</strong></div>
-            <div className="xt-item"><span>Basic</span><strong>{rs(slip.basic)}</strong></div>
-            <div className="xt-item"><span>Days paid</span><strong>{slip.daysPaid}</strong></div>
+            <div className="xt-item"><span>Month</span><strong>{monthName(month)}</strong></div>
+            <div className="xt-item"><span>Basic salary</span><strong>{rs(slip.basic)}</strong></div>
+            <div className="xt-item"><span>Days paid</span><strong>{slip.daysPaid} of 26</strong></div>
+            <div className="xt-item"><span>Earned</span><strong>{rs(Math.round((slip.basic * Math.min(slip.daysPaid, 26) / 26) * 100) / 100)}</strong></div>
             <div className="xt-item"><span>Advance cut</span><strong>{rs(slip.advance)}</strong></div>
             <div className="xt-item"><span>Net pay</span><strong>{rs(slip.netPay)}</strong></div>
+            <div className="xt-item"><span>Status</span><strong>{slip.paidOn ? `Paid on ${dmy(slip.paidOn)}${slip.accountName ? ` from ${slip.accountName}` : ""}` : "Not paid yet"}</strong></div>
+            <div className="xt-item" style={{ marginTop: 24 }}><span>Employee signature</span><strong>____________________</strong></div>
           </div>
         </Modal>
       )}

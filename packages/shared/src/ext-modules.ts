@@ -4,8 +4,8 @@ import { z } from "zod";
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 export const MonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use YYYY-MM");
 const text = (n: number) => z.string().trim().max(n);
-const name = z.string().trim().min(1, "Required").max(120);
-const qty = z.number().min(0).max(99_999_999);
+const name = z.string().trim().min(1, "Enter a name").max(120, "Keep the name under 120 letters");
+const qty = z.number({ message: "Enter a number" }).min(0, "Cannot be below 0").max(99_999_999, "That is too large");
 /** All fields optional and NO defaults, so a PATCH only changes what it names (zod's .partial() would still fill defaults and overwrite saved values). */
 const patchOf = <T extends z.ZodRawShape>(s: z.ZodObject<T>): z.ZodType<Partial<z.output<z.ZodObject<T>>>> =>
   z.object(Object.fromEntries(Object.entries(s.shape).map(([k, v]) => [k, ((v instanceof z.ZodDefault ? v.removeDefault() : v) as z.ZodType).optional()]))) as never;
@@ -58,7 +58,7 @@ export const PlanUpdateSchema = patchOf(PlanSchema);
 export interface PlanRow { id: string; number: string; item: string; bomId: string | null; bom: string; qty: number; startDate: string | null; dueDate: string | null; status: (typeof PLAN_STATUSES)[number]; note: string }
 
 // ---- HR ----
-export const EmployeeSchema = z.object({ name, role: text(60).default(""), place: text(80).default(""), phone: text(20).default(""), joinedOn: date.nullable().optional(), basic: qty.default(0), advance: qty.default(0), active: z.boolean().default(true) });
+export const EmployeeSchema = z.object({ name, role: text(60).default(""), place: text(80).default(""), phone: text(20).regex(/^(|[0-9+\- ()]{6,20})$/, "Enter a phone number with digits only").default(""), joinedOn: date.nullable().optional(), basic: qty.default(0), advance: qty.default(0), active: z.boolean().default(true) });
 export const EmployeeUpdateSchema = patchOf(EmployeeSchema);
 export interface EmployeeRow { id: string; name: string; role: string; place: string; phone: string; joinedOn: string | null; basic: number; advance: number; active: boolean; today: "present" | "leave" | "absent" | "off" | "unmarked" }
 export interface EmployeeList { rows: EmployeeRow[]; total: number; presentToday: number; onLeaveToday: number }
@@ -67,9 +67,11 @@ export const AttendanceMarkSchema = z.object({ employeeId: z.string().uuid(), da
 export interface AttendanceGrid { month: string; days: number; employees: { id: string; name: string; marks: Record<string, string>; total: number }[] }
 export const LEAVE_TYPES = ["casual", "sick", "earned", "unpaid"] as const;
 export const LeaveSchema = z.object({ employeeId: z.string().uuid(), type: z.enum(LEAVE_TYPES).default("casual"), fromDate: date, toDate: date, reason: text(200).default("") }).refine((v) => v.toDate >= v.fromDate, { message: "End date is before the start date", path: ["toDate"] });
-export interface LeaveRow { id: string; employeeId: string; name: string; type: string; fromDate: string; toDate: string; days: number; reason: string; status: "pending" | "approved" | "rejected" }
+export interface LeaveRow { id: string; employeeId: string; name: string; type: string; fromDate: string; toDate: string; days: number; reason: string; status: "pending" | "approved" | "rejected" | "cancelled" }
 export const PayrollRunSchema = z.object({ month: MonthSchema });
-export interface PayrollRow { id: string; employeeId: string; name: string; basic: number; daysPaid: number; advance: number; netPay: number; paidOn: string | null }
+export interface PayrollRow { id: string; employeeId: string; name: string; basic: number; daysPaid: number; advance: number; netPay: number; paidOn: string | null; accountName: string | null }
+export const PayrollPaySchema = z.object({ month: MonthSchema, accountId: z.string().uuid(), date: date.optional(), employeeIds: z.array(z.string().uuid()).max(500).optional() });
+export const PayrollUndoSchema = z.object({ month: MonthSchema, employeeId: z.string().uuid() });
 export interface PayrollView { month: string; rows: PayrollRow[]; total: number; advance: number; toPay: number }
 
 // ---- CRM ----

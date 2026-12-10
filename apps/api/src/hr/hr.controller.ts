@@ -1,6 +1,6 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import { z } from "zod";
-import { AttendanceMarkSchema, EmployeeSchema, EmployeeUpdateSchema, LeaveSchema, MonthSchema, PayrollRunSchema } from "@dhagabook/shared";
+import { AttendanceMarkSchema, EmployeeSchema, EmployeeUpdateSchema, LeaveSchema, MonthSchema, PayrollPaySchema, PayrollRunSchema, PayrollUndoSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { must } from "../common/rows";
@@ -9,10 +9,12 @@ import { parse } from "../common/zod";
 import { Db } from "../db/db.service";
 import { HrService } from "./hr.service";
 import { istToday } from "../today";
+import type { Ctx } from "../sales/sales.service";
 
 const uuid = new ParseUUIDPipe();
 const today = () => istToday();
-const Decision = z.object({ status: z.enum(["approved", "rejected"]) });
+const Decision = z.object({ status: z.enum(["approved", "rejected", "cancelled"]) });
+const ctx = (r: AuthedRequest): Ctx => ({ userId: r.auth.userId, teamId: r.auth.teamId!, ch: !!r.auth.ch, chManager: !!r.auth.chManager });
 const LeaveEdit = z.object({ type: z.enum(["casual", "sick", "earned", "unpaid"]).optional(), fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), reason: z.string().max(200).optional() });
 const monthOf = (m?: string) => parse(MonthSchema, m ?? today().slice(0, 7));
 
@@ -25,6 +27,8 @@ export class HrController {
   @TenantResource() @Can("hr", "create") @Post("employees") async addEmp(@Req() r: AuthedRequest, @Body() b: unknown) { return { id: await this.s.createEmployee(r.auth.teamId!, r.auth.userId, parse(EmployeeSchema, b)) }; }
   @TenantResource() @Can("hr", "edit") @Patch("employees/:empId") async setEmp(@Param("empId", uuid) id: string, @Body() b: unknown) { await must(this.db, "employees", id); await this.s.updateEmployee(id, parse(EmployeeUpdateSchema, b)); return { id }; }
 
+  @TenantResource() @Can("hr", "delete") @Delete("employees/:empId") @HttpCode(204) async delEmp(@Param("empId", uuid) id: string) { await must(this.db, "employees", id); await this.s.deleteEmployee(id); }
+
   @TenantResource() @Can("hr", "view") @Get("attendance") attendance(@Query("month") m?: string) { return this.s.attendance(monthOf(m)); }
   @TenantResource() @Can("hr", "edit") @Put("attendance") @HttpCode(204) async mark(@Req() r: AuthedRequest, @Body() b: unknown) { const x = parse(AttendanceMarkSchema, b); await this.s.mark(x.employeeId, r.auth.teamId!, x.date, x.mark); }
   @TenantResource() @Can("hr", "edit") @Post("attendance/mark-today") @HttpCode(200) async markToday(@Req() r: AuthedRequest) { return { marked: await this.s.markToday(r.auth.teamId!, today()) }; }
@@ -36,4 +40,6 @@ export class HrController {
 
   @TenantResource() @Can("hr", "view") @Get("payroll") payroll(@Query("month") m?: string) { return this.s.payroll(monthOf(m)); }
   @TenantResource() @Can("hr", "create") @Post("payroll/run") @HttpCode(200) run(@Req() r: AuthedRequest, @Body() b: unknown) { return this.s.runPayroll(r.auth.teamId!, r.auth.userId, parse(PayrollRunSchema, b).month); }
+  @TenantResource() @Can("hr", "edit") @Post("payroll/pay") @HttpCode(200) pay(@Req() r: AuthedRequest, @Body() b: unknown) { const x = parse(PayrollPaySchema, b); return this.s.pay(ctx(r), x.month, x.accountId, x.date, x.employeeIds); }
+  @TenantResource() @Can("hr", "edit") @Post("payroll/unpay") @HttpCode(200) unpay(@Req() r: AuthedRequest, @Body() b: unknown) { const x = parse(PayrollUndoSchema, b); return this.s.undoPay(ctx(r), x.month, x.employeeId); }
 }

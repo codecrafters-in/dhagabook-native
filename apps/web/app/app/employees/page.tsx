@@ -4,7 +4,7 @@ import type { EmployeeRow } from "@dhagabook/shared";
 import { Avatar, Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Tbl } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, Err, ExportPrint, FSel, Modal, RowMenu, errMsg, exportRows, monthName, rs, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, ConfirmDelete, Err, ExportPrint, FSel, Modal, RowMenu, errMsg, exportRows, monthName, rs, useLoad, useSelection } from "../_ext/ui";
 
 const TODAY = { present: ["green", "Present"], leave: ["yellow", "On leave"], absent: ["red", "Absent"], off: ["grey", "Weekly off"], unmarked: ["grey", "Not marked"] } as const;
 const joined = (iso: string | null) => (iso ? monthName(iso.slice(0, 7)).replace(/^(\w{3})\w*/, "$1") : "");
@@ -14,7 +14,7 @@ export default function Employees() {
   const { data, error, reload } = useLoad(() => hr.employees(s.team.id), [s.team.id]);
   const [q, setQ] = useState(""), [role, setRole] = useState(""), [place, setPlace] = useState("");
   const { sel, toggle, all } = useSelection();
-  const [edit, setEdit] = useState<EmployeeRow | "new" | null>(null);
+  const [edit, setEdit] = useState<EmployeeRow | "new" | null>(null), [del, setDel] = useState<EmployeeRow | null>(null);
   const rows = data?.rows ?? [];
   const shown = useMemo(() => rows.filter((r) => (!role || r.role === role) && (!place || r.place === place) && (!q || `${r.name} ${r.phone}`.toLowerCase().includes(q.toLowerCase()))), [rows, role, place, q]);
   const uniq = (k: "role" | "place") => [...new Set(rows.map((r) => r[k]).filter(Boolean))].sort();
@@ -33,18 +33,19 @@ export default function Employees() {
         <ExportPrint onExport={() => exportRows("employees.csv", ["Name", "Role", "Place", "Phone", "Joined", "Basic"], shown.map((r) => [r.name, r.role, r.place, r.phone, r.joinedOn ?? "", r.basic]))} />
       </div>
       {shown.length === 0 ? <Card><Empty>No employees yet. Add the people who work with you.</Empty></Card> : (
-        <Tbl min={820} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Role" }, { label: "Place" }, { label: "Phone" }, { label: "Joined" }, { label: "Today" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
+        <Tbl cards min={820} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Role" }, { label: "Place" }, { label: "Phone" }, { label: "Joined" }, { label: "Today" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td>
               <td className="b"><span className="cellp"><Avatar name={r.name} />{r.name}{!r.active && <Chip tone="grey">Left</Chip>}</span></td>
               <td>{r.role}</td><td>{r.place}</td><td>{r.phone}</td><td>{joined(r.joinedOn)}</td>
               <td>{r.active ? <Chip tone={TODAY[r.today][0]}>{TODAY[r.today][1]}</Chip> : null}</td>
-              <td className="r">{s.can("hr", "edit") && <RowMenu items={[{ label: "Edit", onClick: () => setEdit(r) }, { label: r.active ? "Mark as left" : "Mark as working", onClick: () => void hr.setEmployee(s.team.id, r.id, { active: !r.active }).then(reload) }]} />}</td>
+              <td className="r">{(s.can("hr", "edit") || s.can("hr", "delete")) && <RowMenu items={[...(s.can("hr", "edit") ? [{ label: "Edit", onClick: () => setEdit(r) }, { label: r.active ? "Mark as left" : "Mark as working", onClick: () => void hr.setEmployee(s.team.id, r.id, { active: !r.active }).then(reload) }] : []), ...(s.can("hr", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDel(r) }] : [])]} />}</td>
             </tr>
           ))}
         </Tbl>
       )}
+      {del && <ConfirmDelete title={`Delete ${del.name}?`} text="Their attendance and leave are removed too. If salary was ever paid to them they stay in your books: use Mark as left instead." onClose={() => setDel(null)} onConfirm={async () => { await hr.deleteEmployee(s.team.id, del.id); setDel(null); await reload(); }} />}
       {edit && <EmpForm row={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}
     </>
   );

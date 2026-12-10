@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../lib/api";
 import { downloadCsv } from "../../lib/csv";
+import { todayIso } from "../../lib/dates";
 import { Btn, Ico, usePop } from "../../components/ds";
 
 export const rs = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -11,7 +12,7 @@ export const dm = (iso: string | null | undefined) => (iso ? `${iso.slice(8, 10)
 export const dmy = (iso: string) => `${iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
 export const monthName = (m: string) => `${FULL[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
 export const monthOpts = (n = 12) => { const d = new Date(); return Array.from({ length: n }, (_, i) => { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth() - i, 1)); const v = x.toISOString().slice(0, 7); return { v, label: monthName(v) }; }); };
-export const thisMonth = () => new Date().toISOString().slice(0, 7);
+export const thisMonth = () => todayIso().slice(0, 7);
 export { todayIso } from "../../lib/dates";
 export const errMsg = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong.");
 
@@ -71,7 +72,7 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
     <div className="xt-modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={`xt-modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
         <header><h2>{title}</h2><button type="button" className="iconbtn" aria-label="Close" onClick={onClose}><Ico n="close" size={20} /></button></header>
-        <div className="bd">{children}</div>
+        <div className="bd" tabIndex={0}>{children}</div>
         {footer && <footer>{footer}</footer>}
       </div>
     </div>
