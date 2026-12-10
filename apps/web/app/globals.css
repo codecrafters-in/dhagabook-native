@@ -1228,3 +1228,9 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .rc-dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px 20px;margin:0}.rc-dl dt{color:var(--mut);font-size:13px}.rc-dl dd{margin:2px 0 0;font-weight:600}.rc-big{font-size:26px}
 .rc-al{list-style:none;margin:0;padding:0}.rc-al li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.rc-al li:last-child{border:0}
 @media print{.sidebar,.topbar,.page-h .btn,.page-h button,.page-h a{display:none!important}}
+.fu-acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}.fu-acts .btn{min-height:44px;text-decoration:none}
+.rowlink{cursor:pointer}.rowlink:hover td{background:#F1F7F4}
+.sl-extra{display:contents}.sl-morebtn{display:none}
+@media(max-width:700px){.sl-extra:not(.open){display:none}.sl-morebtn{display:block;grid-column:1/-1;min-height:44px;background:none;border:1px dashed var(--ctl);border-radius:12px;font:600 14px Inter,system-ui,sans-serif;color:#0B6B4F;cursor:pointer}}
+/* thumb-sized row checkboxes */
+.tb td .chk2,.tb th input[type=checkbox],.tb td input[type=checkbox],.tbl td input[type=checkbox],.tbl th input[type=checkbox]{width:24px;height:24px;accent-color:var(--g)}

@@ -80,9 +80,16 @@ test("invoices list: tiles, tabs, design columns, row menu, filters sent to the 
   await clean(page);
 });
 
+/** On a phone the agent, terms and place of supply sit behind "More details". */
+async function openMore(page: import("@playwright/test").Page) {
+  const b = page.getByRole("button", { name: /^More details/ });
+  if (await b.isVisible()) await b.click();
+}
+
 test("a new quotation has both Valid till and Payment terms, and the customer's terms fill in", async ({ page }) => {
   await boot(page);
   await page.goto("/app/quotations/new");
+  await openMore(page);
   await expect(page.getByLabel("Valid till")).toBeVisible();
   await expect(page.getByLabel("Payment terms")).toBeVisible();
   await page.getByLabel("Customer", { exact: true }).click();
@@ -97,6 +104,7 @@ test("invoice form: design fields, totals with IGST, customer account, confirm s
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
   await page.goto("/app/invoices/new");
   await expect(page.getByRole("heading", { name: "New sales invoice" })).toBeVisible();
+  await openMore(page);
   await page.getByLabel("Customer", { exact: true }).click();
   await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
   await expect(page.getByText("Business customer · GSTIN checked")).toBeVisible();
