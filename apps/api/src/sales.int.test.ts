@@ -186,3 +186,37 @@ describe("Undo this sale", () => {
     expect((await api.call("GET", `/teams/${other.teamId}/sales/docs/${i.id}/undo-check`, { token: other.token })).status).toBe(404);
   });
 });
+
+describe("deleting a customer follows the flow", () => {
+  it("lists the receipt, invoice, delivered order and quotation in the order to clear them; delete is refused until each is done", async () => {
+    const p = (await post("/parties", { name: "Flow Traders", kinds: ["customer"], phone: "9000000088" })).body.id;
+    const q = (await post<SalesDoc>("/sales/docs", { kind: "quotation", partyId: p, lines: [line(vS, 2)] })).body;
+    const order = (await post<SalesDoc>(`/sales/docs/${q.id}/convert`, {})).body;
+    expect((await api.call("POST", `${T()}/sales/docs/${order.id}/fulfil`, { token: o.token, body: { status: "delivered" } })).status).toBeLessThan(300);
+    const check = async () => (await get<{ blockers: { text: string; step: number }[] }>(`/parties/${p}/delete-check`)).body.blockers;
+    const first = await check();
+    expect(first.map((b) => b.text.split(" ")[0])).toEqual(["Order", "Order", "Quotation"]);
+    expect(first[0]!.text).toMatch(/Delivered/); // the delivery is named before the order itself
+    expect(first.map((b) => b.step)).toEqual([3, 3, 4]);
+    const refused = await api.call("DELETE", `${T()}/parties/${p}`, { token: o.token });
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.body)).toMatch(/Delivered/);
+    // the order itself says the same when you try to cancel it
+    expect((await get<{ blockers: { text: string }[] }>(`/sales/docs/${order.id}/delete-check`)).body.blockers[0]!.text).toMatch(/Delivered/);
+    expect((await post(`/sales/docs/${order.id}/cancel`, { reason: "try" })).status).toBe(409);
+    await api.call("POST", `${T()}/sales/docs/${order.id}/fulfil`, { token: o.token, body: { status: "to_pack" } });
+    expect((await post(`/sales/docs/${order.id}/cancel`, { reason: "No longer needed" })).status).toBe(200);
+    expect((await check()).map((b) => b.text.split(" ")[0])).toEqual(["Quotation"]);
+    expect((await post(`/sales/docs/${q.id}/cancel`, { reason: "Not going ahead" })).status).toBe(200); // open again once its order was cancelled
+    expect(await check()).toEqual([]);
+    // nothing is open, but cancelled documents stay in the books: the party is archived rather than removed
+    const gone = await api.call("DELETE", `${T()}/parties/${p}`, { token: o.token });
+    expect(gone.status).toBe(409);
+    expect(JSON.stringify(gone.body)).toMatch(/Archive/i);
+  });
+  it("another team cannot ask what blocks the delete", async () => {
+    const other = await api.newOwner("flow2");
+    const p = (await post("/parties", { name: "Flow Two", kinds: ["customer"], phone: "9000000089" })).body.id;
+    expect((await api.call("GET", `/teams/${other.teamId}/parties/${p}/delete-check`, { token: other.token })).status).toBe(404);
+  });
+});

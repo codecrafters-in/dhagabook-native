@@ -1,4 +1,4 @@
-import type { PurchaseOrder, PurchaseOrderPage, SalesDoc, SalesDocPage } from "@dhagabook/shared";
+import type { DeleteBlocker, PurchaseOrder, PurchaseOrderPage, SalesDoc, SalesDocPage } from "@dhagabook/shared";
 import { api } from "./api";
 
 /** Purchase orders (apps/api/src/purchase-orders). Debit notes use the sales documents API (kind=debit_note). */
@@ -8,6 +8,7 @@ export const purchaseOrders = {
     return api<PurchaseOrderPage>(`/teams/${tid}/purchase/orders?${qs}`, { auth: true, signal });
   },
   get: (tid: string, id: string) => api<PurchaseOrder>(`/teams/${tid}/purchase/orders/${id}`, { auth: true }),
+  deleteCheck: (tid: string, id: string) => api<{ blockers: DeleteBlocker[] }>(`/teams/${tid}/purchase/orders/${id}/delete-check`, { auth: true }),
   create: (tid: string, body: Record<string, unknown>) => api<PurchaseOrder>(`/teams/${tid}/purchase/orders`, { body, auth: true }),
   update: (tid: string, id: string, body: Record<string, unknown>) => api<PurchaseOrder>(`/teams/${tid}/purchase/orders/${id}`, { method: "PUT", body, auth: true }),
   receive: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<PurchaseOrder>(`/teams/${tid}/purchase/orders/${id}/receive`, { body, auth: true, headers: { "idempotency-key": key } }),

@@ -93,4 +93,6 @@ export type DraftInput = z.infer<typeof DraftSchema>;
 export interface DraftInfo extends DraftInput { id: string; partyName: string; total: number; updatedAt: string }
 
 /** What "Undo this sale" will cancel, in the order it is cancelled. */
+/** One thing that has to be dealt with before something can be deleted, with the page where to do it. `step` orders them: lower numbers first. */
+export interface DeleteBlocker { text: string; href: string; step?: number }
 export interface UndoPlan { items: { label: string; number: string; href: string }[] }

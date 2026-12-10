@@ -8,6 +8,7 @@ import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, TabsBar, Tbl, SkelRows }
 import { useDebounced } from "./use-debounced";
 import { FilterMenu, PERIODS, periodRange, useParties, type Period } from "./sales-bits";
 import { useSession } from "../app/session";
+import { BulkDelete } from "./delete-flow";
 
 export interface ListCfg {
   kind: "invoice" | "quotation" | "order" | "credit_note" | "bill";
@@ -33,7 +34,7 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [sel, setSel] = useState<Set<string>>(new Set());
-  const [tick, setTick] = useState(0);
+  const [tick, setTick] = useState(0), [bulk, setBulk] = useState(false);
   const load = useCallback((cursor?: string) => {
     const t = cfg.tabs?.find((x) => x.id === tab);
     const st = cfg.status?.find((x) => x.id === status);
@@ -49,6 +50,12 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
   const allOn = rows.length > 0 && rows.every((r) => sel.has(r.id));
   const exportCsv = () => downloadCsv(`${cfg.csv[0]!.toLowerCase()}s.csv`, [cfg.csv, ...(sel.size ? rows.filter((r) => sel.has(r.id)) : rows).map(cfg.csvRow)]);
   const cols = cfg.head.length + 2;
+  const draftsTab = !!cfg.tabs?.find((x) => x.id === tab)?.drafts;
+  const mod = cfg.who === "vendor" ? "purchase" : "sales";
+  const canBulk = s.can(mod, "delete") && cfg.kind !== "credit_note" && sel.size > 0;
+  const pickedDocs = rows.filter((r) => sel.has(r.id));
+  const keeps = cfg.kind === "invoice" || cfg.kind === "bill";
+  const verb = keeps && !draftsTab ? "Cancel" : "Delete";
   return (
     <>
       <PageHead title={cfg.title} sub={cfg.sub}>
@@ -66,6 +73,7 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
           {cfg.status && <FilterMenu label={cfg.allStatus ?? "All status"} value={status} options={[{ id: "all", label: cfg.allStatus ?? "All status" }, ...cfg.status.map((x) => ({ id: x.id, label: x.label }))]} onChange={setStatus} />}
         </div>
         <div className="grp">
+          {canBulk && <Btn kind="secondary" onClick={() => setBulk(true)}>{verb} {sel.size} selected</Btn>}
           <Btn kind="secondary" icon="download" onClick={exportCsv} disabled={rows.length === 0}>Export</Btn>
           <button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button>
         </div>
@@ -82,6 +90,12 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
             </tr>))}
       </Tbl>
       {pg.node}
+      {bulk && <BulkDelete title={`${verb} ${pickedDocs.length} ${pickedDocs.length === 1 ? "document" : "documents"}?`} noun="document" needReason={!draftsTab}
+        hint={keeps && !draftsTab ? "A cancelled number stays in your records as Cancelled. Stock and balances are corrected." : undefined}
+        items={pickedDocs.map((d) => ({ id: d.id, name: d.number === "Draft" || draftsTab ? `Draft for ${d.partyName}` : d.number }))}
+        check={async (id) => (draftsTab ? [] : (await sales.deleteCheck(s.team.id, id)).blockers)}
+        remove={async (id, reason) => { if (draftsTab) await sales.drafts.remove(s.team.id, cfg.kind as "invoice" | "bill", id); else await sales.cancel(s.team.id, id, reason); }}
+        onClose={() => setBulk(false)} onDone={() => setTick((t) => t + 1)} />}
     </>
   );
 }

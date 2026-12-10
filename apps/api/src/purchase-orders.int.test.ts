@@ -66,6 +66,15 @@ describe("purchase orders", () => {
     expect((await post(`/purchase/orders/${p.id}/cancel`, { reason: "too late" })).status).toBe(409);
   });
 
+  it("delete-check names what is in the way: goods already received", async () => {
+    const p = (await order()).body;
+    expect((await get<{ blockers: unknown[] }>(`/purchase/orders/${p.id}/delete-check`)).body.blockers).toEqual([]);
+    expect((await post(`/purchase/orders/${p.id}/receive`, { godownId: godown, lines: [{ variantId: vS, qty: 3 }] })).status).toBeLessThan(300);
+    const stop = (await get<{ blockers: { text: string; href: string }[] }>(`/purchase/orders/${p.id}/delete-check`)).body.blockers;
+    expect(stop).toHaveLength(1);
+    expect(stop[0]!.text).toMatch(/received into stock/);
+    expect((await post(`/purchase/orders/${p.id}/cancel`, { reason: "try it" })).status).toBe(409);
+  });
   it("a draft cannot receive goods; a cancelled order is final", async () => {
     const d = (await order({ status: "draft" })).body;
     expect((await post(`/purchase/orders/${d.id}/receive`, { godownId: godown, lines: [{ variantId: vS, qty: 1 }] })).status).toBe(409);

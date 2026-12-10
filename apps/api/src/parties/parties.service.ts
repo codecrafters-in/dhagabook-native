@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { PartyImportRowSchema, stateOfGstin, type AccountInfo, type AgeingRow, type Book, type ImportResult, type OpeningBill, type PartyDetail, type PartyKind, type PartyListItem, type PartyPage, type PartyRow, type PartySummary, type ItemBought } from "@dhagabook/shared";
+import { PartyImportRowSchema, stateOfGstin, type AccountInfo, type DeleteBlocker, type AgeingRow, type Book, type ImportResult, type OpeningBill, type PartyDetail, type PartyKind, type PartyListItem, type PartyPage, type PartyRow, type PartySummary, type ItemBought } from "@dhagabook/shared";
 import { z } from "zod";
+const rupee = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 import { Db } from "../db/db.service";
 
 type Row = Record<string, unknown>;
@@ -185,7 +186,36 @@ export class PartiesService {
     return this.get(id);
   }
 
+  /**
+   * Everything that has to be cleared before this party can be deleted, in the order to do it:
+   * receipts and payments, then invoices and bills, then deliveries, orders and quotations, then old opening balances.
+   */
+  async deleteCheck(id: string): Promise<{ blockers: DeleteBlocker[] }> {
+    if (!(await this.db.one("SELECT 1 FROM parties WHERE id = $1", [id]))) throw new NotFoundException("Party not found");
+    const out: DeleteBlocker[] = [];
+    const pays = await this.db.q<{ id: string; kind: string; number: string; amount: number }>("SELECT id, kind, number, amount::float8 AS amount FROM payments WHERE party_id = $1 AND status = 'confirmed' ORDER BY pay_date, created_at LIMIT 30", [id]);
+    for (const p of pays) out.push({ step: 1, text: `${p.kind === "receipt" ? "Receipt" : "Payment"} ${p.number} (${rupee(p.amount)}) is recorded. Cancel it first.`, href: `/app/payments/${p.id}` });
+    const docs = await this.db.q<{ id: string; kind: string; number: string; status: string; fulfil: string }>("SELECT id, kind, number, status, fulfil_status AS fulfil FROM sales_docs WHERE party_id = $1 AND status <> 'cancelled' ORDER BY created_at LIMIT 60", [id]);
+    const where: Record<string, [string, string]> = { quotation: ["Quotation", "/app/quotations"], order: ["Order", "/app/sales-orders"], invoice: ["Invoice", "/app/invoices"], bill: ["Vendor bill", "/app/vendor-bills"], credit_note: ["Credit note", "/app/credit-notes"], debit_note: ["Debit note", "/app/debit-notes"] };
+    for (const d of docs) {
+      const [w, h] = where[d.kind] ?? ["Document", "/app/invoices"];
+      if (d.kind === "credit_note" || d.kind === "debit_note") out.push({ step: 5, text: `${w} ${d.number} was made for this party. It cannot be cancelled, so archive the party instead.`, href: `${h}/${d.id}` });
+      else if (d.kind === "invoice" || d.kind === "bill") out.push({ step: 2, text: `${w} ${d.number} is open. Cancel it first.`, href: `${h}/${d.id}` });
+      else {
+        if (d.kind === "order" && d.status === "confirmed" && d.fulfil === "delivered") out.push({ step: 3, text: `Order ${d.number} is marked Delivered. Cancel the delivery (set it back to To pack) first.`, href: `${h}/${d.id}` });
+        out.push({ step: d.kind === "order" ? 3 : 4, text: `${w} ${d.number} is open. Delete it${d.kind === "order" ? " after its delivery is cancelled" : ""}.`, href: `${h}/${d.id}` });
+      }
+    }
+    const pos = await this.db.q<{ id: string; number: string; status: string }>("SELECT id, number, status FROM purchase_orders WHERE party_id = $1 AND status <> 'cancelled' ORDER BY created_at LIMIT 30", [id]);
+    for (const o of pos) out.push({ step: 3, text: o.status === "part_received" || o.status === "received" ? `Purchase order ${o.number} has goods received. Reverse the stock, then it can be closed.` : `Purchase order ${o.number} is open. Cancel it first.`, href: `/app/purchase-orders/${o.id}` });
+    const opens = await this.db.q<{ amount: number; ref: string }>("SELECT amount::float8 AS amount, ref FROM opening_bills WHERE party_id = $1 ORDER BY bill_date LIMIT 20", [id]);
+    for (const o of opens) out.push({ step: 6, text: `Old balance ${rupee(o.amount)}${o.ref ? ` (${o.ref})` : ""} is on the party. Delete it from the party page first.`, href: `/app/parties/${id}` });
+    return { blockers: out.sort((a, b) => (a.step ?? 9) - (b.step ?? 9)) };
+  }
+
   async remove(id: string): Promise<void> {
+    const { blockers } = await this.deleteCheck(id);
+    if (blockers.length) throw new ConflictException(`${blockers[0]!.text}${blockers.length > 1 ? ` (and ${blockers.length - 1} more)` : ""}`);
     try { if (!(await this.db.one("DELETE FROM parties WHERE id = $1 RETURNING id", [id]))) throw new NotFoundException("Party not found"); }
     catch (e) { if ((e as { code?: string }).code === "23503") throw new ConflictException("This party has balances or documents. Archive it instead."); throw e; }
   }
