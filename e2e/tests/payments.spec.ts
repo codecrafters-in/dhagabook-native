@@ -27,7 +27,7 @@ test("payments list shows cards and rows; receive payment previews oldest-first 
   await boot(page);
   await page.goto("/app/payments");
   await expect(page.getByText("₹3,07,450")).toBeVisible();
-  await expect(page.getByRole("cell", { name: "RCT-0191", exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: /RCT-0191/ }).first()).toBeVisible();
   await clean(page);
   await page.getByRole("button", { name: "Receive payment" }).click();
   await page.getByLabel("Party").fill("raj");

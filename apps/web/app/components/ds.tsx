@@ -88,11 +88,18 @@ function openRow(e: React.MouseEvent<HTMLTableSectionElement>, go: (href: string
   if (!a || a.target === "_blank" || (e.metaKey || e.ctrlKey)) return;
   go(a.getAttribute("href")!);
 }
-export function Tbl({ head, children, min = 640, foot }: { head: { label: ReactNode; right?: boolean; w?: number }[]; children: ReactNode; min?: number; foot?: ReactNode }) {
+export function Tbl({ head, children, min = 640, foot, cards }: { head: { label: ReactNode; right?: boolean; w?: number }[]; children: ReactNode; min?: number; foot?: ReactNode; cards?: boolean }) {
   const router = useRouter();
+  const ref = useRef<HTMLTableElement>(null);
+  // On a phone a "cards" table shows each row as a card: every cell gets its column name as a small label.
+  useEffect(() => {
+    if (!cards || !ref.current) return;
+    const names = [...ref.current.querySelectorAll("thead th")].map((th) => (th.textContent ?? "").trim());
+    ref.current.querySelectorAll("tbody tr").forEach((tr) => [...tr.children].forEach((td, i) => { if ((td as HTMLElement).dataset.label !== names[i] && names[i] && (td as HTMLTableCellElement).colSpan <= 1) (td as HTMLElement).dataset.label = names[i]!; }));
+  });
   return (
-    <div className="tw" tabIndex={0}>
-      <table className="tb" style={{ minWidth: min }}>
+    <div className={cards ? "tw cards" : "tw"} tabIndex={0}>
+      <table className={cards ? "tb cards" : "tb"} style={{ minWidth: min }} ref={ref}>
         <thead><tr>{head.map((h, i) => <th key={i} className={h.right ? "r" : undefined} style={h.w ? { width: h.w } : undefined}>{h.label}</th>)}</tr></thead>
         <tbody onClick={(e) => openRow(e, (h) => router.push(h))}>{children}</tbody>
         {foot}

@@ -15,6 +15,12 @@ test("follow-ups: each overdue customer has Call, WhatsApp reminder and Log call
   const wa = page.getByRole("link", { name: "WhatsApp reminder to Mehta Fabrics" });
   await expect(wa).toHaveAttribute("href", /wa\.me\/919876543210\?text=.*30%2C000/);
   await shot(page, info, "follow-ups actions");
+  if (info.project.name === "phone") { // each customer is a card: the column names become small labels and nothing is cut off
+    const over = page.locator('td[data-label="Overdue"]').first();
+    await expect(over).toBeVisible();
+    expect(await over.evaluate((e) => getComputedStyle(e).display)).toBe("flex");
+  }
+  await clean(page);
   await page.evaluate(() => { document.querySelectorAll("a[target=_blank]").forEach((a) => a.removeAttribute("target")); });
   await page.route("https://wa.me/**", (r) => r.fulfill({ body: "ok" }));
   await wa.click();
