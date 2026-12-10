@@ -88,3 +88,21 @@ test("empty state", async ({ page }) => {
   await expect(page.getByText("No agents found.")).toBeVisible();
   await clean(page);
 });
+
+test("an agent can be deleted from the list; one with documents is offered Archive instead", async ({ page }) => {
+  await boot(page);
+  const calls: string[] = [];
+  await page.route("**/teams/t1/commission/agents", (r) => r.fulfill({ json: { rows: [agent], agents: 1, customers: 4, salesMonth: 0, earned: 0, paid: 0, due: 0 } }));
+  await page.route("**/teams/t1/parties/a1", (r) => {
+    const m = r.request().method(); calls.push(m);
+    if (m === "DELETE") return r.fulfill({ status: 409, json: { message: "This party has documents" } });
+    return r.fulfill({ json: {} });
+  });
+  await page.goto("/app/agents");
+  await page.getByRole("button", { name: "Delete Rakesh Bhai" }).click();
+  await page.getByRole("dialog", { name: "Delete Rakesh Bhai?" }).getByRole("button", { name: "Delete" }).click();
+  const dlg = page.getByRole("dialog", { name: "Archive Rakesh Bhai?" });
+  await expect(dlg).toContainText("cannot be deleted");
+  await dlg.getByRole("button", { name: "Archive" }).click();
+  await expect.poll(() => calls).toEqual(["DELETE", "PATCH"]);
+});

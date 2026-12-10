@@ -8,6 +8,7 @@ import { Area, Btn, Card, Empty, Ico, Kpi, LinkBtn, PageHead, Seg, TabsBar, Tbl 
 import { useSession } from "../../session";
 import { longDate, maskGstin, rupee } from "../_c/fmt";
 import { todayIso } from "../../../lib/dates";
+import { DeleteParty } from "../../../components/delete-party";
 
 const TABS = [{ id: "ledger", label: "Ledger" }, { id: "invoices", label: "Invoices" }, { id: "payments", label: "Payments" }, { id: "items", label: "Items bought" }, { id: "notes", label: "Notes" }];
 const KIND = { customer: "Customer", vendor: "Vendor", agent: "Agent", transporter: "Transporter" } as const;
@@ -16,7 +17,7 @@ const entry = (r: LedgerRow) => (r.kind === "opening" ? (r.ref === "Opening" ? "
 export default function PartyPage() {
   const { id } = useParams<{ id: string }>();
   const s = useSession(), r = useRouter();
-  const [p, setP] = useState<PartyDetail | null>(null), [error, setError] = useState<string>();
+  const [p, setP] = useState<PartyDetail | null>(null), [error, setError] = useState<string>(), [askDel, setAskDel] = useState(false);
   const [tab, setTab] = useState("ledger"), [book, setBook] = useState<"gst" | "ch">("gst");
   const [led, setLed] = useState<{ rows: LedgerRow[]; closing: number } | null>(null), [pays, setPays] = useState<PaymentItem[] | null>(null), [items, setItems] = useState<ItemBought[] | null>(null);
   const [notes, setNotes] = useState(""), [msg, setMsg] = useState<string>();
@@ -36,18 +37,6 @@ export default function PartyPage() {
   const statement = `${p.name}: balance ${rupee(owes)} as on ${longDate(todayIso())}.`;
   const invoices = (led?.rows ?? []).filter((x) => x.kind === "invoice" || x.kind === "bill" || x.kind === "credit_note" || x.kind === "debit_note");
   const wa = whatsappLink(p.phone, statement);
-  async function del() {
-    if (!confirm(`Delete ${p!.name}?`)) return;
-    try { await parties.remove(s.team.id, id); r.push("/app/customers"); return; } catch (x) {
-      // A party with documents or balances cannot be deleted. Offer the safe option instead of just failing.
-      if (x instanceof ApiError && x.status === 409) {
-        if (!confirm(`${p!.name} has balances or documents, so it cannot be deleted.\n\nArchive it instead? It leaves your lists but stays in your books.`)) return;
-        try { await parties.update(s.team.id, id, { archived: true }); r.push("/app/customers"); } catch (y) { setError(y instanceof ApiError ? y.message : "Could not archive."); }
-        return;
-      }
-      setError(x instanceof ApiError ? x.message : "Could not delete.");
-    }
-  }
   return (
     <>
       <PageHead title={p.name} sub={`${p.kinds.map((k) => KIND[k]).join(" and ")} · ${p.gstin ? "Business, with GSTIN" : "Retail"}${place ? ` · ${place}` : ""}`} crumbs={[{ href: vendor ? "/app/vendors" : "/app/customers", label: vendor ? "Vendors" : kind === "Agent" ? "Agents" : kind === "Transporter" ? "Transporters" : "Customers" }, { label: p.name }]}>
@@ -67,7 +56,7 @@ export default function PartyPage() {
             {[["Contact person", p.contactPerson], ["Phone", p.phone], ["Email", p.email], ["GSTIN", p.gstin ? maskGstin(p.gstin) : ""], ["PAN", p.pan], ["Address", [p.address, p.city, p.pincode].filter(Boolean).join(", ")], ["Payment terms", p.creditDays ? `Net ${p.creditDays} days` : "Immediate"], ["Price list", p.pricelistName],
               ["Agent", p.agentName ? p.agentName : "Direct"], ["Bank", [p.bankAccountName, p.bankAccountNo, p.bankIfsc].filter(Boolean).join(" · ")], ...p.extra.map((x) => [x.label, x.value])].filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
-          {(edit || s.can("parties", "delete")) && <div className="flex">{edit && <Btn kind="secondary" className="sm" onClick={async () => setP(await parties.update(s.team.id, id, { archived: !p.archived }))}>{p.archived ? "Unarchive" : "Archive"}</Btn>}{s.can("parties", "delete") && <Btn kind="danger" className="sm" onClick={del}>Delete</Btn>}</div>}
+          {(edit || s.can("parties", "delete")) && <div className="flex">{edit && <Btn kind="secondary" className="sm" onClick={async () => setP(await parties.update(s.team.id, id, { archived: !p.archived }))}>{p.archived ? "Unarchive" : "Archive"}</Btn>}{s.can("parties", "delete") && <Btn kind="danger" className="sm" onClick={() => setAskDel(true)}>Delete</Btn>}</div>}
         </Card>
         <Card>
           <TabsBar items={TABS} value={tab} onChange={setTab} />
@@ -89,6 +78,7 @@ export default function PartyPage() {
           {tab === "notes" && <><Area label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} readOnly={!edit} />{edit && <div><Btn disabled={notes === p.notes} onClick={async () => setP(await parties.update(s.team.id, id, { notes }))}>Save notes</Btn></div>}</>}
         </Card>
       </div>
+      {askDel && <DeleteParty tid={s.team.id} id={id} name={p.name} onClose={() => setAskDel(false)} onDone={() => r.push("/app/customers")} />}
     </>
   );
 }
