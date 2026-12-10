@@ -60,7 +60,7 @@ test("new vendor bill: totals, input GST, and confirm sends the bill number and 
   await page.keyboard.press("Escape");
   await page.getByLabel("Quantity of Cotton Poplin Dobby Indigo").fill("600");
   await expect(page.getByTestId("total")).toHaveText("₹74,340");
-  await expect(page.getByText("Stock goes up by 600 m")).toBeVisible();
+  await expect(page.getByText("Stock goes up by 600")).toBeVisible();
   await expect(page.getByText("Input GST at 5%")).toBeVisible();
   for (const h of ["Product", "Qty", "Cost", "GST", "Amount"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await shot(page, "BillNew");

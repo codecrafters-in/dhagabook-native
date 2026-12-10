@@ -28,6 +28,8 @@ const SEL = `d.id, d.kind, d.book, d.number, d.status, d.party_id AS "partyId", 
   (CASE WHEN d.kind <> 'invoice' OR d.book <> 'gst' OR p.gstin = '' THEN 'not_needed' WHEN EXISTS (SELECT 1 FROM einvoice_requests e WHERE e.doc_id = d.id AND e.status = 'done') THEN 'done' ELSE 'pending' END) AS einv`;
 const FROM = `FROM sales_docs d JOIN parties p ON p.id = d.party_id LEFT JOIN parties ag ON ag.id = d.agent_id LEFT JOIN sales_docs pd ON pd.id = d.parent_id AND d.kind IN ('credit_note','debit_note')`;
 const r4 = (n: number) => Math.round((n + Number.EPSILON) * 10000) / 10000;
+/** The product's own unit, short: m, kg, pcs, set. */
+const UNIT_SQL = `CASE WHEN lower(u.name) IN ('meter', 'metre', 'mtr', 'm') OR upper(u.code) = 'MTR' THEN 'm' WHEN lower(u.name) IN ('kg', 'kilogram') OR upper(u.code) = 'KG' THEN 'kg' ELSE lower(coalesce(nullif(u.code, ''), u.name, '')) END`;
 const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 
 @Injectable()
@@ -393,8 +395,8 @@ export class SalesService {
     if (!d) throw new NotFoundException();
     const lines = await this.db.q<SalesDoc["lines"][number]>(
       `SELECT l.id, l.variant_id AS "variantId", v.sku, pr.design_no || ' · ' || s.name || coalesce(' · ' || c.name, '') AS label, l.qty, l.rate::float8 AS rate, l.disc_pct::float8 AS "discPct", l.tax_pct::float8 AS "taxPct", l.taxable::float8 AS taxable, l.tax::float8 AS tax,
-              pr.hsn, pr.design_no AS "designNo", pr.name, coalesce(c.name, '') AS colour, s.name AS size, c.hex
-       FROM sales_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products pr ON pr.id = v.product_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id WHERE l.doc_id = $1 ORDER BY l.sort`, [id]);
+              pr.hsn, pr.design_no AS "designNo", pr.name, coalesce(c.name, '') AS colour, s.name AS size, c.hex, ${UNIT_SQL} AS unit
+       FROM sales_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products pr ON pr.id = v.product_id LEFT JOIN units u ON u.id = pr.unit_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id WHERE l.doc_id = $1 ORDER BY l.sort`, [id]);
     const related = await this.db.q<SalesDoc["related"][number]>(
       `SELECT id, kind, book, number, status, total::float8 AS total FROM sales_docs WHERE id <> $1 AND (parent_id = $1 OR id = $2 OR pair_id = $1 OR id = $3) ORDER BY created_at`, [id, d.parentId, d.pairId]);
     const cr = await this.db.q<{ variantId: string; q: number }>(
@@ -410,8 +412,8 @@ export class SalesService {
     const rows = await this.db.q<SalesItem & { imageId: string | null }>(
       `SELECT v.id AS "variantId", v.sku, pr.design_no || ' · ' || s.name || coalesce(' · ' || c.name, '') AS label, pr.design_no AS "designNo", pr.name, coalesce(c.name, '') AS colour, s.name AS size, c.hex, im.id AS "imageId", coalesce(im.colour_id = v.colour_id, false) AS "colourImage",
               (CASE WHEN $3::boolean THEN coalesce(pr.cost, 0) ELSE coalesce(pi.price, v.mrp, pr.mrp, 0) END)::float8 AS rate, coalesce(t.rate, 0)::float8 AS "taxPct",
-              coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = v.id), 0)::int AS stock
-       FROM product_variants v JOIN products pr ON pr.id = v.product_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id LEFT JOIN tax_rates t ON t.id = pr.tax_rate_id
+              coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = v.id), 0)::int AS stock, ${UNIT_SQL} AS unit
+       FROM product_variants v JOIN products pr ON pr.id = v.product_id LEFT JOIN units u ON u.id = pr.unit_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id LEFT JOIN tax_rates t ON t.id = pr.tax_rate_id
        LEFT JOIN LATERAL (SELECT i.id, i.colour_id FROM product_images i WHERE i.product_id = pr.id ORDER BY (i.colour_id IS NOT DISTINCT FROM v.colour_id AND v.colour_id IS NOT NULL) DESC, (i.slot = 'front') DESC, i.position, i.created_at LIMIT 1) im ON TRUE
        LEFT JOIN parties pa ON pa.id = $2::uuid LEFT JOIN pricelist_items pi ON pi.pricelist_id = pa.pricelist_id AND pi.product_id = pr.id
        WHERE NOT v.archived AND NOT pr.archived AND ($1 = '%%' OR v.sku ILIKE $1 OR pr.design_no ILIKE $1 OR pr.name ILIKE $1 OR c.name ILIKE $1 OR v.ean13 = $4) AND ($5::uuid IS NULL OR pr.category_id = $5::uuid) ORDER BY pr.design_no, v.sku LIMIT 150`, [q ? n : "%%", partyId ?? null, purchase, q, categoryId ?? null]);

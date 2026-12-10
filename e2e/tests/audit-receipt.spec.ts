@@ -28,3 +28,20 @@ test("receipt page: details, bank account, linked bill, print, WhatsApp and canc
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious")).toEqual([]);
 });
+
+test("Cancel receipt from the payments list opens the receipt with the cancel box ready", async ({ page }) => {
+  await page.addInitScript((t) => localStorage.setItem("dhagabook.tokens", JSON.stringify(t)), tokenPair);
+  await page.route("**/auth/me", (r) => r.fulfill({ json: { userId: "u", email: "a@example.com", emailVerified: true, teamId: "t1" } }));
+  await page.route("**/teams", (r) => r.fulfill({ json: [{ id: "t1", name: "Asha Textiles", role: "owner", ch: false, chManager: false }] }));
+  await page.route("**/teams/t1/payments/pm1", (r) => r.fulfill({ json: pay }));
+  await page.route("**/teams/t1/accounts", (r) => r.fulfill({ json: [] }));
+  await page.route("**/teams/t1/parties/p1", (r) => r.fulfill({ json: { id: "p1", name: "Rajesh Garments", phone: "" } }));
+  await page.route("**/teams/t1/payments-summary*", (r) => r.fulfill({ json: { received: 0, receivedCount: 0, paid: 0, paidCount: 0, chequesPending: 0, chequesPendingCount: 0 } }));
+  await page.route("**/teams/t1/accounts/balances", (r) => r.fulfill({ json: [] }));
+  await page.route("**/teams/t1/payments?*", (r) => r.fulfill({ json: { items: [{ id: "pm1", kind: "receipt", book: "gst", number: "RCT-0191", partyId: "p1", partyName: "Rajesh Garments", amount: 28640, deduction: 0, date: "2026-12-07", status: "confirmed", mode: "upi", reference: "", against: "INV-0450", chequeStatus: null, accountName: "State Bank" }], nextCursor: null } }));
+  await page.goto("/app/payments");
+  await page.getByRole("button", { name: "Row actions" }).first().click();
+  await page.getByRole("menuitem", { name: "Cancel receipt" }).click();
+  await expect(page).toHaveURL(/\/app\/payments\/pm1\?cancel=1/);
+  await expect(page.getByLabel("Why is it being cancelled?")).toBeVisible();
+});
