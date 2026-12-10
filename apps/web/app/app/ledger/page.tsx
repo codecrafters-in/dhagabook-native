@@ -5,8 +5,10 @@ import type { LedgerGroup, LedgerTotals } from "@dhagabook/shared";
 import { ApiError, reports } from "../../lib/api";
 import { downloadCsv } from "../../lib/csv";
 import { Btn, Card, Empty, PageHead, Seg, Tbl } from "../../components/ds";
-import { rupee } from "../parties/_c/fmt";
+import { RSheet } from "../../components/rsheet";
+import { longDate, rupee } from "../parties/_c/fmt";
 import { useSession } from "../session";
+import { isoLocal } from "../../lib/dates";
 
 const ACC: { id: string; key: keyof LedgerTotals; label: string }[] = [
   { id: "debtors", key: "debtors", label: "Customers (debtors)" }, { id: "creditors", key: "creditors", label: "Vendors (creditors)" }, { id: "cash", key: "cash", label: "Cash in hand" }, { id: "bank", key: "bank", label: "Bank accounts" },
@@ -19,25 +21,34 @@ export default function Ledger() {
   const [tot, setTot] = useState<LedgerTotals | null>(null), [grp, setGrp] = useState<LedgerGroup | null>(null), [error, setError] = useState<string>();
   useEffect(() => { reports.ledgerTotals(s.team.id, book).then((t) => { setTot(t); setError(undefined); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load.")); }, [s.team.id, book]);
   useEffect(() => { setGrp(null); reports.ledgerGroup(s.team.id, sel, book).then(setGrp, () => setGrp({ head: [], rows: [] })); }, [s.team.id, sel, book]);
-  const title = ACC.find((a) => a.id === sel)!.label;
+  const title = ACC.find((a) => a.id === sel)!.label, party = sel === "debtors" || sel === "creditors", addUp = party || sel === "cash" || sel === "bank" || sel === "expenses"; // monthly lists do not add up to a balance
+  // A negative balance is the other side: a customer who has paid ahead owes nothing and is owed (Cr); a vendor we have over-paid is Dr.
+  const money = (v: number, col: number, r: LedgerGroup["rows"][number]) => (r.adj && col < 2 ? "–" : party && col === grp!.head.length - 2 && v < 0 ? `${rupee(v)} ${sel === "debtors" ? "Cr" : "Dr"}` : rupee(v));
+  const sums = grp ? grp.head.slice(1).map((_, i) => grp.rows.reduce((a, r) => a + (r.vals[i] ?? 0), 0)) : [];
+  const total = (i: number) => (grp && grp.rows.length ? money(Math.round(sums[i]! * 100) / 100, i, { label: "", vals: [] }) : "");
   return (
     <>
       <PageHead title="Ledger" sub="Every account in one place">
         {s.team.ch && <Seg label="Book" items={[{ id: "gst", label: "GST" }, { id: "ch", label: "CH" }, { id: "both", label: "Both" }]} value={book} onChange={setBook} />}
+        <Btn kind="secondary" icon="print" disabled={!grp?.rows.length} onClick={() => window.print()}>Print</Btn>
         <Btn kind="secondary" icon="download" disabled={!grp?.rows.length} onClick={() => grp && downloadCsv(`ledger-${sel}.csv`, [grp.head, ...grp.rows.map((r) => [r.label, ...r.vals])])}>Export</Btn>
         <Link className="btn secondary" href="/app/cash-bank">Add account</Link>
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}
-      <div className="pr-split2">
+      <div className="pr-split2 rs-hide">
         <Card title="Accounts"><div className="pr-acc">{ACC.map((a) => <button key={a.id} type="button" aria-pressed={sel === a.id} onClick={() => setSel(a.id)}><span>{a.label}</span><span>{tot ? rupee(tot[a.key]) : "…"}</span></button>)}</div></Card>
         <Card title={title}>
           {!grp ? <div className="skel" style={{ height: 120 }} aria-busy="true" /> : grp.rows.length === 0 ? <Empty>No entries yet.</Empty> : (
-            <Tbl min={460} head={grp.head.map((h, i) => ({ label: h, right: i > 0 }))}>
-              {grp.rows.map((r) => <tr key={r.label}><td>{r.href ? <Link href={r.href}>{r.label}</Link> : r.label}</td>{r.vals.map((v, i) => <td key={i} className="r">{rupee(v)}</td>)}</tr>)}
+            <Tbl min={460} head={grp.head.map((h, i) => ({ label: h, right: i > 0 }))} foot={addUp && grp.rows.length > 1 ? <tfoot><tr><td>Total</td>{sums.map((_, i) => <td key={i} className="r">{total(i)}</td>)}</tr></tfoot> : undefined}>
+              {grp.rows.map((r) => <tr key={r.label}><td>{r.href ? <Link href={r.href}>{r.label}</Link> : r.label}</td>{r.vals.map((v, i) => <td key={i} className="r">{money(v, i, r)}</td>)}</tr>)}
             </Tbl>
           )}
         </Card>
       </div>
+      {grp && grp.rows.length > 0 && (
+        <RSheet company={s.team.name} title={`Ledger: ${title}`} period={`As on ${longDate(isoLocal(new Date()))}${s.team.ch ? ` · Book: ${book === "both" ? "GST and CH" : book.toUpperCase()}` : ""} · Account total ${tot ? rupee(tot[ACC.find((a) => a.id === sel)!.key]) : ""}`}
+          head={grp.head.map((h, i) => ({ label: h, right: i > 0 }))} rows={grp.rows.map((r) => [r.label, ...r.vals.map((v, i) => money(v, i, r))])} foot={addUp && grp.rows.length > 1 ? ["Total", ...sums.map((_, i) => total(i))] : undefined} />
+      )}
     </>
   );
 }

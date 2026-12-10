@@ -9,7 +9,7 @@ export default function HsnSummary() {
   const s = useSession();
   const [month, setMonth] = useState(thisMonth());
   const { data: h, error } = useLoad(() => gst.hsn(s.team.id, month), [s.team.id, month]);
-  const csv = () => h && exportRows(`HSN-${month}.csv`, ["HSN", "Description", "Quantity", "Rate", "Taxable value", "IGST", "CGST", "SGST"], h.rows.map((r) => [r.hsn, r.description, r.qty, r.rate, r.taxable, r.igst, r.cgst, r.sgst]));
+  const csv = () => h && exportRows(`HSN-${month}.csv`, ["HSN", "Description", "UQC", "Quantity", "Rate", "Taxable value", "IGST", "CGST", "SGST"], h.rows.map((r) => [r.hsn, r.description, r.uqc, r.qty, r.rate, r.taxable, r.igst, r.cgst, r.sgst]));
   const missing = h?.rows.filter((r) => !r.hsn).length ?? 0;
   return (
     <>
@@ -25,9 +25,9 @@ export default function HsnSummary() {
         <Kpi tone="orange" label="Items with no HSN" value={missing} note="add before filing" />
       </div>
       {h && h.rows.length === 0 ? <Card><Empty>No items sold in this month.</Empty></Card> : h && (
-        <Tbl min={760} head={[{ label: "HSN" }, { label: "Description" }, { label: "Quantity", right: true }, { label: "Rate", right: true }, { label: "Taxable value", right: true }, { label: "IGST", right: true }, { label: "CGST", right: true }, { label: "SGST", right: true }]}
-          foot={<tfoot><tr><td>Total</td><td /><td className="r">{h.totals.qty}</td><td /><td className="r">{rs(h.totals.taxable)}</td><td className="r">{rs(h.totals.igst)}</td><td className="r">{rs(h.totals.cgst)}</td><td className="r">{rs(h.totals.sgst)}</td></tr></tfoot>}>
-          {h.rows.map((r) => <tr key={r.hsn + r.rate}><td className="b">{r.hsn || "Missing"}</td><td>{r.description}</td><td className="r">{r.qty}</td><td className="r">{r.rate}%</td><td className="r">{rs(r.taxable)}</td><td className="r">{rs(r.igst)}</td><td className="r">{rs(r.cgst)}</td><td className="r">{rs(r.sgst)}</td></tr>)}
+        <Tbl min={760} head={[{ label: "HSN" }, { label: "Description" }, { label: "UQC" }, { label: "Quantity", right: true }, { label: "Rate", right: true }, { label: "Taxable value", right: true }, { label: "IGST", right: true }, { label: "CGST", right: true }, { label: "SGST", right: true }]}
+          foot={<tfoot><tr><td>Total</td><td /><td /><td className="r">{h.totals.qty}</td><td /><td className="r">{rs(h.totals.taxable)}</td><td className="r">{rs(h.totals.igst)}</td><td className="r">{rs(h.totals.cgst)}</td><td className="r">{rs(h.totals.sgst)}</td></tr></tfoot>}>
+          {h.rows.map((r) => <tr key={r.hsn + r.rate + r.uqc}><td className="b">{r.hsn || "Missing"}</td><td>{r.description}</td><td>{r.uqc}</td><td className="r">{r.qty}</td><td className="r">{r.rate}%</td><td className="r">{rs(r.taxable)}</td><td className="r">{rs(r.igst)}</td><td className="r">{rs(r.cgst)}</td><td className="r">{rs(r.sgst)}</td></tr>)}
         </Tbl>
       )}
     </>

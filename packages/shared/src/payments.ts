@@ -53,5 +53,5 @@ export interface DashboardData {
   trend: { date: string; total: number }[]; topDesigns: { designNo: string; name: string; qty: number; amount: number }[];
 }
 export interface ProfitLoss { from: string; to: string; sales: number; cogs: number; grossProfit: number; expenses: { category: string; amount: number }[]; expensesTotal: number; net: number }
-export interface SalesByRow { label: string; qty: number; amount: number }
+export interface SalesByRow { label: string; qty: number; amount: number; unit?: string; unitCode?: string }
 export interface StockSummaryDesign { productId: string; designNo: string; name: string; total: number; byGodown: Record<string, number> }

@@ -1359,6 +1359,25 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 @media print{.fs-hide{display:none!important}.fs-only{display:block!important}.fs-only h2{font-size:15px;margin:0 0 2px}.fs-only h3{font-size:12px;margin:14px 0 4px}.fs-only p{font-size:11px;margin:0 0 6px}.fs-only table{width:100%;font-size:10px}.fs-only th,.fs-only td{padding:3px 4px}.fs-only .r{text-align:right}.fs-only{page:fsheet}}
 @page fsheet{size:A4 landscape;margin:10mm}
 
+/* A report's own printed sheet (components/rsheet.tsx): on screen it is absent, on paper it replaces the screen layout */
+.rs-only{display:none}
+@page rsland{size:A4 landscape;margin:12mm 10mm 14mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font:9px Inter,system-ui,sans-serif;color:#555}}
+@media print{
+ .rs-hide{display:none!important}
+ .rs-only{display:block!important}
+ main:has(.rs-only) .print-meta,main:has(.rs-only) .ph,main:has(.rs-only) .pr-filters{display:none!important}
+ main:has(.rs-land){page:rsland}
+ .rs-only .rs-top{display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:3px;margin-bottom:6px;font-size:9pt}.rs-only .rs-top b{font-size:11pt}
+ .rs-only h2{font-size:15pt;margin:0 0 2px}.rs-only p{font-size:10pt;margin:0 0 8px;color:#222}
+ .rs-only table{width:100%;border-collapse:collapse;font-size:9.5pt}
+ .rs-only th{background:#e9eeeb!important;color:#000;border-top:1px solid #000;border-bottom:1.5px solid #000;padding:5px 6px;font-size:8.5pt;text-align:left;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .rs-only td{padding:4px 6px;border-top:.5px solid #aaa;color:#000}.rs-only .r{text-align:right}
+ .rs-only tfoot td{border-top:1.5px solid #000;font-weight:700}
+ .rs-only .rs-note{font-size:8.5pt;color:#333;margin-top:6px}
+}
+/* the GSTR-1 filing sheet shares the main element with the header block, so the whole page takes the sheet's landscape size */
+@media print{main:has(.fs-only){page:fsheet}}
+
 /* ---- settings hub and phone layout ---- */
 .set-tiles{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
 .set-back{display:none}

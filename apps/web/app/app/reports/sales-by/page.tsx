@@ -8,6 +8,7 @@ import { PERIODS, periodRange } from "../../../lib/dates";
 import { Btn, Empty, PageHead, Sel, SkelRows, Tbl } from "../../../components/ds";
 import { rs } from "../../../components/sales-bits";
 import { useSession } from "../../session";
+import { qtyText, unitShort } from "../../../lib/catalog";
 
 const KINDS = {
   party: { title: "Sales by party", sub: "Who bought the most, before GST", col: "Customer", dim: "customer" },
@@ -15,6 +16,8 @@ const KINDS = {
   vendor: { title: "Purchase by vendor", sub: "Who you bought from, before GST", col: "Vendor", dim: "" },
 } as const;
 
+/** The unit all the rows share, or "" when they are mixed (then the total carries none). */
+const same = (rows: SalesByRow[]) => { const u = new Set(rows.map((r) => unitShort(r.unit, r.unitCode))); return u.size === 1 ? [...u][0]! : ""; };
 function Inner() {
   const kind = (useSearchParams().get("kind") ?? "party") as keyof typeof KINDS;
   const k = KINDS[kind] ?? KINDS.party;
@@ -40,8 +43,8 @@ function Inner() {
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl min={420} head={[{ label: k.col }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Share", right: true }]}>
         {rows === null && !error ? <SkelRows cols={4} /> : rows?.length === 0 ? <tr><td colSpan={4}><Empty>Nothing in this period.</Empty></td></tr> : rows?.map((r) => (
-          <tr key={r.label}><td>{r.label}</td><td className="r">{r.qty.toLocaleString("en-IN")}</td><td className="r">{rs(r.amount)}</td><td className="r">{total > 0 ? Math.round((r.amount / total) * 100) : 0}%</td></tr>))}
-        {rows && rows.length > 0 && <tr><td><strong>Total</strong></td><td className="r"><strong>{rows.reduce((a, r) => a + r.qty, 0).toLocaleString("en-IN")}</strong></td><td className="r"><strong>{rs(total)}</strong></td><td /></tr>}
+          <tr key={r.label}><td>{r.label}</td><td className="r">{qtyText(r.qty, unitShort(r.unit, r.unitCode))}</td><td className="r">{rs(r.amount)}</td><td className="r">{total > 0 ? Math.round((r.amount / total) * 100) : 0}%</td></tr>))}
+        {rows && rows.length > 0 && <tr><td><strong>Total</strong></td><td className="r"><strong>{qtyText(rows.reduce((a, r) => a + r.qty, 0), same(rows))}</strong></td><td className="r"><strong>{rs(total)}</strong></td><td /></tr>}
       </Tbl>
     </>
   );
