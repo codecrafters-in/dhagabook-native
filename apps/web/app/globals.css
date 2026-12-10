@@ -1367,11 +1367,12 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
  .tabbar .tb-i[aria-current=page],.tabbar .tb-i[aria-expanded=true]{color:var(--g)}
  .scrim{display:block;position:fixed;inset:0;z-index:35;background:rgba(0,0,0,.35)}
  .main{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
- .ph-t .sub{display:none}
+ .ph-t .sub{font-size:13px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;display:block}
+ html{scroll-padding-bottom:72px}
  .ph{margin-bottom:8px}
  .kpis{display:flex!important;overflow-x:auto;scroll-snap-type:x proximity;gap:8px;margin-inline:-4px;padding:0 4px 4px;scrollbar-width:none}
  .kpis::-webkit-scrollbar{display:none}
  .kpis>*{flex:0 0 auto;min-width:132px;scroll-snap-align:start}
- .kpi .k-n{display:none}
+ .kpi .k-n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
  .pos-bar{bottom:calc(56px + env(safe-area-inset-bottom))}
 }
