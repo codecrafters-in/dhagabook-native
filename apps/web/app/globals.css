@@ -1330,3 +1330,6 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
  .tb.cards td.chkc + td,.tb.cards tr>td:first-child:not(.chkc){padding-inline-end:90px}
  .tb.cards td.chkc + td{font-size:15px}
 }
+.wa-testbtns{display:flex;gap:8px;flex-wrap:wrap;padding-top:24px}@media(max-width:700px){.wa-testbtns{padding-top:0}}
+.wa-tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.wa-tag{border:1px solid var(--line);border-radius:8px;padding:2px 8px;font:600 12px Inter,system-ui,sans-serif;color:var(--ink2);background:#fff}
+.wa-send{display:grid;gap:10px;margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#F7FAF8}

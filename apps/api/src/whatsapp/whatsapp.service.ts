@@ -102,7 +102,7 @@ export class WhatsappService {
   }
 
   /** Uploads a file to Meta and returns its media id, or the reason it was refused. */
-  private async upload(c: { id: string; token: string }, bytes: Buffer, mime: string, filename: string): Promise<{ id?: string; error?: string }> {
+  async upload(c: { id: string; token: string }, bytes: Buffer, mime: string, filename: string): Promise<{ id?: string; error?: string }> {
     const form = new FormData();
     form.append("messaging_product", "whatsapp"); form.append("type", mime);
     form.append("file", new Blob([new Uint8Array(bytes)], { type: mime }), filename);

@@ -1,8 +1,8 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { STARTER_TEMPLATES, templateVarCount, type WhatsappTemplate } from "@dhagabook/shared";
+import { STARTER_TEMPLATES, templateNeedsInput, templateVarCount, whatsappNumber, type WhatsappTemplate } from "@dhagabook/shared";
 import { whatsapp } from "../../../lib/api";
-import { Btn, Card, Chip, Empty, LinkBtn, PageHead, SkelBlock } from "../../../components/ds";
+import { Btn, Card, Chip, Empty, Input, LinkBtn, PageHead, SearchBox, SkelBlock, TabsBar } from "../../../components/ds";
 import { TemplatePreview } from "../../../components/wa-preview";
 import { useSession } from "../../session";
 
@@ -12,12 +12,47 @@ const LANGS: [string, string][] = [["en", "English"], ["hi", "Hindi"], ["gu", "G
 const TONE = { draft: "grey", pending: "yellow", approved: "green", rejected: "red", paused: "yellow", disabled: "red" } as const;
 const LABEL = { draft: "Draft", pending: "Waiting for Meta", approved: "Approved", rejected: "Rejected", paused: "Paused", disabled: "Disabled" } as const;
 
+type Draft2 = Draft;
+const toB64 = (f: File) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] ?? ""); r.onerror = () => rej(new Error("Could not read the file")); r.readAsDataURL(f); });
+
+/** What a template carries besides its text, so people know what it will send. */
+function Tags({ t }: { t: WhatsappTemplate }) {
+  const tags: string[] = [];
+  if (t.headerFormat === "DOCUMENT") tags.push("PDF attached"); else if (t.headerFormat === "IMAGE") tags.push("Photo header"); else if (t.headerFormat === "VIDEO") tags.push("Video header"); else if (t.headerFormat === "LOCATION") tags.push("Location header");
+  for (const b of t.buttons ?? []) tags.push(`Button: ${b.text}`);
+  return tags.length ? <div className="wa-tags" aria-label="Includes">{tags.map((x) => <span key={x} className="wa-tag">{x}</span>)}</div> : null;
+}
+
+/** Send one approved template to a number: fills the variables, attaches the PDF or photo and the button link value when the template needs them. */
+function SendPanel({ t, tid, onDone }: { t: WhatsappTemplate; tid: string; onDone: (ok: boolean, text: string) => void }) {
+  const n = templateVarCount(t.body), urlBtns = (t.buttons ?? []).filter((b) => b.type === "URL" && /\{\{\d\}\}$/.test(b.url ?? ""));
+  const [to, setTo] = useState(""), [vars, setVars] = useState<string[]>(() => Array.from({ length: n }, (_, i) => t.examples[i] ?? "")), [bv, setBv] = useState<string[]>(urlBtns.map(() => "")), [file, setFile] = useState<File | null>(null), [busy, setBusy] = useState(false);
+  const needFile = t.headerFormat === "DOCUMENT" || t.headerFormat === "IMAGE";
+  async function go() {
+    setBusy(true);
+    try {
+      const f = file ? { filename: file.name, mime: file.type, base64: await toB64(file) } : undefined;
+      const r = await whatsapp.sendTemplate(tid, whatsappNumber(to), { templateId: t.id, vars, buttonVars: bv, ...(f ? { file: f } : {}) });
+      onDone(!r.error, r.error ?? `Sent to +${whatsappNumber(to)}.`);
+    } catch (e) { onDone(false, e instanceof Error ? e.message : "Could not send"); } finally { setBusy(false); }
+  }
+  return (
+    <div className="wa-send" role="group" aria-label={`Send ${t.name}`}>
+      <Input label="Send to (WhatsApp number)" inputMode="tel" value={to} onChange={(e) => setTo(e.target.value)} hint={whatsappNumber(to) ? `Goes to +${whatsappNumber(to)}` : "With or without +91"} />
+      {vars.map((v, i) => <Input key={i} label={`Variable {{${i + 1}}}`} value={v} onChange={(e) => setVars(vars.map((x, j) => (j === i ? e.target.value : x)))} />)}
+      {urlBtns.map((b, i) => <Input key={b.text} label={`Button "${b.text}": ${b.url}`} value={bv[i] ?? ""} onChange={(e) => setBv(bv.map((x, j) => (j === i ? e.target.value : x)))} />)}
+      {needFile && <label className="fld">{t.headerFormat === "DOCUMENT" ? "PDF to attach" : "Photo to attach"}<input type="file" accept={t.headerFormat === "DOCUMENT" ? "application/pdf" : "image/jpeg,image/png"} onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>}
+      <div><Btn busy={busy} disabled={!whatsappNumber(to) || (needFile && !file)} onClick={() => void go()}>Send now</Btn></div>
+    </div>
+  );
+}
+
 export default function Templates() {
   const tid = useSession().team.id;
   const [list, setList] = useState<WhatsappTemplate[] | null>(null);
   const [edit, setEdit] = useState<{ id?: string; d: Draft } | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [busy, setBusy] = useState("");
+  const [busy, setBusy] = useState(""), [tab, setTab] = useState("all"), [q, setQ] = useState(""), [sendId, setSendId] = useState("");
   const load = useCallback(() => whatsapp.templates(tid).then(setList, () => setList([])), [tid]);
   useEffect(() => { void load(); }, [load]);
   const say = (ok: boolean, text: string) => setMsg({ ok, text });
@@ -60,7 +95,7 @@ export default function Templates() {
   return (
     <>
       <PageHead title="Templates" sub="Pre-approved messages for bills, reminders and offers">
-        <Btn busy={busy === "sync"} kind="secondary" onClick={() => act("sync", async () => { const r = await whatsapp.syncTemplates(tid); if (r.error) throw new Error(r.error); return "Status updated from Meta."; })}>Check status with Meta</Btn>
+        <Btn busy={busy === "sync"} kind="secondary" onClick={() => act("sync", async () => { const r = await whatsapp.syncTemplates(tid); if (r.error) throw new Error(r.error); return `Found ${r.found} in Meta${r.added ? `, ${r.added} new here` : ""}. ${r.usable} can be used now.`; })}>Import from Meta</Btn>
         <Btn onClick={() => { setMsg(null); setEdit({ d: BLANK }); }}>New template</Btn>
         <LinkBtn kind="secondary" href="/app/whatsapp">Overview</LinkBtn>
       </PageHead>
@@ -68,20 +103,29 @@ export default function Templates() {
       {!list ? <SkelBlock lines={5} /> : (
         <>
           {list.length === 0 && <Empty>No templates yet. Start from one below or make your own.</Empty>}
+          {list.length > 0 && <>
+            <TabsBar items={[{ id: "all", label: `All (${list.length})` }, { id: "approved", label: `Approved (${list.filter((t) => t.status === "approved").length})` }, { id: "pending", label: `Waiting (${list.filter((t) => t.status === "pending").length})` }, { id: "draft", label: `Drafts (${list.filter((t) => t.status === "draft").length})` }, { id: "rejected", label: `Rejected (${list.filter((t) => ["rejected", "paused", "disabled"].includes(t.status)).length})` }]} value={tab} onChange={setTab} />
+            <SearchBox value={q} onChange={setQ} placeholder="Search templates" />
+          </>}
           <ul className="wa-tlist" aria-label="Templates">
-            {list.map((t) => (
+            {list.filter((t) => (tab === "all" || (tab === "rejected" ? ["rejected", "paused", "disabled"].includes(t.status) : t.status === tab)) && (!q || `${t.name} ${t.body}`.toLowerCase().includes(q.toLowerCase()))).map((t) => (
               <li key={t.id} className="wa-tcard">
                 <div className="wa-thead"><b>{t.name}</b><small className="hint">{t.language} · {t.category === "UTILITY" ? "Utility" : "Marketing"}</small><Chip tone={TONE[t.status]}>{LABEL[t.status]}</Chip></div>
                 <TemplatePreview t={t} vars={t.examples} />
+                <Tags t={t} />
+                {t.unsupported && <p className="wl-err">{t.unsupported}</p>}
                 {t.rejectReason && <p className="wl-err">{t.rejectReason}</p>}
                 <div className="wa-actions">
+                  {t.status === "approved" && !t.unsupported && <Btn onClick={() => setSendId(sendId === t.id ? "" : t.id)}>{sendId === t.id ? "Close" : "Send"}</Btn>}
                   {(t.status === "draft" || t.status === "rejected") && <Btn busy={busy === `s${t.id}`} onClick={() => act(`s${t.id}`, async () => { const r = await whatsapp.submitTemplate(tid, t.id); if (r.error) throw new Error(r.error); return "Sent to Meta. Approval usually takes a few minutes; use Check status."; })}>Send to Meta</Btn>}
                   {(t.status === "draft" || t.status === "rejected") && <Btn kind="secondary" onClick={() => { setMsg(null); setEdit({ id: t.id, d: { name: t.name, language: t.language, category: t.category, headerText: t.headerText, body: t.body, footer: t.footer, examples: t.examples } }); }}>Edit</Btn>}
                   <Btn kind="secondary" onClick={() => { setMsg(null); setEdit({ d: { name: `${t.name}_2`, language: t.language, category: t.category, headerText: t.headerText, body: t.body, footer: t.footer, examples: t.examples } }); }}>Copy</Btn>
                   <Btn kind="secondary" busy={busy === `d${t.id}`} onClick={() => { if (window.confirm(`Delete template ${t.name}?`)) void act(`d${t.id}`, async () => { await whatsapp.deleteTemplate(tid, t.id); return "Template deleted."; }); }}>Delete</Btn>
                 </div>
+                {sendId === t.id && <SendPanel t={t} tid={tid} onDone={(ok, text) => { say(ok, text); if (ok) setSendId(""); }} />}
               </li>))}
           </ul>
+          {list.length > 0 && !list.some((t) => t.status === "approved") && <p className="ch-win closed" role="status">No approved template yet. Made some in Meta? Press Import from Meta. Otherwise start from an example below and send it for approval.</p>}
           <Card title="Start from an example">
             <ul className="wa-starters">
               {STARTER_TEMPLATES.filter((s) => !list.some((t) => t.name === s.t.name && t.language === s.t.language)).map((s) => (

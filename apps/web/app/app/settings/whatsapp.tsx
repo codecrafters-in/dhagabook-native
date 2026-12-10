@@ -29,7 +29,7 @@ function Connection({ canEdit }: { canEdit: boolean }) {
           <p style={{ margin: 0 }}>Sending from <strong>{st.displayNumber || "your business number"}</strong>{st.verifiedName ? ` (${st.verifiedName})` : ""}. Share, then WhatsApp, then Send PDF now sends the bill as a PDF from here.</p>
           <div className="set-g2">
             <Input label="Send a test message to" placeholder="Your own number, 98XXX XXXXX" value={to} onChange={(e) => setTo(e.target.value)} hint={whatsappNumber(to) ? `Goes to +${whatsappNumber(to)}` : "With or without +91"} />
-            <div style={{ alignSelf: "end", display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <div className="wa-testbtns">
               <Btn busy={busy === "test"} disabled={!canEdit || !whatsappNumber(to)} onClick={() => void run("test", () => whatsapp.test(s.team.id, to), "Test message sent. Check that phone's WhatsApp.")}>Send test message</Btn>
               <Btn kind="secondary" busy={busy === "off"} disabled={!canEdit} onClick={() => void run("off", () => whatsapp.disconnect(s.team.id), "Disconnected.")}>Disconnect</Btn>
             </div>

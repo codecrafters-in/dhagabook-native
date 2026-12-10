@@ -25,7 +25,11 @@ beforeAll(async () => {
       }
       if (req.method === "GET" && url.includes("/message_templates")) return void res.end(JSON.stringify({ data: [
         { id: "META1", name: "invoice_ready", language: "en", status: metaStatus, category: "UTILITY" },
-        { id: "META2", name: "made_in_meta", language: "en", status: "APPROVED", category: "MARKETING", components: [{ type: "BODY", text: "Hi from Meta" }] }] }));
+        { id: "META2", name: "made_in_meta", language: "en", status: "APPROVED", category: "MARKETING", components: [{ type: "BODY", text: "Hi from Meta" }] },
+        // what an approved Odoo template looks like: a PDF header, a footer and a button whose link ends in a variable
+        { id: "META3", name: "invoice", language: "en", status: "APPROVED", category: "UTILITY", components: [{ type: "HEADER", format: "DOCUMENT" }, { type: "BODY", text: "Hello {{1}}, invoice *{{2}}* is attached.", example: { body_text: [["Deco", "INV/1"]] } }, { type: "FOOTER", text: "Reply stop to unsubscribe" }, { type: "BUTTONS", buttons: [{ type: "URL", text: "Pay now", url: "https://pay.example.com/{{1}}" }, { type: "QUICK_REPLY", text: "Thanks" }] }] },
+        { id: "META4", name: "event_reminder", language: "en", status: "APPROVED", category: "UTILITY", components: [{ type: "HEADER", format: "LOCATION" }, { type: "BODY", text: "See you at the event" }] }] }));
+      if (req.method === "POST" && url.endsWith("/media")) return void res.end(JSON.stringify({ id: "MEDIA1" }));
       res.end(JSON.stringify({ messages: [{ id: `wamid.T${++n}` }] }));
     });
   });
@@ -71,6 +75,33 @@ describe("WhatsApp templates", () => {
     const r = await api.call<{ templates: WhatsappTemplate[] }>("POST", `${W()}/templates/sync`, { token: o.token });
     expect(r.body.templates.find((t) => t.name === "invoice_ready")!.status).toBe("approved");
     expect(r.body.templates.find((t) => t.name === "made_in_meta")).toMatchObject({ status: "approved", category: "MARKETING", body: "Hi from Meta" });
+  });
+  it("brings in templates made in Meta with their PDF header and buttons, and flags what cannot be sent here", async () => {
+    const r = (await api.call<{ templates: WhatsappTemplate[]; found: number; added: number; usable: number }>("POST", `${W()}/templates/sync`, { token: o.token })).body;
+    expect(r.found).toBe(4);
+    const inv = r.templates.find((t) => t.name === "invoice")!;
+    expect(inv).toMatchObject({ status: "approved", headerFormat: "DOCUMENT", footer: "Reply stop to unsubscribe", examples: ["Deco", "INV/1"], unsupported: "" });
+    expect(inv.buttons).toEqual([{ type: "URL", text: "Pay now", url: "https://pay.example.com/{{1}}" }, { type: "QUICK_REPLY", text: "Thanks" }]);
+    expect(r.templates.find((t) => t.name === "event_reminder")!.unsupported).toMatch(/location header/);
+    expect(r.usable).toBe(3); // invoice_ready, made_in_meta, invoice
+  });
+  it("sends the PDF-header template: needs the PDF and the button value, uploads the PDF, and refuses what cannot be sent", async () => {
+    const list = (await api.call<WhatsappTemplate[]>("GET", `${W()}/templates`, { token: o.token })).body;
+    const inv = list.find((t) => t.name === "invoice")!, loc = list.find((t) => t.name === "event_reminder")!;
+    const go = (b: object) => api.call<WhatsappThread>("POST", `${W()}/conversations/919876543211/template`, { token: o.token, body: b });
+    const pdf = { filename: "INV-1.pdf", mime: "application/pdf", base64: Buffer.from("%PDF-1.4 test").toString("base64") };
+    expect((await go({ templateId: inv.id, vars: ["Mehta", "INV-1"], buttonVars: ["abc"] })).status).toBe(400);            // no PDF
+    expect((await go({ templateId: inv.id, vars: ["Mehta", "INV-1"], file: pdf })).status).toBe(400);                         // no button value
+    expect((await go({ templateId: inv.id, vars: ["Mehta", "INV-1"], buttonVars: ["abc"], file: { ...pdf, base64: Buffer.from("nope").toString("base64") } })).status).toBe(400); // not a PDF
+    const ok = await go({ templateId: inv.id, vars: ["Mehta", "INV-1"], buttonVars: ["abc"], file: pdf });
+    expect(ok.body.error).toBeUndefined();
+    expect(ok.body.messages.at(-1)!.body).toContain("[PDF: INV-1.pdf]");
+    const sent = JSON.parse(seen.filter((s) => s.url.endsWith("/messages")).at(-1)!.body).template;
+    expect(sent.components).toEqual([
+      { type: "header", parameters: [{ type: "document", document: { id: "MEDIA1", filename: "INV-1.pdf" } }] },
+      { type: "body", parameters: [{ type: "text", text: "Mehta" }, { type: "text", text: "INV-1" }] },
+      { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: "abc" }] }]);
+    expect((await go({ templateId: loc.id, vars: [] })).status).toBe(409);                                                    // location header
   });
   it("sends an approved template with its variables, even with no customer message in 24 hours", async () => {
     const t = await api.call<WhatsappThread>("POST", `${W()}/conversations/919876543210/template`, { token: o.token, body: { templateId: id, vars: ["Mehta", "INV-9"] } });

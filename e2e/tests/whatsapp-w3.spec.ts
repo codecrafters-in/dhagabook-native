@@ -13,7 +13,7 @@ test("W3 templates: list with statuses, starters, and sending a draft to Meta", 
   let rows: object[] = [T({ status: "approved", name: "payment_received", body: "Hello {{1}}, we got Rs {{2}}.", examples: ["Mehta", "5,000"] }), T({ status: "draft" }), T({ status: "rejected", name: "bad_one", rejectReason: "Variable at the end of the message" })];
   await mock(page, () => rows);
   await page.route("**/teams/t1/whatsapp/templates/*/submit", (r) => { rows = rows.map((x) => (x as { status: string }).status === "draft" ? { ...x, status: "pending" } : x); return r.fulfill({ json: rows[1] }); });
-  await page.route("**/teams/t1/whatsapp/templates/sync", (r) => { rows = rows.map((x) => (x as { status: string }).status === "pending" ? { ...x, status: "approved" } : x); return r.fulfill({ json: { templates: rows } }); });
+  await page.route("**/teams/t1/whatsapp/templates/sync", (r) => { rows = rows.map((x) => (x as { status: string }).status === "pending" ? { ...x, status: "approved" } : x); return r.fulfill({ json: { templates: rows, found: rows.length, added: 0, usable: 1 } }); });
   await page.goto("/app/whatsapp/templates");
   const ul = page.getByRole("list", { name: "Templates" });
   await test.step("each template shows its status; a rejection shows Meta's reason", async () => {
@@ -32,7 +32,7 @@ test("W3 templates: list with statuses, starters, and sending a draft to Meta", 
     await ul.getByRole("button", { name: "Send to Meta" }).first().click();
     await expect(page.getByText(/Sent to Meta/)).toBeVisible();
     await expect(ul.getByText("Waiting for Meta")).toBeVisible();
-    await page.getByRole("button", { name: "Check status with Meta" }).click();
+    await page.getByRole("button", { name: "Import from Meta" }).click();
     await expect(ul.getByText("Waiting for Meta")).toHaveCount(0);
   });
   await clean(page);

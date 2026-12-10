@@ -216,6 +216,9 @@ test("WhatsApp: connect with the Phone number ID and token, send a test message,
   await expect(page.getByLabel("Access token")).toHaveCount(0); // the token is never shown again
   await page.getByLabel("Send a test message to").fill("098765 43210");
   await expect(page.getByText("Goes to +919876543210")).toBeVisible();
+  // the buttons line up with the number box, not with the hint under it
+  const box = await page.getByLabel("Send a test message to").boundingBox(), btn = await page.getByRole("button", { name: "Send test message" }).boundingBox();
+  if (page.viewportSize()!.width > 700) expect(Math.abs((btn!.y + btn!.height / 2) - (box!.y + box!.height / 2))).toBeLessThan(8);
   await page.getByRole("button", { name: "Send test message" }).click();
   await expect(page.getByText(/Test message sent/)).toBeVisible();
   expect(wa.calls[1]).toBe('TEST {"to":"098765 43210"}');

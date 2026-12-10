@@ -53,7 +53,7 @@ export class WhatsappController {
   @TenantResource() @Can("crm", "create") @Post("conversations/:peer/template") @HttpCode(200)
   async sendTemplate(@Param("peer") peer: string, @Body() b: unknown) {
     const p = this.peer(peer), body = parse(WhatsappTemplateSendSchema, b);
-    const r = await this.tpl.sendTo(p, body.templateId, body.vars);
+    const r = await this.tpl.sendTo(p, body.templateId, body.vars, { buttonVars: body.buttonVars, file: body.file });
     return { ...(await this.inbox.thread(p)), ...(r.error ? { error: r.error } : {}) };
   }
 
