@@ -51,7 +51,7 @@ export default function DebitNotes() {
         </div>
       </div>
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Debit note" }, { label: "Date" }, { label: "Vendor" }, { label: "Against" }, { label: "Reason" }, { label: "Amount", right: true }, { label: "", w: 56 }]}>
+      <Tbl cards min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Debit note" }, { label: "Date" }, { label: "Vendor" }, { label: "Against" }, { label: "Reason" }, { label: "Amount", right: true }, { label: "", w: 56 }]}>
         {items === null && !error ? <SkelRows cols={8} />
           : rows.length === 0 ? <tr><td colSpan={8}><Empty>No debit notes yet. Use New debit note to return goods or claim from a vendor.</Empty></td></tr>
           : pg.view.map((r) => (

@@ -128,7 +128,7 @@ export default function Products() {
           ))}
         </div>
       ) : (
-        <Tbl min={900} head={[{ label: <input type="checkbox" aria-label="Select all" checked={picked.length === items.length} onChange={(e) => setPicked(e.target.checked ? items.map((p) => p.id) : [])} />, w: 44 }, { label: "Product" }, { label: "Code" }, { label: "Category" }, { label: "Wholesale", right: true }, { label: "Retail", right: true }, { label: "Stock", right: true }, { label: "Options" }, { label: <span className="sr">Actions</span>, w: 48 }]}>
+        <Tbl cards min={900} head={[{ label: <input type="checkbox" aria-label="Select all" checked={picked.length === items.length} onChange={(e) => setPicked(e.target.checked ? items.map((p) => p.id) : [])} />, w: 44 }, { label: "Product" }, { label: "Code" }, { label: "Category" }, { label: "Wholesale", right: true }, { label: "Retail", right: true }, { label: "Stock", right: true }, { label: "Options" }, { label: <span className="sr">Actions</span>, w: 48 }]}>
           {pg.view.map((p) => (
             <tr key={p.id}>
               <td><input type="checkbox" aria-label={`Select ${p.name}`} checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} /></td>

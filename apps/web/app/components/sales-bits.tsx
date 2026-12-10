@@ -25,13 +25,17 @@ export function periodRange(p: Period, now = new Date()): { from?: string; to?: 
 /** A toolbar button that opens a small list of choices (the design's "This month", "All customers"). */
 export function FilterMenu({ label, value, options, onChange }: { label: string; value: string; options: { id: string; label: string }[]; onChange: (v: string) => void }) {
   const { open, setOpen, ref } = usePop();
+  const [find, setFind] = useState("");
   const cur = options.find((o) => o.id === value);
+  const shown = options.filter((o) => o.id === "all" || !find.trim() || o.label.toLowerCase().includes(find.trim().toLowerCase()));
   return (
     <div className="po-menu" ref={ref}>
-      <button type="button" className="tbtn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>{cur?.label ?? label}<Ico n="chevron" size={16} /></button>
+      <button type="button" className="tbtn" aria-haspopup="listbox" aria-expanded={open} onClick={() => { setOpen(!open); setFind(""); }}>{cur?.label ?? label}<Ico n="chevron" size={16} /></button>
       {open && (
         <div className="pop sl-pop" role="listbox" aria-label={label}>
-          {options.map((o) => <button key={o.id} type="button" role="option" aria-selected={o.id === value} className={`pi${o.id === value ? " cur" : ""}`} onClick={() => { onChange(o.id); setOpen(false); }}>{o.label}</button>)}
+          {options.length > 8 && <input className="pop-find" type="search" autoFocus placeholder="Type to find" aria-label={`Find in ${label}`} value={find} onChange={(e) => setFind(e.target.value)} />}
+          {shown.length === 0 && <span className="sub" style={{ padding: "6px 12px" }}>No match</span>}
+          {shown.map((o) => <button key={o.id} type="button" role="option" aria-selected={o.id === value} className={`pi${o.id === value ? " cur" : ""}`} onClick={() => { onChange(o.id); setOpen(false); }}>{o.label}</button>)}
         </div>
       )}
     </div>

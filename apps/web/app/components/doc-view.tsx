@@ -221,7 +221,7 @@ function Inner({ kind }: { kind: DocKind }) {
                 <LinkBtn kind="secondary" href={`/app/invoices/${linked.id}/print`}>Print invoice {linked.number}</LinkBtn>
                 <Link className="btn ghost" href={`/app/invoices/${linked.id}`}>Open invoice</Link>
               </>}
-              {live && d.kind !== "credit_note" && d.kind !== "debit_note" && s.can(bill ? "purchase" : "sales", "delete") && <Btn kind="danger" onClick={() => setCancel(true)}>{d.kind === "invoice" || d.kind === "bill" ? "Cancel" : "Delete"} {one.toLowerCase()}</Btn>}
+              {live && s.can(bill || d.kind === "debit_note" ? "purchase" : "sales", "delete") && <Btn kind="danger" onClick={() => setCancel(true)}>{d.kind === "invoice" || d.kind === "bill" || d.kind === "credit_note" || d.kind === "debit_note" ? "Cancel" : "Delete"} {one.toLowerCase()}</Btn>}
               {d.pairId && s.team.ch && <Link className="btn ghost" href={`${base}/${d.pairId}`}>Open the CH bill</Link>}
               {error && <p className="err" role="alert" style={{ margin: 0 }}>{error}</p>}
             </div>
@@ -249,7 +249,7 @@ export function DocView({ kind }: { kind: DocKind }) { return <Suspense><Inner k
 export function DocPrint() { return <Suspense><PrintInner /></Suspense>; }
 function PrintInner() {
   const { id } = useParams<{ id: string }>();
-  const auto = useSearchParams().get("auto") === "1";
+  const q = useSearchParams(), auto = q.get("auto") === "1", rcpt = q.get("receipt") === "1"; // receipt=1: a narrow 80 mm counter receipt
   const s = useSession();
   const [docs, setDocs] = useState<SalesDoc[] | null>(null); const [co, setCo] = useState<Company | null>(null);
   useEffect(() => {
@@ -264,8 +264,8 @@ function PrintInner() {
   useEffect(() => { if (docs && auto) { const t = setTimeout(() => window.print(), 400); return () => clearTimeout(t); } }, [docs, auto]);
   if (!docs) return <SkelBlock />;
   return (
-    <div className="print-root">
-      <p className="no-print" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><Btn onClick={() => window.print()} icon="print">Print</Btn><Btn kind="secondary" onClick={() => void paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]).then((b) => downloadBlob(b, pdfName(docs[0]!)))}>Download PDF</Btn></p>
+    <div className={`print-root${rcpt ? " rcpt" : ""}`}>
+      <p className="no-print" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><Btn onClick={() => window.print()} icon="print">Print</Btn><Btn kind="secondary" onClick={() => void paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]).then((b) => downloadBlob(b, pdfName(docs[0]!)))}>Download PDF</Btn><a className="btn secondary" href={rcpt ? "?" : "?receipt=1"}>{rcpt ? "Full page (A4)" : "Receipt (80 mm)"}</a></p>
       {docs.map((d) => <div key={d.id} className="print-page"><Paper d={d} co={co} /></div>)}
     </div>
   );
