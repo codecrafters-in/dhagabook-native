@@ -84,12 +84,12 @@ export default function Dashboard() {
   return (
     <>
       <PageHead title="Home" sub={today}>{s.can("sales", "create") && <LinkBtn icon="plus" href="/app/invoices/new">New invoice</LinkBtn>}</PageHead>
+      {s.can("reports", "view") && <Home />}
       {!s.emailVerified && (
-        <Card title="Verify your email" sub="You need a verified email to accept team invites and reset your password.">
+        <Card title="Verify your email" className="verify-card" sub="You need a verified email to accept team invites and reset your password.">
           {sent ? <p className="ok">Code sent. <Link href={`/verify-email?email=${encodeURIComponent(s.email)}`}>Enter it now</Link></p> : <div><Btn onClick={() => void auth.resendVerification().then(() => setSent(true))}>Send code</Btn></div>}
         </Card>
       )}
-      {s.can("reports", "view") && <Home />}
     </>
   );
 }

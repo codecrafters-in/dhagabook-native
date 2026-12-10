@@ -40,6 +40,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const [ctx, setCtx] = useState<PartyContext | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [date, setDate] = useState(today);
+  const [more, setMore] = useState(false);
   const [agentId, setAgentId] = useState(""), [agentPct, setAgentPct] = useState<number | null>(null);
   const [terms, setTerms] = useState("0"), [dueDate, setDueDate] = useState(today), [validTill, setValidTill] = useState(addDays(today, 7));
   const [place, setPlace] = useState("");
@@ -262,6 +263,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
               <PartyPicker label={isBill ? "Vendor" : "Customer"} kind={isBill ? "vendor" : "customer"} value={party?.name} hint={ctx ? (ctx.gstin ? "Business customer · GSTIN checked" : isBill ? "Vendor" : "Retail customer · no GSTIN") : undefined} onPick={(p) => void pickParty(p)} />
               {isBill ? <Input label="Vendor bill no" value={vendorBillNo} maxLength={60} onChange={(e) => setVbn(e.target.value)} /> : <Input label={kind === "invoice" ? "Invoice no" : kind === "order" ? "Order no" : "Quote no"} readOnly value={seriesNo} hint="Set when you confirm" />}
               {dateFld}
+              <div className={`sl-extra${more ? " open" : ""}`}>
               {isBill ? <>
                 <Input label="Due date" type="date" icon="calendar" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
                 {godownSel || <Input label="Godown" readOnly value={godowns[0]?.name ?? ""} />}
@@ -278,6 +280,8 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
                 <Sel label="Place of supply" value={place} onChange={(e) => setPlace(e.target.value)} hint={place ? (intra ? "Same state, so CGST and SGST apply" : "Other state, so IGST applies") : "Not set, so CGST and SGST apply"}>
                   <option value="">Same as customer</option>{Object.entries(GST_STATES).sort((a, b) => a[1].localeCompare(b[1])).map(([c, n]) => <option key={c} value={c}>{n}</option>)}
                 </Sel></>}
+              </div>
+              <button type="button" className="sl-morebtn" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Fewer details" : isBill ? "More details (due date, godown, purchase order)" : "More details (agent, payment terms, place of supply)"}</button>
             </div>
           </Card>
           {itemsBlock}

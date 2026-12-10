@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import type { AgeingRow, FollowupRow } from "@dhagabook/shared";
+import Link from "next/link";
+import { whatsappLink, type AgeingRow, type FollowupRow } from "@dhagabook/shared";
 import { Pick } from "../../components/acct-ui";
 import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, SkelBlock, TabsBar, Tbl } from "../../components/ds";
 import { parties } from "../../lib/api";
@@ -128,12 +129,18 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
         <Tbl min={900} head={[{ label: "Customer" }, { label: "Overdue", right: true }, { label: "Oldest" }, { label: "Level" }, { label: "Last contact" }, { label: "Next action" }, { label: <span className="sr">Actions</span> }]}>
           {rows.map((r) => (
             <tr key={r.partyId}>
-              <td className="b">{r.name}<small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>{phones[r.partyId] || "No phone saved"}</small></td>
+              <td className="b"><Link href={`/app/parties/${r.partyId}`}>{r.name}</Link><small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>{phones[r.partyId] || "No phone saved"}</small></td>
               <td className="r">{rs(r.over)}</td><td>{oldest(r)}</td>
               <td><Chip tone={TONE[r.lv]}>{LEVELS[r.lv]![0]}, {LEVELS[r.lv]![1]}</Chip></td>
               <td>{r.last ? `${dm(r.last.dueAt.slice(0, 10))}: ${r.last.about}` : "Not contacted"}</td>
               <td>{r.open ? <Chip tone="green">Promised {dm(r.open.dueAt.slice(0, 10))}</Chip> : <Chip tone="yellow">Needs action</Chip>}</td>
-              <td className="r" style={{ whiteSpace: "nowrap" }}>{s.can("crm", "create") && <Btn kind="secondary" onClick={() => setCall(r)}>Log call</Btn>}</td>
+              <td className="r fu-acts">
+                {phones[r.partyId] ? <>
+                  <a className="btn secondary" href={`tel:${phones[r.partyId]}`} aria-label={`Call ${r.name}`}>Call</a>
+                  <a className="btn secondary" target="_blank" rel="noreferrer" aria-label={`WhatsApp reminder to ${r.name}`} href={whatsappLink(phones[r.partyId], `Dear ${r.name}, a gentle reminder: ${rs(r.over)} is overdue (oldest ${oldest(r)}). Please arrange the payment. Thank you.`)} onClick={() => { if (s.can("crm", "create")) void log(r, "reminder", "WhatsApp reminder sent"); }}>WhatsApp</a>
+                </> : null}
+                {s.can("crm", "create") && <Btn kind="secondary" onClick={() => setCall(r)}>Log call</Btn>}
+              </td>
             </tr>
           ))}
         </Tbl>
