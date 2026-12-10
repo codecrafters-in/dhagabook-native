@@ -224,8 +224,13 @@ export class HrService {
    * Approve writes L on every day of the leave (a weekly off stays off); reject ends a pending request; cancel takes an approved leave back
    * and clears those L marks. Months whose salary is already paid cannot be touched.
    */
-  async decide(id: string, userId: string, teamId: string, status: "approved" | "rejected" | "cancelled") {
+  async decide(id: string, userId: string, teamId: string, status: "approved" | "rejected" | "cancelled" | "pending") {
     const l = (await this.db.one<{ employee_id: string; f: string; t: string; days: number; status: string }>("SELECT employee_id, to_char(from_date,'YYYY-MM-DD') AS f, to_char(to_date,'YYYY-MM-DD') AS t, days, status FROM leave_requests WHERE id = $1 FOR UPDATE", [id]))!;
+    if (status === "pending") { // reconsider a rejection
+      if (l.status !== "rejected") throw new ConflictException("Only a rejected request can be reconsidered");
+      await this.db.q("UPDATE leave_requests SET status = 'pending', decided_by = NULL WHERE id = $1", [id]);
+      return;
+    }
     if (status === "cancelled") {
       if (l.status !== "approved") throw new ConflictException("Only an approved leave can be cancelled");
       await this.assertOpen(l.employee_id, l.f, l.t);

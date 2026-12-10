@@ -51,7 +51,7 @@ export const hr = {
   leaves: (tid: string) => get<LeaveRow[]>(tid, "/leave-requests"),
   addLeave: (tid: string, b: object) => send(tid, "/leave-requests", b),
   setLeave: (tid: string, id: string, b: object) => send(tid, `/leave-requests/${id}`, b, "PATCH"),
-  decide: (tid: string, id: string, status: "approved" | "rejected" | "cancelled") => send(tid, `/leave-requests/${id}/decision`, { status }),
+  decide: (tid: string, id: string, status: "approved" | "rejected" | "cancelled" | "pending") => send(tid, `/leave-requests/${id}/decision`, { status }),
   payroll: (tid: string, month: string) => get<PayrollView>(tid, `/payroll?month=${month}`),
   payPayroll: (tid: string, b: { month: string; accountId: string; date?: string; employeeIds?: string[] }) => send<PayrollView>(tid, "/payroll/pay", b),
   unpayPayroll: (tid: string, month: string, employeeId: string) => send<PayrollView>(tid, "/payroll/unpay", { month, employeeId }),
