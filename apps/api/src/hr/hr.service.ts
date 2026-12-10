@@ -113,13 +113,13 @@ export class HrService {
     if (!e) throw new NotFoundException("No employee profile is linked to this login");
     return e;
   }
-  async myDay(userId: string): Promise<MyDay> { return this.dayFor(await this.myEmployee(userId)); }
-  async dayFor(e: { id: string; name: string }): Promise<MyDay> {
+  async myDay(userId: string, month?: string): Promise<MyDay> { return this.dayFor(await this.myEmployee(userId), month); }
+  async dayFor(e: { id: string; name: string }, month?: string): Promise<MyDay> {
     const day = istToday();
     const ev = await this.db.q<{ kind: string; at: Date }>("SELECT kind, at FROM attendance_events WHERE employee_id = $1 AND day = $2::date ORDER BY at", [e.id, day]);
     const x = this.summarize(ev, new Date());
     const onLeave = !!(await this.db.one("SELECT 1 FROM leave_requests WHERE employee_id = $1 AND status = 'approved' AND $2::date BETWEEN from_date AND to_date", [e.id, day]));
-    return { employee: e, date: day, status: onLeave && x.status === "not_in" ? "leave" : x.status, since: x.since, events: ev.map((v) => ({ kind: v.kind, t: HrService.hm(v.at)! })), inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin, month: await this.dayLog(e.id, day.slice(0, 7)) };
+    return { employee: e, date: day, status: onLeave && x.status === "not_in" ? "leave" : x.status, since: x.since, events: ev.map((v) => ({ kind: v.kind, t: HrService.hm(v.at)! })), inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin, month: await this.dayLog(e.id, month ?? day.slice(0, 7)) };
   }
   /** Punch in, start or end a break, punch out. Only in the right order; punching in marks the day present. */
   async punch(userId: string, teamId: string, kind: (typeof PUNCH_KINDS)[number]): Promise<MyDay> {
@@ -151,14 +151,15 @@ export class HrService {
   /** The page people open from the link: only names, nothing private. */
   async publicPage(): Promise<PublicPunchPage> {
     const t = await this.db.one<{ name: string }>("SELECT name FROM teams WHERE id = app_tid()");
-    return { team: t?.name ?? "", employees: await this.db.q<{ id: string; name: string }>("SELECT id, name FROM employees WHERE active AND pin_hash IS NOT NULL ORDER BY name") };
+    return { team: t?.name ?? "", employees: await this.db.q<{ id: string; name: string; needsPin: boolean }>("SELECT id, name, pin_hash IS NOT NULL AS \"needsPin\" FROM employees WHERE active ORDER BY name") };
   }
   /** Check the PIN (five wrong tries lock that person for 15 minutes). Returns the reason instead of throwing, so the failed-try count is committed. */
-  async checkPin(employeeId: string, pin: string): Promise<{ id: string; name: string } | { error: string }> {
+  async checkPin(employeeId: string, pin: string | undefined): Promise<{ id: string; name: string } | { error: string }> {
     const e = await this.db.one<{ id: string; name: string; pin_hash: string | null; locked: boolean }>("SELECT id, name, pin_hash, coalesce(pin_locked_until > now(), false) AS locked FROM employees WHERE id = $1 AND active FOR UPDATE", [employeeId]);
-    if (!e?.pin_hash) return { error: "Wrong name or PIN" };
+    if (!e) return { error: "Choose your name" };
+    if (!e.pin_hash) return { id: e.id, name: e.name }; // a PIN is optional: no PIN set means the name and the selfie are enough
     if (e.locked) return { error: "Too many wrong PINs. Try again in 15 minutes or ask your manager." };
-    if (!(await verifyPassword(e.pin_hash, pin))) {
+    if (!pin || !(await verifyPassword(e.pin_hash, pin))) {
       await this.db.q("UPDATE employees SET pin_locked_until = CASE WHEN pin_failed + 1 >= 5 THEN now() + interval '15 minutes' ELSE pin_locked_until END, pin_failed = CASE WHEN pin_failed + 1 >= 5 THEN 0 ELSE pin_failed + 1 END WHERE id = $1", [e.id]);
       return { error: "Wrong name or PIN" };
     }

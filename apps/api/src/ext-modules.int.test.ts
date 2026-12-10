@@ -349,7 +349,8 @@ describe("Shop attendance link: name + PIN + selfie, no account", () => {
 
     const page = (await api.call("GET", `/public/punch/${key}`)).body;
     expect(page.employees.map((e: { name: string }) => e.name)).toContain("Link Lakhan");
-    expect(JSON.stringify(page)).not.toMatch(/pin|basic|phone/i);
+    expect(JSON.stringify(page)).not.toMatch(/basic|phone|hash/i);
+    expect(page.employees.find((e: { name: string }) => e.name === "Link Lakhan").needsPin).toBe(true);
     expect((await api.call("GET", "/public/punch/not-a-real-key")).status).toBe(404);
 
     const go = (kind: string | undefined, pin = "4821", photo: string | null = selfie) => api.call("POST", `/public/punch/${key}`, { body: { employeeId: id, pin, kind, photo } });
@@ -376,6 +377,15 @@ describe("Shop attendance link: name + PIN + selfie, no account", () => {
     const locked = await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id2, pin: "1111" } });
     expect(locked.status).toBe(400);
     expect(JSON.stringify(locked.body)).toMatch(/Too many wrong PINs/);
+
+    // a PIN is optional: with none set, name + selfie are enough (the selfie is still required)
+    const id3 = (await call("POST", "/employees", { name: "Link NoPin", basic: 9000 })).body.id as string;
+    expect((await api.call("GET", `/public/punch/${key}`)).body.employees.find((e: { name: string }) => e.name === "Link NoPin").needsPin).toBe(false);
+    expect((await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id3, kind: "in" } })).status).toBe(400);
+    expect((await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id3, kind: "in", photo: selfie } })).body.status).toBe("working");
+    expect((await call("GET", `/employees/${id3}/attendance-log?month=${today.slice(0, 7)}`)).body.rows[0]).toMatchObject({ mark: "P" });
+    // someone who has a PIN cannot skip it
+    expect((await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id, kind: "in", photo: selfie } })).status).toBe(400);
 
     // a new link replaces the old; stopping it closes it
     const key2 = (await call("POST", "/punch-link", {})).body.key as string;

@@ -43,7 +43,7 @@ export const hr = {
   photos: (tid: string, id: string, day: string) => get<PunchPhoto[]>(tid, `/employees/${id}/punch-photos?day=${day}`),
   employeeLog: (tid: string, id: string, month: string) => get<EmployeeLog>(tid, `/employees/${id}/attendance-log?month=${month}`),
   board: (tid: string) => get<TodayRow[]>(tid, "/attendance/today"),
-  myDay: (tid: string) => get<MyDay>(tid, "/me/attendance"),
+  myDay: (tid: string, month?: string) => get<MyDay>(tid, `/me/attendance${month ? `?month=${month}` : ""}`),
   punch: (tid: string, kind: string) => send<MyDay>(tid, "/me/attendance/punch", { kind }),
   attendance: (tid: string, month: string) => get<AttendanceGrid>(tid, `/attendance?month=${month}`),
   mark: (tid: string, b: { employeeId: string; date: string; mark: string | null }) => send(tid, "/attendance", b, "PUT"),

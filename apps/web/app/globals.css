@@ -1260,3 +1260,10 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .punch-pub{max-width:420px;margin:0 auto;padding:24px 16px 48px}.punch-pub h1{margin:0 0 2px;font:700 24px Inter,system-ui,sans-serif}.punch-cam{width:100%;max-width:320px;aspect-ratio:1;object-fit:cover;border-radius:16px;background:#1d2b26;transform:scaleX(-1)}
 .pfld{display:grid;gap:6px;font:600 14px Inter,system-ui,sans-serif}.pfld select,.pfld input{min-height:48px;border:1px solid var(--ctl);border-radius:12px;padding:0 12px;font:500 16px Inter,system-ui,sans-serif;background:#fff}
 .photo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px}.photo-grid figure{margin:0}.photo-grid img,.nophoto{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:#eef3f0;display:grid;place-items:center;font-size:12px}.photo-grid figcaption{font:600 12px Inter,system-ui,sans-serif;margin-top:4px}
+.acal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}.acal-h{font:600 12px Inter,system-ui,sans-serif;color:var(--mut);text-align:center;padding:4px 0}
+.acal-c{min-height:84px;border:1px solid var(--line);border-radius:12px;padding:6px;display:flex;flex-direction:column;gap:2px;background:#fff;text-align:left;font:500 11px Inter,system-ui,sans-serif;color:var(--ink)}.acal-c.empty{border:0;background:transparent}.acal-c b{font-size:13px}
+.acal-c.on{cursor:pointer}.acal-c.on:hover{border-color:var(--g)}.acal-c.P{background:#F2FAF6}.acal-c.A{background:#FDF1F1}.acal-c.L{background:#FFF8E6}.acal-c.W{background:#F3F5F4}
+.acal-m{display:inline-block;width:fit-content;border-radius:8px;padding:1px 6px;font-weight:600;font-size:11px}.acal-m.P{background:#DCF1E6;color:#0B5A41}.acal-m.A{background:#FBE0E0;color:#9B1C1C}.acal-m.L{background:#FCEFC7;color:#7A4F0A}.acal-m.W{background:#E6EAE8;color:#3d4a45}
+.acal-t,.acal-w{color:var(--ink2)}
+@media (max-width:700px){.acal-grid{gap:3px}.acal-c{min-height:64px;padding:4px}.acal-t{display:none}.acal-m{font-size:10px;padding:1px 4px}}
+.hist-tabs{display:flex;gap:8px;margin:0 0 12px}

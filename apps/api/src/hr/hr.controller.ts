@@ -39,7 +39,7 @@ export class HrController {
   @TenantResource() @Can("hr", "view") @Get("employees/:empId/punch-photos") async photos(@Param("empId", uuid) id: string, @Query("day") d?: string) { await must(this.db, "employees", id); return this.s.photos(id, parse(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), d)); }
   @TenantResource() @Can("hr", "view") @Get("attendance/today") board() { return this.s.todayBoard(); }
   /** Self-service for a member linked to an employee: no module right needed, only their own record is reachable. */
-  @TenantResource() @Get("me/attendance") myDay(@Req() r: AuthedRequest) { return this.s.myDay(r.auth.userId); }
+  @TenantResource() @Get("me/attendance") myDay(@Req() r: AuthedRequest, @Query("month") m?: string) { return this.s.myDay(r.auth.userId, monthOf(m)); }
   @TenantResource() @Post("me/attendance/punch") @HttpCode(200) punch(@Req() r: AuthedRequest, @Body() b: unknown) { return this.s.punch(r.auth.userId, r.auth.teamId!, parse(PunchSchema, b).kind); }
 
   @TenantResource() @Can("hr", "view") @Get("attendance") attendance(@Query("month") m?: string) { return this.s.attendance(monthOf(m)); }

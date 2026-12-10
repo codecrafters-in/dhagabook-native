@@ -71,9 +71,9 @@ export const PunchSchema = z.object({ kind: z.enum(PUNCH_KINDS) });
 export const EmployeeLoginSchema = z.object({ email: EmailSchema, password: PasswordSchema });
 export const PinSchema = z.object({ pin: z.string().regex(/^\d{4,6}$/, "PIN is 4 to 6 digits") });
 /** The public attendance link: picks a name, PIN, a small selfie (data URL) and what they are doing. */
-export const LinkPunchSchema = z.object({ employeeId: z.string().uuid(), pin: z.string().regex(/^\d{4,6}$/, "PIN is 4 to 6 digits"), kind: z.enum(PUNCH_KINDS).optional(), photo: z.string().regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/, "Take a selfie first").max(150_000, "Photo is too large").optional() });
+export const LinkPunchSchema = z.object({ employeeId: z.string().uuid(), pin: z.string().regex(/^\d{4,6}$/, "PIN is 4 to 6 digits").optional(), kind: z.enum(PUNCH_KINDS).optional(), photo: z.string().regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/, "Take a selfie first").max(150_000, "Photo is too large").optional() });
 export interface PunchLinkInfo { key: string | null }
-export interface PublicPunchPage { team: string; employees: { id: string; name: string }[] }
+export interface PublicPunchPage { team: string; employees: { id: string; name: string; needsPin: boolean }[] }
 export type DayStatus = "not_in" | "working" | "on_break" | "out" | "leave";
 /** One day of an employee's punches: first in, last out, total break and the time actually worked (minutes). */
 export interface DayLog { date: string; mark: string; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number }
