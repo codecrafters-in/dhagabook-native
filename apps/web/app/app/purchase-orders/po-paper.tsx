@@ -2,6 +2,7 @@
 import type { Company, PartyDetail, PurchaseOrder } from "@dhagabook/shared";
 import { fmtDay, rupee } from "./bits";
 import { useSession } from "../session";
+import { unitOf } from "../../lib/catalog";
 
 const n2 = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -21,7 +22,7 @@ export function PoPaper({ po, co, vendor }: { po: PurchaseOrder; co: Company | n
       </div>
       <div className="tw" tabIndex={0}>
         <table className="tb" style={{ minWidth: 520 }}>
-          <thead><tr><th>Item</th><th className="r">Ordered (m)</th><th className="r">Received (m)</th><th className="r">Rate</th><th className="r">Amount</th></tr></thead>
+          <thead><tr><th>Item</th><th className="r">Ordered{unitOf(po.lines) ? ` (${unitOf(po.lines)})` : ""}</th><th className="r">Received{unitOf(po.lines) ? ` (${unitOf(po.lines)})` : ""}</th><th className="r">Rate</th><th className="r">Amount</th></tr></thead>
           <tbody>{po.lines.map((l) => <tr key={l.id}><td>{l.label}</td><td className="r">{l.qty}</td><td className="r">{l.receivedQty}</td><td className="r">{n2(l.rate)}</td><td className="r">{n2(l.taxable)}</td></tr>)}</tbody>
         </table>
       </div>

@@ -44,13 +44,13 @@ export const RollPatchSchema = z.object({ status: z.enum(["free", "promised", "s
 export const CountStartSchema = z.object({ godownId: uuid, note });
 export const CountLineSchema = z.object({ variantId: uuid, counted: z.number().int().min(0).max(1_000_000).nullable() });
 
-export interface StockOverviewRow { variantId: string; productId: string; designNo: string; name: string; categoryId: string | null; size: string; colour: string | null; colourHex: string | null; onHand: number; promised: number; free: number; alertBelow: number; low: boolean }
-export interface StockOverview { kpis: { stockValue: number; totalOnHand: number; designs: number; belowAlert: number; slowMoving: number }; items: StockOverviewRow[]; nextOffset: number | null }
-export interface StockVariantHit { variantId: string; sku: string; label: string; qty: number }
+export interface StockOverviewRow { variantId: string; productId: string; designNo: string; name: string; categoryId: string | null; size: string; colour: string | null; colourHex: string | null; onHand: number; promised: number; free: number; alertBelow: number; low: boolean; unit: string }
+export interface StockOverview { kpis: { stockValue: number; totalOnHand: number; /** On hand per unit (m, pcs): pieces and metres are never added together. */ totals: { unit: string; qty: number }[]; designs: number; belowAlert: number; slowMoving: number }; items: StockOverviewRow[]; nextOffset: number | null }
+export interface StockVariantHit { variantId: string; sku: string; label: string; qty: number; unit: string }
 export interface TransferRow { id: string; docId: string; number: string; date: string; fromGodownId: string; from: string; toGodownId: string; to: string; items: number; qty: number; status: "transit" | "received" }
 export interface RollRow { id: string; number: string; kind: "roll" | "cut"; variantId: string; productId: string; designNo: string; name: string; colour: string | null; size: string; length: number; godownId: string; godown: string; status: "free" | "promised" | "sold"; promisedTo: string }
 export interface CountSummary { id: string; number: string; godownId: string; godown: string; status: "open" | "posted"; note: string; createdAt: string; counted: number; total: number }
-export interface CountLine { variantId: string; sku: string; name: string; colour: string | null; size: string; category: string; rolls: string[]; system: number; counted: number | null }
+export interface CountLine { variantId: string; sku: string; name: string; colour: string | null; size: string; category: string; rolls: string[]; system: number; counted: number | null; unit: string }
 export interface CountDetail extends CountSummary { lines: CountLine[] }
 
 /** What a bundle piece is called in a list: its size, or its colour when the bundle is one size across colours. */

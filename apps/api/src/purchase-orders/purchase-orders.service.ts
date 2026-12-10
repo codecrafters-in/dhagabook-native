@@ -3,6 +3,7 @@ import { z } from "zod";
 import { computeTotals, lineTax, lineTaxable, type PurchaseOrder, type PurchaseOrderItem, type PurchaseOrderPage } from "@dhagabook/shared";
 import { AuditService } from "../audit/audit.service";
 import { Db } from "../db/db.service";
+import { UNIT_SQL } from "../common/unit-sql";
 import { CompanyService } from "../settings/company.service";
 import { SalesService, type Ctx } from "../sales/sales.service";
 import { StockService } from "../stock/stock.service";
@@ -89,24 +90,33 @@ export class PurchaseOrdersService {
     return this.get(id);
   }
 
-  /** The vendor bill for what has not arrived yet; the bill takes that stock in, so the order is then fully received. */
+  /** The vendor bill: everything already received but not yet billed, plus (optionally) goods arriving with the bill, which it takes into stock. Received goods are never left unbilled. */
   async convert(ctx: Ctx, id: string, key: string | undefined, b: { godownId: string; vendorBillNo: string; lines?: { variantId: string; qty: number }[] }): Promise<{ billId: string; order: PurchaseOrder }> {
     const o = await this.lock(id);
-    if (o.bill_id) throw new ConflictException("This order already has a bill");
-    if (o.status === "cancelled" || o.status === "received") throw new ConflictException(o.status === "cancelled" ? "A cancelled order cannot be billed" : "All goods are already received; enter the vendor bill from Vendor bills");
-    const due = await this.db.q<InLine>(`SELECT variant_id AS "variantId", (qty - received_qty) AS qty, rate::float8 AS rate, tax_pct::float8 AS "taxPct" FROM purchase_order_lines WHERE po_id = $1 AND qty > received_qty ORDER BY sort`, [id]);
-    let lines = due;
+    if (key) { // a retried request: the bill already exists
+      const seen = await this.db.one<{ id: string }>("SELECT id FROM sales_docs WHERE idem_key = $1", [key]);
+      if (seen) return { billId: seen.id, order: await this.get(id) };
+    }
+    if (o.status === "cancelled" || o.status === "draft") throw new ConflictException(o.status === "cancelled" ? "A cancelled order cannot be billed" : "Mark the order as sent before billing it");
+    const rows = await this.db.q<InLine & { received: number; billed: number; ordered: number }>(`SELECT variant_id AS "variantId", qty AS ordered, received_qty AS received, billed_qty AS billed, rate::float8 AS rate, tax_pct::float8 AS "taxPct", 0 AS qty FROM purchase_order_lines WHERE po_id = $1 ORDER BY sort`, [id]);
+    if (rows.every((r) => r.billed >= r.ordered)) throw new ConflictException("This order is already billed in full");
     if (b.lines) {
       if (new Set(b.lines.map((l) => l.variantId)).size !== b.lines.length) throw new BadRequestException("An item is listed twice");
-      lines = b.lines.map((w) => {
-        const l = due.find((x) => x.variantId === w.variantId);
-        if (!l) throw new BadRequestException("That item is not due on this order");
-        if (w.qty > l.qty) throw new BadRequestException(`Only ${l.qty} can still be received for this item`);
-        return { ...l, qty: w.qty };
-      });
+      for (const w of b.lines) {
+        const r = rows.find((x) => x.variantId === w.variantId);
+        if (!r) throw new BadRequestException("That item is not on this order");
+        if (w.qty > r.ordered - r.received) throw new BadRequestException(`Only ${r.ordered - r.received} can still be received for this item`);
+      }
     }
-    const bill = await this.sales.createBill(ctx, key, { partyId: o.party_id, note: `From ${o.number}`, book: "gst", chPercent: 0, godownId: b.godownId, vendorBillNo: b.vendorBillNo, lines });
-    for (const l of lines) await this.db.q("UPDATE purchase_order_lines SET received_qty = received_qty + $3 WHERE po_id = $1 AND variant_id = $2", [id, l.variantId, l.qty]);
+    // Per item: stock-in = goods arriving with this bill; billed = those plus what was received earlier and is still unbilled.
+    const lines = rows.map((r) => {
+      const arriving = b.lines ? (b.lines.find((w) => w.variantId === r.variantId)?.qty ?? 0) : r.ordered - r.received;
+      return { variantId: r.variantId, rate: r.rate, taxPct: r.taxPct, arriving, qty: Math.max(0, r.received - r.billed) + arriving };
+    }).filter((l) => l.qty > 0);
+    if (!lines.length) throw new BadRequestException("Nothing to bill: no goods were received and none were counted");
+    const stockLines = lines.filter((l) => l.arriving > 0).map((l) => ({ variantId: l.variantId, qty: l.arriving }));
+    const bill = await this.sales.createBill(ctx, key, { partyId: o.party_id, note: `From ${o.number}`, book: "gst", chPercent: 0, godownId: b.godownId, vendorBillNo: b.vendorBillNo, lines: lines.map(({ arriving: _a, ...l }) => l), stockLines });
+    for (const l of lines) await this.db.q("UPDATE purchase_order_lines SET received_qty = received_qty + $3, billed_qty = billed_qty + $4 WHERE po_id = $1 AND variant_id = $2", [id, l.variantId, l.arriving, l.qty]);
     await this.db.q(`UPDATE purchase_orders SET status = CASE WHEN (SELECT bool_and(received_qty = qty) FROM purchase_order_lines WHERE po_id = $1) THEN 'received' ELSE 'part_received' END, bill_id = $2 WHERE id = $1`, [id, bill.id]);
     await this.audit.log(ctx.teamId, ctx.userId, "convert", "purchase_order", id, `Bill ${bill.number}`, "gst");
     return { billId: bill.id, order: await this.get(id) };
@@ -161,8 +171,8 @@ export class PurchaseOrdersService {
        FROM purchase_orders o JOIN parties p ON p.id = o.party_id LEFT JOIN sales_docs b ON b.id = o.bill_id WHERE o.id = $1`, [id]);
     if (!d) throw new NotFoundException();
     const lines = await this.db.q<PurchaseOrder["lines"][number]>(
-      `SELECT l.id, l.variant_id AS "variantId", v.sku, pr.design_no || ' · ' || s.name || coalesce(' · ' || c.name, '') AS label, l.qty, l.received_qty AS "receivedQty", l.rate::float8 AS rate, l.tax_pct::float8 AS "taxPct", l.taxable::float8 AS taxable, l.tax::float8 AS tax
-       FROM purchase_order_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products pr ON pr.id = v.product_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id WHERE l.po_id = $1 ORDER BY l.sort`, [id]);
+      `SELECT l.id, l.variant_id AS "variantId", v.sku, pr.design_no || ' · ' || s.name || coalesce(' · ' || c.name, '') AS label, l.qty, l.received_qty AS "receivedQty", l.billed_qty AS "billedQty", l.rate::float8 AS rate, l.tax_pct::float8 AS "taxPct", l.taxable::float8 AS taxable, l.tax::float8 AS tax, coalesce(${UNIT_SQL}, '') AS unit
+       FROM purchase_order_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products pr ON pr.id = v.product_id LEFT JOIN units u ON u.id = pr.unit_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id WHERE l.po_id = $1 ORDER BY l.sort`, [id]);
     return { ...d, lines };
   }
 }

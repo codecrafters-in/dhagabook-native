@@ -24,8 +24,8 @@ export const PoReceiveSchema = z.object({
 });
 export const PoConvertSchema = z.object({
   godownId: uuid, vendorBillNo: z.string().trim().max(60).default(""),
-  /** Bill only what was counted in (for example by scanning); leave out to bill everything still due. */
-  lines: z.array(z.object({ variantId: uuid, qty: z.number().int().min(1).max(1_000_000) })).min(1).max(200).optional(),
+  /** Goods counted in with this bill (they go into stock); goods received earlier but not yet billed are always added. Leave out to bill everything still due; send [] to bill only what was already received. */
+  lines: z.array(z.object({ variantId: uuid, qty: z.number().int().min(1).max(1_000_000) })).max(200).optional(),
 });
 export const PoCancelSchema = z.object({ reason: z.string().trim().min(3, "Say why it is cancelled").max(300) });
 
@@ -34,7 +34,7 @@ export interface PurchaseOrderItem {
   qty: number; receivedQty: number; total: number;
 }
 export interface PurchaseOrderPage { items: PurchaseOrderItem[]; nextCursor: string | null }
-export interface PurchaseOrderLine { id: string; variantId: string; sku: string; label: string; qty: number; receivedQty: number; rate: number; taxPct: number; taxable: number; tax: number }
+export interface PurchaseOrderLine { id: string; variantId: string; sku: string; label: string; qty: number; receivedQty: number; billedQty: number; rate: number; taxPct: number; taxable: number; tax: number; unit: string }
 export interface PurchaseOrder extends PurchaseOrderItem {
   godownId: string | null; billId: string | null; billNumber: string | null; note: string; cancelReason: string; subtotal: number; tax: number; lines: PurchaseOrderLine[];
 }

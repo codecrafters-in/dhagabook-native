@@ -8,6 +8,7 @@ import { useDebounced } from "../../components/use-debounced";
 import { rs, rs2 } from "../../components/sales-bits";
 import { Modal } from "../../components/acct-ui";
 import { useSession } from "../session";
+import { unitOf } from "../../lib/catalog";
 
 interface Row { item: SalesItem; qty: number }
 /** One card per design: the colours and sizes of Anarkali are options inside it, not separate cards. */
@@ -22,10 +23,11 @@ const group = (l: SalesItem[]): Design[] => {
   }
   return [...m.values()];
 };
+const per = (l: SalesItem[]) => { const u = unitOf(l); return u ? ` per ${u}` : ""; };
 type Method = "Cash" | "UPI" | "Card";
 const r4 = (n: number) => Math.round((n + Number.EPSILON) * 10000) / 10000;
 
-/** Counter billing: tap a product to add a metre, set the quantity, take payment. The price on a tile includes GST. */
+/** Counter billing: tap a product to add one, set the quantity, take payment. The price on a tile includes GST. */
 export default function Pos() {
   const s = useSession();
   const r = useRouter();
@@ -71,8 +73,14 @@ export default function Pos() {
     setBusy(true); setErr(undefined);
     try {
       const d = await sales.invoice(s.team.id, { partyId: walkin.id, godownId, book: "gst", note: `Counter sale, ${method}`, termsDays: 0, lines: rows.map((x, n) => ({ variantId: x.item.variantId, qty: x.qty, rate: lines[n]!.rate, taxPct: x.item.taxPct })) }, key.current);
-      if (account && s.can("payments", "create")) await payments.create(s.team.id, { kind: "receipt", mode: method.toLowerCase(), partyId: walkin.id, accountId: account.id, amount: d.total, book: "gst", againstId: d.id, note: `${d.number} (${method})` }, crypto.randomUUID());
-      key.current = crypto.randomUUID(); setRows([]); setOk(`${d.number} saved, ${rs(d.total)} received by ${method.toLowerCase()}.`);
+      let received = false, payErr = "";
+      if (account && s.can("payments", "create")) {
+        try { await payments.create(s.team.id, { kind: "receipt", mode: method.toLowerCase(), partyId: walkin.id, accountId: account.id, amount: d.total, book: "gst", againstId: d.id, note: `${d.number} (${method})` }, crypto.randomUUID()); received = true; }
+        catch (x) { payErr = x instanceof ApiError ? x.message : "could not reach the server"; }
+      }
+      key.current = crypto.randomUUID(); setRows([]);
+      if (payErr) { r.push(`/app/invoices/${d.id}?error=${encodeURIComponent(`${d.number} is saved, but the ${method.toLowerCase()} payment was not recorded (${payErr}). Use Receive payment here.`)}`); return; }
+      setOk(`${d.number} saved, ${rs(d.total)} ${received ? `received by ${method.toLowerCase()}` : "to receive (you may not record payments, so it stays unpaid)"}.`);
       r.push(`/app/invoices/${d.id}/print?receipt=1`);
     } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second bill."); } finally { setBusy(false); }
   }
@@ -100,7 +108,7 @@ export default function Pos() {
                   {g.thumb ? <img className="tph" src={imgSrc(g.thumb)} alt="" loading="lazy" /> : <Swatch hex={one?.hex ?? g.items[0]?.hex ?? "#DDD0B6"} size={56} />}
                   <strong>{g.name}</strong>
                   <small>{one ? [one.colour, one.size].filter(Boolean).join(" · ") : `${g.items.length} options`}</small>
-                  <small>{g.lo === g.hi ? `${rs(g.lo)} per m` : `${rs(g.lo)} to ${rs(g.hi)} per m`}</small>
+                  <small>{g.lo === g.hi ? `${rs(g.lo)}${per(g.items)}` : `${rs(g.lo)} to ${rs(g.hi)}${per(g.items)}`}</small>
                   {!one && <span className="optbadge">Choose options</span>}
                 </button>);
             })}</div>)}
@@ -140,13 +148,13 @@ function OptionPicker({ d, have, onClose, onApply }: { d: Design; have: Row[]; o
   const total = Object.values(qty).reduce((a, n) => a + (n > 0 ? 1 : 0), 0);
   return (
     <Modal title={d.name} wide onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn disabled={total === 0} onClick={() => onApply(items.filter((i) => (qty[i.variantId] ?? 0) > 0).map((i) => ({ item: i, qty: qty[i.variantId]! })))}>Add {total || ""} {total === 1 ? "option" : "options"} to bill</Btn></>}>
-      <p className="sub" style={{ margin: 0 }}>{d.designNo && `${d.designNo} · `}Choose the colours and sizes the customer wants, then set the metres for each.</p>
+      <p className="sub" style={{ margin: 0 }}>{d.designNo && `${d.designNo} · `}Choose the colours and sizes the customer wants, then set the quantity for each.</p>
       {items.length > 8 && <SearchBox value={find} onChange={setFind} placeholder="Find a colour or size" />}
       <ul className="optlist" aria-label="Options">
         {shown.map((i) => (
           <li key={i.variantId} data-on={(qty[i.variantId] ?? 0) > 0}>
             <Swatch hex={i.hex ?? "#DDD0B6"} size={36} />
-            <span className="ol-name"><b>{[i.colour, i.size].filter(Boolean).join(" · ") || i.sku}</b><small>{rs(i.rate)} per m · {i.stock > 0 ? `${i.stock} in stock` : "Out of stock"}</small></span>
+            <span className="ol-name"><b>{[i.colour, i.size].filter(Boolean).join(" · ") || i.sku}</b><small>{rs(i.rate)}{per([i])} · {i.stock > 0 ? `${i.stock} in stock` : "Out of stock"}</small></span>
             <span className="stepper">
               <button type="button" aria-label={`Less ${i.colour} ${i.size}`} onClick={() => set(i.variantId, (qty[i.variantId] ?? 0) - 1)} disabled={(qty[i.variantId] ?? 0) === 0}>−</button>
               <input aria-label={`Metres of ${i.colour} ${i.size}`} type="number" min={0} inputMode="decimal" value={qty[i.variantId] ?? 0} onChange={(e) => set(i.variantId, Number(e.target.value) || 0)} />

@@ -8,6 +8,8 @@ import { Area, Btn, Card, Empty, PageHead, Sel, Tbl, SkelBlock } from "../../../
 import { useDebounced } from "../../../components/use-debounced";
 import { useSession } from "../../session";
 import { Combo, rupee } from "../../purchase-orders/bits";
+import { unitOf } from "../../../lib/catalog";
+const un = (d: { lines: { unit?: string }[] } | null) => { const u = d ? unitOf(d.lines) : ""; return u ? ` (${u})` : ""; };
 
 function Form() {
   const s = useSession();
@@ -58,7 +60,7 @@ function Form() {
       <Card title="Items returned" sub={bill ? `${bill.number} · ${bill.partyName}` : undefined}>
         {!bill ? <Empty>Choose a bill above to pick the items.</Empty> : (
           <div style={{ marginTop: 12 }}>
-            <Tbl min={560} head={[{ label: "Item" }, { label: "Billed (m)", right: true }, { label: "Can return (m)", right: true }, { label: "Return (m)", right: true }]}>
+            <Tbl min={560} head={[{ label: "Item" }, { label: `Billed${un(bill)}`, right: true }, { label: `Can return${un(bill)}`, right: true }, { label: `Return${un(bill)}`, right: true }]}>
               {bill.lines.map((l) => (
                 <tr key={l.variantId}><td>{l.label}</td><td className="r">{l.qty}</td><td className="r">{left(l)}</td>
                   <td className="r po-lines"><input className="q" aria-label={`Return quantity of ${l.sku}`} type="number" min={0} max={left(l)} disabled={left(l) === 0} value={qty[l.variantId] ?? 0} onChange={(e) => setQty({ ...qty, [l.variantId]: Math.min(left(l), Math.max(0, Math.floor(Number(e.target.value) || 0))) })} /></td></tr>))}
