@@ -1,33 +1,48 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { SalesDocItem } from "@dhagabook/shared";
+import type { SalesDocItem, UndoPlan } from "@dhagabook/shared";
 import { ApiError, sales } from "../lib/api";
 import { Btn, Ico } from "./ds";
 import { useSession } from "../app/session";
 
-/** Delete a document. If an order, invoice, payment or note depends on it, says so with a link to each, and does not delete until those are dealt with. A deleted document stays in the books under Cancelled. */
+/**
+ * Cancel a document. An invoice or bill keeps its number in the books as Cancelled (the GST series has no gap); a quotation or order is simply removed from the live lists.
+ * If the sale has other documents (order, invoice, receipt), they are listed and cancelled together with one reason ("Undo this sale").
+ */
 export function CancelDialog({ doc, label, onClose, onDone }: { doc: Pick<SalesDocItem, "id" | "number" | "kind">; label: string; onClose: () => void; onDone: () => void }) {
   const s = useSession();
   const [stop, setStop] = useState<{ text: string; href: string }[] | null>(null);
-  useEffect(() => { void sales.deleteCheck(s.team.id, doc.id).then((r) => setStop(r.blockers), () => setStop([])); }, [s.team.id, doc.id]);
+  const [plan, setPlan] = useState<UndoPlan | null>(null), [planErr, setPlanErr] = useState<string>();
+  const money = doc.kind === "invoice" || doc.kind === "bill";
+  useEffect(() => {
+    void sales.deleteCheck(s.team.id, doc.id).then((r) => setStop(r.blockers), () => setStop([]));
+    if (doc.kind === "bill") return;
+    void sales.undoCheck(s.team.id, doc.id).then(setPlan, (e) => setPlanErr(e instanceof ApiError ? e.message : undefined));
+  }, [s.team.id, doc.id, doc.kind]);
   const [reason, setReason] = useState(""); const [err, setErr] = useState<string>(); const [busy, setBusy] = useState(false);
+  const chain = !!plan && plan.items.length > 1;
+  const verb = chain ? "Undo this sale" : money ? `Cancel ${label}` : `Delete ${label}`;
   const go = async () => {
     setBusy(true); setErr(undefined);
-    try { await sales.cancel(s.team.id, doc.id, reason.trim()); onDone(); onClose(); }
+    try { if (chain) await sales.undo(s.team.id, doc.id, reason.trim()); else await sales.cancel(s.team.id, doc.id, reason.trim()); onDone(); onClose(); }
     catch (e) { setErr(e instanceof ApiError ? e.message : "Could not reach the server. Try again."); setBusy(false); }
   };
+  const blocked = !chain && stop !== null && stop.length > 0;
   return (
     <div className="mdl-bg" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="mdl" role="dialog" aria-modal="true" aria-label={`Delete ${label} ${doc.number}`}>
-        <div className="mdl-h"><h2>Delete {label} {doc.number}</h2><button type="button" className="iconbtn" aria-label="Close" onClick={onClose}><Ico n="close" /></button></div>
+      <div className="mdl" role="dialog" aria-modal="true" aria-label={`${verb} ${doc.number}`}>
+        <div className="mdl-h"><h2>{verb} {doc.number}</h2><button type="button" className="iconbtn" aria-label="Close" onClick={onClose}><Ico n="close" /></button></div>
         <form onSubmit={(e) => { e.preventDefault(); void go(); }}>
           <div className="mdl-b">
-            {stop && stop.length > 0 && <div className="warnbox" role="alert"><b>This cannot be deleted yet</b><ul>{stop.map((b) => <li key={b.href}>{b.text} <Link href={b.href}>Open</Link></li>)}</ul></div>}
-            <label className="fld">Reason<span className="box"><input value={reason} onChange={(e) => setReason(e.target.value)} minLength={3} maxLength={300} required autoFocus aria-label="Reason" /></span><span className="hint">Stock goes back and the amount is taken off the customer or vendor balance.</span></label>
+            {chain && <div className="warnbox" role="status"><b>This also cancels {plan.items.length - 1} other document{plan.items.length > 2 ? "s" : ""} from the same sale</b><ul>{plan.items.map((i) => <li key={i.href}>{i.label} {i.number} <Link href={i.href}>Open</Link></li>)}</ul></div>}
+            {planErr && <div className="warnbox" role="alert"><b>This cannot be undone</b><p style={{ margin: "4px 0 0" }}>{planErr}</p></div>}
+            {blocked && !planErr && <div className="warnbox" role="alert"><b>This cannot be cancelled yet</b><ul>{stop.map((b) => <li key={b.href}>{b.text} <Link href={b.href}>Open</Link></li>)}</ul></div>}
+            <label className="fld">Reason<span className="box"><input value={reason} onChange={(e) => setReason(e.target.value)} minLength={3} maxLength={300} required autoFocus aria-label="Reason" /></span>
+              <span className="hint">{money || chain ? "Stock goes back and the balance is corrected. The number stays in your records as Cancelled." : "It moves out of your live list. Nothing else changes."}</span></label>
             {err && <p className="err" role="alert">{err}</p>}
           </div>
-          <div className="mdl-f"><Btn kind="secondary" onClick={onClose}>Go back</Btn><Btn kind="danger" type="submit" busy={busy} disabled={reason.trim().length < 3 || stop === null || stop.length > 0}>Delete {label}</Btn></div>
+          <div className="mdl-f"><Btn kind="secondary" onClick={onClose}>Go back</Btn><Btn kind="danger" type="submit" busy={busy} disabled={reason.trim().length < 3 || stop === null || blocked}>{verb}</Btn></div>
         </form>
       </div>
     </div>

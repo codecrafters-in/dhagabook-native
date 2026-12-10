@@ -56,19 +56,22 @@ test("invoices list: tiles, tabs, design columns, row menu, filters sent to the 
   await expect(page.getByText("Not needed", { exact: true })).toBeVisible();
   await shot(page, "Invoices");
   await page.getByRole("button", { name: "Row actions" }).first().click();
-  for (const m of ["View invoice", "Duplicate", "Print", "Create e-invoice", "Make e-way bill", "Make credit note", "Delete invoice"]) await expect(page.getByRole("menuitem", { name: m })).toBeVisible();
+  for (const m of ["View invoice", "Duplicate", "Print", "Create e-invoice", "Make e-way bill", "Make credit note", "Cancel invoice"]) await expect(page.getByRole("menuitem", { name: m })).toBeVisible();
   await shot(page, "Invoices-RowMenu");
-  // Delete warns when something depends on the invoice, links to it, and does not delete.
+  // Cancelling an invoice that has a receipt offers to undo the whole sale with one reason.
   await page.route("**/teams/t1/sales/docs/*/delete-check", (r) => r.fulfill({ json: { blockers: [{ text: "Receipt RC-0007 was recorded against this. Go there and cancel it first.", href: "/app/payments/pay7" }] } }));
-  await page.getByRole("menuitem", { name: "Delete invoice" }).click();
-  const del = page.getByRole("dialog", { name: /Delete invoice/ });
-  await expect(del.getByText("This cannot be deleted yet")).toBeVisible();
+  await page.route("**/teams/t1/sales/docs/*/undo-check", (r) => r.fulfill({ json: { items: [{ label: "Receipt", number: "RC-0007", href: "/app/payments/pay7" }, { label: "Invoice", number: "INV-1", href: "/app/invoices/i1" }, { label: "Order", number: "SO-1", href: "/app/sales-orders/o1" }] } }));
+  let undone = "";
+  await page.route("**/teams/t1/sales/docs/*/undo", (r) => { undone = r.request().postData() ?? ""; return r.fulfill({ json: { items: [] } }); });
+  await page.getByRole("menuitem", { name: "Cancel invoice" }).click();
+  const del = page.getByRole("dialog", { name: /Undo this sale/ });
+  await expect(del.getByText("This also cancels 2 other documents from the same sale")).toBeVisible();
   await expect(del.getByText(/Receipt RC-0007/)).toBeVisible();
-  await expect(del.getByRole("link", { name: "Open" })).toHaveAttribute("href", "/app/payments/pay7");
+  await expect(del.getByRole("link", { name: "Open" }).first()).toHaveAttribute("href", "/app/payments/pay7");
+  await expect(del.getByRole("button", { name: "Undo this sale" })).toBeDisabled();
   await del.getByLabel("Reason").fill("Wrong customer");
-  await expect(del.getByRole("button", { name: "Delete invoice" })).toBeDisabled();
-  await page.keyboard.press("Escape");
-  await del.getByRole("button", { name: "Close" }).click();
+  await del.getByRole("button", { name: "Undo this sale" }).click();
+  await expect.poll(() => undone).toContain("Wrong customer");
   seen.length = 0;
   await page.getByRole("tab", { name: "Unpaid" }).click();
   await expect.poll(() => seen.at(-1)?.get("pay")).toBe("unpaid");

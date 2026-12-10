@@ -10,6 +10,8 @@ import { CompanyService } from "../settings/company.service";
 import { StockService } from "../stock/stock.service";
 import { AuditService } from "../audit/audit.service";
 import { istToday } from "../today";
+import { PaymentsService } from "../payments/payments.service";
+import type { UndoPlan } from "@dhagabook/shared";
 
 export interface Ctx { userId: string; teamId: string; ch: boolean; chManager: boolean }
 interface InLine { variantId: string; qty: number; rate: number; taxPct: number; discPct?: number; taxable?: number }
@@ -30,7 +32,7 @@ const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 
 @Injectable()
 export class SalesService {
-  constructor(private readonly db: Db, private readonly company: CompanyService, private readonly stock: StockService, private readonly audit: AuditService, private readonly commission: CommissionService, @Inject(CONFIG) private readonly cfg: AppConfig) {}
+  constructor(private readonly payments: PaymentsService, private readonly db: Db, private readonly company: CompanyService, private readonly stock: StockService, private readonly audit: AuditService, private readonly commission: CommissionService, @Inject(CONFIG) private readonly cfg: AppConfig) {}
 
   private async party(id: string) {
     const p = await this.db.one<{ id: string; state_code: string | null; is_vendor: boolean; gstin: string; credit_days: number }>("SELECT id, state_code, is_vendor, gstin, credit_days FROM parties WHERE id = $1 AND NOT archived", [id]);
@@ -223,7 +225,42 @@ export class SalesService {
     return { blockers: out };
   }
 
-  async cancel(ctx: Ctx, id: string, reason: string): Promise<SalesDoc> {
+  /** Everything one sale touched: the quotation it came from, its order, invoices (and CH pair) and the receipts recorded against them. */
+  async undoPlan(id: string): Promise<UndoPlan & { _docs: { id: string; kind: DocKind; book: Book }[]; _pays: string[] }> {
+    const me = await this.db.one<{ id: string }>("SELECT id FROM sales_docs WHERE id = $1", [id]);
+    if (!me) throw new NotFoundException();
+    const tree = await this.db.q<{ id: string; kind: DocKind; book: Book; number: string; status: string }>(
+      `WITH RECURSIVE up AS (SELECT id, parent_id, 0 AS n FROM sales_docs WHERE id = $1 UNION ALL SELECT d.id, d.parent_id, up.n + 1 FROM sales_docs d JOIN up ON d.id = up.parent_id WHERE up.n < 6),
+       root AS (SELECT id FROM up WHERE parent_id IS NULL LIMIT 1),
+       down AS (SELECT d.id FROM sales_docs d JOIN root ON d.id = root.id UNION SELECT c.id FROM sales_docs c JOIN down ON c.parent_id = down.id OR c.pair_id = down.id)
+       SELECT d.id, d.kind, d.book, d.number, d.status FROM sales_docs d JOIN down ON d.id = down.id ORDER BY d.created_at`, [id]);
+    const live = tree.filter((d) => d.status !== "cancelled");
+    const notes = live.filter((d) => d.kind === "credit_note" || d.kind === "debit_note");
+    if (notes.length) throw new ConflictException(`${notes[0]!.number} is a credit or debit note made from this sale. Those cannot be undone, so the sale cannot be undone either.`);
+    const money = live.filter((d) => d.kind === "invoice" || d.kind === "bill").map((d) => d.id);
+    const pays = money.length ? await this.db.q<{ id: string; number: string; kind: string; other: number }>(`SELECT p.id, p.number, p.kind, (SELECT count(*)::int FROM payment_allocations x WHERE x.payment_id = p.id AND (x.invoice_id IS NULL OR x.invoice_id <> ALL($1::uuid[]))) AS other FROM payments p WHERE p.status = 'confirmed' AND EXISTS (SELECT 1 FROM payment_allocations a WHERE a.payment_id = p.id AND a.invoice_id = ANY($1::uuid[]))`, [money]) : [];
+    const rank = (d: { kind: DocKind; book: Book }) => (d.kind === "invoice" || d.kind === "bill" ? (d.book === "ch" ? 0 : 1) : d.kind === "order" ? 2 : 3);
+    const docs = [...live].sort((a, b) => rank(a) - rank(b));
+    const label: Record<string, string> = { quotation: "Quotation", order: "Order", invoice: "Invoice", bill: "Bill" };
+    const href: Record<string, string> = { quotation: "/app/quotations", order: "/app/sales-orders", invoice: "/app/invoices", bill: "/app/vendor-bills" };
+    return {
+      items: [...pays.map((p) => ({ label: p.kind === "receipt" ? "Receipt" : "Payment", number: p.other > 0 ? `${p.number} (also paid ${p.other} other bill${p.other > 1 ? "s" : ""}, they become unpaid again)` : p.number, href: `/app/payments/${p.id}` })), ...docs.map((d) => ({ label: label[d.kind] ?? d.kind, number: d.number, href: `${href[d.kind] ?? "/app"}/${d.id}` }))],
+      _docs: docs, _pays: pays.map((p) => p.id),
+    };
+  }
+
+  async undoCheck(id: string): Promise<UndoPlan> { const { items } = await this.undoPlan(id); return { items }; }
+
+  /** Cancel the whole chain for one sale, newest first, with one reason. Numbers stay in the books as Cancelled. */
+  async undo(ctx: Ctx, id: string, reason: string, canPay: boolean): Promise<UndoPlan> {
+    const plan = await this.undoPlan(id);
+    if (plan._pays.length && !canPay) throw new ForbiddenException("A receipt is part of this sale and you may not cancel receipts");
+    for (const pid of plan._pays) await this.payments.cancel(ctx, pid, reason);
+    for (const d of plan._docs) await this.cancel(ctx, d.id, reason, true);
+    return { items: plan.items };
+  }
+
+  async cancel(ctx: Ctx, id: string, reason: string, inChain = false): Promise<SalesDoc> {
     const d = await this.db.one<{ kind: DocKind; book: Book; status: string; pair_id: string | null; stock_doc_id: string | null; godown_id: string | null; parent_id: string | null }>(
       "SELECT kind, book, status, pair_id, stock_doc_id, godown_id, parent_id FROM sales_docs WHERE id = $1 FOR UPDATE", [id]);
     if (!d) throw new NotFoundException();
@@ -243,7 +280,7 @@ export class SalesService {
         await this.stock.postSale(d.kind === "bill" ? "purchase_return" : "return", ctx.userId, d.godown_id, lines, d.kind === "bill" ? "Bill cancelled" : "Invoice cancelled");
       }
       if (d.parent_id) await this.db.q("UPDATE sales_docs SET status = 'confirmed' WHERE id = $1 AND kind = 'order' AND NOT EXISTS (SELECT 1 FROM sales_docs i WHERE i.parent_id = $1 AND i.kind = 'invoice' AND i.status <> 'cancelled' AND i.id <> $2)", [d.parent_id, id]);
-    } else if (d.status === "converted" || d.status === "invoiced") throw new ConflictException("This document has already been used");
+    } else if (!inChain && (d.status === "converted" || d.status === "invoiced")) throw new ConflictException("This document has already been used");
     await this.db.q("UPDATE sales_docs SET status = 'cancelled', cancel_reason = $2 WHERE id = $1", [id, reason]);
     await this.audit.log(ctx.teamId, ctx.userId, "cancel", d.kind, id, reason, d.book);
     return this.get(id, ctx);

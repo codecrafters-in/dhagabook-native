@@ -205,7 +205,7 @@ function Inner({ kind }: { kind: DocKind }) {
                 <LinkBtn kind="secondary" href={`/app/invoices/${linked.id}/print`}>Print invoice {linked.number}</LinkBtn>
                 <Link className="btn ghost" href={`/app/invoices/${linked.id}`}>Open invoice</Link>
               </>}
-              {live && d.kind !== "credit_note" && d.kind !== "debit_note" && s.can(bill ? "purchase" : "sales", "delete") && <Btn kind="danger" onClick={() => setCancel(true)}>Delete {one.toLowerCase()}</Btn>}
+              {live && d.kind !== "credit_note" && d.kind !== "debit_note" && s.can(bill ? "purchase" : "sales", "delete") && <Btn kind="danger" onClick={() => setCancel(true)}>{d.kind === "invoice" || d.kind === "bill" ? "Cancel" : "Delete"} {one.toLowerCase()}</Btn>}
               {d.pairId && s.team.ch && <Link className="btn ghost" href={`${base}/${d.pairId}`}>Open the CH bill</Link>}
             </div>
           </Card>
@@ -216,7 +216,7 @@ function Inner({ kind }: { kind: DocKind }) {
                 {d.related.filter((x) => x.kind === "credit_note" && x.status !== "cancelled").map((x) => <div className="tr" key={x.id}><Link href={`/app/credit-notes/${x.id}`}>Credit note {x.number}</Link><span>{rs(x.total)}</span></div>)}
               </div>
             </Card>)}
-          {d.related.length > 0 && <Card title="Linked documents"><div className="sl-rows">{d.related.map((x) => <div className="tr" key={x.id}><Link href={`${NAME[x.kind][2]}/${x.id}`}>{NAME[x.kind][0]} {x.number}</Link><span>{rs(x.total)}</span></div>)}</div></Card>}
+          {d.related.length > 0 && <Card title="Linked documents"><div className="sl-rows">{d.related.map((x) => <div className="tr" key={x.id}><Link href={`${NAME[x.kind][2]}/${x.id}`}>{NAME[x.kind][0]} {x.number}{x.status === "cancelled" ? " (cancelled)" : ""}</Link><span>{rs(x.total)}</span></div>)}</div></Card>}
         </div>
       </div>
       {eway && <MakeBill pre={{ docId: eway.id, number: eway.number, party: eway.partyName, total: eway.total, transporterId: eway.transporterId, fromPlace: [co?.city, co?.pincode].filter(Boolean).join(" "), toPlace: eway.partyCity }} onClose={() => setEway(null)} onSaved={() => { setEway(null); loadEway(); }} />}
