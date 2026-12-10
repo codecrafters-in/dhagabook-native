@@ -51,7 +51,6 @@ export default function Automation() {
     <>
       <PageHead title="Automatic messages" sub="Bills, payments and reminders sent by themselves">
         <Btn busy={busy} onClick={run}>Run now</Btn>
-        <LinkBtn kind="secondary" href="/app/whatsapp">Overview</LinkBtn>
       </PageHead>
       {msg && <p className="wa-ok" role="status">{msg}</p>}
       {!st ? <SkelBlock lines={6} /> : (

@@ -153,7 +153,7 @@ describe("Sending limits, the message log and editing a template in Meta", () =>
     expect(mine.total).toBe(1);
     expect(mine.rows[0]).toMatchObject({ peer: "919876543211", templateName: "invoice" });
     expect((await api.call<{ total: number }>("GET", `${W()}/messages?status=failed&q=zzzz-nobody`, { token: o.token })).body.total).toBe(0);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10); // days are counted in India time
     expect((await api.call<{ total: number }>("GET", `${W()}/messages?from=${today}&to=${today}`, { token: o.token })).body.total).toBeGreaterThan(0);
     expect((await api.call<{ total: number }>("GET", `${W()}/messages?from=2020-01-01&to=2020-01-02`, { token: o.token })).body.total).toBe(0);
     expect((await api.call("GET", `${W(other)}/messages`, { token: other.token })).body.total).toBe(0); // another team sees nothing

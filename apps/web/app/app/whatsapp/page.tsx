@@ -35,11 +35,6 @@ export default function WhatsApp() {
         <Kpi tone="purple" label="Number quality" value={q ? <Chip tone={q === "GREEN" ? "green" : q === "YELLOW" ? "yellow" : q === "RED" ? "red" : "grey"}>{q === "GREEN" ? "Good" : q === "YELLOW" ? "Medium" : q === "RED" ? "Poor" : "Not known"}</Chip> : "…"} note={hl?.tierLabel ? `Meta allows ${hl.tierLabel}` : ""} />
       </div>
       {st?.connected && (
-        <ul className="wa-nav" aria-label="WhatsApp tools">
-          {([["/app/whatsapp/templates", "Templates", "Import from Meta, edit and send"], ["/app/whatsapp/log", "Message log", "Every message, customer and failure reason"], ["/app/whatsapp/broadcast", "Broadcasts", "One message to many customers"], ["/app/whatsapp/automation", "Automatic messages", "Bills, payments, reminders"]] as const).map(([h, t, d]) => (
-            <li key={h}><Link href={h} className="wa-navc"><b>{t}</b><span>{d}</span></Link></li>))}
-        </ul>)}
-      {st?.connected && (
         <div className="wa-two">
           <Card title="Sending limits" sub="Slow, steady sending keeps your number safe with Meta. Messages over a limit wait and go out automatically.">
             {!us ? <SkelBlock lines={3} /> : (

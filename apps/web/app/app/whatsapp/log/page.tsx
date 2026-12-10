@@ -25,7 +25,6 @@ export default function MessageLog() {
   return (
     <>
       <PageHead title="Message log" sub="Every WhatsApp message we sent, to whom, and why it failed" crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }, { label: "Message log" }]}>
-        <LinkBtn kind="secondary" href="/app/whatsapp/templates">Templates</LinkBtn>
       </PageHead>
       <div className="kpis">
         <Kpi tone="blue" label="Messages (this filter)" value={data ? String(data.total) : "…"} />

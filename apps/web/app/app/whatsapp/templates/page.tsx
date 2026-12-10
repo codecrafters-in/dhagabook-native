@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { STARTER_TEMPLATES, templateEditableHere, templateVarCount, whatsappNumber, type WhatsappTemplate } from "@dhagabook/shared";
 import { whatsapp } from "../../../lib/api";
 import { Btn, Card, Chip, Empty, Input, LinkBtn, PageHead, SearchBox, SkelBlock, TabsBar } from "../../../components/ds";
@@ -51,8 +51,9 @@ export default function Templates() {
   const [list, setList] = useState<WhatsappTemplate[] | null>(null);
   const [edit, setEdit] = useState<{ id?: string; d: Draft; meta?: boolean } | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const seenTab = useRef(false);
   const [busy, setBusy] = useState(""), [tab, setTab] = useState("all"), [q, setQ] = useState(""), [sendId, setSendId] = useState("");
-  const load = useCallback(() => whatsapp.templates(tid).then(setList, () => setList([])), [tid]);
+  const load = useCallback(() => whatsapp.templates(tid).then((l) => { setList(l); setTab((t) => (t === "all" && !seenTab.current && l.some((x) => x.status === "approved") ? "approved" : t)); seenTab.current = true; }, () => setList([])), [tid]);
   useEffect(() => { void load(); }, [load]);
   const say = (ok: boolean, text: string) => setMsg({ ok, text });
   const fail = (e: unknown) => say(false, e instanceof Error ? e.message : "Something went wrong");
@@ -104,7 +105,6 @@ export default function Templates() {
       <PageHead title="Templates" sub="Pre-approved messages for bills, reminders and offers">
         <Btn busy={busy === "sync"} kind="secondary" onClick={() => act("sync", async () => { const r = await whatsapp.syncTemplates(tid); if (r.error) throw new Error(r.error); return `Found ${r.found} in Meta${r.added ? `, ${r.added} new here` : ""}. ${r.usable} can be used now.`; })}>Import from Meta</Btn>
         <Btn onClick={() => { setMsg(null); setEdit({ d: BLANK }); }}>New template</Btn>
-        <LinkBtn kind="secondary" href="/app/whatsapp">Overview</LinkBtn>
       </PageHead>
       {msg && <p className={msg.ok ? "wa-ok" : "ch-err"} role="alert">{msg.text}</p>}
       {!list ? <SkelBlock lines={5} /> : (

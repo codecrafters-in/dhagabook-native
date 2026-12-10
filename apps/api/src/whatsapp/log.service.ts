@@ -13,8 +13,8 @@ export class WhatsappLogService {
     const add = (sql: string, v: unknown) => { a.push(v); w.push(sql.replace("?", `$${a.length}`)); };
     if (q.status === "failed") w.push("m.status = 'failed'"); else if (q.status === "sent") w.push("m.status <> 'failed'");
     if (q.template) add("m.template_name = ?", q.template);
-    if (q.from) add("m.created_at >= ?::date", q.from);
-    if (q.to) add("m.created_at < (?::date + 1)", q.to);
+    if (q.from) add("(m.created_at AT TIME ZONE 'Asia/Kolkata')::date >= ?::date", q.from);
+    if (q.to) add("(m.created_at AT TIME ZONE 'Asia/Kolkata')::date <= ?::date", q.to);
     if (q.q) { a.push(`%${q.q}%`); const i = a.length; w.push(`(coalesce(pp.name, '') ILIKE $${i} OR m.peer LIKE $${i} OR m.error ILIKE $${i})`); }
     const where = w.join(" AND ");
     const from = "FROM whatsapp_messages m LEFT JOIN parties pp ON pp.id = m.party_id";
