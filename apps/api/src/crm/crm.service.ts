@@ -10,6 +10,9 @@ export class CrmService {
     return this.db.q<LeadRow>(`SELECT id, name, phone, source, interest, stage, owner_name AS "ownerName", note, to_char(created_at, 'YYYY-MM-DD') AS "createdAt" FROM leads ORDER BY created_at DESC, id DESC LIMIT 500`);
   }
   createLead(teamId: string, userId: string, b: object) { return insertRow(this.db, "leads", teamId, { ...b, createdBy: userId }); }
+  /** Follow-ups made for the lead stay, just no longer tied to it. */
+  async deleteLead(id: string) { await this.db.q("UPDATE followups SET lead_id = NULL WHERE lead_id = $1", [id]); await this.db.q("DELETE FROM leads WHERE id = $1", [id]); }
+  async deleteFollowup(id: string) { await this.db.q("DELETE FROM followups WHERE id = $1", [id]); }
   updateLead(id: string, b: object) { return updateRow(this.db, "leads", id, b); }
 
   followups(): Promise<FollowupRow[]> {

@@ -164,6 +164,20 @@ describe("HR", () => {
 });
 
 describe("CRM", () => {
+  it("a lead and a follow-up can be deleted; the follow-up of a deleted lead stays; another team gets 404", async () => {
+    const lead = await call("POST", "/leads", { name: "Delete Me Traders", phone: "9876500011" });
+    const fu = await call("POST", "/followups", { partyName: "Delete Me Traders", leadId: lead.body.id, dueAt: "2026-12-09T15:00:00Z", about: "Call back" });
+    const fu2 = await call("POST", "/followups", { partyName: "Other", dueAt: "2026-12-09T16:00:00Z", about: "Remove me" });
+    expect((await call("DELETE", `/leads/${lead.body.id}`, undefined, other)).status).toBe(404);
+    expect((await call("DELETE", `/followups/${fu2.body.id}`, undefined, other)).status).toBe(404);
+    expect((await call("DELETE", `/leads/${lead.body.id}`)).status).toBe(204);
+    expect((await call("GET", "/leads")).body.some((l: { id: string }) => l.id === lead.body.id)).toBe(false);
+    expect((await call("GET", "/followups")).body.some((f: { id: string }) => f.id === fu.body.id)).toBe(true);
+    expect((await call("DELETE", `/followups/${fu2.body.id}`)).status).toBe(204);
+    expect((await call("GET", "/followups")).body.some((f: { id: string }) => f.id === fu2.body.id)).toBe(false);
+    expect((await call("DELETE", `/followups/${fu2.body.id}`)).status).toBe(404);
+  });
+
   it("leads and follow-ups: create, edit stage, mark done; follow-up needs a real lead", async () => {
     const lead = await call("POST", "/leads", { name: "Fashion Hub", phone: "9876500000", source: "Walk-in", interest: "Poplin 2,000 m" }, sales);
     expect(lead.status).toBe(201);

@@ -4,7 +4,7 @@ import { LEAD_STAGES, type LeadRow } from "@dhagabook/shared";
 import { Avatar, Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
 import { crm } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, Err, ExportPrint, FSel, Modal, RowMenu, dmy, errMsg, exportRows, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, ConfirmDelete, Err, ExportPrint, FSel, Modal, RowMenu, dmy, errMsg, exportRows, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "open" | "won" | "lost" | "all";
 const TONE = { new: "blue", contacted: "yellow", quote: "purple", won: "green", lost: "grey" } as const;
@@ -15,7 +15,7 @@ export default function Leads() {
   const { data, error, reload } = useLoad(() => crm.leads(s.team.id), [s.team.id]);
   const [tab, setTab] = useState<Tab>("open"), [q, setQ] = useState(""), [owner, setOwner] = useState(""), [src, setSrc] = useState("");
   const { sel, toggle, all } = useSelection();
-  const [edit, setEdit] = useState<LeadRow | "new" | null>(null);
+  const [edit, setEdit] = useState<LeadRow | "new" | null>(null), [del, setDel] = useState<LeadRow | null>(null);
   const rows = data ?? [];
   const shown = useMemo(() => rows.filter((r) => (tab === "all" || (tab === "open" ? !["won", "lost"].includes(r.stage) : r.stage === tab)) && (!owner || r.ownerName === owner) && (!src || r.source === src) && (!q || `${r.name} ${r.phone}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, owner, src, q]);
   const n = (st: string) => rows.filter((r) => r.stage === st).length;
@@ -42,11 +42,12 @@ export default function Leads() {
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b"><span className="cellp"><Avatar name={r.name} />{r.name}</span></td><td>{r.phone}</td><td>{r.source}</td><td>{r.interest}</td><td>{r.ownerName}</td><td>{dmy(r.createdAt)}</td>
               <td><Chip tone={TONE[r.stage]}>{LABEL[r.stage]}</Chip></td>
-              <td className="r">{s.can("crm", "edit") && <RowMenu items={[{ label: "Edit", onClick: () => setEdit(r) }, ...LEAD_STAGES.filter((x) => x !== r.stage).map((x) => ({ label: `Move to ${LABEL[x]}`, onClick: () => void crm.setLead(s.team.id, r.id, { stage: x }).then(reload) }))]} />}</td>
+              <td className="r">{(s.can("crm", "edit") || s.can("crm", "delete")) && <RowMenu items={[...(s.can("crm", "edit") ? [{ label: "Edit", onClick: () => setEdit(r) }] : []), ...LEAD_STAGES.filter((x) => x !== r.stage).map((x) => ({ label: `Move to ${LABEL[x]}`, onClick: () => void crm.setLead(s.team.id, r.id, { stage: x }).then(reload) })).filter(() => s.can("crm", "edit")), ...(s.can("crm", "delete") ? [{ label: "Delete lead", danger: true, onClick: () => setDel(r) }] : [])]} />}</td>
             </tr>
           ))}
         </Tbl>
       )}
+      {del && <ConfirmDelete title={`Delete ${del.name}?`} text="The lead is removed. Follow-ups made for this lead stay, but are no longer linked to it." onClose={() => setDel(null)} onConfirm={async () => { await crm.deleteLead(s.team.id, del.id); setDel(null); await reload(); }} />}
       {edit && <LeadForm row={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}
     </>
   );

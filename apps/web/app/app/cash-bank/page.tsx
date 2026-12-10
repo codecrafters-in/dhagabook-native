@@ -4,7 +4,7 @@ import type { AccountBalance, BankEntry, PartyListItem } from "@dhagabook/shared
 import { ApiError, parties, payments } from "../../lib/api";
 import { parseCsv } from "../../lib/csv";
 import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl } from "../../components/ds";
-import { Modal, ModalActions, Pick, dmy, rs, today } from "../../components/acct-ui";
+import { Modal, ModalActions, Pick, RowMenu, dmy, rs, today } from "../../components/acct-ui";
 import { useSession } from "../session";
 
 const TONES = ["green", "blue", "purple", "orange", "yellow"] as const;
@@ -36,6 +36,30 @@ function AddAccount({ onClose, onDone }: { onClose: () => void; onDone: () => vo
         <Input label="Last 4 digits" value={f.last4} maxLength={4} inputMode="numeric" onChange={(e) => up("last4", e.target.value.replace(/\D/g, ""))} />
         <Input label="Note" value={f.note} maxLength={60} onChange={(e) => up("note", e.target.value)} placeholder="Shop counter" />
       </div>
+      {error && <p className="err" role="alert">{error}</p>}
+    </Modal>
+  );
+}
+
+function Rename({ a, onClose, onDone }: { a: AccountBalance; onClose: () => void; onDone: () => void }) {
+  const s = useSession();
+  const [v, setV] = useState(a.name), [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
+  async function save() { if (!v.trim()) return setError("Enter a name"); setBusy(true); try { await parties.updateAccount(s.team.id, a.id, { name: v.trim() }); onDone(); } catch (e) { setError(fail(e, "Could not save.")); setBusy(false); } }
+  return (
+    <Modal title={`Rename ${a.name}`} onClose={onClose} footer={<ModalActions onCancel={onClose} save="Save" busy={busy} onSave={save} />}>
+      <Input label="Name" value={v} maxLength={80} onChange={(e) => setV(e.target.value)} />
+      {error && <p className="err" role="alert">{error}</p>}
+    </Modal>
+  );
+}
+
+function DeleteAccount({ a, onClose, onDone }: { a: AccountBalance; onClose: () => void; onDone: () => void }) {
+  const s = useSession();
+  const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
+  async function go() { setBusy(true); try { await parties.removeAccount(s.team.id, a.id); onDone(); } catch (e) { setError(fail(e, "Could not delete.")); setBusy(false); } }
+  return (
+    <Modal title={`Delete ${a.name}?`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Keep it</Btn><Btn kind="danger" busy={busy} onClick={() => void go()}>Delete</Btn></>}>
+      <p style={{ margin: 0 }}>An account with no entries is removed. If it has entries you can archive it instead (it stops showing in lists, the history stays).</p>
       {error && <p className="err" role="alert">{error}</p>}
     </Modal>
   );
@@ -101,6 +125,7 @@ export default function CashBank() {
   const s = useSession();
   const [accs, setAccs] = useState<AccountBalance[] | null>(null), [entries, setEntries] = useState<BankEntry[]>([]), [error, setError] = useState<string>();
   const [modal, setModal] = useState<"add" | "transfer" | "import" | null>(null), [pick, setPick] = useState<BankEntry | null>(null);
+  const [rename, setRename] = useState<AccountBalance | null>(null), [drop, setDrop] = useState<AccountBalance | null>(null);
   const load = useCallback(() => {
     payments.balances(s.team.id).then(setAccs, (e) => setError(fail(e, "Could not load accounts.")));
     payments.bankEntries(s.team.id).then(setEntries, () => undefined);
@@ -129,6 +154,16 @@ export default function CashBank() {
           <Kpi key={a.id} tone={TONES[i % TONES.length]!} label={name(a)} value={rs(a.balance)} note={a.kind === "cash" ? (a.note || "Cash in hand") : a.lastMatchedAt ? `Last matched ${dmy(a.lastMatchedAt)}` : "Not matched yet"} />
         ))}
       </div>
+      {accs && accs.length > 0 && (edit || s.can("payments", "delete")) && (
+        <Card title="Manage accounts">
+          <Tbl min={520} head={[{ label: "Account" }, { label: "Type" }, { label: "Balance", right: true }, { label: <span className="sr">Actions</span>, w: 56 }]}>
+            {sorted.map((a) => (
+              <tr key={a.id}><td className="b">{name(a)}</td><td>{a.kind === "cash" ? "Cash" : "Bank"}</td><td className="r">{rs(a.balance)}</td>
+                <td className="r"><RowMenu items={[...(edit ? [{ label: "Rename", onClick: () => setRename(a) }, { label: "Archive", onClick: () => void parties.updateAccount(s.team.id, a.id, { archived: true }).then(load, (e) => setError(fail(e))) }] : []), ...(s.can("payments", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop(a) }] : [])]} /></td></tr>
+            ))}
+          </Tbl>
+        </Card>
+      )}
       <Card title="Bank entries to match" action={create && banks.length > 0 ? <Btn kind="secondary" icon="upload" onClick={() => setModal("import")}>Import statement</Btn> : undefined}>
         <Tbl min={640} head={[{ label: "Date" }, { label: "Bank text" }, { label: "Amount", right: true }, { label: "Match with" }]}>
           {entries.length === 0 ? <tr><td colSpan={4}><Empty>Nothing to match. Import a bank statement to start.</Empty></td></tr> : entries.map((e) => (
@@ -138,6 +173,8 @@ export default function CashBank() {
           ))}
         </Tbl>
       </Card>
+      {rename && <Rename a={rename} onClose={() => setRename(null)} onDone={() => { setRename(null); load(); }} />}
+      {drop && <DeleteAccount a={drop} onClose={() => setDrop(null)} onDone={() => { setDrop(null); load(); }} />}
       {modal === "add" && <AddAccount onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />}
       {modal === "transfer" && accs && <Transfer accounts={accs} onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />}
       {modal === "import" && <Import accounts={banks} onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />}
