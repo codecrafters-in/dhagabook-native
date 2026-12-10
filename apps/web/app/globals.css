@@ -1336,7 +1336,7 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 
 /* a document (invoice, quotation, order...) prints as the paper only, with even margins */
 @media print{
- main:has(.sl-inv) :not(:has(.sl-inv)):not(.sl-inv *){display:none!important}
+ main:has(.sl-inv) :not(:has(.sl-inv)):not(.sl-inv):not(.sl-inv *){display:none!important}
  main:has(.sl-inv) :has(.sl-inv){border:0!important;box-shadow:none!important;background:none!important;padding:0!important}
  .sl-inv{border:0!important;box-shadow:none!important;border-radius:0!important;padding:0!important}
  .print-root .print-page{padding:0!important}
