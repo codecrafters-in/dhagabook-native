@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { STARTER_TEMPLATES, templateEditableHere, templateVarCount, whatsappNumber, type WhatsappTemplate } from "@dhagabook/shared";
+import { STARTER_EQUIV, STARTER_TEMPLATES, templateEditableHere, templateVarCount, whatsappNumber, type WhatsappTemplate } from "@dhagabook/shared";
 import { whatsapp } from "../../../lib/api";
 import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, SkelBlock, TabsBar } from "../../../components/ds";
 import { TemplatePreview } from "../../../components/wa-preview";
@@ -78,7 +78,7 @@ export default function Templates() {
     const ex = Array.from({ length: Math.min(n, 10) }, (_, i) => d.examples[i] ?? "");
     return (
       <>
-        <PageHead title={edit.meta ? "Edit and send for approval" : edit.id ? "Edit template" : "New template"} sub="Messages you can send any time, even after 24 hours. Meta approves them first." />
+        <PageHead crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }, { href: "/app/whatsapp/templates", label: "Templates" }, { label: edit.id ? "Edit" : "New" }]} title={edit.meta ? "Edit and send for approval" : edit.id ? "Edit template" : "New template"} sub="Messages you can send any time, even after 24 hours. Meta approves them first." />
         <div className="wa-tform">
           <Card title="Message">
             <label className="fld">Name<span className="box"><input disabled={!!edit.meta} value={d.name} onChange={(e) => set({ name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_") })} placeholder="invoice_ready" maxLength={60} /></span><small className="hint">Small letters, numbers and underscores. Cannot change after Meta approves.</small></label>
@@ -102,7 +102,7 @@ export default function Templates() {
 
   return (
     <>
-      <PageHead title="Templates" sub="Pre-approved messages for bills, reminders and offers">
+      <PageHead crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }, { label: "Templates" }]} title="Templates" sub="Pre-approved messages for bills, reminders and offers">
         <Btn busy={busy === "sync"} kind="secondary" onClick={() => act("sync", async () => { const r = await whatsapp.syncTemplates(tid); if (r.error) throw new Error(r.error); return `Found ${r.found} in Meta${r.added ? `, ${r.added} new here` : ""}. ${r.usable} can be used now.`; })}>Import from Meta</Btn>
         <Btn onClick={() => { setMsg(null); setEdit({ d: BLANK }); }}>New template</Btn>
       </PageHead>
@@ -136,7 +136,7 @@ export default function Templates() {
           {list.length > 0 && !list.some((t) => t.status === "approved") && <p className="ch-win closed" role="status">No approved template yet. Made some in Meta? Press Import from Meta. Otherwise start from an example below and send it for approval.</p>}
           <Card title="Start from an example">
             <ul className="wa-starters">
-              {STARTER_TEMPLATES.filter((s) => !list.some((t) => t.name === s.t.name && t.language === s.t.language)).map((s) => (
+              {STARTER_TEMPLATES.filter((s) => !list.some((t) => t.name === s.t.name || (STARTER_EQUIV[s.t.name] ?? []).includes(t.name))).map((s) => (
                 <li key={s.t.name}><span><b>{s.title}</b><small className="hint">{s.t.category === "UTILITY" ? "Utility" : "Marketing"}</small></span><Btn kind="secondary" onClick={() => { setMsg(null); setEdit({ d: { ...s.t } }); }}>Use</Btn></li>))}
             </ul>
           </Card>

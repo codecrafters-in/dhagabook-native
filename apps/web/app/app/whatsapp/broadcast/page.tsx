@@ -14,7 +14,7 @@ export default function Broadcasts() {
   useEffect(() => { void whatsapp.broadcasts(tid).then(setList, () => setList([])); }, [tid]);
   return (
     <>
-      <PageHead title="Broadcasts" sub="Send one message to many customers, and see who got it">
+      <PageHead crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }, { label: "Broadcasts" }]} title="Broadcasts" sub="Send one message to many customers, and see who got it">
         <LinkBtn href="/app/whatsapp/broadcast/new">New broadcast</LinkBtn>
       </PageHead>
       {!list ? <SkelBlock lines={5} /> : list.length === 0 ? <Empty>No broadcast yet. Make one to tell your customers about new designs or an offer.</Empty> : (

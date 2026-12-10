@@ -150,3 +150,11 @@ export const WhatsappTemplateEditSchema = z.object({
 /** Can this template's words be changed from here? Not with a PDF/photo header (Meta needs a sample file) or a button link with a variable. */
 export const templateEditableHere = (t: Pick<WhatsappTemplate, "headerFormat" | "buttons" | "unsupported" | "status">): boolean =>
   !t.unsupported && (t.headerFormat === "NONE" || t.headerFormat === "TEXT" || t.headerFormat === undefined) && !(t.buttons ?? []).some((b) => b.type === "URL" && /\{\{\d\}\}/.test(b.url ?? "")) && t.status !== "pending";
+
+/** Names your existing (Odoo) templates use for what each starter does. If one of them is already imported, the starter is hidden. */
+export const STARTER_EQUIV: Record<string, string[]> = {
+  invoice_ready: ["invoice"], payment_received: ["payment_receipt"], payment_reminder: ["payment_reminder"], order_dispatched: ["sale_order_ship"],
+  quotation_ready: ["sale"], order_confirmed: ["sale"], delivery_done: ["delivery_confirmation"], order_ready: ["pos_order_ready"], checking_in: ["conversation_reviver"],
+};
+/** The template a document is sent with, by exact name. */
+export const DOC_TEMPLATE: Partial<Record<string, string[]>> = { invoice: ["invoice", "invoice_ready"], quotation: ["sale", "quotation_ready"], order: ["sale", "order_confirmed"] };

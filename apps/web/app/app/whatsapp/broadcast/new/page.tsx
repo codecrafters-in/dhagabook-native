@@ -32,7 +32,7 @@ export default function NewBroadcast() {
   }
   return (
     <>
-      <PageHead title="New broadcast" sub="Step 1: what to send and to whom. Step 2: review, then send or schedule."><LinkBtn kind="secondary" href="/app/whatsapp/broadcast">Cancel</LinkBtn></PageHead>
+      <PageHead crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }, { href: "/app/whatsapp/broadcast", label: "Broadcasts" }, { label: "New" }]} title="New broadcast" sub="Step 1: what to send and to whom. Step 2: review, then send or schedule."><LinkBtn kind="secondary" href="/app/whatsapp/broadcast">Cancel</LinkBtn></PageHead>
       {!tpls ? <SkelBlock lines={6} /> : (
         <div className="wa-tform">
           <div style={{ display: "grid", gap: 16 }}>
