@@ -13,7 +13,7 @@ import type { Ctx } from "../sales/sales.service";
 
 const uuid = new ParseUUIDPipe();
 const today = () => istToday();
-const Decision = z.object({ status: z.enum(["approved", "rejected", "cancelled"]) });
+const Decision = z.object({ status: z.enum(["approved", "rejected", "cancelled", "pending"]) });
 const ctx = (r: AuthedRequest): Ctx => ({ userId: r.auth.userId, teamId: r.auth.teamId!, ch: !!r.auth.ch, chManager: !!r.auth.chManager });
 const LeaveEdit = z.object({ type: z.enum(["casual", "sick", "earned", "unpaid"]).optional(), fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), reason: z.string().max(200).optional() });
 const monthOf = (m?: string) => parse(MonthSchema, m ?? today().slice(0, 7));

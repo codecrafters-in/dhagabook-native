@@ -17,7 +17,7 @@ export default function Leave() {
   const [edit, setEdit] = useState<LeaveRow | "new" | null>(null);
   const rows = data ?? [];
   const shown = useMemo(() => rows.filter((r) => (tab === "rejected" ? r.status === "rejected" || r.status === "cancelled" : r.status === tab) && (!who || r.name === who) && r.fromDate.startsWith(year) && (!q || r.name.toLowerCase().includes(q.toLowerCase()))), [rows, tab, who, year, q]);
-  const decide = async (id: string, st: "approved" | "rejected" | "cancelled") => { try { await hr.decide(s.team.id, id, st); await reload(); } catch (e) { setErr(errMsg(e)); } };
+  const decide = async (id: string, st: "approved" | "rejected" | "cancelled" | "pending") => { try { await hr.decide(s.team.id, id, st); await reload(); } catch (e) { setErr(errMsg(e)); } };
   const y = +todayIso().slice(0, 4);
   const used = who ? LEAVE_TYPES.map((t) => [t, rows.filter((r) => r.name === who && r.status === "approved" && r.type === t && r.fromDate.startsWith(year)).reduce((n, r) => n + r.days, 0)] as const).filter(([, n]) => n > 0) : [];
   return (
@@ -37,7 +37,7 @@ export default function Leave() {
           {shown.map((r) => (
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b">{r.name}</td><td>{cap(r.type)}</td><td>{dm(r.fromDate)}</td><td>{dm(r.toDate)}</td><td className="r">{r.days}</td><td>{r.reason}{r.status === "cancelled" ? " (cancelled)" : ""}</td>
-              <td style={{ whiteSpace: "nowrap" }}>{r.status === "pending" && s.can("hr", "edit") && <><button type="button" className="xt-act" onClick={() => void decide(r.id, "approved")}>Approve</button> <button type="button" className="xt-act" onClick={() => void decide(r.id, "rejected")}>Reject</button></>}{r.status === "approved" && s.can("hr", "edit") && <button type="button" className="xt-act" onClick={() => void decide(r.id, "cancelled")}>Cancel leave</button>}</td>
+              <td style={{ whiteSpace: "nowrap" }}>{r.status === "pending" && s.can("hr", "edit") && <><button type="button" className="xt-act" onClick={() => void decide(r.id, "approved")}>Approve</button> <button type="button" className="xt-act" onClick={() => void decide(r.id, "rejected")}>Reject</button></>}{r.status === "approved" && s.can("hr", "edit") && <button type="button" className="xt-act" onClick={() => void decide(r.id, "cancelled")}>Cancel leave</button>}{r.status === "rejected" && s.can("hr", "edit") && <button type="button" className="xt-act" onClick={() => void decide(r.id, "pending")}>Reconsider</button>}</td>
               <td className="r">{r.status === "pending" && s.can("hr", "edit") && <RowMenu items={[{ label: "Edit", onClick: () => setEdit(r) }]} />}</td>
             </tr>
           ))}
