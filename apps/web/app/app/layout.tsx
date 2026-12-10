@@ -34,6 +34,9 @@ export default function Shell({ children }: { children: ReactNode }) {
     }
   }, [r]);
   useEffect(() => { if (!tokens.get()) r.replace("/login"); else void load(); }, [r, load]);
+  // An employee login is for punching in and out only: everything else is out of reach, so send them to their own screen.
+  const isEmployee = raw?.list.find((t) => t.id === raw.teamId)?.role === "employee";
+  useEffect(() => { if (isEmployee && path !== "/app/my-attendance" && !path.startsWith("/app/profile")) r.replace("/app/my-attendance"); }, [isEmployee, path, r]);
 
   const create = useSubmit(async () => { await teams.create(name); await load(); });
 

@@ -1,4 +1,4 @@
-import type { AttendanceGrid, BomRow, EInvoiceList, EmployeeList, EWayBillList, EWayInvoiceOption, FollowupRow, Gstr1, Gstr3b, HsnSummary, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow } from "@dhagabook/shared";
+import type { PunchPhoto, AttendanceGrid, EmployeeLog, MyDay, TodayRow, BomRow, EInvoiceList, EmployeeList, EWayBillList, EWayInvoiceOption, FollowupRow, Gstr1, Gstr3b, HsnSummary, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow } from "@dhagabook/shared";
 import { api } from "./api";
 
 /** Client for the GST, production, HR and CRM modules. Every call is for the active team. */
@@ -34,6 +34,17 @@ export const hr = {
   addEmployee: (tid: string, b: object) => send(tid, "/employees", b),
   setEmployee: (tid: string, id: string, b: object) => send(tid, `/employees/${id}`, b, "PATCH"),
   deleteEmployee: (tid: string, id: string) => api(t(tid, `/employees/${id}`), { auth: true, method: "DELETE" }),
+  setLogin: (tid: string, id: string, b: { email: string; password: string }) => send(tid, `/employees/${id}/login`, b, "PUT"),
+  removeLogin: (tid: string, id: string) => api(t(tid, `/employees/${id}/login`), { auth: true, method: "DELETE" }),
+  setPin: (tid: string, id: string, pin: string) => send(tid, `/employees/${id}/pin`, { pin }, "PUT"),
+  link: (tid: string) => get<{ key: string | null }>(tid, "/punch-link"),
+  newLink: (tid: string) => send<{ key: string }>(tid, "/punch-link", {}),
+  stopLink: (tid: string) => api(t(tid, "/punch-link"), { auth: true, method: "DELETE" }),
+  photos: (tid: string, id: string, day: string) => get<PunchPhoto[]>(tid, `/employees/${id}/punch-photos?day=${day}`),
+  employeeLog: (tid: string, id: string, month: string) => get<EmployeeLog>(tid, `/employees/${id}/attendance-log?month=${month}`),
+  board: (tid: string) => get<TodayRow[]>(tid, "/attendance/today"),
+  myDay: (tid: string) => get<MyDay>(tid, "/me/attendance"),
+  punch: (tid: string, kind: string) => send<MyDay>(tid, "/me/attendance/punch", { kind }),
   attendance: (tid: string, month: string) => get<AttendanceGrid>(tid, `/attendance?month=${month}`),
   mark: (tid: string, b: { employeeId: string; date: string; mark: string | null }) => send(tid, "/attendance", b, "PUT"),
   markToday: (tid: string) => send<{ marked: number }>(tid, "/attendance/mark-today", {}),

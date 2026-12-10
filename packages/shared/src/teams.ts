@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { EmailSchema } from "./auth";
 
-export const ROLES = ["owner", "manager", "salesperson", "accountant", "staff"] as const;
+export const ROLES = ["owner", "manager", "salesperson", "accountant", "staff", "employee"] as const;
 export type Role = (typeof ROLES)[number];
 export const RoleSchema = z.enum(ROLES);
 
 export const CreateTeamSchema = z.object({ name: z.string().trim().min(2).max(100) });
-export const InviteSchema = z.object({ email: EmailSchema, role: RoleSchema.exclude(["owner"]).default("staff") });
+export const InviteSchema = z.object({ email: EmailSchema, role: RoleSchema.exclude(["owner", "employee"]).default("staff") });
 export const AcceptInviteSchema = z.object({ token: z.string().min(20).max(200) });
 
 /** ch / chManager: the CH (cash book) rights of this member in this team. Owners have both. */
@@ -14,7 +14,7 @@ export interface TeamSummary { id: string; name: string; role: Role; ch: boolean
 export interface MemberInfo { userId: string; name: string; email: string; role: Role; chAccess: boolean; chManager: boolean }
 
 /** Names shown to people (the stored value stays lower case). */
-export const ROLE_LABEL: Record<Role, string> = { owner: "Owner", manager: "Manager", accountant: "Accountant", salesperson: "Salesman", staff: "Godown keeper" };
+export const ROLE_LABEL: Record<Role, string> = { owner: "Owner", manager: "Manager", accountant: "Accountant", salesperson: "Salesman", staff: "Godown keeper", employee: "Employee" };
 /** What each role can do, in a sentence, shown next to the role picker. */
 export const ROLE_INFO: Record<Role, string> = {
   owner: "Everything, including team and settings.",
@@ -22,5 +22,6 @@ export const ROLE_INFO: Record<Role, string> = {
   salesperson: "Sales, customers, products, follow-ups. Can see stock and reports. Cannot delete or see purchase.",
   accountant: "Payments, purchase, reports and GST. Can view sales and stock.",
   staff: "Stock, goods in and out. Can view products and customers.",
+  employee: "Only their own attendance: punch in, break, punch out.",
 };
 export interface PendingInvite { id: string; email: string; role: Exclude<Role, "owner">; expiresAt: string }

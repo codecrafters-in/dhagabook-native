@@ -14,6 +14,8 @@ test("employees, attendance, leave and payroll", async ({ page }) => {
   let put = "";
   await page.route("**/teams/t1/attendance?*", (r) => r.fulfill({ json: { month: "2026-12", days: 31, employees: [{ id: "e1", name: "Ravi Patel", marks: { "1": "P" }, total: 1 }] } }));
   await page.route("**/teams/t1/attendance", (r) => { put = r.request().postData() ?? ""; return r.fulfill({ status: 204, body: "" }); });
+  await page.route("**/teams/t1/attendance/today", (r) => r.fulfill({ json: [{ id: "e1", name: "Ravi Patel", mark: "P", status: "working", inAt: "09:05", outAt: null, breakMin: 0, workedMin: 120, hasLogin: true }] }));
+  await page.route("**/teams/t1/punch-link", (r) => r.fulfill({ json: { key: "abc123" } }));
   await page.goto("/app/attendance");
   await page.getByRole("button", { name: /Ravi Patel, 1 .*Present/ }).click();
   await expect.poll(() => put).toContain('"mark":"L"');

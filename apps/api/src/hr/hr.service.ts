@@ -1,8 +1,10 @@
-import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { istToday } from "../today";
+import { hashPassword, randomToken, verifyPassword } from "../auth/crypto";
 import { PaymentsService } from "../payments/payments.service";
 import type { Ctx } from "../sales/sales.service";
-import type { AttendanceGrid, EmployeeList, EmployeeRow, LeaveRow, PayrollView } from "@dhagabook/shared";
+import type { AttendanceGrid, DayLog, DayStatus, EmployeeList, EmployeeLog, EmployeeRow, LeaveRow, MyDay, PayrollView, PublicPunchPage, PunchPhoto, TodayRow } from "@dhagabook/shared";
+import type { PUNCH_KINDS } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { insertRow, updateRow } from "../common/rows";
 
@@ -20,7 +22,7 @@ export class HrService {
   }
 
   async employees(today: string): Promise<EmployeeList> {
-    const rows = await this.db.q<EmployeeRow>(`SELECT e.id, e.name, e.role, e.place, e.phone, to_char(e.joined_on, 'YYYY-MM-DD') AS "joinedOn", e.basic::float8 AS basic, e.advance::float8 AS advance, e.active,
+    const rows = await this.db.q<EmployeeRow>(`SELECT (SELECT u.email FROM users u WHERE u.id = e.user_id) AS "loginEmail", e.pin_hash IS NOT NULL AS "hasPin", e.id, e.name, e.role, e.place, e.phone, to_char(e.joined_on, 'YYYY-MM-DD') AS "joinedOn", e.basic::float8 AS basic, e.advance::float8 AS advance, e.active,
         CASE WHEN NOT e.active THEN 'unmarked' WHEN EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND $1::date BETWEEN l.from_date AND l.to_date) THEN 'leave'
           ELSE coalesce((SELECT CASE a.mark WHEN 'P' THEN 'present' WHEN 'L' THEN 'leave' WHEN 'W' THEN 'off' ELSE 'absent' END FROM attendance a WHERE a.employee_id = e.id AND a.day = $1::date), 'unmarked') END AS today
       FROM employees e ORDER BY e.active DESC, e.name LIMIT 1000`, [today]);
@@ -30,8 +32,148 @@ export class HrService {
   createEmployee(teamId: string, userId: string, b: object) { return insertRow(this.db, "employees", teamId, { ...b, createdBy: userId }); }
   updateEmployee(id: string, b: object) { return updateRow(this.db, "employees", id, b); }
 
+
+  // ---------- employee login, punches and breaks ----------
+  /** Give an employee a login (or reset the password). They get the Employee role: only their own attendance. */
+  async setLogin(teamId: string, id: string, email: string, password: string) {
+    const e = (await this.db.one<{ name: string; user_id: string | null }>("SELECT name, user_id FROM employees WHERE id = $1 FOR UPDATE", [id]))!;
+    const hash = await hashPassword(password);
+    if (e.user_id) {
+      if (await this.db.one("SELECT 1 FROM users WHERE lower(email) = $1 AND id <> $2", [email, e.user_id])) throw new ConflictException("That email already has an account");
+      await this.db.q("UPDATE users SET email = $2, password_hash = $3, failed_logins = 0, locked_until = NULL WHERE id = $1", [e.user_id, email, hash]);
+      await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL", [e.user_id]);
+      return;
+    }
+    if (await this.db.one("SELECT 1 FROM users WHERE lower(email) = $1", [email])) throw new ConflictException("That email already has an account. Use a different email for this employee.");
+    const u = (await this.db.one<{ id: string }>("INSERT INTO users (email, name, password_hash, email_verified_at) VALUES ($1, $2, $3, now()) RETURNING id", [email, e.name, hash]))!;
+    await this.db.q("INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, 'employee')", [teamId, u.id]);
+    await this.db.q("UPDATE employees SET user_id = $2 WHERE id = $1", [id, u.id]);
+  }
+  /** Take the login away: they can no longer sign in to this team. Their attendance history stays. */
+  async removeLogin(id: string) {
+    const e = await this.db.one<{ user_id: string | null }>("SELECT user_id FROM employees WHERE id = $1", [id]);
+    if (!e?.user_id) return;
+    await this.db.q("DELETE FROM team_members WHERE user_id = $1 AND role = 'employee'", [e.user_id]);
+    await this.db.q("UPDATE employees SET user_id = NULL WHERE id = $1", [id]);
+  }
+
+  private summarize(ev: { kind: string; at: Date }[], now: Date) {
+    let inAt: Date | null = null, outAt: Date | null = null, brk = 0, bs: Date | null = null;
+    for (const e of ev) {
+      if (e.kind === "in") inAt ??= e.at;
+      else if (e.kind === "break_start") bs = e.at;
+      else if (e.kind === "break_end" && bs) { brk += e.at.getTime() - bs.getTime(); bs = null; }
+      else if (e.kind === "out") outAt = e.at;
+    }
+    const end = outAt ?? now;
+    if (bs && !outAt) brk += end.getTime() - bs.getTime();
+    const worked = inAt ? Math.max(end.getTime() - inAt.getTime() - brk, 0) : 0;
+    const last = ev.at(-1);
+    const status: DayStatus = !inAt ? "not_in" : outAt ? "out" : bs ? "on_break" : "working";
+    return { inAt, outAt, breakMin: Math.round(brk / 60000), workedMin: Math.round(worked / 60000), status, since: last ? last.at.toISOString() : null };
+  }
+  private static hm(d: Date | null) { return d ? d.toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) : null; }
+
+  /** Every punch of a month grouped by day, with the attendance mark beside it. */
+  async dayLog(employeeId: string, month: string): Promise<{ daysPresent: number; workedMin: number; rows: DayLog[] }> {
+    const ev = await this.db.q<{ day: string; kind: string; at: Date }>("SELECT to_char(day,'YYYY-MM-DD') AS day, kind, at FROM attendance_events WHERE employee_id = $1 AND to_char(day,'YYYY-MM') = $2 ORDER BY at", [employeeId, month]);
+    const marks = await this.db.q<{ day: string; mark: string }>("SELECT to_char(day,'YYYY-MM-DD') AS day, mark FROM attendance WHERE employee_id = $1 AND to_char(day,'YYYY-MM') = $2", [employeeId, month]);
+    const byDay = new Map<string, { kind: string; at: Date }[]>();
+    for (const e of ev) byDay.set(e.day, [...(byDay.get(e.day) ?? []), e]);
+    const days = new Set([...byDay.keys(), ...marks.map((m) => m.day)]);
+    const now = new Date();
+    const rows = [...days].sort().reverse().map((date) => {
+      const x = this.summarize(byDay.get(date) ?? [], now);
+      return { date, mark: marks.find((m) => m.day === date)?.mark ?? "", inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin };
+    });
+    return { daysPresent: marks.filter((m) => m.mark === "P").length, workedMin: rows.reduce((t, r) => t + r.workedMin, 0), rows };
+  }
+  async employeeLog(id: string, month: string): Promise<EmployeeLog> {
+    const e = (await this.db.one<{ id: string; name: string; email: string | null; pin: boolean }>("SELECT e.id, e.name, e.pin_hash IS NOT NULL AS pin, (SELECT u.email FROM users u WHERE u.id = e.user_id) AS email FROM employees e WHERE e.id = $1", [id]))!;
+    return { employee: { id: e.id, name: e.name, loginEmail: e.email, hasPin: e.pin }, month, ...(await this.dayLog(id, month)) };
+  }
+
+  /** The owner's board: who is in, on a break or gone home right now. */
+  async todayBoard(): Promise<TodayRow[]> {
+    const day = istToday();
+    const emps = await this.db.q<{ id: string; name: string; has_login: boolean; mark: string | null; leave: boolean }>(
+      `SELECT e.id, e.name, e.user_id IS NOT NULL AS has_login, (SELECT a.mark FROM attendance a WHERE a.employee_id = e.id AND a.day = $1::date) AS mark,
+              EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND $1::date BETWEEN l.from_date AND l.to_date) AS leave
+       FROM employees e WHERE e.active ORDER BY e.name`, [day]);
+    const ev = await this.db.q<{ employee_id: string; kind: string; at: Date }>("SELECT employee_id, kind, at FROM attendance_events WHERE day = $1::date ORDER BY at", [day]);
+    const now = new Date();
+    return emps.map((e) => {
+      const x = this.summarize(ev.filter((v) => v.employee_id === e.id), now);
+      return { id: e.id, name: e.name, mark: e.mark ?? "", status: e.leave || e.mark === "L" ? "leave" : x.status, inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin, hasLogin: e.has_login };
+    });
+  }
+
+  private async myEmployee(userId: string) {
+    const e = await this.db.one<{ id: string; name: string }>("SELECT id, name FROM employees WHERE user_id = $1 AND active", [userId]);
+    if (!e) throw new NotFoundException("No employee profile is linked to this login");
+    return e;
+  }
+  async myDay(userId: string): Promise<MyDay> { return this.dayFor(await this.myEmployee(userId)); }
+  async dayFor(e: { id: string; name: string }): Promise<MyDay> {
+    const day = istToday();
+    const ev = await this.db.q<{ kind: string; at: Date }>("SELECT kind, at FROM attendance_events WHERE employee_id = $1 AND day = $2::date ORDER BY at", [e.id, day]);
+    const x = this.summarize(ev, new Date());
+    const onLeave = !!(await this.db.one("SELECT 1 FROM leave_requests WHERE employee_id = $1 AND status = 'approved' AND $2::date BETWEEN from_date AND to_date", [e.id, day]));
+    return { employee: e, date: day, status: onLeave && x.status === "not_in" ? "leave" : x.status, since: x.since, events: ev.map((v) => ({ kind: v.kind, t: HrService.hm(v.at)! })), inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin, month: await this.dayLog(e.id, day.slice(0, 7)) };
+  }
+  /** Punch in, start or end a break, punch out. Only in the right order; punching in marks the day present. */
+  async punch(userId: string, teamId: string, kind: (typeof PUNCH_KINDS)[number]): Promise<MyDay> {
+    return this.punchAs(await this.myEmployee(userId), teamId, kind, "login", null);
+  }
+  async punchAs(e: { id: string; name: string }, teamId: string, kind: (typeof PUNCH_KINDS)[number], source: "login" | "link", photo: Buffer | null): Promise<MyDay> {
+    const day = istToday();
+    await this.db.q("SELECT 1 FROM employees WHERE id = $1 FOR UPDATE", [e.id]); // two taps at once cannot both pass the checks
+    const cur = (await this.dayFor(e)).status;
+    const ok: Record<string, string[]> = { not_in: ["in"], working: ["break_start", "out"], on_break: ["break_end"], out: [], leave: [] };
+    if (cur === "leave") throw new ConflictException("You are on approved leave today");
+    if (!ok[cur]!.includes(kind)) throw new ConflictException(cur === "out" ? "You have already punched out for today" : cur === "on_break" ? "End your break first" : cur === "not_in" ? "Punch in first" : kind === "in" ? "You are already punched in" : "That is not possible right now");
+    await this.assertOpen(e.id, day, day);
+    await this.db.q("INSERT INTO attendance_events (team_id, employee_id, day, kind, source, photo) VALUES ($1, $2, $3::date, $4, $5, $6)", [teamId, e.id, day, kind, source, photo]);
+    if (kind === "in") await this.db.q("INSERT INTO attendance (team_id, employee_id, day, mark) VALUES ($1, $2, $3::date, 'P') ON CONFLICT (team_id, employee_id, day) DO UPDATE SET mark = 'P' WHERE attendance.mark = 'A'", [teamId, e.id, day]);
+    return this.dayFor(e);
+  }
+
+  // ---------- the shop attendance link (PIN + selfie, no account) ----------
+  async getLink(): Promise<{ key: string | null }> { return { key: (await this.db.one<{ key: string }>("SELECT key FROM punch_links"))?.key ?? null }; }
+  /** Create the link, or replace it: the old link stops working at once. */
+  async newLink(teamId: string): Promise<{ key: string }> {
+    const key = randomToken(24);
+    await this.db.q("INSERT INTO punch_links (team_id, key) VALUES ($1, $2) ON CONFLICT (team_id) DO UPDATE SET key = EXCLUDED.key, created_at = now()", [teamId, key]);
+    return { key };
+  }
+  async stopLink() { await this.db.q("DELETE FROM punch_links"); }
+  async setPin(id: string, pin: string) { await this.db.q("UPDATE employees SET pin_hash = $2, pin_failed = 0, pin_locked_until = NULL WHERE id = $1", [id, await hashPassword(pin)]); }
+  /** The page people open from the link: only names, nothing private. */
+  async publicPage(): Promise<PublicPunchPage> {
+    const t = await this.db.one<{ name: string }>("SELECT name FROM teams WHERE id = app_tid()");
+    return { team: t?.name ?? "", employees: await this.db.q<{ id: string; name: string }>("SELECT id, name FROM employees WHERE active AND pin_hash IS NOT NULL ORDER BY name") };
+  }
+  /** Check the PIN (five wrong tries lock that person for 15 minutes). Returns the reason instead of throwing, so the failed-try count is committed. */
+  async checkPin(employeeId: string, pin: string): Promise<{ id: string; name: string } | { error: string }> {
+    const e = await this.db.one<{ id: string; name: string; pin_hash: string | null; locked: boolean }>("SELECT id, name, pin_hash, coalesce(pin_locked_until > now(), false) AS locked FROM employees WHERE id = $1 AND active FOR UPDATE", [employeeId]);
+    if (!e?.pin_hash) return { error: "Wrong name or PIN" };
+    if (e.locked) return { error: "Too many wrong PINs. Try again in 15 minutes or ask your manager." };
+    if (!(await verifyPassword(e.pin_hash, pin))) {
+      await this.db.q("UPDATE employees SET pin_locked_until = CASE WHEN pin_failed + 1 >= 5 THEN now() + interval '15 minutes' ELSE pin_locked_until END, pin_failed = CASE WHEN pin_failed + 1 >= 5 THEN 0 ELSE pin_failed + 1 END WHERE id = $1", [e.id]);
+      return { error: "Wrong name or PIN" };
+    }
+    await this.db.q("UPDATE employees SET pin_failed = 0 WHERE id = $1", [e.id]);
+    return { id: e.id, name: e.name };
+  }
+  /** Selfies taken at a day's punches, for the owner to look at. */
+  async photos(employeeId: string, day: string): Promise<PunchPhoto[]> {
+    const r = await this.db.q<{ kind: string; at: Date; photo: Buffer | null }>("SELECT kind, at, photo FROM attendance_events WHERE employee_id = $1 AND day = $2::date ORDER BY at", [employeeId, day]);
+    return r.map((x) => ({ kind: x.kind, t: HrService.hm(x.at)!, photo: x.photo ? `data:image/jpeg;base64,${x.photo.toString("base64")}` : null }));
+  }
+
   /** Removing someone also removes their attendance and leave; a person who was ever paid salary stays in the books (mark them as left). */
   async deleteEmployee(id: string) {
+    await this.removeLogin(id);
     if (await this.db.one("SELECT 1 FROM payroll_entries WHERE employee_id = $1 AND paid_on IS NOT NULL", [id])) throw new ConflictException("Salary has been paid to this person, so they stay in your books. Mark them as left instead.");
     await this.db.q("DELETE FROM payroll_entries WHERE employee_id = $1", [id]);
     await this.db.q("DELETE FROM attendance WHERE employee_id = $1", [id]);

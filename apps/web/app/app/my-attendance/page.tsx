@@ -1,0 +1,58 @@
+"use client";
+import { useEffect, useState } from "react";
+import type { DayStatus } from "@dhagabook/shared";
+import { Btn, Card, Chip, Empty, Kpi, PageHead, Tbl } from "../../components/ds";
+import { hr } from "../../lib/ext-api";
+import { useSession } from "../session";
+import { Err, dmy, errMsg, hrs, useLoad } from "../_ext/ui";
+
+const LABEL: Record<DayStatus, [string, "green" | "yellow" | "grey" | "blue"]> = { not_in: ["Not punched in", "grey"], working: ["Working", "green"], on_break: ["On a break", "yellow"], out: ["Done for today", "blue"], leave: ["On leave today", "yellow"] };
+const EV: Record<string, string> = { in: "Punched in", break_start: "Break started", break_end: "Break ended", out: "Punched out" };
+const MARK: Record<string, string> = { P: "Present", L: "Leave", W: "Weekly off", A: "Absent", "": "" };
+
+/** The only screen an employee login sees: punch in, take a break, punch out. */
+export default function MyAttendance() {
+  const s = useSession();
+  const { data: d, error, reload } = useLoad(() => hr.myDay(s.team.id), [s.team.id]);
+  const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false), [now, setNow] = useState(() => new Date());
+  useEffect(() => { const i = setInterval(() => { setNow(new Date()); void reload(); }, 60_000); return () => clearInterval(i); }, [reload]);
+  const go = async (kind: string) => { setBusy(true); setErr(undefined); try { await hr.punch(s.team.id, kind); await reload(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
+  const st = d?.status ?? "not_in";
+  const live = d?.workedMin ?? 0;
+  return (
+    <>
+      <PageHead title="My attendance" sub={d ? `${d.employee.name} · ${dmy(d.date)}` : ""} />
+      <Err>{error ?? err}</Err>
+      {d && (
+        <>
+          <Card>
+            <div className="punch">
+              <div className="punch-now" aria-live="polite">
+                <div className="punch-time">{now.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: true })}</div>
+                <Chip tone={LABEL[st][1]}>{LABEL[st][0]}</Chip>
+                {d.inAt && <p className="sub" style={{ margin: "6px 0 0" }}>In {d.inAt}{d.outAt ? ` · Out ${d.outAt}` : ""} · Break {hrs(d.breakMin)} · Worked {hrs(live)}</p>}
+              </div>
+              <div className="punch-btns">
+                {st === "not_in" && <Btn busy={busy} onClick={() => void go("in")}>Punch in</Btn>}
+                {st === "working" && <><Btn kind="secondary" busy={busy} onClick={() => void go("break_start")}>Start break</Btn><Btn busy={busy} onClick={() => void go("out")}>Punch out</Btn></>}
+                {st === "on_break" && <Btn busy={busy} onClick={() => void go("break_end")}>End break</Btn>}
+                {st === "out" && <p className="sub" style={{ margin: 0 }}>You are done for today. See you tomorrow.</p>}
+                {st === "leave" && <p className="sub" style={{ margin: 0 }}>You are on approved leave today.</p>}
+              </div>
+            </div>
+            {d.events.length > 0 && <ul className="punch-log" aria-label="Today">{d.events.map((e, i) => <li key={i}><b>{e.t}</b> {EV[e.kind]}</li>)}</ul>}
+          </Card>
+          <div className="kpis">
+            <Kpi tone="green" label="Days present" value={d.month.daysPresent} note="This month" testId="my-days" />
+            <Kpi tone="blue" label="Hours worked" value={hrs(d.month.workedMin)} note="This month" />
+          </div>
+          {d.month.rows.length === 0 ? <Card><Empty>Your days will show here after you punch in.</Empty></Card> : (
+            <Tbl cards min={560} head={[{ label: "Date" }, { label: "Status" }, { label: "In" }, { label: "Out" }, { label: "Break", right: true }, { label: "Worked", right: true }]}>
+              {d.month.rows.map((r) => <tr key={r.date}><td className="b">{dmy(r.date)}</td><td>{MARK[r.mark]}</td><td>{r.inAt ?? "-"}</td><td>{r.outAt ?? "-"}</td><td className="r">{hrs(r.breakMin)}</td><td className="r">{hrs(r.workedMin)}</td></tr>)}
+            </Tbl>
+          )}
+        </>
+      )}
+    </>
+  );
+}
