@@ -159,7 +159,8 @@ describe("Undo this sale", () => {
     const order = (await post<SalesDoc>(`/sales/docs/${q.id}/convert`, {})).body;
     const i = (await post<SalesDoc>(`/sales/docs/${order.id}/convert`, { godownId: godown })).body;
     const before = await stockOf(vS);
-    const cash = (await post<{ id: string }>("/accounts", { name: "Cash", kind: "cash", book: "gst", openingAmount: 0 })).body.id;
+    await post("/accounts", { name: "Cash", kind: "cash", book: "gst", openingAmount: 0 });
+    const cash = (await get<{ id: string; name: string }[]>("/accounts")).body.find((a) => a.name === "Cash")!.id;
     const rc = await post<{ id: string; number: string }>("/payments", { partyId: party, accountId: cash, amount: 500 }, o, { "idempotency-key": key() });
     expect(rc.status, JSON.stringify(rc.body)).toBe(201);
     const plan = (await get<{ items: { label: string; number: string }[] }>(`/sales/docs/${order.id}/undo-check`)).body;
