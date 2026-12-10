@@ -33,6 +33,7 @@ beforeAll(async () => {
   api = await bootApi();
   o = await api.newOwner("bc"); other = await api.newOwner("bc2");
   await api.call("PUT", `${W()}/connection`, { token: o.token, body: { phoneNumberId: "555000111", token: "good-token-0123456789abcdef", wabaId: "123456789012" } });
+  await api.call("PUT", `${W()}/limits`, { token: o.token, body: { perMinute: 80, dailyCap: 1000 } });
 });
 afterAll(async () => { await api.app.close(); graph.close(); delete process.env.WHATSAPP_GRAPH_URL; });
 

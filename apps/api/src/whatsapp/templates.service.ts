@@ -56,6 +56,32 @@ export class WhatsappTemplatesService {
     return w;
   }
 
+  /**
+   * Changes the words of a template that is already in Meta and sends it for approval again (Meta usually answers within a day; the old wording keeps working
+   * meanwhile only if Meta allows it, so edit at quiet times). Meta allows one edit a day and ten a month per approved template.
+   */
+  async editAtMeta(id: string, b: Pick<WhatsappTemplate, "headerText" | "body" | "footer" | "examples">): Promise<WhatsappTemplate & { error?: string }> {
+    const t = await this.get(id), w = await this.needWaba();
+    if (!t.meta_id) throw new ConflictException("This template was not sent to Meta yet. Use Send for approval.");
+    if (t.status === "pending") throw new ConflictException("Meta is already reviewing this template. Wait for the answer first.");
+    if (t.unsupported || (t.headerFormat && !["NONE", "TEXT"].includes(t.headerFormat)) || (t.buttons ?? []).some((x) => x.type === "URL" && /\{\{\d\}\}/.test(x.url ?? "")))
+      throw new ConflictException("This template has a PDF or photo header or a link button. Change it in Meta, then press Import from Meta.");
+    const n = templateVarCount(b.body);
+    const components: object[] = [];
+    if (b.headerText) components.push({ type: "HEADER", format: "TEXT", text: b.headerText });
+    components.push({ type: "BODY", text: b.body, ...(n ? { example: { body_text: [b.examples.slice(0, n)] } } : {}) });
+    if (b.footer) components.push({ type: "FOOTER", text: b.footer });
+    const btns = (t.buttons ?? []).map((x) => (x.type === "QUICK_REPLY" ? { type: "QUICK_REPLY", text: x.text } : x.type === "PHONE_NUMBER" ? { type: "PHONE_NUMBER", text: x.text, phone_number: x.phone } : { type: "URL", text: x.text, url: x.url }));
+    if (btns.length) components.push({ type: "BUTTONS", buttons: btns });
+    const r = await this.wa.call(t.meta_id, w.token, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ components }) });
+    if (!r.ok) {
+      const msg = String((r.json.error as { error_user_msg?: string; message?: string } | undefined)?.error_user_msg ?? r.json.error?.message ?? "Meta refused the change");
+      return { ...(await this.get(id)), error: r.json.error?.code === 190 ? friendly(190, msg) : msg };
+    }
+    await this.db.q("UPDATE whatsapp_templates SET header_text = $2, header_format = CASE WHEN $2 <> '' THEN 'TEXT' ELSE 'NONE' END, body = $3, footer = $4, examples = $5, status = 'pending', reject_reason = '', updated_at = now() WHERE id = $1", [id, b.headerText, b.body, b.footer, JSON.stringify(b.examples)]);
+    return this.get(id);
+  }
+
   /** Sends a draft or rejected template to Meta for approval. */
   async submit(id: string): Promise<WhatsappTemplate & { error?: string }> {
     const t = await this.get(id), w = await this.needWaba();
@@ -124,8 +150,26 @@ export class WhatsappTemplatesService {
     return { templates, found: all.length, added, usable: templates.filter((t) => t.status === "approved" && !t.unsupported).length };
   }
 
+  /**
+   * Meta's rules, kept for the shop: send slowly (a cap per minute), message only so many different customers in 24 hours (the lower of your cap and
+   * Meta's limit for this number), and stop marketing messages when Meta rates the number Red. Returns why it must wait, or null to go ahead.
+   */
+  private async mustWait(peer: string, category: string): Promise<string | null> {
+    const c = await this.db.one<{ send_per_minute: number; daily_cap: number; tier_per_day: number | null; quality: string }>("SELECT send_per_minute, daily_cap, tier_per_day, quality FROM whatsapp_connections");
+    if (!c) return null;
+    if (category === "MARKETING" && c.quality === "RED") return "Marketing messages are paused: Meta rates this number Red because customers blocked or reported messages. Send only bills and reminders until it recovers.";
+    const n = await this.db.one<{ m: number; d: number; known: boolean }>(
+      `SELECT count(*) FILTER (WHERE created_at > now() - interval '1 minute')::int AS m,
+              count(DISTINCT peer) FILTER (WHERE status <> 'failed' AND kind = 'template' AND created_at > now() - interval '24 hours')::int AS d,
+              coalesce(bool_or(peer = $1 AND status <> 'failed' AND kind = 'template' AND created_at > now() - interval '24 hours'), false) AS known FROM whatsapp_messages WHERE direction = 'out'`, [peer]);
+    if ((n?.m ?? 0) >= c.send_per_minute) return `Sending slowly to follow WhatsApp's limits (${c.send_per_minute} a minute). It will go out in a minute.`;
+    const cap = c.tier_per_day ? Math.min(c.daily_cap, c.tier_per_day) : c.daily_cap;
+    if (!n?.known && (n?.d ?? 0) >= cap) return `Daily limit reached: ${n?.d} customers messaged in the last 24 hours (limit ${cap}). Going over can get the number limited by Meta. It will go out when the count drops, or raise your cap under Settings, WhatsApp number.`;
+    return null;
+  }
+
   /** Sends an approved template to a customer (works any time, also after the 24-hour window). A PDF or photo header needs `file`; a URL button that ends in {{1}} needs `buttonVars`. */
-  async sendTo(peer: string, templateId: string, vars: string[], extra: { buttonVars?: string[]; file?: { filename: string; mime: string; base64: string } } = {}): Promise<{ error?: string }> {
+  async sendTo(peer: string, templateId: string, vars: string[], extra: { buttonVars?: string[]; file?: { filename: string; mime: string; base64: string } } = {}): Promise<{ error?: string; wait?: boolean }> {
     const t = await this.get(templateId);
     if (t.status !== "approved") throw new ConflictException("Only an approved template can be sent. Check its status first.");
     if (t.unsupported) throw new ConflictException(t.unsupported);
@@ -133,6 +177,8 @@ export class WhatsappTemplatesService {
     if (vars.filter((v) => v).length < n) throw new BadRequestException(`Fill all ${n} variable${n === 1 ? "" : "s"}.`);
     const opted = await this.db.one("SELECT 1 FROM whatsapp_optouts WHERE number = right($1, 10)", [peer]);
     if (opted) throw new ConflictException("This customer opted out. Do not message them until they send START.");
+    const hold = await this.mustWait(peer, t.category);
+    if (hold) return { error: hold, wait: !/paused/.test(hold) };
     const c = await this.wa.conn();
     const components: object[] = [];
     let shown = "";
@@ -157,6 +203,7 @@ export class WhatsappTemplatesService {
       }
     });
     const text = [shown, t.headerText, fillTemplate(t.body, vars), t.footer].filter(Boolean).join("\n");
-    return { error: await this.wa.deliver("template", peer, text, { type: "template", template: { name: t.name, language: { code: t.language }, ...(components.length ? { components } : {}) } }, c) };
+    const error = await this.wa.deliver("template", peer, text, { type: "template", template: { name: t.name, language: { code: t.language }, ...(components.length ? { components } : {}) } }, c);
+    return { error, wait: !!error && /too fast/.test(error) };
   }
 }

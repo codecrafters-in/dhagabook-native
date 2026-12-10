@@ -29,6 +29,7 @@ export class WhatsappHealthService {
          FROM whatsapp_messages m LEFT JOIN parties pp ON pp.phone_key <> '' AND pp.phone_key = right(m.peer, 10)
         WHERE m.direction = 'out' AND m.status = 'failed' AND m.created_at > now() - interval '30 days' ORDER BY m.created_at DESC LIMIT 20`);
     const t = TIER_LIMIT[tier];
+    if (!error) await this.db.q("UPDATE whatsapp_connections SET quality = $1, tier_per_day = $2", [quality === "UNKNOWN" ? "" : quality, t?.perDay ?? null]);
     return { connected: true, quality, tier, tierLabel: t?.label ?? (tier ? tier : "Not known yet"), perDay: t?.perDay ?? null, error, stats: st ?? empty, failures };
   }
 

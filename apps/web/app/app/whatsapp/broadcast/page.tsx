@@ -16,7 +16,6 @@ export default function Broadcasts() {
     <>
       <PageHead title="Broadcasts" sub="Send one message to many customers, and see who got it">
         <LinkBtn href="/app/whatsapp/broadcast/new">New broadcast</LinkBtn>
-        <LinkBtn kind="secondary" href="/app/whatsapp">Overview</LinkBtn>
       </PageHead>
       {!list ? <SkelBlock lines={5} /> : list.length === 0 ? <Empty>No broadcast yet. Make one to tell your customers about new designs or an offer.</Empty> : (
         <ul className="bc-list" aria-label="Broadcasts">

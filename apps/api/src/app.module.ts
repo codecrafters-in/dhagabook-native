@@ -48,6 +48,7 @@ import { WhatsappAutomationService } from "./whatsapp/automation.service";
 import { WhatsappCronController } from "./whatsapp/cron.controller";
 import { WhatsappBroadcastService } from "./whatsapp/broadcast.service";
 import { WhatsappHealthService } from "./whatsapp/health.service";
+import { WhatsappLogService } from "./whatsapp/log.service";
 import { WhatsappTemplatesService } from "./whatsapp/templates.service";
 import { WhatsappService } from "./whatsapp/whatsapp.service";
 import { WhatsappWebhookController } from "./whatsapp/webhook.controller";
@@ -58,7 +59,7 @@ import { WhatsappWebhookService } from "./whatsapp/webhook.service";
   providers: [
     { provide: CONFIG, useFactory: () => loadConfig() },
     { provide: MAILER, inject: [Db], useFactory: (db: Db) => (process.env.RESEND_API_KEY && process.env.MAIL_FROM ? new ResendMailer(process.env.RESEND_API_KEY, process.env.MAIL_FROM) : process.env.DEV_MAILBOX === "true" ? new DbMailer(db) : new ConsoleMailer()) },
-    Db, WhatsappService, WhatsappInboxService, WhatsappTemplatesService, WhatsappHealthService, WhatsappBroadcastService, WhatsappAutomationService, WhatsappWebhookService, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, UsersService, ProductsService, PricelistsService, PartiesService, StockService, SalesService, PaymentsService, AuditService, ReportsService, PurchaseOrdersService, ReportsGstService, GstDocsService, ProductionService, HrService, CrmService, CommissionService,
+    Db, WhatsappService, WhatsappInboxService, WhatsappTemplatesService, WhatsappHealthService, WhatsappLogService, WhatsappBroadcastService, WhatsappAutomationService, WhatsappWebhookService, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, UsersService, ProductsService, PricelistsService, PartiesService, StockService, SalesService, PaymentsService, AuditService, ReportsService, PurchaseOrdersService, ReportsGstService, GstDocsService, ProductionService, HrService, CrmService, CommissionService,
   ],
 })
 export class AppModule {}
