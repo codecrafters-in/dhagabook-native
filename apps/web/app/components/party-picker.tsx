@@ -26,6 +26,15 @@ export function PartyPicker({ label, kind, value, hint, onPick, disabled }: { la
   }, [dq, kind, s.team.id, open]);
 
   const choose = (p: PartyListItem) => { onPick(p); setQ(null); setOpen(false); };
+  // Typed a name that is not in the list: add them right here instead of leaving the bill.
+  const typed = (q ?? "").trim();
+  const canAdd = (kind === "customer" || kind === "vendor") && typed.length >= 2 && !list.some((p) => p.name.toLowerCase() === typed.toLowerCase());
+  const [adding, setAdding] = useState(false), [addErr, setAddErr] = useState<string>();
+  const add = async () => {
+    setAdding(true); setAddErr(undefined);
+    try { const d = await parties.create(s.team.id, { name: typed, kinds: [kind as "customer" | "vendor"], phone: "", email: "", gstin: "", address: "", city: "", pincode: "", creditDays: 0, creditLimit: 0 } as never); choose({ id: d.id, name: d.name, kinds: d.kinds, phone: d.phone, city: d.city, gstin: d.gstin, archived: false }); }
+    catch (e) { setAddErr(e instanceof Error ? e.message : "Could not add."); } finally { setAdding(false); }
+  };
   return (
     <div className="sl-pick">
       <label className="fld" htmlFor={id}>{label}
@@ -41,11 +50,13 @@ export function PartyPicker({ label, kind, value, hint, onPick, disabled }: { la
           }} /><Ico n="chevron" size={16} className="box-i" /></span>
         {hint && <span className="hint">{hint}</span>}
       </label>
-      {open && list.length > 0 && (
+      {open && (list.length > 0 || canAdd) && (
         <ul id={`${id}-list`} className="res" role="listbox" aria-label={`${label} results`}>
           {list.map((p, n) => <li key={p.id} role="option" aria-selected={n === i} onMouseDown={(e) => { e.preventDefault(); choose(p); }}><span>{p.name}</span><small>{p.phone || p.city}</small></li>)}
+          {canAdd && <li role="option" aria-selected={false} className="res-add" onMouseDown={(e) => { e.preventDefault(); if (!adding) void add(); }}><span>{adding ? "Adding…" : `+ Add “${typed}” as a new ${kind}`}</span><small>Add the phone and GSTIN later</small></li>}
         </ul>
       )}
+      {addErr && <p className="err" role="alert">{addErr}</p>}
     </div>
   );
 }

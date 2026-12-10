@@ -57,8 +57,10 @@ export class StockService {
   }
 
   private async labels(ids: string[]): Promise<Map<string, string>> {
-    const rows = await this.db.q<{ id: string; sku: string }>("SELECT id, sku FROM product_variants WHERE id = ANY($1::uuid[])", [ids]);
-    return new Map(rows.map((r) => [r.id, r.sku]));
+    // People read "Denim, Black 40", not a SKU code.
+    const rows = await this.db.q<{ id: string; label: string }>(
+      `SELECT v.id, p.name || ', ' || concat_ws(' ', c.name, s.name) AS label FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN colours c ON c.id = v.colour_id LEFT JOIN sizes s ON s.id = v.size_id WHERE v.id = ANY($1::uuid[])`, [ids]);
+    return new Map(rows.map((r) => [r.id, r.label]));
   }
 
   /** Same variant twice in a document is merged; lines are applied in id order so two documents cannot deadlock each other. */

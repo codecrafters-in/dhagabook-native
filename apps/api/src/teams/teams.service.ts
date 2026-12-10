@@ -1,5 +1,5 @@
 import { ConflictException, ForbiddenException, GoneException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import type { MemberInfo, Role, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { MemberInfo, PendingInvite, Role, TeamSummary, TokenPair } from "@dhagabook/shared";
 import { AuthService } from "../auth/auth.service";
 import { randomToken, sha256 } from "../auth/crypto";
 import { MAILER, type Mailer } from "../auth/mailer";
@@ -50,6 +50,18 @@ export class TeamsService {
     this.requireActive(a, id);
     return this.db.q<MemberInfo>(
       `SELECT u.id AS "userId", u.name, u.email, m.role, (m.role = 'owner' OR m.ch_access OR m.ch_manager) AS "chAccess", (m.role = 'owner' OR m.ch_manager) AS "chManager" FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 ORDER BY u.name`, [id]);
+  }
+
+  /** Invites that were sent and not yet accepted or expired. */
+  async pendingInvites(a: AuthInfo, id: string): Promise<PendingInvite[]> {
+    this.requireActive(a, id); this.requireManager(a);
+    return this.db.q<PendingInvite>(`SELECT id, email, role, to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "expiresAt" FROM team_invites WHERE team_id = $1 AND accepted_at IS NULL AND expires_at > now() ORDER BY created_at DESC`, [id]);
+  }
+
+  async revokeInvite(a: AuthInfo, id: string, inviteId: string): Promise<void> {
+    this.requireActive(a, id); this.requireManager(a);
+    const r = await this.db.one<{ id: string }>("DELETE FROM team_invites WHERE id = $1 AND team_id = $2 AND accepted_at IS NULL RETURNING id", [inviteId, id]);
+    if (!r) throw new NotFoundException("Invite not found");
   }
 
   async invite(a: AuthInfo, id: string, email: string, role: Exclude<Role, "owner">): Promise<{ id: string; link: string; mailed: boolean }> {

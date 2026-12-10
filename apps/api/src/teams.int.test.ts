@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { MemberInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { MemberInfo, PendingInvite, TeamSummary, TokenPair } from "@dhagabook/shared";
 import { bootApi, type TestApi } from "./testing/api";
 
 let api: TestApi;
@@ -92,3 +92,20 @@ describe("teams", () => {
     expect((await api.call("POST", `/teams/${owner.teamId}/invites`, { token: owner.token, body: { email: api.uniqueEmail(), role: "owner" } })).status).toBe(400);
   });
 });
+
+describe("pending invites", () => {
+  it("lists invites that have not been accepted, and the owner can cancel one; another team sees none and cannot cancel", async () => {
+    const owner = await api.newOwner("pend"), other = await api.newOwner("pend2");
+    const made = await api.call<{ id: string; link: string }>("POST", `/teams/${owner.teamId}/invites`, { token: owner.token, body: { email: "waiting@example.com", role: "salesperson" } });
+    expect(made.status).toBe(201);
+    const list = (await api.call<PendingInvite[]>("GET", `/teams/${owner.teamId}/invites`, { token: owner.token })).body;
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ email: "waiting@example.com", role: "salesperson" });
+    expect(JSON.stringify(list)).not.toMatch(/token/);
+    expect((await api.call<PendingInvite[]>("GET", `/teams/${other.teamId}/invites`, { token: other.token })).body).toHaveLength(0);
+    expect((await api.call("DELETE", `/teams/${other.teamId}/invites/${made.body.id}`, { token: other.token })).status).toBe(404);
+    expect((await api.call("DELETE", `/teams/${owner.teamId}/invites/${made.body.id}`, { token: owner.token })).status).toBe(204);
+    expect((await api.call<PendingInvite[]>("GET", `/teams/${owner.teamId}/invites`, { token: owner.token })).body).toHaveLength(0);
+  });
+});
+

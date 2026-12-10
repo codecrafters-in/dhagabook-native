@@ -36,7 +36,7 @@ test("vendor bills list: tiles, columns, statuses", async ({ page }) => {
   await page.goto("/app/vendor-bills");
   await expect(page.getByRole("heading", { name: "Vendor bills" })).toBeVisible();
   await expect(page.getByText("What you owe to vendors")).toBeVisible();
-  for (const t of ["To pay", "Due this week", "Input GST this month"]) await expect(page.getByText(t, { exact: true })).toBeVisible();
+  for (const t of ["Unpaid bills", "Due this week", "Input GST this month"]) await expect(page.getByText(t, { exact: true })).toBeVisible();
   await expect(page.getByText("₹1,92,400")).toBeVisible();
   for (const h of ["Bill", "Vendor bill no", "Date", "Vendor", "Amount", "Due", "Status"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await expect(page.getByText("NM/2211")).toBeVisible();
