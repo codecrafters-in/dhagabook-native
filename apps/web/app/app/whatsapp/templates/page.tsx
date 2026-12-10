@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { STARTER_TEMPLATES, templateNeedsInput, templateVarCount, whatsappNumber, type WhatsappTemplate } from "@dhagabook/shared";
+import { STARTER_TEMPLATES, templateVarCount, whatsappNumber, type WhatsappTemplate } from "@dhagabook/shared";
 import { whatsapp } from "../../../lib/api";
 import { Btn, Card, Chip, Empty, Input, LinkBtn, PageHead, SearchBox, SkelBlock, TabsBar } from "../../../components/ds";
 import { TemplatePreview } from "../../../components/wa-preview";
@@ -12,7 +12,6 @@ const LANGS: [string, string][] = [["en", "English"], ["hi", "Hindi"], ["gu", "G
 const TONE = { draft: "grey", pending: "yellow", approved: "green", rejected: "red", paused: "yellow", disabled: "red" } as const;
 const LABEL = { draft: "Draft", pending: "Waiting for Meta", approved: "Approved", rejected: "Rejected", paused: "Paused", disabled: "Disabled" } as const;
 
-type Draft2 = Draft;
 const toB64 = (f: File) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] ?? ""); r.onerror = () => rej(new Error("Could not read the file")); r.readAsDataURL(f); });
 
 /** What a template carries besides its text, so people know what it will send. */
