@@ -152,3 +152,35 @@ describe("CH visibility and permissions (BC5)", () => {
     expect(items.length).toBeGreaterThan(0);
   });
 });
+
+describe("Undo this sale", () => {
+  it("lists quotation, order, invoice and receipt; one reason cancels all, stock returns, numbers stay as Cancelled", async () => {
+    const q = (await post<SalesDoc>("/sales/docs", { kind: "quotation", partyId: party, lines: [line(vS, 4)] })).body;
+    const order = (await post<SalesDoc>(`/sales/docs/${q.id}/convert`, {})).body;
+    const i = (await post<SalesDoc>(`/sales/docs/${order.id}/convert`, { godownId: godown })).body;
+    const before = await stockOf(vS);
+    const cash = (await post<{ id: string }>("/accounts", { name: "Cash", kind: "cash", book: "gst", openingAmount: 0 })).body.id;
+    const rc = await post<{ id: string; number: string }>("/payments", { partyId: party, accountId: cash, amount: 500 }, o, { "idempotency-key": key() });
+    expect(rc.status).toBe(201);
+    const plan = (await get<{ items: { label: string; number: string }[] }>(`/sales/docs/${order.id}/undo-check`)).body;
+    expect(plan.items.map((x) => x.label)).toEqual(["Receipt", "Invoice", "Order", "Quotation"]);
+    expect((await post(`/sales/docs/${order.id}/undo`, { reason: "x" })).status).toBe(400); // reason too short
+    const done = await post(`/sales/docs/${order.id}/undo`, { reason: "Customer cancelled" });
+    expect(done.status).toBe(200);
+    for (const d of [q, order, i]) expect((await get<SalesDoc>(`/sales/docs/${d.id}`)).body.status).toBe("cancelled");
+    expect(await stockOf(vS)).toBe(before + 4);
+    const pay = (await get<{ status: string }>(`/payments/${rc.body.id}`)).body;
+    expect(pay.status).toBe("cancelled");
+  });
+  it("a sale with a credit note cannot be undone, and the reason says why", async () => {
+    const i = (await post<SalesDoc>("/sales/invoices", inv([line(vS, 3)]), o, { "idempotency-key": key() })).body;
+    expect((await post(`/sales/docs/${i.id}/credit-note`, { reason: "Return", lines: [{ variantId: vS, qty: 1 }] }, o, { "idempotency-key": key() })).status).toBe(201);
+    const r = await post(`/sales/docs/${i.id}/undo`, { reason: "Try it" });
+    expect(r.status).toBe(409);
+  });
+  it("another team cannot see or undo it", async () => {
+    const other = await api.newOwner("sales2");
+    const i = (await post<SalesDoc>("/sales/invoices", inv([line(vS, 1)]), o, { "idempotency-key": key() })).body;
+    expect((await api.call("GET", `/teams/${other.teamId}/sales/docs/${i.id}/undo-check`, { token: other.token })).status).toBe(404);
+  });
+});

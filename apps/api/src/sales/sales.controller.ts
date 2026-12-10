@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe,
 import { BillSchema, CancelSchema, ConvertSchema, CreditNoteSchema, DraftSchema, FulfilSchema, InvoiceSchema, SalesDocPatchSchema, SalesDocSchema } from "@dhagabook/shared";
 import { z } from "zod";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
+import { can } from "@dhagabook/shared";
 import { Can } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
 import { parse } from "../common/zod";
@@ -57,5 +58,7 @@ export class SalesController {
   @TenantResource() @Can("sales", "create") @Post("sales/docs/:docId/convert") @HttpCode(201) convert(@Req() r: AuthedRequest, @Headers("idempotency-key") k: string | undefined, @Param("docId", uuid) id: string, @Body() b: unknown) { return this.sales.convert(ctx(r), id, key(k), parse(ConvertSchema, b ?? {})); }
   @TenantResource() @Can("sales", "delete") @Get("sales/docs/:docId/delete-check") deleteCheck(@Param("docId", uuid) id: string) { return this.sales.deleteCheck(id); }
   @TenantResource() @Can("sales", "delete") @Post("sales/docs/:docId/cancel") @HttpCode(200) cancel(@Req() r: AuthedRequest, @Param("docId", uuid) id: string, @Body() b: unknown) { return this.sales.cancel(ctx(r), id, parse(CancelSchema, b).reason); }
+  @TenantResource() @Can("sales", "delete") @Get("sales/docs/:docId/undo-check") undoCheck(@Param("docId", uuid) id: string) { return this.sales.undoCheck(id); }
+  @TenantResource() @Can("sales", "delete") @Post("sales/docs/:docId/undo") @HttpCode(200) undo(@Req() r: AuthedRequest, @Param("docId", uuid) id: string, @Body() b: unknown) { return this.sales.undo(ctx(r), id, parse(CancelSchema, b).reason, can(r.auth.role, "payments", "delete")); }
   @TenantResource() @Can("sales", "create") @Post("sales/docs/:docId/credit-note") @HttpCode(201) credit(@Req() r: AuthedRequest, @Headers("idempotency-key") k: string | undefined, @Param("docId", uuid) id: string, @Body() b: unknown) { return this.sales.creditNote(ctx(r), id, key(k), parse(CreditNoteSchema, b)); }
 }

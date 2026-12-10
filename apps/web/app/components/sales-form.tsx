@@ -161,7 +161,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const after = (ctx?.outstanding ?? 0) + t.total;
   const used = ctx && ctx.creditLimit > 0 ? Math.round(after / ctx.creditLimit * 100) : null;
   const hasGstin = !!ctx?.gstin;
-  const overStock = lines.filter((l) => kind === "invoice" && l.stock != null && l.qty > l.stock).length;
+  const overStock = lines.filter((l) => !isBill && l.stock != null && l.qty > l.stock).length;
 
   const body = () => ({
     partyId: party!.id, date, note, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, rate: l.rate, taxPct: book === "ch" ? 0 : l.taxPct, discPct: l.disc })),
@@ -202,7 +202,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
       <Tbl min={isBill ? 520 : 560} head={head}>
         {lines.length === 0 ? <tr><td colSpan={head.length}><p className="empty">No items yet. Press Browse products or type in the search box above.</p></td></tr> : lines.map((l) => (
           <tr key={l.variantId}>
-            <td><span className="cellp"><Thumb src={l.thumbUrl ?? null} hex={l.hex} name={l.colour} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l)}</small>{l.stock != null && !isBill && <StockPill variantId={l.variantId} label={`${l.name} ${l.colour} ${l.size}`} stock={l.stock} onChange={(n) => patch(l.variantId, { stock: n })} />}</span></span></td>
+            <td><span className="cellp"><Thumb src={l.thumbUrl ?? null} hex={l.hex} name={l.colour} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l)}</small>{!isBill && l.stock != null && l.qty > l.stock && <small className="err">Only {l.stock} in stock</small>}{l.stock != null && !isBill && <StockPill variantId={l.variantId} label={`${l.name} ${l.colour} ${l.size}`} stock={l.stock} onChange={(n) => patch(l.variantId, { stock: n })} />}</span></span></td>
             <td className="r"><input className="q" data-q={l.variantId} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} aria-label={`Quantity of ${l.name} ${l.colour}`} type="number" min={1} step={1} value={l.qty} onChange={(e) => patch(l.variantId, { qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) })} /></td>
             <td className="r"><input className="r" aria-label={`${isBill ? "Cost" : "Rate"} of ${l.name} ${l.colour}`} type="number" min={0} step="0.01" value={l.rate} onChange={(e) => patch(l.variantId, { rate: Math.max(0, Number(e.target.value) || 0) })} /></td>
             {!isBill && <td className="r"><input className="d" aria-label={`Discount % of ${l.name} ${l.colour}`} type="number" min={0} max={100} step="0.5" value={l.disc} onChange={(e) => patch(l.variantId, { disc: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} /></td>}
@@ -242,7 +242,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
     <Card title={`${ctx.name} account`}>
       <div className="sl-rows">
         <div className="tr"><span>{isBill ? "You owe now" : "Owes you now"}</span><strong>{rs(ctx.outstanding)}</strong></div>
-        <div className="tr"><span>{isBill ? "After this bill" : "After this invoice"}</span><strong>{rs(after)}</strong></div>
+        <div className="tr"><span>{isBill ? "After this bill" : kind === "invoice" ? "After this invoice" : "If you invoice it"}</span><strong>{rs(after)}</strong></div>
         {!isBill && <div className="tr"><span>Credit limit</span><strong>{ctx.creditLimit > 0 ? rs(ctx.creditLimit) : "Not set"}</strong></div>}
       </div>
       {!isBill && used != null && <><div className={`sl-meter${used > 100 ? " over" : ""}`} role="img" aria-label={`${used}% of credit limit used`}><i style={{ width: `${Math.min(used, 100)}%` }} /></div><span className="muted" style={{ fontSize: 12 }}>{used}% of credit limit used after this {kind === "invoice" ? "invoice" : "document"}</span></>}
@@ -250,7 +250,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
 
   return (
     <>
-      <PageHead title={TITLE[kind]} crumbs={[{ label: LIST[kind][0], href: LIST[kind][1] }, { label: "New" }]}>
+      <PageHead title={editId ? TITLE[kind].replace("New", "Edit") : TITLE[kind]} crumbs={[{ label: LIST[kind][0], href: LIST[kind][1] }, { label: editId ? "Edit" : "New" }]}>
         {(kind === "invoice" || isBill) && <Btn kind="secondary" busy={busy} disabled={!canSave} onClick={() => void saveDraft()}>Save draft</Btn>}
         <Btn busy={busy} disabled={!canSave} onClick={() => { const m = need(); if (m) return setError(m); setError(undefined); if (kind === "invoice" || isBill) setConfirm(true); else void go(); }}>{confirmLabel}</Btn>
       </PageHead>

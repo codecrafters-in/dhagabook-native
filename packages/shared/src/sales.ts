@@ -91,3 +91,6 @@ export interface PartyContext { id: string; name: string; gstin: string; stateCo
 export interface DocSummary { billed: number; billedCount: number; unpaid: number; unpaidParties: number; einvPending: number; paid: number; paidCount: number; dueWeek: number; dueWeekCount: number; inputGst: number }
 export type DraftInput = z.infer<typeof DraftSchema>;
 export interface DraftInfo extends DraftInput { id: string; partyName: string; total: number; updatedAt: string }
+
+/** What "Undo this sale" will cancel, in the order it is cancelled. */
+export interface UndoPlan { items: { label: string; number: string; href: string }[] }
