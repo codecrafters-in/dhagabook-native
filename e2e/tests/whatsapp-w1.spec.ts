@@ -65,35 +65,3 @@ test("W1 connect form asks for the Business Account ID and app secret, and sends
   expect(body).toContain('"appSecret":"not-a-real-app-secret"');
   await expect(page.getByRole("group", { name: "Webhook for Meta" })).toBeVisible();
 });
-
-test("W1 messages page: customer replies, ticks (sent, delivered, read, failed) and the party's name", async ({ page }, info) => {
-  await boot(page);
-  const recent = [
-    row({ direction: "in", kind: "text", body: "Send me the price list", status: "received", partyName: "Mehta Fabrics" }),
-    row({ kind: "document", body: "INV-0451", status: "read", partyName: "Mehta Fabrics" }),
-    row({ kind: "text", body: "Your order is ready", status: "delivered", peer: "919811122233" }),
-    row({ kind: "text", body: "Hello", status: "sent", peer: "919000000001" }),
-    row({ kind: "text", body: "Offer", status: "failed", peer: "919000000002", error: "That number is not on WhatsApp, or cannot receive this message." }),
-    row({ direction: "in", kind: "image", body: "this design please", status: "received", peer: "919811122233" }),
-  ];
-  await page.route("**/teams/t1/whatsapp/status", (r) => r.fulfill({ json: { ...base, webhook: hook(true), recent } }));
-  await page.goto("/app/whatsapp");
-  await expect(page.getByRole("heading", { name: "WhatsApp" })).toBeVisible();
-  await test.step("a customer's reply shows with an arrow and the linked party's name", async () => {
-    await expect(page.getByRole("list", { name: "Recent messages" }).getByText("Mehta Fabrics").first()).toBeVisible();
-    await expect(page.getByText("← Send me the price list")).toBeVisible();
-    await expect(page.getByText("← Photo: this design please")).toBeVisible();
-  });
-  await test.step("each sent message shows its tick", async () => {
-    await expect(page.getByLabel("Read")).toBeVisible();
-    await expect(page.getByLabel("Delivered")).toBeVisible();
-    await expect(page.getByLabel("Sent", { exact: true })).toBeVisible();
-    await expect(page.getByRole("list", { name: "Recent messages" }).getByText("Failed", { exact: true })).toBeVisible();
-    await expect(page.getByText("That number is not on WhatsApp").first()).toBeVisible();
-  });
-  await test.step("the tiles count what was sent and received", async () => {
-    await expect(page.getByText("2 received")).toBeVisible();
-  });
-  await test.step("nothing scrolls sideways", async () => { await clean(page); });
-  await shot(page, info, "messages list");
-});

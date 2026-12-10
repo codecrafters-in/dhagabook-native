@@ -70,7 +70,8 @@ export class WhatsappAutomationService {
       "SELECT id, peer, template_id, vars, attempts FROM whatsapp_queue WHERE status = 'queued' AND run_after <= now() ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED", [BATCH]);
     let sent = 0, failed = 0;
     for (const q of rows) {
-      const error = await this.sendOne(q);
+      const { error, wait } = await this.sendOne(q);
+      if (wait) { await this.db.q("UPDATE whatsapp_queue SET run_after = now() + interval '2 minutes' WHERE id = $1", [q.id]); continue; } // over a Meta-friendly limit: later, no attempt used
       if (!error) { sent++; await this.db.q("UPDATE whatsapp_queue SET status = 'sent', attempts = attempts + 1, error = '', done_at = now() WHERE id = $1", [q.id]); continue; }
       const again = /too fast|Could not reach/.test(error) && q.attempts + 1 < 3;
       if (!again) failed++;
@@ -79,12 +80,13 @@ export class WhatsappAutomationService {
     return { sent, failed };
   }
 
-  private async sendOne(q: { peer: string; template_id: string | null; vars: string[] }): Promise<string> {
+  private async sendOne(q: { peer: string; template_id: string | null; vars: string[] }): Promise<{ error: string; wait?: boolean }> {
     try {
       const t = q.template_id ? await this.db.one<{ body: string }>("SELECT body FROM whatsapp_templates WHERE id = $1", [q.template_id]) : null;
-      if (!t || !q.template_id) return "The template was deleted.";
-      return (await this.tpl.sendTo(q.peer, q.template_id, q.vars.slice(0, templateVarCount(t.body)))).error ?? "";
-    } catch (e) { return e instanceof Error ? e.message : "Could not send"; }
+      if (!t || !q.template_id) return { error: "The template was deleted." };
+      const r = await this.tpl.sendTo(q.peer, q.template_id, q.vars.slice(0, templateVarCount(t.body)));
+      return { error: r.error ?? "", wait: r.wait };
+    } catch (e) { return { error: e instanceof Error ? e.message : "Could not send" }; }
   }
 
   async run(): Promise<WhatsappAutoRun> {

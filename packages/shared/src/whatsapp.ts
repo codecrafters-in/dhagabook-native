@@ -124,3 +124,29 @@ export interface WhatsappHealth {
   connected: boolean; quality: "GREEN" | "YELLOW" | "RED" | "UNKNOWN"; tier: string; tierLabel: string; perDay: number | null; error: string | null;
   stats: { sent: number; delivered: number; read: number; failed: number; received: number }; failures: WhatsappFailure[];
 }
+
+// ---- Sending limits and the message log ----
+/** Slow, steady sending keeps the number in good standing with Meta: a cap per minute, and a cap on customers messaged in 24 hours. */
+export const WhatsappLimitsSchema = z.object({ perMinute: z.number().int().min(1, "At least 1 a minute").max(80, "WhatsApp allows at most 80 a second; keep this far lower"), dailyCap: z.number().int().min(1, "At least 1 a day").max(100000) });
+export interface WhatsappUsage { perMinute: number; dailyCap: number; tierPerDay: number | null; effectiveCap: number; sentLastMinute: number; customersToday: number; quality: string }
+export const WhatsappLogQuerySchema = z.object({
+  status: z.enum(["sent", "failed", "all"]).default("all"), q: z.string().trim().max(60).default(""), template: z.string().trim().max(80).default(""),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), limit: z.coerce.number().int().min(1).max(200).default(50), offset: z.coerce.number().int().min(0).default(0),
+});
+export interface WhatsappLogRow { id: string; at: string; peer: string; partyName: string | null; kind: string; templateName: string; body: string; status: string; error: string; errorCode: string }
+export interface WhatsappLog { rows: WhatsappLogRow[]; total: number; failed: number; templates: string[] }
+
+/** What may be changed on a template that already lives in Meta: its words. A PDF or photo header or a link button is changed in Meta itself. */
+export const WhatsappTemplateEditSchema = z.object({
+  headerText: z.string().trim().max(60).default(""), body: z.string().trim().min(1, "Write the message").max(1024), footer: z.string().trim().max(60).default(""),
+  examples: z.array(z.string().trim().max(100)).max(10).default([]),
+}).superRefine((t, ctx) => {
+  const n = templateVarCount(t.body);
+  const used = new Set([...t.body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1])));
+  for (let i = 1; i <= n; i++) if (!used.has(i)) { ctx.addIssue({ code: "custom", path: ["body"], message: `Variables must go {{1}}, {{2}}, {{3}} without gaps ({{${i}}} is missing)` }); break; }
+  if (/^\s*\{\{|\}\}\s*$/.test(t.body)) ctx.addIssue({ code: "custom", path: ["body"], message: "WhatsApp does not allow a variable at the very start or end of the message" });
+  if (t.examples.filter((e) => e).length < n) ctx.addIssue({ code: "custom", path: ["examples"], message: "Give an example value for every variable (Meta needs them to approve)" });
+});
+/** Can this template's words be changed from here? Not with a PDF/photo header (Meta needs a sample file) or a button link with a variable. */
+export const templateEditableHere = (t: Pick<WhatsappTemplate, "headerFormat" | "buttons" | "unsupported" | "status">): boolean =>
+  !t.unsupported && (t.headerFormat === "NONE" || t.headerFormat === "TEXT" || t.headerFormat === undefined) && !(t.buttons ?? []).some((b) => b.type === "URL" && /\{\{\d\}\}/.test(b.url ?? "")) && t.status !== "pending";

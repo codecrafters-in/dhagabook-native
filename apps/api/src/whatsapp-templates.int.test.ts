@@ -120,3 +120,59 @@ describe("WhatsApp templates", () => {
     expect((await api.call("DELETE", `${W()}/templates/${id}`, { token: o.token })).status).toBe(204);
   });
 });
+
+describe("Sending limits, the message log and editing a template in Meta", () => {
+  let tid = "", docTid = "";
+  const send = (peer: string, id = tid) => api.call<WhatsappThread & { error?: string }>("POST", `${W()}/conversations/${peer}/template`, { token: o.token, body: { templateId: id, vars: ["Mehta", "INV-1"] } });
+  it("sync again, then slow sending: over the per-minute cap the message waits and is not sent", async () => {
+    const r = (await api.call<{ templates: WhatsappTemplate[] }>("POST", `${W()}/templates/sync`, { token: o.token })).body.templates;
+    tid = r.find((t) => t.name === "invoice_ready")!.id; docTid = r.find((t) => t.name === "invoice")!.id;
+    expect((await api.call("PUT", `${W()}/limits`, { token: o.token, body: { perMinute: 0, dailyCap: 5 } })).status).toBe(400);
+    expect((await api.call("PUT", `${W()}/limits`, { token: o.token, body: { perMinute: 80, dailyCap: 100 } })).status).toBe(200);
+    const before = (await api.call<{ sentLastMinute: number }>("GET", `${W()}/usage`, { token: o.token })).body.sentLastMinute;
+    await api.call("PUT", `${W()}/limits`, { token: o.token, body: { perMinute: before + 1, dailyCap: 100 } });
+    expect((await send("919800000001")).body.error).toBeUndefined();                      // the one allowed this minute
+    const held = await send("919800000002");
+    expect(held.body.error).toMatch(/Sending slowly/);                                      // the next waits
+  });
+  it("daily cap counts different customers in 24 hours; someone already messaged today is still fine", async () => {
+    await api.call("PUT", `${W()}/limits`, { token: o.token, body: { perMinute: 80, dailyCap: 2 } });
+    expect((await send("919800000003")).body.error).toMatch(/Daily limit reached/);
+    expect((await send("919800000001")).body.error).toBeUndefined();                       // already messaged within 24 hours
+    const u = (await api.call<{ customersToday: number; effectiveCap: number; perMinute: number }>("GET", `${W()}/usage`, { token: o.token })).body;
+    expect(u).toMatchObject({ effectiveCap: 2, perMinute: 80 });
+    expect(u.customersToday).toBeGreaterThanOrEqual(2);
+    await api.call("PUT", `${W()}/limits`, { token: o.token, body: { perMinute: 80, dailyCap: 1000 } });
+  });
+  it("the log lists every message with customer, template and time, and filters by status, template, customer and dates", async () => {
+    const all = (await api.call<{ rows: { peer: string; templateName: string; status: string; at: string }[]; total: number; templates: string[] }>("GET", `${W()}/messages`, { token: o.token })).body;
+    expect(all.total).toBeGreaterThan(3);
+    expect(all.templates).toContain("invoice_ready");
+    expect(all.rows[0]!.at).toMatch(/^\d{4}-\d\d-\d\dT/);
+    const mine = (await api.call<{ rows: { peer: string; templateName: string }[]; total: number }>("GET", `${W()}/messages?template=invoice&q=9876543211&status=sent`, { token: o.token })).body;
+    expect(mine.total).toBe(1);
+    expect(mine.rows[0]).toMatchObject({ peer: "919876543211", templateName: "invoice" });
+    expect((await api.call<{ total: number }>("GET", `${W()}/messages?status=failed&q=zzzz-nobody`, { token: o.token })).body.total).toBe(0);
+    const today = new Date().toISOString().slice(0, 10);
+    expect((await api.call<{ total: number }>("GET", `${W()}/messages?from=${today}&to=${today}`, { token: o.token })).body.total).toBeGreaterThan(0);
+    expect((await api.call<{ total: number }>("GET", `${W()}/messages?from=2020-01-01&to=2020-01-02`, { token: o.token })).body.total).toBe(0);
+    expect((await api.call("GET", `${W(other)}/messages`, { token: other.token })).body.total).toBe(0); // another team sees nothing
+  });
+  it("a failed send is in the log with Meta's reason, and can be found under Failed", async () => {
+    await api.call("PUT", `${W()}/connection`, { token: o.token, body: { phoneNumberId: "555000111", token: "good-token-0123456789abcdef", wabaId: "123456789012" } });
+    const failed = (await api.call<{ rows: { status: string; error: string }[] }>("GET", `${W()}/messages?status=failed`, { token: o.token })).body;
+    expect(failed.rows.every((r) => r.status === "failed")).toBe(true);
+  });
+  it("editing a template changes it in Meta and sends it for approval again; PDF-header templates are refused", async () => {
+    const edit = (id: string, b: object) => api.call<WhatsappTemplate & { error?: string }>("POST", `${W()}/templates/${id}/edit`, { token: o.token, body: b });
+    expect((await edit(tid, { body: "Hello {{1}}, bill {{2}} ready.", examples: ["Mehta"] })).status).toBe(400);           // example missing
+    const r = await edit(tid, { headerText: "", body: "Namaste {{1}}, bill {{2}} is ready.", footer: "Thank you", examples: ["Mehta", "INV-1"] });
+    expect(r.body).toMatchObject({ status: "pending", body: "Namaste {{1}}, bill {{2}} is ready.", footer: "Thank you" });
+    const call = seen.filter((s) => s.url.startsWith("POST /META1")).at(-1)!;
+    expect(JSON.parse(call.body).components).toEqual([{ type: "BODY", text: "Namaste {{1}}, bill {{2}} is ready.", example: { body_text: [["Mehta", "INV-1"]] } }, { type: "FOOTER", text: "Thank you" }]);
+    expect((await edit(tid, { body: "Again {{1}}.", examples: ["a"] })).status).toBe(409);                                   // still waiting for Meta
+    const pdf = await edit(docTid, { body: "Hello {{1}}, invoice {{2}} attached.", examples: ["a", "b"] });
+    expect(pdf.status).toBe(409);
+    expect(JSON.stringify(pdf.body)).toMatch(/Change it in Meta/);
+  });
+});

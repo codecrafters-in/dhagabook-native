@@ -3,48 +3,67 @@ import { boot, clean } from "./ext-helpers";
 import { shot } from "./report";
 
 const base = { connected: true, displayNumber: "+1 555 000 111", verifiedName: "Test Textiles", sentThisMonth: 40, receivedThisMonth: 12, webhook: null, recent: [] };
-const health = (o: object = {}) => ({ connected: true, quality: "GREEN", tier: "TIER_1K", tierLabel: "1,000 customers a day", perDay: 1000, error: null, stats: { sent: 220, delivered: 200, read: 150, failed: 3, received: 40 }, failures: [
-  { id: "f1", peer: "919876543210", partyName: "Mehta Fabrics", kind: "text", body: "Your order is ready", error: "That number is not on WhatsApp, or cannot receive this message.", at: new Date().toISOString(), canResend: true },
-  { id: "f2", peer: "919811122233", partyName: null, kind: "document", body: "PDF: INV-1", error: "WhatsApp refused the message: file too large", at: new Date().toISOString(), canResend: false }], ...o });
+const health = (o: object = {}) => ({ connected: true, quality: "GREEN", tier: "TIER_1K", tierLabel: "1,000 customers a day", perDay: 1000, error: null, stats: { sent: 220, delivered: 200, read: 150, failed: 3, received: 40 }, failures: [], ...o });
+const usage = { perMinute: 20, dailyCap: 250, tierPerDay: 1000, effectiveCap: 250, sentLastMinute: 3, customersToday: 41, quality: "GREEN" };
+const at = new Date().toISOString();
+const rows = [
+  { id: "m1", at, peer: "919876543210", partyName: "Mehta Fabrics", kind: "template", templateName: "invoice", body: "Hello Mehta", status: "sent", error: "", errorCode: "" },
+  { id: "m2", at, peer: "919811122233", partyName: null, kind: "template", templateName: "payment_reminder", body: "Hi", status: "failed", error: "That number is not on WhatsApp, or cannot receive this message.", errorCode: "131026" },
+];
 
-test("W7 overview: tools, number health, delivery numbers, failed list with Send again", async ({ page }, info) => {
+test("W7 overview: tools, quality, Meta-friendly sending limits that can be changed", async ({ page }, info) => {
   await boot(page);
-  let h = health(), resent = "";
+  let saved = "";
   await page.route("**/teams/t1/whatsapp/status", (r) => r.fulfill({ json: base }));
-  await page.route("**/teams/t1/whatsapp/health", (r) => r.fulfill({ json: h }));
-  await page.route("**/teams/t1/whatsapp/messages/*/resend", (r) => { resent = r.request().url(); h = health({ failures: [h.failures[1]] }); return r.fulfill({ json: {} }); });
+  await page.route("**/teams/t1/whatsapp/health", (r) => r.fulfill({ json: health() }));
+  await page.route("**/teams/t1/whatsapp/usage", (r) => r.fulfill({ json: usage }));
+  await page.route("**/teams/t1/whatsapp/limits", (r) => { saved = r.request().postData() ?? ""; return r.fulfill({ json: { ...usage, perMinute: 10, effectiveCap: 100, dailyCap: 100 } }); });
   await page.goto("/app/whatsapp");
-  await test.step("all five tools are one tap away", async () => {
+  await test.step("the four tools are one tap away; no chat inbox", async () => {
     const nav = page.getByRole("list", { name: "WhatsApp tools" });
-    for (const t of ["Chats", "Templates", "Broadcasts", "Share designs", "Automatic messages"]) await expect(nav.getByRole("link", { name: new RegExp(t) })).toBeVisible();
+    for (const t of ["Templates", "Message log", "Broadcasts", "Automatic messages"]) await expect(nav.getByRole("link", { name: new RegExp(t) })).toBeVisible();
+    await expect(nav.getByRole("link", { name: /Chats/ })).toHaveCount(0);
   });
-  await test.step("number health shows quality, daily limit and 30-day numbers", async () => {
-    const card = page;
-    await expect(card.getByText("Good", { exact: true })).toBeVisible();
-    await expect(card.getByText("1,000 customers a day")).toBeVisible();
-    await expect(card.getByText("220 sent · 200 delivered · 150 read")).toBeVisible();
+  await test.step("quality and Meta's daily limit show", async () => {
+    await expect(page.getByText("Good", { exact: true })).toBeVisible();
+    await expect(page.getByText("Meta allows 1,000 customers a day")).toBeVisible();
+    await expect(page.getByText("41 / 250")).toBeVisible();
+    await expect(page.getByText("3 / 20")).toBeVisible();
   });
-  await shot(page, info, "overview health");
-  const fl = page.getByRole("list", { name: "Failed messages" });
-  await test.step("failed messages show why; text can be sent again, others link to the chat", async () => {
-    await expect(fl.getByText("That number is not on WhatsApp")).toBeVisible();
-    await expect(fl.getByRole("link", { name: "Open chat" })).toHaveAttribute("href", "/app/whatsapp/chats?peer=919811122233");
-    await fl.getByRole("button", { name: "Send again" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Sent again." })).toBeVisible();
-    expect(resent).toContain("/messages/f1/resend");
-    await expect(fl.getByText("Mehta Fabrics")).toHaveCount(0);
+  await test.step("limits can be changed", async () => {
+    await page.getByLabel("Messages a minute").fill("10");
+    await page.getByLabel(/Customers a day/).fill("100");
+    await page.getByRole("button", { name: "Save limits" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Limits saved." })).toBeVisible();
+    expect(JSON.parse(saved)).toEqual({ perMinute: 10, dailyCap: 100 });
   });
+  await shot(page, info, "overview limits");
   await clean(page);
 });
 
-test("W7 overview: a low-quality number is called out, and a Meta error is explained", async ({ page }, info) => {
+test("W7 message log: customer, template, time and the reason a send failed; filters narrow it", async ({ page }, info) => {
   await boot(page);
-  await page.route("**/teams/t1/whatsapp/status", (r) => r.fulfill({ json: base }));
-  await page.route("**/teams/t1/whatsapp/health", (r) => r.fulfill({ json: health({ quality: "RED", error: "The access token is wrong or has expired. Make a new permanent token and connect again.", failures: [] }) }));
+  const urls: string[] = [];
+  await page.route("**/teams/t1/whatsapp/messages?*", (r) => { const u = r.request().url(); urls.push(u); const failedOnly = u.includes("status=failed"); return r.fulfill({ json: { rows: failedOnly ? [rows[1]] : rows, total: failedOnly ? 1 : 2, failed: 1, templates: ["invoice", "payment_reminder"] } }); });
+  await page.goto("/app/whatsapp/log");
+  await expect(page.getByRole("heading", { name: "Message log" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: /Mehta Fabrics/ })).toBeVisible();
+  await expect(page.getByRole("cell", { name: /Unknown number/ })).toBeVisible();
+  await expect(page.getByText("That number is not on WhatsApp")).toBeVisible();
+  await expect(page.getByText("Meta code 131026")).toBeVisible();
+  await page.getByRole("button", { name: /All statuses/ }).click();
+  await page.getByRole("option", { name: "Failed" }).click();
+  await expect.poll(() => urls.at(-1)).toContain("status=failed");
+  await expect(page.getByRole("cell", { name: /Mehta Fabrics/ })).toHaveCount(0);
+  await shot(page, info, "message log");
+  await clean(page);
+});
+
+test("W7 overview: not connected shows only the connect button", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/whatsapp/status", (r) => r.fulfill({ json: { ...base, connected: false } }));
   await page.goto("/app/whatsapp");
-  await expect(page.getByRole("alert").filter({ hasText: "access token is wrong or has expired" })).toBeVisible();
-  await expect(page.getByRole("alert").filter({ hasText: "blocked or reported" })).toBeVisible();
-  await expect(page.getByText("Nothing failed in the last 30 days.")).toBeVisible();
-  await shot(page, info, "health warnings");
+  await expect(page.getByRole("list", { name: "WhatsApp tools" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Connect WhatsApp" })).toBeVisible();
   await clean(page);
 });

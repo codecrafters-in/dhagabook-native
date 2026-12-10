@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { STARTER_TEMPLATES, templateVarCount, whatsappNumber, type WhatsappTemplate } from "@dhagabook/shared";
+import { STARTER_TEMPLATES, templateEditableHere, templateVarCount, whatsappNumber, type WhatsappTemplate } from "@dhagabook/shared";
 import { whatsapp } from "../../../lib/api";
 import { Btn, Card, Chip, Empty, Input, LinkBtn, PageHead, SearchBox, SkelBlock, TabsBar } from "../../../components/ds";
 import { TemplatePreview } from "../../../components/wa-preview";
@@ -49,7 +49,7 @@ function SendPanel({ t, tid, onDone }: { t: WhatsappTemplate; tid: string; onDon
 export default function Templates() {
   const tid = useSession().team.id;
   const [list, setList] = useState<WhatsappTemplate[] | null>(null);
-  const [edit, setEdit] = useState<{ id?: string; d: Draft } | null>(null);
+  const [edit, setEdit] = useState<{ id?: string; d: Draft; meta?: boolean } | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(""), [tab, setTab] = useState("all"), [q, setQ] = useState(""), [sendId, setSendId] = useState("");
   const load = useCallback(() => whatsapp.templates(tid).then(setList, () => setList([])), [tid]);
@@ -60,6 +60,14 @@ export default function Templates() {
   async function save() {
     if (!edit) return; setBusy("save"); setMsg(null);
     const n = templateVarCount(edit.d.body);
+    if (edit.id && edit.meta) {
+      try {
+        const r = await whatsapp.editTemplate(tid, edit.id, { headerText: edit.d.headerText, body: edit.d.body, footer: edit.d.footer, examples: edit.d.examples.slice(0, n) });
+        if (r.error) throw new Error(r.error);
+        setEdit(null); say(true, "Sent to Meta for approval again. It usually takes up to a day; meanwhile it cannot be sent."); await load();
+      } catch (e) { fail(e); } finally { setBusy(""); }
+      return;
+    }
     try { await whatsapp.saveTemplate(tid, { ...edit.d, examples: edit.d.examples.slice(0, n) }, edit.id); setEdit(null); say(true, "Template saved as a draft. Send it to Meta when you are ready."); await load(); } catch (e) { fail(e); } finally { setBusy(""); }
   }
   async function act(key: string, fn: () => Promise<string | void>) { setBusy(key); setMsg(null); try { const r = await fn(); if (r) say(true, r); await load(); } catch (e) { fail(e); } finally { setBusy(""); } }
@@ -69,13 +77,13 @@ export default function Templates() {
     const ex = Array.from({ length: Math.min(n, 10) }, (_, i) => d.examples[i] ?? "");
     return (
       <>
-        <PageHead title={edit.id ? "Edit template" : "New template"} sub="Messages you can send any time, even after 24 hours. Meta approves them first." />
+        <PageHead title={edit.meta ? "Edit and send for approval" : edit.id ? "Edit template" : "New template"} sub="Messages you can send any time, even after 24 hours. Meta approves them first." />
         <div className="wa-tform">
           <Card title="Message">
-            <label className="fld">Name<span className="box"><input value={d.name} onChange={(e) => set({ name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_") })} placeholder="invoice_ready" maxLength={60} /></span><small className="hint">Small letters, numbers and underscores. Cannot change after Meta approves.</small></label>
+            <label className="fld">Name<span className="box"><input disabled={!!edit.meta} value={d.name} onChange={(e) => set({ name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_") })} placeholder="invoice_ready" maxLength={60} /></span><small className="hint">Small letters, numbers and underscores. Cannot change after Meta approves.</small></label>
             <div className="wa-two">
-              <label className="fld">Language<span className="box"><select value={d.language} onChange={(e) => set({ language: e.target.value })}>{LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></span></label>
-              <label className="fld">Type<span className="box"><select value={d.category} onChange={(e) => set({ category: e.target.value as Draft["category"] })}><option value="UTILITY">Utility (bills, orders, reminders)</option><option value="MARKETING">Marketing (offers, new designs)</option></select></span></label>
+              <label className="fld">Language<span className="box"><select disabled={!!edit.meta} value={d.language} onChange={(e) => set({ language: e.target.value })}>{LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></span></label>
+              <label className="fld">Type<span className="box"><select disabled={!!edit.meta} value={d.category} onChange={(e) => set({ category: e.target.value as Draft["category"] })}><option value="UTILITY">Utility (bills, orders, reminders)</option><option value="MARKETING">Marketing (offers, new designs)</option></select></span></label>
             </div>
             <label className="fld">Header (optional)<span className="box"><input value={d.headerText} onChange={(e) => set({ headerText: e.target.value })} maxLength={60} /></span></label>
             <label className="fld">Message<textarea className="area" rows={5} value={d.body} onChange={(e) => set({ body: e.target.value })} maxLength={1024} placeholder="Hello {{1}}, your invoice {{2}} is ready." /><small className="hint">Use {"{{1}}"}, {"{{2}}"} … for names and amounts. {d.body.length}/1024</small></label>
@@ -86,7 +94,7 @@ export default function Templates() {
           <Card title="Preview"><TemplatePreview t={d} vars={ex} /></Card>
         </div>
         {msg && <p className={msg.ok ? "wa-ok" : "ch-err"} role="alert">{msg.text}</p>}
-        <div className="wa-actions"><Btn busy={busy === "save"} onClick={save}>Save draft</Btn><Btn kind="secondary" onClick={() => { setEdit(null); setMsg(null); }}>Cancel</Btn></div>
+        <div className="wa-actions"><Btn busy={busy === "save"} onClick={save}>{edit.meta ? "Send for approval" : "Save draft"}</Btn><Btn kind="secondary" onClick={() => { setEdit(null); setMsg(null); }}>Cancel</Btn></div>
       </>
     );
   }
@@ -118,6 +126,7 @@ export default function Templates() {
                   {t.status === "approved" && !t.unsupported && <Btn onClick={() => setSendId(sendId === t.id ? "" : t.id)}>{sendId === t.id ? "Close" : "Send"}</Btn>}
                   {(t.status === "draft" || t.status === "rejected") && <Btn busy={busy === `s${t.id}`} onClick={() => act(`s${t.id}`, async () => { const r = await whatsapp.submitTemplate(tid, t.id); if (r.error) throw new Error(r.error); return "Sent to Meta. Approval usually takes a few minutes; use Check status."; })}>Send to Meta</Btn>}
                   {(t.status === "draft" || t.status === "rejected") && <Btn kind="secondary" onClick={() => { setMsg(null); setEdit({ id: t.id, d: { name: t.name, language: t.language, category: t.category, headerText: t.headerText, body: t.body, footer: t.footer, examples: t.examples } }); }}>Edit</Btn>}
+                  {(t.status === "approved" || t.status === "paused") && templateEditableHere(t) && <Btn kind="secondary" onClick={() => { setMsg(null); setEdit({ id: t.id, meta: true, d: { name: t.name, language: t.language, category: t.category, headerText: t.headerText, body: t.body, footer: t.footer, examples: t.examples } }); }}>Edit and resubmit</Btn>}
                   <Btn kind="secondary" onClick={() => { setMsg(null); setEdit({ d: { name: `${t.name}_2`, language: t.language, category: t.category, headerText: t.headerText, body: t.body, footer: t.footer, examples: t.examples } }); }}>Copy</Btn>
                   <Btn kind="secondary" busy={busy === `d${t.id}`} onClick={() => { if (window.confirm(`Delete template ${t.name}?`)) void act(`d${t.id}`, async () => { await whatsapp.deleteTemplate(tid, t.id); return "Template deleted."; }); }}>Delete</Btn>
                 </div>

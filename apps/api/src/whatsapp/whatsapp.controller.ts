@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, StreamableFile } from "@nestjs/common";
-import { WhatsappChatSendSchema, WhatsappConnectSchema, WhatsappAutoRuleSchema, AUTO_EVENTS, type AutoEvent, WhatsappAudienceSchema, WhatsappBroadcastSchema, WhatsappBroadcastSendSchema, WhatsappOptOutSchema, WhatsappShareSchema, WhatsappTemplateSchema, WhatsappTemplateSendSchema, WhatsappSecretSchema, WhatsappSendSchema, WhatsappTestSchema } from "@dhagabook/shared";
+import { WhatsappChatSendSchema, WhatsappLimitsSchema, WhatsappLogQuerySchema, WhatsappTemplateEditSchema, WhatsappConnectSchema, WhatsappAutoRuleSchema, AUTO_EVENTS, type AutoEvent, WhatsappAudienceSchema, WhatsappBroadcastSchema, WhatsappBroadcastSendSchema, WhatsappOptOutSchema, WhatsappShareSchema, WhatsappTemplateSchema, WhatsappTemplateSendSchema, WhatsappSecretSchema, WhatsappSendSchema, WhatsappTestSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
@@ -8,13 +8,14 @@ import { WhatsappInboxService } from "./inbox.service";
 import { WhatsappAutomationService } from "./automation.service";
 import { WhatsappBroadcastService } from "./broadcast.service";
 import { WhatsappHealthService } from "./health.service";
+import { WhatsappLogService } from "./log.service";
 import { WhatsappTemplatesService } from "./templates.service";
 import { WhatsappService } from "./whatsapp.service";
 
 @Controller("teams/:tid/whatsapp")
 @TeamScoped()
 export class WhatsappController {
-  constructor(private readonly wa: WhatsappService, private readonly inbox: WhatsappInboxService, private readonly tpl: WhatsappTemplatesService, private readonly auto: WhatsappAutomationService, private readonly bc: WhatsappBroadcastService, private readonly hl: WhatsappHealthService) {}
+  constructor(private readonly log: WhatsappLogService, private readonly wa: WhatsappService, private readonly inbox: WhatsappInboxService, private readonly tpl: WhatsappTemplatesService, private readonly auto: WhatsappAutomationService, private readonly bc: WhatsappBroadcastService, private readonly hl: WhatsappHealthService) {}
   @TenantResource() @Can("settings", "view") @Get("status") status() { return this.wa.status(); }
   @TenantResource() @Can("settings", "edit") @Put("connection") connect(@Req() r: AuthedRequest, @Body() b: unknown) { return this.wa.connect(r.auth.userId, parse(WhatsappConnectSchema, b)); }
   @TenantResource() @Can("settings", "view") @Get("optouts") optouts() { return this.wa.optouts(); }
@@ -22,6 +23,11 @@ export class WhatsappController {
   @TenantResource() @Can("settings", "edit") @Delete("connection") disconnect() { return this.wa.disconnect(); }
   @TenantResource() @Can("settings", "edit") @Post("test") @HttpCode(200) test(@Body() b: unknown) { return this.wa.test(parse(WhatsappTestSchema, b).to); }
   @TenantResource() @Can("sales", "create") @Post("send") @HttpCode(200) send(@Body() b: unknown) { return this.wa.send(parse(WhatsappSendSchema, b)); }
+
+  // ---- Message log and sending limits ----
+  @TenantResource() @Can("settings", "view") @Get("messages") messages(@Query() q: unknown) { return this.log.list(parse(WhatsappLogQuerySchema, q)); }
+  @TenantResource() @Can("settings", "view") @Get("usage") usage() { return this.log.usage(); }
+  @TenantResource() @Can("settings", "edit") @Put("limits") limits(@Body() b: unknown) { return this.log.setLimits(parse(WhatsappLimitsSchema, b)); }
 
   // ---- Inbox ----
   private peer(raw: string): string { if (!/^\d{8,20}$/.test(raw)) throw new BadRequestException("That is not a WhatsApp number"); return raw; }
@@ -49,6 +55,7 @@ export class WhatsappController {
   @TenantResource() @Can("crm", "edit") @Post("templates/sync") @HttpCode(200) syncTemplates() { return this.tpl.sync(); }
   @TenantResource() @Can("crm", "edit") @Put("templates/:id") updateTemplate(@Param("id", new ParseUUIDPipe()) id: string, @Body() b: unknown) { return this.tpl.update(id, parse(WhatsappTemplateSchema, b)); }
   @TenantResource() @Can("crm", "delete") @Delete("templates/:id") @HttpCode(204) async deleteTemplate(@Param("id", new ParseUUIDPipe()) id: string) { await this.tpl.remove(id); }
+  @TenantResource() @Can("crm", "edit") @Post("templates/:id/edit") @HttpCode(200) editTemplate(@Param("id", new ParseUUIDPipe()) id: string, @Body() b: unknown) { return this.tpl.editAtMeta(id, parse(WhatsappTemplateEditSchema, b)); }
   @TenantResource() @Can("crm", "edit") @Post("templates/:id/submit") @HttpCode(200) submitTemplate(@Param("id", new ParseUUIDPipe()) id: string) { return this.tpl.submit(id); }
   @TenantResource() @Can("crm", "create") @Post("conversations/:peer/template") @HttpCode(200)
   async sendTemplate(@Param("peer") peer: string, @Body() b: unknown) {

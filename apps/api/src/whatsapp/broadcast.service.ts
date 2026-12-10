@@ -111,7 +111,8 @@ export class WhatsappBroadcastService {
     if (b.status !== "sending") return this.get(id);
     const rows = await this.db.q<{ id: string; peer: string; party_name: string; attempts: number }>("SELECT id, peer, party_name, attempts FROM whatsapp_broadcast_items WHERE broadcast_id = $1 AND status = 'queued' ORDER BY party_name LIMIT $2 FOR UPDATE SKIP LOCKED", [id, BATCH]);
     for (const it of rows) {
-      const error = await this.sendOne(b.template_id, b.vars, it);
+      const { error, wait } = await this.sendOne(b.template_id, b.vars, it);
+      if (wait) break; // over a Meta-friendly limit: the rest stay queued and go out on the next round
       if (error) { await this.db.q("UPDATE whatsapp_broadcast_items SET status = 'failed', error = $2, attempts = attempts + 1 WHERE id = $1", [it.id, error]); continue; }
       const m = await this.db.one<{ wa_id: string | null }>("SELECT wa_id FROM whatsapp_messages WHERE peer = $1 AND direction = 'out' ORDER BY created_at DESC LIMIT 1", [it.peer]);
       await this.db.q("UPDATE whatsapp_broadcast_items SET status = 'sent', wa_id = $2, attempts = attempts + 1, sent_at = now() WHERE id = $1", [it.id, m?.wa_id ?? null]);
@@ -121,9 +122,9 @@ export class WhatsappBroadcastService {
     return this.get(id);
   }
 
-  private async sendOne(templateId: string | null, vars: Vars, it: { peer: string; party_name: string }): Promise<string> {
-    if (!templateId) return "The template was deleted.";
-    try { return (await this.tpl.sendTo(it.peer, templateId, vars.map((v) => (v.source === "name" ? it.party_name : v.text)))).error ?? ""; } catch (e) { return e instanceof Error ? e.message : "Could not send"; }
+  private async sendOne(templateId: string | null, vars: Vars, it: { peer: string; party_name: string }): Promise<{ error: string; wait?: boolean }> {
+    if (!templateId) return { error: "The template was deleted." };
+    try { const r = await this.tpl.sendTo(it.peer, templateId, vars.map((v) => (v.source === "name" ? it.party_name : v.text))); return { error: r.error ?? "", wait: r.wait }; } catch (e) { return { error: e instanceof Error ? e.message : "Could not send" }; }
   }
 
   /** For the scheduled job: moves every sending or due broadcast of this team forward by one batch. */

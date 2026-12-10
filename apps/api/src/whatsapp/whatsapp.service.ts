@@ -60,17 +60,18 @@ export class WhatsappService {
     return { id: c.phone_number_id, token: open(c.token_enc, this.cfg.jwtSecret) };
   }
 
-  private async log(to: string, kind: string, body: string, waId: string | null, error: string, file?: { filename: string; mime: string }) {
+  private async log(to: string, kind: string, body: string, waId: string | null, error: string, file?: { filename: string; mime: string }, extra: { template?: string; code?: string } = {}) {
     await this.db.q(
-      `INSERT INTO whatsapp_messages (team_id, to_number, peer, kind, body, wa_id, status, error, party_id, filename, mime)
-       VALUES (app_tid(), $1, $1, $2, $3, $4, $5, $6, (SELECT id FROM parties WHERE right(regexp_replace(phone, '\\D', '', 'g'), 10) = $7 AND phone <> '' LIMIT 1), $8, $9)`, [to, kind, body, waId, error ? "failed" : "sent", error, tail10(to), file?.filename ?? "", file?.mime ?? ""]);
+      `INSERT INTO whatsapp_messages (team_id, to_number, peer, kind, body, wa_id, status, error, party_id, filename, mime, template_name, error_code)
+       VALUES (app_tid(), $1, $1, $2, $3, $4, $5, $6, (SELECT id FROM parties WHERE right(regexp_replace(phone, '\\D', '', 'g'), 10) = $7 AND phone <> '' LIMIT 1), $8, $9, $10, $11)`, [to, kind, body, waId, error ? "failed" : "sent", error, tail10(to), file?.filename ?? "", file?.mime ?? "", extra.template ?? "", extra.code ?? ""]);
   }
 
   /** Sends one message and logs it. A refusal is logged and returned (not thrown), because a thrown error would undo the log entry. */
   async deliver(kind: string, to: string, body: string, payload: Record<string, unknown>, c: { id: string; token: string }, file?: { filename: string; mime: string }): Promise<string | undefined> {
+    const template = String((payload.template as { name?: string } | undefined)?.name ?? "");
     const r = await this.call(`${c.id}/messages`, c.token, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messaging_product: "whatsapp", to, ...payload }) });
-    if (!r.ok) { const e = friendly(r.json.error?.code, r.json.error?.message ?? "unknown error"); await this.log(to, kind, body, null, e, file); return e; }
-    await this.log(to, kind, body, (r.json.messages as { id: string }[] | undefined)?.[0]?.id ?? null, "", file);
+    if (!r.ok) { const code = r.json.error?.code, e = friendly(code, r.json.error?.message ?? "unknown error"); await this.log(to, kind, body, null, e, file, { template, code: code ? String(code) : "" }); return e; }
+    await this.log(to, kind, body, (r.json.messages as { id: string }[] | undefined)?.[0]?.id ?? null, "", file, { template });
     return undefined;
   }
 
