@@ -85,6 +85,7 @@ test("invoices list: tiles, tabs, design columns, row menu, filters sent to the 
 /** On a phone the agent, terms and place of supply sit behind "More details". */
 async function openMore(page: import("@playwright/test").Page) {
   const b = page.getByRole("button", { name: /^More details/ });
+  await page.getByLabel("Customer", { exact: true }).waitFor(); // the form has rendered
   if (await b.isVisible()) await b.click();
 }
 
@@ -309,6 +310,18 @@ test("order page: invoice and deliver in one click, then receive payment, withou
   await page.getByRole("button", { name: /Receive payment/ }).click();
   await page.getByRole("button", { name: /^Receive ₹/ }).click();
   await expect.poll(() => payBody).toMatchObject({ kind: "receipt", partyId: "p1", accountId: "a1", amount: 45302 });
+});
+
+test("quotation to order and invoice: when stock is short the order is made and the reason is shown", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/sales/docs/q1", (r) => r.fulfill({ json: full({ id: "q1", kind: "quotation", number: "QT-0003", status: "draft" }) }));
+  await page.route("**/teams/t1/sales/docs/o9", (r) => r.fulfill({ json: full({ id: "o9", kind: "order", number: "SO-0009", status: "confirmed", fulfil: "to_pack" }) }));
+  await page.route("**/teams/t1/sales/docs/q1/convert", (r) => r.fulfill({ status: 201, json: full({ id: "o9", kind: "order", number: "SO-0009", status: "confirmed" }) }));
+  await page.route("**/teams/t1/sales/docs/o9/convert", (r) => r.fulfill({ status: 409, json: { message: "Only 9 in stock of Denim, Black 40" } }));
+  await page.goto("/app/quotations/q1");
+  await page.getByRole("button", { name: /Convert to order and invoice/ }).click();
+  await expect(page).toHaveURL(/\/app\/sales-orders\/o9/);
+  await expect(page.getByText(/The order is made, but the invoice could not be: Only 9 in stock/)).toBeVisible();
 });
 
 test("invoice page: make the e-way bill from the invoice itself, trip details filled in", async ({ page }) => {

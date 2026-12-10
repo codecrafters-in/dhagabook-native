@@ -12,6 +12,8 @@ export const PaymentSchema = z.object({
   partyId: uuid, accountId: uuid, book: z.enum(["gst", "ch"]).default("gst"),
   amount: money, deduction: money.default(0), deductionKind: z.enum(DEDUCTION_KINDS).optional(),
   date: date.optional(), note: z.string().trim().max(300).default(""),
+  /** Paying from one invoice or bill: that document is settled first, the rest goes oldest first. */
+  againstId: uuid.optional(),
 }).superRefine((p, ctx) => {
   if (p.amount + p.deduction <= 0) ctx.addIssue({ code: "custom", message: "Enter an amount", path: ["amount"] });
   if (p.deduction > 0 && !p.deductionKind) ctx.addIssue({ code: "custom", message: "Say what the deduction is (kasar, vatav or discount)", path: ["deductionKind"] });
