@@ -6,7 +6,8 @@ const day = (over: object) => ({ employee: { id: "e1", name: "Ravi Patel" }, dat
 test("an employee login sees only their punch screen: in, break, out", async ({ page }) => {
   await boot(page);
   await page.route("**/teams", (r) => r.fulfill({ json: [{ id: "t1", name: "Asha Textiles", role: "employee", ch: false, chManager: false }] }));
-  let state = day({}), sent: string[] = [];
+  let state = day({});
+  const sent: string[] = [];
   await page.route("**/teams/t1/me/attendance", (r) => r.fulfill({ json: state }));
   await page.route("**/teams/t1/me/attendance/punch", (r) => {
     const k = JSON.parse(r.request().postData() ?? "{}").kind as string; sent.push(k);
