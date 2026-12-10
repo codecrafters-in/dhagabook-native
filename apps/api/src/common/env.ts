@@ -1,7 +1,7 @@
 import { hkdfSync } from "node:crypto";
 
 /** Production = NODE_ENV=production or running on Vercel. */
-export const isProd = (env: NodeJS.ProcessEnv = process.env) => env.NODE_ENV === "production" || !!env.VERCEL;
+const isProd = (env: NodeJS.ProcessEnv = process.env) => env.NODE_ENV === "production" || !!env.VERCEL;
 /** Trust X-Forwarded-For only behind a known proxy: on when TRUST_PROXY=true, and by default on Vercel (its edge sets the header). Everywhere else clients cannot spoof their IP. */
 export const trustProxy = (env: NodeJS.ProcessEnv = process.env) => (env.TRUST_PROXY ? env.TRUST_PROXY === "true" : !!env.VERCEL);
 /** The unauthenticated /dev/mailbox hands out OTP codes, so it can never be on in production whatever the flag says. */
