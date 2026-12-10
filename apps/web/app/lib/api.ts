@@ -91,6 +91,8 @@ export const teams = {
   pendingInvites: (id: string) => api<PendingInvite[]>(`/teams/${id}/invites`, { auth: true }),
   revokeInvite: (id: string, inviteId: string) => api(`/teams/${id}/invites/${inviteId}`, { method: "DELETE", auth: true }),
   removeMember: (id: string, userId: string) => api(`/teams/${id}/members/${userId}`, { method: "DELETE", auth: true }),
+  books: (id: string) => api<{ chEnabled: boolean }>(`/teams/${id}/books`, { auth: true }),
+  setBooks: (id: string, chEnabled: boolean) => api<{ chEnabled: boolean }>(`/teams/${id}/books`, { method: "PUT", body: { chEnabled }, auth: true }),
   leave: (id: string) => api(`/teams/${id}/leave`, { method: "POST", auth: true }),
   async acceptInvite(token: string) { tokens.set(await api<TokenPair>("/invites/accept", { body: { token }, auth: true })); },
   updateMember: (id: string, userId: string, b: { role?: string; chAccess?: boolean; chManager?: boolean }) => api<MemberInfo>(`/teams/${id}/members/${userId}`, { method: "PATCH", body: b, auth: true }),

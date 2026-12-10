@@ -90,19 +90,46 @@ export class ReportsGstService {
     return { month, due: due(month).slice(0, 8) + "20", outward, itc, payable: { igst: p("igst"), cgst: p("cgst"), sgst: p("sgst"), total: r2(p("igst") + p("cgst") + p("sgst")) } };
   }
 
-  /** GSTN offline-tool shaped JSON: b2b, b2cs, cdnr and hsn sections. Needs the company GSTIN, which the caller passes. */
+  /**
+   * GSTN offline-tool shaped JSON (b2b, b2cs, cdnr, hsn, doc_issue). Needs the company GSTIN, which the caller passes.
+   * Every invoice and note carries one item per tax rate (the portal wants `rt` on each), place of supply is a 2-digit state code, and
+   * credit notes to unregistered buyers are netted out of b2cs, the way the portal does for small supplies.
+   */
   async gstr1Json(month: string, gstin: string) {
     const g = await this.gstr1(month);
-    const fp = month.slice(5) + month.slice(0, 4);
-    const inv = g.invoices.filter((i) => i.gstin);
-    const byParty = new Map<string, typeof inv>();
-    for (const i of inv) byParty.set(i.gstin, [...(byParty.get(i.gstin) ?? []), i]);
+    const seller = gstin.slice(0, 2);
+    const live = (await this.docs(month, ["invoice", "credit_note"])).filter((d) => d.status !== "cancelled" && d.status !== "draft");
+    const lines = await this.lines(month, ["invoice", "credit_note"]);
+    const dmy = (d: string) => d.split("-").reverse().join("-");
+    const pos = (d: DocRow) => { const c = (d.place && /^\d\d/.test(d.place) ? d.place : d.state ?? (d.gstin ? d.gstin.slice(0, 2) : "")) ?? ""; return String(c).slice(0, 2) || seller; };
+    const byRate = (docId: string) => {
+      const m = new Map<number, { txval: number; iamt: number; camt: number; samt: number }>();
+      for (const l of lines.filter((x) => x.doc_id === docId)) {
+        const sp = this.split(l), r = m.get(l.tax_pct) ?? { txval: 0, iamt: 0, camt: 0, samt: 0 };
+        r.txval = r2(r.txval + l.taxable); r.iamt = r2(r.iamt + sp.igst); r.camt = r2(r.camt + sp.cgst); r.samt = r2(r.samt + sp.sgst); m.set(l.tax_pct, r);
+      }
+      return [...m].sort((a, b) => a[0] - b[0]).map(([rt, v], n) => ({ num: n + 1, itm_det: { ...v, rt, csamt: 0 } }));
+    };
+    const group = (rows: DocRow[]) => { const m = new Map<string, DocRow[]>(); for (const d of rows) m.set(d.gstin, [...(m.get(d.gstin) ?? []), d]); return [...m]; };
+    const inv = live.filter((d) => d.kind === "invoice"), notes = live.filter((d) => d.kind === "credit_note");
+
+    // b2cs: unregistered sales by place of supply and rate, less unregistered credit notes.
+    const cs = new Map<string, { sply_ty: string; pos: string; typ: string; rt: number; txval: number; iamt: number; camt: number; samt: number; csamt: number }>();
+    for (const d of [...inv, ...notes].filter((x) => !x.gstin)) {
+      const sign = d.kind === "invoice" ? 1 : -1, pc = pos(d);
+      for (const it of byRate(d.id)) {
+        const k = `${pc}|${it.itm_det.rt}`, r = cs.get(k) ?? { sply_ty: pc === seller ? "INTRA" : "INTER", pos: pc, typ: "OE", rt: it.itm_det.rt, txval: 0, iamt: 0, camt: 0, samt: 0, csamt: 0 };
+        r.txval = r2(r.txval + sign * it.itm_det.txval); r.iamt = r2(r.iamt + sign * it.itm_det.iamt); r.camt = r2(r.camt + sign * it.itm_det.camt); r.samt = r2(r.samt + sign * it.itm_det.samt); cs.set(k, r);
+      }
+    }
+    const issued = (kind: string, doc_num: number) => { const a = g.documents.find((x) => x.type === (kind === "invoice" ? "Invoices for outward supply" : "Credit notes")); return a && a.total > 0 ? { doc_num, docs: [{ num: 1, from: a.from, to: a.to, totnum: a.total, cancel: a.cancelled, net_issue: a.total - a.cancelled }] } : null; };
     return {
-      gstin, fp,
-      b2b: [...byParty].map(([ctin, list]) => ({ ctin, inv: list.map((i) => ({ inum: i.number, idt: i.date.split("-").reverse().join("-"), val: i.total, pos: i.gstin.slice(0, 2), itms: [{ num: 1, itm_det: { txval: i.taxable, iamt: i.igst, camt: i.cgst, samt: i.sgst } }] })) })),
-      b2cs: g.b2c.map((r) => ({ sply_ty: r.igst > 0 ? "INTER" : "INTRA", pos: r.place.slice(0, 2), rt: r.rate, txval: r.taxable, iamt: r.igst, camt: r.cgst, samt: r.sgst })),
-      cdnr: g.creditNotes.filter((n) => n.gstin).map((n) => ({ ctin: n.gstin, nt: [{ ntty: "C", nt_num: n.number, nt_dt: n.date.split("-").reverse().join("-"), val: n.total, itms: [{ num: 1, itm_det: { txval: n.taxable, iamt: n.igst, camt: n.cgst, samt: n.sgst } }] }] })),
-      hsn: { data: g.hsn.map((h, i) => ({ num: i + 1, hsn_sc: h.hsn, desc: h.description, qty: h.qty, txval: h.taxable, rt: h.rate, iamt: h.igst, camt: h.cgst, samt: h.sgst })) },
+      gstin, fp: month.slice(5) + month.slice(0, 4), gt: 0, cur_gt: 0, version: "GST3.1.6", hash: "hash",
+      b2b: group(inv.filter((d) => d.gstin)).map(([ctin, list]) => ({ ctin, inv: list.map((d) => ({ inum: d.number, idt: dmy(d.date), val: d.total, pos: pos(d), rchrg: "N", inv_typ: "R", itms: byRate(d.id) })) })),
+      b2cs: [...cs.values()].filter((r) => r.txval !== 0).sort((a, b) => a.pos.localeCompare(b.pos) || a.rt - b.rt),
+      cdnr: group(notes.filter((d) => d.gstin)).map(([ctin, list]) => ({ ctin, nt: list.map((d) => ({ ntty: "C", nt_num: d.number, nt_dt: dmy(d.date), val: d.total, pos: pos(d), rchrg: "N", inv_typ: "R", itms: byRate(d.id) })) })),
+      hsn: { data: g.hsn.map((h, i) => ({ num: i + 1, hsn_sc: h.hsn, desc: h.description, uqc: "OTH", qty: h.qty, txval: h.taxable, rt: h.rate, iamt: h.igst, camt: h.cgst, samt: h.sgst, csamt: 0 })) },
+      doc_issue: { doc_det: [issued("invoice", 1), issued("credit_note", 5)].filter(Boolean) },
     };
   }
 }

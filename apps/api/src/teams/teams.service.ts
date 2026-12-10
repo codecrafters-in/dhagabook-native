@@ -32,13 +32,26 @@ export class TeamsService {
   }
 
   list(a: AuthInfo): Promise<TeamSummary[]> {
-    return this.db.q<TeamSummary>(`SELECT t.id, t.name, m.role, (m.role = 'owner' OR m.ch_access OR m.ch_manager) AS ch, (m.role = 'owner' OR m.ch_manager) AS "chManager" FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = $1 ORDER BY t.name`, [a.userId]);
+    return this.db.q<TeamSummary>(`SELECT t.id, t.name, m.role, (t.ch_enabled AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS ch, (t.ch_enabled AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = $1 ORDER BY t.name`, [a.userId]);
   }
 
   async get(a: AuthInfo, id: string): Promise<TeamSummary> {
-    const t = await this.db.one<TeamSummary>(`SELECT t.id, t.name, m.role, (m.role = 'owner' OR m.ch_access OR m.ch_manager) AS ch, (m.role = 'owner' OR m.ch_manager) AS "chManager" FROM teams t JOIN team_members m ON m.team_id = t.id AND m.user_id = $2 WHERE t.id = $1`, [id, a.userId]);
+    const t = await this.db.one<TeamSummary>(`SELECT t.id, t.name, m.role, (t.ch_enabled AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS ch, (t.ch_enabled AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM teams t JOIN team_members m ON m.team_id = t.id AND m.user_id = $2 WHERE t.id = $1`, [id, a.userId]);
     if (!t) throw new NotFoundException("Team not found");
     return t;
+  }
+
+  /** Owner only: show or hide the CH (second) book for the whole team. Hidden rows stay in the database. */
+  async setBooks(a: AuthInfo, id: string, chEnabled: boolean): Promise<{ chEnabled: boolean }> {
+    const t = await this.get(a, id);
+    if (t.role !== "owner") throw new ForbiddenException("Only the owner can change this");
+    await this.db.q("UPDATE teams SET ch_enabled = $2 WHERE id = $1", [id, chEnabled]);
+    return { chEnabled };
+  }
+
+  async books(a: AuthInfo, id: string): Promise<{ chEnabled: boolean }> {
+    await this.get(a, id);
+    return { chEnabled: !!(await this.db.one<{ c: boolean }>("SELECT ch_enabled AS c FROM teams WHERE id = $1", [id]))?.c };
   }
 
   async switchTo(a: AuthInfo, id: string): Promise<TokenPair> {

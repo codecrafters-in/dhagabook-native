@@ -168,7 +168,7 @@ export class ReportsService {
     return this.db.q<SalesByRow>(
       `SELECT ${label} AS label, sum(${SIGN} * l.qty)::int AS qty, sum(${SIGN} * l.taxable)::float8 AS amount
        FROM sales_lines l JOIN sales_docs d ON d.id = l.doc_id JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id
-         JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id JOIN parties pa ON pa.id = d.party_id LEFT JOIN parties ag ON ag.id = d.agent_id
+         JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id JOIN parties pa ON pa.id = d.party_id LEFT JOIN parties ag ON ag.id = coalesce(d.agent_id, pa.agent_id)
        WHERE d.kind IN ('invoice','credit_note') AND d.status <> 'cancelled' AND d.doc_date BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR d.book = $3)
        GROUP BY 1 ORDER BY amount DESC, 1 LIMIT 500`, [from, to, bk]);
   }
