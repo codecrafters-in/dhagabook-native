@@ -1305,8 +1305,8 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 @media screen and (max-width:700px){
  .tb.cards thead{position:static;width:auto;height:auto;clip:auto;overflow:visible;display:block}
  .tb.cards thead tr{display:flex;background:none;border:0;border-radius:0;padding:0 2px 8px;margin:0}
- .tb.cards thead th{display:none}
- .tb.cards thead th:has(input[type=checkbox]){display:flex;align-items:center;gap:10px;background:none;padding:0;width:auto!important}
+ .tb.cards thead th{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);padding:0;border:0}
+ .tb.cards thead th:has(input[type=checkbox]){position:static;width:auto;height:auto;overflow:visible;clip:auto;display:flex;align-items:center;gap:10px;background:none;padding:0;width:auto!important}
  .tb.cards thead th:has(input[type=checkbox])::after{content:"Select all";font:600 14px Inter,system-ui,sans-serif;color:var(--ink)}
 }
 
