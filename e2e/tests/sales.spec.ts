@@ -85,7 +85,7 @@ test("invoices list: tiles, tabs, design columns, row menu, filters sent to the 
 /** On a phone the agent, terms and place of supply sit behind "More details". */
 async function openMore(page: import("@playwright/test").Page) {
   const b = page.getByRole("button", { name: /^More details/ });
-  await b.or(page.getByLabel("Payment terms")).first().waitFor(); // the form has rendered: either the button (phone) or the fields (desktop)
+  await page.getByLabel("Customer", { exact: true }).waitFor(); // the form has rendered
   if (await b.isVisible()) await b.click();
 }
 
