@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { WhatsappHealth, WhatsappStatus, WhatsappUsage } from "@dhagabook/shared";
 import { whatsapp } from "../../lib/api";

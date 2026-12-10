@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AUTO_EVENTS, AUTO_INFO, templateNeedsInput, type AutoEvent, type WhatsappAutoRule, type WhatsappAutoState, type WhatsappTemplate } from "@dhagabook/shared";
 import { whatsapp } from "../../../lib/api";
-import { Btn, Card, Chip, Empty, LinkBtn, PageHead, SkelBlock } from "../../../components/ds";
+import { Btn, Card, Chip, Empty, PageHead, SkelBlock } from "../../../components/ds";
 import { fmtDay } from "../../../components/sales-bits";
 import { useSession } from "../../session";
 

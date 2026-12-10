@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { WhatsappLog } from "@dhagabook/shared";
 import { whatsapp } from "../../../lib/api";
-import { Btn, Chip, Empty, Kpi, LinkBtn, PageHead, SearchBox, SkelRows, Tbl } from "../../../components/ds";
+import { Btn, Chip, Empty, Kpi, PageHead, SearchBox, SkelRows, Tbl } from "../../../components/ds";
 import { Drop, PERIODS, dmy, range, type Period } from "../../../components/acct-ui";
 import { useDebounced } from "../../../components/use-debounced";
 import { useSession } from "../../session";

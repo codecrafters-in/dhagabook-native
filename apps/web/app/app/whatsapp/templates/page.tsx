@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { STARTER_TEMPLATES, templateEditableHere, templateVarCount, whatsappNumber, type WhatsappTemplate } from "@dhagabook/shared";
 import { whatsapp } from "../../../lib/api";
-import { Btn, Card, Chip, Empty, Input, LinkBtn, PageHead, SearchBox, SkelBlock, TabsBar } from "../../../components/ds";
+import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, SkelBlock, TabsBar } from "../../../components/ds";
 import { TemplatePreview } from "../../../components/wa-preview";
 import { useSession } from "../../session";
 
