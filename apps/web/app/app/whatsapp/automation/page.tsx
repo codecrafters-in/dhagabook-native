@@ -49,7 +49,7 @@ export default function Automation() {
   }
   return (
     <>
-      <PageHead title="Automatic messages" sub="Bills, payments and reminders sent by themselves">
+      <PageHead crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }, { label: "Automatic messages" }]} title="Automatic messages" sub="Bills, payments and reminders sent by themselves">
         <Btn busy={busy} onClick={run}>Run now</Btn>
       </PageHead>
       {msg && <p className="wa-ok" role="status">{msg}</p>}

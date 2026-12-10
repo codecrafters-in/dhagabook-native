@@ -33,7 +33,7 @@ export default function BroadcastView() {
   const todo = done + b.counts.queued;
   return (
     <>
-      <PageHead title={b.name} sub={`Template ${b.templateName}`}><Chip tone={BC_TONE[b.status]}>{BC_LABEL[b.status]}</Chip><LinkBtn kind="secondary" href="/app/whatsapp/broadcast">All broadcasts</LinkBtn></PageHead>
+      <PageHead crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }, { href: "/app/whatsapp/broadcast", label: "Broadcasts" }, { label: b.name }]} title={b.name} sub={`Template ${b.templateName}`}><Chip tone={BC_TONE[b.status]}>{BC_LABEL[b.status]}</Chip><LinkBtn kind="secondary" href="/app/whatsapp/broadcast">All broadcasts</LinkBtn></PageHead>
       {err && <p className="ch-err" role="alert">{err}</p>}
       <Card title={b.status === "sending" ? `Sending… ${done} of ${todo}` : b.status === "scheduled" ? `Scheduled for ${new Date(b.scheduledAt!).toLocaleString("en-IN")}` : "Result"}>
         <CountsBar c={b.counts} total={b.total} />

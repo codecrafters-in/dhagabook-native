@@ -35,12 +35,12 @@ const MENU: Group[] = [
   { id: "hr", label: "Staff and payroll", icon: "staff", items: [
     { href: "/app/employees", label: "Employees" }, { href: "/app/attendance", label: "Attendance" }, { href: "/app/leave", label: "Leave" }, { href: "/app/payroll", label: "Payroll" }] },
   { id: "crm", label: "CRM", icon: "target", items: [{ href: "/app/leads", label: "Leads" }, { href: "/app/followups", label: "Follow-ups" }] },
-  { id: "wa", label: "WhatsApp", icon: "chat", href: "/app/whatsapp" },
+  { id: "wa", label: "WhatsApp", icon: "chat", items: [{ href: "/app/whatsapp", label: "Overview" }, { href: "/app/whatsapp/templates", label: "Templates" }, { href: "/app/whatsapp/log", label: "Message log" }, { href: "/app/whatsapp/broadcast", label: "Broadcasts" }, { href: "/app/whatsapp/automation", label: "Automatic messages" }] },
   { id: "store", label: "Online store", icon: "store", href: "/app/online-store" },
   { id: "reports", label: "Reports", icon: "chart", mod: "reports", href: "/app/reports" },
   { id: "settings", label: "Settings", icon: "settings", href: "/app/settings" },
 ];
-const on = (path: string, href: string) => (href === "/app" ? path === "/app" : path === href || path.startsWith(href + "/"));
+const on = (path: string, href: string) => (href === "/app" || href === "/app/whatsapp" ? path === href : path === href || path.startsWith(href + "/"));
 
 export function Sidebar({ path, session, onNavigate }: { path: string; session: Session; onNavigate: () => void }) {
   const emp = session.team.role === "employee"; // employees see only their own attendance

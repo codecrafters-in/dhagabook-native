@@ -78,7 +78,7 @@ export default function Templates() {
     const ex = Array.from({ length: Math.min(n, 10) }, (_, i) => d.examples[i] ?? "");
     return (
       <>
-        <PageHead title={edit.meta ? "Edit and send for approval" : edit.id ? "Edit template" : "New template"} sub="Messages you can send any time, even after 24 hours. Meta approves them first." />
+        <PageHead crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }, { href: "/app/whatsapp/templates", label: "Templates" }, { label: edit.id ? "Edit" : "New" }]} title={edit.meta ? "Edit and send for approval" : edit.id ? "Edit template" : "New template"} sub="Messages you can send any time, even after 24 hours. Meta approves them first." />
         <div className="wa-tform">
           <Card title="Message">
             <label className="fld">Name<span className="box"><input disabled={!!edit.meta} value={d.name} onChange={(e) => set({ name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_") })} placeholder="invoice_ready" maxLength={60} /></span><small className="hint">Small letters, numbers and underscores. Cannot change after Meta approves.</small></label>
@@ -102,7 +102,7 @@ export default function Templates() {
 
   return (
     <>
-      <PageHead title="Templates" sub="Pre-approved messages for bills, reminders and offers">
+      <PageHead crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }, { label: "Templates" }]} title="Templates" sub="Pre-approved messages for bills, reminders and offers">
         <Btn busy={busy === "sync"} kind="secondary" onClick={() => act("sync", async () => { const r = await whatsapp.syncTemplates(tid); if (r.error) throw new Error(r.error); return `Found ${r.found} in Meta${r.added ? `, ${r.added} new here` : ""}. ${r.usable} can be used now.`; })}>Import from Meta</Btn>
         <Btn onClick={() => { setMsg(null); setEdit({ d: BLANK }); }}>New template</Btn>
       </PageHead>
