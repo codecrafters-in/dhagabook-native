@@ -96,7 +96,7 @@ export function PaymentsView({ openNew }: { openNew?: "receipt" | "payment" }) {
   const create = s.can("payments", "create"), edit = s.can("payments", "edit");
   const first = tab === "receipt" ? "Receipt" : tab === "payment" ? "Payment" : "Voucher";
   const head = [{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={!!rows?.length && sel.size === rows.length} onChange={(e) => setSel(e.target.checked ? new Set((rows ?? []).map((r) => r.id)) : new Set())} />, w: 44 }, { label: first }, { label: "Date" }, { label: "Party" }, { label: "Mode" }, { label: "Against" }, ...(tab === "cheques" ? [{ label: "Status" }] : []), { label: "Amount", right: true }, { label: "", w: 56 }];
-  const exportCsv = () => downloadCsv("payments.csv", [[first, "Date", "Party", "Mode", "Reference", "Against", "Amount"], ...(rows ?? []).filter((r) => !sel.size || sel.has(r.id)).map((r) => [r.number, r.date, r.partyName, MODE_LABEL[r.mode] ?? r.mode, r.reference, r.against, r.amount])]);
+  const exportCsv = () => downloadCsv("payments.csv", [[first, "Date", "Party", "Mode", "Reference", "Against", "Amount", "Status"], ...(rows ?? []).filter((r) => !sel.size || sel.has(r.id)).map((r) => [r.number, r.date, r.partyName, MODE_LABEL[r.mode] ?? r.mode, r.reference, r.against, r.amount, r.status === "cancelled" ? "Cancelled" : "Confirmed"])]);
   const chequeTone = (st: string | null, status: string) => (status === "cancelled" ? "red" : st === "cleared" ? "green" : "yellow") as "red" | "green" | "yellow";
   const cols = head.length;
   return (

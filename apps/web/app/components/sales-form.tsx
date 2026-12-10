@@ -255,7 +255,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
     <>
       <PageHead title={editId ? TITLE[kind].replace("New", "Edit") : TITLE[kind]} crumbs={[{ label: LIST[kind][0], href: LIST[kind][1] }, { label: editId ? "Edit" : "New" }]}>
         {(kind === "invoice" || isBill) && <Btn kind="secondary" busy={busy} disabled={!canSave} onClick={() => void saveDraft()}>Save draft</Btn>}
-        <Btn busy={busy} disabled={!canSave} onClick={() => { const m = need(); if (m) return setError(m); setError(undefined); if (kind === "invoice" || isBill) setConfirm(true); else void go(); }}>{confirmLabel}</Btn>
+        <span className="sl-confirm"><Btn busy={busy} disabled={!canSave} onClick={() => { const m = need(); if (m) return setError(m); setError(undefined); if (kind === "invoice" || isBill) setConfirm(true); else void go(); }}>{confirmLabel}</Btn></span>
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}
       <div className="sl-form">

@@ -15,7 +15,7 @@ export default function HsnSummary() {
     <>
       <PageHead title="HSN summary" sub={`Sales by HSN code for ${monthName(month)}`}>
         <MonthPick value={month} onChange={setMonth} />
-        <Btn kind="secondary" icon="download" onClick={csv} disabled={!h}>Download Excel</Btn>
+        <Btn kind="secondary" icon="download" onClick={csv} disabled={!h}>Download CSV</Btn>
       </PageHead>
       <Err>{error}</Err>
       <div className="kpis">

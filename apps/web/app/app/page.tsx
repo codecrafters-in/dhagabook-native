@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { DashboardData, DashboardExtra } from "@dhagabook/shared";
 import { auth, imgSrc, reports } from "../lib/api";
-import { Btn, Card, Chip, Empty, Ico, Kpi, LinkBtn, PageHead, Seg, Tbl } from "../components/ds";
+import { Btn, Card, Chip, Empty, Ico, Kpi, PageHead, Seg, Tbl } from "../components/ds";
 import type { IconName } from "../components/icons";
 import { rupee } from "./parties/_c/fmt";
 import { useSession } from "./session";
@@ -83,7 +83,7 @@ export default function Dashboard() {
   const today = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   return (
     <>
-      <PageHead title="Home" sub={today}>{s.can("sales", "create") && <LinkBtn icon="plus" href="/app/invoices/new">New invoice</LinkBtn>}</PageHead>
+      <PageHead title="Home" sub={today} />
       {s.can("reports", "view") && <Home />}
       {!s.emailVerified && (
         <Card title="Verify your email" className="verify-card" sub="You need a verified email to accept team invites and reset your password.">

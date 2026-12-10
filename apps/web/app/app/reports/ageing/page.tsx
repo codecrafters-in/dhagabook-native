@@ -31,20 +31,15 @@ function Inner() {
   const prevTotal = (id: string) => prev.find((p) => p.partyId === id)?.total ?? 0;
   const table = (): (string | number)[][] => [["Party", "0 to 30 days", "31 to 60", "61 to 90", "Over 90", "Total"], ...(rows ?? []).map((r) => [r.name, b030(r), r.d31_60, r.d61_90, r.d90, r.total]), ["All parties", sum(b030), sum((r) => r.d31_60), sum((r) => r.d61_90), sum((r) => r.d90), sum((r) => r.total)]];
   const text = `${title} as on ${longDate(asOf)}: total ${rupee(sum((r) => r.total))}`;
-  const xls = () => {
-    const t = table(), html = `<table>${t.map((r) => `<tr>${r.map((c) => `<td>${String(c).replace(/[<&]/g, "")}</td>`).join("")}</tr>`).join("")}</table>`;
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([html], { type: "application/vnd.ms-excel" })); a.download = `${type}-ageing-${asOf}.xls`; a.click();
-  };
   return (
     <>
       <PageHead title={title} sub={`What ${one} ${type === "payable" ? "you owe" : "owe"}, by how long it has been pending, as on ${longDate(asOf)}`} crumbs={[{ href: "/app/reports", label: "Reports" }, { label: title }]}>
         <div className="rel" ref={pop.ref}>
           <Btn kind="secondary" icon="download" aria-expanded={pop.open} aria-haspopup="menu" onClick={() => pop.setOpen(!pop.open)}>Export<Ico n="chevron" size={16} /></Btn>
           {pop.open && <div className="pr-menu" role="menu">
-            <button type="button" role="menuitem" onClick={xls}><Ico n="download" size={18} />Excel (.xlsx)</button>
             <button type="button" role="menuitem" onClick={() => window.print()}><Ico n="print" size={18} />PDF</button>
-            <button type="button" role="menuitem" onClick={() => downloadCsv(`${type}-ageing-${asOf}.csv`, table())}><Ico n="download" size={18} />CSV</button>
-            <a role="menuitem" href={`mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(text)}`}><Ico n="share" size={18} />Send by email</a>
+            <button type="button" role="menuitem" onClick={() => downloadCsv(`${type}-ageing-${asOf}.csv`, table())}><Ico n="download" size={18} />CSV (opens in Excel)</button>
+            <a role="menuitem" href={`mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(text)}`}><Ico n="share" size={18} />Email (opens your mail app)</a>
           </div>}
         </div>
         <Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn>
