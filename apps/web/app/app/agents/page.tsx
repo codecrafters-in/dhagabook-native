@@ -6,11 +6,12 @@ import { rupee } from "../parties/_c/fmt";
 import { useSession } from "../session";
 import { Err, useLoad } from "../_ext/ui";
 import { useRouter } from "next/navigation";
+import { DeleteParty } from "../../components/delete-party";
 
 export default function Agents() {
   const s = useSession();
-  const { data, error } = useLoad(() => commission.agents(s.team.id), [s.team.id]);
-  const [q, setQ] = useState(""), r = useRouter();
+  const { data, error, reload } = useLoad(() => commission.agents(s.team.id), [s.team.id]);
+  const [q, setQ] = useState(""), r = useRouter(), [drop, setDrop] = useState<{ id: string; name: string } | null>(null);
   const rows = useMemo(() => (data?.rows ?? []).filter((r) => !q || `${r.name} ${r.city} ${r.phone}`.toLowerCase().includes(q.toLowerCase())), [data, q]);
   return (
     <>
@@ -33,11 +34,12 @@ export default function Agents() {
               <td>{a.city || "–"}</td>
               <td>{a.commissionRate}% on {a.commissionBasis === "billing" ? "billing" : "payment received"}{a.rules > 0 ? `, ${a.rules} ${a.rules === 1 ? "rule" : "rules"}` : ""}</td>
               <td className="r">{a.customers}</td><td className="r">{rupee(a.salesMonth)}</td><td className="r">{rupee(a.earned - a.reversed)}</td><td className="r">{rupee(a.paid)}</td><td className="r b">{rupee(a.due)}</td>
-              <td className="r"><Btn kind="secondary" aria-label={`Open ${a.name}`} onClick={(e) => { e.stopPropagation(); r.push(`/app/agents/${a.id}`); }}>Open</Btn></td>
+              <td className="r"><span style={{ display: "inline-flex", gap: 8 }}><Btn kind="secondary" aria-label={`Open ${a.name}`} onClick={(e) => { e.stopPropagation(); r.push(`/app/agents/${a.id}`); }}>Open</Btn>{s.can("parties", "delete") && <Btn kind="secondary" aria-label={`Delete ${a.name}`} onClick={(e) => { e.stopPropagation(); setDrop({ id: a.id, name: a.name }); }}>Delete</Btn>}</span></td>
             </tr>
           ))}
         </Tbl>
       )}
+      {drop && <DeleteParty tid={s.team.id} id={drop.id} name={drop.name} onClose={() => setDrop(null)} onDone={() => { setDrop(null); reload(); }} />}
     </>
   );
 }

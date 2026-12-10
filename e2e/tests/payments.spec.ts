@@ -101,3 +101,17 @@ test("cash and bank shows balances and matches a bank entry to a payment", async
   await page.getByLabel("Match UPI/Rajesh Garments").selectOption("pm1");
   await expect.poll(() => matched).toMatchObject({ to: "payment", id: "pm1" });
 });
+
+test("delete expense asks in a designed box, not the browser popup", async ({ page }) => {
+  await boot(page);
+  let gone = false;
+  await page.route("**/teams/t1/expenses-report*", (r) => r.fulfill({ json: { items: [{ id: "e1", book: "gst", date: "2026-12-06", category: "Transport", paidTo: "Shree Roadlines", mode: "cash", note: "Freight", amount: 3200, accountName: "Cash" }], total: 3200, count: 1, biggest: { category: "Transport", amount: 3200 }, categories: ["Transport"] } }));
+  await page.route("**/teams/t1/expenses/e1", (r) => { gone = true; return r.fulfill({ status: 204, body: "" }); });
+  await page.goto("/app/expenses");
+  await page.getByRole("button", { name: "Row actions" }).first().click();
+  await page.getByRole("menuitem", { name: "Delete expense" }).click();
+  const dlg = page.getByRole("dialog", { name: "Delete this expense?" });
+  await expect(dlg).toContainText("Transport expense of ₹3,200");
+  await dlg.getByRole("button", { name: "Delete" }).click();
+  await expect.poll(() => gone).toBe(true);
+});

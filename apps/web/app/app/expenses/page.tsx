@@ -47,7 +47,7 @@ export default function Expenses() {
   const s = useSession();
   const [q, setQ] = useState(""), [period, setPeriod] = useState<Period>("month"), [cat, setCat] = useState(""), [mode, setMode] = useState("");
   const dq = useDebounced(q, 300);
-  const [data, setData] = useState<ExpenseReport | null>(null), [types, setTypes] = useState<string[]>(DEFAULT_TYPES), [error, setError] = useState<string>(), [adding, setAdding] = useState(false), [sel, setSel] = useState<Set<string>>(new Set());
+  const [data, setData] = useState<ExpenseReport | null>(null), [types, setTypes] = useState<string[]>(DEFAULT_TYPES), [error, setError] = useState<string>(), [drop, setDrop] = useState<{ id: string; text: string } | null>(null), [adding, setAdding] = useState(false), [sel, setSel] = useState<Set<string>>(new Set());
   const load = useCallback(() => {
     const r = range(period);
     payments.expenseReport(s.team.id, { from: period === "all" ? "" : r.from, to: period === "all" ? "" : r.to, category: cat, mode, q: dq }).then((d) => { setData(d); setSel(new Set()); setTypes([...new Set([...DEFAULT_TYPES, ...d.categories])]); setError(undefined); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load expenses."));
@@ -76,9 +76,10 @@ export default function Expenses() {
         {!data ? <SkelRows cols={8} /> : rows.length === 0 ? <tr><td colSpan={8}><Empty>No expenses here yet.</Empty></td></tr> : rows.map((r) => (
           <tr key={r.id}><td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.category} ${r.date}`} checked={sel.has(r.id)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
             <td>{dmy(r.date)}</td><td className="b">{r.category}</td><td>{r.paidTo}</td><td>{MODE_LABEL[r.mode] ?? r.mode}</td><td>{r.note}</td><td className="r">{rs(r.amount)}</td>
-            <td className="act">{del ? <RowMenu items={[{ label: "Delete expense", danger: true, onClick: () => { if (window.confirm(`Delete this ${r.category} expense of ${rs(r.amount)}?`)) void payments.deleteExpense(s.team.id, r.id).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not delete.")); } }]} /> : null}</td></tr>
+            <td className="act">{del ? <RowMenu items={[{ label: "Delete expense", danger: true, onClick: () => setDrop({ id: r.id, text: `${r.category} expense of ${rs(r.amount)}` }) }]} /> : null}</td></tr>
         ))}
       </Tbl>
+      {drop && <Modal title="Delete this expense?" onClose={() => setDrop(null)} footer={<><Btn kind="secondary" onClick={() => setDrop(null)}>Keep it</Btn><Btn kind="danger" onClick={() => { const d = drop; setDrop(null); void payments.deleteExpense(s.team.id, d.id).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not delete.")); }}>Delete</Btn></>}><p style={{ margin: 0 }}>{drop.text}. The money goes back to the account.</p></Modal>}
       {adding && <AddExpense types={types} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
     </>
   );
