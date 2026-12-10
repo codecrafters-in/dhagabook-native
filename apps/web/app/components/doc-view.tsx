@@ -11,6 +11,7 @@ import { MakeBill } from "../app/e-way-bill/eway-list";
 import { gst } from "../lib/ext-api";
 import { fmtDay, rs, rs2 } from "./sales-bits";
 import { downloadBlob, paperToPdf, sharePdf } from "../lib/pdf";
+import { unitOf } from "../lib/catalog";
 import QRCode from "qrcode";
 import { rupeesInWords } from "../lib/words";
 import { useSession } from "../app/session";
@@ -52,7 +53,7 @@ function Paper({ d, co }: { d: SalesDoc; co: Company | null }) {
       </div>
       <div className="tw" tabIndex={0}>
         <table className="tb" style={{ minWidth: 520 }}>
-          <thead><tr><th>Item</th><th>HSN</th><th className="r">Qty</th><th className="r">Rate</th>{disc && <th className="r">Disc</th>}<th className="r">Amount</th></tr></thead>
+          <thead><tr><th>Item</th><th>HSN</th><th className="r">Qty{unitOf(d.lines) ? ` (${unitOf(d.lines)})` : ""}</th><th className="r">Rate</th>{disc && <th className="r">Disc</th>}<th className="r">Amount</th></tr></thead>
           <tbody>{d.lines.map((l) => <tr key={l.id}><td>{[l.name, [l.colour, l.size].filter(Boolean).join(" ")].filter(Boolean).join(", ")}</td><td>{l.hsn}</td><td className="r">{l.qty}</td><td className="r">{n2(l.rate)}</td>{disc && <td className="r">{l.discPct}%</td>}<td className="r">{n2(l.taxable)}</td></tr>)}</tbody>
         </table>
       </div>
@@ -187,7 +188,7 @@ function Inner({ kind }: { kind: DocKind }) {
   const paid = d.outstanding <= 0 ? "Paid" : d.paid > 0 ? `Part paid, ${rs(d.outstanding)} left` : d.dueDate ? `Due ${fmtDay(d.dueDate)}` : "Due";
   const status: [string, string][] = d.kind === "invoice" || d.kind === "bill" ? [
     ["Payment", live ? paid : "Cancelled"], ...(d.kind === "invoice" ? [["e-Invoice", d.einv === "done" ? "IRN done" : d.einv === "pending" ? "IRN pending" : "Not needed"] as [string, string], ["e-Way bill", ewayNo[d.number] ?? (d.total >= 50000 ? "Needed" : "Not needed")] as [string, string]] : []),
-    ["Stock", !live ? "Put back" : d.kind === "bill" ? `Raised by ${qty} m` : `Reduced by ${qty} m`], ...(d.kind === "invoice" && Object.values(d.credited).some((n) => n > 0) ? [["Returned", `${Object.values(d.credited).reduce((a, n) => a + n, 0)} m, credit note made`] as [string, string]] : [])] : d.kind === "order" ? [["Order", d.status === "cancelled" ? "Cancelled" : "Confirmed"], ["Delivery", d.status === "invoiced" || d.fulfil === "delivered" ? "Delivered" : "Not delivered yet"], ["Invoice", linked ? `${linked.number}, ${rs(linked.total)}` : "Not made yet"], ["Payment", linked ? (linked.outstanding <= 0 ? "Paid" : linked.paid > 0 ? `Part paid, ${rs(linked.outstanding)} left` : `${rs(linked.outstanding)} to receive`) : "—"]] : [["Status", d.status === "converted" ? "Won" : d.status]];
+    ["Stock", !live ? "Put back" : d.kind === "bill" ? `Raised by ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}` : `Reduced by ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}`], ...(d.kind === "invoice" && Object.values(d.credited).some((n) => n > 0) ? [["Returned", `${Object.values(d.credited).reduce((a, n) => a + n, 0)} m, credit note made`] as [string, string]] : [])] : d.kind === "order" ? [["Order", d.status === "cancelled" ? "Cancelled" : "Confirmed"], ["Delivery", d.status === "invoiced" || d.fulfil === "delivered" ? "Delivered" : "Not delivered yet"], ["Invoice", linked ? `${linked.number}, ${rs(linked.total)}` : "Not made yet"], ["Payment", linked ? (linked.outstanding <= 0 ? "Paid" : linked.paid > 0 ? `Part paid, ${rs(linked.outstanding)} left` : `${rs(linked.outstanding)} to receive`) : "—"]] : [["Status", d.status === "converted" ? "Won" : d.status]];
   const sub = d.status === "draft" ? `Saved on ${fmtDay(d.date, true)}` : `${live ? "Confirmed" : "Cancelled"} on ${fmtDay(d.date, true)}${d.kind === "invoice" && d.einv === "done" ? " · e-invoice created" : ""}`;
 
   return (

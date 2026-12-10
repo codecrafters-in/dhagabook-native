@@ -7,14 +7,15 @@ import { ApiError, api, catalog, parties, sales, settings, stock } from "../lib/
 import { Area, Btn, Card, Chip, Ico, Input, PageHead, Sel, Tbl, SkelBlock } from "./ds";
 import { PartyPicker } from "./party-picker";
 import { StockPill } from "./stock-quick";
+import { unitOf } from "../lib/catalog";
 import { ItemBrowser, ItemSearch, Thumb, itemSub } from "./variant-picker";
 import { addDays, fmtDay, rs, rs2, useParties, ymd } from "./sales-bits";
 import { useSession } from "../app/session";
 
 export type FormKind = "invoice" | "bill" | "quotation" | "order";
-interface Line { variantId: string; name: string; designNo: string; colour: string; size: string; hex: string | null; sku: string; qty: number; rate: number; disc: number; taxPct: number; stock: number | null; thumbUrl?: string | null }
-const fromItem = (i: SalesItem): Line => ({ variantId: i.variantId, name: i.name, designNo: i.designNo, colour: i.colour, size: i.size, hex: i.hex, sku: i.sku, qty: 1, rate: i.rate, disc: 0, taxPct: i.taxPct, stock: i.stock, thumbUrl: i.thumbUrl });
-const fromDoc = (l: SalesDoc["lines"][number]): Line => ({ variantId: l.variantId, name: l.name, designNo: l.designNo, colour: l.colour, size: l.size, hex: l.hex, sku: l.sku, qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, stock: null });
+interface Line { unit?: string; variantId: string; name: string; designNo: string; colour: string; size: string; hex: string | null; sku: string; qty: number; rate: number; disc: number; taxPct: number; stock: number | null; thumbUrl?: string | null }
+const fromItem = (i: SalesItem): Line => ({ unit: i.unit, variantId: i.variantId, name: i.name, designNo: i.designNo, colour: i.colour, size: i.size, hex: i.hex, sku: i.sku, qty: 1, rate: i.rate, disc: 0, taxPct: i.taxPct, stock: i.stock, thumbUrl: i.thumbUrl });
+const fromDoc = (l: SalesDoc["lines"][number]): Line => ({ unit: l.unit, variantId: l.variantId, name: l.name, designNo: l.designNo, colour: l.colour, size: l.size, hex: l.hex, sku: l.sku, qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, stock: null });
 const TITLE: Record<FormKind, string> = { invoice: "New sales invoice", bill: "New vendor bill", quotation: "New quotation", order: "New order" };
 const LIST: Record<FormKind, [string, string]> = { invoice: ["Invoices", "/app/invoices"], bill: ["Vendor bills", "/app/vendor-bills"], quotation: ["Quotations", "/app/quotations"], order: ["Sales orders", "/app/sales-orders"] };
 
@@ -105,7 +106,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
     const out: Line[] = [];
     for (const l of ls) {
       const f = (await sales.items(s.team.id, "", undefined, undefined, isBill).catch(() => [])).find((x) => x.variantId === l.variantId);
-      out.push({ variantId: l.variantId, name: f?.name ?? "Item", designNo: f?.designNo ?? "", colour: f?.colour ?? "", size: f?.size ?? "", hex: f?.hex ?? null, sku: f?.sku ?? "", qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, stock: f?.stock ?? null, thumbUrl: f?.thumbUrl ?? null });
+      out.push({ unit: f?.unit, variantId: l.variantId, name: f?.name ?? "Item", designNo: f?.designNo ?? "", colour: f?.colour ?? "", size: f?.size ?? "", hex: f?.hex ?? null, sku: f?.sku ?? "", qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, stock: f?.stock ?? null, thumbUrl: f?.thumbUrl ?? null });
     }
     return out;
   }
@@ -152,6 +153,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
     return { t: computeTotals(gstLines, { book, intra }), ch: split ? computeTotals(chLines, { book: "ch", intra }) : null, qty: lines.reduce((a, l) => a + l.qty, 0) };
   }, [lines, book, intra, split, chPercent]);
   const t = calc.t;
+  const unit = unitOf(lines), uq = (n: number) => `${n.toLocaleString("en-IN")}${unit ? ` ${unit}` : ""}`;
   const rates = [...new Set(lines.map((l) => l.taxPct))];
   const rateTxt = rates.length === 1 && book === "gst" ? ` at ${rates[0]}%` : "";
   const half = rates.length === 1 ? ` at ${rates[0]! / 2}%` : "";
@@ -195,8 +197,8 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const canSave = kind === "bill" ? s.can("purchase", "create") : s.can("sales", "create");
   const confirmLabel = kind === "invoice" ? (hasGstin ? "Confirm and create e-invoice" : "Confirm invoice") : kind === "bill" ? "Confirm bill" : editId ? "Save changes" : kind === "order" ? "Save order" : "Save quotation";
   const head = isBill
-    ? [{ label: "Product" }, { label: "Qty", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]
-    : [{ label: "Product" }, { label: "Qty", right: true }, { label: "Rate", right: true }, { label: "Disc", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }];
+    ? [{ label: "Product" }, { label: unit ? `Qty (${unit})` : "Qty", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]
+    : [{ label: "Product" }, { label: unit ? `Qty (${unit})` : "Qty", right: true }, { label: "Rate", right: true }, { label: "Disc", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }];
   const itemsBlock = (
     <Card title="Items" className="sl-items">
       <ItemSearch partyId={party?.id} purchase={isBill} inputRef={searchRef} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onPick={(i, byKey) => { add(i); if (byKey) setFocusQty(i.variantId); }} />
@@ -221,7 +223,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
       {overStock > 0 && <p className="err" role="status">Some quantities are more than the stock on hand.</p>}
       {!isBill && (
         <div className="sl-tot" data-testid="totals">
-          <div className="tr"><span>{split ? "GST share" : "Taxable value"} ({calc.qty.toLocaleString("en-IN")} m)</span><span>{rs2(t.subtotal)}</span></div>
+          <div className="tr"><span>{split ? "GST share" : "Taxable value"} ({uq(calc.qty)})</span><span>{rs2(t.subtotal)}</span></div>
           {book === "gst" && (intra ? <><div className="tr"><span>CGST{half}</span><span>{rs2(t.cgst)}</span></div><div className="tr"><span>SGST{half}</span><span>{rs2(t.sgst)}</span></div></> : <div className="tr"><span>IGST{rateTxt}</span><span>{rs2(t.igst)}</span></div>)}
           {book === "gst" && <div className="tr"><span>Round off</span><span>{rs2(t.roundOff)}</span></div>}
           <div className="grand"><strong>Total</strong><strong data-testid="total">{rs2(t.total)}</strong></div>
@@ -312,7 +314,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
                 {book === "gst" && t.roundOff !== 0 && <div className="tr"><span>Round off</span><span>{rs2(t.roundOff)}</span></div>}
                 <div className="tr"><strong>Total</strong><strong data-testid="total">{rs(t.total)}</strong></div>
               </div></Card>
-              <Card title="After you confirm"><div className="sl-rows"><span>Stock goes up by {calc.qty.toLocaleString("en-IN")} m</span><span>Vendor balance goes up</span><span>Input GST goes to GSTR-3B</span></div></Card>
+              <Card title="After you confirm"><div className="sl-rows"><span>Stock goes up by {uq(calc.qty)}</span><span>Vendor balance goes up</span><span>Input GST goes to GSTR-3B</span></div></Card>
             </>)}
           {accountCard}
         </div>
@@ -320,9 +322,9 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
 
       {confirm && (
         <Modal title={kind === "bill" ? "Confirm bill" : confirmLabel} onClose={() => setConfirm(false)} foot={<><Btn kind="secondary" onClick={() => setConfirm(false)}>Go back</Btn><Btn busy={busy} onClick={() => void go()}>Confirm</Btn></>}>
-          <p style={{ margin: 0 }}>{kind === "invoice" ? <>This makes the invoice final{hasGstin ? " and queues it for the GST portal" : ""}. Stock goes down by {calc.qty.toLocaleString("en-IN")} m.</> : <>This makes the bill final. Stock goes up by {calc.qty.toLocaleString("en-IN")} m.</>}</p>
+          <p style={{ margin: 0 }}>{kind === "invoice" ? <>This makes the invoice final{hasGstin ? " and queues it for the GST portal" : ""}. Stock goes down by {uq(calc.qty)}.</> : <>This makes the bill final. Stock goes up by {calc.qty.toLocaleString("en-IN")} m.</>}</p>
           <div className="sl-rows">
-            <div className="tr" style={{ background: "#DDF0E6", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Stock rises" : "Stock reduces"}</strong><span>{calc.qty.toLocaleString("en-IN")} m across {lines.length} product{lines.length === 1 ? "" : "s"}</span></div>
+            <div className="tr" style={{ background: "#DDF0E6", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Stock rises" : "Stock reduces"}</strong><span>{uq(calc.qty)} across {lines.length} product{lines.length === 1 ? "" : "s"}</span></div>
             {kind === "invoice" && <div className="tr" style={{ background: "#FBF0C9", padding: "12px 14px", borderRadius: 10 }}><strong>e-Invoice (IRN and QR)</strong><span>{hasGstin ? "Queued now, printed on the invoice" : "Not needed for this customer"}</span></div>}
             {ctx && <div className="tr" style={{ background: "#E1EFF8", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Vendor balance" : "Customer balance"}</strong><span>{rs(ctx.outstanding)} becomes {rs(after)}</span></div>}
           </div>

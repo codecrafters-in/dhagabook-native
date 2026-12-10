@@ -24,6 +24,7 @@ export default function PaymentView() {
     void parties.accounts(s.team.id).then((a) => setAcct(a.find((x) => x.id === p.accountId) ?? null), () => undefined);
     void parties.get(s.team.id, p.partyId).then((x) => setPhone(x.phone), () => undefined);
   }, [p, s.team.id]);
+  useEffect(() => { if (p?.status === "confirmed" && new URLSearchParams(window.location.search).get("cancel") === "1") setAsking(true); }, [p?.status]);
   if (!p) return error ? <Card title="Receipt"><p className="err" role="alert">{error}</p></Card> : <SkelBlock lines={6} />;
   const isReceipt = p.kind === "receipt";
   const msg = `${isReceipt ? "Receipt" : "Payment"} ${p.number}: ${rs2(p.amount)} ${isReceipt ? "received from" : "paid to"} ${p.partyName} on ${fmtDay(p.date, true)} by ${MODE[p.mode] ?? p.mode}. Thank you.`;

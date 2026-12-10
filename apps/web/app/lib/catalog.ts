@@ -12,3 +12,5 @@ export const plural = (n: number, one: string, many = one + "s") => `${n} ${n ==
 export const digits = (v: string) => v.replace(/[^0-9.]/g, "");
 /** "₹1,26,500" (no paise unless there are some), as in the design. */
 export const rs = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+/** The unit every line shares ("m", "pcs"), or "" when the lines mix units or none is known. */
+export const unitOf = (lines: { unit?: string }[]): string => { const u = new Set(lines.map((l) => l.unit ?? "")); return u.size === 1 ? [...u][0]! : ""; };

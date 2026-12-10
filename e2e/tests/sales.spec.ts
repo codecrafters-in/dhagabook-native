@@ -121,7 +121,7 @@ test("invoice form: design fields, totals with IGST, customer account, confirm s
   await page.getByLabel("Quantity of Rayon Crepe Wine").fill("80");
   await page.getByLabel("Discount % of Rayon Crepe Wine").fill("10");
   // 120 x 148 = 17,760; 80 x 112 less 10% = 8,064; taxable 25,824; IGST 5% = 1,291.20
-  await expect(page.getByText("Taxable value (200 m)")).toBeVisible();
+  await expect(page.getByText("Taxable value (200)")).toBeVisible();
   await expect(page.getByText("₹25,824.00")).toBeVisible();
   await expect(page.getByText("IGST at 5%")).toBeVisible();
   await expect(page.getByText("₹1,291.20")).toBeVisible();
@@ -137,7 +137,7 @@ test("invoice form: design fields, totals with IGST, customer account, confirm s
   await clean(page);
   await page.getByRole("button", { name: "Confirm and create e-invoice" }).first().click();
   await expect(page.getByRole("dialog", { name: "Confirm and create e-invoice" })).toBeVisible();
-  await expect(page.getByText("200 m across 2 products")).toBeVisible();
+  await expect(page.getByText("200 across 2 products")).toBeVisible();
   await shot(page, "InvoiceNew-Confirm");
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/invoices\/d1/);
@@ -469,6 +469,14 @@ test("invoice print: amount in words, balance due, bank details and a UPI QR for
   await page.goto("/app/invoices/d1/print");
   await expect(page.locator(".sl-inv").first()).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(0);
+});
+
+test("a product sold by the piece says pcs on the paper and in the stock line, not metres", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: { ...full(), lines: full().lines.map((l) => ({ ...l, unit: "pcs" })) } }));
+  await page.goto("/app/invoices/d1");
+  await expect(page.locator(".sl-inv").getByRole("columnheader", { name: "Qty (pcs)" })).toBeVisible();
+  await expect(page.getByText(/Reduced by \d+ pcs/)).toBeVisible();
 });
 
 test("share on WhatsApp sends the PDF file itself where the device can share files", async ({ page }) => {
