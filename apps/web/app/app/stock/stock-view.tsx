@@ -82,7 +82,8 @@ function HistoryModal({ row, names, onClose }: { row: StockOverviewRow; names: M
 export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
   const s = useSession();
   const [godowns, setGodowns] = useState<MasterItem[]>([]), [cats, setCats] = useState<MasterItem[]>([]);
-  const [godown, setGodown] = useState(""), [q, setQ] = useState(""), [cat, setCat] = useState(""), [below, setBelow] = useState(false);
+  const [godown, setGodown] = useState(""), [q, setQ] = useState(""), [cat, setCat] = useState(""), [below, setBelow] = useState(false), [slow, setSlow] = useState(false);
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("slow") === "1") setSlow(true); }, []);
   const dq = useDebounced(q, 300);
   const [data, setData] = useState<StockOverview | null>(null), [rows, setRows] = useState<StockOverviewRow[]>([]);
   const [error, setError] = useState<string>();
@@ -95,10 +96,10 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
     ac.current?.abort();
     const c = (ac.current = new AbortController());
     try {
-      const r = await stock.overview(s.team.id, { godownId: godown, q: dq, categoryId: cat, below, offset }, c.signal);
+      const r = await stock.overview(s.team.id, { godownId: godown, q: dq, categoryId: cat, below, slow, offset }, c.signal);
       setData(r); setRows((cur) => (offset ? [...cur, ...r.items] : r.items)); setError(undefined);
     } catch (e) { if (!c.signal.aborted) setError(e instanceof ApiError ? e.message : "Could not load stock."); }
-  }, [s.team.id, godown, dq, cat, below]);
+  }, [s.team.id, godown, dq, cat, below, slow]);
   useEffect(() => { setSel(new Set()); void run(); return () => ac.current?.abort(); }, [run]);
   const names = new Map(godowns.map((g) => [g.id, g.name]));
   const k = data?.kpis;
@@ -126,13 +127,13 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
         <div>
           <SearchBox value={q} onChange={setQ} placeholder="Search product or color" />
           <Drop label="All categories" value={cat} options={[{ id: "", label: "All categories" }, ...cats.map((c) => ({ id: c.id, label: c.name }))]} onChange={setCat} active={!!cat} />
-          <Drop label="Below alert only" value={below ? "1" : ""} options={[{ id: "", label: "All stock" }, { id: "1", label: "Below alert only" }]} onChange={(v) => setBelow(v === "1")} active={below} />
+          <Drop label="Show" value={below ? "below" : slow ? "slow" : ""} options={[{ id: "", label: "All stock" }, { id: "below", label: "Below alert only" }, { id: "slow", label: "Slow moving only" }]} onChange={(v) => { setBelow(v === "below"); setSlow(v === "slow"); }} active={below || slow} />
         </div>
         <Btn kind="secondary" icon="download" onClick={exportCsv}>Export</Btn>
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl min={800} head={[{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={rows.length > 0 && sel.size === rows.length} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.variantId)) : new Set())} />, w: 44 }, { label: "Product" }, { label: "Color" }, { label: "Width" }, { label: "On hand (m)", right: true }, { label: "Promised (m)", right: true }, { label: "Free (m)", right: true }, { label: "Alert below", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
-        {!data ? <SkelRows cols={10} /> : rows.length === 0 ? <tr><td colSpan={10}><Empty>{dq || cat || below ? "Nothing matches." : "No stock yet. Use Adjust stock to add your opening stock."}</Empty></td></tr> : pg.view.map((r) => (
+        {!data ? <SkelRows cols={10} /> : rows.length === 0 ? <tr><td colSpan={10}><Empty>{dq || cat || below || slow ? "Nothing matches." : "No stock yet. Use Adjust stock to add your opening stock."}</Empty></td></tr> : pg.view.map((r) => (
           <tr key={r.variantId}>
             <td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.name} ${r.colour ?? ""}`} checked={sel.has(r.variantId)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.variantId); else n.delete(r.variantId); return n; })} /></td>
             <td className="b">{r.name}</td>

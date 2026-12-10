@@ -1,0 +1,49 @@
+"use client";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import type { SalesByRow } from "@dhagabook/shared";
+import { ApiError, reports } from "../../../lib/api";
+import { downloadCsv } from "../../../lib/csv";
+import { PERIODS, periodRange } from "../../../lib/dates";
+import { Btn, Empty, PageHead, Sel, SkelRows, Tbl } from "../../../components/ds";
+import { rs } from "../../../components/sales-bits";
+import { useSession } from "../../session";
+
+const KINDS = {
+  party: { title: "Sales by party", sub: "Who bought the most, before GST", col: "Customer", dim: "customer" },
+  agent: { title: "Sales by agent", sub: "What each agent brought in, before GST", col: "Agent", dim: "agent" },
+  vendor: { title: "Purchase by vendor", sub: "Who you bought from, before GST", col: "Vendor", dim: "" },
+} as const;
+
+function Inner() {
+  const kind = (useSearchParams().get("kind") ?? "party") as keyof typeof KINDS;
+  const k = KINDS[kind] ?? KINDS.party;
+  const s = useSession();
+  const [per, setPer] = useState("month"), [book, setBook] = useState("gst");
+  const [rows, setRows] = useState<SalesByRow[] | null>(null), [error, setError] = useState<string>();
+  useEffect(() => {
+    setRows(null); const [f, t] = periodRange(per);
+    const call = kind === "vendor" ? reports.purchaseByVendor(s.team.id, f, t, book) : reports.salesBy(s.team.id, k.dim, f, t, book);
+    void call.then((r) => { setRows(r); setError(undefined); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load the report."));
+  }, [s.team.id, per, book, kind, k.dim]);
+  const total = rows?.reduce((a, r) => a + r.amount, 0) ?? 0;
+  return (
+    <>
+      <PageHead title={k.title} sub={k.sub} crumbs={[{ href: "/app/reports", label: "Reports" }, { label: k.title }]}>
+        <Btn kind="secondary" icon="download" disabled={!rows?.length} onClick={() => rows && downloadCsv(`${kind}-report.csv`, [[k.col, "Qty", "Amount", "Share"], ...rows.map((r) => [r.label, r.qty, r.amount, `${total > 0 ? Math.round((r.amount / total) * 100) : 0}%`])])}>Export</Btn>
+        <Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn>
+      </PageHead>
+      <div className="pr-filters">
+        <Sel aria-label="Period" value={per} onChange={(e) => setPer(e.target.value)}>{PERIODS.map(([id, l]) => <option key={id} value={id}>{l}</option>)}</Sel>
+        {s.team.ch && <Sel aria-label="Book" value={book} onChange={(e) => setBook(e.target.value)}><option value="gst">GST</option><option value="ch">CH</option><option value="both">Both</option></Sel>}
+      </div>
+      {error && <p className="err" role="alert">{error}</p>}
+      <Tbl min={420} head={[{ label: k.col }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Share", right: true }]}>
+        {rows === null && !error ? <SkelRows cols={4} /> : rows?.length === 0 ? <tr><td colSpan={4}><Empty>Nothing in this period.</Empty></td></tr> : rows?.map((r) => (
+          <tr key={r.label}><td>{r.label}</td><td className="r">{r.qty.toLocaleString("en-IN")}</td><td className="r">{rs(r.amount)}</td><td className="r">{total > 0 ? Math.round((r.amount / total) * 100) : 0}%</td></tr>))}
+        {rows && rows.length > 0 && <tr><td><strong>Total</strong></td><td className="r"><strong>{rows.reduce((a, r) => a + r.qty, 0).toLocaleString("en-IN")}</strong></td><td className="r"><strong>{rs(total)}</strong></td><td /></tr>}
+      </Tbl>
+    </>
+  );
+}
+export default function SalesByPage() { return <Suspense><Inner /></Suspense>; }

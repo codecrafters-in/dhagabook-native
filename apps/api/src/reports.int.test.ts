@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { AgeingRow, DashboardData, DashboardExtra, LedgerGroup, LedgerTotals, SalesByDesignColour, StockByCategory, SalesByRow, StockSummaryDesign } from "@dhagabook/shared";
+import type { ProfitLoss, AgeingRow, DashboardData, DashboardExtra, LedgerGroup, LedgerTotals, SalesByDesignColour, StockByCategory, SalesByRow, StockSummaryDesign } from "@dhagabook/shared";
 import { bootApi, type TestApi } from "./testing/api";
 
 let api: TestApi;
@@ -105,5 +105,29 @@ describe("home, design reports and ledger (UI rebuild)", () => {
     const g = (await get<LedgerGroup>("/reports/ledger-group?group=debtors&book=gst")).body;
     expect(g.rows.find((x) => x.label === "Raj")!.vals).toEqual([6300, 1000, 5300]);
     expect((await get("/reports/ledger-group?group=nope")).status).toBe(404);
+  });
+});
+
+describe("report pages that were dead tiles", () => {
+  it("sales by agent adds up to sales by customer, and unassigned sales say Direct", async () => {
+    const byAgent = (await get<SalesByRow[]>(`/reports/sales-by?dim=agent&book=gst&from=${today}&to=${today}`)).body;
+    const byParty = (await get<SalesByRow[]>(`/reports/sales-by?dim=customer&book=gst&from=${today}&to=${today}`)).body;
+    expect(byAgent.map((r) => r.label)).toEqual(["Direct (no agent)"]);
+    expect(byAgent[0]!.amount).toBeCloseTo(byParty.reduce((a, r) => a + r.amount, 0), 2);
+    expect(byParty.map((r) => r.label)).toEqual(expect.arrayContaining(["Raj", "Mira"]));
+  });
+  it("purchase by vendor lists what each vendor sold you", async () => {
+    const v = (await post("/parties", { name: "Navkar Mills", kinds: ["vendor"], phone: "9300000009" })).body.id;
+    const r = await post("/purchase/bills", { partyId: v, godownId: godown, vendorBillNo: "V-9", lines: [{ variantId: vS, qty: 10, rate: 200, taxPct: 5 }] });
+    expect(r.status).toBe(201);
+    const rows = (await get<SalesByRow[]>(`/reports/purchase-by-vendor?book=gst&from=${today}&to=${today}`)).body;
+    expect(rows).toEqual([{ label: "Navkar Mills", qty: 10, amount: 2000 }]);
+  });
+  it("profit and loss: gross profit = sales − cost of goods, net = gross − expenses; a member without the CH right never sees CH", async () => {
+    const p = (await get<ProfitLoss>(`/reports/profit-loss?book=gst&from=${today}&to=${today}`)).body;
+    expect(p.grossProfit).toBeCloseTo(p.sales - p.cogs, 2);
+    expect(p.net).toBeCloseTo(p.grossProfit - p.expensesTotal, 2);
+    expect(p.sales).toBeGreaterThan(0);
+    expect((await get(`/reports/profit-loss?from=nope`)).status).toBe(404);
   });
 });

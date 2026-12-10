@@ -189,7 +189,7 @@ export class StockService {
     LEFT JOIN LATERAL (SELECT min(m.created_at) AS first_move FROM stock_moves m WHERE m.variant_id = v.id) fm ON true
     WHERE NOT v.archived AND (q.qty IS NOT NULL OR a.below IS NOT NULL)`;
 
-  async overview(f: { godownId?: string; q?: string; categoryId?: string; below?: boolean; offset: number; limit: number }): Promise<StockOverview> {
+  async overview(f: { godownId?: string; q?: string; categoryId?: string; below?: boolean; slow?: boolean; offset: number; limit: number }): Promise<StockOverview> {
     const g = f.godownId ?? null;
     const all = await this.db.q<StockOverviewRow & { cost: number; slow: boolean }>(`${this.overviewSql} ORDER BY p.name, c.name NULLS LAST, s.sort`, [g]);
     const q = f.q?.trim().toLowerCase();
@@ -202,7 +202,7 @@ export class StockService {
       totalOnHand: kpiRows.reduce((a, r) => a + r.onHand, 0), designs: designs(kpiRows.filter((r) => r.onHand > 0)),
       belowAlert: designs(kpiRows.filter(low)), slowMoving: designs(kpiRows.filter((r) => r.slow)),
     };
-    const shown = rows.filter((r) => !f.below || low(r));
+    const shown = rows.filter((r) => (!f.below || low(r)) && (!f.slow || r.slow));
     const page = shown.slice(f.offset, f.offset + f.limit);
     return { kpis, items: page.map(({ cost: _c, slow: _s, ...r }) => ({ ...r, free: r.onHand - r.promised, low: low(r) })), nextOffset: f.offset + f.limit < shown.length ? f.offset + f.limit : null };
   }

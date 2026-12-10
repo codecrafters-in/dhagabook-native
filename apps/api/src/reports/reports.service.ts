@@ -1,5 +1,5 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { r2, type DashboardData, type DashboardExtra, type LedgerGroup, type LedgerTotals, type SalesByDesignColour, type SalesByRow, type StockByCategory, type StockSummaryDesign } from "@dhagabook/shared";
+import { r2, type DashboardData, type DashboardExtra, type LedgerGroup, type LedgerTotals, type ProfitLoss, type SalesByDesignColour, type SalesByRow, type StockByCategory, type StockSummaryDesign } from "@dhagabook/shared";
 import { signImage } from "../catalog/images";
 import { CONFIG, type AppConfig } from "../config";
 import { Db } from "../db/db.service";
@@ -162,15 +162,38 @@ export class ReportsService {
     throw new NotFoundException();
   }
 
-  salesBy(dim: "design" | "colour" | "size" | "customer", from: string, to: string, book: BookSel, ch: boolean): Promise<SalesByRow[]> {
+  salesBy(dim: "design" | "colour" | "size" | "customer" | "agent", from: string, to: string, book: BookSel, ch: boolean): Promise<SalesByRow[]> {
     const bk = this.book(book, ch);
-    const label = { design: "p.design_no || ' · ' || p.name", colour: "coalesce(c.name, 'No colour')", size: "s.name", customer: "pa.name" }[dim];
+    const label = { design: "p.design_no || ' · ' || p.name", colour: "coalesce(c.name, 'No colour')", size: "s.name", customer: "pa.name", agent: "coalesce(ag.name, 'Direct (no agent)')" }[dim];
     return this.db.q<SalesByRow>(
       `SELECT ${label} AS label, sum(${SIGN} * l.qty)::int AS qty, sum(${SIGN} * l.taxable)::float8 AS amount
        FROM sales_lines l JOIN sales_docs d ON d.id = l.doc_id JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id
-         JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id JOIN parties pa ON pa.id = d.party_id
+         JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id JOIN parties pa ON pa.id = d.party_id LEFT JOIN parties ag ON ag.id = d.agent_id
        WHERE d.kind IN ('invoice','credit_note') AND d.status <> 'cancelled' AND d.doc_date BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR d.book = $3)
        GROUP BY 1 ORDER BY amount DESC, 1 LIMIT 500`, [from, to, bk]);
+  }
+
+  /** What was bought from each vendor in the period: bills less debit notes, before GST. */
+  purchaseByVendor(from: string, to: string, book: BookSel, ch: boolean): Promise<SalesByRow[]> {
+    const bk = this.book(book, ch);
+    return this.db.q<SalesByRow>(
+      `SELECT pa.name AS label, sum(CASE WHEN d.kind = 'bill' THEN l.qty ELSE -l.qty END)::int AS qty, sum(CASE WHEN d.kind = 'bill' THEN l.taxable ELSE -l.taxable END)::float8 AS amount
+       FROM sales_lines l JOIN sales_docs d ON d.id = l.doc_id JOIN parties pa ON pa.id = d.party_id
+       WHERE d.kind IN ('bill','debit_note') AND d.status <> 'cancelled' AND d.doc_date BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR d.book = $3)
+       GROUP BY pa.id, pa.name ORDER BY amount DESC, 1 LIMIT 500`, [from, to, bk]);
+  }
+
+  /** Sales less the purchase cost of what was sold, less expenses. Cost is each design's current purchase cost, so it is an estimate. */
+  async profitLoss(from: string, to: string, book: BookSel, ch: boolean): Promise<ProfitLoss> {
+    const bk = this.book(book, ch);
+    const t = await this.db.one<{ sales: number; cogs: number }>(
+      `SELECT coalesce(sum(${SIGN} * l.taxable), 0)::float8 AS sales, coalesce(sum(${SIGN} * l.qty * p.cost), 0)::float8 AS cogs
+       FROM sales_lines l JOIN sales_docs d ON d.id = l.doc_id JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id
+       WHERE d.kind IN ('invoice','credit_note') AND d.status <> 'cancelled' AND d.doc_date BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR d.book = $3)`, [from, to, bk]);
+    const expenses = await this.db.q<{ category: string; amount: number }>(
+      `SELECT category, sum(amount)::float8 AS amount FROM expenses WHERE exp_date BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR book = $3) GROUP BY category ORDER BY amount DESC, category`, [from, to, bk]);
+    const sales = r2(t?.sales ?? 0), cogs = r2(t?.cogs ?? 0), expensesTotal = r2(expenses.reduce((a, e) => a + e.amount, 0));
+    return { from, to, sales, cogs, grossProfit: r2(sales - cogs), expenses: expenses.map((e) => ({ category: e.category, amount: r2(e.amount) })), expensesTotal, net: r2(sales - cogs - expensesTotal) };
   }
 
   async stockSummary(): Promise<StockSummaryDesign[]> {

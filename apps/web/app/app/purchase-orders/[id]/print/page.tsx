@@ -19,6 +19,7 @@ export default function PrintPurchaseOrder() {
       setPo(p); setCo(await settings.company(s.team.id).catch(() => null)); setVendor(await parties.get(s.team.id, p.partyId).catch(() => null));
     })();
   }, [s.team.id, id]);
+  useEffect(() => { if (po && new URLSearchParams(window.location.search).get("auto") === "1") { const t = setTimeout(() => window.print(), 400); return () => clearTimeout(t); } }, [po]);
   if (!po) return <SkelBlock />;
   return (
     <div className="print-root">
