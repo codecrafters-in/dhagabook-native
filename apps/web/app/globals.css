@@ -1251,3 +1251,5 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .tb.cards td:not([data-label]){justify-content:flex-end}
 .tb.cards td:first-child{font-weight:700}
 }
+@media(max-width:700px){.sl-confirm{position:fixed;left:0;right:0;bottom:0;z-index:55;display:flex;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line);box-shadow:0 -4px 16px rgba(0,0,0,.08)}.sl-confirm .btn,.sl-confirm button{flex:1;min-height:48px}}
+@media(max-width:700px){main:has(.sl-confirm),.shell-main:has(.sl-confirm){padding-bottom:96px}}

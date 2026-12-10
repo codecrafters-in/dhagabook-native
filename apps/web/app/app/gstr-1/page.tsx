@@ -32,7 +32,7 @@ export default function Gstr1() {
       <PageHead title="GSTR-1" sub={`Outward supplies (your sales) for ${monthName(month)}.${g ? ` Due ${dmy(g.due)}.` : ""}`}>
         <MonthPick value={month} onChange={setMonth} />
         <Btn kind="secondary" icon="download" onClick={() => void json()} disabled={!g}>Download JSON</Btn>
-        <Btn kind="secondary" icon="download" onClick={csv} disabled={!g}>Download Excel</Btn>
+        <Btn kind="secondary" icon="download" onClick={csv} disabled={!g}>Download CSV</Btn>
         <Btn icon="check" disabled title="Filing on the GST portal needs a GSP provider, which is not connected">Mark as filed</Btn>
         <span className="hint" style={{ flexBasis: "100%" }}>Filing from here needs a GST provider connection, which is not set up. Download the JSON and upload it on the GST portal.</span>
       </PageHead>

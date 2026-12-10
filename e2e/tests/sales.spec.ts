@@ -149,6 +149,15 @@ test("invoice form: design fields, totals with IGST, customer account, confirm s
   expect((body as unknown as { lines: object[] }).lines).toEqual([{ variantId: "v1", qty: 120, rate: 148, taxPct: 5, discPct: 0 }, { variantId: "v2", qty: 80, rate: 112, taxPct: 5, discPct: 10 }]);
 });
 
+test("on a phone the Confirm button stays at the bottom of the screen", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone", "sticky bar is for phones");
+  await boot(page);
+  await page.goto("/app/invoices/new");
+  const bar = page.locator(".sl-confirm");
+  await expect(bar).toBeVisible();
+  expect(await bar.evaluate((e) => getComputedStyle(e).position)).toBe("fixed");
+});
+
 test("a failed confirm keeps the form and the retry sends the same Idempotency-Key", async ({ page }) => {
   await boot(page);
   const keys: string[] = []; let n = 0;
