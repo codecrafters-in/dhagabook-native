@@ -1,6 +1,6 @@
 "use client";
 import { usePager } from "./pager";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { SalesDocItem } from "@dhagabook/shared";
 import { ApiError, sales, type DocFilter } from "../lib/api";
 import { downloadCsv } from "../lib/csv";
@@ -34,6 +34,7 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [sel, setSel] = useState<Set<string>>(new Set());
+  const seen = useRef<SalesDocItem[]>([]); // every row loaded so far, for Select all
   const [tick, setTick] = useState(0), [bulk, setBulk] = useState(false), [fopen, setFopen] = useState(false);
   const load = useCallback((cursor?: string) => {
     const t = cfg.tabs?.find((x) => x.id === tab);
@@ -41,10 +42,16 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
     const f: DocFilter = { kind: cfg.kind, q: dq.trim() || undefined, ...periodRange(period), partyId: party === "all" ? undefined : party, agentId: agent === "all" ? undefined : agent, book: "gst", ...t?.f, ...st?.f, cursor };
     if (t?.drafts) { delete f.from; delete f.to; }
     const run = t?.drafts && (cfg.kind === "invoice" || cfg.kind === "bill") ? sales.drafts.list(s.team.id, cfg.kind, dq.trim()) : sales.list(s.team.id, f);
-    return run.then((p) => { setItems((c) => (cursor && c ? [...c, ...p.items] : p.items)); setNext(p.nextCursor); setError(undefined); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load. Try again."));
+    return run.then((p) => { seen.current = cursor ? [...seen.current, ...p.items] : p.items; setItems((c) => (cursor && c ? [...c, ...p.items] : p.items)); setNext(p.nextCursor); setError(undefined); return p.nextCursor; }, (e) => { setError(e instanceof ApiError ? e.message : "Could not load. Try again."); return null; });
   }, [s.team.id, cfg, tab, dq, period, party, agent, status]);
   useEffect(() => { setItems(null); setSel(new Set()); void load(); }, [load, tick]);
 
+  // Select all means all of them: load the rest of the list first, then tick every row.
+  const pickAll = async (on: boolean) => {
+    if (!on) return setSel(new Set());
+    for (let c = next; c; ) c = (await load(c)) ?? null;
+    setSel(new Set(seen.current.map((r) => r.id)));
+  };
   const rows = items ?? [];
   const pg = usePager(rows, !!next, () => (next ? load(next) : undefined));
   const allOn = rows.length > 0 && rows.every((r) => sel.has(r.id));
@@ -82,7 +89,7 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
         </div>
       </div>
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl cards min={680} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, ...cfg.head.map((h) => ({ label: h.label, right: h.right })), { label: "", w: 56 }]}>
+      <Tbl cards min={680} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => void pickAll(e.target.checked)} />, w: 44 }, ...cfg.head.map((h) => ({ label: h.label, right: h.right })), { label: "", w: 56 }]}>
         {items === null && !error ? <SkelRows cols={cols} />
           : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{cfg.tabs?.find((x) => x.id === tab)?.drafts ? "No drafts. A bill you save without confirming shows up here." : q || party !== "all" || status !== "all" ? "Nothing matches these filters." : cfg.empty}</Empty></td></tr>
           : pg.view.map((r) => (

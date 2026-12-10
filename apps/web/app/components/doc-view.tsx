@@ -66,7 +66,7 @@ function Paper({ d, co }: { d: SalesDoc; co: Company | null }) {
           {d.roundOff !== 0 && <div className="tr"><span>Round off</span><span>{n2(d.roundOff)}</span></div>}
           <div className="grand"><strong>Total</strong><strong data-testid="total">{rs2(d.total)}</strong></div>
           {d.kind === "invoice" && d.status !== "cancelled" && d.paid > 0 && <div className="tr"><span>Received</span><span>{n2(d.paid)}</span></div>}
-          {d.kind === "invoice" && d.status !== "cancelled" && <div className="tr"><strong>{d.outstanding > 0 ? "Balance due" : "Paid in full"}</strong><strong>{n2(Math.max(0, d.outstanding))}</strong></div>}
+          {d.kind === "invoice" && d.status !== "cancelled" && <div className="tr"><strong>{d.outstanding > 0 ? "Balance due" : "Balance"}</strong><strong>{d.outstanding > 0 ? n2(d.outstanding) : "Paid in full"}</strong></div>}
         </div>
       </div>
       <p className="words" style={{ margin: 0, fontSize: 13 }}><b>Amount in words:</b> {rupeesInWords(d.total)}</p>
