@@ -282,7 +282,7 @@ export class SalesService {
         const lines = await this.db.q<{ variantId: string; qty: number }>(`SELECT variant_id AS "variantId", qty FROM sales_lines WHERE doc_id = $1`, [id]);
         await this.stock.postSale(d.kind === "bill" ? "purchase_return" : "return", ctx.userId, d.godown_id, lines, d.kind === "bill" ? "Bill cancelled" : "Invoice cancelled");
       }
-      if (d.parent_id) await this.db.q("UPDATE sales_docs SET status = 'confirmed' WHERE id = $1 AND kind = 'order' AND NOT EXISTS (SELECT 1 FROM sales_docs i WHERE i.parent_id = $1 AND i.kind = 'invoice' AND i.status <> 'cancelled' AND i.id <> $2)", [d.parent_id, id]);
+      if (d.parent_id) await this.db.q("UPDATE sales_docs SET status = 'confirmed', fulfil_status = 'to_pack' WHERE id = $1 AND kind = 'order' AND NOT EXISTS (SELECT 1 FROM sales_docs i WHERE i.parent_id = $1 AND i.kind = 'invoice' AND i.status <> 'cancelled' AND i.id <> $2)", [d.parent_id, id]);
     } else if (!inChain && (d.status === "converted" || d.status === "invoiced")) throw new ConflictException("This document has already been used");
     await this.db.q("UPDATE sales_docs SET status = 'cancelled', cancel_reason = $2 WHERE id = $1", [id, reason]);
     // A quotation whose order was cancelled is open again: it can be converted again or deleted on its own.
