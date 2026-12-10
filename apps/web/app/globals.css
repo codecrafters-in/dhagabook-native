@@ -1346,3 +1346,10 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 }
 .wa-rules{margin:0;padding-inline-start:18px;display:flex;flex-direction:column;gap:8px;color:var(--ink)}
 .wa-subnav{overflow-x:auto;flex-wrap:nowrap!important;margin-bottom:14px;scrollbar-width:none}.wa-subnav a{white-space:nowrap;text-decoration:none}
+.pop-find{margin:4px 8px 6px;min-height:40px;padding:0 10px;border:1px solid var(--ctl);border-radius:10px;font:inherit;width:calc(100% - 16px)}.sl-pop{max-height:min(60vh,360px);overflow:auto}
+
+/* counter receipt (POS): 80 mm roll, compact */
+@page receipt{size:80mm auto;margin:3mm}
+.rcpt{page:receipt;max-width:80mm;margin:0 auto}
+.rcpt .sl-inv{gap:8px;font-size:11px;padding:8px}.rcpt .sl-inv .tb{min-width:0!important;font-size:11px}.rcpt .sl-inv .tb th,.rcpt .sl-inv .tb td{padding:4px 3px}
+.rcpt .sl-inv .two2{grid-template-columns:1fr}.rcpt .sl-inv .top{flex-direction:column;gap:4px}.rcpt .sl-inv h1,.rcpt .sl-inv strong{font-size:12px}

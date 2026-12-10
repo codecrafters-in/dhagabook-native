@@ -37,7 +37,7 @@ export default function Leads() {
         <ExportPrint onExport={() => exportRows("leads.csv", ["Name", "Phone", "Source", "Interest", "Stage", "Owner", "Added"], shown.map((r) => [r.name, r.phone, r.source, r.interest, LABEL[r.stage], r.ownerName, r.createdAt]))} />
       </div>
       {shown.length === 0 ? <Card><Empty>No leads here yet.</Empty></Card> : (
-        <Tbl min={860} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Phone" }, { label: "Source" }, { label: "Interested in" }, { label: "Owner" }, { label: "Added" }, { label: "Stage" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
+        <Tbl cards min={860} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Phone" }, { label: "Source" }, { label: "Interested in" }, { label: "Owner" }, { label: "Added" }, { label: "Stage" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b"><span className="cellp"><Avatar name={r.name} />{r.name}</span></td><td>{r.phone}</td><td>{r.source}</td><td>{r.interest}</td><td>{r.ownerName}</td><td>{dmy(r.createdAt)}</td>

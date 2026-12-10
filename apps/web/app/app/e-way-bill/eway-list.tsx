@@ -45,7 +45,7 @@ export function EWayList({ startOpen = false }: { startOpen?: boolean }) {
         <ExportPrint onExport={() => exportRows("e-way-bills.csv", ["E-way bill", "Invoice", "Customer", "Vehicle", "Valid till", "Status"], shown.map((r) => [r.billNo, r.invoice, r.party, r.vehicleNo, r.validTill ?? "", r.status]))} />
       </div>
       {shown.length === 0 ? <Card><Empty>No e-way bills here.</Empty></Card> : (
-        <Tbl min={820} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "E-way bill" }, { label: "Invoice" }, { label: "Customer" }, { label: "Vehicle" }, { label: "Valid till" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
+        <Tbl cards min={820} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "E-way bill" }, { label: "Invoice" }, { label: "Customer" }, { label: "Vehicle" }, { label: "Valid till" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b">{r.billNo || "Awaiting GSP"}</td><td>{r.invoice}</td><td>{r.party}</td><td>{r.vehicleNo || "-"}</td><td>{stamp(r.validTill)}</td>

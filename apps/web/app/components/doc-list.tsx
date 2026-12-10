@@ -59,8 +59,9 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
   const cols = cfg.head.length + 2;
   const draftsTab = !!cfg.tabs?.find((x) => x.id === tab)?.drafts;
   const mod = cfg.who === "vendor" ? "purchase" : "sales";
-  const canBulk = s.can(mod, "delete") && cfg.kind !== "credit_note" && sel.size > 0;
-  const pickedDocs = rows.filter((r) => sel.has(r.id));
+  // Documents that are already cancelled have nothing left to cancel.
+  const pickedDocs = rows.filter((r) => sel.has(r.id) && (draftsTab || r.status !== "cancelled"));
+  const canBulk = s.can(mod, "delete") && cfg.kind !== "credit_note" && pickedDocs.length > 0;
   const keeps = cfg.kind === "invoice" || cfg.kind === "bill";
   const verb = keeps && !draftsTab ? "Cancel" : "Delete";
   return (
@@ -83,7 +84,7 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
           </div>
         </div>
         <div className="grp">
-          {canBulk && <Btn kind="secondary" onClick={() => setBulk(true)}>{verb} {sel.size} selected</Btn>}
+          {canBulk && <Btn kind="secondary" onClick={() => setBulk(true)}>{verb} {pickedDocs.length} selected</Btn>}
           <Btn kind="secondary" icon="download" onClick={exportCsv} disabled={rows.length === 0}>Export</Btn>
           <button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button>
         </div>

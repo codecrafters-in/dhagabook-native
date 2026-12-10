@@ -27,7 +27,7 @@ export default function Agents() {
       </div>
       <div className="flex sb"><SearchBox value={q} onChange={setQ} placeholder="Search name, city or phone" /></div>
       {!data ? <Card><div className="skel" style={{ height: 160 }} aria-busy="true" /></Card> : rows.length === 0 ? <Card><Empty>No agents found. Add an agent to start tracking commission.</Empty></Card> : (
-        <Tbl min={900} head={[{ label: "Agent" }, { label: "City" }, { label: "Commission" }, { label: "Customers", right: true }, { label: "Sales this month", right: true }, { label: "Earned", right: true }, { label: "Paid", right: true }, { label: "Commission due", right: true }, { label: "", w: 120 }]}>
+        <Tbl cards min={900} head={[{ label: "Agent" }, { label: "City" }, { label: "Commission" }, { label: "Customers", right: true }, { label: "Sales this month", right: true }, { label: "Earned", right: true }, { label: "Paid", right: true }, { label: "Commission due", right: true }, { label: "", w: 120 }]}>
           {rows.map((a) => (
             <tr key={a.id} className="rowlink" onClick={() => r.push(`/app/agents/${a.id}`)}>
               <td className="b"><span className="cellp"><Avatar name={a.name} />{a.name}</span></td>

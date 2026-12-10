@@ -24,6 +24,10 @@ export function usePager<T>(rows: T[], more: boolean, loadMore: () => void | Pro
     busy.current = true;
     void Promise.resolve(loadMore()).catch(() => undefined).finally(() => { busy.current = false; });
   }, [more, rows.length, page, size]);
+  // "Select all" must reach every row, not only the ones loaded so far: load the rest, then hand over all of them.
+  const [want, setWant] = useState(false), cb = useRef<((r: T[]) => void) | undefined>(undefined), keep = useRef(25);
+  const selectAll = (f: (r: T[]) => void) => { if (!more) return f(rows); cb.current = f; keep.current = size; setSize(1e9); setWant(true); };
+  useEffect(() => { if (want && !more) { cb.current?.(rows); setWant(false); setSize(keep.current); setPage(0); } }, [want, more, rows]);
   const view = printing ? rows : rows.slice(page * size, (page + 1) * size);
   const hasNext = (page + 1) * size < rows.length;
   const next = () => setPage(page + 1);
@@ -40,5 +44,5 @@ export function usePager<T>(rows: T[], more: boolean, loadMore: () => void | Pro
       </span>
     </nav>
   );
-  return { view, node };
+  return { view, node, selectAll };
 }
