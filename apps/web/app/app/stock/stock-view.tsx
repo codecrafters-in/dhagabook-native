@@ -6,12 +6,13 @@ import { useRowOpen } from "../../components/row-open";
 import type { MasterItem, StockMoveRow, StockOverview, StockOverviewRow } from "@dhagabook/shared";
 import { ADJUST_REASONS } from "@dhagabook/shared";
 import { ApiError, settings, stock } from "../../lib/api";
-import { Area, Btn, Chip, Empty, Input, Kpi, LinkBtn, PageHead, SearchBox, Sel, Swatch, TabsBar, Tbl, SkelRows, SkelBlock } from "../../components/ds";
+import { Area, Btn, Chip, Empty, Ico, Input, Kpi, PageHead, SearchBox, Sel, Swatch, TabsBar, Tbl, SkelRows, SkelBlock } from "../../components/ds";
 import { Drop, Modal, ModalActions, Pick, RowMenu, dmy, downloadCsv, qty, rs } from "../../components/acct-ui";
 import { useDebounced } from "../../components/use-debounced";
+import { unitOf } from "../../lib/catalog";
 import { useSession } from "../session";
 
-type Hit = { variantId: string; sku: string; label: string; qty: number };
+type Hit = { variantId: string; sku: string; label: string; qty: number; unit?: string };
 
 function AdjustModal({ godowns, godownId, variant, onClose, onDone }: { godowns: MasterItem[]; godownId?: string; variant?: Hit; onClose: () => void; onDone: () => void }) {
   const s = useSession();
@@ -35,11 +36,11 @@ function AdjustModal({ godowns, godownId, variant, onClose, onDone }: { godowns:
   }
   return (
     <Modal title="Adjust stock" onClose={onClose} footer={<ModalActions onCancel={onClose} save="Save adjustment" busy={busy} onSave={save} />}>
-      <Pick label="Product" value={hit?.label ?? ""} placeholder="Search a product or colour" load={(q, sig) => stock.variants(s.team.id, q, g, sig)} text={(h) => <><span>{h.label}</span><span className="muted">{qty(h.qty)} m</span></>} onPick={(h) => { setHit(h); setCounted(String(h.qty)); }} />
+      <Pick label="Product" value={hit?.label ?? ""} placeholder="Search a product or colour" load={(q, sig) => stock.variants(s.team.id, q, g, sig)} text={(h) => <><span>{h.label}</span><span className="muted">{qty(h.qty)}{h.unit ? ` ${h.unit}` : ""}</span></>} onPick={(h) => { setHit(h); setCounted(String(h.qty)); }} />
       <div className="fgrid c3">
-        <Input label="System stock" readOnly value={hit ? `${qty(sys)} m` : ""} />
+        <Input label="System stock" readOnly value={hit ? `${qty(sys)}${hit.unit ? ` ${hit.unit}` : ""}` : ""} />
         <Input label="Counted stock" type="number" min={0} value={counted} onChange={(e) => setCounted(e.target.value)} />
-        <Input label="Difference" readOnly value={hit && counted !== "" ? `${diff > 0 ? "+" : ""}${qty(diff)} m` : ""} />
+        <Input label="Difference" readOnly value={hit && counted !== "" ? `${diff > 0 ? "+" : ""}${qty(diff)}${hit.unit ? ` ${hit.unit}` : ""}` : ""} />
       </div>
       <Sel label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} hint={ADJUST_REASONS.join(", ")}>{ADJUST_REASONS.map((r) => <option key={r}>{r}</option>)}</Sel>
       <Sel label="Godown" value={g} onChange={(e) => void changeGodown(e.target.value)}>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel>
@@ -59,7 +60,7 @@ function AlertModal({ row, onClose, onDone }: { row: StockOverviewRow; onClose: 
   return (
     <Modal title="Alert level" onClose={onClose} footer={<ModalActions onCancel={onClose} save="Save" busy={busy} onSave={save} />}>
       <p className="sub" style={{ margin: 0 }}>{row.name}{row.colour ? `, ${row.colour}` : ""} {row.size}</p>
-      <Input label="Alert below (m)" type="number" min={0} value={v} onChange={(e) => setV(e.target.value)} hint="Shown as Low when the stock goes under this. Use 0 for no alert." />
+      <Input label={`Alert below${row.unit ? ` (${row.unit})` : ""}`} type="number" min={0} value={v} onChange={(e) => setV(e.target.value)} hint="Shown as Low when the stock goes under this. Use 0 for no alert." />
       {error && <p className="err" role="alert">{error}</p>}
     </Modal>
   );
@@ -73,7 +74,7 @@ function HistoryModal({ row, names, onClose }: { row: StockOverviewRow; names: M
     <Modal title="Stock history" onClose={onClose} wide footer={<Btn kind="secondary" onClick={onClose}>Close</Btn>}>
       <p className="sub" style={{ margin: 0 }}>{row.name}{row.colour ? `, ${row.colour}` : ""} {row.size}</p>
       {!moves ? <SkelBlock /> : moves.length === 0 ? <Empty>No movements yet.</Empty> : (
-        <Tbl min={420} head={[{ label: "Date" }, { label: "Type" }, { label: "Godown" }, { label: "Change (m)", right: true }]}>
+        <Tbl min={420} head={[{ label: "Date" }, { label: "Type" }, { label: "Godown" }, { label: `Change${row.unit ? ` (${row.unit})` : ""}`, right: true }]}>
           {moves.map((m) => <tr key={m.id}><td>{dmy(m.createdAt.slice(0, 10))}</td><td style={{ textTransform: "capitalize" }}>{m.kind.replace("_", " ")}{m.note && m.kind !== "sale" ? <span className="sub"> · {m.note}</span> : null}</td><td>{names.get(m.godownId) ?? ""}</td><td className="r">{m.qty > 0 ? "+" : ""}{qty(m.qty)}</td></tr>)}
         </Tbl>
       )}
@@ -108,34 +109,39 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
   const open = useRowOpen();
   const pg = usePager(rows, data?.nextOffset != null, () => (data?.nextOffset != null ? run(data.nextOffset) : undefined));
   const create = s.can("stock", "create");
+  const u = unitOf(rows), un = u ? ` (${u})` : "";
+  const [fopen, setFopen] = useState(false);
   const exportCsv = () => {
     const pick = sel.size ? rows.filter((r) => sel.has(r.variantId)) : rows;
-    downloadCsv("stock.csv", [["Product", "Color", "Width", "On hand (m)", "Promised (m)", "Free (m)", "Alert below", "Status"], ...pick.map((r) => [r.name, r.colour ?? "", r.size, r.onHand, r.promised, r.free, r.alertBelow, r.low ? "Low" : "Fine"])]);
+    downloadCsv("stock.csv", [["Product", "Color", "Size", `On hand${un}`, `Promised${un}`, `Free${un}`, "Alert below", "Status"], ...pick.map((r) => [r.name, r.colour ?? "", r.size, r.onHand, r.promised, r.free, r.alertBelow, r.low ? "Low" : "Fine"])]);
   };
   return (
-    <>
+    <div className="stk-page">
       <PageHead title="Stock" sub="What you have, where it is, and what is promised">
-        <LinkBtn kind="secondary" icon="scan" href="/app/stock-count">Stock count</LinkBtn>
+        <Link href="/app/stock-count" className="btn secondary stk-sec"><Ico n="scan" size={18} />Stock count</Link>
         {create && <Btn kind="secondary" icon="edit" onClick={() => setAdj({})}>Adjust stock</Btn>}
-        {create && <LinkBtn icon="plus" href="/app/transfers/new">New transfer</LinkBtn>}
+        {create && <Link href="/app/transfers/new" className="btn primary stk-sec"><Ico n="plus" size={18} />New transfer</Link>}
       </PageHead>
-      <div className="kpis">
+      <div className="kpis stk-kpis">
         <Kpi tone="purple" label="Stock value" value={k ? rs(k.stockValue) : "…"} note="at purchase cost" />
-        <Kpi tone="green" label="Total on hand" value={k ? `${qty(k.totalOnHand)} m` : "…"} note={k ? `${k.designs} designs` : ""} />
+        <Kpi tone="green" label="Total on hand" value={k ? ((k.totals ?? []).map((t) => `${qty(t.qty)}${t.unit ? ` ${t.unit}` : ""}`).join(" + ") || "0") : "…"} note={k ? `${k.designs} designs` : ""} />
         <Kpi tone="red" label="Below alert" value={k ? `${k.belowAlert} designs` : "…"} note="Reorder now" />
         <Kpi tone="orange" label="Slow moving" value={k ? `${k.slowMoving} designs` : "…"} note="No sale in 90 days" />
       </div>
       <TabsBar items={[{ id: "", label: "All godowns" }, ...godowns.map((g) => ({ id: g.id, label: g.name }))]} value={godown} onChange={setGodown} />
-      <div className="stk-bar">
-        <div>
+      <div className="po-tools">
+        <div className="grp">
           <SearchBox value={q} onChange={setQ} placeholder="Search product or color" />
-          <Drop label="All categories" value={cat} options={[{ id: "", label: "All categories" }, ...cats.map((c) => ({ id: c.id, label: c.name }))]} onChange={setCat} active={!!cat} />
-          <Drop label="Show" value={below ? "below" : slow ? "slow" : ""} options={[{ id: "", label: "All stock" }, { id: "below", label: "Below alert only" }, { id: "slow", label: "Slow moving only" }]} onChange={(v) => { setBelow(v === "below"); setSlow(v === "slow"); }} active={below || slow} />
+          <button type="button" className="tbtn fil-btn" aria-expanded={fopen} onClick={() => setFopen((o) => !o)}>Filters{cat || below || slow ? " •" : ""}{fopen ? " ▴" : " ▾"}</button>
+          <div className={`fil${fopen ? " open" : ""}`}>
+            <Drop label="All categories" value={cat} options={[{ id: "", label: "All categories" }, ...cats.map((c) => ({ id: c.id, label: c.name }))]} onChange={setCat} active={!!cat} />
+            <Drop label="Show" value={below ? "below" : slow ? "slow" : ""} options={[{ id: "", label: "All stock" }, { id: "below", label: "Below alert only" }, { id: "slow", label: "Slow moving only" }]} onChange={(v) => { setBelow(v === "below"); setSlow(v === "slow"); }} active={below || slow} />
+          </div>
         </div>
-        <Btn kind="secondary" icon="download" onClick={exportCsv}>Export</Btn>
+        <div className="grp"><Btn kind="secondary" icon="download" className="stk-sec" onClick={exportCsv}>Export</Btn></div>
       </div>
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl cards min={800} head={[{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={rows.length > 0 && sel.size === rows.length} onChange={(e) => (e.target.checked ? pg.selectAll((all) => setSel(new Set(all.map((r) => r.variantId)))) : setSel(new Set()))} />, w: 44 }, { label: "Product" }, { label: "Color" }, { label: "Width" }, { label: "On hand (m)", right: true }, { label: "Promised (m)", right: true }, { label: "Free (m)", right: true }, { label: "Alert below", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
+      <Tbl cards min={800} head={[{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={rows.length > 0 && sel.size === rows.length} onChange={(e) => (e.target.checked ? pg.selectAll((all) => setSel(new Set(all.map((r) => r.variantId)))) : setSel(new Set()))} />, w: 44 }, { label: "Product" }, { label: "Color" }, { label: "Size" }, { label: `On hand${un}`, right: true }, { label: `Promised${un}`, right: true }, { label: `Free${un}`, right: true }, { label: "Alert below", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
         {!data ? <SkelRows cols={10} /> : rows.length === 0 ? <tr><td colSpan={10}><Empty>{dq || cat || below || slow ? "Nothing matches." : "No stock yet. Use Adjust stock to add your opening stock."}</Empty></td></tr> : pg.view.map((r) => (
           <tr key={r.variantId} {...open(`/app/products/${r.productId}`)}>
             <td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.name} ${r.colour ?? ""}`} checked={sel.has(r.variantId)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.variantId); else n.delete(r.variantId); return n; })} /></td>
@@ -144,7 +150,7 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
             <td>{r.size}</td><td className="r">{qty(r.onHand)}</td><td className="r">{qty(r.promised)}</td><td className="r">{qty(r.free)}</td><td className="r">{r.alertBelow ? qty(r.alertBelow) : ""}</td>
             <td><Chip tone={r.low ? "red" : "green"}>{r.low ? "Low" : "Fine"}</Chip></td>
             <td className="act"><RowMenu items={[
-              ...(create ? [{ label: "Adjust stock", onClick: () => setAdj({ variant: { variantId: r.variantId, sku: "", label: `${r.name}${r.colour ? `, ${r.colour}` : ""} ${r.size}`, qty: r.onHand } }) }] : []),
+              ...(create ? [{ label: "Adjust stock", onClick: () => setAdj({ variant: { variantId: r.variantId, sku: "", label: `${r.name}${r.colour ? `, ${r.colour}` : ""} ${r.size}`, qty: r.onHand, unit: r.unit } }) }] : []),
               ...(s.can("stock", "edit") ? [{ label: "Set alert level", onClick: () => setAlertRow(r) }] : []),
               { label: "Stock history", onClick: () => setHist(r) }]} /></td>
           </tr>
@@ -154,6 +160,6 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
       {adj && godowns.length > 0 && <AdjustModal godowns={godowns} godownId={godown} variant={adj.variant} onClose={() => setAdj(null)} onDone={() => { setAdj(null); void run(); }} />}
       {alertRow && <AlertModal row={alertRow} onClose={() => setAlertRow(null)} onDone={() => { setAlertRow(null); void run(); }} />}
       {hist && <HistoryModal row={hist} names={names} onClose={() => setHist(null)} />}
-    </>
+    </div>
   );
 }

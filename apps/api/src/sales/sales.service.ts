@@ -29,7 +29,7 @@ const SEL = `d.id, d.kind, d.book, d.number, d.status, d.party_id AS "partyId", 
 const FROM = `FROM sales_docs d JOIN parties p ON p.id = d.party_id LEFT JOIN parties ag ON ag.id = d.agent_id LEFT JOIN sales_docs pd ON pd.id = d.parent_id AND d.kind IN ('credit_note','debit_note')`;
 const r4 = (n: number) => Math.round((n + Number.EPSILON) * 10000) / 10000;
 /** The product's own unit, short: m, kg, pcs, set. */
-const UNIT_SQL = `CASE WHEN lower(u.name) IN ('meter', 'metre', 'mtr', 'm') OR upper(u.code) = 'MTR' THEN 'm' WHEN lower(u.name) IN ('kg', 'kilogram') OR upper(u.code) = 'KG' THEN 'kg' ELSE lower(coalesce(nullif(u.code, ''), u.name, '')) END`;
+import { UNIT_SQL } from "../common/unit-sql";
 const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 
 @Injectable()
@@ -121,7 +121,7 @@ export class SalesService {
   }
 
   /** The whole sale, as one transaction: stock out once, then the GST invoice and (when split) its CH bill in step. */
-  private async issue(ctx: Ctx, o: { partyId: string; date: string; note: string; book: Book; chPercent: number; godownId: string; lines: InLine[]; parentId?: string | null; idem?: string | null; purchase?: boolean; x?: Extra }): Promise<string> {
+  private async issue(ctx: Ctx, o: { partyId: string; date: string; note: string; book: Book; chPercent: number; godownId: string; lines: InLine[]; parentId?: string | null; idem?: string | null; purchase?: boolean; stockLines?: { variantId: string; qty: number }[]; x?: Extra }): Promise<string> {
     this.checkLines(o.lines);
     if ((o.book === "ch" || o.chPercent > 0) && !ctx.ch) throw new ForbiddenException("The CH book needs the CH right");
     if (o.book === "ch" && o.chPercent > 0) throw new BadRequestException("A CH bill cannot also be split");
@@ -130,7 +130,8 @@ export class SalesService {
     const kind = o.purchase ? "bill" : "invoice";
     const x = o.x ?? {};
     const { intra, place } = await this.intra(party.state_code, x.placeOfSupply);
-    const stockDoc = await this.stock.postSale(o.purchase ? "purchase" : "sale", ctx.userId, o.godownId, o.lines, o.purchase ? "Purchase" : "Sale");
+    const toStock = o.stockLines ?? o.lines; // a bill made from a purchase order only takes in the goods not yet received
+    const stockDoc = toStock.length ? await this.stock.postSale(o.purchase ? "purchase" : "sale", ctx.userId, o.godownId, toStock, o.purchase ? "Purchase" : "Sale") : null;
     const base = { partyId: o.partyId, date: o.date, intra, place, note: o.note, godownId: o.godownId, dueDays: party.credit_days, parentId: o.parentId ?? null, x };
     if (o.book === "ch") return this.insertDoc(ctx, { ...base, kind, book: "ch", status: "confirmed", stockDocId: stockDoc, idem: o.idem, lines: o.lines.map((l) => ({ ...l, taxPct: 0 })) });
     if (o.chPercent <= 0) return this.insertDoc(ctx, { ...base, kind, book: "gst", status: "confirmed", stockDocId: stockDoc, idem: o.idem, lines: o.lines });
@@ -161,23 +162,40 @@ export class SalesService {
     return this.get(id, ctx);
   }
 
-  private async makeBill(ctx: Ctx, key: string | undefined, b: { partyId: string; date?: string; note: string; book: Book; chPercent: number; godownId: string; vendorBillNo: string; lines: InLine[] } & Extra): Promise<string> {
-    const bill = await this.issue(ctx, { ...b, date: b.date ?? this.today(), idem: key, purchase: true, x: b });
+  private async makeBill(ctx: Ctx, key: string | undefined, b: { partyId: string; date?: string; note: string; book: Book; chPercent: number; godownId: string; vendorBillNo: string; lines: InLine[]; stockLines?: { variantId: string; qty: number }[] } & Extra): Promise<string> {
+    let stockLines = b.stockLines;
+    const po = b.purchaseOrderId ? await this.db.one<{ party_id: string; status: string }>("SELECT party_id, status FROM purchase_orders WHERE id = $1 FOR UPDATE", [b.purchaseOrderId]) : null;
+    const rows = po ? await this.db.q<{ variantId: string; ordered: number; received: number; billed: number }>(`SELECT variant_id AS "variantId", qty AS ordered, received_qty AS received, billed_qty AS billed FROM purchase_order_lines WHERE po_id = $1`, [b.purchaseOrderId]) : [];
     if (b.purchaseOrderId) {
-      const po = await this.db.one<{ party_id: string; status: string; bill_id: string | null }>("SELECT party_id, status, bill_id FROM purchase_orders WHERE id = $1 FOR UPDATE", [b.purchaseOrderId]);
       if (!po) throw new BadRequestException("Unknown purchase order");
       if (po.party_id !== b.partyId) throw new BadRequestException("That purchase order is for another vendor");
-      if (po.bill_id || po.status === "cancelled") throw new ConflictException("That purchase order already has a bill or is cancelled");
-      await this.db.q("UPDATE purchase_orders SET status = 'received', bill_id = $2 WHERE id = $1", [b.purchaseOrderId, bill]);
+      if (po.status === "cancelled" || po.status === "draft" || (rows.length && rows.every((r) => r.billed >= r.ordered))) throw new ConflictException("That purchase order is already billed, cancelled or not placed");
+      // goods already received on this order are in stock: the bill covers them without taking them in again
+      stockLines = b.lines.map((l) => { const r = rows.find((x) => x.variantId === l.variantId); return { variantId: l.variantId, qty: l.qty - (r ? Math.min(l.qty, Math.max(0, r.received - r.billed)) : 0) }; }).filter((l) => l.qty > 0);
+    }
+    const bill = await this.issue(ctx, { ...b, date: b.date ?? this.today(), idem: key, purchase: true, stockLines, x: b });
+    if (b.purchaseOrderId) {
+      for (const l of b.lines) {
+        const r = rows.find((x) => x.variantId === l.variantId);
+        if (!r) continue;
+        const stocked = stockLines!.find((x) => x.variantId === l.variantId)?.qty ?? 0;
+        await this.db.q("UPDATE purchase_order_lines SET received_qty = received_qty + least($3::int, qty - received_qty), billed_qty = billed_qty + least($4::int, qty - billed_qty) WHERE po_id = $1 AND variant_id = $2", [b.purchaseOrderId, l.variantId, stocked, l.qty]);
+      }
+      await this.db.q("UPDATE purchase_orders SET status = CASE WHEN (SELECT bool_and(received_qty = qty) FROM purchase_order_lines WHERE po_id = $1) THEN 'received' ELSE 'part_received' END, bill_id = $2 WHERE id = $1", [b.purchaseOrderId, bill]);
     }
     return bill;
   }
 
-  async createBill(ctx: Ctx, key: string | undefined, b: { partyId: string; date?: string; note: string; book: Book; chPercent: number; godownId: string; vendorBillNo: string; lines: InLine[] } & Extra): Promise<SalesDoc> {
+  async createBill(ctx: Ctx, key: string | undefined, b: { partyId: string; date?: string; note: string; book: Book; chPercent: number; godownId: string; vendorBillNo: string; lines: InLine[]; stockLines?: { variantId: string; qty: number }[] } & Extra): Promise<SalesDoc> {
     return this.get(await this.idempotent(ctx, key, () => this.makeBill(ctx, key, b)), ctx);
   }
 
   async convert(ctx: Ctx, id: string, key: string | undefined, b: { godownId?: string; date?: string }): Promise<SalesDoc> {
+    if (key) { // a retried request (the first answer was lost) returns the document it already made, never a 409
+      await this.db.q("SELECT pg_advisory_xact_lock(hashtext($1))", [`${ctx.teamId}:${key}`]);
+      const seen = await this.db.one<{ id: string }>("SELECT id FROM sales_docs WHERE idem_key = $1", [key]);
+      if (seen) return this.get(seen.id, ctx);
+    }
     const d = await this.db.one<{ kind: DocKind; status: string; party_id: string; note: string; ch_percent: number; agent_id: string | null; agent_commission_pct: number; terms_days: number | null; transporter_id: string | null; lr_no: string; place: string | null }>(
       "SELECT kind, status, party_id, note, ch_percent::float8, agent_id, agent_commission_pct::float8, terms_days, transporter_id, lr_no, place_of_supply AS place FROM sales_docs WHERE id = $1 FOR UPDATE", [id]);
     if (!d) throw new NotFoundException();
@@ -186,7 +204,7 @@ export class SalesService {
     if (d.kind === "quotation" && d.status === "draft") {
       const party = await this.party(d.party_id);
       const { intra, place } = await this.intra(party.state_code, d.place);
-      const order = await this.insertDoc(ctx, { kind: "order", book: "gst", status: "confirmed", partyId: d.party_id, date: b.date ?? this.today(), intra, place, chPercent: d.ch_percent, parentId: id, note: d.note, lines, x });
+      const order = await this.insertDoc(ctx, { kind: "order", book: "gst", status: "confirmed", partyId: d.party_id, date: b.date ?? this.today(), intra, place, chPercent: d.ch_percent, parentId: id, note: d.note, lines, x, idem: key });
       await this.db.q("UPDATE sales_docs SET status = 'converted' WHERE id = $1", [id]);
       return this.get(order, ctx);
     }
@@ -277,7 +295,9 @@ export class SalesService {
       }
       if (!note && await this.db.one("SELECT 1 FROM sales_docs WHERE parent_id = $1 AND kind IN ('credit_note','debit_note') AND status <> 'cancelled'", [id])) throw new ConflictException("This document has credit or debit notes");
       if (d.stock_doc_id && d.godown_id) {
-        const lines = await this.db.q<{ variantId: string; qty: number }>(`SELECT variant_id AS "variantId", qty FROM sales_lines WHERE doc_id = $1`, [id]);
+        const lines = d.kind === "bill"
+          ? await this.db.q<{ variantId: string; qty: number }>(`SELECT variant_id AS "variantId", sum(abs(qty))::int AS qty FROM stock_moves WHERE doc_id = $1 AND variant_id IS NOT NULL GROUP BY variant_id`, [d.stock_doc_id]) // only what the bill took in (a bill from a purchase order may cover goods received earlier)
+          : await this.db.q<{ variantId: string; qty: number }>(`SELECT variant_id AS "variantId", qty FROM sales_lines WHERE doc_id = $1`, [id]);
         // A cancelled invoice puts its goods back; a cancelled credit note takes the returned goods out again (and the other way round for bills and debit notes).
         const back = d.kind === "invoice" ? "return" : d.kind === "bill" ? "purchase_return" : d.kind === "credit_note" ? "sale" : "purchase";
         await this.stock.postSale(back, ctx.userId, d.godown_id, lines, `${note ? (d.kind === "credit_note" ? "Credit" : "Debit") + " note" : d.kind === "bill" ? "Bill" : "Invoice"} cancelled`);
@@ -379,14 +399,19 @@ export class SalesService {
     return r!;
   }
 
-  /** The customer's (or vendor's) side of the form: defaults for agent and terms, credit limit, and what they owe now. */
+  /** The customer's (or vendor's) side of the form: defaults for agent and terms, credit limit, and what they owe now. Net of advances and credit notes (the same figure as the party ledger); negative means the party has credit with us. */
   async context(partyId: string, kind: "invoice" | "bill"): Promise<PartyContext> {
     const r = await this.db.one<PartyContext>(
       `SELECT p.id, p.name, p.gstin, p.state_code AS "stateCode", p.credit_days AS "creditDays", p.credit_limit::float8 AS "creditLimit", p.agent_id AS "agentId", ag.name AS "agentName",
               coalesce(ag.commission_rate, 0)::float8 AS "agentCommissionPct", p.phone,
               (coalesce((SELECT sum(${OUT}) FROM sales_docs d WHERE d.party_id = p.id AND d.kind = $2), 0)
                + coalesce((SELECT sum(o.amount - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.opening_id = o.id AND pm.status = 'confirmed'), 0))
-                           FROM opening_bills o WHERE o.party_id = p.id AND o.type = CASE WHEN $2 = 'invoice' THEN 'receivable' ELSE 'payable' END), 0))::float8 AS outstanding
+                           FROM opening_bills o WHERE o.party_id = p.id AND o.type = CASE WHEN $2 = 'invoice' THEN 'receivable' ELSE 'payable' END), 0)
+               - coalesce((SELECT sum(pm.advance_left) FROM payments pm WHERE pm.party_id = p.id AND pm.kind = CASE WHEN $2 = 'invoice' THEN 'receipt' ELSE 'payment' END AND pm.status = 'confirmed'), 0)
+               - coalesce((SELECT sum(greatest(${PAID} - ${NET}, 0)) FROM sales_docs d WHERE d.party_id = p.id AND d.kind = $2 AND d.status <> 'cancelled'), 0)
+               + coalesce((SELECT sum(pm.amount) FROM payments pm WHERE pm.party_id = p.id AND pm.refund AND pm.kind = CASE WHEN $2 = 'invoice' THEN 'payment' ELSE 'receipt' END AND pm.status = 'confirmed'), 0))::float8 AS outstanding,
+              greatest(coalesce((SELECT sum(greatest(${PAID} - ${NET}, 0)) FROM sales_docs d WHERE d.party_id = p.id AND d.kind = $2 AND d.status <> 'cancelled'), 0)
+               - coalesce((SELECT sum(pm.amount) FROM payments pm WHERE pm.party_id = p.id AND pm.refund AND pm.kind = CASE WHEN $2 = 'invoice' THEN 'payment' ELSE 'receipt' END AND pm.status = 'confirmed'), 0), 0)::float8 AS refundable
        FROM parties p LEFT JOIN parties ag ON ag.id = p.agent_id WHERE p.id = $1`, [partyId, kind]);
     if (!r) throw new NotFoundException();
     return r;

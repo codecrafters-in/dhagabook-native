@@ -11,6 +11,7 @@ import { StatusChip, fmtDay, rupee } from "../bits";
 import { Blockers } from "../../../components/delete-flow";
 import { PoPaper } from "../po-paper";
 import { downloadBlob, paperToPdf } from "../../../lib/pdf";
+import { unitOf } from "../../../lib/catalog";
 
 type Mode = "" | "receive" | "cancel";
 
@@ -66,7 +67,7 @@ export default function PurchaseOrderView() {
   useEffect(() => { if (!billId) { setBill(null); return; } void sales.getBill(s.team.id, billId).then(setBill, () => setBill(null)); }, [billId, s.team.id]);
   if (!po) return <>{error ? <p className="err" role="alert">{error}</p> : <SkelBlock />}</>;
 
-  const due = po.lines.some((l) => l.receivedQty < l.qty);
+  const due = po.lines.some((l) => l.receivedQty < l.qty), unbilled = po.lines.some((l) => l.billedQty < l.receivedQty);
   const canEdit = s.can("purchase", "edit"), canCreate = s.can("purchase", "create");
   const receiving = po.lines.map((l) => ({ variantId: l.variantId, qty: recv[l.variantId] ?? 0 })).filter((l) => l.qty > 0);
   const open_ = po.status === "sent" || po.status === "part_received";
@@ -76,7 +77,7 @@ export default function PurchaseOrderView() {
   const billStatus = bill ? (bill.outstanding <= 0 ? "Paid in full" : bill.paid > 0 ? `Part paid, ${rupee(bill.outstanding)} left` : `${rupee(bill.outstanding)} to pay`) : "Not billed yet";
   const status: [string, string][] = [
     ["Order", po.status === "draft" ? "Draft, not sent" : po.status === "cancelled" ? "Cancelled" : "Placed"],
-    ["Goods", `${po.receivedQty.toLocaleString("en-IN")} of ${po.qty.toLocaleString("en-IN")} m received`],
+    ["Goods", `${po.receivedQty.toLocaleString("en-IN")} of ${po.qty.toLocaleString("en-IN")}${unitOf(po.lines) ? ` ${unitOf(po.lines)}` : ""} received`],
     ["Bill", bill ? `${bill.number}, ${rupee(bill.total)}` : "Not billed yet"],
     ["Payment", billStatus],
   ];
@@ -132,6 +133,7 @@ export default function PurchaseOrderView() {
                   <Btn busy={busy} disabled={!godownId} onClick={() => run(async () => { await purchaseOrders.toBill(s.team.id, po.id, { godownId, vendorBillNo: billNo }, key.current); })}>Receive and make bill</Btn>
                   {canEdit && <Btn kind="secondary" busy={busy} disabled={!godownId} onClick={() => run(() => purchaseOrders.receive(s.team.id, po.id, { godownId, lines: po.lines.filter((l) => l.receivedQty < l.qty).map((l) => ({ variantId: l.variantId, qty: l.qty - l.receivedQty })) }, key.current))}>Receive all, bill later</Btn>}
                 </>)}
+              {canCreate && (open_ || po.status === "received") && !due && unbilled && <Btn busy={busy} disabled={!godownId} onClick={() => run(async () => { await purchaseOrders.toBill(s.team.id, po.id, { godownId, vendorBillNo: billNo, lines: [] }, key.current); })}>Bill the goods received</Btn>}
               {canEdit && open_ && <Btn kind="secondary" onClick={() => open("receive")}>Receive goods</Btn>}
               {bill && bill.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(true)}>Pay vendor {rupee(bill.outstanding)}</Btn>}
               {bill && <LinkBtn kind="secondary" href={`/app/vendor-bills/${bill.id}`}>Open bill {bill.number}</LinkBtn>}

@@ -5,6 +5,7 @@ import { ApiError, settings, stock } from "../../lib/api";
 import { Btn, Card, Chip, Empty, Kpi, PageHead, Sel, Tbl, Ico, SkelBlock } from "../../components/ds";
 import { qty } from "../../components/acct-ui";
 import { useSession } from "../session";
+import { unitOf } from "../../lib/catalog";
 
 const label = (l: CountLine) => `${l.name}${l.colour ? `, ${l.colour}` : ""} ${l.size}`;
 
@@ -19,7 +20,7 @@ export default function StockCount() {
     stock.counts(s.team.id).then(async (list) => { const open = list.find((c) => c.status === "open"); setCnt(open ? await stock.count(s.team.id, open.id) : null); }, () => setCnt(null));
   }, [s.team.id]);
   const edit = s.can("stock", "create");
-  const lines = cnt?.lines ?? [];
+  const lines = cnt?.lines ?? [], un = unitOf(lines) ? ` (${unitOf(lines)})` : "";
   const stat = useMemo(() => {
     const done = lines.filter((l) => l.counted !== null);
     return { done: done.length, total: lines.length, diff: done.filter((l) => l.counted !== l.system).length };
@@ -69,14 +70,14 @@ export default function StockCount() {
                   onKeyDown={(e) => { if (e.key === "Enter" && shown.length === 1 && edit) { e.preventDefault(); const l = shown[0]!; void put(l, (l.counted ?? 0) + 1); setScan(""); } }} /></label>
                 <Btn kind="secondary" icon="phone" onClick={() => document.querySelector<HTMLInputElement>("input[aria-label='Scan or type']")?.focus()}>Open scanner on phone</Btn>
               </div>
-              <Tbl min={640} head={[{ label: "Item" }, { label: "Roll or lot" }, { label: "System (m)", right: true }, { label: "Counted (m)", right: true }, { label: "Difference", right: true }]}>
+              <Tbl min={640} head={[{ label: "Item" }, { label: "Roll or lot" }, { label: `System${un}`, right: true }, { label: `Counted${un}`, right: true }, { label: "Difference", right: true }]}>
                 {shown.length === 0 ? <tr><td colSpan={5}><Empty>{lines.length ? "Nothing matches." : "No stock in this godown to count."}</Empty></td></tr> : shown.map((l) => {
                   const d = diffOf(l);
                   return (
                     <tr key={l.variantId}><td className="b">{label(l)}</td><td>{l.rolls.length ? l.rolls.join(", ") : "Lot"}</td><td className="r">{qty(l.system)}</td>
                       <td className="r"><input className="cnt-in" type="number" min={0} aria-label={`Counted for ${label(l)}`} disabled={!edit} value={draft[l.variantId] ?? (l.counted ?? "")}
                         onChange={(e) => setDraft((x) => ({ ...x, [l.variantId]: e.target.value }))} onBlur={(e) => { if (draft[l.variantId] !== undefined) void put(l, e.target.value === "" ? null : Math.max(0, Math.floor(Number(e.target.value)))); }} /></td>
-                      <td className={`r ${d ? (d > 0 ? "cnt-diff-up" : "cnt-diff-dn") : ""}`}>{d === null ? "" : d === 0 ? "0" : `${d > 0 ? "+" : ""}${qty(d)} m`}</td></tr>
+                      <td className={`r ${d ? (d > 0 ? "cnt-diff-up" : "cnt-diff-dn") : ""}`}>{d === null ? "" : d === 0 ? "0" : `${d > 0 ? "+" : ""}${qty(d)}${l.unit ? ` ${l.unit}` : ""}`}</td></tr>
                   );
                 })}
               </Tbl>

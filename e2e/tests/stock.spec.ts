@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 // Stock screens. API mocked; ledger, locking and negative-stock rules are proven by the API integration tests.
 const tokenPair = { accessToken: "a", refreshToken: "r", expiresIn: 900 };
 const godowns = [{ id: "g1", name: "Surat godown", sort: 0, archived: false }, { id: "g2", name: "Shop", sort: 1, archived: false }];
-const row = (o: object = {}) => ({ variantId: "v1", productId: "p1", designNo: "K-1", name: "Cotton Poplin Dobby", categoryId: null, size: "58 inch", colour: "Indigo", colourHex: "#2B3A8C", onHand: 42, promised: 0, free: 42, alertBelow: 45, low: true, ...o });
+const row = (o: object = {}) => ({ variantId: "v1", productId: "p1", designNo: "K-1", name: "Cotton Poplin Dobby", categoryId: null, size: "58 inch", colour: "Indigo", colourHex: "#2B3A8C", onHand: 42, promised: 0, free: 42, alertBelow: 45, low: true, unit: "m", ...o });
 const hit = { variantId: "v1", sku: "K1", label: "Cotton Poplin Dobby, Indigo 58 inch", qty: 42 };
 
 async function boot(page: Page) {
@@ -35,6 +35,14 @@ test("stock shows KPIs, low badge, one search request, and passes axe", async ({
   await page.waitForTimeout(700);
   expect(seen).toEqual(["indigo"]);
   await clean(page);
+});
+
+test("stock uses the product unit, not metres, and totals are per unit", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/stock/overview*", (r) => r.fulfill({ json: { kpis: { stockValue: 1000, totalOnHand: 300, totals: [{ unit: "pcs", qty: 280 }, { unit: "m", qty: 20 }], designs: 2, belowAlert: 0, slowMoving: 0 }, items: [row({ unit: "pcs", onHand: 280, free: 280 })], nextOffset: null } }));
+  await page.goto("/app/stock");
+  await expect(page.getByText("280 pcs + 20 m")).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "On hand (pcs)" })).toBeVisible();
 });
 
 test("adjust stock sends the difference with the reason", async ({ page }) => {
@@ -84,7 +92,7 @@ test("transfers list, receive an on-the-way transfer, and new transfer to the sa
 
 test("stock count: enter a counted quantity and apply the differences", async ({ page }) => {
   await boot(page);
-  const line = { variantId: "v1", sku: "K1", name: "Cotton Poplin Dobby", colour: "Indigo", size: "58", category: "Cotton", rolls: ["R-10421"], system: 90, counted: null as number | null };
+  const line = { variantId: "v1", sku: "K1", name: "Cotton Poplin Dobby", colour: "Indigo", size: "58", category: "Cotton", rolls: ["R-10421"], system: 90, counted: null as number | null, unit: "m" };
   const detail = () => ({ id: "c1", number: "SC-0001", godownId: "g1", godown: "Surat godown", status: "open", note: "", createdAt: "2026-12-07T00:00:00Z", counted: line.counted === null ? 0 : 1, total: 1, lines: [line] });
   await page.route("**/teams/t1/stock/counts", (r) => r.fulfill({ json: [{ ...detail(), lines: undefined }] }));
   await page.route("**/teams/t1/stock/counts/c1", (r) => r.fulfill({ json: detail() }));

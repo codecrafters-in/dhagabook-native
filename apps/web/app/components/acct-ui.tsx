@@ -57,7 +57,7 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLElement>("input:not([readonly]),select,textarea,button")?.focus();
+    (ref.current?.querySelector<HTMLElement>(".mdl-b input:not([readonly]),.mdl-b select,.mdl-b textarea") ?? ref.current?.querySelector<HTMLElement>(".mdl-b button,.mdl-f button"))?.focus();
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("keydown", esc); prev?.focus?.(); };

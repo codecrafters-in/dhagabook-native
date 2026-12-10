@@ -82,6 +82,48 @@ describe("purchase orders", () => {
     expect((await post(`/purchase/orders/${d.id}/bill`, { godownId: godown })).status).toBe(409);
   });
 
+  it("a partial receipt then Make bill bills the received goods too, and only takes the unreceived rest into stock", async () => {
+    const p = (await order()).body; // vS 10 @100 5%, vM 4 @50
+    await post(`/purchase/orders/${p.id}/receive`, { godownId: godown, lines: [{ variantId: vS, qty: 6 }] });
+    const before = await stockOf(vS);
+    // nothing counted: the 6 received are billed, nothing else
+    const r = await post<{ billId: string; order: PurchaseOrder }>(`/purchase/orders/${p.id}/bill`, { godownId: godown, vendorBillNo: "V-A", lines: [] }, o, { "idempotency-key": key() });
+    expect(r.status).toBe(201);
+    expect(await stockOf(vS)).toBe(before);
+    const bill = (await get<SalesDoc>(`/sales/docs/${r.body.billId}`)).body;
+    expect(bill).toMatchObject({ kind: "bill", subtotal: 6 * 100 });
+    expect(r.body.order).toMatchObject({ status: "part_received" });
+    expect(r.body.order.lines.find((l) => l.variantId === vS)).toMatchObject({ receivedQty: 6, billedQty: 6 });
+    // the rest arrives later and is billed by a second bill
+    await post(`/purchase/orders/${p.id}/receive`, { godownId: godown, lines: [{ variantId: vS, qty: 4 }, { variantId: vM, qty: 4 }] });
+    const r2 = await post<{ billId: string; order: PurchaseOrder }>(`/purchase/orders/${p.id}/bill`, { godownId: godown, vendorBillNo: "V-B" });
+    expect(r2.status).toBe(201);
+    expect((await get<SalesDoc>(`/sales/docs/${r2.body.billId}`)).body).toMatchObject({ subtotal: 4 * 100 + 4 * 50 });
+    expect((await post(`/purchase/orders/${p.id}/bill`, { godownId: godown })).status).toBe(409);
+  });
+  it("Make bill with goods arriving now bills received-unbilled plus the arriving quantity", async () => {
+    const p = (await order()).body;
+    await post(`/purchase/orders/${p.id}/receive`, { godownId: godown, lines: [{ variantId: vS, qty: 5 }] });
+    const before = await stockOf(vS);
+    const r = await post<{ billId: string; order: PurchaseOrder }>(`/purchase/orders/${p.id}/bill`, { godownId: godown, vendorBillNo: "V-C", lines: [{ variantId: vS, qty: 2 }] });
+    expect(r.status).toBe(201);
+    expect(await stockOf(vS)).toBe(before + 2);
+    expect((await get<SalesDoc>(`/sales/docs/${r.body.billId}`)).body).toMatchObject({ subtotal: 7 * 100 });
+    const c = await post(`/sales/docs/${r.body.billId}/cancel`, { reason: "test" });
+    expect(c.status).toBeLessThan(300);
+    expect(await stockOf(vS)).toBe(before);
+  });
+  it("the Vendor bills form against a part-received order bills received plus rest, stocking only the rest", async () => {
+    const p = (await order()).body;
+    await post(`/purchase/orders/${p.id}/receive`, { godownId: godown, lines: [{ variantId: vS, qty: 6 }] });
+    const before = await stockOf(vS);
+    const r = await post<SalesDoc>("/purchase/bills", { partyId: vendor, godownId: godown, vendorBillNo: "V-F", purchaseOrderId: p.id, lines: [{ variantId: vS, qty: 10, rate: 100, taxPct: 5 }, { variantId: vM, qty: 4, rate: 50, taxPct: 0 }] }, o, { "idempotency-key": key() });
+    expect(r.status).toBe(201);
+    expect(await stockOf(vS)).toBe(before + 4);
+    const po = (await get<PurchaseOrder>(`/purchase/orders/${p.id}`)).body;
+    expect(po).toMatchObject({ status: "received", receivedQty: 14 });
+    expect(po.lines.every((l) => l.billedQty === l.qty)).toBe(true);
+  });
   it("converts to a vendor bill for what has not arrived, taking that stock in once", async () => {
     const p = (await order()).body;
     await post(`/purchase/orders/${p.id}/receive`, { godownId: godown, lines: [{ variantId: vS, qty: 4 }] });
@@ -90,7 +132,7 @@ describe("purchase orders", () => {
     expect(r.status).toBe(201);
     expect(r.body.order).toMatchObject({ status: "received", billNumber: expect.stringMatching(/PB/) });
     const bill = (await get<SalesDoc>(`/sales/docs/${r.body.billId}`)).body;
-    expect(bill).toMatchObject({ kind: "bill", subtotal: 6 * 100 + 4 * 50 });
+    expect(bill).toMatchObject({ kind: "bill", subtotal: 10 * 100 + 4 * 50 });
     expect(await stockOf(vS)).toBe(before + 6);
     expect((await post(`/purchase/orders/${p.id}/bill`, { godownId: godown })).status).toBe(409);
   });

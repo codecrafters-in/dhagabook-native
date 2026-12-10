@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from "@nes
 import { z } from "zod";
 import type { BundleInfo, CountDetail, CountLine, CountSummary, RollRow, StockDoc, StockDocItem, StockLevelPage, StockLevelRow, StockMoveRow, StockOverview, StockOverviewRow, StockSummaryRow, StockVariantHit, TransferRow } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
+import { UNIT_SQL } from "../common/unit-sql";
 import { AuditService } from "../audit/audit.service";
 import { CONFIG, type AppConfig } from "../config";
 import { processImage, signImage } from "../catalog/images";
@@ -205,9 +206,9 @@ export class StockService {
   // ---- stock screen ----
   private overviewSql = `
     SELECT v.id AS "variantId", p.id AS "productId", p.design_no AS "designNo", p.name, p.category_id AS "categoryId", s.name AS size, c.name AS colour, c.hex AS "colourHex",
-           coalesce(q.qty, 0)::int AS "onHand", coalesce(pr.promised, 0)::int AS promised, coalesce(a.below, 0)::int AS "alertBelow", p.cost::float8 AS cost,
+           coalesce(q.qty, 0)::int AS "onHand", coalesce(pr.promised, 0)::int AS promised, coalesce(a.below, 0)::int AS "alertBelow", p.cost::float8 AS cost, coalesce(${UNIT_SQL}, '') AS unit,
            (coalesce(q.qty, 0) > 0 AND fm.first_move < now() - interval '90 days' AND NOT EXISTS (SELECT 1 FROM stock_moves m JOIN stock_docs d ON d.id = m.doc_id WHERE m.variant_id = v.id AND d.kind = 'sale' AND m.created_at > now() - interval '90 days')) AS slow
-    FROM product_variants v JOIN products p ON p.id = v.product_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id
+    FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN units u ON u.id = p.unit_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id
     LEFT JOIN stock_alerts a ON a.variant_id = v.id
     LEFT JOIN LATERAL (SELECT sum(l.qty) AS qty FROM stock_levels l WHERE l.variant_id = v.id AND ($1::uuid IS NULL OR l.godown_id = $1)) q ON true
     LEFT JOIN LATERAL (SELECT sum(sl.qty) AS promised FROM sales_lines sl JOIN sales_docs d ON d.id = sl.doc_id WHERE sl.variant_id = v.id AND d.kind = 'order' AND d.status = 'confirmed' AND ($1::uuid IS NULL OR d.godown_id IS NULL OR d.godown_id = $1)) pr ON true
@@ -224,7 +225,7 @@ export class StockService {
     const designs = (xs: typeof all) => new Set(xs.map((r) => r.productId)).size;
     const kpis = {
       stockValue: Math.round(kpiRows.reduce((a, r) => a + Math.max(0, r.onHand) * r.cost, 0) * 100) / 100,
-      totalOnHand: kpiRows.reduce((a, r) => a + r.onHand, 0), designs: designs(kpiRows.filter((r) => r.onHand > 0)),
+      totalOnHand: kpiRows.reduce((a, r) => a + r.onHand, 0), totals: [...kpiRows.reduce((m, r) => m.set(r.unit, (m.get(r.unit) ?? 0) + r.onHand), new Map<string, number>())].map(([unit, qty]) => ({ unit, qty })).filter((t) => t.qty !== 0), designs: designs(kpiRows.filter((r) => r.onHand > 0)),
       belowAlert: designs(kpiRows.filter(low)), slowMoving: designs(kpiRows.filter((r) => r.slow)),
     };
     const shown = rows.filter((r) => (!f.below || low(r)) && (!f.slow || r.slow));
@@ -242,8 +243,8 @@ export class StockService {
   variants(q: string, godownId?: string, variantId?: string): Promise<StockVariantHit[]> {
     return this.db.q<StockVariantHit>(
       `SELECT v.id AS "variantId", v.sku, p.name || coalesce(', ' || c.name, '') || ' ' || s.name AS label,
-              coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = v.id AND ($2::uuid IS NULL OR l.godown_id = $2)), 0)::int AS qty
-       FROM product_variants v JOIN products p ON p.id = v.product_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id
+              coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = v.id AND ($2::uuid IS NULL OR l.godown_id = $2)), 0)::int AS qty, coalesce(${UNIT_SQL}, '') AS unit
+       FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN units u ON u.id = p.unit_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id
        WHERE NOT v.archived AND ($4::uuid IS NULL OR v.id = $4) AND ($1 = '' OR v.sku ILIKE $3 OR p.name ILIKE $3 OR p.design_no ILIKE $3 OR v.ean13 = $1) ORDER BY p.name, c.name NULLS LAST, s.sort LIMIT 12`, [q.trim(), godownId ?? null, like(q.trim()), variantId ?? null]);
   }
 
@@ -343,9 +344,10 @@ export class StockService {
     const lines = await this.db.q<CountLine>(
       `SELECT l.variant_id AS "variantId", v.sku, p.name, col.name AS colour, s.name AS size, coalesce(cat.name, 'No category') AS category,
               coalesce((SELECT array_agg(r.number ORDER BY r.number) FROM rolls r WHERE r.variant_id = l.variant_id AND r.godown_id = $2 AND r.status <> 'sold'), '{}') AS rolls,
-              l.system_qty AS system, l.counted_qty AS counted
+              CASE WHEN $3::text = 'open' THEN coalesce(lv.qty, 0) ELSE l.system_qty END AS system, l.counted_qty AS counted, coalesce(${UNIT_SQL}, '') AS unit
        FROM stock_count_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id JOIN sizes s ON s.id = v.size_id
-       LEFT JOIN colours col ON col.id = v.colour_id LEFT JOIN categories cat ON cat.id = p.category_id WHERE l.count_id = $1 ORDER BY cat.name NULLS LAST, p.name, col.name NULLS LAST, s.sort`, [id, c.godownId]);
+       LEFT JOIN stock_levels lv ON lv.variant_id = l.variant_id AND lv.godown_id = $2 LEFT JOIN units u ON u.id = p.unit_id
+       LEFT JOIN colours col ON col.id = v.colour_id LEFT JOIN categories cat ON cat.id = p.category_id WHERE l.count_id = $1 ORDER BY cat.name NULLS LAST, p.name, col.name NULLS LAST, s.sort`, [id, c.godownId, c.status]);
     return { ...c, lines };
   }
 
@@ -361,11 +363,12 @@ export class StockService {
     return this.count_(id);
   }
 
-  /** Posts only the lines that differ from what the books said when the count started. */
+  /** Posts only the lines whose count differs from the stock the books hold right now (sales since the count opened are already in it); an equal count posts nothing. */
   async postCount(userId: string, id: string): Promise<CountDetail> {
     const c = await this.db.one<{ status: string; godownId: string; note: string }>("SELECT status, godown_id AS \"godownId\", note FROM stock_counts WHERE id = $1 FOR UPDATE", [id]);
     if (!c) throw new NotFoundException();
     if (c.status !== "open") throw new BadRequestException("This count is already posted");
+    await this.db.q("UPDATE stock_count_lines l SET system_qty = coalesce((SELECT qty FROM stock_levels s WHERE s.variant_id = l.variant_id AND s.godown_id = $2), 0) WHERE l.count_id = $1", [id, c.godownId]); // keep what the books said at posting
     const diff = await this.db.q<{ variantId: string; counted: number }>("SELECT variant_id AS \"variantId\", counted_qty AS counted FROM stock_count_lines WHERE count_id = $1 AND counted_qty IS NOT NULL AND counted_qty <> system_qty", [id]);
     let docId: string | null = null;
     if (diff.length) docId = (await this.count(userId, { godownId: c.godownId, note: c.note || "Stock count", lines: diff })).id;

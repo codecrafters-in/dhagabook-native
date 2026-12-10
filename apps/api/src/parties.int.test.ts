@@ -38,6 +38,14 @@ describe("parties (S4-AT-01, S4-TC-01, S4-TC-02)", () => {
     expect((await post("/parties", { name: "Ravi Stores", kinds: ["customer"], phone: ph, force: true })).status).toBe(201);
   });
 
+  it("warns about a repeated name (it does not block): 409 without force, saved with force", async () => {
+    await post("/parties", { name: "Dup Name Co", kinds: ["customer"], phone: nextPhone() });
+    const dup = await post("/parties", { name: "  dup name co ", kinds: ["customer"], phone: nextPhone() });
+    expect(dup.status).toBe(409);
+    expect(dup.body).toMatchObject({ code: "duplicate_name", existing: [{ name: "Dup Name Co" }] });
+    expect((await post("/parties", { name: "Dup Name Co", kinds: ["customer"], phone: nextPhone(), force: true })).status).toBe(201);
+  });
+
   it("one party can be customer and vendor; an agent link must point at an agent; a price list can be attached", async () => {
     const agent = (await post("/parties", { name: "Agent Amit", kinds: ["agent"], phone: nextPhone() })).body as PartyDetail;
     const plain = (await post("/parties", { name: "Not an agent", kinds: ["customer"], phone: nextPhone() })).body as PartyDetail;

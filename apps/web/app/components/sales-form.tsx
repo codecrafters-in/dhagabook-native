@@ -119,8 +119,8 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const pickPo = async (id: string) => {
     setPoId(id);
     if (!id) return;
-    const po = await api<{ lines: { variantId: string; qty: number; receivedQty: number; rate: number; taxPct: number }[]; godownId: string | null }>(`/teams/${s.team.id}/purchase/orders/${id}`, { auth: true });
-    const rest = po.lines.filter((l) => l.qty > l.receivedQty).map((l) => ({ variantId: l.variantId, qty: l.qty - l.receivedQty, rate: l.rate, discPct: 0, taxPct: l.taxPct }));
+    const po = await api<{ lines: { variantId: string; qty: number; billedQty: number; rate: number; taxPct: number }[]; godownId: string | null }>(`/teams/${s.team.id}/purchase/orders/${id}`, { auth: true });
+    const rest = po.lines.filter((l) => l.qty > l.billedQty).map((l) => ({ variantId: l.variantId, qty: l.qty - l.billedQty, rate: l.rate, discPct: 0, taxPct: l.taxPct }));
     setLines(await hydrate(rest)); if (po.godownId) setGodown(po.godownId);
   };
 
@@ -244,7 +244,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const accountCard = ctx && (
     <Card title={`${ctx.name} account`}>
       <div className="sl-rows">
-        <div className="tr"><span>{isBill ? "You owe now" : "Owes you now"}</span><strong>{rs(ctx.outstanding)}</strong></div>
+        <div className="tr"><span>{ctx.outstanding < 0 ? (isBill ? "Advance paid to them" : "Credit with you (advance or credit note)") : isBill ? "You owe now" : "Owes you now"}</span><strong>{rs(Math.abs(ctx.outstanding))}</strong></div>
         <div className="tr"><span>{isBill ? "After this bill" : kind === "invoice" ? "After this invoice" : "If you invoice it"}</span><strong>{rs(after)}</strong></div>
         {!isBill && <div className="tr"><span>Credit limit</span><strong>{ctx.creditLimit > 0 ? rs(ctx.creditLimit) : "Not set"}</strong></div>}
       </div>
@@ -326,7 +326,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           <div className="sl-rows">
             <div className="tr" style={{ background: "#DDF0E6", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Stock rises" : "Stock reduces"}</strong><span>{uq(calc.qty)} across {lines.length} product{lines.length === 1 ? "" : "s"}</span></div>
             {kind === "invoice" && <div className="tr" style={{ background: "#FBF0C9", padding: "12px 14px", borderRadius: 10 }}><strong>e-Invoice (IRN and QR)</strong><span>{hasGstin ? "Queued now, printed on the invoice" : "Not needed for this customer"}</span></div>}
-            {ctx && <div className="tr" style={{ background: "#E1EFF8", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Vendor balance" : "Customer balance"}</strong><span>{rs(ctx.outstanding)} becomes {rs(after)}</span></div>}
+            {ctx && <div className="tr" style={{ background: "#E1EFF8", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Vendor balance" : "Customer balance"}</strong><span>{rs(ctx.outstanding)} becomes {rs(after)}{ctx.outstanding < 0 ? " (negative is credit in their favour)" : ""}</span></div>}
           </div>
         </Modal>)}
       {browse && <ItemBrowser partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={(i, n) => setLines((l) => (n <= 0 ? l.filter((x) => x.variantId !== i.variantId) : l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: n } : x)) : [...l, { ...fromItem(i), qty: n }]))} onClose={() => setBrowse(false)} />}

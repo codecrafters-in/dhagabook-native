@@ -12,22 +12,32 @@ import { useSession } from "../session";
 
 const MODE_LABEL: Record<string, string> = { cash: "Cash", upi: "UPI", bank: "Bank transfer", cheque: "Cheque", card: "Card" };
 const MODES = PAY_MODES.map((m) => ({ id: m, label: MODE_LABEL[m]! }));
+const modeKey = (tid: string, kind: string) => `db.paymode.${tid}.${kind}`;
+const remembered = (tid: string, kind: string) => { try { const m = localStorage.getItem(modeKey(tid, kind)); return PAY_MODES.find((x) => x === m); } catch { return undefined; } };
 
 function PaymentModal({ kind, onClose, onDone }: { kind: "receipt" | "payment"; onClose: () => void; onDone: () => void }) {
   const s = useSession();
   const [party, setParty] = useState<PartyListItem | null>(null), [book, setBook] = useState<"gst" | "ch">("gst");
   const [accounts, setAccounts] = useState<AccountBalance[]>([]), [accountId, setAccount] = useState("");
-  const [amount, setAmount] = useState(""), [mode, setMode] = useState<string>("bank"), [date, setDate] = useState(today()), [ref, setRef] = useState("");
+  const [amount, setAmount] = useState(""), [mode, setMode] = useState<string>(() => remembered(s.team.id, kind) ?? "cash"), [date, setDate] = useState(today()), [ref, setRef] = useState("");
   const [ded, setDed] = useState(false), [deduction, setDeduction] = useState(""), [dkind, setDkind] = useState("kasar");
-  const [bills, setBills] = useState<OpenBill[]>([]);
+  const [bills, setBills] = useState<OpenBill[]>([]), [loadingBills, setLoadingBills] = useState(false), typed = useRef(false), modeSet = useRef(!!remembered(s.team.id, kind));
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const key = useRef(crypto.randomUUID());
   const receipt = kind === "receipt";
   useEffect(() => { void payments.balances(s.team.id).then(setAccounts, () => undefined); }, [s.team.id]);
+  // With no remembered choice, default to the mode this team uses most (not always Bank transfer).
+  useEffect(() => { if (modeSet.current) return; void payments.list(s.team.id, { kind }).then((p) => { if (modeSet.current) return; const n: Record<string, number> = {}; for (const r of p.items) if (r.status === "confirmed") n[r.mode] = (n[r.mode] ?? 0) + 1; const top = Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0]; if (top) setMode(top); }, () => undefined); }, [s.team.id, kind]);
   const mine = accounts.filter((a) => a.book === book);
   useEffect(() => { const want = mode === "cash" ? "cash" : "bank"; setAccount((cur) => (mine.some((a) => a.id === cur && a.kind === want) ? cur : (mine.find((a) => a.kind === want) ?? mine[0])?.id ?? "")); }, [mode, book, accounts]);
-  useEffect(() => { if (party) void payments.openBills(s.team.id, party.id, book, kind).then(setBills, () => setBills([])); else setBills([]); }, [party, book, kind, s.team.id]);
+  useEffect(() => {
+    if (!party) { setBills([]); return; }
+    setLoadingBills(true);
+    void payments.openBills(s.team.id, party.id, book, kind).then((b) => { setBills(b); setLoadingBills(false); }, () => { setBills([]); setLoadingBills(false); });
+  }, [party, book, kind, s.team.id]);
   const owes = r2(bills.reduce((a, b) => a + b.outstanding, 0));
+  // The amount starts as what the party owes (the oldest bill is settled first); typing replaces it.
+  useEffect(() => { if (party && !loadingBills && !typed.current) setAmount(owes > 0 ? String(owes) : ""); }, [party, loadingBills, owes]);
   const settle = r2((Number(amount) || 0) + (ded ? Number(deduction) || 0 : 0));
   const plan = useMemo(() => { let left = settle; const rows = bills.map((b) => { const a = Math.min(left, b.outstanding); left = r2(left - a); return { ...b, pay: r2(a) }; }); return { rows, advance: left > 0 ? left : 0 }; }, [bills, settle]);
   const acc = (a: AccountBalance) => (a.last4 ? `${a.name} •••• ${a.last4}` : a.name);
@@ -36,17 +46,18 @@ function PaymentModal({ kind, onClose, onDone }: { kind: "receipt" | "payment"; 
     if (settle <= 0) return setError("Enter an amount");
     setBusy(true); setError(undefined);
     try {
+      try { localStorage.setItem(modeKey(s.team.id, kind), mode); } catch { /* private mode: nothing to remember */ }
       await payments.create(s.team.id, { kind, partyId: party.id, accountId, book, mode, reference: ref, amount: Number(amount) || 0, deduction: ded ? Number(deduction) || 0 : 0, deductionKind: ded && Number(deduction) > 0 ? dkind : undefined, date, note: "" }, key.current);
       onDone();
     } catch (x) { setError(x instanceof ApiError ? x.message : "Could not reach the server. Press Save again: it will not record the payment twice."); setBusy(false); }
   }
   return (
-    <Modal title={receipt ? "Receive payment" : "Pay vendor"} onClose={onClose} wide footer={<ModalActions onCancel={onClose} save="Save payment" busy={busy} onSave={save} />}>
+    <Modal title={receipt ? "Receive payment" : "Pay vendor"} onClose={onClose} wide footer={<ModalActions onCancel={onClose} save="Save payment" busy={busy} disabled={loadingBills} onSave={save} />}>
       {s.team.ch && <Seg label="Book" items={[{ id: "gst", label: "GST" }, { id: "ch", label: "CH" }]} value={book} onChange={(b) => { setBook(b); setParty(null); }} />}
       <div className="fgrid">
-        <Pick key={book} label="Party" value={party?.name ?? ""} placeholder={receipt ? "Search a customer" : "Search a vendor"} load={(q, sig) => parties.search(s.team.id, q.trim() || "a", receipt ? "customer" : "vendor", sig)} text={(p) => <><span>{p.name}</span><span className="muted">{p.city}</span></>} onPick={setParty} hint={party ? `${receipt ? "Owes" : "You owe"} ${rs(owes)}` : undefined} />
-        <Input label="Amount" type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="₹0" />
-        <Sel label="Mode" value={mode} onChange={(e) => setMode(e.target.value)} hint={MODES.map((m) => m.label).join(", ")}>{MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</Sel>
+        <Pick key={book} label="Party" value={party?.name ?? ""} placeholder={receipt ? "Search a customer" : "Search a vendor"} load={(q, sig) => parties.search(s.team.id, q.trim() || "a", receipt ? "customer" : "vendor", sig)} text={(p) => <><span>{p.name}</span><span className="muted">{p.city}</span></>} onPick={setParty} hint={party ? (loadingBills ? "Loading bills…" : `${receipt ? "Owes" : "You owe"} ${rs(owes)}`) : undefined} />
+        <Input label="Amount" type="number" min={0} step="0.01" value={amount} onChange={(e) => { typed.current = true; setAmount(e.target.value); }} placeholder="₹0" />
+        <Sel label="Mode" value={mode} onChange={(e) => { modeSet.current = true; setMode(e.target.value); }} hint={MODES.map((m) => m.label).join(", ")}>{MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</Sel>
         <Input label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         <Input label="Reference" value={ref} maxLength={60} onChange={(e) => setRef(e.target.value)} placeholder={mode === "cheque" ? "Cheque number" : "UTR 4021XXXXXXXX"} />
         <Sel label={receipt ? "Deposit to" : "Pay from"} value={accountId} onChange={(e) => setAccount(e.target.value)}>{mine.map((a) => <option key={a.id} value={a.id}>{acc(a)}</option>)}</Sel>

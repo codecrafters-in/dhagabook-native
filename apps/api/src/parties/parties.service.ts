@@ -159,6 +159,8 @@ export class PartiesService {
     if (!b.force) {
       const dup = await this.duplicatePhone(b.phone);
       if (dup.length) throw new ConflictException({ message: `${dup[0]!.name} already has this phone number. Save anyway if it is a different party.`, code: "duplicate_phone", existing: dup });
+      const same = await this.db.q<{ id: string; name: string }>("SELECT id, name FROM parties WHERE lower(btrim(name)) = lower(btrim($1)) AND NOT archived LIMIT 5", [b.name]);
+      if (same.length) throw new ConflictException({ message: `A party named ${same[0]!.name} already exists. Save anyway if it is a different party.`, code: "duplicate_name", existing: same });
     }
     const m = this.cols(b);
     try {

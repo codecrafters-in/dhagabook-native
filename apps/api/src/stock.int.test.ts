@@ -174,3 +174,25 @@ describe("permissions and isolation", () => {
     expect((await post("/stock/adjust", { godownId: other.teamId, lines: [{ variantId: v.S, qty: 1 }] }, { ...other })).status).toBe(400);
   });
 });
+describe("count sessions use live stock", () => {
+  it("shows and posts against the stock held now, and an equal count posts nothing", async () => {
+    await post("/stock/adjust", { godownId: shop, lines: [{ variantId: v.S, qty: 10 }, { variantId: v.M, qty: 20 }] });
+    const c = (await post<{ id: string; lines: { variantId: string; system: number; unit: string }[] }>("/stock/counts", { godownId: shop })).body;
+    expect(c.lines.find((l) => l.variantId === v.S)!.system).toBe(10);
+    await post("/stock/adjust", { godownId: shop, lines: [{ variantId: v.S, qty: -3 }] }); // a sale since the count opened
+    const live = (await api.call<{ lines: { variantId: string; system: number }[] }>("GET", `${T()}/stock/counts/${c.id}`, { token: o.token })).body;
+    expect(live.lines.find((l) => l.variantId === v.S)!.system).toBe(7); // not the frozen 10
+    await api.call("PUT", `${T()}/stock/counts/${c.id}/line`, { token: o.token, body: { variantId: v.S, counted: 10 } }); // staff counted the old figure
+    await api.call("PUT", `${T()}/stock/counts/${c.id}/line`, { token: o.token, body: { variantId: v.M, counted: 20 } }); // equal to live
+    expect((await post(`/stock/counts/${c.id}/post`, {})).status).toBe(200);
+    expect(await level(v.S!, shop)).toBe(10); // the 3-piece difference against live stock was posted
+    expect(await level(v.M!, shop)).toBe(20);
+    const c2 = (await post<{ id: string }>("/stock/counts", { godownId: shop })).body;
+    await api.call("PUT", `${T()}/stock/counts/${c2.id}/line`, { token: o.token, body: { variantId: v.S, counted: 10 } });
+    const newest = async () => (await api.call<{ items: { id: string }[] }>("GET", `${T()}/stock/docs`, { token: o.token })).body.items[0]!.id;
+    const docsBefore = await newest();
+    expect((await post(`/stock/counts/${c2.id}/post`, {})).status).toBe(200);
+    expect(await newest()).toBe(docsBefore); // no stock document was made
+    expect(await level(v.S!, shop)).toBe(10);
+  });
+});

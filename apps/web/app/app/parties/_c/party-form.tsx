@@ -61,7 +61,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
       }
       r.push(kinds.includes("agent") ? `/app/agents/${p.id}` : `/app/parties/${p.id}`);
     }
-    catch (e) { if (e instanceof ApiError && e.status === 409 && /phone number/.test(e.message)) setDup(e.message); else setError(e instanceof ApiError ? e.message : "Could not reach the server."); }
+    catch (e) { if (e instanceof ApiError && e.status === 409 && /phone number|already exists/.test(e.message)) setDup(e.message); else setError(e instanceof ApiError ? e.message : "Could not reach the server."); }
     finally { setBusy(false); }
   }
   const back = id ? (firstKind === "agent" || kinds.includes("agent") ? `/app/agents/${id}` : `/app/parties/${id}`) : "/app/customers";
