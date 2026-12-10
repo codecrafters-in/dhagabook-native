@@ -29,7 +29,7 @@ export default function PunchPage() {
       .then((s) => { stream.current = s; if (video.current) { video.current.srcObject = s; void video.current.play(); } })
       .catch(() => setCamErr("Allow the camera to take your selfie. Attendance needs a photo."));
     return stopCam;
-  }, [day === null, stopCam]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [day === null, stopCam]);
 
   const check = async (e: React.FormEvent) => { e.preventDefault(); setBusy(true); setErr(undefined); setDone(undefined); try { setDay(await api<MyDay>(base, { body: { employeeId: who, pin } })); } catch (x) { setErr(msg(x)); } finally { setBusy(false); } };
   const snap = () => {

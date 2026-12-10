@@ -46,7 +46,7 @@ function Photos({ id, day, onClose }: { id: string; day: string; onClose: () => 
     <Modal title={`Selfies, ${dmy(day)}`} onClose={onClose} footer={<Btn onClick={onClose}>Close</Btn>}>
       <Err>{error}</Err>
       {data && data.length === 0 && <Empty>No punches this day.</Empty>}
-      <div className="photo-grid">{(data ?? []).map((p, i) => <figure key={i}>{p.photo ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={p.photo} alt={`${KIND[p.kind]} at ${p.t}`} /> : <div className="nophoto">No photo</div>}<figcaption>{KIND[p.kind]} {p.t}</figcaption></figure>)}</div>
+      <div className="photo-grid">{(data ?? []).map((p, i) => <figure key={i}>{p.photo ? <img src={p.photo} alt={`${KIND[p.kind]} at ${p.t}`} /> : <div className="nophoto">No photo</div>}<figcaption>{KIND[p.kind]} {p.t}</figcaption></figure>)}</div>
     </Modal>
   );
 }
