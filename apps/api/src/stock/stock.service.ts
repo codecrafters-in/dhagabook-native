@@ -121,6 +121,29 @@ export class StockService {
     return doc;
   }
 
+  /** Production and job work: signed lines (minus = out of the godown) as one document. Short stock is refused unless the team allows negative stock. */
+  async postMoves(kind: "production" | "job_work", userId: string, godownId: string, lines: { variantId: string; qty: number }[], note: string): Promise<string> {
+    await this.godown(godownId);
+    const neg = await this.allowNegative();
+    const merged = this.merge(lines, (a, b) => ({ ...a, qty: a.qty + b.qty })).filter((l) => l.qty !== 0);
+    if (!merged.length) throw new BadRequestException("No stock to move");
+    const doc = await this.newDoc(kind, userId, null, godownId, note);
+    const lab = await this.labels(merged.map((l) => l.variantId));
+    for (const l of merged) await this.move(doc, { variantId: l.variantId }, godownId, l.qty, l.qty > 0 || neg, null, lab.get(l.variantId));
+    return doc;
+  }
+  /** Undo a document with a new one of the opposite moves (the ledger itself is never edited). Refused when the goods are no longer there. */
+  async reverseDoc(docId: string, userId: string, note: string): Promise<string> {
+    const d = await this.db.one<{ kind: Kind }>("SELECT kind FROM stock_docs WHERE id = $1", [docId]);
+    if (!d) throw new NotFoundException();
+    const moves = await this.db.q<{ variant_id: string; godown_id: string; qty: number }>("SELECT variant_id, godown_id, qty FROM stock_moves WHERE doc_id = $1 AND variant_id IS NOT NULL", [docId]);
+    const neg = await this.allowNegative();
+    const doc = await this.newDoc(d.kind, userId, null, moves[0]?.godown_id ?? null, note);
+    const lab = await this.labels(moves.map((m) => m.variant_id));
+    for (const m of [...moves].sort((a, b) => a.godown_id.localeCompare(b.godown_id) || a.variant_id.localeCompare(b.variant_id))) await this.move(doc, { variantId: m.variant_id }, m.godown_id, -m.qty, -m.qty > 0 || neg, null, lab.get(m.variant_id));
+    return doc;
+  }
+
   async doc(id: string): Promise<StockDoc> {
     const d = await this.db.one<Omit<StockDoc, "moves">>(
       `SELECT id, kind, from_godown_id AS "fromGodownId", to_godown_id AS "toGodownId", note, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt" FROM stock_docs WHERE id = $1`, [id]);
@@ -168,7 +191,7 @@ export class StockService {
   async ledger(variantId: string): Promise<StockMoveRow[]> {
     return this.db.q<StockMoveRow>(
       `SELECT m.id, m.doc_id AS "docId", d.kind, m.variant_id AS "variantId", NULL::uuid AS "bundleId", m.godown_id AS "godownId", m.qty, m.expected,
-              to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt", v.sku AS label
+              to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt", v.sku AS label, d.note
        FROM stock_moves m JOIN stock_docs d ON d.id = m.doc_id JOIN product_variants v ON v.id = m.variant_id WHERE m.variant_id = $1 ORDER BY m.created_at DESC, m.id DESC LIMIT 200`, [variantId]);
   }
 

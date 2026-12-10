@@ -39,7 +39,7 @@ export default function Payroll() {
   const undo = async (r: PayrollRow) => { setErr(undefined); try { await hr.unpayPayroll(s.team.id, month, r.employeeId); setSlip(undefined); await reload(); } catch (e) { setErr(errMsg(e)); } };
   const n = p?.rows.length ?? 0, adv = p?.rows.filter((r) => r.advance > 0).length ?? 0;
   const open = (p?.rows ?? []).filter((r) => !r.paidOn), paidN = n - open.length;
-  const slips = () => p && exportRows(`salary-${month}.csv`, ["Name", "Month", "Basic", "Days paid", "Advance", "Net pay", "Paid on"], p.rows.map((r) => [r.name, month, r.basic, r.daysPaid, r.advance, r.netPay, r.paidOn ?? ""]));
+  const slips = () => p && exportRows(`salary-${month}.csv`, ["Name", "Month", "Basic", "Days paid", "Earned", "Advance", "Net pay", "Paid on"], p.rows.map((r) => [r.name, month, r.basic, r.daysPaid, r.earned, r.advance, r.netPay, r.paidOn ?? ""]));
   return (
     <>
       <PageHead title="Payroll" sub={`Salary for ${monthName(month)}`}>
@@ -50,14 +50,14 @@ export default function Payroll() {
       <Err>{error ?? err}</Err>
       <p className="sub" style={{ margin: "0 0 12px" }}>This sheet follows attendance and leave by itself. Once a salary is paid it is locked.</p>
       <div className="kpis">
-        <Kpi tone="green" label="Total salary" value={rs(p?.total ?? 0)} note={`${n} people`} testId="pay-total" />
+        <Kpi tone="green" label="Total salary" value={rs(p?.total ?? 0)} note={`earned by ${n} people (basic ${rs(p?.basic ?? 0)})`} testId="pay-total" />
         <Kpi tone="orange" label="Advance to cut" value={rs(p?.advance ?? 0)} note={`${adv} person${adv === 1 ? "" : "s"}`} />
         <Kpi tone="blue" label="To pay" value={rs(p?.toPay ?? 0)} note={`${open.length} not paid yet`} testId="pay-topay" />
         <Kpi tone="purple" label="Paid" value={paidN} note={`of ${n}`} />
       </div>
       {n === 0 ? <Card><Empty>Nobody to pay yet. Add employees with a basic salary and mark attendance: this sheet fills itself.</Empty></Card> : (
-        <Tbl cards min={720} head={[{ label: "Name" }, { label: "Basic", right: true }, { label: "Days paid", right: true }, { label: "Advance", right: true }, { label: "Net pay", right: true }, { label: "Status" }, { label: "Slip" }]}>
-          {p!.rows.map((r) => <tr key={r.employeeId}><td className="b">{r.name}</td><td className="r">{rs(r.basic)}</td><td className="r">{r.daysPaid}</td><td className="r">{rs(r.advance)}</td><td className="r b">{rs(r.netPay)}</td>
+        <Tbl cards min={780} head={[{ label: "Name" }, { label: "Basic", right: true }, { label: "Days paid", right: true }, { label: "Earned", right: true }, { label: "Advance", right: true }, { label: "Net pay", right: true }, { label: "Status" }, { label: "Slip" }]}>
+          {p!.rows.map((r) => <tr key={r.employeeId}><td className="b">{r.name}</td><td className="r">{rs(r.basic)}</td><td className="r">{r.daysPaid}</td><td className="r">{rs(r.earned)}</td><td className="r">{rs(r.advance)}</td><td className="r b">{rs(r.netPay)}</td>
             <td>{r.paidOn ? <span className="pill green">Paid {dmy(r.paidOn)}</span> : canPay ? <button type="button" className="xt-act" onClick={() => setPaying([r])}>Pay {rs(r.netPay)}</button> : <span className="pill yellow">Not paid</span>}</td>
             <td><button type="button" className="xt-act" onClick={() => setSlip(r)}>View</button></td></tr>)}
         </Tbl>
@@ -71,7 +71,7 @@ export default function Payroll() {
             <div className="xt-item"><span>Month</span><strong>{monthName(month)}</strong></div>
             <div className="xt-item"><span>Basic salary</span><strong>{rs(slip.basic)}</strong></div>
             <div className="xt-item"><span>Days paid</span><strong>{slip.daysPaid} of 26</strong></div>
-            <div className="xt-item"><span>Earned</span><strong>{rs(Math.round((slip.basic * Math.min(slip.daysPaid, 26) / 26) * 100) / 100)}</strong></div>
+            <div className="xt-item"><span>Earned</span><strong>{rs(slip.earned)}</strong></div>
             <div className="xt-item"><span>Advance cut</span><strong>{rs(slip.advance)}</strong></div>
             <div className="xt-item"><span>Net pay</span><strong>{rs(slip.netPay)}</strong></div>
             <div className="xt-item"><span>Status</span><strong>{slip.paidOn ? `Paid on ${dmy(slip.paidOn)}${slip.accountName ? ` from ${slip.accountName}` : ""}` : "Not paid yet"}</strong></div>

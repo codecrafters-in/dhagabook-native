@@ -74,7 +74,7 @@ function HistoryModal({ row, names, onClose }: { row: StockOverviewRow; names: M
       <p className="sub" style={{ margin: 0 }}>{row.name}{row.colour ? `, ${row.colour}` : ""} {row.size}</p>
       {!moves ? <SkelBlock /> : moves.length === 0 ? <Empty>No movements yet.</Empty> : (
         <Tbl min={420} head={[{ label: "Date" }, { label: "Type" }, { label: "Godown" }, { label: "Change (m)", right: true }]}>
-          {moves.map((m) => <tr key={m.id}><td>{dmy(m.createdAt.slice(0, 10))}</td><td style={{ textTransform: "capitalize" }}>{m.kind}</td><td>{names.get(m.godownId) ?? ""}</td><td className="r">{m.qty > 0 ? "+" : ""}{qty(m.qty)}</td></tr>)}
+          {moves.map((m) => <tr key={m.id}><td>{dmy(m.createdAt.slice(0, 10))}</td><td style={{ textTransform: "capitalize" }}>{m.kind.replace("_", " ")}{m.note && m.kind !== "sale" ? <span className="sub"> · {m.note}</span> : null}</td><td>{names.get(m.godownId) ?? ""}</td><td className="r">{m.qty > 0 ? "+" : ""}{qty(m.qty)}</td></tr>)}
         </Tbl>
       )}
     </Modal>

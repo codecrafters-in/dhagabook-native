@@ -4,7 +4,7 @@ import { PLAN_STATUSES, type PlanRow } from "@dhagabook/shared";
 import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
 import { production } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, Err, ExportPrint, Modal, RowMenu, dm, errMsg, exportRows, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, Err, ExportPrint, Modal, ReasonDialog, RowMenu, VariantPick, dm, errMsg, exportRows, useGodowns, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "open" | "done" | "all";
 const TONE = { planned: "blue", in_progress: "yellow", done: "green", cancelled: "grey" } as const;
@@ -15,14 +15,15 @@ export default function ProductionPlan() {
   const { data, error, reload } = useLoad(() => production.plans(s.team.id), [s.team.id]);
   const [tab, setTab] = useState<Tab>("open"), [q, setQ] = useState("");
   const { sel, toggle, all } = useSelection();
-  const [edit, setEdit] = useState<PlanRow | "new" | null>(null);
+  const [edit, setEdit] = useState<PlanRow | "new" | null>(null), [drop, setDrop] = useState<{ row: PlanRow; mode: "cancel" | "delete" } | null>(null), [msg, setMsg] = useState<string>();
+  const setStatus = (r: PlanRow, status: string) => { setMsg(undefined); void production.setPlan(s.team.id, r.id, { status }).then(reload, (e) => setMsg(errMsg(e))); };
   const rows = data ?? [];
   const shown = useMemo(() => rows.filter((r) => (tab === "all" || (tab === "open" ? r.status === "planned" || r.status === "in_progress" : r.status === "done")) && (!q || `${r.number} ${r.item}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, q]);
   const n = (st: string) => rows.filter((r) => r.status === st).length;
   return (
     <>
       <PageHead title="Production plan" sub="What to make, how much and by when">{s.can("production", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>New plan</Btn>}</PageHead>
-      <Err>{error}</Err>
+      <Err>{error ?? msg}</Err>
       <div className="kpis">
         <Kpi tone="blue" label="Planned" value={n("planned")} note="not started" />
         <Kpi tone="yellow" label="In progress" value={n("in_progress")} note="being made" />
@@ -37,11 +38,15 @@ export default function ProductionPlan() {
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b">{r.number}</td><td>{r.item}</td><td>{r.bom || "-"}</td><td className="r">{r.qty}</td><td>{dm(r.startDate)}</td><td>{dm(r.dueDate)}</td>
               <td><Chip tone={TONE[r.status]}>{LABEL[r.status]}</Chip></td>
-              <td className="r">{s.can("production", "edit") && <RowMenu items={[{ label: "Edit", onClick: () => setEdit(r) }, ...(r.status === "planned" ? [{ label: "Start", onClick: () => void production.setPlan(s.team.id, r.id, { status: "in_progress" }).then(reload) }] : []), ...(r.status === "in_progress" ? [{ label: "Mark done", onClick: () => void production.setPlan(s.team.id, r.id, { status: "done" }).then(reload) }] : [])]} />}</td>
+              <td className="r"><RowMenu items={[
+                ...(s.can("production", "edit") ? [{ label: "Edit", onClick: () => setEdit(r) }, ...(r.status === "planned" ? [{ label: "Start", onClick: () => setStatus(r, "in_progress") }] : []), ...(r.status === "planned" || r.status === "in_progress" ? [{ label: "Mark done", onClick: () => setStatus(r, "done") }] : []), ...(r.status === "done" ? [{ label: "Reopen", onClick: () => setStatus(r, "in_progress") }] : []), ...(r.status !== "cancelled" ? [{ label: "Cancel", danger: true, onClick: () => setDrop({ row: r, mode: "cancel" }) }] : [])] : []),
+                ...(s.can("production", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop({ row: r, mode: "delete" }) }] : [])]} /></td>
             </tr>
           ))}
         </Tbl>
       )}
+      {drop && <ReasonDialog title={`${drop.mode === "cancel" ? "Cancel" : "Delete"} ${drop.row.number}`} action={drop.mode === "cancel" ? "Cancel plan" : "Delete"} text={`${drop.mode === "cancel" ? "The plan stays in the list as Cancelled." : "The plan is removed from the list."}${drop.row.stockPosted ? " Raw material used goes back to the godown and the finished goods come out again." : ""}`} onClose={() => setDrop(null)}
+        onConfirm={async (reason) => { await (drop.mode === "cancel" ? production.cancelPlan(s.team.id, drop.row.id, reason) : production.deletePlan(s.team.id, drop.row.id, reason)); setDrop(null); void reload(); }} />}
       {edit && <PlanForm row={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}
     </>
   );
@@ -50,11 +55,13 @@ export default function ProductionPlan() {
 function PlanForm({ row, onClose, onSaved }: { row?: PlanRow; onClose: () => void; onSaved: () => void }) {
   const s = useSession();
   const boms = useLoad(() => production.boms(s.team.id), [s.team.id]);
+  const godowns = useGodowns(s.team.id), [out, setOut] = useState({ id: row?.outputVariantId ?? "", label: "" });
+  const [godown, setGodown] = useState(row?.godownId ?? "");
   const [f, setF] = useState({ item: row?.item ?? "", bomId: row?.bomId ?? "", qty: String(row?.qty ?? ""), startDate: row?.startDate ?? "", dueDate: row?.dueDate ?? "", status: row?.status ?? "planned", note: row?.note ?? "" });
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true); setErr(undefined);
-    const b = { item: f.item, bomId: f.bomId || null, qty: Number(f.qty), startDate: f.startDate || null, dueDate: f.dueDate || null, status: f.status, note: f.note };
+    const b = { item: f.item, bomId: f.bomId || null, qty: Number(f.qty), startDate: f.startDate || null, dueDate: f.dueDate || null, status: f.status, note: f.note, godownId: godown || null, outputVariantId: out.id || null };
     try { if (row) await production.setPlan(s.team.id, row.id, b); else await production.addPlan(s.team.id, b); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
@@ -67,7 +74,10 @@ function PlanForm({ row, onClose, onSaved }: { row?: PlanRow; onClose: () => voi
         <Input label="Start" type="date" value={f.startDate} onChange={(e) => setF({ ...f, startDate: e.target.value })} />
         <Input label="Due" type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} />
         <Input label="Note" value={f.note} maxLength={300} onChange={(e) => setF({ ...f, note: e.target.value })} />
+        <Sel label="Stock godown" value={godown} onChange={(e) => setGodown(e.target.value)}><option value="">Default godown</option>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
+        <VariantPick tid={s.team.id} label="Finished item in stock" value={out.id} current={out.label || "Linked item"} onChange={(id, label) => setOut({ id, label })} />
       </div>
+      <p className="sub" style={{ margin: 0 }}>When a plan is marked Done, the components of its bill of materials that are linked to stock are used up and the finished item is added. Reopening or cancelling the plan puts it all back.{row?.stockPosted ? " Stock for this plan is posted: reopen it before changing the quantity, bill of materials or godown." : ""}</p>
       <Err>{err}</Err>
     </Modal>
   );
