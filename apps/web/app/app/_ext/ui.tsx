@@ -5,7 +5,7 @@ import { downloadCsv } from "../../lib/csv";
 import { todayIso } from "../../lib/dates";
 import { Btn, Ico, usePop } from "../../components/ds";
 
-export const rs = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+export const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 export const dm = (iso: string | null | undefined) => (iso ? `${iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]}` : "");

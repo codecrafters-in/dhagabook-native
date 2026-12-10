@@ -16,18 +16,33 @@ export interface Gstr1Issue { ref: string; title: string; hint: string }
 export interface Gstr1B2bRow { gstin: string; name: string; invoices: number; taxable: number; igst: number; cgst: number; sgst: number }
 export interface Gstr1B2cRow { place: string; rate: number; invoices: number; taxable: number; igst: number; cgst: number; sgst: number }
 export interface Gstr1NoteRow { number: string; date: string; party: string; gstin: string; against: string; taxable: number; igst: number; cgst: number; sgst: number; total: number }
-export interface HsnRow { hsn: string; description: string; qty: number; taxable: number; rate: number; igst: number; cgst: number; sgst: number }
+export interface HsnRow { hsn: string; description: string; uqc: string; qty: number; taxable: number; rate: number; igst: number; cgst: number; sgst: number }
 export interface Gstr1Docs { type: string; from: string; to: string; total: number; cancelled: number }
 export interface Gstr1 {
-  month: string; due: string; taxable: number; tax: number; igst: number; cgst: number; sgst: number; invoiceCount: number;
+  month: string; due: string; taxable: number; tax: number; igst: number; cgst: number; sgst: number; invoiceCount: number; /** distinct invoices in B2C (a multi-rate invoice sits on several rows) */ b2cInvoices?: number;
   issues: Gstr1Issue[]; b2b: Gstr1B2bRow[]; b2c: Gstr1B2cRow[]; creditNotes: Gstr1NoteRow[]; hsn: HsnRow[]; documents: Gstr1Docs[];
   invoices: { number: string; date: string; party: string; gstin: string; place: string; taxable: number; igst: number; cgst: number; sgst: number; total: number }[];
 }
+export interface Tax3 { igst: number; cgst: number; sgst: number }
+export interface Gstr3bAmt extends Tax3 { taxable: number }
+/** One ITC line of table 4: igst/cgst/sgst, zero when it does not apply. */
+export interface Gstr3bItcRow extends Tax3 { ref: string; label: string }
 export interface Gstr3b {
   month: string; due: string;
-  outward: { taxable: number; igst: number; cgst: number; sgst: number };
-  itc: { taxable: number; igst: number; cgst: number; sgst: number };
-  payable: { igst: number; cgst: number; sgst: number; total: number };
+  outward: Gstr3bAmt;
+  itc: Gstr3bAmt;
+  /** Tax to pay in cash after setting input credit off against the liability (IGST credit first, then CGST, then SGST). */
+  payable: Tax3 & { total: number };
+  /** 3.1: (a) taxable, (b) zero rated, (c) nil rated or exempt, (d) inward on reverse charge, (e) non-GST. (a) + (c) = outward. */
+  s31: { a: Gstr3bAmt; b: Gstr3bAmt; c: Gstr3bAmt; d: Gstr3bAmt; e: Gstr3bAmt };
+  /** 3.2: supplies to unregistered buyers in another state, by place of supply. */
+  s32: { place: string; code: string; taxable: number; igst: number }[];
+  /** 4: ITC available (4A), reversed (4B), net (4C), ineligible (4D). */
+  s4: { available: Gstr3bItcRow[]; reversed: Gstr3bItcRow[]; net: Gstr3bItcRow; ineligible: Gstr3bItcRow[] };
+  /** 5: inward supplies that are exempt, nil rated or non-GST (kept at zero; not tracked). */
+  s5: { label: string; inter: number; intra: number }[];
+  /** 6.1: what is due, what input credit pays, what goes in cash, and the credit left over. */
+  s61: { liability: Tax3; itcUsed: Tax3; cash: Tax3; carry: Tax3 };
 }
 export interface HsnSummary { month: string; rows: HsnRow[]; totals: { qty: number; taxable: number; igst: number; cgst: number; sgst: number } }
 

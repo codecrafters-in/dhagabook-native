@@ -10,6 +10,7 @@ export const gst = {
   gstr1: (tid: string, month: string) => get<Gstr1>(tid, `/reports/gstr1?month=${month}`),
   gstr1Json: (tid: string, month: string) => get<unknown>(tid, `/reports/gstr1/json?month=${month}`),
   gstr3b: (tid: string, month: string) => get<Gstr3b>(tid, `/reports/gstr3b?month=${month}`),
+  gstr3bJson: (tid: string, month: string) => get<unknown>(tid, `/reports/gstr3b/json?month=${month}`),
   hsn: (tid: string, month: string) => get<HsnSummary>(tid, `/reports/hsn-summary?month=${month}`),
   einvoices: (tid: string, month: string) => get<EInvoiceList>(tid, `/e-invoices?month=${month}`),
   requestEinvoices: (tid: string, docIds: string[]) => send<{ queued: number; gspConnected: boolean }>(tid, "/e-invoices", { docIds }),

@@ -24,6 +24,11 @@ export class GstController {
     return this.rep.gstr1Json(month(m), c.gstin);
   }
   @TenantResource() @Can("reports", "view") @Get("reports/gstr3b") gstr3b(@Query("month") m?: string) { return this.rep.gstr3b(month(m)); }
+  @TenantResource() @Can("reports", "view") @Get("reports/gstr3b/json") async gstr3bJson(@Query("month") m?: string) {
+    const c = await this.db.one<{ gstin: string }>("SELECT gstin FROM team_company LIMIT 1");
+    if (!c?.gstin) throw new BadRequestException("Set your company GSTIN in Settings > Company before downloading the GSTR-3B file.");
+    return this.rep.gstr3bJson(month(m), c.gstin);
+  }
   @TenantResource() @Can("reports", "view") @Get("reports/hsn-summary") hsn(@Query("month") m?: string) { return this.rep.hsn(month(m)); }
 
   @TenantResource() @Can("sales", "view") @Get("e-invoices") einvoices(@Query("month") m?: string) { return this.docs.einvoices(month(m)); }
