@@ -352,9 +352,9 @@ describe("Shop attendance link: name + PIN + selfie, no account", () => {
     expect(JSON.stringify(page)).not.toMatch(/pin|basic|phone/i);
     expect((await api.call("GET", "/public/punch/not-a-real-key")).status).toBe(404);
 
-    const go = (kind: string | undefined, pin = "4821", photo: string | undefined = selfie) => api.call("POST", `/public/punch/${key}`, { body: { employeeId: id, pin, kind, photo } });
+    const go = (kind: string | undefined, pin = "4821", photo: string | null = selfie) => api.call("POST", `/public/punch/${key}`, { body: { employeeId: id, pin, kind, photo } });
     expect((await go(undefined, "0000")).status).toBe(400);                         // wrong PIN
-    expect((await go("in", "4821", undefined)).status).toBe(400);                   // no selfie
+    expect((await go("in", "4821", null)).status).toBe(400);                   // no selfie
     expect((await go(undefined)).body.status).toBe("not_in");                       // PIN check only
     expect((await go("in")).body.status).toBe("working");
     expect((await go("break_start")).body.status).toBe("on_break");
