@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { shot as reportShot } from "./report";
 
 // Sales UI: Invoices, invoice form, invoice view, quotations, orders, credit notes, POS. API mocked; money rules are proven by apps/api/src/sales*.int.test.ts.
 const tokenPair = { accessToken: "a", refreshToken: "r", expiresIn: 900 };
@@ -39,7 +40,7 @@ const clean = async (page: Page) => {
   expect(axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious")).toEqual([]);
 };
 
-test("invoices list: tiles, tabs, design columns, row menu, filters sent to the API", async ({ page }) => {
+test("invoices list: tiles, tabs, design columns, row menu, filters sent to the API", async ({ page }, info) => {
   await boot(page);
   const seen: URLSearchParams[] = [];
   await page.route("**/teams/t1/sales/docs?*", (r) => { seen.push(new URL(r.request().url()).searchParams); return r.fulfill({ json: { items: [item(), item({ id: "d2", number: "INV-0450", partyName: "Rajesh Garments", total: 28640, paid: 28640, outstanding: 0, einv: "done" }), item({ id: "d3", number: "INV-0449", total: 3250, paid: 3250, outstanding: 0, einv: "not_needed" })], nextCursor: null } }); });
@@ -69,6 +70,7 @@ test("invoices list: tiles, tabs, design columns, row menu, filters sent to the 
   await expect(del.getByText(/Receipt RC-0007/)).toBeVisible();
   await expect(del.getByRole("link", { name: "Open" }).first()).toHaveAttribute("href", "/app/payments/pay7");
   await expect(del.getByRole("button", { name: "Undo this sale" })).toBeDisabled();
+  await reportShot(page, info, "undo this sale");
   await del.getByLabel("Reason").fill("Wrong customer");
   await del.getByRole("button", { name: "Undo this sale" }).click();
   await expect.poll(() => undone).toContain("Wrong customer");
@@ -453,7 +455,7 @@ test("invoice: Download PDF makes a real PDF, and the print view shows the bill"
   await expect(page.locator(".sl-inv").getByText("INV-0451").first()).toBeVisible();
 });
 
-test("invoice print: amount in words, balance due, bank details and a UPI QR for what is still owed; Print opens the print sheet at once", async ({ page }) => {
+test("invoice print: amount in words, balance due, bank details and a UPI QR for what is still owed; Print opens the print sheet at once", async ({ page }, info) => {
   await boot(page);
   await page.route("**/teams/t1/company", (r) => r.fulfill({ json: { legalName: "Shree Ganesh Textiles", gstin: "24ABCDE1234F1Z6", address: "Ring Road", city: "Surat", state: "Gujarat", pincode: "395002", phone: "+91 261 000 0000", email: "", fyStartMonth: 4, bankName: "State Bank of India", bankHolder: "Shree Ganesh Textiles", bankAccount: "00112233445", bankIfsc: "SBIN0001234", upiId: "shreeganesh@sbi" } }));
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: { ...full(), paid: 1000, outstanding: 1330 } }));
@@ -465,6 +467,7 @@ test("invoice print: amount in words, balance due, bank details and a UPI QR for
   await expect(paper.getByText("Balance due")).toBeVisible();
   await expect(paper.getByText("A/c 00112233445 · IFSC SBIN0001234")).toBeVisible();
   await expect(paper.getByAltText(/Scan to pay/)).toBeVisible();
+  await reportShot(page, info, "invoice paper");
   await expect.poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
   await page.goto("/app/invoices/d1/print");
   await expect(page.locator(".sl-inv").first()).toBeVisible();
@@ -477,6 +480,28 @@ test("a product sold by the piece says pcs on the paper and in the stock line, n
   await page.goto("/app/invoices/d1");
   await expect(page.locator(".sl-inv").getByRole("columnheader", { name: "Qty (pcs)" })).toBeVisible();
   await expect(page.getByText(/Reduced by \d+ pcs/)).toBeVisible();
+});
+
+test("receive payment: choosing UPI, bank, cheque or card puts the money in a bank account; cash goes to cash", async ({ page }, info) => {
+  await boot(page);
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: { ...full(), outstanding: 45302, paid: 0 } }));
+  await page.route("**/teams/t1/accounts", (r) => r.fulfill({ json: [{ id: "a1", name: "Cash in hand", kind: "cash", book: "gst", openingAmount: 0, openingDate: "2026-04-01", archived: false }, { id: "a2", name: "State Bank", kind: "bank", book: "gst", openingAmount: 0, openingDate: "2026-04-01", archived: false }] }));
+  let sent: Record<string, unknown> = {};
+  await page.route("**/teams/t1/payments", (r) => { sent = r.request().postDataJSON(); return r.fulfill({ status: 201, json: { id: "pm9" } }); });
+  await page.goto("/app/invoices/d1");
+  await page.getByRole("button", { name: "Receive payment" }).first().click();
+  const dlg = page.getByRole("dialog", { name: "Receive payment" });
+  await expect(dlg.getByLabel("Into")).toHaveValue("a1"); // cash by default
+  await dlg.getByRole("radio", { name: "UPI" }).click();
+  await expect(dlg.getByLabel("Into")).toHaveValue("a2");
+  await reportShot(page, info, "receive upi");
+  await dlg.getByRole("radio", { name: "Cash" }).click();
+  await expect(dlg.getByLabel("Into")).toHaveValue("a1");
+  await dlg.getByRole("radio", { name: "Card" }).click();
+  await expect(dlg.getByLabel("Into")).toHaveValue("a2");
+  await dlg.getByRole("button", { name: /^Receive/ }).click();
+  await expect.poll(() => sent.accountId).toBe("a2");
+  expect(sent.mode).toBe("card");
 });
 
 test("share on WhatsApp sends the PDF file itself where the device can share files", async ({ page }) => {
