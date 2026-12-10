@@ -238,13 +238,13 @@ export class SalesService {
     const notes = live.filter((d) => d.kind === "credit_note" || d.kind === "debit_note");
     if (notes.length) throw new ConflictException(`${notes[0]!.number} is a credit or debit note made from this sale. Those cannot be undone, so the sale cannot be undone either.`);
     const money = live.filter((d) => d.kind === "invoice" || d.kind === "bill").map((d) => d.id);
-    const pays = money.length ? await this.db.q<{ id: string; number: string; kind: string }>(`SELECT DISTINCT p.id, p.number, p.kind FROM payment_allocations a JOIN payments p ON p.team_id = a.team_id AND p.id = a.payment_id WHERE a.invoice_id = ANY($1::uuid[]) AND p.status = 'confirmed'`, [money]) : [];
+    const pays = money.length ? await this.db.q<{ id: string; number: string; kind: string; other: number }>(`SELECT p.id, p.number, p.kind, (SELECT count(*)::int FROM payment_allocations x WHERE x.payment_id = p.id AND (x.invoice_id IS NULL OR x.invoice_id <> ALL($1::uuid[]))) AS other FROM payments p WHERE p.status = 'confirmed' AND EXISTS (SELECT 1 FROM payment_allocations a WHERE a.payment_id = p.id AND a.invoice_id = ANY($1::uuid[]))`, [money]) : [];
     const rank = (d: { kind: DocKind; book: Book }) => (d.kind === "invoice" || d.kind === "bill" ? (d.book === "ch" ? 0 : 1) : d.kind === "order" ? 2 : 3);
     const docs = [...live].sort((a, b) => rank(a) - rank(b));
     const label: Record<string, string> = { quotation: "Quotation", order: "Order", invoice: "Invoice", bill: "Bill" };
     const href: Record<string, string> = { quotation: "/app/quotations", order: "/app/sales-orders", invoice: "/app/invoices", bill: "/app/vendor-bills" };
     return {
-      items: [...pays.map((p) => ({ label: p.kind === "receipt" ? "Receipt" : "Payment", number: p.number, href: `/app/payments/${p.id}` })), ...docs.map((d) => ({ label: label[d.kind] ?? d.kind, number: d.number, href: `${href[d.kind] ?? "/app"}/${d.id}` }))],
+      items: [...pays.map((p) => ({ label: p.kind === "receipt" ? "Receipt" : "Payment", number: p.other > 0 ? `${p.number} (also paid ${p.other} other bill${p.other > 1 ? "s" : ""}, they become unpaid again)` : p.number, href: `/app/payments/${p.id}` })), ...docs.map((d) => ({ label: label[d.kind] ?? d.kind, number: d.number, href: `${href[d.kind] ?? "/app"}/${d.id}` }))],
       _docs: docs, _pays: pays.map((p) => p.id),
     };
   }

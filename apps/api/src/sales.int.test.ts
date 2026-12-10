@@ -155,13 +155,14 @@ describe("CH visibility and permissions (BC5)", () => {
 
 describe("Undo this sale", () => {
   it("lists quotation, order, invoice and receipt; one reason cancels all, stock returns, numbers stay as Cancelled", async () => {
-    const q = (await post<SalesDoc>("/sales/docs", { kind: "quotation", partyId: party, lines: [line(vS, 4)] })).body;
+    const fresh = (await post("/parties", { name: "Undo Traders", kinds: ["customer"], phone: "9000000077" })).body.id;
+    const q = (await post<SalesDoc>("/sales/docs", { kind: "quotation", partyId: fresh, lines: [line(vS, 4)] })).body;
     const order = (await post<SalesDoc>(`/sales/docs/${q.id}/convert`, {})).body;
     const i = (await post<SalesDoc>(`/sales/docs/${order.id}/convert`, { godownId: godown })).body;
     const before = await stockOf(vS);
     await post("/accounts", { name: "Cash", kind: "cash", book: "gst", openingAmount: 0 });
     const cash = (await get<{ id: string; name: string }[]>("/accounts")).body.find((a) => a.name === "Cash")!.id;
-    const rc = await post<{ id: string; number: string }>("/payments", { partyId: party, accountId: cash, amount: 500 }, o, { "idempotency-key": key() });
+    const rc = await post<{ id: string; number: string }>("/payments", { partyId: fresh, accountId: cash, amount: 500 }, o, { "idempotency-key": key() });
     expect(rc.status, JSON.stringify(rc.body)).toBe(201);
     const plan = (await get<{ items: { label: string; number: string }[] }>(`/sales/docs/${order.id}/undo-check`)).body;
     expect(plan.items.map((x) => x.label)).toEqual(["Receipt", "Invoice", "Order", "Quotation"]);
