@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import { z } from "zod";
-import { AttendanceMarkSchema, LinkPunchSchema, EmployeeLoginSchema, EmployeeSchema, EmployeeUpdateSchema, LeaveSchema, MonthSchema, PayrollPaySchema, PinSchema, PayrollRunSchema, PayrollUndoSchema, PunchSchema } from "@dhagabook/shared";
+import { AttendanceMarkSchema, LinkPunchSchema, EmployeeLoginSchema, EmployeeSchema, EmployeeUpdateSchema, LeaveSchema, MyLeaveSchema, MonthSchema, PayrollPaySchema, PinSchema, PayrollRunSchema, PayrollUndoSchema, PunchSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { must } from "../common/rows";
@@ -41,6 +41,9 @@ export class HrController {
   /** Self-service for a member linked to an employee: no module right needed, only their own record is reachable. */
   @TenantResource() @Get("me/attendance") myDay(@Req() r: AuthedRequest, @Query("month") m?: string) { return this.s.myDay(r.auth.userId, monthOf(m)); }
   @TenantResource() @Post("me/attendance/punch") @HttpCode(200) punch(@Req() r: AuthedRequest, @Body() b: unknown) { return this.s.punch(r.auth.userId, r.auth.teamId!, parse(PunchSchema, b).kind); }
+
+  @TenantResource() @Get("me/leave-requests") myLeaves(@Req() r: AuthedRequest) { return this.s.myLeaves(r.auth.userId); }
+  @TenantResource() @Post("me/leave-requests") async applyLeave(@Req() r: AuthedRequest, @Body() b: unknown) { return { id: await this.s.applyLeave(r.auth.teamId!, r.auth.userId, parse(MyLeaveSchema, b)) }; }
 
   @TenantResource() @Can("hr", "view") @Get("attendance") attendance(@Query("month") m?: string) { return this.s.attendance(monthOf(m)); }
   @TenantResource() @Can("hr", "edit") @Put("attendance") @HttpCode(204) async mark(@Req() r: AuthedRequest, @Body() b: unknown) { const x = parse(AttendanceMarkSchema, b); await this.s.mark(x.employeeId, r.auth.teamId!, x.date, x.mark); }

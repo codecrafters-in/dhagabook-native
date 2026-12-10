@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { Avatar, Btn, Card, Empty, Kpi, LinkBtn, PageHead, SearchBox, Tbl } from "../../components/ds";
+import { downloadCsv } from "../../lib/csv";
 import { commission } from "../../lib/commission-api";
 import { rupee } from "../parties/_c/fmt";
 import { useSession } from "../session";
@@ -16,6 +17,8 @@ export default function Agents() {
   return (
     <>
       <PageHead title="Agents" sub="Brokers who bring customers and earn commission">
+        <Btn kind="secondary" icon="download" disabled={!rows.length} onClick={() => downloadCsv("agents.csv", [["Agent", "City", "Phone", "Commission %", "Basis", "Customers", "Sales this month", "Earned", "Paid", "Commission due"], ...rows.map((a) => [a.name, a.city, a.phone, a.commissionRate, a.commissionBasis === "billing" ? "billing" : "payment received", a.customers, a.salesMonth, a.earned - a.reversed, a.paid, a.due])])}>Export</Btn>
+        <Btn kind="secondary" icon="print" disabled={!rows.length} onClick={() => window.print()}>Print</Btn>
         {s.can("parties", "create") && <LinkBtn icon="plus" href="/app/parties/new?kind=agent">Add agent</LinkBtn>}
       </PageHead>
       <Err>{error}</Err>

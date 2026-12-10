@@ -7,6 +7,8 @@ import { Btn, Empty, PageHead, SearchBox, Tbl, SkelRows } from "../../components
 import { Drop, RowMenu, downloadCsv, rs, today } from "../../components/acct-ui";
 import { usePager } from "../../components/pager";
 import { useRowOpen } from "../../components/row-open";
+import { RSheet } from "../../components/rsheet";
+import { longDate } from "../parties/_c/fmt";
 import { useSession } from "../session";
 
 const TYPES = ["Sale", "Receipt", "Purchase", "Payment", "Expense", "Sales return", "Purchase return", "Transfer"];
@@ -14,13 +16,14 @@ const LINK: Record<string, string> = { Receipt: "/app/payments", Payment: "/app/
 
 export default function DayBook() {
   const s = useSession();
-  const [day, setDay] = useState(today()), [type, setType] = useState(""), [q, setQ] = useState("");
+  const [from, setFrom] = useState(today()), [to, setTo] = useState(today()), [type, setType] = useState(""), [q, setQ] = useState("");
   const [d, setD] = useState<DayEntries | null>(null), [error, setError] = useState<string>();
-  useEffect(() => { setD(null); payments.dayEntries(s.team.id, day, day, "").then((r) => { setD(r); setError(undefined); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load the day book.")); }, [s.team.id, day]);
+  useEffect(() => { setD(null); payments.dayEntries(s.team.id, from, to, "").then((r) => { setD(r); setError(undefined); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load the day book.")); }, [s.team.id, from, to]);
   const t = q.trim().toLowerCase();
   const rows = (d?.rows ?? []).filter((r) => (!type || r.type === type) && (!t || `${r.ref} ${r.party}`.toLowerCase().includes(t)));
   const open = useRowOpen();
   const pg = usePager(rows, false, () => undefined);
+  const range = from !== to, nm = (r: DayEntries["rows"][number]) => `${range ? `${longDate(r.date)} ` : ""}${r.time}`;
   const tin = rows.reduce((a, r) => a + r.inAmt, 0), tout = rows.reduce((a, r) => a + r.outAmt, 0);
   return (
     <>
@@ -28,20 +31,23 @@ export default function DayBook() {
       <div className="stk-bar">
         <div>
           <SearchBox value={q} onChange={setQ} placeholder="Search entries" />
-          <label className="datebtn"><span className="sr">Date</span><input type="date" aria-label="Date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /></label>
+          <label className="datebtn"><span className="sr">From date</span><input type="date" aria-label="From date" value={from} max={to} onChange={(e) => { if (e.target.value) { setFrom(e.target.value); if (e.target.value > to) setTo(e.target.value); } }} /></label>
+          <label className="datebtn"><span className="sr">To date</span><input type="date" aria-label="To date" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value < from ? from : e.target.value)} /></label>
           <Drop label="All entry types" value={type} options={[{ id: "", label: "All entry types" }, ...TYPES.map((x) => ({ id: x, label: x }))]} onChange={setType} active={!!type} />
         </div>
-        <Btn kind="secondary" icon="download" onClick={() => downloadCsv(`day-book-${day}.csv`, [["Time", "Entry", "Party", "Type", "In", "Out"], ...rows.map((r) => [r.time, r.ref, r.party, r.type, r.inAmt || "", r.outAmt || ""])])}>Export</Btn>
+        <Btn kind="secondary" icon="download" onClick={() => downloadCsv(`day-book-${from}${range ? `-to-${to}` : ""}.csv`, [["Date", "Time", "Entry", "Party", "Type", "In", "Out"], ...rows.map((r) => [r.date, r.time, r.ref, r.party, r.type, r.inAmt || "", r.outAmt || ""])])}>Export</Btn>
       </div>
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl min={720} head={[{ label: "Time" }, { label: "Entry" }, { label: "Party" }, { label: "Type" }, { label: "In", right: true }, { label: "Out", right: true }, { label: "", w: 56 }]}
+      <div className="rs-hide"><Tbl min={720} head={[{ label: range ? "Date and time" : "Time" }, { label: "Entry" }, { label: "Party" }, { label: "Type" }, { label: "In", right: true }, { label: "Out", right: true }, { label: "", w: 56 }]}
         foot={rows.length ? <tfoot><tr><td /><td className="b">Totals</td><td /><td /><td className="r">{rs(tin)}</td><td className="r">{rs(tout)}</td><td /></tr></tfoot> : undefined}>
-        {!d ? <SkelRows cols={7} /> : rows.length === 0 ? <tr><td colSpan={7}><Empty>No entries for this day.</Empty></td></tr> : pg.view.map((r, i) => {
+        {!d ? <SkelRows cols={7} /> : rows.length === 0 ? <tr><td colSpan={7}><Empty>{range ? "No entries in this period." : "No entries for this day."}</Empty></td></tr> : pg.view.map((r, i) => {
           const href = LINK[r.type] && r.docId ? `${LINK[r.type]}/${r.docId}` : null;
-          return <tr key={i} {...open(href)}><td>{r.time}</td><td className="b">{href ? <Link href={href}>{r.ref}</Link> : r.ref}</td><td>{r.party}</td><td>{r.type}</td><td className="r">{r.inAmt ? rs(r.inAmt) : ""}</td><td className="r">{r.outAmt ? rs(r.outAmt) : ""}</td><td className="act">{href && <RowMenu items={[{ label: "Open", href }]} />}</td></tr>;
+          return <tr key={i} {...open(href)}><td>{nm(r)}</td><td className="b">{href ? <Link href={href}>{r.ref}</Link> : r.ref}</td><td>{r.party}</td><td>{r.type}</td><td className="r">{r.inAmt ? rs(r.inAmt) : ""}</td><td className="r">{r.outAmt ? rs(r.outAmt) : ""}</td><td className="act">{href && <RowMenu items={[{ label: "Open", href }]} />}</td></tr>;
         })}
       </Tbl>
-      {pg.node}
+      {pg.node}</div>
+      {rows.length > 0 && <RSheet company={s.team.name} title="Day book" period={`${range ? `${longDate(from)} to ${longDate(to)}` : longDate(from)}${type ? ` · ${type}` : ""}${q.trim() ? ` · Search: ${q.trim()}` : ""} · ${rows.length} ${rows.length === 1 ? "entry" : "entries"}`} head={[{ label: range ? "Date and time" : "Time" }, { label: "Entry" }, { label: "Party" }, { label: "Type" }, { label: "In", right: true }, { label: "Out", right: true }]}
+        rows={rows.map((r) => [nm(r), r.ref, r.party, r.type, r.inAmt ? rs(r.inAmt) : "", r.outAmt ? rs(r.outAmt) : ""])} foot={["Totals", "", "", "", rs(tin), rs(tout)]} />}
     </>
   );
 }

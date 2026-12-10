@@ -1359,55 +1359,24 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 @media print{.fs-hide{display:none!important}.fs-only{display:block!important}.fs-only h2{font-size:15px;margin:0 0 2px}.fs-only h3{font-size:12px;margin:14px 0 4px}.fs-only p{font-size:11px;margin:0 0 6px}.fs-only table{width:100%;font-size:10px}.fs-only th,.fs-only td{padding:3px 4px}.fs-only .r{text-align:right}.fs-only{page:fsheet}}
 @page fsheet{size:A4 landscape;margin:10mm}
 
-/* Phone: bottom tabs, menu scrim, compact page head and a one-row KPI strip, so the list starts high on the screen */
-.tabbar,.scrim{display:none}
-@media screen and (max-width:700px){
- .tabbar{display:flex;position:fixed;inset-inline:0;bottom:0;z-index:15;height:calc(56px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:var(--card,#fff);border-top:1px solid var(--line,#e5e7eb)}
- .tabbar .tb-i{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;font-size:11px;font-weight:600;color:var(--mut);background:transparent;border:0;text-decoration:none}
- .tabbar .tb-i[aria-current=page],.tabbar .tb-i[aria-expanded=true]{color:var(--g)}
- .scrim{display:block;position:fixed;inset:0;z-index:35;background:rgba(0,0,0,.35)}
- .main{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
- .pop{z-index:25}
- .ph-t .sub{font-size:13px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;display:block}
- html{scroll-padding-bottom:72px}
- .ph{margin-bottom:8px}
- .kpis{gap:8px}.kpi{padding:8px 12px}
- .kpi .k-n{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
- .tabsbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.tabsbar::-webkit-scrollbar{display:none}.tabsbar button,.tabsbar a{flex:none}
- .po-tools{gap:8px}.po-tools .grp{display:contents}.po-tools .grp:first-child>:first-child{flex:1 1 100%;width:100%!important;max-width:none}
- .fil-btn{display:inline-flex;align-items:center;min-height:44px}
- .fil{display:none;width:100%;flex-wrap:wrap;gap:10px}.fil.open{display:flex}
-}
-/* phone cards: tighter, tick box and row menu sit in the corner instead of taking rows */
-@media screen and (max-width:700px){
- .tb.cards tr{position:relative;padding:8px 12px;margin:0 0 8px}
- .tb.cards td{min-height:0;padding:3px 0;font-size:14px}
- .tb.cards td.chkc{position:absolute;top:8px;right:10px;padding:0;min-height:0}
- .tb.cards td:has([aria-label="Row actions"]){position:absolute;top:2px;right:10px;padding:0}
- .tb.cards td.chkc ~ td:has([aria-label="Row actions"]){right:44px}
- .tb.cards td.chkc + td,.tb.cards tr>td:first-child:not(.chkc){padding-inline-end:90px}
- .tb.cards td.chkc + td{font-size:15px}
-}
-.wa-testbtns{display:flex;gap:8px;flex-wrap:wrap;padding-top:24px}@media(max-width:700px){.wa-testbtns{padding-top:0}}
-.wa-tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.wa-tag{border:1px solid var(--line);border-radius:8px;padding:2px 8px;font:600 12px Inter,system-ui,sans-serif;color:var(--ink2);background:#fff}
-.wa-send{display:grid;gap:10px;margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#F7FAF8}
-
-/* a document (invoice, quotation, order...) prints as the paper only, with even margins */
+/* A report's own printed sheet (components/rsheet.tsx): on screen it is absent, on paper it replaces the screen layout */
+.rs-only{display:none}
+@page rsland{size:A4 landscape;margin:12mm 10mm 14mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font:9px Inter,system-ui,sans-serif;color:#555}}
 @media print{
- main:has(.sl-inv) :not(:has(.sl-inv)):not(.sl-inv):not(.sl-inv *){display:none!important}
- main:has(.sl-inv) :has(.sl-inv){border:0!important;box-shadow:none!important;background:none!important;padding:0!important}
- .sl-inv{border:0!important;box-shadow:none!important;border-radius:0!important;padding:0!important}
- .print-root .print-page{padding:0!important}
+ .rs-hide{display:none!important}
+ .rs-only{display:block!important}
+ main:has(.rs-only) .print-meta,main:has(.rs-only) .ph,main:has(.rs-only) .pr-filters{display:none!important}
+ main:has(.rs-land){page:rsland}
+ .rs-only .rs-top{display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:3px;margin-bottom:6px;font-size:9pt}.rs-only .rs-top b{font-size:11pt}
+ .rs-only h2{font-size:15pt;margin:0 0 2px}.rs-only p{font-size:10pt;margin:0 0 8px;color:#222}
+ .rs-only table{width:100%;border-collapse:collapse;font-size:9.5pt}
+ .rs-only th{background:#e9eeeb!important;color:#000;border-top:1px solid #000;border-bottom:1.5px solid #000;padding:5px 6px;font-size:8.5pt;text-align:left;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .rs-only td{padding:4px 6px;border-top:.5px solid #aaa;color:#000}.rs-only .r{text-align:right}
+ .rs-only tfoot td{border-top:1.5px solid #000;font-weight:700}
+ .rs-only .rs-note{font-size:8.5pt;color:#333;margin-top:6px}
 }
-.wa-rules{margin:0;padding-inline-start:18px;display:flex;flex-direction:column;gap:8px;color:var(--ink)}
-.wa-subnav{overflow-x:auto;flex-wrap:nowrap!important;margin-bottom:14px;scrollbar-width:none}.wa-subnav a{white-space:nowrap;text-decoration:none}
-.pop-find{margin:4px 8px 6px;min-height:40px;padding:0 10px;border:1px solid var(--ctl);border-radius:10px;font:inherit;width:calc(100% - 16px)}.sl-pop{max-height:min(60vh,360px);overflow:auto}
-
-/* counter receipt (POS): 80 mm roll, compact */
-@page receipt{size:80mm auto;margin:3mm}
-.rcpt{page:receipt;max-width:80mm;margin:0 auto}
-.rcpt .sl-inv{gap:8px;font-size:11px;padding:8px}.rcpt .sl-inv .tb{min-width:0!important;font-size:11px}.rcpt .sl-inv .tb th,.rcpt .sl-inv .tb td{padding:4px 3px}
-.rcpt .sl-inv .two2{grid-template-columns:1fr}.rcpt .sl-inv .top{flex-direction:column;gap:4px}.rcpt .sl-inv h1,.rcpt .sl-inv strong{font-size:12px}
+/* the GSTR-1 filing sheet shares the main element with the header block, so the whole page takes the sheet's landscape size */
+@media print{main:has(.fs-only){page:fsheet}}
 
 /* ---- settings hub and phone layout ---- */
 .set-tiles{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
@@ -1427,3 +1396,4 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
   .set-hub h2{font-size:14px;margin-top:4px}
   .set-hub{gap:8px}
 }
+

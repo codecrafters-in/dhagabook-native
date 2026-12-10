@@ -4,17 +4,17 @@ import type { BomRow } from "@dhagabook/shared";
 import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, TabsBar, Tbl } from "../../components/ds";
 import { production } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, Err, ExportPrint, Modal, RowMenu, errMsg, exportRows, rs, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, Err, ExportPrint, Modal, ReasonDialog, RowMenu, VariantPick, errMsg, exportRows, rs, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "active" | "inactive" | "all";
-type Line = { component: string; qty: string; unit: string; rate: string };
+type Line = { component: string; qty: string; unit: string; rate: string; variantId: string; label: string };
 
 export default function Bom() {
   const s = useSession();
   const { data, error, reload } = useLoad(() => production.boms(s.team.id), [s.team.id]);
   const [tab, setTab] = useState<Tab>("active"), [q, setQ] = useState("");
   const { sel, toggle, all } = useSelection();
-  const [edit, setEdit] = useState<BomRow | "new" | null>(null);
+  const [edit, setEdit] = useState<BomRow | "new" | null>(null), [drop, setDrop] = useState<BomRow | null>(null);
   const shown = useMemo(() => (data ?? []).filter((r) => (tab === "all" || (tab === "active") === r.active) && (!q || r.name.toLowerCase().includes(q.toLowerCase()))), [data, tab, q]);
   return (
     <>
@@ -30,11 +30,12 @@ export default function Bom() {
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b">{r.name}</td><td className="r">{r.outputQty} {r.unit}</td>
               <td>{r.lines.length === 0 ? "None" : r.lines.slice(0, 3).map((l) => l.component).join(", ") + (r.lines.length > 3 ? ` +${r.lines.length - 3}` : "")}</td>
               <td className="r">{rs(r.cost)}</td><td><Chip tone={r.active ? "green" : "grey"}>{r.active ? "Active" : "Inactive"}</Chip></td>
-              <td className="r">{s.can("production", "edit") && <RowMenu items={[{ label: "Edit", onClick: () => setEdit(r) }, { label: r.active ? "Make inactive" : "Make active", onClick: () => void production.setBom(s.team.id, r.id, { active: !r.active }).then(reload) }]} />}</td>
+              <td className="r">{s.can("production", "edit") && <RowMenu items={[{ label: "Edit", onClick: () => setEdit(r) }, { label: r.active ? "Make inactive" : "Make active", onClick: () => void production.setBom(s.team.id, r.id, { active: !r.active }).then(reload) }, ...(s.can("production", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop(r) }] : [])]} />}</td>
             </tr>
           ))}
         </Tbl>
       )}
+      {drop && <ReasonDialog title={`Delete ${drop.name}`} action="Delete" text="The bill of materials is removed. If a production plan uses it, make it inactive instead." onClose={() => setDrop(null)} onConfirm={async (reason) => { await production.deleteBom(s.team.id, drop.id, reason); setDrop(null); void reload(); }} />}
       {edit && <BomForm row={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}
     </>
   );
@@ -43,12 +44,14 @@ export default function Bom() {
 function BomForm({ row, onClose, onSaved }: { row?: BomRow; onClose: () => void; onSaved: () => void }) {
   const s = useSession();
   const [f, setF] = useState({ name: row?.name ?? "", outputQty: String(row?.outputQty ?? 1), unit: row?.unit ?? "pcs", note: row?.note ?? "" });
-  const [lines, setLines] = useState<Line[]>(row?.lines.map((l) => ({ component: l.component, qty: String(l.qty), unit: l.unit, rate: String(l.rate) })) ?? [{ component: "", qty: "", unit: "m", rate: "" }]);
+  const [lines, setLines] = useState<Line[]>(row?.lines.map((l) => ({ component: l.component, qty: String(l.qty), unit: l.unit, rate: String(l.rate), variantId: l.variantId ?? "", label: "" })) ?? [{ component: "", qty: "", unit: "m", rate: "", variantId: "", label: "" }]);
+  const [out, setOut] = useState({ id: row?.outputVariantId ?? "", label: "" });
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const set = (i: number, k: keyof Line, v: string) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
+  const link = (i: number, id: string, label: string) => setLines(lines.map((l, j) => (j === i ? { ...l, variantId: id, label, component: l.component || label } : l)));
   const save = async () => {
     setBusy(true); setErr(undefined);
-    const b = { name: f.name, outputQty: Number(f.outputQty), unit: f.unit, note: f.note, lines: lines.filter((l) => l.component.trim()).map((l) => ({ component: l.component, qty: Number(l.qty), unit: l.unit, rate: Number(l.rate) || 0 })) };
+    const b = { name: f.name, outputQty: Number(f.outputQty), unit: f.unit, note: f.note, lines: lines.filter((l) => l.component.trim()).map((l) => ({ component: l.component, qty: Number(l.qty), unit: l.unit, rate: Number(l.rate) || 0, variantId: l.variantId || null })), outputVariantId: out.id || null };
     try { if (row) await production.setBom(s.team.id, row.id, b); else await production.addBom(s.team.id, b); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
@@ -58,7 +61,9 @@ function BomForm({ row, onClose, onSaved }: { row?: BomRow; onClose: () => void;
         <Input label="Makes" type="number" min={0} step="0.01" value={f.outputQty} onChange={(e) => setF({ ...f, outputQty: e.target.value })} />
         <Input label="Unit" value={f.unit} maxLength={12} onChange={(e) => setF({ ...f, unit: e.target.value })} />
       </div>
+      <VariantPick tid={s.team.id} label="Finished item in stock" value={out.id} current={out.label || "Linked item"} onChange={(id, label) => setOut({ id, label })} />
       <strong style={{ fontSize: 14 }}>Components</strong>
+      <p className="sub" style={{ margin: 0 }}>Link a component to a stock item and it is used up from stock when a plan using this bill is marked Done.</p>
       {lines.map((l, i) => (
         <div key={i} className="fgrid" style={{ gridTemplateColumns: "2fr 1fr 1fr 1fr auto", alignItems: "end" }}>
           <Input label={`Component ${i + 1}`} value={l.component} onChange={(e) => set(i, "component", e.target.value)} />
@@ -66,9 +71,10 @@ function BomForm({ row, onClose, onSaved }: { row?: BomRow; onClose: () => void;
           <Input label={`Unit ${i + 1}`} value={l.unit} onChange={(e) => set(i, "unit", e.target.value)} />
           <Input label={`Rate ${i + 1}`} type="number" min={0} step="0.01" value={l.rate} onChange={(e) => set(i, "rate", e.target.value)} />
           <button type="button" className="iconbtn" aria-label={`Remove component ${i + 1}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>×</button>
+          <div style={{ gridColumn: "1 / -1" }}><VariantPick tid={s.team.id} label={`Stock item ${i + 1}`} value={l.variantId} current={l.label || l.component} onChange={(id, label) => link(i, id, label)} /></div>
         </div>
       ))}
-      <div><Btn kind="soft" icon="plus" onClick={() => setLines([...lines, { component: "", qty: "", unit: "m", rate: "" }])}>Add component</Btn></div>
+      <div><Btn kind="soft" icon="plus" onClick={() => setLines([...lines, { component: "", qty: "", unit: "m", rate: "", variantId: "", label: "" }])}>Add component</Btn></div>
       <Input label="Note" value={f.note} maxLength={300} onChange={(e) => setF({ ...f, note: e.target.value })} />
       <Err>{err}</Err>
     </Modal>

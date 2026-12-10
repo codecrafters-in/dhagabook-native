@@ -95,7 +95,7 @@ test("sales by design and color and stock summary show the design columns", asyn
   await boot(page);
   await page.route("**/teams/t1/masters/*", (r) => r.fulfill({ json: [{ id: "c1", name: "Cotton", sort: 0, archived: false }] }));
   await page.route("**/teams/t1/reports/sales-by-design-colour*", (r) => r.fulfill({ json: [{ designId: "d1", label: "CP · Cotton Poplin Dobby", colour: "Indigo", hex: "#3949AB", qty: 620, amount: 91760, share: 14 }] }));
-  await page.route("**/teams/t1/reports/stock-by-category*", (r) => r.fulfill({ json: [{ category: "Cotton", onHand: 5120, value: 1240600, sold30: 2840, days: 54 }, { category: "Rayon", onHand: 3360, value: 672000, sold30: 1260, days: 80 }] }));
+  await page.route("**/teams/t1/reports/stock-by-category*", (r) => r.fulfill({ json: [{ category: "Cotton", onHand: 5120, value: 1240600, sold30: 2840, days: 54, unit: "Meter", unitCode: "MTR" }, { category: "Rayon", onHand: 3360, value: 672000, sold30: 1260, days: 80, unit: "Meter", unitCode: "MTR" }] }));
   await page.goto("/app/reports/design");
   for (const h of ["Design and color", "Qty", "Amount", "Share"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await expect(page.getByRole("cell", { name: /Cotton Poplin Dobby, Indigo/ })).toBeVisible();
@@ -120,5 +120,18 @@ test("ledger lists the accounts and the selected account's table", async ({ page
   await expect(page.getByRole("button", { name: /GST payable/ })).toContainText("₹14,200");
   await expect(page.getByRole("cell", { name: "₹1,84,500" })).toBeVisible();
   await shot(page, "Ledger");
+  await clean(page);
+});
+
+test("ledger: a negative balance reads Cr, the rows add up to a total line, and the report has its own printed sheet", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams/t1/reports/ledger-totals*", (r) => r.fulfill({ json: { debtors: 1000, creditors: 0, cash: 0, bank: 0, sales: 0, purchases: 0, expenses: 0, gst: 0 } }));
+  await page.route("**/teams/t1/reports/ledger-group*", (r) => r.fulfill({ json: { head: ["Party", "Billed", "Received", "Balance"], rows: [{ label: "Mehta Fabrics", vals: [1500, 500, 1000] }, { label: "Old Trader (archived)", vals: [100, 226, -126] }, { label: "Advances and over-payments not set against a bill", vals: [0, 0, 126], adj: true }] } }));
+  await page.goto("/app/ledger");
+  await expect(page.getByRole("cell", { name: "-₹126 Cr" }).first()).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Old Trader (archived)" }).first()).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByRole("heading", { name: "Ledger: Customers (debtors)" })).toBeVisible();
+  await page.emulateMedia({ media: "screen" });
   await clean(page);
 });
