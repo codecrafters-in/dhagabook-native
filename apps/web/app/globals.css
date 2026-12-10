@@ -1234,3 +1234,7 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 @media(max-width:700px){.sl-extra:not(.open){display:none}.sl-morebtn{display:block;grid-column:1/-1;min-height:44px;background:none;border:1px dashed var(--ctl);border-radius:12px;font:600 14px Inter,system-ui,sans-serif;color:#0B6B4F;cursor:pointer}}
 /* thumb-sized row checkboxes */
 .tb td .chk2,.tb th input[type=checkbox],.tb td input[type=checkbox],.tbl td input[type=checkbox],.tbl th input[type=checkbox]{width:24px;height:24px;accent-color:var(--g)}
+.inv-link{display:block;word-break:break-all;font-size:12px;margin:6px 0}.inv-acts{display:flex;gap:8px;flex-wrap:wrap}.inv-acts .btn{min-height:44px;text-decoration:none}
+.inv-pending{margin-top:18px}.inv-pending h3{font-size:15px;margin:0 0 6px}.inv-pending ul{list-style:none;margin:0;padding:0}.inv-pending li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.inv-pending small{display:block;color:var(--mut)}
+.nt-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}.nt{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:#fff;border-inline-start:6px solid #1F5C85}.nt.red{border-inline-start-color:#B4233C}.nt.yellow{border-inline-start-color:#B07A00}.nt b{display:block}.nt span{color:var(--mut);font-size:14px}.nt .btn{min-height:44px;text-decoration:none}
+.sl-pick .res-add span{color:#0B6B4F;font-weight:700}

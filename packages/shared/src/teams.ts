@@ -12,3 +12,15 @@ export const AcceptInviteSchema = z.object({ token: z.string().min(20).max(200) 
 /** ch / chManager: the CH (cash book) rights of this member in this team. Owners have both. */
 export interface TeamSummary { id: string; name: string; role: Role; ch: boolean; chManager: boolean }
 export interface MemberInfo { userId: string; name: string; email: string; role: Role; chAccess: boolean; chManager: boolean }
+
+/** Names shown to people (the stored value stays lower case). */
+export const ROLE_LABEL: Record<Role, string> = { owner: "Owner", manager: "Manager", accountant: "Accountant", salesperson: "Salesman", staff: "Godown keeper" };
+/** What each role can do, in a sentence, shown next to the role picker. */
+export const ROLE_INFO: Record<Role, string> = {
+  owner: "Everything, including team and settings.",
+  manager: "Everything except changing the team.",
+  salesperson: "Sales, customers, products, follow-ups. Can see stock and reports. Cannot delete or see purchase.",
+  accountant: "Payments, purchase, reports and GST. Can view sales and stock.",
+  staff: "Stock, goods in and out. Can view products and customers.",
+};
+export interface PendingInvite { id: string; email: string; role: Exclude<Role, "owner">; expiresAt: string }

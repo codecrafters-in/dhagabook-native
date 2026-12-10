@@ -1,4 +1,4 @@
-import type { ProfitLoss, UndoPlan, DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, DayBook, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { PendingInvite, ProfitLoss, UndoPlan, DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, DayBook, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 import type { WhatsappHealth, WhatsappAudienceEstimate, WhatsappBroadcast, WhatsappBroadcastDetail, AutoEvent, WhatsappAutoRule, WhatsappAutoRun, WhatsappAutoState, WhatsappConversation, WhatsappStatus, WhatsappTemplate, WhatsappThread } from "@dhagabook/shared";
 import type { StockMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferRow } from "@dhagabook/shared";
@@ -81,7 +81,9 @@ export const teams = {
     return r.team;
   },
   members: (id: string) => api<MemberInfo[]>(`/teams/${id}/members`, { auth: true }),
-  invite: (id: string, b: { email: string; role: string }) => api(`/teams/${id}/invites`, { body: b, auth: true }),
+  invite: (id: string, b: { email: string; role: string }) => api<{ id: string; link: string; mailed: boolean }>(`/teams/${id}/invites`, { body: b, auth: true }),
+  pendingInvites: (id: string) => api<PendingInvite[]>(`/teams/${id}/invites`, { auth: true }),
+  revokeInvite: (id: string, inviteId: string) => api(`/teams/${id}/invites/${inviteId}`, { method: "DELETE", auth: true }),
   removeMember: (id: string, userId: string) => api(`/teams/${id}/members/${userId}`, { method: "DELETE", auth: true }),
   leave: (id: string) => api(`/teams/${id}/leave`, { method: "POST", auth: true }),
   async acceptInvite(token: string) { tokens.set(await api<TokenPair>("/invites/accept", { body: { token }, auth: true })); },

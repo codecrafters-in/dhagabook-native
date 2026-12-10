@@ -36,7 +36,18 @@ export default function PartyPage() {
   const statement = `${p.name}: balance ${rupee(owes)} as on ${longDate(todayIso())}.`;
   const invoices = (led?.rows ?? []).filter((x) => x.kind === "invoice" || x.kind === "bill" || x.kind === "credit_note" || x.kind === "debit_note");
   const wa = whatsappLink(p.phone, statement);
-  async function del() { if (!confirm("Delete this party?")) return; try { await parties.remove(s.team.id, id); r.push("/app/customers"); } catch (x) { setError(x instanceof ApiError ? x.message : "Could not delete."); } }
+  async function del() {
+    if (!confirm(`Delete ${p!.name}?`)) return;
+    try { await parties.remove(s.team.id, id); r.push("/app/customers"); return; } catch (x) {
+      // A party with documents or balances cannot be deleted. Offer the safe option instead of just failing.
+      if (x instanceof ApiError && x.status === 409) {
+        if (!confirm(`${p!.name} has balances or documents, so it cannot be deleted.\n\nArchive it instead? It leaves your lists but stays in your books.`)) return;
+        try { await parties.update(s.team.id, id, { archived: true }); r.push("/app/customers"); } catch (y) { setError(y instanceof ApiError ? y.message : "Could not archive."); }
+        return;
+      }
+      setError(x instanceof ApiError ? x.message : "Could not delete.");
+    }
+  }
   return (
     <>
       <PageHead title={p.name} sub={`${p.kinds.map((k) => KIND[k]).join(" and ")} · ${p.gstin ? "Business, with GSTIN" : "Retail"}${place ? ` · ${place}` : ""}`} crumbs={[{ href: vendor ? "/app/vendors" : "/app/customers", label: vendor ? "Vendors" : kind === "Agent" ? "Agents" : kind === "Transporter" ? "Transporters" : "Customers" }, { label: p.name }]}>

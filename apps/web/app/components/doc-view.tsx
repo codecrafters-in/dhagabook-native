@@ -198,7 +198,6 @@ function Inner({ kind }: { kind: DocKind }) {
         <Btn kind="secondary" busy={pdfBusy} onClick={() => void downloadPdf()}>Download PDF</Btn>
         <Btn onClick={() => setShare(true)}>Share</Btn>
       </PageHead>
-      {error && <p className="err" role="alert">{error}</p>}
       <div className="sl-form">
         <Paper d={d} co={co} />
         <div className="sl-side">
@@ -222,6 +221,7 @@ function Inner({ kind }: { kind: DocKind }) {
               </>}
               {live && d.kind !== "credit_note" && d.kind !== "debit_note" && s.can(bill ? "purchase" : "sales", "delete") && <Btn kind="danger" onClick={() => setCancel(true)}>{d.kind === "invoice" || d.kind === "bill" ? "Cancel" : "Delete"} {one.toLowerCase()}</Btn>}
               {d.pairId && s.team.ch && <Link className="btn ghost" href={`${base}/${d.pairId}`}>Open the CH bill</Link>}
+              {error && <p className="err" role="alert" style={{ margin: 0 }}>{error}</p>}
             </div>
           </Card>
           {d.kind === "invoice" && Object.values(d.credited).some((n) => n > 0) && (

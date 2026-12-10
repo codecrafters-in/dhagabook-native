@@ -19,6 +19,8 @@ export class TeamsController {
   @TenantResource() @Get("teams/:id") get(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.get(r.auth, id); }
   @TenantResource() @Post("teams/:id/switch") @HttpCode(200) switchTo(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.switchTo(r.auth, id); }
   @TenantResource() @Get("teams/:id/members") members(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.members(r.auth, id); }
+  @TenantResource() @Get("teams/:id/invites") pendingInvites(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.pendingInvites(r.auth, id); }
+  @TenantResource() @Delete("teams/:id/invites/:inviteId") @HttpCode(204) async revokeInvite(@Req() r: AuthedRequest, @Param("id", uuid) id: string, @Param("inviteId", uuid) inviteId: string) { await this.teams.revokeInvite(r.auth, id, inviteId); }
   @TenantResource() @Post("teams/:id/invites") invite(@Req() r: AuthedRequest, @Param("id", uuid) id: string, @Body() b: unknown) {
     const x = parse(InviteSchema, b); return this.teams.invite(r.auth, id, x.email, x.role);
   }

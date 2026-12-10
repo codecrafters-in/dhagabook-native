@@ -33,7 +33,7 @@ export default function Invoices() {
     kpis: (
       <div className="kpis">
         <Kpi tone="green" label="Billed this month" value={rs(sum?.billed ?? 0)} note={`${sum?.billedCount ?? 0} invoices`} />
-        <Kpi tone="blue" label="Unpaid" value={rs(sum?.unpaid ?? 0)} note={`${sum?.unpaidParties ?? 0} parties, all dates, invoices only`} />
+        <Kpi tone="blue" label="Unpaid" value={rs(sum?.unpaid ?? 0)} note={`${sum?.unpaidParties ?? 0} parties, invoices only. Opening balances are in Home › To receive`} />
         <Kpi tone="yellow" label="e-Invoice pending" value={sum?.einvPending ?? 0} note="Create IRN now" />
         <Kpi tone="purple" label="Paid this month" value={rs(sum?.paid ?? 0)} note={`${sum?.paidCount ?? 0} invoices`} />
       </div>),
