@@ -256,11 +256,11 @@ export class SalesService {
     const plan = await this.undoPlan(id);
     if (plan._pays.length && !canPay) throw new ForbiddenException("A receipt is part of this sale and you may not cancel receipts");
     for (const pid of plan._pays) await this.payments.cancel(ctx, pid, reason);
-    for (const d of plan._docs) await this.cancel(ctx, d.id, reason);
+    for (const d of plan._docs) await this.cancel(ctx, d.id, reason, true);
     return { items: plan.items };
   }
 
-  async cancel(ctx: Ctx, id: string, reason: string): Promise<SalesDoc> {
+  async cancel(ctx: Ctx, id: string, reason: string, inChain = false): Promise<SalesDoc> {
     const d = await this.db.one<{ kind: DocKind; book: Book; status: string; pair_id: string | null; stock_doc_id: string | null; godown_id: string | null; parent_id: string | null }>(
       "SELECT kind, book, status, pair_id, stock_doc_id, godown_id, parent_id FROM sales_docs WHERE id = $1 FOR UPDATE", [id]);
     if (!d) throw new NotFoundException();
@@ -280,7 +280,7 @@ export class SalesService {
         await this.stock.postSale(d.kind === "bill" ? "purchase_return" : "return", ctx.userId, d.godown_id, lines, d.kind === "bill" ? "Bill cancelled" : "Invoice cancelled");
       }
       if (d.parent_id) await this.db.q("UPDATE sales_docs SET status = 'confirmed' WHERE id = $1 AND kind = 'order' AND NOT EXISTS (SELECT 1 FROM sales_docs i WHERE i.parent_id = $1 AND i.kind = 'invoice' AND i.status <> 'cancelled' AND i.id <> $2)", [d.parent_id, id]);
-    } else if (d.status === "converted" || d.status === "invoiced") throw new ConflictException("This document has already been used");
+    } else if (!inChain && (d.status === "converted" || d.status === "invoiced")) throw new ConflictException("This document has already been used");
     await this.db.q("UPDATE sales_docs SET status = 'cancelled', cancel_reason = $2 WHERE id = $1", [id, reason]);
     await this.audit.log(ctx.teamId, ctx.userId, "cancel", d.kind, id, reason, d.book);
     return this.get(id, ctx);
