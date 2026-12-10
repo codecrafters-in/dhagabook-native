@@ -52,7 +52,7 @@ function prepare() {
     const ticked = document.querySelectorAll("table.tb tbody input[type=checkbox]:checked").length;
     if (ticked) parts.push(`${ticked} selected`);
     const n = ticked || document.querySelectorAll("table.tb:not(.sl-inv *) tbody tr:not([data-np])").length;
-    what.textContent = [...new Set(parts.filter((x): x is string => !!x && !/^all\b/i.test(x)))].concat(`${n} ${n === 1 ? "row" : "rows"}`).join("  ·  ");
+    what.textContent = [...new Set(parts.filter((x): x is string => !!x && !/^all\b/i.test(x)))].concat(n ? [`${n} ${n === 1 ? "row" : "rows"}`] : []).join("  ·  ");
   }
   if (when) when.textContent = `Printed ${new Date().toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}`;
   // Controls stay on screen only: buttons, filters, search boxes.
