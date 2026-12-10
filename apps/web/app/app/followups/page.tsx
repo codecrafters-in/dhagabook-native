@@ -7,7 +7,7 @@ import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, SkelBlock
 import { parties } from "../../lib/api";
 import { crm } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, Err, ExportPrint, FSel, Modal, RowMenu, dm, errMsg, exportRows, rs, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, ConfirmDelete, Err, ExportPrint, FSel, Modal, RowMenu, dm, errMsg, exportRows, rs, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "dues" | "today" | "week" | "overdue";
 const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -20,7 +20,7 @@ export default function Followups() {
   const { data, error, reload } = useLoad(() => crm.followups(s.team.id), [s.team.id]);
   const [tab, setTab] = useState<Tab>("dues"), [q, setQ] = useState(""), [owner, setOwner] = useState("");
   const { sel, toggle, all } = useSelection();
-  const [edit, setEdit] = useState<FollowupRow | "new" | null>(null), [err, setErr] = useState<string>();
+  const [edit, setEdit] = useState<FollowupRow | "new" | null>(null), [err, setErr] = useState<string>(), [del, setDel] = useState<FollowupRow | null>(null);
   const rows = (data ?? []).filter((r) => !r.done);
   const shown = useMemo(() => {
     const now = new Date(), t0 = day(now), wk = day(new Date(now.getTime() + 7 * 86400_000));
@@ -44,12 +44,13 @@ export default function Followups() {
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b">{when(r.dueAt)}</td><td>{r.partyName}</td><td>{r.about}</td><td>{r.ownerName}</td>
               <td><button type="button" className="xt-act" onClick={() => void done(r)}>{r.kind === "reminder" ? "Remind" : "Call"} done</button></td>
-              <td className="r">{s.can("crm", "edit") && <RowMenu items={[{ label: "Edit", onClick: () => setEdit(r) }, { label: "Mark done", onClick: () => void done(r) }]} />}</td>
+              <td className="r">{(s.can("crm", "edit") || s.can("crm", "delete")) && <RowMenu items={[...(s.can("crm", "edit") ? [{ label: "Edit", onClick: () => setEdit(r) }, { label: "Mark done", onClick: () => void done(r) }] : []), ...(s.can("crm", "delete") ? [{ label: "Delete follow-up", danger: true, onClick: () => setDel(r) }] : [])]} />}</td>
             </tr>
           ))}
         </Tbl>
       )}
       </>}
+      {del && <ConfirmDelete title="Delete this follow-up?" text={`${del.partyName}: ${del.about || "follow-up"}. It is removed from the list.`} onClose={() => setDel(null)} onConfirm={async () => { await crm.deleteFollowup(s.team.id, del.id); setDel(null); await reload(); }} />}
       {edit && <FuForm row={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}
     </>
   );

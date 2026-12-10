@@ -70,3 +70,48 @@ test("billing a new customer: type a name that is not there and add it from the 
   await expect.poll(() => made).toContain("Kiran Stores");
   await expect(page.getByLabel("Customer", { exact: true })).toHaveValue("Kiran Stores");
 });
+
+test("leads and follow-ups can be deleted from the row menu, with a designed confirm box", async ({ page }, info) => {
+  await boot(page);
+  let leads = [{ id: "L1", name: "Fashion Hub", phone: "9876500000", source: "Walk-in", interest: "Poplin", stage: "new", ownerName: "Ravi", note: "", createdAt: "2026-12-01T10:00:00Z" }];
+  let fus = [{ id: "F1", partyName: "Fashion Hub", leadId: "L1", dueAt: "2026-12-08T15:00:00Z", about: "Send quotation", kind: "call", ownerName: "Ravi", done: false, doneAt: null }];
+  const gone: string[] = [];
+  await page.route("**/teams/t1/leads", (r) => r.fulfill({ json: leads }));
+  await page.route("**/teams/t1/leads/L1", (r) => { gone.push("lead"); leads = []; return r.fulfill({ status: 204, body: "" }); });
+  await page.route("**/teams/t1/followups", (r) => r.fulfill({ json: fus }));
+  await page.route("**/teams/t1/followups/F1", (r) => { gone.push("followup"); fus = []; return r.fulfill({ status: 204, body: "" }); });
+  await page.goto("/app/leads");
+  await page.getByRole("button", { name: "Row actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete lead" }).click();
+  const dlg = page.getByRole("dialog", { name: "Delete Fashion Hub?" });
+  await shot(page, info, "delete lead");
+  await dlg.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("No leads here yet.")).toBeVisible();
+  await page.goto("/app/followups");
+  await page.getByRole("tab", { name: "Overdue" }).or(page.getByRole("button", { name: "Overdue" })).first().click();
+  await page.getByRole("button", { name: "Row actions" }).first().click();
+  await page.getByRole("menuitem", { name: "Delete follow-up" }).click();
+  await page.getByRole("dialog", { name: "Delete this follow-up?" }).getByRole("button", { name: "Delete" }).click();
+  await expect.poll(() => gone).toEqual(["lead", "followup"]);
+});
+
+test("cash and bank: an account can be renamed, archived or deleted from Manage accounts", async ({ page }, info) => {
+  await boot(page);
+  let renamed: unknown; let removed = false;
+  const accs = [{ id: "a1", name: "Cash in hand", kind: "cash", book: "gst", balance: 12000, last4: "", note: "", lastMatchedAt: null }, { id: "a2", name: "State Bank", kind: "bank", book: "gst", balance: 50000, last4: "1234", note: "", lastMatchedAt: null }];
+  await page.route("**/teams/t1/accounts/balances", (r) => r.fulfill({ json: accs }));
+  await page.route("**/teams/t1/bank-entries", (r) => r.fulfill({ json: [] }));
+  await page.route("**/teams/t1/accounts/a2", (r) => { if (r.request().method() === "PATCH") { renamed = r.request().postDataJSON(); return r.fulfill({ json: [] }); } removed = true; return r.fulfill({ status: 204, body: "" }); });
+  await page.goto("/app/cash-bank");
+  const card = page;
+  await card.getByRole("row", { name: /State Bank/ }).getByRole("button", { name: "Row actions" }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("dialog", { name: /Rename/ }).getByLabel("Name").fill("HDFC Current");
+  await page.getByRole("dialog", { name: /Rename/ }).getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => renamed).toEqual({ name: "HDFC Current" });
+  await card.getByRole("row", { name: /State Bank/ }).getByRole("button", { name: "Row actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await shot(page, info, "delete account");
+  await page.getByRole("dialog", { name: "Delete State Bank •••• 1234?" }).or(page.getByRole("dialog", { name: /Delete State Bank/ })).getByRole("button", { name: "Delete" }).click();
+  await expect.poll(() => removed).toBe(true);
+});

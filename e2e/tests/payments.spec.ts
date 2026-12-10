@@ -95,7 +95,7 @@ test("cash and bank shows balances and matches a bank entry to a payment", async
   await page.route("**/teams/t1/bank-entries", (r) => r.fulfill({ json: [{ id: "be1", accountId: "a2", date: "2026-12-07", text: "UPI/Rajesh Garments", amount: 28640, matched: false, matchRef: "", candidates: [{ kind: "payment", id: "pm1", ref: "RCT-0191" }] }] }));
   await page.route("**/teams/t1/bank-entries/be1/match", (r) => { matched = r.request().postDataJSON(); return r.fulfill({ json: [] }); });
   await page.goto("/app/cash-bank");
-  await expect(page.getByText("₹5,92,100")).toBeVisible();
+  await expect(page.getByText("₹5,92,100").first()).toBeVisible();
   await expect(page.getByText("State Bank •••• 4417").first()).toBeVisible();
   await clean(page);
   await page.getByLabel("Match UPI/Rajesh Garments").selectOption("pm1");

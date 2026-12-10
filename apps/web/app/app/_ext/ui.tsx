@@ -46,6 +46,18 @@ export function RowMenu({ items }: { items: { label: string; onClick: () => void
   );
 }
 
+/** A designed "are you sure" box for deleting one thing (never the browser popup). */
+export function ConfirmDelete({ title, text, onClose, onConfirm }: { title: string; text: string; onClose: () => void; onConfirm: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
+  const go = async () => { setBusy(true); setErr(undefined); try { await onConfirm(); } catch (e) { setErr(errMsg(e)); setBusy(false); } };
+  return (
+    <Modal title={title} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Keep it</Btn><Btn kind="danger" busy={busy} onClick={() => void go()}>Delete</Btn></>}>
+      <p style={{ margin: 0 }}>{text}</p>
+      <Err>{err}</Err>
+    </Modal>
+  );
+}
+
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
