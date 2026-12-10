@@ -193,3 +193,82 @@ describe("CRM", () => {
     expect((await call("PATCH", `/leads/${lead.body.id}`, { stage: "won" }, other)).status).toBe(404);
   });
 });
+
+describe("HR flow: attendance, leave and payroll stay in step", () => {
+  let e1: string, e2: string, cashAcc: string;
+  const month = "2026-10";
+  const payroll = async () => (await call<PayrollView>("GET", `/payroll?month=${month}`)).body;
+  it("payroll follows attendance and leave by itself, without pressing anything", async () => {
+    e1 = (await call("POST", "/employees", { name: "Flow Worker", basic: 26000, advance: 2000, joinedOn: "2025-01-01" })).body.id;
+    e2 = (await call("POST", "/employees", { name: "Flow Helper", basic: 13000, advance: 0, joinedOn: "2025-01-01" })).body.id;
+    for (let d = 1; d <= 20; d++) await call("PUT", "/attendance", { employeeId: e1, date: `${month}-${String(d).padStart(2, "0")}`, mark: "P" });
+    expect((await payroll()).rows.find((r) => r.name === "Flow Worker")).toMatchObject({ daysPaid: 20, netPay: 18000, paidOn: null });
+    for (let d = 21; d <= 22; d++) await call("PUT", "/attendance", { employeeId: e1, date: `${month}-${d}`, mark: "P" });
+    expect((await payroll()).rows.find((r) => r.name === "Flow Worker")).toMatchObject({ daysPaid: 22, netPay: 20000 });
+    // an approved leave over two present days turns them into L, and the pay drops by itself
+    const l = await call("POST", "/leave-requests", { employeeId: e1, type: "casual", fromDate: `${month}-21`, toDate: `${month}-22` });
+    expect((await call("POST", `/leave-requests/${l.body.id}/decision`, { status: "approved" })).status).toBe(200);
+    expect((await payroll()).rows.find((r) => r.name === "Flow Worker")!.daysPaid).toBe(20);
+    // cancelling the approved leave clears those days again
+    expect((await call("POST", `/leave-requests/${l.body.id}/decision`, { status: "cancelled" })).status).toBe(200);
+    const marks = (await call<AttendanceGrid>("GET", `/attendance?month=${month}`)).body.employees.find((e) => e.name === "Flow Worker")!.marks;
+    expect(marks["21"]).toBeUndefined();
+    expect((await call("GET", "/leave-requests")).body.find((x: { id: string }) => x.id === l.body.id).status).toBe("cancelled");
+    // a weekly off inside a leave stays off
+    await call("PUT", "/attendance", { employeeId: e2, date: `${month}-05`, mark: "W" });
+    const l2 = await call("POST", "/leave-requests", { employeeId: e2, type: "sick", fromDate: `${month}-04`, toDate: `${month}-06` });
+    await call("POST", `/leave-requests/${l2.body.id}/decision`, { status: "approved" });
+    expect((await call<AttendanceGrid>("GET", `/attendance?month=${month}`)).body.employees.find((e) => e.name === "Flow Helper")!.marks).toMatchObject({ "4": "L", "5": "W", "6": "L" });
+    // overlapping approved leave is refused; future days cannot be marked by hand
+    const l3 = await call("POST", "/leave-requests", { employeeId: e2, type: "casual", fromDate: `${month}-06`, toDate: `${month}-07` });
+    expect((await call("POST", `/leave-requests/${l3.body.id}/decision`, { status: "approved" })).status).toBe(409);
+    expect((await call("PUT", "/attendance", { employeeId: e2, date: "2027-01-01", mark: "P" })).status).toBe(400);
+  });
+  it("paying salary records an expense, takes the advance off, and locks the month until the payment is undone", async () => {
+    await call("POST", "/accounts", { name: "Salary Cash", kind: "cash", book: "gst", openingAmount: 100000 });
+    cashAcc = (await call<{ id: string; name: string }[]>("GET", "/accounts")).body.find((a) => a.name === "Salary Cash")!.id;
+    const bal = async () => (await call<{ id: string; balance: number }[]>("GET", "/accounts/balances")).body.find((a) => a.id === cashAcc)!.balance;
+    expect(await bal()).toBe(100000);
+    const before = await payroll();
+    const mine = before.rows.find((r) => r.name === "Flow Worker")!;
+    const paid = (await call<PayrollView>("POST", "/payroll/pay", { month, accountId: cashAcc, date: `${month}-30`, employeeIds: [e1] })).body;
+    expect(paid.rows.find((r) => r.name === "Flow Worker")).toMatchObject({ paidOn: `${month}-30`, accountName: "Salary Cash", netPay: mine.netPay });
+    expect(paid.rows.find((r) => r.name === "Flow Helper")!.paidOn).toBeNull();
+    expect(await bal()).toBe(100000 - mine.netPay);
+    const exp = (await call<{ items: { category: string; amount: number; note: string }[] }>("GET", `/expenses-report?from=${month}-01&to=${month}-31`)).body;
+    expect(exp.items.find((x) => x.category === "Salary")).toMatchObject({ amount: mine.netPay, note: `Salary ${month} for Flow Worker` });
+    expect((await call<EmployeeList>("GET", "/employees")).body.rows.find((r) => r.name === "Flow Worker")!.advance).toBe(0); // the advance was recovered
+    // locked: marking, leave and a second payment are refused with the reason
+    const locked = await call("PUT", "/attendance", { employeeId: e1, date: `${month}-23`, mark: "P" });
+    expect(locked.status).toBe(409);
+    expect(JSON.stringify(locked.body)).toMatch(/already paid/);
+    const lv = await call("POST", "/leave-requests", { employeeId: e1, type: "casual", fromDate: `${month}-24`, toDate: `${month}-24` });
+    expect((await call("POST", `/leave-requests/${lv.body.id}/decision`, { status: "approved" })).status).toBe(409);
+    // the other person is still open
+    expect((await call("PUT", "/attendance", { employeeId: e2, date: `${month}-23`, mark: "P" })).status).toBe(204);
+    // undo: expense gone, balance back, advance owed again, month open
+    const back = (await call<PayrollView>("POST", "/payroll/unpay", { month, employeeId: e1 })).body;
+    expect(back.rows.find((r) => r.name === "Flow Worker")!.paidOn).toBeNull();
+    expect(await bal()).toBe(100000);
+    expect((await call<EmployeeList>("GET", "/employees")).body.rows.find((r) => r.name === "Flow Worker")!.advance).toBe(2000);
+    expect((await call("PUT", "/attendance", { employeeId: e1, date: `${month}-23`, mark: "P" })).status).toBe(204);
+    expect((await call("POST", "/payroll/unpay", { month, employeeId: e1 })).status).toBe(400);
+  });
+  it("an employee can be deleted unless salary was paid to them; then they are marked as left instead", async () => {
+    const e3 = (await call("POST", "/employees", { name: "Temp Hand", basic: 10000, joinedOn: "2026-01-01" })).body.id;
+    await call("PUT", "/attendance", { employeeId: e3, date: `${month}-02`, mark: "P" });
+    await call("POST", "/payroll/pay", { month, accountId: cashAcc, date: `${month}-30`, employeeIds: [e3] });
+    const refused = await call("DELETE", `/employees/${e3}`);
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.body)).toMatch(/Mark them as left/);
+    await call("POST", "/payroll/unpay", { month, employeeId: e3 });
+    expect((await call("DELETE", `/employees/${e3}`)).status).toBe(204);
+    expect((await call<EmployeeList>("GET", "/employees")).body.rows.some((r) => r.id === e3)).toBe(false);
+    expect((await call("DELETE", `/employees/${e3}`)).status).toBe(404);
+    expect((await call("DELETE", `/employees/${e1}`, undefined, staff)).status).toBe(403);
+  });
+  it("only hr roles pay salaries; another team cannot see this payroll", async () => {
+    expect((await call("POST", "/payroll/pay", { month, accountId: cashAcc }, sales)).status).toBe(403);
+    expect((await call<PayrollView>("GET", `/payroll?month=${month}`, undefined, other)).body.rows).toEqual([]);
+  });
+});

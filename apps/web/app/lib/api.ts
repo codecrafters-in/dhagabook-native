@@ -30,6 +30,12 @@ async function parse<T>(r: Response): Promise<T> {
   const body = await r.json().catch(() => ({}));
   if (!r.ok) {
     const m = (body as { message?: unknown }).message;
+    const issues = (body as { issues?: { path?: string; message?: string }[] }).issues;
+    // "Invalid input" is useless on its own: say which field and what is wrong.
+    if (Array.isArray(issues) && issues.length) {
+      const nice = (p?: string) => { const w = (p ?? "").split(".").pop() ?? ""; const t = w.replace(/([A-Z])/g, " $1").replace(/(Id|Ids)$/, "").trim().toLowerCase(); return t ? t[0]!.toUpperCase() + t.slice(1) : ""; };
+      throw new ApiError(r.status, issues.slice(0, 3).map((i) => `${nice(i.path) ? nice(i.path) + ": " : ""}${i.message ?? "is not valid"}`).join(". "));
+    }
     throw new ApiError(r.status, typeof m === "string" ? m : r.status === 429 ? "Too many attempts. Try again in a minute." : "Something went wrong");
   }
   return body as T;

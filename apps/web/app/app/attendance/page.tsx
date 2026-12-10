@@ -4,6 +4,7 @@ import { Btn, Card, Empty, PageHead } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { useSession } from "../session";
 import { Err, MonthPick, errMsg, monthName, thisMonth, useLoad } from "../_ext/ui";
+import { todayIso } from "../../lib/dates";
 
 const CYCLE = ["P", "L", "W", "A", ""] as const;
 const NAME: Record<string, string> = { P: "Present", L: "Leave", W: "Weekly off", A: "Absent", "": "Not marked" };
@@ -17,7 +18,9 @@ export default function Attendance() {
     const next = CYCLE[(CYCLE.indexOf((cur || "") as (typeof CYCLE)[number]) + 1) % CYCLE.length]!;
     try { await hr.mark(s.team.id, { employeeId: id, date: `${month}-${String(d).padStart(2, "0")}`, mark: next || null }); await reload(); } catch (e) { setErr(errMsg(e)); }
   };
-  const markToday = async () => { try { const r = await hr.markToday(s.team.id); setInfo(`${r.marked} marked present.`); setMonth(thisMonth()); await reload(); } catch (e) { setErr(errMsg(e)); } };
+  const markToday = async () => { try { const r = await hr.markToday(s.team.id); setInfo(r.marked === 0 ? "Everyone is already marked for today. Tap a name below to change one." : `${r.marked} marked present.`); setMonth(thisMonth()); await reload(); } catch (e) { setErr(errMsg(e)); } };
+  const today = todayIso(), dayNo = month === today.slice(0, 7) ? +today.slice(8, 10) : month > today.slice(0, 7) ? 0 : 99;
+  const setToday = async (id: string, mark: string) => { try { await hr.mark(s.team.id, { employeeId: id, date: today, mark }); await reload(); } catch (e) { setErr(errMsg(e)); } };
   const days = Array.from({ length: g?.days ?? 0 }, (_, i) => i + 1);
   return (
     <>
@@ -26,6 +29,17 @@ export default function Attendance() {
         {can && <Btn icon="check" onClick={() => void markToday()}>Mark today</Btn>}
       </PageHead>
       <Err>{error ?? err}</Err>{info && <p className="ok" role="status">{info}</p>}
+      {g && g.employees.length > 0 && month === today.slice(0, 7) && (
+        <Card title="Today">
+          <ul className="att-today" aria-label="Today">
+            {g.employees.map((e) => { const m = e.marks[String(+today.slice(8, 10))] ?? ""; return (
+              <li key={e.id}><b>{e.name}</b>
+                <span className="att-btns" role="group" aria-label={`${e.name} today`}>
+                  {(["P", "A", "L"] as const).map((k) => <button key={k} type="button" className={`att-b ${k}${m === k ? " on" : ""}`} aria-pressed={m === k} disabled={!can} onClick={() => void setToday(e.id, m === k ? "" : k)}>{k === "P" ? "Present" : k === "A" ? "Absent" : "Leave"}</button>)}
+                </span></li>); })}
+          </ul>
+        </Card>
+      )}
       <Card>
         {g && g.employees.length === 0 ? <Empty>No working employees yet. Add them under Employees.</Empty> : g && (
           <div className="tw" tabIndex={0}>
@@ -33,7 +47,7 @@ export default function Attendance() {
               <thead><tr><th>Name</th>{days.map((d) => <th key={d}>{d}</th>)}<th className="r">Days</th></tr></thead>
               <tbody>{g.employees.map((e) => (
                 <tr key={e.id}><td className="b">{e.name}</td>
-                  {days.map((d) => { const m = e.marks[String(d)] ?? ""; return <td key={d}><button type="button" className={`xt-mk ${m}`} disabled={!can} aria-label={`${e.name}, ${d} ${monthName(month)}: ${NAME[m]}`} onClick={() => void click(e.id, d, m)}>{m || "·"}</button></td>; })}
+                  {days.map((d) => { const m = e.marks[String(d)] ?? ""; return <td key={d}><button type="button" className={`xt-mk ${m}`} disabled={!can || d > dayNo} aria-label={`${e.name}, ${d} ${monthName(month)}: ${NAME[m]}`} onClick={() => void click(e.id, d, m)}>{m || "·"}</button></td>; })}
                   <td className="r b">{e.total}</td></tr>
               ))}</tbody>
             </table>
