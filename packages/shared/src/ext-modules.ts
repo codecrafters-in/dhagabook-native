@@ -46,17 +46,21 @@ export interface EWayBillList { rows: EWayBillRow[]; active: number; endingToday
 export interface EWayInvoiceOption { id: string; number: string; party: string; total: number }
 
 // ---- Production ----
-export const JobWorkSchema = z.object({ partyId: z.string().uuid(), workType: name.max(60), sentM: qty.positive(), receivedM: qty.default(0), dueDate: date.nullable().optional(), note: text(300).default("") });
+export const JobWorkSchema = z.object({ partyId: z.string().uuid(), workType: name.max(60), sentM: qty.positive(), receivedM: qty.default(0), dueDate: date.nullable().optional(), note: text(300).default(""), godownId: z.string().uuid().nullable().optional(), materialVariantId: z.string().uuid().nullable().optional(), outputVariantId: z.string().uuid().nullable().optional() });
+/** One delivery back from the job worker: metres received now, wastage, finished pieces, leftover material returned and the job charge for this lot. */
+export const JobWorkReceiveSchema = z.object({ receivedM: qty.default(0), wastageM: qty.default(0), pieces: z.number().int().min(0).max(1_000_000).default(0), returnedQty: z.number().int().min(0).max(1_000_000).default(0), jobCharge: qty.default(0) })
+  .refine((v) => v.receivedM > 0 || v.wastageM > 0 || v.pieces > 0 || v.returnedQty > 0 || v.jobCharge > 0, { message: "Enter what was received" });
+export const ProductionCancelSchema = z.object({ reason: z.string().trim().min(3, "Say why it is cancelled").max(300) });
 export const JobWorkUpdateSchema = patchOf(JobWorkSchema);
-export interface JobWorkRow { id: string; number: string; partyId: string; party: string; workType: string; sentM: number; receivedM: number; dueDate: string | null; note: string; status: "with_party" | "part" | "received" }
-export const BomLineSchema = z.object({ component: name, qty: qty.positive(), unit: text(12).default("m"), rate: qty.default(0) });
-export const BomSchema = z.object({ name, outputQty: qty.positive().default(1), unit: text(12).default("pcs"), lines: z.array(BomLineSchema).max(60).default([]), note: text(300).default(""), active: z.boolean().default(true) });
+export interface JobWorkRow { id: string; number: string; partyId: string; party: string; workType: string; sentM: number; receivedM: number; dueDate: string | null; note: string; status: "with_party" | "part" | "received" | "cancelled"; godownId: string | null; materialVariantId: string | null; outputVariantId: string | null; materialLabel: string; outputLabel: string; issuedQty: number; wastageM: number; jobCharge: number; cancelReason: string; piecesIn: number; date: string }
+export const BomLineSchema = z.object({ component: name, qty: qty.positive(), unit: text(12).default("m"), rate: qty.default(0), variantId: z.string().uuid().nullable().optional() });
+export const BomSchema = z.object({ name, outputQty: qty.positive().default(1), unit: text(12).default("pcs"), lines: z.array(BomLineSchema).max(60).default([]), note: text(300).default(""), active: z.boolean().default(true), outputVariantId: z.string().uuid().nullable().optional() });
 export const BomUpdateSchema = patchOf(BomSchema);
-export interface BomRow { id: string; name: string; outputQty: number; unit: string; lines: z.infer<typeof BomLineSchema>[]; note: string; active: boolean; cost: number }
+export interface BomRow { id: string; name: string; outputQty: number; unit: string; lines: z.infer<typeof BomLineSchema>[]; note: string; active: boolean; cost: number; outputVariantId: string | null }
 export const PLAN_STATUSES = ["planned", "in_progress", "done", "cancelled"] as const;
-export const PlanSchema = z.object({ item: name, bomId: z.string().uuid().nullable().optional(), qty: qty.positive(), startDate: date.nullable().optional(), dueDate: date.nullable().optional(), status: z.enum(PLAN_STATUSES).default("planned"), note: text(300).default("") });
+export const PlanSchema = z.object({ item: name, bomId: z.string().uuid().nullable().optional(), qty: qty.positive(), startDate: date.nullable().optional(), dueDate: date.nullable().optional(), status: z.enum(PLAN_STATUSES).default("planned"), note: text(300).default(""), godownId: z.string().uuid().nullable().optional(), outputVariantId: z.string().uuid().nullable().optional() });
 export const PlanUpdateSchema = patchOf(PlanSchema);
-export interface PlanRow { id: string; number: string; item: string; bomId: string | null; bom: string; qty: number; startDate: string | null; dueDate: string | null; status: (typeof PLAN_STATUSES)[number]; note: string }
+export interface PlanRow { id: string; number: string; item: string; bomId: string | null; bom: string; qty: number; startDate: string | null; dueDate: string | null; status: (typeof PLAN_STATUSES)[number]; note: string; godownId: string | null; outputVariantId: string | null; stockPosted: boolean; cancelReason: string }
 
 // ---- HR ----
 export const EmployeeSchema = z.object({ name, role: text(60).default(""), place: text(80).default(""), phone: text(20).regex(/^(|[0-9+\- ()]{6,20})$/, "Enter a phone number with digits only").default(""), joinedOn: date.nullable().optional(), basic: qty.default(0), advance: qty.default(0), active: z.boolean().default(true) });
@@ -82,13 +86,14 @@ export interface TodayRow { id: string; name: string; mark: string; status: DayS
 export interface PunchPhoto { kind: string; t: string; photo: string | null }
 export interface EmployeeLog { employee: { id: string; name: string; loginEmail: string | null; hasPin: boolean }; month: string; daysPresent: number; workedMin: number; rows: DayLog[] }
 export const LEAVE_TYPES = ["casual", "sick", "earned", "unpaid"] as const;
+export const MyLeaveSchema = z.object({ type: z.enum(LEAVE_TYPES).default("casual"), fromDate: date, toDate: date, reason: text(200).default("") }).refine((v) => v.toDate >= v.fromDate, { message: "End date is before the start date", path: ["toDate"] });
 export const LeaveSchema = z.object({ employeeId: z.string().uuid(), type: z.enum(LEAVE_TYPES).default("casual"), fromDate: date, toDate: date, reason: text(200).default("") }).refine((v) => v.toDate >= v.fromDate, { message: "End date is before the start date", path: ["toDate"] });
 export interface LeaveRow { id: string; employeeId: string; name: string; type: string; fromDate: string; toDate: string; days: number; reason: string; status: "pending" | "approved" | "rejected" | "cancelled" }
 export const PayrollRunSchema = z.object({ month: MonthSchema });
-export interface PayrollRow { id: string; employeeId: string; name: string; basic: number; daysPaid: number; advance: number; netPay: number; paidOn: string | null; accountName: string | null }
+export interface PayrollRow { id: string; employeeId: string; name: string; basic: number; daysPaid: number; earned: number; advance: number; netPay: number; paidOn: string | null; accountName: string | null }
 export const PayrollPaySchema = z.object({ month: MonthSchema, accountId: z.string().uuid(), date: date.optional(), employeeIds: z.array(z.string().uuid()).max(500).optional() });
 export const PayrollUndoSchema = z.object({ month: MonthSchema, employeeId: z.string().uuid() });
-export interface PayrollView { month: string; rows: PayrollRow[]; total: number; advance: number; toPay: number }
+export interface PayrollView { month: string; rows: PayrollRow[]; total: number; basic: number; advance: number; toPay: number }
 
 // ---- CRM ----
 export const LEAD_STAGES = ["new", "contacted", "quote", "won", "lost"] as const;

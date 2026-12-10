@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ApiError } from "../../lib/api";
 import { downloadCsv } from "../../lib/csv";
 import { todayIso } from "../../lib/dates";
-import { Btn, Ico, usePop } from "../../components/ds";
+import { Btn, Ico, Input, Sel, usePop } from "../../components/ds";
 
 export const rs = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -100,7 +100,7 @@ export function MonthPick({ value, onChange }: { value: string; onChange: (v: st
 }
 
 import type { PartyListItem } from "@dhagabook/shared";
-import { parties } from "../../lib/api";
+import { parties, settings, stock } from "../../lib/api";
 export function usePartyOptions(tid: string, kind: string) {
   const [list, setList] = useState<PartyListItem[]>([]);
   useEffect(() => { void parties.search(tid, "", kind).then(setList).catch(() => undefined); }, [tid, kind]);
@@ -109,3 +109,44 @@ export function usePartyOptions(tid: string, kind: string) {
 
 /** 95 -> "1h 35m", 0 -> "0m" */
 export const hrs = (min: number) => (min >= 60 ? `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, "0")}m` : `${min}m`);
+
+/** Active godowns for a stock choice. */
+export function useGodowns(tid: string) {
+  const [list, setList] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { void settings.masters(tid, "godowns").then((l) => setList(l.filter((g) => !g.archived)), () => undefined); }, [tid]);
+  return list;
+}
+
+/** Search the catalogue and pick one item (a size and colour of a product). `current` is the label to show for an already chosen id. */
+export function VariantPick({ tid, label, value, current, onChange }: { tid: string; label: string; value: string; current?: string; onChange: (id: string, label: string) => void }) {
+  const [q, setQ] = useState(""), [hits, setHits] = useState<{ variantId: string; label: string }[]>([]);
+  useEffect(() => {
+    if (q.trim().length < 2) { setHits([]); return; }
+    const ac = new AbortController();
+    const t = setTimeout(() => { void stock.variants(tid, q.trim(), undefined, ac.signal).then(setHits, () => undefined); }, 250);
+    return () => { clearTimeout(t); ac.abort(); };
+  }, [q, tid]);
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <Input label={`${label} (search)`} value={q} placeholder={value ? `Now: ${current ?? "chosen"}` : "Type a design or size"} onChange={(e) => setQ(e.target.value)} />
+      <Sel label={label} value={value} onChange={(e) => onChange(e.target.value, hits.find((h) => h.variantId === e.target.value)?.label ?? "")}>
+        <option value="">None (not linked to stock)</option>
+        {value && !hits.some((h) => h.variantId === value) && <option value={value}>{current || "Chosen item"}</option>}
+        {hits.map((h) => <option key={h.variantId} value={h.variantId}>{h.label}</option>)}
+      </Sel>
+    </div>
+  );
+}
+
+/** Ask for a reason, then run the action (cancel or delete). */
+export function ReasonDialog({ title, text, action, onClose, onConfirm }: { title: string; text: string; action: string; onClose: () => void; onConfirm: (reason: string) => Promise<void> }) {
+  const [reason, setReason] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
+  const go = async () => { setBusy(true); setErr(undefined); try { await onConfirm(reason.trim()); } catch (e) { setErr(errMsg(e)); setBusy(false); } };
+  return (
+    <Modal title={title} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Keep it</Btn><Btn kind="danger" busy={busy} disabled={reason.trim().length < 3} onClick={() => void go()}>{action}</Btn></>}>
+      <p style={{ margin: 0 }}>{text}</p>
+      <Input label="Reason" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
+      <Err>{err}</Err>
+    </Modal>
+  );
+}

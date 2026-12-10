@@ -209,6 +209,16 @@ export class HrService {
     return this.db.q<LeaveRow>(`SELECT l.id, l.employee_id AS "employeeId", e.name, l.type, to_char(l.from_date, 'YYYY-MM-DD') AS "fromDate", to_char(l.to_date, 'YYYY-MM-DD') AS "toDate", l.days, l.reason, l.status
       FROM leave_requests l JOIN employees e ON e.id = l.employee_id ORDER BY l.from_date DESC, l.id DESC LIMIT 1000`);
   }
+  /** Self-service: an employee asks for leave for themselves; the owner approves it as usual. */
+  async myLeaves(userId: string): Promise<LeaveRow[]> {
+    const e = await this.myEmployee(userId);
+    return (await this.leaves()).filter((l) => l.employeeId === e.id);
+  }
+  async applyLeave(teamId: string, userId: string, b: { fromDate: string; toDate: string; type: string; reason: string }) {
+    const e = await this.myEmployee(userId);
+    if (await this.db.one("SELECT 1 FROM leave_requests WHERE employee_id = $1 AND status IN ('pending','approved') AND from_date <= $3::date AND to_date >= $2::date", [e.id, b.fromDate, b.toDate])) throw new ConflictException("You already have a leave request on some of these days");
+    return insertRow(this.db, "leave_requests", teamId, { ...b, employeeId: e.id, days: daysBetween(b.fromDate, b.toDate), createdBy: userId });
+  }
   async createLeave(teamId: string, userId: string, b: { employeeId: string; fromDate: string; toDate: string; type: string; reason: string }) {
     if (!(await this.db.one("SELECT 1 FROM employees WHERE id = $1", [b.employeeId]))) throw new BadRequestException("Unknown employee");
     return insertRow(this.db, "leave_requests", teamId, { ...b, days: daysBetween(b.fromDate, b.toDate), createdBy: userId });
@@ -248,25 +258,28 @@ export class HrService {
     if (status === "approved") await this.db.q("INSERT INTO attendance (team_id, employee_id, day, mark) SELECT $1, $2, ($3::date + g), 'L' FROM generate_series(0, $4 - 1) g ON CONFLICT (team_id, employee_id, day) DO UPDATE SET mark = 'L' WHERE attendance.mark <> 'W'", [teamId, l.employee_id, l.f, l.days]);
   }
 
+  /** Days paid = present, weekly off, and leave days of an approved paid type (casual, sick, earned). Unpaid leave and plain L marks with no approved paid leave earn nothing. */
   private static readonly LIVE = `SELECT e.id AS "employeeId", e.name, e.id AS emp_id,
-      coalesce(p.basic, e.basic) AS basic, coalesce(p.days_paid, d.n) AS "daysPaid", coalesce(p.advance, LEAST(e.advance, e.basic)) AS advance,
-      coalesce(p.net_pay, GREATEST(round(e.basic * LEAST(d.n, ${WORKING_DAYS}) / ${WORKING_DAYS}.0, 2) - LEAST(e.advance, e.basic), 0)) AS net_pay,
+      coalesce(p.basic, e.basic) AS basic, coalesce(p.days_paid, d.n) AS "daysPaid", coalesce(p.net_pay + p.advance, x.earned) AS earned, coalesce(p.advance, LEAST(e.advance, x.earned)) AS advance,
+      coalesce(p.net_pay, x.earned - LEAST(e.advance, x.earned)) AS net_pay,
       to_char(p.paid_on, 'YYYY-MM-DD') AS "paidOn", ac.name AS "accountName", p.id AS entry_id
     FROM employees e
     LEFT JOIN payroll_entries p ON p.employee_id = e.id AND p.month = $1 AND p.paid_on IS NOT NULL
     LEFT JOIN accounts ac ON ac.id = p.account_id
-    CROSS JOIN LATERAL (SELECT count(*)::int AS n FROM attendance a WHERE a.employee_id = e.id AND a.mark IN ('P','W') AND to_char(a.day, 'YYYY-MM') = $1) d
+    CROSS JOIN LATERAL (SELECT count(*)::int AS n FROM attendance a WHERE a.employee_id = e.id AND to_char(a.day, 'YYYY-MM') = $1 AND (a.mark IN ('P','W')
+      OR (a.mark = 'L' AND EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND l.type <> 'unpaid' AND a.day BETWEEN l.from_date AND l.to_date)))) d
+    CROSS JOIN LATERAL (SELECT round(e.basic * LEAST(d.n, ${WORKING_DAYS}) / ${WORKING_DAYS}.0, 2) AS earned) x
     WHERE (e.active AND e.basic > 0) OR p.id IS NOT NULL`;
 
   /**
    * The month's payroll is always worked out from the attendance as it is now: mark a day or approve a leave and it changes by itself.
-   * Once a salary is paid its figures are saved and stay as they were. Days paid = days present or weekly off; net pay is basic for those days out of 26, less the advance.
+   * Once a salary is paid its figures are saved and stay as they were. Days paid = present, weekly off and approved paid leave; earned is basic for those days out of 26, and the advance is recovered only up to what was earned (the rest stays owed).
    */
   async payroll(month: string): Promise<PayrollView> {
     const rows = await this.db.q<PayrollView["rows"][number] & { entry_id: string | null; net_pay: number }>(`SELECT * FROM (${HrService.LIVE}) t ORDER BY name`, [month]);
-    const out = rows.map(({ entry_id, net_pay, emp_id, ...r }: any) => ({ ...r, id: entry_id ?? emp_id, basic: Number(r.basic), advance: Number(r.advance), netPay: Number(net_pay) })); // eslint-disable-line @typescript-eslint/no-explicit-any
+    const out = rows.map(({ entry_id, net_pay, emp_id, ...r }: any) => ({ ...r, id: entry_id ?? emp_id, basic: Number(r.basic), earned: Number(r.earned), advance: Number(r.advance), netPay: Number(net_pay) })); // eslint-disable-line @typescript-eslint/no-explicit-any
     const r2 = (n: number) => Math.round(n * 100) / 100;
-    return { month, rows: out, total: r2(out.reduce((s, r) => s + r.basic, 0)), advance: r2(out.reduce((s, r) => s + r.advance, 0)), toPay: r2(out.filter((r) => !r.paidOn).reduce((s, r) => s + r.netPay, 0)) };
+    return { month, rows: out, total: r2(out.reduce((s, r) => s + r.earned, 0)), basic: r2(out.reduce((s, r) => s + r.basic, 0)), advance: r2(out.reduce((s, r) => s + r.advance, 0)), toPay: r2(out.filter((r) => !r.paidOn).reduce((s, r) => s + r.netPay, 0)) };
   }
   /** Kept for old callers: the payroll no longer needs running, it is always current. */
   runPayroll(_teamId: string, _userId: string, month: string): Promise<PayrollView> { return this.payroll(month); }

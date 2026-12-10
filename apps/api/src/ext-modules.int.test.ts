@@ -212,7 +212,7 @@ describe("HR flow: attendance, leave and payroll stay in step", () => {
     for (let d = 21; d <= 22; d++) await call("PUT", "/attendance", { employeeId: e1, date: `${month}-${d}`, mark: "P" });
     expect((await payroll()).rows.find((r) => r.name === "Flow Worker")).toMatchObject({ daysPaid: 22, netPay: 20000 });
     // an approved leave over two present days turns them into L, and the pay drops by itself
-    const l = await call("POST", "/leave-requests", { employeeId: e1, type: "casual", fromDate: `${month}-21`, toDate: `${month}-22` });
+    const l = await call("POST", "/leave-requests", { employeeId: e1, type: "unpaid", fromDate: `${month}-21`, toDate: `${month}-22` });
     expect((await call("POST", `/leave-requests/${l.body.id}/decision`, { status: "approved" })).status).toBe(200);
     expect((await payroll()).rows.find((r) => r.name === "Flow Worker")!.daysPaid).toBe(20);
     // cancelling the approved leave clears those days again

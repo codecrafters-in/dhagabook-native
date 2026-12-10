@@ -29,7 +29,7 @@ test("employees, attendance, leave and payroll", async ({ page }) => {
   await expect.poll(() => decided).toContain("approved");
   await clean(page);
 
-  await page.route("**/teams/t1/payroll?*", (r) => r.fulfill({ json: { month: "2026-12", rows: [{ id: "x1", employeeId: "e1", name: "Ravi Patel", basic: 14000, daysPaid: 26, advance: 3000, netPay: 11000, paidOn: null }], total: 14000, advance: 3000, toPay: 11000 } }));
+  await page.route("**/teams/t1/payroll?*", (r) => r.fulfill({ json: { month: "2026-12", rows: [{ id: "x1", employeeId: "e1", name: "Ravi Patel", basic: 14000, daysPaid: 26, earned: 14000, advance: 3000, netPay: 11000, paidOn: null }], total: 14000, basic: 14000, advance: 3000, toPay: 11000 } }));
   await page.goto("/app/payroll");
   await expect(page.getByTestId("pay-topay")).toContainText("₹11,000");
   await page.getByRole("button", { name: "View" }).click();
