@@ -31,7 +31,7 @@ export default function JobWork() {
         <ExportPrint onExport={() => exportRows("job-work.csv", ["Job", "Party", "Work", "Sent (m)", "Received (m)", "Due", "Status"], shown.map((r) => [r.number, r.party, r.workType, r.sentM, r.receivedM, r.dueDate ?? "", LABEL[r.status]]))} />
       </div>
       {shown.length === 0 ? <Card><Empty>No job work here yet.</Empty></Card> : (
-        <Tbl min={860} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Job" }, { label: "Party" }, { label: "Work" }, { label: "Sent (m)", right: true }, { label: "Received (m)", right: true }, { label: "Due" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
+        <Tbl cards min={860} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Job" }, { label: "Party" }, { label: "Work" }, { label: "Sent (m)", right: true }, { label: "Received (m)", right: true }, { label: "Due" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b">{r.number}</td><td>{r.party}</td><td>{r.workType}</td><td className="r">{r.sentM}</td><td className="r">{r.receivedM}</td><td>{dm(r.dueDate)}</td>

@@ -51,7 +51,7 @@ export function EInvoiceList({ startOpen = false }: { startOpen?: boolean }) {
         <ExportPrint onExport={() => exportRows(`e-invoices-${month}.csv`, ["Invoice", "Date", "Customer", "GSTIN", "Amount", "Status"], shown.map((r) => [r.number, r.date, r.party, r.gstin, r.total, LABEL[r.status]]))} />
       </div>
       {shown.length === 0 ? <Card><Empty>No invoices here. Only confirmed GST invoices of customers with a GSTIN need an e-invoice.</Empty></Card> : (
-        <Tbl min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.docId)} sel={sel} all={all} />, w: 44 }, { label: "Invoice" }, { label: "Date" }, { label: "Customer" }, { label: "GSTIN" }, { label: "Amount", right: true }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>{shown.map(row)}</Tbl>
+        <Tbl cards min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.docId)} sel={sel} all={all} />, w: 44 }, { label: "Invoice" }, { label: "Date" }, { label: "Customer" }, { label: "GSTIN" }, { label: "Amount", right: true }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>{shown.map(row)}</Tbl>
       )}
       {open && (
         <Modal title={`Create e-invoice for ${ids.length} invoice${ids.length === 1 ? "" : "s"}`} onClose={() => setOpen(false)}

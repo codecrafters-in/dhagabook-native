@@ -238,14 +238,12 @@ export class SalesService {
        down AS (SELECT d.id FROM sales_docs d JOIN root ON d.id = root.id UNION SELECT c.id FROM sales_docs c JOIN down ON c.parent_id = down.id OR c.pair_id = down.id)
        SELECT d.id, d.kind, d.book, d.number, d.status FROM sales_docs d JOIN down ON d.id = down.id ORDER BY d.created_at`, [id]);
     const live = tree.filter((d) => d.status !== "cancelled");
-    const notes = live.filter((d) => d.kind === "credit_note" || d.kind === "debit_note");
-    if (notes.length) throw new ConflictException(`${notes[0]!.number} is a credit or debit note made from this sale. Those cannot be undone, so the sale cannot be undone either.`);
     const money = live.filter((d) => d.kind === "invoice" || d.kind === "bill").map((d) => d.id);
     const pays = money.length ? await this.db.q<{ id: string; number: string; kind: string; other: number }>(`SELECT p.id, p.number, p.kind, (SELECT count(*)::int FROM payment_allocations x WHERE x.payment_id = p.id AND (x.invoice_id IS NULL OR x.invoice_id <> ALL($1::uuid[]))) AS other FROM payments p WHERE p.status = 'confirmed' AND EXISTS (SELECT 1 FROM payment_allocations a WHERE a.payment_id = p.id AND a.invoice_id = ANY($1::uuid[]))`, [money]) : [];
-    const rank = (d: { kind: DocKind; book: Book }) => (d.kind === "invoice" || d.kind === "bill" ? (d.book === "ch" ? 0 : 1) : d.kind === "order" ? 2 : 3);
+    const rank = (d: { kind: DocKind; book: Book }) => (d.kind === "credit_note" || d.kind === "debit_note" ? (d.book === "ch" ? -2 : -1) : d.kind === "invoice" || d.kind === "bill" ? (d.book === "ch" ? 0 : 1) : d.kind === "order" ? 2 : 3);
     const docs = [...live].sort((a, b) => rank(a) - rank(b));
-    const label: Record<string, string> = { quotation: "Quotation", order: "Order", invoice: "Invoice", bill: "Bill" };
-    const href: Record<string, string> = { quotation: "/app/quotations", order: "/app/sales-orders", invoice: "/app/invoices", bill: "/app/vendor-bills" };
+    const label: Record<string, string> = { quotation: "Quotation", order: "Order", invoice: "Invoice", bill: "Bill", credit_note: "Credit note", debit_note: "Debit note" };
+    const href: Record<string, string> = { quotation: "/app/quotations", order: "/app/sales-orders", invoice: "/app/invoices", bill: "/app/vendor-bills", credit_note: "/app/credit-notes", debit_note: "/app/debit-notes" };
     return {
       items: [...pays.map((p) => ({ label: p.kind === "receipt" ? "Receipt" : "Payment", number: p.other > 0 ? `${p.number} (also paid ${p.other} other bill${p.other > 1 ? "s" : ""}, they become unpaid again)` : p.number, href: `/app/payments/${p.id}` })), ...docs.map((d) => ({ label: label[d.kind] ?? d.kind, number: d.number, href: `${href[d.kind] ?? "/app"}/${d.id}` }))],
       _docs: docs, _pays: pays.map((p) => p.id),
@@ -270,19 +268,22 @@ export class SalesService {
     if (d.status === "cancelled") throw new ConflictException("Already cancelled");
     const dep = (await this.deleteCheck(id)).blockers[0];
     if (dep) throw new ConflictException(dep.text);
-    if (d.kind === "credit_note" || d.kind === "debit_note") throw new ConflictException("A credit or debit note cannot be cancelled");
-    if (d.kind === "invoice" || d.kind === "bill") {
+    const note = d.kind === "credit_note" || d.kind === "debit_note";
+    if (d.kind === "invoice" || d.kind === "bill" || note) {
       if (d.book === "ch" && !ctx.chManager) throw new ForbiddenException("Only a CH manager can cancel a CH bill");
       if (d.book === "gst" && d.pair_id) {
         const pair = await this.db.one<{ status: string }>("SELECT status FROM sales_docs WHERE id = $1", [d.pair_id]);
         if (pair && pair.status !== "cancelled") throw new ConflictException("Cancel the CH bill first");
       }
-      if (await this.db.one("SELECT 1 FROM sales_docs WHERE parent_id = $1 AND kind IN ('credit_note','debit_note') AND status <> 'cancelled'", [id])) throw new ConflictException("This document has credit or debit notes");
+      if (!note && await this.db.one("SELECT 1 FROM sales_docs WHERE parent_id = $1 AND kind IN ('credit_note','debit_note') AND status <> 'cancelled'", [id])) throw new ConflictException("This document has credit or debit notes");
       if (d.stock_doc_id && d.godown_id) {
         const lines = await this.db.q<{ variantId: string; qty: number }>(`SELECT variant_id AS "variantId", qty FROM sales_lines WHERE doc_id = $1`, [id]);
-        await this.stock.postSale(d.kind === "bill" ? "purchase_return" : "return", ctx.userId, d.godown_id, lines, d.kind === "bill" ? "Bill cancelled" : "Invoice cancelled");
+        // A cancelled invoice puts its goods back; a cancelled credit note takes the returned goods out again (and the other way round for bills and debit notes).
+        const back = d.kind === "invoice" ? "return" : d.kind === "bill" ? "purchase_return" : d.kind === "credit_note" ? "sale" : "purchase";
+        await this.stock.postSale(back, ctx.userId, d.godown_id, lines, `${note ? (d.kind === "credit_note" ? "Credit" : "Debit") + " note" : d.kind === "bill" ? "Bill" : "Invoice"} cancelled`);
       }
-      if (d.parent_id) await this.db.q("UPDATE sales_docs SET status = 'confirmed', fulfil_status = 'to_pack' WHERE id = $1 AND kind = 'order' AND NOT EXISTS (SELECT 1 FROM sales_docs i WHERE i.parent_id = $1 AND i.kind = 'invoice' AND i.status <> 'cancelled' AND i.id <> $2)", [d.parent_id, id]);
+      if (note) await this.db.q("DELETE FROM commission_entries WHERE credit_note_id = $1", [id]); // the commission taken back for this note comes back with it
+      if (d.parent_id && !note) await this.db.q("UPDATE sales_docs SET status = 'confirmed', fulfil_status = 'to_pack' WHERE id = $1 AND kind = 'order' AND NOT EXISTS (SELECT 1 FROM sales_docs i WHERE i.parent_id = $1 AND i.kind = 'invoice' AND i.status <> 'cancelled' AND i.id <> $2)", [d.parent_id, id]);
     } else if (!inChain && (d.status === "converted" || d.status === "invoiced")) throw new ConflictException("This document has already been used");
     await this.db.q("UPDATE sales_docs SET status = 'cancelled', cancel_reason = $2 WHERE id = $1", [id, reason]);
     // A quotation whose order was cancelled is open again: it can be converted again or deleted on its own.
@@ -321,7 +322,10 @@ export class SalesService {
       };
       const main = await makeFor(inv.id, inv.book, true);
       if (pair && pair.status !== "cancelled") { const p = await makeFor(pair.id, inv.book === "gst" ? "ch" : "gst", true); await this.db.q("UPDATE sales_docs SET pair_id = $2 WHERE id = $1", [main, p]); await this.db.q("UPDATE sales_docs SET pair_id = $2 WHERE id = $1", [p, main]); }
-      if (b.godownId) await this.stock.postSale(inv.kind === "bill" ? "purchase_return" : "return", ctx.userId, b.godownId, b.lines, `${inv.kind === "bill" ? "Debit" : "Credit"} note: ${b.reason}`);
+      if (b.godownId) {
+        const sd = await this.stock.postSale(inv.kind === "bill" ? "purchase_return" : "return", ctx.userId, b.godownId, b.lines, `${inv.kind === "bill" ? "Debit" : "Credit"} note: ${b.reason}`);
+        await this.db.q("UPDATE sales_docs SET stock_doc_id = $2, godown_id = $3 WHERE id = $1", [main, sd, b.godownId]); // so cancelling the note can take the goods out again
+      }
       await this.audit.log(ctx.teamId, ctx.userId, noteKind, inv.kind, id, b.reason, inv.book);
       return main;
     });

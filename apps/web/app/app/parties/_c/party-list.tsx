@@ -74,7 +74,7 @@ export function PartyList({ kind }: { kind: PartyKind }) {
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       {!items ? <Card><div className="skel" style={{ height: 160 }} aria-busy="true" /></Card> : items.length === 0 ? <Card><Empty>No {c.title.toLowerCase()} found.</Empty></Card> : (
-        <Tbl min={760} head={[{ label: <input type="checkbox" aria-label="Select all" checked={sel.length === items.length} onChange={(e) => setSel(e.target.checked ? items.map((p) => p.id) : [])} />, w: 44 }, ...head.map((h, i) => ({ label: h, right: i >= rightFrom })), { label: "", w: 44 }]}>
+        <Tbl min={760} head={[{ label: <input type="checkbox" aria-label="Select all" checked={sel.length === items.length} onChange={(e) => (e.target.checked ? pg.selectAll((all) => setSel(all.map((p) => p.id))) : setSel([]))} />, w: 44 }, ...head.map((h, i) => ({ label: h, right: i >= rightFrom })), { label: "", w: 44 }]}>
           {pg.view.map((p) => (
             <tr key={p.id}>
               <td><input type="checkbox" aria-label="Select row" checked={sel.includes(p.id)} onChange={(e) => setSel(e.target.checked ? [...sel, p.id] : sel.filter((x) => x !== p.id))} /></td>

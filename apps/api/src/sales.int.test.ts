@@ -174,11 +174,29 @@ describe("Undo this sale", () => {
     const pay = (await get<{ status: string }>(`/payments/${rc.body.id}`)).body;
     expect(pay.status).toBe("cancelled");
   });
-  it("a sale with a credit note cannot be undone, and the reason says why", async () => {
+  it("a sale with a credit note is undone together: the note is cancelled first and the goods it returned go out again", async () => {
+    const before = await stockOf(vS);
     const i = (await post<SalesDoc>("/sales/invoices", inv([line(vS, 3)]), o, { "idempotency-key": key() })).body;
-    expect((await post(`/sales/docs/${i.id}/credit-note`, { reason: "Return", lines: [{ variantId: vS, qty: 1 }] }, o, { "idempotency-key": key() })).status).toBe(201);
+    const cn = (await post<SalesDoc>(`/sales/docs/${i.id}/credit-note`, { reason: "Return", godownId: godown, lines: [{ variantId: vS, qty: 1 }] }, o, { "idempotency-key": key() })).body;
+    expect(await stockOf(vS)).toBe(before - 3 + 1);
     const r = await post(`/sales/docs/${i.id}/undo`, { reason: "Try it" });
-    expect(r.status).toBe(409);
+    expect(r.status).toBe(200);
+    for (const d of [i, cn]) expect((await get<SalesDoc>(`/sales/docs/${d.id}`)).body.status).toBe("cancelled");
+    expect(await stockOf(vS)).toBe(before);
+  });
+  it("a credit note can be cancelled on its own: stock goes out again, the item can be credited again, then the invoice can be cancelled", async () => {
+    const i = (await post<SalesDoc>("/sales/invoices", inv([line(vS, 4)]))).body;
+    const afterSale = await stockOf(vS);
+    const cn = (await post<SalesDoc>(`/sales/docs/${i.id}/credit-note`, { reason: "wrong", godownId: godown, lines: [{ variantId: vS, qty: 2 }] })).body;
+    expect(await stockOf(vS)).toBe(afterSale + 2);
+    expect((await post(`/sales/docs/${cn.id}/cancel`, { reason: "" })).status).toBe(400);
+    const c = await post<SalesDoc>(`/sales/docs/${cn.id}/cancel`, { reason: "made by mistake" });
+    expect(c.status).toBe(200);
+    expect(c.body).toMatchObject({ status: "cancelled" });
+    expect(await stockOf(vS)).toBe(afterSale);
+    expect((await get<SalesDoc>(`/sales/docs/${i.id}`)).body.credited[vS] ?? 0).toBe(0);
+    expect((await post(`/sales/docs/${cn.id}/cancel`, { reason: "again" })).status).toBe(409);
+    expect((await post(`/sales/docs/${i.id}/cancel`, { reason: "now cancel the invoice" })).status).toBe(200);
   });
   it("another team cannot see or undo it", async () => {
     const other = await api.newOwner("sales2");

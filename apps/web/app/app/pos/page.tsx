@@ -73,7 +73,7 @@ export default function Pos() {
       const d = await sales.invoice(s.team.id, { partyId: walkin.id, godownId, book: "gst", note: `Counter sale, ${method}`, termsDays: 0, lines: rows.map((x, n) => ({ variantId: x.item.variantId, qty: x.qty, rate: lines[n]!.rate, taxPct: x.item.taxPct })) }, key.current);
       if (account && s.can("payments", "create")) await payments.create(s.team.id, { kind: "receipt", mode: method.toLowerCase(), partyId: walkin.id, accountId: account.id, amount: d.total, book: "gst", againstId: d.id, note: `${d.number} (${method})` }, crypto.randomUUID());
       key.current = crypto.randomUUID(); setRows([]); setOk(`${d.number} saved, ${rs(d.total)} received by ${method.toLowerCase()}.`);
-      r.push(`/app/invoices/${d.id}/print`);
+      r.push(`/app/invoices/${d.id}/print?receipt=1`);
     } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second bill."); } finally { setBusy(false); }
   }
   async function hold() {

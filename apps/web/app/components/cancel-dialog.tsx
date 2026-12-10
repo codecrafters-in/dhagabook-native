@@ -14,12 +14,13 @@ export function CancelDialog({ doc, label, onClose, onDone }: { doc: Pick<SalesD
   const s = useSession();
   const [stop, setStop] = useState<{ text: string; href: string }[] | null>(null);
   const [plan, setPlan] = useState<UndoPlan | null>(null), [planErr, setPlanErr] = useState<string>();
-  const money = doc.kind === "invoice" || doc.kind === "bill";
+  const note = doc.kind === "credit_note" || doc.kind === "debit_note";
+  const money = doc.kind === "invoice" || doc.kind === "bill" || note;
   useEffect(() => {
     void sales.deleteCheck(s.team.id, doc.id).then((r) => setStop(r.blockers), () => setStop([]));
-    if (doc.kind === "bill") return;
+    if (doc.kind === "bill" || note) return;
     void sales.undoCheck(s.team.id, doc.id).then(setPlan, (e) => setPlanErr(e instanceof ApiError ? e.message : undefined));
-  }, [s.team.id, doc.id, doc.kind]);
+  }, [s.team.id, doc.id, doc.kind, note]);
   const [reason, setReason] = useState(""); const [err, setErr] = useState<string>(); const [busy, setBusy] = useState(false);
   const chain = !!plan && plan.items.length > 1;
   const verb = chain ? "Undo this sale" : money ? `Cancel ${label}` : `Delete ${label}`;
@@ -39,7 +40,7 @@ export function CancelDialog({ doc, label, onClose, onDone }: { doc: Pick<SalesD
             {planErr && <div className="warnbox" role="alert"><b>This cannot be undone</b><p style={{ margin: "4px 0 0" }}>{planErr}</p></div>}
             {blocked && !planErr && <div className="warnbox" role="alert"><b>This cannot be cancelled yet</b><ul>{stop.map((b) => <li key={b.href}>{b.text} <Link href={b.href}>Open</Link></li>)}</ul></div>}
             <label className="fld">Reason<span className="box"><input value={reason} onChange={(e) => setReason(e.target.value)} minLength={3} maxLength={300} required autoFocus aria-label="Reason" /></span>
-              <span className="hint">{money || chain ? "Stock goes back and the balance is corrected. The number stays in your records as Cancelled." : "It moves out of your live list. Nothing else changes."}</span></label>
+              <span className="hint">{note ? "The goods that came back go out of stock again and the invoice balance is corrected. The number stays in your records as Cancelled." : money || chain ? "Stock goes back and the balance is corrected. The number stays in your records as Cancelled." : "It moves out of your live list. Nothing else changes."}</span></label>
             {err && <p className="err" role="alert">{err}</p>}
           </div>
           <div className="mdl-f"><Btn kind="secondary" onClick={onClose}>Go back</Btn><Btn kind="danger" type="submit" busy={busy} disabled={reason.trim().length < 3 || stop === null || blocked}>{verb}</Btn></div>
