@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CompanySchema, type Company as CompanyT } from "@dhagabook/shared";
+import { CompanySchema, GST_STATES, type Company as CompanyT } from "@dhagabook/shared";
 import { Area, Btn, Card, Fld, Input, LinkBtn, PageHead, Sel, SkelBlock } from "../../components/ds";
 import { useSession } from "../session";
 import { sx } from "./api";
@@ -15,7 +15,8 @@ export function Company() {
   const [c, setC] = useState<CompanyT | null>(null);
   const [st, setSt] = useState<{ busy: boolean; saved: boolean; error?: string }>({ busy: false, saved: false });
   const canEdit = s.can("settings", "edit");
-  const load = () => { void sx.company(s.team.id).then(setC); };
+  // A team that never saved its details starts with the team name instead of an empty form.
+  const load = () => { void sx.company(s.team.id).then((x) => setC(x.legalName ? x : { ...x, legalName: s.team.name })); };
   useEffect(load, [s.team.id]);
   if (!c) return <Card><SkelBlock /></Card>;
   const set = (p: Partial<CompanyT>) => { setSt({ busy: false, saved: false }); setC({ ...c, ...p }); };
@@ -39,6 +40,9 @@ export function Company() {
           <Input label="GSTIN" value={c.gstin} maxLength={15} disabled={!canEdit} icon={c.gstin.length === 15 ? "check" : undefined} onChange={(e) => set({ gstin: e.target.value.toUpperCase() })} />
           {f("pan", "PAN", { maxLength: 10 })}{f("phone", "Phone")}{f("email", "Email", { type: "email" })}
           <div className="span2"><Area label="Address" rows={4} value={c.address} disabled={!canEdit} onChange={(e) => set({ address: e.target.value })} /></div>
+          {f("city", "City")}
+          <Sel label="State" value={c.state} disabled={!canEdit} onChange={(e) => set({ state: e.target.value })}><option value="">Choose state</option>{[...new Set(Object.values(GST_STATES))].sort().map((n) => <option key={n}>{n}</option>)}</Sel>
+          {f("pincode", "Pincode", { maxLength: 6, inputMode: "numeric" })}
         </div>
       </Card>
       <Card title="Bank for invoices" sub="Printed on the invoice with a UPI QR">
