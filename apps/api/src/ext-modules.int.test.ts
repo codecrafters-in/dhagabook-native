@@ -419,7 +419,8 @@ describe("e-Way bill Part A JSON and saving the portal's bill number", () => {
     const sizes = (await call("GET", "/masters/sizes")).body as { id: string }[];
     const godown = (await call("GET", "/masters/godowns")).body[0].id;
     const v = (await call("POST", "/products", { designNo: "PA-1", name: "Part A cloth", hsn: "5208", sizeIds: [sizes[0]!.id] })).body.variants[0].id as string;
-    await call("POST", "/stock/adjust", { godownId: godown, lines: [{ variantId: v, qty: 1000 }] });
+    const v2 = (await call("POST", "/products", { designNo: "PA-2", name: "Part A voile", hsn: "5209", sizeIds: [sizes[0]!.id] })).body.variants[0].id as string;
+    await call("POST", "/stock/adjust", { godownId: godown, lines: [{ variantId: v, qty: 1000 }, { variantId: v2, qty: 1000 }] });
     const ok = (r: { status: number; body: { id: string } }, what: string) => { if (r.status >= 300) throw new Error(`${what} ${r.status} ${JSON.stringify(r.body)}`); return r.body.id; };
     let ph = 9200000010;
     const party = async (name: string, extra: object) => ok(await call("POST", "/parties", { name, kinds: ["customer"], phone: String(ph++), ...extra }), `party ${name}`);
@@ -427,7 +428,7 @@ describe("e-Way bill Part A JSON and saving the portal's bill number", () => {
     const outState = await party("Gujarat Buyer", { gstin: gstin("24AAACG1234A1Z"), stateCode: "24", city: "Surat", pincode: "395002" });
     const walkin = await party("Unregistered Buyer", { city: "Nashik", pincode: "422001" });
     const inv = async (p: string, lines: object[]) => ok(await call("POST", "/sales/invoices", { partyId: p, godownId: godown, lines }), "invoice");
-    const d1 = await inv(inState, [{ variantId: v, qty: 10, rate: 1000, taxPct: 12 }, { variantId: v, qty: 5, rate: 333.33, taxPct: 5 }]);
+    const d1 = await inv(inState, [{ variantId: v, qty: 10, rate: 1000, taxPct: 12 }, { variantId: v2, qty: 5, rate: 333.33, taxPct: 5 }]);
     const d2 = await inv(outState, [{ variantId: v, qty: 10, rate: 1000, taxPct: 12 }]);
     const d3 = await inv(walkin, [{ variantId: v, qty: 2, rate: 500, taxPct: 5 }]);
     intra = ok(await call("POST", "/e-way-bills", { docId: d1, vehicleNo: "gj 05 ab 4412", distanceKm: 120 }), "eway 1");
