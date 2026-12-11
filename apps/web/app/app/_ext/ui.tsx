@@ -149,6 +149,19 @@ export function VariantPick({ tid, label, value, current, onChange }: { tid: str
   );
 }
 
+/** A click anywhere on a row (but not on its checkbox, buttons or menu) opens it. */
+export const openOnClick = (open: (() => void) | null) => (e: React.MouseEvent) => {
+  if (!open || (e.target as HTMLElement).closest("a,button,input,select,textarea,label,[role=menu],[role=menuitem]")) return;
+  open();
+};
+/** The row's name as a real button, so a keyboard can open it too. */
+export const OpenName = ({ open, children }: { open: (() => void) | null; children: React.ReactNode }) => (open ? <button type="button" className="lnk" onClick={open}>{children}</button> : <>{children}</>);
+/** A hint that fills something in for you: "Suggested: X". */
+export function Suggest({ label, options }: { label: string; options: { text: string; onUse: () => void }[] }) {
+  if (!options.length) return null;
+  return <p className="hint suggest" role="status">{label} {options.map((o) => <button type="button" key={o.text} className="lnk" onClick={o.onUse}>{o.text}</button>)}</p>;
+}
+
 /** Ask for a reason, then run the action (cancel or delete). */
 export function ReasonDialog({ title, text, action, onClose, onConfirm }: { title: string; text: string; action: string; onClose: () => void; onConfirm: (reason: string) => Promise<void> }) {
   const [reason, setReason] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
