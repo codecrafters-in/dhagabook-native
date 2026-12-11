@@ -4,7 +4,7 @@ import { PLAN_STATUSES, type PlanRow } from "@dhagabook/shared";
 import { Btn, Card, Chip, Fab, Empty, Input, Kpi, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
 import { production } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, XtBar, Err, ExportPrint, Modal, ReasonDialog, RowMenu, VariantPick, dm, errMsg, exportRows, useGodowns, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, XtBar, Err, ExportPrint, Modal, ReasonDialog, RowMenu, VariantPick, OpenName, Suggest, openOnClick, dm, errMsg, exportRows, useGodowns, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "open" | "done" | "all";
 const TONE = { planned: "blue", in_progress: "yellow", done: "green", cancelled: "grey" } as const;
@@ -36,8 +36,8 @@ export default function ProductionPlan() {
       {shown.length === 0 ? <Card><Empty>No production plans here yet.</Empty></Card> : (
         <Tbl cards compact={{ t: "Item", a: "Quantity", s: "Plan", d: "Due", p: "Status" }} min={820} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Plan" }, { label: "Item" }, { label: "Bill of materials" }, { label: "Quantity", right: true }, { label: "Start" }, { label: "Due" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
-            <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
-              <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b">{r.number}</td><td>{r.item}</td><td>{r.bom || "-"}</td><td className="r">{r.qty}</td><td>{dm(r.startDate)}</td><td>{dm(r.dueDate)}</td>
+            <tr key={r.id} className={`clk${sel.has(r.id) ? " sel" : ""}`} onClick={openOnClick(s.can("production", "edit") ? () => setEdit(r) : null)}>
+              <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b"><OpenName open={s.can("production", "edit") ? () => setEdit(r) : null}>{r.number}</OpenName></td><td>{r.item}</td><td>{r.bom || "-"}</td><td className="r">{r.qty}</td><td>{dm(r.startDate)}</td><td>{dm(r.dueDate)}</td>
               <td><Chip tone={TONE[r.status]}>{LABEL[r.status]}</Chip></td>
               <td className="r"><RowMenu items={[
                 ...(s.can("production", "edit") ? [{ label: "Edit", onClick: () => setEdit(r) }, ...(r.status === "planned" ? [{ label: "Start", onClick: () => setStatus(r, "in_progress") }] : []), ...(r.status === "planned" || r.status === "in_progress" ? [{ label: "Mark done", onClick: () => setStatus(r, "done") }] : []), ...(r.status === "done" ? [{ label: "Reopen", onClick: () => setStatus(r, "in_progress") }] : []), ...(r.status !== "cancelled" ? [{ label: "Cancel", danger: true, onClick: () => setDrop({ row: r, mode: "cancel" }) }] : [])] : []),
@@ -60,6 +60,19 @@ function PlanForm({ row, onClose, onSaved }: { row?: PlanRow; onClose: () => voi
   const [godown, setGodown] = useState(row?.godownId ?? "");
   const [f, setF] = useState({ item: row?.item ?? "", bomId: row?.bomId ?? "", qty: String(row?.qty ?? ""), startDate: row?.startDate ?? "", dueDate: row?.dueDate ?? "", status: row?.status ?? "planned", note: row?.note ?? "" });
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  /** Picking a product fills its name and, when it has one bill of materials, that too. */
+  const forThis = (boms.data ?? []).filter((b) => b.active && !!out.id && b.outputVariantId === out.id);
+  const pick = (id: string, label: string) => {
+    setOut({ id, label });
+    const mine = (boms.data ?? []).filter((b) => b.active && !!id && b.outputVariantId === id);
+    setF((x) => ({ ...x, item: !x.item || x.item === out.label ? label || x.item : x.item, ...(mine.length === 1 && !x.bomId ? { bomId: mine[0]!.id, qty: x.qty || String(mine[0]!.outputQty) } : {}) }));
+  };
+  /** Picking a bill of materials fills the product it makes, a name and the batch size. */
+  const useBom = (id: string) => {
+    const b = boms.data?.find((x) => x.id === id);
+    if (b?.outputVariantId && !out.id) setOut({ id: b.outputVariantId, label: b.name });
+    setF((x) => ({ ...x, bomId: id, item: x.item || b?.name || "", qty: x.qty || (b ? String(b.outputQty) : "") }));
+  };
   const save = async () => {
     setBusy(true); setErr(undefined);
     const b = { item: f.item, bomId: f.bomId || null, qty: Number(f.qty), startDate: f.startDate || null, dueDate: f.dueDate || null, status: f.status, note: f.note, godownId: godown || null, outputVariantId: out.id || null };
@@ -68,16 +81,17 @@ function PlanForm({ row, onClose, onSaved }: { row?: PlanRow; onClose: () => voi
   return (
     <Modal title={row ? `Edit ${row.number}` : "New production plan"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
       <div className="fgrid">
-        <Input label="Item" value={f.item} maxLength={120} onChange={(e) => setF({ ...f, item: e.target.value })} />
-        <Sel label="Bill of materials" value={f.bomId} onChange={(e) => { const b = boms.data?.find((x) => x.id === e.target.value); setF({ ...f, bomId: e.target.value, item: f.item || b?.name || "" }); }}><option value="">None</option>{boms.data?.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Sel>
+        <VariantPick tid={s.team.id} label="Product to make" value={out.id} current={out.label || f.item || "Linked item"} onChange={pick} />
+        <Input label="Item name" value={f.item} maxLength={120} onChange={(e) => setF({ ...f, item: e.target.value })} hint={out.id ? "Linked to your product: stock is added when the plan is Done" : "Not linked to a product, so stock will not move"} />
+        <Sel label="Bill of materials" value={f.bomId} onChange={(e) => useBom(e.target.value)}><option value="">None</option>{boms.data?.filter((b) => b.active || b.id === f.bomId).map((b) => <option key={b.id} value={b.id}>{b.name}{b.outputVariantId && b.outputVariantId === out.id ? " (this product)" : ""}</option>)}</Sel>
         <Input label="Quantity" type="number" min={0} step="0.01" value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} />
         <Sel label="Status" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value as PlanRow["status"] })}>{PLAN_STATUSES.map((x) => <option key={x} value={x}>{LABEL[x]}</option>)}</Sel>
         <Input label="Start" type="date" value={f.startDate} onChange={(e) => setF({ ...f, startDate: e.target.value })} />
         <Input label="Due" type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} />
         <Input label="Note" value={f.note} maxLength={300} onChange={(e) => setF({ ...f, note: e.target.value })} />
         <Sel label="Stock godown" value={godown} onChange={(e) => setGodown(e.target.value)}><option value="">Default godown</option>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
-        <VariantPick tid={s.team.id} label="Finished item in stock" value={out.id} current={out.label || "Linked item"} onChange={(id, label) => setOut({ id, label })} />
       </div>
+      <Suggest label={f.bomId ? "Other bills of materials for this product:" : "Bill of materials for this product:"} options={forThis.filter((b) => b.id !== f.bomId).map((b) => ({ text: b.name, onUse: () => useBom(b.id) }))} />
       <p className="sub" style={{ margin: 0 }}>When a plan is marked Done, the components of its bill of materials that are linked to stock are used up and the finished item is added. Reopening or cancelling the plan puts it all back.{row?.stockPosted ? " Stock for this plan is posted: reopen it before changing the quantity, bill of materials or godown." : ""}</p>
       <Err>{err}</Err>
     </Modal>
