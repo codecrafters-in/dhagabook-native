@@ -1,4 +1,4 @@
-import { EWAY_DOC_LABEL, EWAY_TRANS_CODE, GST_STATES, gstinProblem, r2, type EWayAddr, type EWayIssue, type EWayParty, type EWayPartABill } from "@dhagabook/shared";
+import { EWAY_DOC_LABEL, EWAY_TRANS_CODE, gstinProblem, r2, type EWayAddr, type EWayIssue, type EWayParty, type EWayPartABill } from "@dhagabook/shared";
 import { uqc } from "./reports-gst.service";
 
 /** Everything the e-way bill JSON and the pre-generate checks need, already read from the database. The JSON and the checks follow Odoo's l10n_in_ewaybill (see the notes on each function). */
@@ -93,4 +93,3 @@ export function ewayChecks(i: EwayIn): EWayIssue[] {
   }
   return out;
 }
-export const stateName = (c: string) => GST_STATES[c] ?? c;
