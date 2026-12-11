@@ -4,7 +4,7 @@ import type { BomRow } from "@dhagabook/shared";
 import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, TabsBar, Tbl } from "../../components/ds";
 import { production } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, Err, ExportPrint, Modal, ReasonDialog, RowMenu, VariantPick, errMsg, exportRows, rs, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, XtBar, Err, ExportPrint, Modal, ReasonDialog, RowMenu, VariantPick, errMsg, exportRows, rs, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "active" | "inactive" | "all";
 type Line = { component: string; qty: string; unit: string; rate: string; variantId: string; label: string };
@@ -21,8 +21,8 @@ export default function Bom() {
       <PageHead title="Bill of materials" sub="What goes into one batch of a finished item">{s.can("production", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>New bill of materials</Btn>}</PageHead>
       <Err>{error}</Err>
       <TabsBar items={[{ id: "active", label: "Active" }, { id: "inactive", label: "Inactive" }, { id: "all", label: "All" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      <div className="xt-bar"><div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search item" /></div>
-        <ExportPrint onExport={() => exportRows("bom.csv", ["Item", "Makes", "Unit", "Components", "Cost per batch"], shown.map((r) => [r.name, r.outputQty, r.unit, r.lines.length, r.cost]))} /></div>
+      <XtBar active={0}><div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search item" /></div>
+        <ExportPrint onExport={() => exportRows("bom.csv", ["Item", "Makes", "Unit", "Components", "Cost per batch"], shown.map((r) => [r.name, r.outputQty, r.unit, r.lines.length, r.cost]))} /></XtBar>
       {shown.length === 0 ? <Card><Empty>No bill of materials here yet.</Empty></Card> : (
         <Tbl cards min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Item" }, { label: "Makes", right: true }, { label: "Components" }, { label: "Cost per batch", right: true }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (

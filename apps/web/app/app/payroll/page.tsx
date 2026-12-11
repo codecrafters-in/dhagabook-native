@@ -48,7 +48,7 @@ export default function Payroll() {
         {canPay && <Btn icon="check" disabled={open.length === 0} onClick={() => setPaying(open)}>{open.length > 1 ? `Pay all ${open.length}` : "Pay salary"}</Btn>}
       </PageHead>
       <Err>{error ?? err}</Err>
-      <p className="sub" style={{ margin: "0 0 12px" }}>This sheet follows attendance and leave by itself. Once a salary is paid it is locked.</p>
+      <p className="sub hide-sm" style={{ margin: "0 0 12px" }}>This sheet follows attendance and leave by itself. Once a salary is paid it is locked.</p>
       <div className="kpis">
         <Kpi tone="green" label="Total salary" value={rs(p?.total ?? 0)} note={`earned by ${n} people (basic ${rs(p?.basic ?? 0)})`} testId="pay-total" />
         <Kpi tone="orange" label="Advance to cut" value={rs(p?.advance ?? 0)} note={`${adv} person${adv === 1 ? "" : "s"}`} />
@@ -56,7 +56,7 @@ export default function Payroll() {
         <Kpi tone="purple" label="Paid" value={paidN} note={`of ${n}`} />
       </div>
       {n === 0 ? <Card><Empty>Nobody to pay yet. Add employees with a basic salary and mark attendance: this sheet fills itself.</Empty></Card> : (
-        <Tbl cards min={780} head={[{ label: "Name" }, { label: "Basic", right: true }, { label: "Days paid", right: true }, { label: "Earned", right: true }, { label: "Advance", right: true }, { label: "Net pay", right: true }, { label: "Status" }, { label: "Slip" }]}>
+        <Tbl cards compact={{ t: "Name", a: "Net pay", s: "Slip", p: "Status" }} min={780} head={[{ label: "Name" }, { label: "Basic", right: true }, { label: "Days paid", right: true }, { label: "Earned", right: true }, { label: "Advance", right: true }, { label: "Net pay", right: true }, { label: "Status" }, { label: "Slip" }]}>
           {p!.rows.map((r) => <tr key={r.employeeId}><td className="b">{r.name}</td><td className="r">{rs(r.basic)}</td><td className="r">{r.daysPaid}</td><td className="r">{rs(r.earned)}</td><td className="r">{rs(r.advance)}</td><td className="r b">{rs(r.netPay)}</td>
             <td>{r.paidOn ? <span className="pill green">Paid {dmy(r.paidOn)}</span> : canPay ? <button type="button" className="xt-act" onClick={() => setPaying([r])}>Pay {rs(r.netPay)}</button> : <span className="pill yellow">Not paid</span>}</td>
             <td><button type="button" className="xt-act" onClick={() => setSlip(r)}>View</button></td></tr>)}

@@ -5,8 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRowOpen } from "../../components/row-open";
 import { DEDUCTION_KINDS, PAY_MODES, r2, type AccountBalance, type OpenBill, type PartyListItem, type PaymentItem, type PaymentSummary } from "@dhagabook/shared";
 import { ApiError, parties, payments } from "../../lib/api";
-import { Btn, Chip, Empty, Ico, Input, Kpi, PageHead, SearchBox, Sel, Seg, TabsBar, Tbl, SkelRows } from "../../components/ds";
-import { Drop, Modal, ModalActions, PERIODS, Pick, RowMenu, dmy, downloadCsv, range, rs, today, type Period } from "../../components/acct-ui";
+import { Btn, Chip, Fab, Empty, Ico, Input, Kpi, PageHead, SearchBox, Sel, Seg, TabsBar, Tbl, SkelRows } from "../../components/ds";
+import { StkBar, Drop, Modal, ModalActions, PERIODS, Pick, RowMenu, dmy, downloadCsv, range, rs, today, type Period } from "../../components/acct-ui";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
 
@@ -114,15 +114,16 @@ export function PaymentsView({ openNew }: { openNew?: "receipt" | "payment" }) {
     <>
       <PageHead title="Payments" sub="Money received from customers and paid to vendors">
         {create && <Btn kind="secondary" icon="cart" onClick={() => setModal("payment")}>Pay vendor</Btn>}
-        {create && <Btn icon="plus" onClick={() => setModal("receipt")}>Receive payment</Btn>}
+        {create && <Btn icon="plus" className="hide-sm" onClick={() => setModal("receipt")}>Receive payment</Btn>}
       </PageHead>
+      {create && <Fab label="Receive payment" onClick={() => setModal("receipt")} />}
       <div className="kpis">
         <Kpi tone="green" label="Received this month" value={sum ? rs(sum.received) : "…"} note={sum ? `${sum.receivedCount} receipt${sum.receivedCount === 1 ? "" : "s"}` : ""} />
         <Kpi tone="blue" label="Paid this month" value={sum ? rs(sum.paid) : "…"} note={sum ? `${sum.paidCount} payment${sum.paidCount === 1 ? "" : "s"}` : ""} />
         <Kpi tone="yellow" label="Cheques pending" value={sum ? rs(sum.chequesPending) : "…"} note={sum ? `${sum.chequesPendingCount} cheque${sum.chequesPendingCount === 1 ? "" : "s"}` : ""} />
       </div>
       <TabsBar items={[{ id: "receipt", label: "Received" }, { id: "payment", label: "Paid" }, { id: "cheques", label: "Cheques" }]} value={tab} onChange={(v) => setTab(v as typeof tab)} />
-      <div className="stk-bar">
+      <StkBar active={[period !== "month", !!mode, !!partyId].filter(Boolean).length}>
         <div>
           <SearchBox value={q} onChange={setQ} placeholder={`Search ${first.toLowerCase()}s`} label={`Search ${first.toLowerCase()}`} />
           <Drop label="Period" value={period} options={PERIODS} onChange={setPeriod} />
@@ -130,9 +131,9 @@ export function PaymentsView({ openNew }: { openNew?: "receipt" | "payment" }) {
           <Drop label="All parties" value={partyId} options={[{ id: "", label: "All parties" }, ...people.map(([id, n]) => ({ id, label: n }))]} onChange={setPartyId} active={!!partyId} />
         </div>
         <div><Btn kind="secondary" icon="download" onClick={exportCsv}>Export</Btn><button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button></div>
-      </div>
+      </StkBar>
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl cards min={760} head={head}>
+      <Tbl cards compact={{ t: "Party", a: "Amount", s: first, d: "Date", p: tab === "cheques" ? "Status" : "Mode" }} min={760} head={head}>
         {!rows ? <SkelRows cols={cols} /> : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{tab === "cheques" ? "No cheques." : "No payments here yet."}</Empty></td></tr> : pg.view.map((r) => (
           <tr key={r.id} style={r.status === "cancelled" ? { opacity: 0.6 } : undefined} {...open(`/app/payments/${r.id}`)}>
             <td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.number}`} checked={sel.has(r.id)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>

@@ -4,7 +4,7 @@ import type { JobWorkRow } from "@dhagabook/shared";
 import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
 import { production } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, Err, ExportPrint, FSel, Modal, ReasonDialog, RowMenu, VariantPick, dm, errMsg, exportRows, useGodowns, useLoad, usePartyOptions, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, XtBar, Err, ExportPrint, FSel, Modal, ReasonDialog, RowMenu, VariantPick, dm, errMsg, exportRows, useGodowns, useLoad, usePartyOptions, useSelection } from "../_ext/ui";
 
 type Tab = "with" | "received" | "all";
 const TONE = { with_party: "yellow", part: "blue", received: "green", cancelled: "grey" } as const;
@@ -24,12 +24,12 @@ export default function JobWork() {
       <PageHead title="Job work" sub="Fabric sent out for dyeing, printing or embroidery">{s.can("production", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>Send for job work</Btn>}</PageHead>
       <Err>{error}</Err>
       <TabsBar items={[{ id: "with", label: "With party" }, { id: "received", label: "Received" }, { id: "all", label: "All" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      <div className="xt-bar">
+      <XtBar active={(party ? 1 : 0) + (work ? 1 : 0)}>
         <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search job or party" />
           <FSel label="Party" value={party} onChange={setParty} options={[{ v: "", label: "All parties" }, ...[...new Set(rows.map((r) => r.party))].sort().map((p) => ({ v: p, label: p }))]} />
           <FSel label="Work type" value={work} onChange={setWork} options={[{ v: "", label: "All work types" }, ...[...new Set(rows.map((r) => r.workType))].sort().map((p) => ({ v: p, label: p }))]} /></div>
         <ExportPrint onExport={() => exportRows("job-work.csv", ["Job", "Party", "Work", "Sent (m)", "Received (m)", "Due", "Status"], shown.map((r) => [r.number, r.party, r.workType, r.sentM, r.receivedM, r.dueDate ?? "", LABEL[r.status]]))} />
-      </div>
+      </XtBar>
       {shown.length === 0 ? <Card><Empty>No job work here yet.</Empty></Card> : (
         <Tbl cards min={860} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Job" }, { label: "Party" }, { label: "Work" }, { label: "Sent (m)", right: true }, { label: "Received (m)", right: true }, { label: "Due" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (

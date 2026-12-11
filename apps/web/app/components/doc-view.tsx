@@ -53,8 +53,8 @@ function Paper({ d, co }: { d: SalesDoc; co: Company | null }) {
       </div>
       <div className="tw" tabIndex={0}>
         <table className="tb" style={{ minWidth: 520 }}>
-          <thead><tr><th>Item</th><th>HSN</th><th className="r">Qty{unitOf(d.lines) ? ` (${unitOf(d.lines)})` : ""}</th><th className="r">Rate</th>{disc && <th className="r">Disc</th>}<th className="r">Amount</th></tr></thead>
-          <tbody>{d.lines.map((l) => <tr key={l.id}><td>{[l.name, [l.colour, l.size].filter(Boolean).join(" ")].filter(Boolean).join(", ")}</td><td>{l.hsn}</td><td className="r">{l.qty}</td><td className="r">{n2(l.rate)}</td>{disc && <td className="r">{l.discPct}%</td>}<td className="r">{n2(l.taxable)}</td></tr>)}</tbody>
+          <thead><tr><th>Item</th><th className="hsn-c">HSN</th><th className="r">Qty{unitOf(d.lines) ? ` (${unitOf(d.lines)})` : ""}</th><th className="r">Rate</th>{disc && <th className="r">Disc</th>}<th className="r">Amount</th></tr></thead>
+          <tbody>{d.lines.map((l) => <tr key={l.id}><td>{[l.name, [l.colour, l.size].filter(Boolean).join(" ")].filter(Boolean).join(", ")}{l.hsn && <small className="hsn-sm">HSN {l.hsn}</small>}</td><td className="hsn-c">{l.hsn}</td><td className="r">{l.qty}</td><td className="r">{n2(l.rate)}</td>{disc && <td className="r">{l.discPct}%</td>}<td className="r">{n2(l.taxable)}</td></tr>)}</tbody>
         </table>
       </div>
       <div className="top" style={{ alignItems: "flex-end" }}>

@@ -30,6 +30,17 @@ export function FSel({ label, value, onChange, options }: { label: string; value
   return <span className="xt-fsel"><select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>{options.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}</select><Ico n="chevron" size={16} /></span>;
 }
 
+/** A filter bar. On a phone only the search box shows; everything else sits behind one "Filters" button that counts the filters that are on. */
+export function XtBar({ active = 0, children }: { active?: number; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`xt-bar${open ? " fopen" : ""}`}>
+      <button type="button" className="tbtn fil-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Filters{active ? ` (${active})` : ""}{open ? " ▴" : " ▾"}</button>
+      {children}
+    </div>
+  );
+}
+
 /** Export and print buttons on the right of a filter bar. */
 export function ExportPrint({ onExport }: { onExport?: () => void }) {
   return <div className="rt"><Btn kind="secondary" icon="download" onClick={onExport} disabled={!onExport}>Export</Btn><button type="button" className="iconbtn" aria-label="Print" style={{ border: "1px solid var(--ctl)", background: "#fff" }} onClick={() => window.print()}><Ico n="print" size={18} /></button></div>;
