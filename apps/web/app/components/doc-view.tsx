@@ -187,6 +187,11 @@ function Inner({ kind }: { kind: DocKind }) {
   useEffect(loadRefundable, [loadRefundable]);
   const invId = d?.kind === "order" ? d.related.find((x) => x.kind === "invoice" && x.status !== "cancelled")?.id : undefined;
   useEffect(() => { if (!invId) { setLinked(null); return; } void sales.get(s.team.id, invId).then(setLinked, () => setLinked(null)); }, [invId, s.team.id]);
+  /** The CH bill that was made together with this sale (or with the invoice made from this order), so it can be paid from here. */
+  const [pair, setPair] = useState<SalesDoc | null>(null);
+  const pairId = (d?.kind === "invoice" ? d.pairId : d?.kind === "order" ? linked?.pairId : null) ?? null;
+  const chOn = s.team.ch;
+  useEffect(() => { if (!pairId || !chOn) { setPair(null); return; } void sales.get(s.team.id, pairId).then(setPair, () => setPair(null)); }, [pairId, chOn, s.team.id, d?.outstanding, linked?.outstanding]);
   const loadEway = useCallback(() => { void gst.eways(s.team.id).then((l) => setEwayNo(Object.fromEntries(l.rows.filter((r) => r.status !== "cancelled").map((r) => [r.invoice, r.billNo || "Draft, awaiting GSP"]))), () => undefined); }, [s.team.id]);
   const hasEway = d?.kind === "invoice" || d?.kind === "order";
   useEffect(() => { if (hasEway) loadEway(); }, [hasEway, loadEway]);
@@ -232,7 +237,7 @@ function Inner({ kind }: { kind: DocKind }) {
             <Card title="Two bills" sub={`${100 - d.chPercent}% GST and ${d.chPercent}% CH`}><div className="sl-rows">
               <div className="tr"><span>GST bill (with tax)</span><strong data-testid="gst-bill">{rs2(gstBill)}</strong></div>
               <div className="tr"><span>CH bill (no tax)</span><strong data-testid="ch-bill">{rs2(sp.ch)}</strong></div>
-              <p className="hint" style={{ margin: 0 }}>The invoice made from this {d.kind} is the GST bill only. The CH part stays here as a plain figure.</p></div></Card>); })() : null}
+              <p className="hint" style={{ margin: 0 }}>Making the invoice creates the GST invoice and its CH bill together. Each can be paid on its own.</p></div></Card>); })() : null}
           <Card title="Next steps">
             <div className="stack" style={{ gap: 10 }}>
               {d.kind === "invoice" && live && d.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(d)}>Receive payment</Btn>}
@@ -243,7 +248,7 @@ function Inner({ kind }: { kind: DocKind }) {
               {d.kind === "bill" && live && s.can("purchase", "create") && <LinkBtn kind="secondary" href={`/app/debit-notes/new?bill=${d.id}`}>Make debit note</LinkBtn>}
               {d.kind === "quotation" && d.status === "draft" && s.can("sales", "create") && <><Btn busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and invoice</Btn><Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.convert(s.team.id, d.id, {}, key.current), true)}>Convert to order only</Btn></>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && godowns.length > 1 && <Sel label="Goods leave from" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}
-              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && <Btn busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Invoice and deliver{d.chPercent ? " (GST bill)" : ""}</Btn>}
+              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && <Btn busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Invoice and deliver{d.chPercent ? " (GST invoice and CH bill)" : ""}</Btn>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "edit") && <Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.fulfil(s.team.id, d.id, d.fulfil === "delivered" ? "to_pack" : "delivered"))}>{d.fulfil === "delivered" ? "Undo delivered" : "Mark delivered, done"}</Btn>}
               {d.kind === "order" && linked && <>
                 {linked.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(linked)}>Receive payment {rs(linked.outstanding)}</Btn>}
@@ -252,7 +257,10 @@ function Inner({ kind }: { kind: DocKind }) {
                 <Link className="btn ghost" href={`/app/invoices/${linked.id}`}>Open invoice</Link>
               </>}
               {live && s.can(bill || d.kind === "debit_note" ? "purchase" : "sales", "delete") && <Btn kind="danger" onClick={() => setCancel(true)}>{d.kind === "invoice" || d.kind === "bill" || d.kind === "credit_note" || d.kind === "debit_note" ? "Cancel" : "Delete"} {one.toLowerCase()}</Btn>}
-              {d.pairId && s.team.ch && <Link className="btn ghost" href={`${base}/${d.pairId}`}>Open the CH bill</Link>}
+              {pair && <>
+                {pair.status === "confirmed" && pair.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(pair)}>Receive payment on CH bill {rs(pair.outstanding)}</Btn>}
+                <Link className="btn ghost" href={`/app/invoices/${pair.id}`}>Open the CH bill {pair.number}</Link>
+              </>}
               {error && <p className="err" role="alert" style={{ margin: 0 }}>{error}</p>}
             </div>
           </Card>
