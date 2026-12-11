@@ -52,17 +52,33 @@ test("e-Invoice: select two, the dialog says no GSP is connected and queues them
   await clean(page);
 });
 
-test("e-Way bill: list and make dialog", async ({ page }) => {
+test("e-Way bill: list, make dialog with warnings, save the bill number", async ({ page }) => {
   await boot(page);
-  const row = { id: "w1", billNo: "", docId: "d2", invoice: "INV-0452", party: "Mehta Fabrics", vehicleNo: "GJ05AB4412", validTill: null, status: "draft", transporter: "Shree Roadlines", mode: "road", distanceKm: 280, fromPlace: "Surat", toPlace: "Mumbai", total: 45302, madeOn: new Date().toISOString().slice(0, 10) };
-  await page.route("**/teams/t1/e-way-bills", (r) => r.request().method() === "GET" ? r.fulfill({ json: { rows: [row], active: 1, endingToday: 0, madeThisMonth: 1, gspConnected: false } }) : r.fulfill({ json: { id: "w2" } }));
-  await page.route("**/teams/t1/e-way-bills/invoice-options", (r) => r.fulfill({ json: [{ id: "d2", number: "INV-0452", party: "Mehta Fabrics", total: 45302 }] }));
+  const row = { id: "w1", billNo: "", docId: "d2", invoice: "INV-0452", party: "Mehta Fabrics", vehicleNo: "", validTill: null, status: "draft", transporter: "Shree Roadlines", mode: "road", distanceKm: 280, fromPlace: "", toPlace: "", total: 45302, madeOn: new Date().toISOString().slice(0, 10) };
+  let saved: Record<string, unknown> | undefined;
+  await page.route("**/teams/t1/e-way-bills", (r) => r.request().method() === "GET" ? r.fulfill({ json: { rows: [row], active: 1, endingToday: 0, madeThisMonth: 1 } }) : r.fulfill({ json: { id: "w2" } }));
+  await page.route("**/teams/t1/e-way-bills/invoice-options", (r) => r.fulfill({ json: [{ id: "d2", number: "INV-0452", party: "Mehta Fabrics", total: 55302, partyId: "p2", gstin: "27AAAAA0000A1Z5", pincode: "", noHsn: 1 }] }));
+  await page.route("**/teams/t1/e-way-bills/w1/number", (r) => { saved = r.request().postDataJSON(); return r.fulfill({ json: { id: "w1" } }); });
   await page.goto("/app/e-way-bill/new");
-  await expect(page.getByRole("cell", { name: "Awaiting GSP" })).toBeVisible();
+  await expect(page.getByText("Prepare Part A here, upload it on the e-way bill portal").first()).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Not made on portal yet" })).toBeVisible();
   const dlg = page.getByRole("dialog", { name: "Make e-way bill" });
   await dlg.getByLabel("Invoice").selectOption("d2");
-  await expect(dlg.getByLabel("Goods value")).toHaveValue("₹45,302");
+  await expect(dlg.getByLabel("Goods value")).toHaveValue("₹55,302");
+  await expect(dlg.getByText(/Mehta Fabrics has no pincode/)).toBeVisible();
+  await expect(dlg.getByText(/no HSN code/)).toBeVisible();
+  await expect(dlg.getByText(/₹50,000 or more/)).toBeVisible();
   await dlg.getByLabel("Distance").fill("280");
-  await expect(dlg.getByText(/This trip: 2 days/)).toBeVisible();
+  await dlg.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Row actions" }).click();
+  await page.getByRole("menuitem", { name: "Save e-way bill number" }).click();
+  const sv = page.getByRole("dialog", { name: "Save e-way bill number" });
+  await sv.getByLabel("E-way bill number").fill("123");
+  await sv.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(sv.getByText("The e-way bill number has 12 digits.")).toBeVisible();
+  await sv.getByLabel("E-way bill number").fill("291005551234");
+  await sv.getByLabel("Valid till").fill("2026-12-20");
+  await sv.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => saved).toMatchObject({ billNo: "291005551234", validTill: "2026-12-20" });
   await clean(page);
 });

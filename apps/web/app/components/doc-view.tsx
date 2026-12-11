@@ -187,7 +187,7 @@ function Inner({ kind }: { kind: DocKind }) {
   useEffect(loadRefundable, [loadRefundable]);
   const invId = d?.kind === "order" ? d.related.find((x) => x.kind === "invoice" && x.status !== "cancelled")?.id : undefined;
   useEffect(() => { if (!invId) { setLinked(null); return; } void sales.get(s.team.id, invId).then(setLinked, () => setLinked(null)); }, [invId, s.team.id]);
-  const loadEway = useCallback(() => { void gst.eways(s.team.id).then((l) => setEwayNo(Object.fromEntries(l.rows.filter((r) => r.status !== "cancelled").map((r) => [r.invoice, r.billNo || "Draft, awaiting GSP"]))), () => undefined); }, [s.team.id]);
+  const loadEway = useCallback(() => { void gst.eways(s.team.id).then((l) => setEwayNo(Object.fromEntries(l.rows.filter((r) => r.status !== "cancelled").map((r) => [r.invoice, r.billNo || "Part A ready, bill not made on portal yet"]))), () => undefined); }, [s.team.id]);
   const hasEway = d?.kind === "invoice" || d?.kind === "order";
   useEffect(() => { if (hasEway) loadEway(); }, [hasEway, loadEway]);
   if (!d) return <>{error ? <p className="err" role="alert">{error}</p> : <SkelBlock />}</>;
@@ -266,7 +266,7 @@ function Inner({ kind }: { kind: DocKind }) {
           {d.related.length > 0 && <Card title="Linked documents"><div className="sl-rows">{d.related.map((x) => <div className="tr" key={x.id}><Link href={`${NAME[x.kind][2]}/${x.id}`}>{NAME[x.kind][0]} {x.number}{x.status === "cancelled" ? " (cancelled)" : ""}</Link><span>{rs(x.total)}</span></div>)}</div></Card>}
         </div>
       </div>
-      {eway && <MakeBill pre={{ docId: eway.id, number: eway.number, party: eway.partyName, total: eway.total, transporterId: eway.transporterId, fromPlace: [co?.city, co?.pincode].filter(Boolean).join(" "), toPlace: eway.partyCity }} onClose={() => setEway(null)} onSaved={() => { setEway(null); loadEway(); }} />}
+      {eway && <MakeBill pre={{ docId: eway.id, number: eway.number, party: eway.partyName, total: eway.total, transporterId: eway.transporterId }} onClose={() => setEway(null)} onSaved={() => { setEway(null); loadEway(); }} />}
       {pay && <QuickPay d={pay} onClose={() => setPay(null)} onDone={() => { void load(); if (linked) void sales.get(s.team.id, linked.id).then(setLinked, () => undefined); }} />}
       {refunding && <QuickPay d={d} refund={refundable} onClose={() => setRefunding(false)} onDone={() => { loadRefundable(); void load(); }} />}
       {share && <Share d={d} onClose={() => setShare(false)} />}

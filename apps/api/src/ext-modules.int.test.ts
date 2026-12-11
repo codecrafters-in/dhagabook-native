@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { gstinCheckChar, type AttendanceGrid, type EInvoiceList, type EmployeeList, type EWayBillList, type Gstr1, type Gstr3b, type HsnSummary, type PayrollView } from "@dhagabook/shared";
+import { gstinCheckChar, type AttendanceGrid, type EInvoiceList, type EmployeeList, type EWayBillList, type EWayPartA, type Gstr1, type Gstr3b, type HsnSummary, type PayrollView } from "@dhagabook/shared";
 import { bootApi, type TestApi } from "./testing/api";
 
 let api: TestApi;
@@ -409,5 +409,71 @@ describe("Shop attendance link: name + PIN + selfie, no account", () => {
     expect((await api.call("GET", `/public/punch/${key2}`)).status).toBe(200);
     expect((await call("DELETE", "/punch-link")).status).toBe(204);
     expect((await api.call("GET", `/public/punch/${key2}`)).status).toBe(404);
+  });
+});
+
+describe("e-Way bill Part A JSON and saving the portal's bill number", () => {
+  let intra: string, inter: string, urp: string, d1: string, d2: string, d3: string;
+  beforeAll(async () => {
+    expect((await call("PUT", "/company", { legalName: "Aura Textiles", gstin: gstin("27AABCU9603R1Z"), address: "12 Ring Road", city: "Mumbai", state: "Maharashtra", pincode: "400003" })).status).toBe(200);
+    const sizes = (await call("GET", "/masters/sizes")).body as { id: string }[];
+    const godown = (await call("GET", "/masters/godowns")).body[0].id;
+    const v = (await call("POST", "/products", { designNo: "PA-1", name: "Part A cloth", hsn: "5208", sizeIds: [sizes[0]!.id] })).body.variants[0].id as string;
+    await call("POST", "/stock/adjust", { godownId: godown, lines: [{ variantId: v, qty: 1000 }] });
+    const party = async (name: string, extra: object) => (await call("POST", "/parties", { name, kinds: ["customer"], phone: `91${Math.floor(10000000 + Math.random() * 89999999)}`, ...extra })).body.id as string;
+    const inState = await party("Local Buyer", { gstin: gstin("27AAACL1234A1Z"), stateCode: "27", address: "5 Market Road", city: "Pune", pincode: "411001" });
+    const outState = await party("Gujarat Buyer", { gstin: gstin("24AAACG1234A1Z"), stateCode: "24", city: "Surat", pincode: "395002" });
+    const walkin = await party("Unregistered Buyer", { city: "Nashik", pincode: "422001" });
+    const inv = async (p: string, lines: object[]) => (await call("POST", "/sales/invoices", { partyId: p, godownId: godown, lines })).body.id as string;
+    d1 = await inv(inState, [{ variantId: v, qty: 10, rate: 1000, taxPct: 12 }, { variantId: v, qty: 5, rate: 333.33, taxPct: 5 }]);
+    d2 = await inv(outState, [{ variantId: v, qty: 10, rate: 1000, taxPct: 12 }]);
+    d3 = await inv(walkin, [{ variantId: v, qty: 2, rate: 500, taxPct: 5 }]);
+    intra = (await call("POST", "/e-way-bills", { docId: d1, vehicleNo: "gj 05 ab 4412", distanceKm: 120 })).body.id;
+    inter = (await call("POST", "/e-way-bills", { docId: d2, transporterId: vendorParty })).body.id;
+    urp = (await call("POST", "/e-way-bills", { docId: d3 })).body.id;
+  });
+  const one = async (id: string, t: { token: string; teamId?: string } = o) => (await call<EWayPartA>("GET", `/e-way-bills/${id}/part-a`, undefined, t));
+  it("intra-state splits tax in halves and the item amounts tie to the invoice", async () => {
+    const r = await one(intra);
+    expect(r.status).toBe(200);
+    expect(r.body.version).toBe("1.0.0621");
+    const b = r.body.billLists[0]!;
+    expect(b).toMatchObject({ supplyType: "O", docType: "INV", fromGstin: gstin("27AABCU9603R1Z"), userGstin: gstin("27AABCU9603R1Z"), fromPincode: 400003, toPincode: 411001, fromStateCode: 27, toStateCode: 27, toGstin: gstin("27AAACL1234A1Z"), transDistance: "120", vehicleNo: "GJ05AB4412", vehicleType: "R", transMode: 1, transType: 1 });
+    expect(b.docDate).toMatch(/^\d\d\/\d\d\/\d{4}$/);
+    expect(b.itemList[0]).toMatchObject({ hsnCode: 5208, qtyUnit: expect.any(String), cgstRate: 6, sgstRate: 6, igstRate: 0, taxableAmount: 10000 });
+    expect(b.itemList[1]).toMatchObject({ cgstRate: 2.5, sgstRate: 2.5, igstRate: 0 });
+    expect(b.itemList.reduce((s, i) => s + i.taxableAmount, 0)).toBeCloseTo(b.totalValue, 2);
+    expect(b.igstValue).toBe(0);
+    expect(Math.abs(b.totalValue + b.cgstValue + b.sgstValue + b.igstValue - b.totInvValue)).toBeLessThan(1);
+  });
+  it("inter-state uses IGST, and Part B fields are left out without a vehicle", async () => {
+    const b = (await one(inter)).body.billLists[0]!;
+    expect(b).toMatchObject({ toStateCode: 24, fromStateCode: 27, totalValue: 10000, igstValue: 1200, cgstValue: 0, sgstValue: 0, totInvValue: 11200 });
+    expect(b.itemList[0]).toMatchObject({ igstRate: 12, cgstRate: 0, sgstRate: 0 });
+    expect(b).not.toHaveProperty("vehicleNo");
+    expect(b).not.toHaveProperty("vehicleType");
+  });
+  it("an unregistered customer goes as URP", async () => {
+    const b = (await one(urp)).body.billLists[0]!;
+    expect(b.toGstin).toBe("URP");
+    expect(b.toPlace).toBe("Nashik");
+  });
+  it("bulk ids give one file with many bills; an unknown or foreign id is 404", async () => {
+    const r = await call<EWayPartA>("GET", `/e-way-bills/part-a?ids=${intra},${inter}`);
+    expect(r.body.billLists.map((b) => b.docNo)).toHaveLength(2);
+    expect((await call("GET", `/e-way-bills/part-a?ids=${intra},00000000-0000-4000-8000-000000000000`)).status).toBe(404);
+    expect((await call("GET", `/e-way-bills/part-a?ids=${intra}`, undefined, other)).status).toBe(404);
+    expect((await call("GET", "/e-way-bills/part-a")).status).toBe(400);
+    expect((await one(intra, other)).status).toBe(404);
+  });
+  it("saving the portal number validates it, activates the bill, and it can be marked done", async () => {
+    expect((await call("POST", `/e-way-bills/${intra}/number`, { billNo: "123", validTill: "2026-12-20" })).status).toBe(400);
+    expect((await call("POST", `/e-way-bills/${intra}/number`, { billNo: "291005551234", validTill: "2026-12-20", vehicleNo: "mh 12 ab 1" }, other)).status).toBe(404);
+    expect((await call("POST", `/e-way-bills/${intra}/number`, { billNo: "291005551234", validTill: "2026-12-20", vehicleNo: "mh 12 ab 1" })).status).toBe(200);
+    const row = (await call<EWayBillList>("GET", "/e-way-bills")).body.rows.find((r) => r.id === intra)!;
+    expect(row).toMatchObject({ status: "active", billNo: "291005551234", vehicleNo: "MH 12 AB 1" });
+    expect(row.validTill?.startsWith("2026-12-20")).toBe(true);
+    expect((await call("POST", `/e-way-bills/${intra}/done`)).status).toBe(200);
+    expect((await call<EWayBillList>("GET", "/e-way-bills")).body.rows.find((r) => r.id === intra)!.status).toBe("done");
   });
 });
