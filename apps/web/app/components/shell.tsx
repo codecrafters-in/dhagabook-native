@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import type { Module } from "@dhagabook/shared";
 import { parties as partiesApi, teams as teamsApi } from "../lib/api";
 import { useSession, type Session } from "../app/session";
-import { Ico, usePop } from "./ds";
+import { Btn, Ico, Input, usePop } from "./ds";
+import { Modal } from "./acct-ui";
 import type { IconName } from "./icons";
 
 /** The menu, exactly as in the design (Dashboard.dc.html). `mod` gates the entry by role; the API refuses the same requests anyway. */
@@ -158,23 +159,49 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
 
 /**
  * A quiet switch for the owner, on purpose with no menu item and no wording, so nobody looking at the screen learns that a second book exists:
- * press Ctrl+Alt+H, or press and hold the logo for two seconds. It flips the cash book (CH) on or off for the whole team and only says "Saved".
+ * press Ctrl+Alt+H, or press and hold the logo for two seconds. A small box asks for the owner's code (the first time it asks to make one), so a
+ * stray key press changes nothing. It flips the cash book (CH) on or off for the whole team and only says "Saved".
  */
 export function QuietSwitch({ session }: { session: Session }) {
-  const [note, setNote] = useState(false);
+  const [ask, setAsk] = useState<{ hasCode: boolean; on: boolean } | null>(null), [note, setNote] = useState(false);
+  const [code, setCode] = useState(""), [again, setAgain] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false), [change, setChange] = useState(false), [next, setNext] = useState("");
   useEffect(() => {
     if (session.team.role !== "owner") return;
-    let busy = false, timer: ReturnType<typeof setTimeout> | undefined, held = false;
-    const flip = () => {
-      if (busy) return; busy = true;
-      void teamsApi.setBooks(session.team.id, !session.team.ch).then(() => session.reload()).then(() => { setNote(true); setTimeout(() => setNote(false), 1500); }).finally(() => { busy = false; });
-    };
-    const key = (e: KeyboardEvent) => { if (e.ctrlKey && e.altKey && e.code === "KeyH") { e.preventDefault(); flip(); } };
-    const down = (e: PointerEvent) => { if ((e.target as HTMLElement).closest(".brand .lg")) { held = false; timer = setTimeout(() => { held = true; flip(); }, 2000); } };
+    let timer: ReturnType<typeof setTimeout> | undefined, held = false;
+    const open = () => { void teamsApi.books(session.team.id).then((b) => { setCode(""); setAgain(""); setNext(""); setErr(""); setChange(false); setAsk({ hasCode: b.hasCode, on: b.chEnabled }); }, () => undefined); };
+    const key = (e: KeyboardEvent) => { if (e.ctrlKey && e.altKey && e.code === "KeyH") { e.preventDefault(); open(); } };
+    const down = (e: PointerEvent) => { if ((e.target as HTMLElement).closest(".brand .lg")) { held = false; timer = setTimeout(() => { held = true; open(); }, 2000); } };
     const up = () => { if (timer) clearTimeout(timer); };
     const click = (e: MouseEvent) => { if (held && (e.target as HTMLElement).closest(".brand")) { e.preventDefault(); e.stopPropagation(); held = false; } };
     document.addEventListener("keydown", key); document.addEventListener("pointerdown", down); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up); document.addEventListener("click", click, true);
     return () => { document.removeEventListener("keydown", key); document.removeEventListener("pointerdown", down); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up); document.removeEventListener("click", click, true); if (timer) clearTimeout(timer); };
-  }, [session]);
-  return note ? <p role="status" style={{ position: "fixed", insetInline: 0, bottom: 20, margin: "0 auto", width: "fit-content", background: "#16302A", color: "#fff", padding: "8px 16px", borderRadius: 999, zIndex: 60 }}>Saved</p> : null;
+  }, [session.team.id, session.team.role]);
+  async function go() {
+    if (!ask) return;
+    if (!ask.hasCode && (code.length < 4 || code !== again)) return setErr(code.length < 4 ? "Use at least 4 characters." : "The two codes do not match.");
+    if (change && next.length < 4) return setErr("Use at least 4 characters.");
+    setBusy(true); setErr("");
+    try {
+      const body = !ask.hasCode ? { chEnabled: !ask.on, newCode: code } : change ? { code, newCode: next } : { chEnabled: !ask.on, code };
+      const r = await teamsApi.setBooks(session.team.id, body);
+      if (r.error) { setErr(r.error); setBusy(false); return; }
+      setAsk(null); setBusy(false); await session.reload(); setNote(true); setTimeout(() => setNote(false), 1500);
+    } catch { setErr("Could not save. Try again."); setBusy(false); }
+  }
+  return (
+    <>
+      {ask && (
+        <Modal title={ask.hasCode ? (change ? "Change code" : "Enter code") : "Set a code"} onClose={() => setAsk(null)} footer={<><Btn kind="secondary" onClick={() => setAsk(null)}>Cancel</Btn><Btn busy={busy} onClick={() => void go()}>OK</Btn></>}>
+          <form onSubmit={(e) => { e.preventDefault(); void go(); }} className="stack" style={{ gap: 10 }}>
+            <Input label={ask.hasCode ? (change ? "Current code" : "Code") : "New code"} type="password" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
+            {!ask.hasCode && <Input label="Type it again" type="password" autoComplete="off" value={again} onChange={(e) => setAgain(e.target.value)} />}
+            {change && <Input label="New code" type="password" autoComplete="off" value={next} onChange={(e) => setNext(e.target.value)} />}
+            {err && <p className="err" role="alert" style={{ margin: 0 }}>{err}</p>}
+            {ask.hasCode && !change && <button type="button" className="lnk" onClick={() => { setChange(true); setErr(""); }}>Change code</button>}
+            <button type="submit" hidden />
+          </form>
+        </Modal>)}
+      {note && <p role="status" style={{ position: "fixed", insetInline: 0, bottom: 20, margin: "0 auto", width: "fit-content", background: "#16302A", color: "#fff", padding: "8px 16px", borderRadius: 999, zIndex: 60 }}>Saved</p>}
+    </>
+  );
 }

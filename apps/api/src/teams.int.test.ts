@@ -14,8 +14,26 @@ describe("teams", () => {
     expect((await api.call("PUT", `/teams/${o.teamId}/books`, { token: m.token, body: { chEnabled: false } })).status).toBe(403);
     expect((await api.call("PUT", `/teams/${o.teamId}/books`, { token: o.token, body: { chEnabled: false } })).status).toBe(200);
     expect(await ch()).toBe(false);
-    expect((await api.call("GET", `/teams/${o.teamId}/books`, { token: o.token })).body).toEqual({ chEnabled: false });
+    expect((await api.call("GET", `/teams/${o.teamId}/books`, { token: o.token })).body).toEqual({ chEnabled: false, hasCode: false });
     expect((await api.call("PUT", `/teams/${o.teamId}/books`, { token: o.token, body: { chEnabled: true } })).status).toBe(200);
+    expect(await ch()).toBe(true);
+  });
+
+  it("once a code is set, every switch needs it; wrong codes are counted and lock after 5; the code can be changed", async () => {
+    const o = await api.newOwner("chcode");
+    const put = (body: object) => api.call<{ chEnabled: boolean; hasCode: boolean; error?: string }>("PUT", `/teams/${o.teamId}/books`, { token: o.token, body });
+    const ch = async () => (await api.call<TeamSummary>("GET", `/teams/${o.teamId}`, { token: o.token })).body.ch;
+    expect((await put({ chEnabled: false, newCode: "abc" })).status).toBe(400);                       // too short
+    expect((await put({ chEnabled: false, newCode: "1234" })).body).toEqual({ chEnabled: false, hasCode: true });
+    expect(await ch()).toBe(false);
+    expect((await put({ chEnabled: true })).body.error).toBe("Wrong code.");                           // no code given
+    expect(await ch()).toBe(false);                                                                    // an accident changes nothing
+    expect((await put({ chEnabled: true, code: "nope" })).body.error).toBe("Wrong code.");
+    expect((await put({ chEnabled: true, code: "1234" })).body).toEqual({ chEnabled: true, hasCode: true });
+    expect((await put({ code: "1234", newCode: "9876" })).body).toEqual({ chEnabled: true, hasCode: true }); // change the code
+    expect((await put({ chEnabled: false, code: "1234" })).body.error).toBe("Wrong code.");               // the old one no longer works
+    for (let i = 0; i < 4; i++) await put({ chEnabled: false, code: "x" });
+    expect((await put({ chEnabled: false, code: "9876" })).body.error).toMatch(/Try again in 15 minutes/);  // locked, even with the right code
     expect(await ch()).toBe(true);
   });
 

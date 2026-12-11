@@ -5,6 +5,9 @@ export const ROLES = ["owner", "manager", "salesperson", "accountant", "staff", 
 export type Role = (typeof ROLES)[number];
 export const RoleSchema = z.enum(ROLES);
 
+/** Switching the CH book needs the owner's code once one is set. `newCode` sets it the first time or changes it. */
+export const BooksSwitchSchema = z.object({ chEnabled: z.boolean().optional(), code: z.string().max(40).optional(), newCode: z.string().min(4, "Use at least 4 characters").max(40).optional() });
+export interface BooksState { chEnabled: boolean; hasCode: boolean; error?: string }
 export const CreateTeamSchema = z.object({ name: z.string().trim().min(2).max(100) });
 export const InviteSchema = z.object({ email: EmailSchema, role: RoleSchema.exclude(["owner", "employee"]).default("staff") });
 export const AcceptInviteSchema = z.object({ token: z.string().min(20).max(200) });

@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException, GoneException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import type { MemberInfo, PendingInvite, Role, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { BooksState, MemberInfo, PendingInvite, Role, TeamSummary, TokenPair } from "@dhagabook/shared";
 import { AuthService } from "../auth/auth.service";
-import { randomToken, sha256 } from "../auth/crypto";
+import { hashPassword, randomToken, sha256, verifyPassword } from "../auth/crypto";
 import { MAILER, type Mailer } from "../auth/mailer";
 import { Db } from "../db/db.service";
 import type { AuthInfo } from "../auth/auth.guard";
@@ -42,16 +42,33 @@ export class TeamsService {
   }
 
   /** Owner only: show or hide the CH (second) book for the whole team. Hidden rows stay in the database. */
-  async setBooks(a: AuthInfo, id: string, chEnabled: boolean): Promise<{ chEnabled: boolean }> {
+  /**
+   * Switch the CH book, or set or change the code that guards it. Once a code exists, every change needs it. A wrong code is answered with an
+   * error field (not an exception), so the failed-try counter is saved and 5 wrong tries lock it for 15 minutes.
+   */
+  async switchBooks(a: AuthInfo, id: string, b: { chEnabled?: boolean; code?: string; newCode?: string }): Promise<BooksState> {
     const t = await this.get(a, id);
     if (t.role !== "owner") throw new ForbiddenException("Only the owner can change this");
-    await this.db.q("UPDATE teams SET ch_enabled = $2 WHERE id = $1", [id, chEnabled]);
-    return { chEnabled };
+    const c = await this.db.one<{ ch_enabled: boolean; ch_code_hash: string | null; locked: boolean }>("SELECT ch_enabled, ch_code_hash, coalesce(ch_code_locked_until > now(), false) AS locked FROM teams WHERE id = $1", [id]);
+    if (!c) throw new NotFoundException();
+    const state = (e?: string): BooksState => ({ chEnabled: c.ch_enabled, hasCode: !!c.ch_code_hash, ...(e ? { error: e } : {}) });
+    if (c.ch_code_hash) {
+      if (c.locked) return state("Too many wrong codes. Try again in 15 minutes.");
+      if (!b.code || !(await verifyPassword(c.ch_code_hash, b.code))) {
+        await this.db.q("UPDATE teams SET ch_code_failed = ch_code_failed + 1, ch_code_locked_until = CASE WHEN ch_code_failed + 1 >= 5 THEN now() + interval '15 minutes' ELSE ch_code_locked_until END WHERE id = $1", [id]);
+        return state("Wrong code.");
+      }
+    }
+    const hash = b.newCode ? await hashPassword(b.newCode) : c.ch_code_hash;
+    const on = b.chEnabled ?? c.ch_enabled;
+    await this.db.q("UPDATE teams SET ch_enabled = $2, ch_code_hash = $3, ch_code_failed = 0, ch_code_locked_until = NULL WHERE id = $1", [id, on, hash]);
+    return { chEnabled: on, hasCode: !!hash };
   }
 
-  async books(a: AuthInfo, id: string): Promise<{ chEnabled: boolean }> {
+  async books(a: AuthInfo, id: string): Promise<BooksState> {
     await this.get(a, id);
-    return { chEnabled: !!(await this.db.one<{ c: boolean }>("SELECT ch_enabled AS c FROM teams WHERE id = $1", [id]))?.c };
+    const r = await this.db.one<{ c: boolean; h: boolean }>("SELECT ch_enabled AS c, ch_code_hash IS NOT NULL AS h FROM teams WHERE id = $1", [id]);
+    return { chEnabled: !!r?.c, hasCode: !!r?.h };
   }
 
   async switchTo(a: AuthInfo, id: string): Promise<TokenPair> {
