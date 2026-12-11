@@ -604,3 +604,12 @@ test("a quotation can carry the CH share from the start: it shows two bills (GST
   await page.getByRole("button", { name: "Save quotation" }).click();
   await expect.poll(() => posted).toMatchObject({ chPercent: 40 });
 });
+
+test("a split sale: the GST invoice page offers the CH bill, with Receive payment on it", async ({ page }) => {
+  await boot(page, true);
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: { ...full(), pairId: "d2" } }));
+  await page.route("**/teams/t1/sales/docs/d2", (r) => r.fulfill({ json: { ...full(), id: "d2", number: "CHB-0007", book: "ch", status: "confirmed", total: 4000, outstanding: 4000, paid: 0, pairId: "d1" } }));
+  await page.goto("/app/invoices/d1");
+  await expect(page.getByRole("button", { name: /Receive payment on CH bill/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Open the CH bill CHB-0007/ })).toBeVisible();
+});
