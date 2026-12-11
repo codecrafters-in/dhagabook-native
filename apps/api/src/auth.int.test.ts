@@ -111,7 +111,11 @@ describe("sessions (S1-TC-04)", () => {
     const first = u.tokens;
     const second = (await api.call<TokenPair>("POST", "/auth/refresh", { body: { refreshToken: first.refreshToken } })).body;
     expect(second.refreshToken).not.toBe(first.refreshToken);
-    expect((await api.call("POST", "/auth/refresh", { body: { refreshToken: first.refreshToken } })).status).toBe(401); // replay
+    // Two tabs using the same token a moment apart is not theft: the session carries on.
+    const twin = await api.call<TokenPair>("POST", "/auth/refresh", { body: { refreshToken: first.refreshToken } });
+    expect(twin.status).toBe(200);
+    await db.query("UPDATE refresh_sessions SET revoked_at = now() - interval '1 hour' WHERE revoked_at IS NOT NULL AND user_id = (SELECT id FROM users WHERE email = $1)", [u.email]);
+    expect((await api.call("POST", "/auth/refresh", { body: { refreshToken: first.refreshToken } })).status).toBe(401); // a late replay is treated as theft
     expect((await api.call("POST", "/auth/refresh", { body: { refreshToken: second.refreshToken } })).status).toBe(401); // family revoked
     expect((await api.call("GET", "/auth/me", { token: second.accessToken })).status).toBe(401);
   });

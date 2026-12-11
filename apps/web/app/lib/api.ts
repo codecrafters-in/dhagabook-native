@@ -47,11 +47,21 @@ function refresh(): Promise<TokenPair | null> {
   refreshing ??= (async () => {
     const t = tokens.get();
     if (!t) return null;
-    try {
-      const n = await parse<TokenPair>(await raw("/auth/refresh", { method: "POST", body: JSON.stringify({ refreshToken: t.refreshToken }) }));
-      tokens.set(n);
-      return n;
-    } catch { tokens.clear(); return null; }
+    const run = async (): Promise<TokenPair | null> => {
+      const now = tokens.get();
+      if (!now) return null;
+      // Another tab may have refreshed while this one waited its turn: use what it stored instead of spending the old token again.
+      if (now.refreshToken !== t.refreshToken) return now;
+      try {
+        const n = await parse<TokenPair>(await raw("/auth/refresh", { method: "POST", body: JSON.stringify({ refreshToken: now.refreshToken }) }));
+        tokens.set(n);
+        return n;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) tokens.clear(); // only a real rejection signs the person out, not a dropped connection
+        return null;
+      }
+    };
+    return typeof navigator !== "undefined" && navigator.locks ? navigator.locks.request("dhagabook-refresh", run) : run();
   })().finally(() => { refreshing = null; });
   return refreshing;
 }

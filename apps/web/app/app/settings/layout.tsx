@@ -21,7 +21,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
         {SET_GROUPS.map((g) => (
           <div key={g.title} style={{ display: "contents" }}>
             <h3>{g.title}</h3>
-            {g.items.filter((i) => ok(i.need) && (i.k !== "books" || s.team.ch)).map((i) => (
+            {g.items.filter((i) => ok(i.need) && i.k !== "books").map((i) => (
               <Link key={i.k} href={itemHref(i)} aria-current={path === itemHref(i) ? "page" : undefined}><Ico n={i.icon} size={18} />{i.label}</Link>
             ))}
           </div>
