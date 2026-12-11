@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { Ico } from "../../components/ds";
 import { useSession } from "../session";
@@ -8,15 +8,18 @@ import { itemHref, SET_GROUPS } from "./nav";
 
 export default function SettingsLayout({ children }: { children: ReactNode }) {
   const s = useSession();
-  const path = usePathname();
+  const path = usePathname(), r = useRouter();
   const any = s.can("settings", "view") || s.can("masters", "edit");
   if (!any) return <div className="ph"><div className="ph-t"><h1>Settings</h1></div><p className="muted" role="alert">You do not have access to settings.</p></div>;
-  if (path === "/app/settings") return <>{children}</>; // the hub has no side list
+  if (path === "/app/settings") return <>{children}</>; // sends the person to the first page
   const ok = (need?: string) => !need || s.can(need as "settings", "view");
   const cur = SET_GROUPS.flatMap((g) => g.items).find((i) => path === itemHref(i));
   return (
     <div className="set-wrap">
-      <div className="set-back"><Link href="/app/settings"><Ico n="chevron" size={18} />Settings</Link>{cur && <b>{cur.label}</b>}</div>
+      <label className="set-pick"><span>Section</span>
+        <select aria-label="Settings section" value={cur ? itemHref(cur) : ""} onChange={(e) => r.push(e.target.value)}>
+          {SET_GROUPS.map((g) => <optgroup key={g.title} label={g.title}>{g.items.filter((i) => ok(i.need)).map((i) => <option key={i.k} value={itemHref(i)}>{i.label}</option>)}</optgroup>)}
+        </select></label>
       <nav className="set-nav" aria-label="Settings sections">
         {SET_GROUPS.map((g) => (
           <div key={g.title} style={{ display: "contents" }}>

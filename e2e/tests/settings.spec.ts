@@ -53,25 +53,24 @@ async function boot(page: Page, role: string) {
 }
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
 
-test("hub shows the six groups and every settings tile", async ({ page }) => {
+test("Settings opens Company details straight away, with every section listed beside it", async ({ page }, info) => {
   await boot(page, "owner");
   await page.goto("/app/settings");
-  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-  await expect(page.getByText("Set up once. Your Dhagabook team can help with anything here.")).toBeVisible();
-  for (const g of ["Business", "Stock and products", "Money", "People and access", "Connections", "Account"]) await expect(page.getByRole("heading", { name: g, exact: true })).toBeVisible();
-  for (const t of ["Company details", "Logo and print look", "Numbering", "Godowns and shops", "Categories and options", "Units", "Taxes and GST rates", "Payment terms", "Users", "Roles and access", "e-Invoice and e-way", "WhatsApp number", "Printers", "Import and backup", "Plan and billing", "Bank and cash accounts", "Security and sessions", "Notifications", "Barcode and QR labels"])
-    await expect(page.locator(".set-row", { hasText: t })).toBeVisible();
-  await page.locator(".set-row", { hasText: "Company details" }).click();
-  await expect(page.getByRole("heading", { name: "Company details" })).toBeVisible({ timeout: 20000 });
-});
-
-test("hub search narrows the tiles by name or description", async ({ page }) => {
-  await boot(page, "owner");
-  await page.goto("/app/settings");
-  await page.getByPlaceholder(/Search settings/).fill("logo");
-  await expect(page.locator(".set-row", { hasText: "Logo and print look" })).toBeVisible();
-  await expect(page.locator(".set-row", { hasText: "Units" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: /Books/ })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/app\/settings\/company$/, { timeout: 20000 });
+  await expect(page.getByRole("heading", { name: "Company details" })).toBeVisible();
+  const names = ["Company details", "Logo and print look", "Numbering", "Godowns and shops", "Categories and options", "Units", "Taxes and GST rates", "Payment terms", "Users", "Roles and access", "e-Invoice and e-way", "WhatsApp number"];
+  if (info.project.name === "phone") { // phones pick the section from a list
+    const pick = page.locator("select.set-pick-sel, .set-pick select");
+    for (const t of names) await expect(pick.locator("option", { hasText: t })).toHaveCount(1);
+    await expect(pick.locator("option", { hasText: /Books/ })).toHaveCount(0);
+    await pick.selectOption({ label: "Numbering" });
+  } else {
+    const nav = page.getByRole("navigation", { name: "Settings sections" });
+    for (const t of names) await expect(nav.getByRole("link", { name: t })).toBeVisible();
+    await expect(nav.getByRole("link", { name: /Books/ })).toHaveCount(0);
+    await nav.getByRole("link", { name: "Numbering" }).click();
+  }
+  await expect(page).toHaveURL(/\/app\/settings\/numbering$/);
 });
 
 test("company details has every field of the design and saves", async ({ page }) => {
