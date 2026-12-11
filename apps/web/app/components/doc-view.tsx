@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { DOC_TEMPLATE, GST_STATES, templateVarCount, whatsappLink, whatsappNumber, type WhatsappTemplate, type Company, type DocKind, type SalesDoc } from "@dhagabook/shared";
+import { DOC_TEMPLATE, GST_STATES, r2, splitAmount, templateVarCount, whatsappLink, whatsappNumber, type WhatsappTemplate, type Company, type DocKind, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, sales, settings, whatsapp } from "../lib/api";
 import { Btn, Card, LinkBtn, PageHead, Sel, Input, Area, Ico, SkelBlock } from "./ds";
 import { CancelDialog } from "./cancel-dialog";
@@ -228,6 +228,11 @@ function Inner({ kind }: { kind: DocKind }) {
         <Paper d={d} co={co} />
         <div className="sl-side">
           <Card title="Status"><div className="sl-rows">{status.map(([k, v]) => <div className="tr" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div></Card>
+          {(d.kind === "quotation" || d.kind === "order") && d.chPercent ? (() => { const sp = splitAmount(d.subtotal, d.chPercent), gstBill = r2(sp.gst + d.tax * (sp.gst / (d.subtotal || 1))); return (
+            <Card title="Two bills" sub={`${100 - d.chPercent}% GST and ${d.chPercent}% CH`}><div className="sl-rows">
+              <div className="tr"><span>GST bill (with tax)</span><strong data-testid="gst-bill">{rs2(gstBill)}</strong></div>
+              <div className="tr"><span>CH bill (no tax)</span><strong data-testid="ch-bill">{rs2(sp.ch)}</strong></div>
+              <p className="hint" style={{ margin: 0 }}>The invoice made from this {d.kind} is the GST bill only. The CH part stays here as a plain figure.</p></div></Card>); })() : null}
           <Card title="Next steps">
             <div className="stack" style={{ gap: 10 }}>
               {d.kind === "invoice" && live && d.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(d)}>Receive payment</Btn>}
@@ -238,7 +243,7 @@ function Inner({ kind }: { kind: DocKind }) {
               {d.kind === "bill" && live && s.can("purchase", "create") && <LinkBtn kind="secondary" href={`/app/debit-notes/new?bill=${d.id}`}>Make debit note</LinkBtn>}
               {d.kind === "quotation" && d.status === "draft" && s.can("sales", "create") && <><Btn busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and invoice</Btn><Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.convert(s.team.id, d.id, {}, key.current), true)}>Convert to order only</Btn></>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && godowns.length > 1 && <Sel label="Goods leave from" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}
-              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && <Btn busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Invoice and deliver{d.chPercent ? " (with CH bill)" : ""}</Btn>}
+              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && <Btn busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Invoice and deliver{d.chPercent ? " (GST bill)" : ""}</Btn>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "edit") && <Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.fulfil(s.team.id, d.id, d.fulfil === "delivered" ? "to_pack" : "delivered"))}>{d.fulfil === "delivered" ? "Undo delivered" : "Mark delivered, done"}</Btn>}
               {d.kind === "order" && linked && <>
                 {linked.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(linked)}>Receive payment {rs(linked.outstanding)}</Btn>}

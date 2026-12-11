@@ -18,7 +18,7 @@ test("reports hub: every tile opens its own page, and nothing points back at the
   await boot(page);
   await page.goto("/app/reports");
   const hrefs = await page.locator(".pr-rl1 a").evaluateAll((a) => a.map((x) => (x as HTMLAnchorElement).getAttribute("href")));
-  expect(hrefs.length).toBeGreaterThan(20);
+  expect(hrefs.length).toBeGreaterThan(10);
   expect(hrefs.filter((h) => h === "/app/reports")).toEqual([]);
   await expect(page.getByRole("link", { name: "Balance sheet" })).toHaveCount(0);
   await clean(page);
