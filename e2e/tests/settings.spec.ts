@@ -59,7 +59,7 @@ test("hub shows the six groups and every settings tile", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
   await expect(page.getByText("Set up once. Your Dhagabook team can help with anything here.")).toBeVisible();
   for (const g of ["Business", "Stock and products", "Money", "People and access", "Connections", "Account"]) await expect(page.getByRole("heading", { name: g, exact: true })).toBeVisible();
-  for (const t of ["Company details", "Logo and print look", "Numbering", "Godowns and shops", "Categories and options", "Units", "Taxes and GST rates", "Payment terms", "Users", "Roles and access", "e-Invoice and e-way", "WhatsApp number", "Printers", "Import and backup", "Plan and billing", "Bank and cash accounts", "Security and sessions", "Notifications", "Barcode and QR labels", "Books (CH)"])
+  for (const t of ["Company details", "Logo and print look", "Numbering", "Godowns and shops", "Categories and options", "Units", "Taxes and GST rates", "Payment terms", "Users", "Roles and access", "e-Invoice and e-way", "WhatsApp number", "Printers", "Import and backup", "Plan and billing", "Bank and cash accounts", "Security and sessions", "Notifications", "Barcode and QR labels"])
     await expect(page.locator(".set-tile", { hasText: t })).toBeVisible();
   await page.locator(".set-tile", { hasText: "Company details" }).click();
   await expect(page.getByRole("heading", { name: "Company details" })).toBeVisible({ timeout: 20000 });

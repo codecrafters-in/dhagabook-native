@@ -81,13 +81,23 @@ test("W7 every WhatsApp page has the same menu, so you can go back and across in
   await clean(page);
 });
 
-test("owner can hide and show the cash book (CH) from the account menu in one click", async ({ page }) => {
+test("owner flips the cash book (CH) with a quiet shortcut: no menu item, nothing says cash, only Saved; Settings hides the CH page when it is off", async ({ page }) => {
   await boot(page);
   let body = "";
   await page.route("**/teams", (r) => r.fulfill({ json: [{ id: "t1", name: "Asha Textiles", role: "owner", ch: true, chManager: true }] }));
   await page.route("**/teams/t1/books", (r) => { body = r.request().postData() ?? ""; return r.fulfill({ json: { chEnabled: false } }); });
   await page.goto("/app");
   await page.getByRole("button", { name: /account menu/ }).click();
-  await page.getByRole("menuitem", { name: "Hide cash book (CH)" }).click();
+  await expect(page.getByRole("menuitem", { name: /cash|CH/i })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+Alt+h");
   await expect.poll(() => body).toContain("false");
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+});
+
+test("with the cash book off, Settings does not list Books (CH)", async ({ page }) => {
+  await boot(page);
+  await page.goto("/app/settings");
+  await expect(page.getByRole("link", { name: "Company details" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Books/ })).toHaveCount(0);
 });

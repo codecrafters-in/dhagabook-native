@@ -102,7 +102,6 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ id: string; name: string; sub: string }[]>([]);
   const search = usePop(), neu = usePop(), bell = usePop(), user = usePop();
-  const [chBusy, setChBusy] = useState(false);
   useEffect(() => {
     if (q.trim().length < 2 || !s.can("parties", "view")) { setHits([]); return; }
     const ac = new AbortController();
@@ -146,7 +145,6 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
             <Link href="/app/profile" onClick={() => user.setOpen(false)}><Ico n="user" size={18} />My profile</Link>
             <Link href="/app/settings" onClick={() => user.setOpen(false)}><Ico n="settings" size={18} />Settings</Link>
             <Link href="/app/team" onClick={() => user.setOpen(false)}><Ico n="users" size={18} />Team</Link>
-            {session.team.role === "owner" && <button type="button" className="pi" role="menuitem" disabled={chBusy} onClick={() => { setChBusy(true); void teamsApi.setBooks(session.team.id, !session.team.ch).then(() => session.reload()).finally(() => { setChBusy(false); user.setOpen(false); }); }}><Ico n="eye" size={18} />{session.team.ch ? "Hide cash book (CH)" : "Show cash book (CH)"}</button>}
             <Link href="/app/subscription" onClick={() => user.setOpen(false)}><Ico n="star" size={18} /><span className="two"><span>Plan and billing</span><small>5 users included</small></span></Link>
             <Link href="/app/whatsapp" onClick={() => user.setOpen(false)}><Ico n="help" size={18} />Help and support</Link>
             <hr />
@@ -156,4 +154,27 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
       </div>
     </header>
   );
+}
+
+/**
+ * A quiet switch for the owner, on purpose with no menu item and no wording, so nobody looking at the screen learns that a second book exists:
+ * press Ctrl+Alt+H, or press and hold the logo for two seconds. It flips the cash book (CH) on or off for the whole team and only says "Saved".
+ */
+export function QuietSwitch({ session }: { session: Session }) {
+  const [note, setNote] = useState(false);
+  useEffect(() => {
+    if (session.team.role !== "owner") return;
+    let busy = false, timer: ReturnType<typeof setTimeout> | undefined, held = false;
+    const flip = () => {
+      if (busy) return; busy = true;
+      void teamsApi.setBooks(session.team.id, !session.team.ch).then(() => session.reload()).then(() => { setNote(true); setTimeout(() => setNote(false), 1500); }).finally(() => { busy = false; });
+    };
+    const key = (e: KeyboardEvent) => { if (e.ctrlKey && e.altKey && e.code === "KeyH") { e.preventDefault(); flip(); } };
+    const down = (e: PointerEvent) => { if ((e.target as HTMLElement).closest(".brand .lg")) { held = false; timer = setTimeout(() => { held = true; flip(); }, 2000); } };
+    const up = () => { if (timer) clearTimeout(timer); };
+    const click = (e: MouseEvent) => { if (held && (e.target as HTMLElement).closest(".brand")) { e.preventDefault(); e.stopPropagation(); held = false; } };
+    document.addEventListener("keydown", key); document.addEventListener("pointerdown", down); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up); document.addEventListener("click", click, true);
+    return () => { document.removeEventListener("keydown", key); document.removeEventListener("pointerdown", down); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up); document.removeEventListener("click", click, true); if (timer) clearTimeout(timer); };
+  }, [session]);
+  return note ? <p role="status" style={{ position: "fixed", insetInline: 0, bottom: 20, margin: "0 auto", width: "fit-content", background: "#16302A", color: "#fff", padding: "8px 16px", borderRadius: 999, zIndex: 60 }}>Saved</p> : null;
 }
