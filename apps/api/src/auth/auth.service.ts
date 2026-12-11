@@ -44,7 +44,7 @@ export class AuthService {
       }
       if (row.revoked) {
         // A rotated token was presented again: assume theft and end the whole session family.
-        await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL", [row.family_id]);
+        await this.db.q("UPDATE refresh_sessions SET revoked_at = now() - interval '1 day' WHERE family_id = $1 AND revoked_at IS NULL", [row.family_id]); // back-dated, so the two-tab grace never revives a theft-revoked session
         return "reused";
       }
       if (row.expired) return "expired";
