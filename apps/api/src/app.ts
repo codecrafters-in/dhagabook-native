@@ -9,15 +9,18 @@ import { CONFIG, type AppConfig } from "./config";
 
 export const fastifyAdapter = () => new FastifyAdapter({ trustProxy: trustProxy(), bodyLimit: 4 * 1024 * 1024 });
 
+/** Sign-in style routes (login, signup, codes, reset) get the strict limit. /auth/me and /auth/refresh run on every page load, so they use the normal API limit. */
+const strict = (url: string) => (url.startsWith("/auth") && !/^\/auth\/(me|refresh)(\?|$)/.test(url)) || url.startsWith("/public");
+
 /** Plugins shared by the real app and the test app: stricter rate limit on /auth, looser elsewhere. */
 export async function configureApp(app: NestFastifyApplication): Promise<void> {
   const cfg = app.get<AppConfig>(CONFIG);
   await app.register(rateLimit, {
-    max: (req) => (req.url.startsWith("/auth") || req.url.startsWith("/public") ? cfg.rateLimit.auth : cfg.rateLimit.other),
+    max: (req) => (strict(req.url) ? cfg.rateLimit.auth : cfg.rateLimit.other),
     timeWindow: cfg.rateLimit.windowMs,
     // Nest only maps HttpException to a status; a plain error from the plugin would become a 500.
     errorResponseBuilder: () => new HttpException("Too many requests. Slow down and try again shortly.", HttpStatus.TOO_MANY_REQUESTS),
-    keyGenerator: (req) => `${req.ip}:${req.url.startsWith("/auth") ? "auth" : req.url.startsWith("/public") ? "public" : "api"}`,
+    keyGenerator: (req) => `${req.ip}:${strict(req.url) ? (req.url.startsWith("/public") ? "public" : "auth") : "api"}`,
   });
   app.enableCors({ origin: allowedOrigins(), methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"], allowedHeaders: ["Authorization", "Content-Type", "Idempotency-Key"], maxAge: 600 });
   // The API only ever returns JSON: tell browsers not to sniff, frame, cache or run anything from it.
