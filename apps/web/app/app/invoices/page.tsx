@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { DocSummary, SalesDocItem } from "@dhagabook/shared";
+import type { DocSummary, EWayBillRow, SalesDocItem } from "@dhagabook/shared";
 import { sales } from "../../lib/api";
+import { gst } from "../../lib/ext-api";
 
 import { Kpi } from "../../components/ds";
 import { DocList, type ListCfg } from "../../components/doc-list";
@@ -14,14 +15,15 @@ export default function Invoices() {
   const s = useSession();
   const [sum, setSum] = useState<DocSummary | null>(null);
   const [cancel, setCancel] = useState<SalesDocItem | null>(null);
-  const [tick, setTick] = useState(0);
+  const [tick, setTick] = useState(0), [ew, setEw] = useState<Record<string, EWayBillRow>>({});
+  useEffect(() => { void gst.eways(s.team.id).then((l) => setEw(Object.fromEntries(l.rows.map((r) => [r.invoice, r]))), () => undefined); }, [s.team.id, tick]);
   useEffect(() => { void sales.summary(s.team.id, "invoice").then(setSum, () => undefined); }, [s.team.id, tick]);
   const cfg: ListCfg = {
     kind: "invoice", title: "Invoices", sub: "Tax invoices for business and retail customers", searchPh: "Search invoice or customer", empty: "No invoices yet. Use New invoice to make the first one.",
     newLabel: "New invoice", newHref: "/app/invoices/new", canCreate: s.can("sales", "create"), who: "customer", agents: true, allStatus: "All status",
     tabs: [{ id: "all", label: "All" }, { id: "draft", label: "Draft", drafts: true }, { id: "unpaid", label: "Unpaid", f: { pay: "unpaid" } }, { id: "paid", label: "Paid", f: { pay: "paid" } }, { id: "einv", label: "e-Invoice pending", f: { einv: "pending" } }],
     status: [{ id: "due", label: "Due", f: { pay: "unpaid" } }, { id: "part", label: "Part paid", f: { pay: "part" } }, { id: "paid", label: "Paid", f: { pay: "paid" } }, { id: "cancelled", label: "Cancelled", f: { status: "cancelled" } }],
-    head: [{ label: "Invoice" }, { label: "Date" }, { label: "Customer" }, { label: "Amount", right: true }, { label: "Payment" }, { label: "e-Invoice" }],
+    head: [{ label: "Invoice" }, { label: "Date" }, { label: "Customer" }, { label: "Amount", right: true }, { label: "Payment" }, { label: "e-Invoice" }, { label: "e-Way bill" }],
     csv: ["Invoice", "Date", "Customer", "Amount", "Payment"], csvRow: (d) => [d.number, d.date, d.partyName, d.total, d.status === "cancelled" ? "Cancelled" : d.outstanding <= 0 ? "Paid" : d.paid > 0 ? "Part paid" : "Due"],
     cells: (d) => (
       <>
@@ -29,6 +31,9 @@ export default function Invoices() {
         <td>{fmtDay(d.date)}</td><td>{d.partyName}</td><td className="r">{rs(d.total)}</td>
         <td>{d.status === "draft" ? <span className="pill grey">Draft</span> : d.status === "cancelled" ? <span className="pill red">Cancelled</span> : <PayChip d={d} />}</td>
         <td>{d.status === "draft" ? null : <EinvChip s={d.einv} />}</td>
+        <td>{d.status !== "confirmed" ? null : ew[d.number]
+          ? <Link href={`/app/e-way-bill/${ew[d.number]!.id}`} className={`pill ${ew[d.number]!.status === "cancelled" ? "grey" : ew[d.number]!.status === "draft" ? "yellow" : "green"}`}>{ew[d.number]!.status === "cancelled" ? "Cancelled" : ew[d.number]!.status === "draft" ? "Pending" : ew[d.number]!.billNo || "Made"}</Link>
+          : d.total >= 50000 ? <Link href={`/app/e-way-bill/new?doc=${d.id}`} className="pill yellow">Needed</Link> : <span className="muted">-</span>}</td>
       </>),
     kpis: (
       <div className="kpis">
@@ -44,7 +49,7 @@ export default function Invoices() {
         const draft = d.status === "draft";
         return <RowMenu items={draft ? [{ label: "Edit", href: `/app/invoices/new?draft=${d.id}` }, "-", s.can("sales", "delete") && { label: "Delete draft", danger: true, onClick: () => { if (window.confirm("Delete this draft? It cannot be brought back.")) void sales.drafts.remove(s.team.id, "invoice", d.id).then(reload); } }] : [
           { label: "View invoice", href: `/app/invoices/${d.id}` }, { label: "Duplicate", href: `/app/invoices/new?from=${d.id}` }, { label: "Print", href: `/app/invoices/${d.id}/print` },
-          d.einv === "pending" && { label: "Create e-invoice", href: "/app/e-invoice" }, d.status === "confirmed" && s.can("sales", "create") && { label: "Create e-way bill", href: `/app/e-way-bill/new?doc=${d.id}` },
+          d.einv === "pending" && { label: "Create e-invoice", href: "/app/e-invoice" }, d.status === "confirmed" && (ew[d.number] ? { label: "Open e-way bill", href: `/app/e-way-bill/${ew[d.number]!.id}` } : s.can("sales", "create") && { label: "Create e-way bill", href: `/app/e-way-bill/new?doc=${d.id}` }),
           d.status !== "cancelled" && s.can("sales", "create") && { label: "Make credit note", href: `/app/credit-notes/new?invoice=${d.id}` },
           "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Cancel invoice", danger: true, onClick: () => setCancel(d) }]} />;
       }} />
