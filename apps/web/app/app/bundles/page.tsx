@@ -110,6 +110,7 @@ export default function Bundles() {
   const [view, setView] = useState<"grid" | "list">("grid"), [q, setQ] = useState(""), [gf, setGf] = useState(""), [pf, setPf] = useState(""), [free, setFree] = useState(false);
   const [rolls, setRolls] = useState<RollRow[] | null>(null), [bundles, setBundles] = useState<BundleInfo[] | null>(null);
   const [error, setError] = useState<string>(), [done, setDone] = useState<string>();
+  const [sel, setSel] = useState<string[]>([]), [selecting, setSelecting] = useState(false), [gone, setGone] = useState<BundleInfo[] | null>(null), [busy, setBusy] = useState(false);
   const [addRoll, setAddRoll] = useState(false), [make, setMake] = useState(false), [move, setMove] = useState<{ b: BundleInfo; kind: "make" | "open" } | null>(null), [promise, setPromise] = useState<RollRow | null>(null), [to, setTo] = useState("");
   const create = s.can("stock", "create"), edit = s.can("stock", "edit");
   useEffect(() => { settings.masters(s.team.id, "godowns").then(setGodowns, () => undefined); }, [s.team.id]);
@@ -135,6 +136,14 @@ export default function Bundles() {
   const exportCsv = () => tab === "bundle"
     ? downloadCsv("bundles.csv", [["Bundle", "Product", "Pieces", "In stock"], ...shownBundles.map((b) => [b.name, b.designNo, b.items.map((i) => `${bundlePart(b, i)}x${i.qty}`).join(" "), b.onHand.reduce((a, o) => a + o.qty, 0)])])
     : downloadCsv("rolls.csv", [["Roll", "Product", "Color", "Length (m)", "Godown", "Status"], ...shownRolls.map((r) => [r.number, r.name, r.colour ?? "", r.length, r.godown, r.status])]);
+  const canDel = edit && tab === "bundle";
+  const picked = shownBundles.filter((b) => sel.includes(b.id));
+  const toggle = (id: string, on: boolean) => setSel((c) => (on ? [...c, id] : c.filter((x) => x !== id)));
+  async function confirmDelete() {
+    if (!gone) return; setBusy(true); setError(undefined);
+    try { for (const b of gone) await stock.archiveBundle(s.team.id, b.id, true); setDone(`Deleted ${gone.length === 1 ? gone[0]!.name : `${gone.length} bundles`}.`); setSel([]); setGone(null); load(); }
+    catch (e) { setError(fail(e, "Could not delete.")); setGone(null); load(); } finally { setBusy(false); }
+  }
   const gopts = [{ id: "", label: "All godowns" }, ...godowns.map((g) => ({ id: g.id, label: g.name }))];
   return (
     <>
@@ -153,15 +162,19 @@ export default function Bundles() {
           {tab !== "bundle" && <Drop label="All products" value={pf} options={[{ id: "", label: "All products" }, ...products.map(([id, n]) => ({ id, label: n }))]} onChange={setPf} active={!!pf} />}
           {tab !== "bundle" && <Drop label="Free only" value={free ? "1" : ""} options={[{ id: "", label: "All statuses" }, { id: "1", label: "Free only" }]} onChange={(v) => setFree(v === "1")} active={free} />}
         </div>
-        {tab === "bundle" && <Seg label="View" value={view} onChange={setView} items={[{ id: "grid", label: "Photo grid" }, { id: "list", label: "List" }]} />}
-        <Btn kind="secondary" icon="download" onClick={exportCsv}>Export</Btn>
+        <div style={{ marginInlineStart: "auto" }}>
+          {canDel && view === "grid" && shownBundles.length > 0 && <Btn kind="secondary" onClick={() => { setSelecting(!selecting); setSel([]); }}>{selecting ? "Done" : "Select"}</Btn>}
+          {tab === "bundle" && <Seg label="View" value={view} onChange={setView} items={[{ id: "grid", label: "Photo grid" }, { id: "list", label: "List" }]} />}
+          <Btn kind="secondary" icon="download" onClick={exportCsv}>Export</Btn>
+        </div>
       </div>
+      {canDel && (selecting || (view === "list" && picked.length > 0)) && shownBundles.length > 0 && <div className="selbar" role="status"><span><b>{picked.length}</b> selected</span><button type="button" className="lnk" onClick={() => setSel(picked.length === shownBundles.length ? [] : shownBundles.map((b) => b.id))}>{picked.length === shownBundles.length ? "Clear selection" : "Select all"}</button><span className="sp" /><Btn kind="danger" disabled={!picked.length} onClick={() => setGone(picked)}>Delete{picked.length ? ` (${picked.length})` : ""}</Btn></div>}
       {tab === "bundle" && view === "grid" ? (
         !bundles ? <div className="card"><SkelBlock /></div> : shownBundles.length === 0 ? <div className="card"><Empty>No bundles yet.</Empty></div> : (
           <div className="pcg">
             {shownBundles.map((b) => { const made = b.onHand.reduce((a, o) => a + o.qty, 0); const per = b.items.reduce((a, i) => a + i.qty, 0); return (
-              <div key={b.id} className="pcd">
-                <div className="im"><Photo src={b.thumbUrl} lqip={b.lqip} alt={`${b.name} photo`} ratio="3 / 2" /></div>
+              <div key={b.id} className="pcd" style={sel.includes(b.id) ? { borderColor: "var(--g)", boxShadow: "0 0 0 2px var(--g-t2)" } : undefined}>
+                <div className="im">{canDel && selecting && <label className="pcd-chk"><input type="checkbox" aria-label={`Select ${b.name}`} checked={sel.includes(b.id)} onChange={(e) => toggle(b.id, e.target.checked)} /></label>}<Photo src={b.thumbUrl} lqip={b.lqip} alt={`${b.name} photo`} ratio="3 / 2" /></div>
                 <div className="pb">
                   <strong>{b.name}</strong>
                   <span className="cd">{b.designNo} · {per} per bundle</span>
@@ -171,16 +184,16 @@ export default function Bundles() {
                     {create && <Btn kind="secondary" onClick={() => setMove({ b, kind: "make" })}>Make bundles</Btn>}
                     {create && <Btn kind="secondary" onClick={() => setMove({ b, kind: "open" })}>Open bundles</Btn>}
                     {edit && <label className="btn soft"><Ico n="image" size={18} />{b.imageUrl ? "Change photo" : "Add photo"}<input type="file" accept="image/*" hidden aria-label={`${b.imageUrl ? "Change" : "Add"} photo for ${b.name}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void stock.uploadBundleImage(s.team.id, b.id, f).then(load, (x) => setError(fail(x, "Could not upload the photo."))); }} /></label>}
-                    {edit && <Btn kind="ghost" onClick={() => void stock.archiveBundle(s.team.id, b.id, true).then(setBundles, (e) => setError(fail(e)))}>Archive</Btn>}
+                    {edit && <Btn kind="ghost" onClick={() => setGone([b])}>Delete</Btn>}
                   </div>
                 </div>
               </div>); })}
           </div>)
       ) : tab === "bundle" ? (
-        <Tbl min={720} head={[{ label: "Bundle" }, { label: "Product" }, { label: "Pieces and their stock" }, { label: "Bundles made", right: true }, { label: "Godown" }, { label: "", w: 56 }]}>
-          {!bundles ? <SkelRows cols={6} /> : shownBundles.length === 0 ? <tr><td colSpan={6}><Empty>No bundles yet.</Empty></td></tr> : shownBundles.map((b) => (
-            <tr key={b.id}><td className="b">{b.name}</td><td>{b.designNo}</td><td><span style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px" }}>{b.items.map((i, k) => { const v = pieceOf(b, i); return <span key={k}>{bundlePart(b, i)} x {i.qty}{v && <> · stock <StockPill bare variantId={v.id} label={`${b.name} ${bundlePart(b, i)}`} stock={v.stock} onChange={(n) => setPiece(b, v.id, n)} /></>}</span>; })}</span></td><td className="r">{b.onHand.reduce((a, o) => a + o.qty, 0)}{create && <> <Btn kind="secondary" className="sm" aria-label={`Make bundles of ${b.name}`} onClick={() => setMove({ b, kind: "make" })}>Make</Btn></>}</td><td>{b.onHand.map((o) => `${o.qty} in ${gname(o.godownId)}`).join(", ")}</td>
-              <td className="act">{create && <RowMenu items={[{ label: "Make bundles", onClick: () => setMove({ b, kind: "make" }) }, { label: "Open bundles", onClick: () => setMove({ b, kind: "open" }) }, ...(edit ? [{ label: "Archive", onClick: () => void stock.archiveBundle(s.team.id, b.id, true).then(setBundles, (e) => setError(fail(e))) }] : [])]} />}</td></tr>
+        <Tbl min={760} head={[...(canDel ? [{ label: <input type="checkbox" aria-label="Select all" checked={shownBundles.length > 0 && picked.length === shownBundles.length} onChange={(e) => setSel(e.target.checked ? shownBundles.map((b) => b.id) : [])} />, w: 44 }] : []), { label: "Bundle" }, { label: "Product" }, { label: "Pieces and their stock" }, { label: "Bundles made", right: true }, { label: "Godown" }, { label: "", w: 56 }]}>
+          {!bundles ? <SkelRows cols={7} /> : shownBundles.length === 0 ? <tr><td colSpan={7}><Empty>No bundles yet.</Empty></td></tr> : shownBundles.map((b) => (
+            <tr key={b.id}>{canDel && <td><input type="checkbox" aria-label={`Select ${b.name}`} checked={sel.includes(b.id)} onChange={(e) => toggle(b.id, e.target.checked)} /></td>}<td className="b">{b.name}</td><td>{b.designNo}</td><td><span style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px" }}>{b.items.map((i, k) => { const v = pieceOf(b, i); return <span key={k}>{bundlePart(b, i)} x {i.qty}{v && <> · stock <StockPill bare variantId={v.id} label={`${b.name} ${bundlePart(b, i)}`} stock={v.stock} onChange={(n) => setPiece(b, v.id, n)} /></>}</span>; })}</span></td><td className="r">{b.onHand.reduce((a, o) => a + o.qty, 0)}{create && <> <Btn kind="secondary" className="sm" aria-label={`Make bundles of ${b.name}`} onClick={() => setMove({ b, kind: "make" })}>Make</Btn></>}</td><td>{b.onHand.map((o) => `${o.qty} in ${gname(o.godownId)}`).join(", ")}</td>
+              <td className="act">{(create || edit) && <RowMenu items={[...(create ? [{ label: "Make bundles", onClick: () => setMove({ b, kind: "make" }) }, { label: "Open bundles", onClick: () => setMove({ b, kind: "open" }) }] : []), ...(edit ? [{ label: "Delete", danger: true, onClick: () => setGone([b]) }] : [])]} />}</td></tr>
           ))}
         </Tbl>
       ) : (
@@ -195,6 +208,9 @@ export default function Bundles() {
       {make && <MakeBundle onClose={() => setMake(false)} onDone={() => { setMake(false); setTab("bundle"); load(); }} />}
       {move && <Move b={move.b} kind={move.kind} godowns={godowns} onClose={() => setMove(null)} onDone={(m) => { setMove(null); setDone(m); setProds({}); load(); }} />}
       {promise && <Modal title={`Promise ${promise.number}`} onClose={() => setPromise(null)} footer={<ModalActions onCancel={() => setPromise(null)} save="Save" onSave={() => { void setStatus(promise, "promised", to.trim()); setPromise(null); }} />}><Input label="Promised to" value={to} maxLength={60} onChange={(e) => setTo(e.target.value)} placeholder="Order number or customer" /></Modal>}
+      {gone && <Modal title={gone.length === 1 ? "Delete this bundle?" : `Delete ${gone.length} bundles?`} onClose={() => setGone(null)} footer={<><Btn kind="secondary" onClick={() => setGone(null)}>Keep {gone.length === 1 ? "it" : "them"}</Btn><Btn kind="danger" busy={busy} onClick={() => void confirmDelete()}>Delete</Btn></>}>
+        <p style={{ margin: 0 }}>{gone.length === 1 ? gone[0]!.name : `${gone.length} bundles`} will be removed from the list. The pieces already in stock stay as they are.</p>
+      </Modal>}
     </>
   );
 }

@@ -113,6 +113,8 @@ export interface BomRow { id: string; name: string; outputQty: number; unit: str
 export const PLAN_STATUSES = ["planned", "in_progress", "done", "cancelled"] as const;
 export const PlanSchema = z.object({ item: name, bomId: z.string().uuid().nullable().optional(), qty: qty.positive(), startDate: date.nullable().optional(), dueDate: date.nullable().optional(), status: z.enum(PLAN_STATUSES).default("planned"), note: text(300).default(""), godownId: z.string().uuid().nullable().optional(), outputVariantId: z.string().uuid().nullable().optional() });
 export const PlanUpdateSchema = patchOf(PlanSchema);
+/** A product that is out or low and has a bill of materials: what to make, and whether the materials are there. */
+export interface PlanSuggestion { bomId: string; bomName: string; variantId: string; item: string; unit: string; onHand: number; alertBelow: number; openQty: number; reason: "out" | "low"; batchQty: number; suggestQty: number; canMake: number | null; components: { name: string; need: number; have: number; short: boolean }[] }
 export interface PlanRow { id: string; number: string; item: string; bomId: string | null; bom: string; qty: number; startDate: string | null; dueDate: string | null; status: (typeof PLAN_STATUSES)[number]; note: string; godownId: string | null; outputVariantId: string | null; stockPosted: boolean; cancelReason: string }
 
 // ---- HR ----

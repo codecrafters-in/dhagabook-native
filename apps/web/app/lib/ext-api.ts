@@ -1,4 +1,4 @@
-import type { PunchPhoto, AttendanceGrid, EmployeeLog, MyDay, TodayRow, BomRow, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow } from "@dhagabook/shared";
+import type { PunchPhoto, AttendanceGrid, EmployeeLog, MyDay, TodayRow, BomRow, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow, PlanSuggestion } from "@dhagabook/shared";
 import { api } from "./api";
 
 /** Client for the GST, production, HR and CRM modules. Every call is for the active team. */
@@ -38,6 +38,7 @@ export const production = {
   addBom: (tid: string, b: object) => send(tid, "/boms", b),
   setBom: (tid: string, id: string, b: object) => send(tid, `/boms/${id}`, b, "PATCH"),
   plans: (tid: string) => get<PlanRow[]>(tid, "/production-plans"),
+  suggestions: (tid: string) => get<PlanSuggestion[]>(tid, "/production-suggestions"),
   addPlan: (tid: string, b: object) => send(tid, "/production-plans", b),
   setPlan: (tid: string, id: string, b: object) => send(tid, `/production-plans/${id}`, b, "PATCH"),
 };

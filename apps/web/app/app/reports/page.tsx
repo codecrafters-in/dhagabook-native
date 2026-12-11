@@ -1,25 +1,57 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { Card, Ico, PageHead, SearchBox } from "../../components/ds";
+import { Empty, Ico, PageHead, SearchBox } from "../../components/ds";
+import type { IconName } from "../../components/icons";
 
 const R = "/app/reports";
-const GROUPS: { title: string; items: [string, string][] }[] = [
-  { title: "Sales", items: [["Sales by party", `${R}/sales-by?kind=party`], ["Sales by agent", `${R}/sales-by?kind=agent`], ["Sales by design and color", `${R}/design`]] },
-  { title: "Purchase", items: [["Purchase by vendor", `${R}/sales-by?kind=vendor`]] },
-  { title: "Stock", items: [["Stock summary", `${R}/stock`], ["Low stock", "/app/stock?low=1"]] },
-  { title: "Money", items: [["Party ledger", "/app/ledger"], ["Receivable ageing", `${R}/ageing`], ["Payable ageing", `${R}/ageing?type=payable`], ["Profit and loss", `${R}/profit-loss`]] },
-  { title: "Staff and agents", items: [["Attendance sheet", "/app/attendance"], ["Salary register", "/app/payroll"], ["Agent commission: paid and due", "/app/agents"]] },
+type Item = { name: string; desc: string; href: string; icon: IconName };
+const GROUPS: { title: string; items: Item[] }[] = [
+  { title: "Sales", items: [
+    { name: "Sales by party", desc: "Who bought the most, before GST", href: `${R}/sales-by?kind=party`, icon: "users" },
+    { name: "Sales by agent", desc: "What each agent brought in", href: `${R}/sales-by?kind=agent`, icon: "staff" },
+    { name: "Sales by design and color", desc: "Which designs and colors sell best", href: `${R}/design`, icon: "chart" },
+  ] },
+  { title: "Purchase", items: [{ name: "Purchase by vendor", desc: "Who you bought from, before GST", href: `${R}/sales-by?kind=vendor`, icon: "cart" }] },
+  { title: "Stock", items: [
+    { name: "Stock summary", desc: "What is on hand, by category", href: `${R}/stock`, icon: "box" },
+    { name: "Low stock", desc: "Items that need re-ordering", href: "/app/stock?low=1", icon: "layers" },
+  ] },
+  { title: "Money", items: [
+    { name: "Party ledger", desc: "Every entry for a customer or vendor", href: "/app/ledger", icon: "receipt" },
+    { name: "Receivable ageing", desc: "Who owes you, and for how long", href: `${R}/ageing`, icon: "wallet" },
+    { name: "Payable ageing", desc: "What you owe, and for how long", href: `${R}/ageing?type=payable`, icon: "cart" },
+    { name: "Profit and loss", desc: "Sales less cost and expenses", href: `${R}/profit-loss`, icon: "chart" },
+  ] },
+  { title: "Staff and agents", items: [
+    { name: "Attendance sheet", desc: "Who came in, day by day", href: "/app/attendance", icon: "calendar" },
+    { name: "Salary register", desc: "Pay for the month", href: "/app/payroll", icon: "wallet" },
+    { name: "Agent commission", desc: "Paid and due, per agent", href: "/app/agents", icon: "tag" },
+  ] },
 ];
 
 export default function Reports() {
   const [q, setQ] = useState("");
-  const g = GROUPS.map((x) => ({ ...x, items: x.items.filter(([n]) => n.toLowerCase().includes(q.trim().toLowerCase())) })).filter((x) => x.items.length);
+  const f = q.trim().toLowerCase();
+  const g = GROUPS.map((x) => ({ ...x, items: x.items.filter((i) => !f || `${i.name} ${i.desc}`.toLowerCase().includes(f)) })).filter((x) => x.items.length);
   return (
     <>
       <PageHead title="Reports" sub="Every report you need, nothing extra"><SearchBox value={q} onChange={setQ} placeholder="Search reports" label="Search reports" /></PageHead>
-      {g.length === 0 && <Card><p className="empty">No report matches “{q}”.</p></Card>}
-      <div className="pr-rl">{g.map((x) => <Card key={x.title} title={x.title}><div className="pr-rl1">{x.items.map(([n, h]) => <Link key={n} href={h}>{n}<Ico n="chevron" size={16} /></Link>)}</div></Card>)}</div>
+      {g.length === 0 && <div className="card"><Empty>No report matches “{q}”.</Empty></div>}
+      {g.map((x) => (
+        <section key={x.title} className="rp-sec" aria-label={x.title}>
+          <h2>{x.title}</h2>
+          <div className="rp-grid">
+            {x.items.map((i) => (
+              <Link key={i.name} href={i.href} className="rp-tile">
+                <span className="rp-ic"><Ico n={i.icon} size={22} /></span>
+                <span className="rp-tx"><b>{i.name}</b><small>{i.desc}</small></span>
+                <Ico n="chevron" size={18} />
+              </Link>
+            ))}
+          </div>
+        </section>
+      ))}
     </>
   );
 }

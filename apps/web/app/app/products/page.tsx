@@ -43,7 +43,7 @@ export default function Products() {
   const [next, setNext] = useState<string | null>(null);
   const pg = usePager(items ?? [], !!next, () => (next ? run(next) : undefined));
   const [error, setError] = useState<string>();
-  const [picked, setPicked] = useState<string[]>([]);
+  const [picked, setPicked] = useState<string[]>([]), [selecting, setSelecting] = useState(false);
   const [bundles, setBundles] = useState<BundleInfo[]>([]);
   const abort = useRef<AbortController | null>(null);
   const tid = s.team.id;
@@ -114,11 +114,13 @@ export default function Products() {
         <div className="fgroup">
           {view === "list" && <><Btn kind="secondary" icon="download" onClick={exportCsv} disabled={!items?.length}>Export</Btn><button type="button" className="iconbtn bordered" aria-label="Print" onClick={() => window.print()}><Ico n="print" /></button></>}
           {s.can("products", "edit") && <Seg label="Show" value={drafts ? "d" : "p"} onChange={(v) => setDrafts(v === "d")} items={[{ id: "p", label: "Products" }, { id: "d", label: "Drafts" }]} />}
+          {view === "grid" && canDelete && !!items?.length && <Btn kind="secondary" onClick={() => { setSelecting(!selecting); setPicked([]); }}>{selecting ? "Done" : "Select"}</Btn>}
           <Seg label="View" value={view} onChange={setView} items={[{ id: "grid", label: "Photo grid" }, { id: "list", label: "List" }]} />
           {view === "grid" && <Filter label={`Sort: ${SORTS.find(([id]) => id === sort)![1]}`}>{radioPop("Sort by", SORTS, sort, setSort)}</Filter>}
         </div>
       </div>
       <ErrorText>{error}</ErrorText>
+      {(selecting || (view === "list" && picked.length > 0)) && canDelete && !!items?.length && <div className="selbar" role="status"><span><b>{picked.length}</b> selected</span><button type="button" className="lnk" onClick={() => setPicked(picked.length === items.length ? [] : items.map((p) => p.id))}>{picked.length === items.length ? "Clear selection" : "Select all"}</button><span className="sp" /><Btn kind="danger" disabled={!picked.length} onClick={() => setGone({ ids: picked, names: `${picked.length} product${picked.length === 1 ? "" : "s"}`, forever: drafts })}>{drafts ? "Delete for good" : "Delete"}{picked.length ? ` (${picked.length})` : ""}</Btn></div>}
       {!items ? (
         <div className="pcg" aria-busy="true">{Array.from({ length: 8 }, (_, i) => <div key={i} className="pcd"><Skeleton h={176} /><div className="pb"><Skeleton w="70%" h={16} /><Skeleton w="40%" h={12} /></div></div>)}</div>
       ) : items.length === 0 ? (
@@ -126,28 +128,30 @@ export default function Products() {
       ) : view === "grid" ? (
         <div className="pcg">
           {pg.view.map((p) => (
-            <div key={p.id} style={{ display: "flex", flexDirection: "column", gap: 8, position: "relative" }}>
-            <div className="pcd-menu"><RowMenu label={`Actions for ${p.name}`} items={menu(p)} /></div>
-            <Link href={`/app/products/${p.id}`} className="pcd">
-              <div className="im">
-                <Photo src={p.thumbUrl} lqip={p.lqip} alt="" ratio="3 / 2" />
-                <span className={`bd${p.lowCount ? " low" : ""}`}>{p.lowCount ? `Low: ${p.lowColour}` : p.stock > 0 ? "In stock" : "Out of stock"}</span>
-              </div>
+            <div key={p.id} className="pcd pcm" data-picked={picked.includes(p.id) || undefined}>
+              <Link href={`/app/products/${p.id}`} className="pim" aria-label={`Open ${p.name}`}>
+                <div className="im">
+                  <Photo src={p.thumbUrl} lqip={p.lqip} alt="" ratio="3 / 2" />
+                  <span className={`bd${p.lowCount ? " low" : ""}`} data-sel={selecting || undefined}>{p.lowCount ? `Low: ${p.lowColour}` : p.stock > 0 ? "In stock" : "Out of stock"}</span>
+                </div>
+              </Link>
+              {selecting && canDelete && <label className="pcd-chk"><input type="checkbox" aria-label={`Select ${p.name}`} checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} /></label>}
               <div className="pb">
-                <strong>{p.name}</strong>
-                <span className="cd">{p.designNo}{p.categoryName ? ` · ${p.categoryName}` : ""}</span>
-                <div className="pr"><span className="pv">{rs(p.priceWholesale || p.mrp)}{unit(p) && <small> per {unit(p)}</small>}</span><span className="pq">{qtyText(p.stock, unit(p))}</span></div>
-                <span className="cd">{opts(p)}</span>
+                <div className="trow"><Link href={`/app/products/${p.id}`} className="ttl">{p.name}</Link><RowMenu label={`Actions for ${p.name}`} items={menu(p)} /></div>
+                <Link href={`/app/products/${p.id}`} className="pdt">
+                  <span className="cd">{p.designNo}{p.categoryName ? ` · ${p.categoryName}` : ""}</span>
+                  <div className="pr"><span className="pv">{rs(p.priceWholesale || p.mrp)}{unit(p) && <small> per {unit(p)}</small>}</span><span className="pq">{qtyText(p.stock, unit(p))}</span></div>
+                  <span className="cd">{opts(p)}</span>
+                </Link>
               </div>
-            </Link>
             </div>
           ))}
         </div>
       ) : (
-        <Tbl cards min={900} head={[{ label: <input type="checkbox" aria-label="Select all" checked={picked.length === items.length} onChange={(e) => setPicked(e.target.checked ? items.map((p) => p.id) : [])} />, w: 44 }, { label: "Product" }, { label: "Code" }, { label: "Category" }, { label: "Wholesale", right: true }, { label: "Retail", right: true }, { label: "Stock", right: true }, { label: "Options" }, { label: <span className="sr">Actions</span>, w: 48 }]}>
+        <Tbl cards min={900} head={[...(canDelete ? [{ label: <input type="checkbox" aria-label="Select all" checked={picked.length === items.length} onChange={(e) => setPicked(e.target.checked ? items.map((p) => p.id) : [])} />, w: 44 }] : []), { label: "Product" }, { label: "Code" }, { label: "Category" }, { label: "Wholesale", right: true }, { label: "Retail", right: true }, { label: "Stock", right: true }, { label: "Options" }, { label: <span className="sr">Actions</span>, w: 48 }]}>
           {pg.view.map((p) => (
             <tr key={p.id}>
-              <td><input type="checkbox" aria-label={`Select ${p.name}`} checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} /></td>
+              {canDelete && <td><input type="checkbox" aria-label={`Select ${p.name}`} checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} /></td>}
               <td><Link href={`/app/products/${p.id}`} className="cellp"><span className="thumb"><Photo src={p.thumbUrl} lqip={p.lqip} alt="" /></span><b>{p.name}</b></Link></td>
               <td>{p.designNo}</td><td>{p.categoryName ?? ""}</td>
               <td className="r">{rs(p.priceWholesale)}</td><td className="r">{rs(p.mrp)}</td><td className="r">{qtyText(p.stock, unit(p))}</td><td>{opts(p)}</td>
@@ -172,7 +176,6 @@ export default function Products() {
       {gone && <Modal title={gone.forever ? "Delete for good?" : "Delete this product?"} onClose={() => setGone(null)} footer={<><Btn kind="secondary" onClick={() => setGone(null)}>Keep {gone.ids.length === 1 ? "it" : "them"}</Btn><Btn kind="danger" busy={busy} onClick={() => void confirmDelete()}>{gone.forever ? "Delete for good" : "Delete"}</Btn></>}>
         <p style={{ margin: 0 }}>{gone.forever ? `${gone.names} will be removed for good, with all its colors and sizes. This cannot be undone.` : `${gone.names} moves to Drafts. It disappears from lists, sales and scanning, and you can restore it any time from Products, Drafts.`}</p>
       </Modal>}
-      {picked.length > 0 && canDelete && <p style={{ margin: 0 }}><Btn kind="secondary" onClick={() => setGone({ ids: picked, names: `${picked.length} products`, forever: drafts })}>Delete {picked.length} selected</Btn></p>}
       {picked.length > 0 && <p style={{ margin: 0 }}><LinkBtn kind="secondary" icon="barcode" href={`/app/barcode-labels?products=${picked.join(",")}`}>Print labels for {picked.length} selected</LinkBtn></p>}
       {pg.node}
     </>

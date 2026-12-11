@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
-import type { BomRow, JobWorkRow, PlanRow } from "@dhagabook/shared";
+import type { BomRow, JobWorkRow, PlanRow, PlanSuggestion } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { AuditService } from "../audit/audit.service";
 import { StockService } from "../stock/stock.service";
@@ -135,6 +135,34 @@ export class ProductionService {
     return this.db.q<PlanRow>(`SELECT p.id, p.number, p.item, p.bom_id AS "bomId", coalesce(b.name, '') AS bom, p.qty::float8 AS qty, to_char(p.start_date, 'YYYY-MM-DD') AS "startDate", to_char(p.due_date, 'YYYY-MM-DD') AS "dueDate", p.status, p.note,
         p.godown_id AS "godownId", p.output_variant_id AS "outputVariantId", p.stock_doc_id IS NOT NULL AS "stockPosted", p.cancel_reason AS "cancelReason"
       FROM production_plans p LEFT JOIN boms b ON b.id = p.bom_id ORDER BY p.created_at DESC, p.id DESC LIMIT 500`);
+  }
+  /**
+   * Like a reorder rule: every active bill of materials whose finished product is out of stock, or below its alert level, and not already
+   * covered by an open plan. Suggests whole batches to bring stock up to twice the alert level (at least one batch) and checks each material.
+   */
+  async suggestions(): Promise<PlanSuggestion[]> {
+    const rows = await this.db.q<{ bomId: string; bomName: string; outputQty: number; unit: string; lines: { component: string; qty: number; variantId?: string | null }[]; variantId: string; item: string; onHand: number; alertBelow: number; openQty: number }>(
+      `SELECT b.id AS "bomId", b.name AS "bomName", b.output_qty::float8 AS "outputQty", b.unit, b.lines, b.output_variant_id AS "variantId", coalesce(${VARIANT("b.output_variant_id")}, b.name) AS item,
+         coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = b.output_variant_id), 0)::int AS "onHand",
+         coalesce((SELECT a.below FROM stock_alerts a WHERE a.variant_id = b.output_variant_id), 0)::int AS "alertBelow",
+         coalesce((SELECT sum(p.qty) FROM production_plans p WHERE p.status IN ('planned','in_progress') AND (p.output_variant_id = b.output_variant_id OR (p.output_variant_id IS NULL AND p.bom_id = b.id))), 0)::float8 AS "openQty"
+       FROM boms b WHERE b.active AND b.output_variant_id IS NOT NULL ORDER BY b.created_at DESC, b.id DESC LIMIT 500`);
+    const need = rows.filter((r) => r.onHand <= 0 || (r.alertBelow > 0 && r.onHand < r.alertBelow));
+    const ids = [...new Set(need.flatMap((r) => r.lines.map((l) => l.variantId).filter((x): x is string => !!x)))];
+    const have = new Map((ids.length ? await this.db.q<{ id: string; n: number }>("SELECT variant_id AS id, sum(qty)::int AS n FROM stock_levels WHERE variant_id = ANY($1::uuid[]) GROUP BY variant_id", [ids]) : []).map((x) => [x.id, x.n]));
+    const out: PlanSuggestion[] = [];
+    for (const r of need) {
+      const batch = r.outputQty > 0 ? r.outputQty : 1;
+      const target = Math.max(r.alertBelow * 2, batch), gap = target - Math.max(r.onHand, 0) - r.openQty;
+      if (gap <= 0) continue;
+      const suggestQty = Math.ceil(gap / batch) * batch;
+      const components = r.lines.map((l) => { const n = units((l.qty * suggestQty) / batch), h = l.variantId ? have.get(l.variantId) ?? 0 : -1; return { name: l.component, need: n, have: h, short: h >= 0 && h < n, linked: h >= 0, per: l.qty / batch }; });
+      const linked = components.filter((c) => c.linked);
+      out.push({ bomId: r.bomId, bomName: r.bomName, variantId: r.variantId, item: r.item, unit: r.unit, onHand: r.onHand, alertBelow: r.alertBelow, openQty: r.openQty, reason: r.onHand <= 0 ? "out" : "low", batchQty: batch, suggestQty,
+        canMake: linked.length ? Math.floor(Math.min(...linked.map((c) => (c.per > 0 ? c.have / c.per : Infinity)))) : null,
+        components: components.map(({ name, need: n, have: h, short }) => ({ name, need: n, have: Math.max(h, 0), short })) });
+    }
+    return out.sort((a, b) => Number(b.reason === "out") - Number(a.reason === "out") || a.item.localeCompare(b.item));
   }
   private async bom(id: string | null | undefined) { if (id && !(await this.db.one("SELECT 1 FROM boms WHERE id = $1", [id]))) throw new BadRequestException("Unknown bill of materials"); }
   private dates(s: string | null | undefined, d: string | null | undefined) { if (s && d && d < s) throw new BadRequestException("The due date is before the start date"); }
