@@ -34,7 +34,7 @@ function Modal({ title, onClose, children, foot }: { title: string; onClose: () 
 export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; draftId?: string | null; fromId?: string | null; editId?: string | null }) {
   const s = useSession();
   const r = useRouter();
-  const isBill = kind === "bill", stockMove = kind === "invoice" || isBill;
+  const isBill = kind === "bill", stockMove = kind === "invoice" || isBill, chKind = kind === "invoice" || kind === "quotation" || kind === "order";
   const dk = isBill ? "bill" : "invoice";
   const today = ymd(new Date());
   const [party, setParty] = useState<Pick<PartyListItem, "id" | "name"> | null>(null);
@@ -146,7 +146,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
 
   const book: "gst" | "ch" = chBook ? "ch" : "gst";
   const intra = !place || !companyState || place === companyState;
-  const split = book === "gst" && s.team.ch && chPercent > 0 && stockMove;
+  const split = book === "gst" && s.team.ch && chPercent > 0 && chKind;
   const calc = useMemo(() => {
     const gstLines = lines.map((l) => { const full = { qty: l.qty, rate: l.rate, taxPct: book === "ch" ? 0 : l.taxPct, discPct: l.disc }; const v = computeTotals([full], { book: "ch", intra }).subtotal; return split ? { ...full, discPct: 0, taxable: splitAmount(v, chPercent).gst } : full; });
     const chLines = lines.map((l) => ({ qty: l.qty, rate: l.rate, taxPct: 0, discPct: l.disc, taxable: splitAmount(computeTotals([{ qty: l.qty, rate: l.rate, taxPct: 0, discPct: l.disc }], { book: "ch", intra }).subtotal, chPercent).ch }));
@@ -168,7 +168,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
 
   const body = () => ({
     partyId: party!.id, date, note, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, rate: l.rate, taxPct: book === "ch" ? 0 : l.taxPct, discPct: l.disc })),
-    ...(kind === "quotation" || kind === "order" ? { chPercent: 0 } : { book, chPercent: book === "gst" ? chPercent : 0, godownId: godownId || undefined }),
+    ...(kind === "quotation" || kind === "order" ? { chPercent: s.team.ch ? chPercent : 0 } : { book, chPercent: book === "gst" ? chPercent : 0, godownId: godownId || undefined }),
     agentId: agentId || null, termsDays: isBill ? Math.max(0, Math.round((Date.parse(dueDate) - Date.parse(date)) / 86400000)) : termsDays, placeOfSupply: place || null,
     transporterId: transporterId || null, lrNo,
     ...(kind === "quotation" ? { validTill } : {}), ...(isBill ? { vendorBillNo, purchaseOrderId: poId || null } : {}),
@@ -226,13 +226,13 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           <div className="tr"><span>{split ? "GST share" : "Taxable value"} ({uq(calc.qty)})</span><span>{rs2(t.subtotal)}</span></div>
           {book === "gst" && (intra ? <><div className="tr"><span>CGST{half}</span><span>{rs2(t.cgst)}</span></div><div className="tr"><span>SGST{half}</span><span>{rs2(t.sgst)}</span></div></> : <div className="tr"><span>IGST{rateTxt}</span><span>{rs2(t.igst)}</span></div>)}
           {book === "gst" && <div className="tr"><span>Round off</span><span>{rs2(t.roundOff)}</span></div>}
-          <div className="grand"><strong>Total</strong><strong data-testid="total">{rs2(t.total)}</strong></div>
+          <div className="grand"><strong>{split ? "GST bill total" : "Total"}</strong><strong data-testid="total">{rs2(t.total)}</strong></div>
           {calc.ch && <div className="tr"><span>CH bill (no tax)</span><span data-testid="ch-total">{rs2(calc.ch.total)}</span></div>}
         </div>)}
-      {s.team.ch && stockMove && (
-        <details className="sl-ch"><summary>Cash book (CH)</summary>
+      {s.team.ch && chKind && (
+        <details className="sl-ch" open><summary>Cash book (CH)</summary>
           <div className="sl-ch">
-            <label className="chk"><input type="checkbox" checked={chBook} onChange={(e) => { setChBook(e.target.checked); if (e.target.checked) setCh(0); }} />Bill this fully in the CH book (no tax)</label>
+            {kind === "invoice" && <label className="chk"><input type="checkbox" checked={chBook} onChange={(e) => { setChBook(e.target.checked); if (e.target.checked) setCh(0); }} />Bill this fully in the CH book (no tax)</label>}
             {!chBook && <label>Share to CH %<input type="number" min={0} max={99.99} step="0.01" aria-label="CH share %" value={chPercent} onChange={(e) => setCh(Math.min(99.99, Math.max(0, Number(e.target.value) || 0)))} /></label>}
           </div>
         </details>)}

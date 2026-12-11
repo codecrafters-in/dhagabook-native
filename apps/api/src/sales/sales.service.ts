@@ -121,7 +121,7 @@ export class SalesService {
   }
 
   /** The whole sale, as one transaction: stock out once, then the GST invoice and (when split) its CH bill in step. */
-  private async issue(ctx: Ctx, o: { partyId: string; date: string; note: string; book: Book; chPercent: number; godownId: string; lines: InLine[]; parentId?: string | null; idem?: string | null; purchase?: boolean; stockLines?: { variantId: string; qty: number }[]; x?: Extra }): Promise<string> {
+  private async issue(ctx: Ctx, o: { partyId: string; date: string; note: string; book: Book; chPercent: number; godownId: string; lines: InLine[]; parentId?: string | null; idem?: string | null; purchase?: boolean; gstOnly?: boolean; stockLines?: { variantId: string; qty: number }[]; x?: Extra }): Promise<string> {
     this.checkLines(o.lines);
     if ((o.book === "ch" || o.chPercent > 0) && !ctx.ch) throw new ForbiddenException("The CH book needs the CH right");
     if (o.book === "ch" && o.chPercent > 0) throw new BadRequestException("A CH bill cannot also be split");
@@ -142,6 +142,7 @@ export class SalesService {
       chLines.push({ ...l, taxable: s.ch, rate: r4(s.ch / l.qty), taxPct: 0, discPct: 0 });
     }
     const gst = await this.insertDoc(ctx, { ...base, kind, book: "gst", status: "confirmed", stockDocId: stockDoc, chPercent: o.chPercent, idem: o.idem, lines: gstLines });
+    if (o.gstOnly) return gst; // a sale made from a quotation or order bills only the GST share; the CH share stays on the quotation as a plain figure
     const ch = await this.insertDoc(ctx, { ...base, x: { ...x, agentId: null, agentCommissionPct: 0 }, kind, book: "ch", status: "confirmed", chPercent: o.chPercent, pairId: gst, lines: chLines });
     await this.db.q("UPDATE sales_docs SET pair_id = $2 WHERE id = $1", [gst, ch]);
     return gst;
@@ -210,7 +211,7 @@ export class SalesService {
     }
     if (d.kind === "order" && d.status === "confirmed") {
       if (!b.godownId) throw new BadRequestException("Choose the godown the goods leave from");
-      const inv = await this.idempotent(ctx, key, () => this.issue(ctx, { partyId: d.party_id, date: b.date ?? this.today(), note: d.note, book: "gst", chPercent: d.ch_percent, godownId: b.godownId!, lines, parentId: id, idem: key, x }));
+      const inv = await this.idempotent(ctx, key, () => this.issue(ctx, { partyId: d.party_id, date: b.date ?? this.today(), note: d.note, book: "gst", chPercent: d.ch_percent, godownId: b.godownId!, lines, parentId: id, idem: key, gstOnly: true, x }));
       await this.db.q("UPDATE sales_docs SET status = 'invoiced', fulfil_status = 'delivered' WHERE id = $1", [id]);
       return this.get(inv, ctx);
     }

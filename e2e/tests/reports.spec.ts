@@ -58,12 +58,13 @@ test("a team without the CH right sees no Books switch", async ({ page }) => {
 test("reports index lists the design cards and searches them", async ({ page }) => {
   await boot(page);
   await page.goto("/app/reports");
-  for (const h of ["Sales", "Purchase", "Stock", "Money", "GST", "Staff and agents"]) await expect(page.getByRole("heading", { name: h, exact: true })).toBeVisible();
-  for (const l of ["Sales register", "Sales by design and color", "Stock summary", "Receivable ageing", "Payable ageing", "Profit and loss", "GSTR-1", "Agent commission"]) await expect(page.getByRole("link", { name: l })).toBeVisible();
+  for (const h of ["Sales", "Purchase", "Stock", "Money", "Staff and agents"]) await expect(page.getByRole("heading", { name: h, exact: true })).toBeVisible();
+  for (const l of ["Sales by design and color", "Stock summary", "Receivable ageing", "Payable ageing", "Profit and loss", "Agent commission"]) await expect(page.getByRole("link", { name: l })).toBeVisible();
+  for (const l of ["Sales register", "Purchase register", "Stock ledger", "Roll register", "Slow moving stock", "Day book", "Cash and bank", "GSTR-1", "GSTR-3B", "HSN summary", "Input tax credit"]) await expect(page.getByRole("link", { name: l })).toHaveCount(0);
   await shot(page, "Reports");
   await page.getByLabel("Search reports").fill("ageing");
   await expect(page.getByRole("link", { name: "Receivable ageing" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "GSTR-1" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Profit and loss" })).toHaveCount(0);
   await clean(page);
 });
 

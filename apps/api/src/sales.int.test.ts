@@ -68,6 +68,8 @@ describe("split order (S6-AT-02, S6-TC-01, BC3)", () => {
     expect((await post(`/sales/docs/${order.id}/convert`, {})).status).toBe(400); // needs a godown
     const i = await post<SalesDoc>(`/sales/docs/${order.id}/convert`, { godownId: godown });
     expect(i.body).toMatchObject({ kind: "invoice", subtotal: 6000, total: 6300 });
+    expect(i.body.pairId ?? null).toBeNull(); // only the GST bill is made; the CH share stays on the quotation as a figure
+    expect(((await get<SalesDoc>(`/sales/docs/${i.body.id}`)).body.related ?? []).some((r: { book: string }) => r.book === "ch")).toBe(false);
     expect((await get<SalesDoc>(`/sales/docs/${order.id}`)).body.status).toBe("invoiced");
     expect((await api.call("PUT", `${T()}/sales/docs/${order.id}`, { token: o.token, body: { partyId: party, lines: [line(vS, 1)] } })).status).toBe(409);
   });

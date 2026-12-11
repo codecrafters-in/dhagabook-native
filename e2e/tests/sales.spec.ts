@@ -193,7 +193,6 @@ test("save draft sends the draft route, no stock call; CH split is available onl
   await page.getByLabel("Add item").click();
   await page.getByRole("option", { name: /Cotton Poplin Dobby/ }).click();
   await page.keyboard.press("Escape");
-  await page.getByText("Cash book (CH)").click();
   await page.getByLabel("CH share %").fill("40");
   await expect(page.getByTestId("ch-total")).toBeVisible();
   await page.getByRole("button", { name: "Save draft" }).click();
@@ -582,4 +581,24 @@ test("Share on WhatsApp uses your approved template with the same name, and atta
   expect(sent.vars?.[1]).toBe("INV-0451");
   expect(sent.buttonVars).toEqual(["d1"]);
   expect(sent.file?.mime).toBe("application/pdf");
+});
+
+test("a quotation can carry the CH share from the start: it shows two bills (GST and CH) and saves the percentage", async ({ page }) => {
+  await boot(page, true);
+  let posted: Record<string, unknown> | null = null;
+  await page.route("**/teams/t1/sales/docs", (r) => { if (r.request().method() === "POST") { posted = r.request().postDataJSON(); return r.fulfill({ status: 201, json: { id: "q9" } }); } return r.fulfill({ json: { items: [], nextCursor: null } }); });
+  await page.route("**/teams/t1/sales/docs?*", (r) => r.fulfill({ json: { items: [], nextCursor: null } }));
+  await page.goto("/app/quotations/new");
+  await page.getByLabel("Customer", { exact: true }).click();
+  await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
+  await page.getByLabel("Add item").click();
+  await page.getByRole("option", { name: /Cotton Poplin Dobby/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("CH share %")).toBeVisible();
+  await expect(page.getByText("Bill this fully in the CH book")).toHaveCount(0);
+  await page.getByLabel("CH share %").fill("40");
+  await expect(page.getByText("GST bill total")).toBeVisible();
+  await expect(page.getByTestId("ch-total")).toBeVisible();
+  await page.getByRole("button", { name: "Save quotation" }).click();
+  await expect.poll(() => posted).toMatchObject({ chPercent: 40 });
 });
