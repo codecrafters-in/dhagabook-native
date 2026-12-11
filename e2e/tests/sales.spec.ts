@@ -613,3 +613,19 @@ test("a split sale: the GST invoice page offers the CH bill, with Receive paymen
   await expect(page.getByRole("button", { name: /Receive payment on CH bill/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /Open the CH bill CHB-0007/ })).toBeVisible();
 });
+
+test("paying the CH bill from the invoice page makes the Cash (CH) account, records it and refreshes the button", async ({ page }) => {
+  await boot(page, true);
+  let paid = false, made = false, body: Record<string, unknown> | null = null;
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: { ...full(), pairId: "d2" } }));
+  await page.route("**/teams/t1/sales/docs/d2", (r) => r.fulfill({ json: { ...full(), id: "d2", number: "CHB-0007", book: "ch", status: "confirmed", total: 4000, outstanding: paid ? 0 : 4000, paid: paid ? 4000 : 0, pairId: "d1" } }));
+  await page.route("**/teams/t1/accounts", (r) => { if (r.request().method() === "POST") { made = true; return r.fulfill({ json: [{ id: "a9", name: "Cash (CH)", kind: "cash", book: "ch", openingAmount: 0, openingDate: "2026-04-01", archived: false }] }); } return r.fulfill({ json: [] }); });
+  await page.route("**/teams/t1/payments", (r) => { if (r.request().method() === "POST") { paid = true; body = r.request().postDataJSON(); return r.fulfill({ status: 201, json: { id: "pay1" } }); } return r.fallback(); });
+  await page.goto("/app/invoices/d1");
+  await page.getByRole("button", { name: /Receive payment on CH bill/ }).click();
+  await expect(page.getByRole("button", { name: /^Receive ₹/ })).toBeVisible();
+  await expect.poll(() => made).toBe(true);
+  await page.getByRole("button", { name: /^Receive ₹/ }).click();
+  await expect.poll(() => body).toMatchObject({ book: "ch", accountId: "a9", againstId: "d2" });
+  await expect(page.getByRole("button", { name: /Receive payment on CH bill/ })).toHaveCount(0);
+});
