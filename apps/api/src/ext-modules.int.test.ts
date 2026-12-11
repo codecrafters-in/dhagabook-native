@@ -413,24 +413,26 @@ describe("Shop attendance link: name + PIN + selfie, no account", () => {
 });
 
 describe("e-Way bill Part A JSON and saving the portal's bill number", () => {
-  let intra: string, inter: string, urp: string, d1: string, d2: string, d3: string;
+  let intra: string, inter: string, urp: string;
   beforeAll(async () => {
     expect((await call("PUT", "/company", { legalName: "Aura Textiles", gstin: gstin("27AABCU9603R1Z"), address: "12 Ring Road", city: "Mumbai", state: "Maharashtra", pincode: "400003" })).status).toBe(200);
     const sizes = (await call("GET", "/masters/sizes")).body as { id: string }[];
     const godown = (await call("GET", "/masters/godowns")).body[0].id;
     const v = (await call("POST", "/products", { designNo: "PA-1", name: "Part A cloth", hsn: "5208", sizeIds: [sizes[0]!.id] })).body.variants[0].id as string;
     await call("POST", "/stock/adjust", { godownId: godown, lines: [{ variantId: v, qty: 1000 }] });
-    const party = async (name: string, extra: object) => (await call("POST", "/parties", { name, kinds: ["customer"], phone: `91${Math.floor(10000000 + Math.random() * 89999999)}`, ...extra })).body.id as string;
+    const ok = (r: { status: number; body: { id: string } }, what: string) => { if (r.status >= 300) throw new Error(`${what} ${r.status} ${JSON.stringify(r.body)}`); return r.body.id; };
+    let ph = 9200000010;
+    const party = async (name: string, extra: object) => ok(await call("POST", "/parties", { name, kinds: ["customer"], phone: String(ph++), ...extra }), `party ${name}`);
     const inState = await party("Local Buyer", { gstin: gstin("27AAACL1234A1Z"), stateCode: "27", address: "5 Market Road", city: "Pune", pincode: "411001" });
     const outState = await party("Gujarat Buyer", { gstin: gstin("24AAACG1234A1Z"), stateCode: "24", city: "Surat", pincode: "395002" });
     const walkin = await party("Unregistered Buyer", { city: "Nashik", pincode: "422001" });
-    const inv = async (p: string, lines: object[]) => (await call("POST", "/sales/invoices", { partyId: p, godownId: godown, lines })).body.id as string;
-    d1 = await inv(inState, [{ variantId: v, qty: 10, rate: 1000, taxPct: 12 }, { variantId: v, qty: 5, rate: 333.33, taxPct: 5 }]);
-    d2 = await inv(outState, [{ variantId: v, qty: 10, rate: 1000, taxPct: 12 }]);
-    d3 = await inv(walkin, [{ variantId: v, qty: 2, rate: 500, taxPct: 5 }]);
-    intra = (await call("POST", "/e-way-bills", { docId: d1, vehicleNo: "gj 05 ab 4412", distanceKm: 120 })).body.id;
-    inter = (await call("POST", "/e-way-bills", { docId: d2, transporterId: vendorParty })).body.id;
-    urp = (await call("POST", "/e-way-bills", { docId: d3 })).body.id;
+    const inv = async (p: string, lines: object[]) => ok(await call("POST", "/sales/invoices", { partyId: p, godownId: godown, lines }), "invoice");
+    const d1 = await inv(inState, [{ variantId: v, qty: 10, rate: 1000, taxPct: 12 }, { variantId: v, qty: 5, rate: 333.33, taxPct: 5 }]);
+    const d2 = await inv(outState, [{ variantId: v, qty: 10, rate: 1000, taxPct: 12 }]);
+    const d3 = await inv(walkin, [{ variantId: v, qty: 2, rate: 500, taxPct: 5 }]);
+    intra = ok(await call("POST", "/e-way-bills", { docId: d1, vehicleNo: "gj 05 ab 4412", distanceKm: 120 }), "eway 1");
+    inter = ok(await call("POST", "/e-way-bills", { docId: d2, transporterId: vendorParty }), "eway 2");
+    urp = ok(await call("POST", "/e-way-bills", { docId: d3 }), "eway 3");
   });
   const one = async (id: string, t: { token: string; teamId?: string } = o) => (await call<EWayPartA>("GET", `/e-way-bills/${id}/part-a`, undefined, t));
   it("intra-state splits tax in halves and the item amounts tie to the invoice", async () => {
@@ -462,6 +464,7 @@ describe("e-Way bill Part A JSON and saving the portal's bill number", () => {
     const r = await call<EWayPartA>("GET", `/e-way-bills/part-a?ids=${intra},${inter}`);
     expect(r.body.billLists.map((b) => b.docNo)).toHaveLength(2);
     expect((await call("GET", `/e-way-bills/part-a?ids=${intra},00000000-0000-4000-8000-000000000000`)).status).toBe(404);
+    await call("PUT", "/company", { legalName: "Other Co", gstin: gstin("24AABCU9603R1Z") }, other);
     expect((await call("GET", `/e-way-bills/part-a?ids=${intra}`, undefined, other)).status).toBe(404);
     expect((await call("GET", "/e-way-bills/part-a")).status).toBe(400);
     expect((await one(intra, other)).status).toBe(404);

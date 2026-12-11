@@ -71,12 +71,12 @@ export class GstDocsService {
   async partA(ids: string[]): Promise<EWayPartA> {
     const uniq = [...new Set(ids)];
     if (!uniq.length) throw new BadRequestException("Choose at least one e-way bill");
-    const co = await this.db.one<{ legal_name: string; gstin: string; address: string; city: string; state: string; pincode: string }>("SELECT legal_name, gstin, address, city, state, pincode FROM team_company LIMIT 1");
-    if (!co?.gstin) throw new BadRequestException("Set your company GSTIN in Settings > Company before downloading Part A.");
     const docs = await this.db.q<PartADoc>(`SELECT d.id, d.number, to_char(d.doc_date, 'YYYY-MM-DD') AS date, d.total::float8 AS total, d.cgst::float8 AS cgst, d.sgst::float8 AS sgst, d.igst::float8 AS igst, d.place_of_supply AS place,
         p.name AS pname, p.gstin AS pgstin, p.state_code AS pstate, p.address AS paddr, p.city AS pcity, p.pincode AS ppin, w.id AS eid, w.vehicle_no AS vehicle, w.distance_km AS km, coalesce(t.name, '') AS tname, coalesce(t.gstin, '') AS tgstin, w.mode
       FROM eway_bills w JOIN sales_docs d ON d.id = w.doc_id JOIN parties p ON p.id = d.party_id LEFT JOIN parties t ON t.id = w.transporter_id WHERE w.id = ANY($1)`, [uniq]);
     if (docs.length !== uniq.length) throw new NotFoundException();
+    const co = await this.db.one<{ legal_name: string; gstin: string; address: string; city: string; state: string; pincode: string }>("SELECT legal_name, gstin, address, city, state, pincode FROM team_company LIMIT 1");
+    if (!co?.gstin) throw new BadRequestException("Set your company GSTIN in Settings > Company before downloading Part A.");
     const lines = await this.db.q<PartALine>(`SELECT l.doc_id, pr.name, pr.design_no AS design, coalesce(pr.hsn, '') AS hsn, coalesce(u.name, '') AS unit, coalesce(u.code, '') AS ucode, l.qty::float8 AS qty, l.taxable::float8 AS taxable, l.tax_pct::float8 AS tax_pct
       FROM sales_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products pr ON pr.id = v.product_id LEFT JOIN units u ON u.id = pr.unit_id WHERE l.doc_id = ANY($1) ORDER BY l.sort, l.id`, [docs.map((d) => d.id)]);
     const fromState = stateOf(co.gstin, null, co.state), [f1, f2] = lines2(co.address);
