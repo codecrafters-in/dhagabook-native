@@ -1,6 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Req } from "@nestjs/common";
-import { AcceptInviteSchema, CreateTeamSchema, InviteSchema, MemberPatchSchema } from "@dhagabook/shared";
-import { z } from "zod";
+import { AcceptInviteSchema, BooksSwitchSchema, CreateTeamSchema, InviteSchema, MemberPatchSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
@@ -19,7 +18,7 @@ export class TeamsController {
 
   @TenantResource() @Get("teams/:id") get(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.get(r.auth, id); }
   @TenantResource() @Get("teams/:id/books") books(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.books(r.auth, id); }
-  @TenantResource() @Put("teams/:id/books") async setBooks(@Req() r: AuthedRequest, @Param("id", uuid) id: string, @Body() b: unknown) { await this.teams.get(r.auth, id); /* 404 for a team that is not yours, before anything else */ return this.teams.setBooks(r.auth, id, parse(z.object({ chEnabled: z.boolean() }), b).chEnabled); }
+  @TenantResource() @Put("teams/:id/books") @HttpCode(200) setBooks(@Req() r: AuthedRequest, @Param("id", uuid) id: string, @Body() b: unknown) { return this.teams.switchBooks(r.auth, id, parse(BooksSwitchSchema, b)); }
   @TenantResource() @Post("teams/:id/switch") @HttpCode(200) switchTo(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.switchTo(r.auth, id); }
   @TenantResource() @Get("teams/:id/members") members(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.members(r.auth, id); }
   @TenantResource() @Get("teams/:id/invites") pendingInvites(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.pendingInvites(r.auth, id); }

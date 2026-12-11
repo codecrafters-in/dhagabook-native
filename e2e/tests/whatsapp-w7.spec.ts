@@ -80,3 +80,48 @@ test("W7 every WhatsApp page has the same menu, so you can go back and across in
   await expect(page.getByRole("heading", { name: "Templates" })).toBeVisible();
   await clean(page);
 });
+
+test("owner flips the cash book (CH) with a quiet shortcut and a code: no menu item, nothing says cash, a wrong code changes nothing", async ({ page }) => {
+  await boot(page);
+  const puts: Record<string, unknown>[] = [];
+  let hasCode = false;
+  await page.route("**/teams", (r) => r.fulfill({ json: [{ id: "t1", name: "Asha Textiles", role: "owner", ch: true, chManager: true }] }));
+  await page.route("**/teams/t1/books", (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { chEnabled: true, hasCode } });
+    const b = r.request().postDataJSON(); puts.push(b);
+    if (hasCode && b.code !== "4321") return r.fulfill({ json: { chEnabled: true, hasCode, error: "Wrong code." } });
+    hasCode = true; return r.fulfill({ json: { chEnabled: false, hasCode } });
+  });
+  await page.goto("/app");
+  await page.getByRole("button", { name: /account menu/ }).click();
+  await expect(page.getByRole("menuitem", { name: /cash|CH/i })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  // first time: make a code
+  await page.keyboard.press("Control+Alt+h");
+  const d = page.getByRole("dialog", { name: "Set a code" });
+  await d.getByLabel("New code").fill("4321");
+  await d.getByLabel("Type it again").fill("4320");
+  await d.getByRole("button", { name: "OK" }).click();
+  await expect(d.getByText("The two codes do not match.")).toBeVisible();
+  await d.getByLabel("Type it again").fill("4321");
+  await d.getByRole("button", { name: "OK" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  expect(puts[0]).toMatchObject({ chEnabled: false, newCode: "4321" });
+  // next time: the code is asked, a wrong one is refused
+  await page.keyboard.press("Control+Alt+h");
+  const e = page.getByRole("dialog", { name: "Enter code" });
+  await e.getByLabel("Code").fill("0000");
+  await e.getByRole("button", { name: "OK" }).click();
+  await expect(e.getByText("Wrong code.")).toBeVisible();
+  await e.getByLabel("Code").fill("4321");
+  await e.getByRole("button", { name: "OK" }).click();
+  await expect(e).toBeHidden();
+  expect(puts.at(-1)).toMatchObject({ code: "4321" });
+});
+
+test("with the cash book off, Settings does not list Books (CH)", async ({ page }) => {
+  await boot(page);
+  await page.goto("/app/settings");
+  await expect(page.getByRole("link", { name: "Company details" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Books/ })).toHaveCount(0);
+});

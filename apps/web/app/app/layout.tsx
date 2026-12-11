@@ -6,7 +6,7 @@ import { ApiError, auth, teams, tokens } from "../lib/api";
 import { AuthLayout, Button, ErrorText, Field, Skeleton } from "../components/ui";
 import { useSubmit } from "../components/use-form";
 import { canDo, SessionCtx, type Session } from "./session";
-import { BottomNav, Sidebar, Topbar } from "../components/shell";
+import { BottomNav, QuietSwitch, Sidebar, Topbar } from "../components/shell";
 import { PrintMeta } from "../components/print";
 
 type Raw = { userId: string; email: string; emailVerified: boolean; teamId: string | null; list: TeamSummary[] };
@@ -69,6 +69,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       <div className="app" data-menu={menu ? "open" : "closed"}>
         <Sidebar path={path} session={session} onNavigate={() => setMenu(false)} />
         <div className="col">
+          <QuietSwitch session={session} />
           <Topbar session={session} onSignOut={signOut} onMenu={() => setMenu((m) => !m)} />
           <main className="main" id="main"><PrintMeta team={session.team.name} />{children}</main>
         </div>
