@@ -132,9 +132,9 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
         <button type="button" className="tbtn new" aria-expanded={neu.open} onClick={() => neu.setOpen(!neu.open)}><Ico n="plus" size={18} />New<Ico n="chevron" size={16} /></button>
         {neu.open && <div className="pop r" style={{ width: 260 }}>{NEW_ITEMS.filter((i) => !i.mod || s.can(i.mod, "create")).map((i) => <Link key={i.label} href={i.href} onClick={() => neu.setOpen(false)}><Ico n={i.icon} size={18} />{i.label}</Link>)}</div>}
       </div>
-      <div className="rel hide-sm" ref={bell.ref}>
+      <div className="rel" ref={bell.ref}>
         <button type="button" className="tbtn icon" aria-label="Notifications" aria-expanded={bell.open} onClick={() => bell.setOpen(!bell.open)}><Ico n="bell" /></button>
-        {bell.open && <div className="pop r" style={{ width: 320 }}><div className="flex sb" style={{ padding: "6px 12px" }}><strong>Notifications</strong><Link href="/app/notifications" onClick={() => bell.setOpen(false)} style={{ minHeight: 0, padding: 0, width: "auto" }}>See all</Link></div><span className="sub" style={{ padding: "6px 12px 10px" }}>You are all caught up.</span></div>}
+        {bell.open && <div className="pop r bellpop" style={{ width: 320 }}><div className="flex sb" style={{ padding: "6px 12px" }}><strong>Notifications</strong><Link href="/app/notifications" onClick={() => bell.setOpen(false)} style={{ minHeight: 0, padding: 0, width: "auto" }}>See all</Link></div><span className="sub" style={{ padding: "6px 12px 10px" }}>You are all caught up.</span></div>}
       </div>
       <div className="rel" ref={user.ref}>
         <button type="button" className="tbtn" aria-label={`${initials}, account menu`} aria-expanded={user.open} onClick={() => user.setOpen(!user.open)} style={{ borderRadius: 999, paddingInlineStart: 6 }}><span className="avt">{initials}</span><Ico n="chevron" size={16} className="hide-sm" /></button>

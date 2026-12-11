@@ -1,10 +1,10 @@
 "use client";
 import { useMemo, useState } from "react";
 import { LEAD_STAGES, type LeadRow } from "@dhagabook/shared";
-import { Avatar, Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
+import { Avatar, Btn, Fab, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
 import { crm } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, ConfirmDelete, Err, ExportPrint, FSel, Modal, RowMenu, dmy, errMsg, exportRows, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, XtBar, ConfirmDelete, Err, ExportPrint, FSel, Modal, RowMenu, dmy, errMsg, exportRows, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "open" | "won" | "lost" | "all";
 const TONE = { new: "blue", contacted: "yellow", quote: "purple", won: "green", lost: "grey" } as const;
@@ -22,7 +22,8 @@ export default function Leads() {
   const uniq = (k: "ownerName" | "source") => [...new Set(rows.map((r) => r[k]).filter(Boolean))].sort();
   return (
     <>
-      <PageHead title="Leads" sub="People who may buy from you">{s.can("crm", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>Add lead</Btn>}</PageHead>
+      <PageHead title="Leads" sub="People who may buy from you">{s.can("crm", "create") && <Btn icon="plus" className="hide-sm" onClick={() => setEdit("new")}>Add lead</Btn>}</PageHead>
+      {s.can("crm", "create") && <Fab label="Add lead" onClick={() => setEdit("new")} />}
       <Err>{error}</Err>
       <div className="kpis">
         <Kpi tone="blue" label="New" value={n("new")} note="not called yet" testId="lead-new" />
@@ -30,14 +31,14 @@ export default function Leads() {
         <Kpi tone="green" label="Won" value={n("won")} note="became customers" />
       </div>
       <TabsBar items={[{ id: "open", label: "Open" }, { id: "won", label: "Won" }, { id: "lost", label: "Lost" }, { id: "all", label: "All" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      <div className="xt-bar">
+      <XtBar active={(owner ? 1 : 0) + (src ? 1 : 0)}>
         <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search name or phone" />
           <FSel label="Owner" value={owner} onChange={setOwner} options={[{ v: "", label: "All people" }, ...uniq("ownerName").map((p) => ({ v: p, label: p }))]} />
           <FSel label="Source" value={src} onChange={setSrc} options={[{ v: "", label: "All sources" }, ...uniq("source").map((p) => ({ v: p, label: p }))]} /></div>
         <ExportPrint onExport={() => exportRows("leads.csv", ["Name", "Phone", "Source", "Interest", "Stage", "Owner", "Added"], shown.map((r) => [r.name, r.phone, r.source, r.interest, LABEL[r.stage], r.ownerName, r.createdAt]))} />
-      </div>
+      </XtBar>
       {shown.length === 0 ? <Card><Empty>No leads here yet.</Empty></Card> : (
-        <Tbl cards min={860} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Phone" }, { label: "Source" }, { label: "Interested in" }, { label: "Owner" }, { label: "Added" }, { label: "Stage" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
+        <Tbl cards compact={{ t: "Name", a: "Stage", s: "Phone", d: "Added" }} min={860} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Phone" }, { label: "Source" }, { label: "Interested in" }, { label: "Owner" }, { label: "Added" }, { label: "Stage" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b"><span className="cellp"><Avatar name={r.name} />{r.name}</span></td><td>{r.phone}</td><td>{r.source}</td><td>{r.interest}</td><td>{r.ownerName}</td><td>{dmy(r.createdAt)}</td>

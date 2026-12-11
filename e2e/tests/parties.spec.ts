@@ -35,6 +35,8 @@ test("customers list: KPIs, design columns, filters sent to the API, search afte
   seen.length = 0;
   await shot(page, "Customers");
   await page.getByLabel("Search name, phone or GSTIN").fill("raj");
+  const filters = page.getByRole("button", { name: /^Filters/ });
+  if (await filters.isVisible()) await filters.click(); // phones keep the drop-downs behind one Filters button
   await page.getByLabel("All cities").selectOption("Pune");
   await page.getByLabel("Has balance").selectOption("1");
   await page.waitForTimeout(700);

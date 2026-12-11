@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { SalesDocItem } from "@dhagabook/shared";
 import { ApiError, sales, type DocFilter } from "../lib/api";
 import { downloadCsv } from "../lib/csv";
-import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, TabsBar, Tbl, SkelRows } from "./ds";
+import { Btn, Empty, Fab, Ico, LinkBtn, PageHead, SearchBox, TabsBar, Tbl, SkelRows } from "./ds";
 import { useDebounced } from "./use-debounced";
 import { FilterMenu, PERIODS, periodRange, useParties, type Period } from "./sales-bits";
 import { useSession } from "../app/session";
@@ -57,6 +57,8 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
   const allOn = rows.length > 0 && rows.every((r) => sel.has(r.id));
   const exportCsv = () => downloadCsv(`${cfg.csv[0]!.toLowerCase()}s.csv`, [cfg.csv, ...(sel.size ? rows.filter((r) => sel.has(r.id)) : rows).map(cfg.csvRow)]);
   const cols = cfg.head.length + 2;
+  const nFil = [period !== "month" && !cfg.tabs?.find((x) => x.id === tab)?.drafts, party !== "all", agent !== "all", status !== "all"].filter(Boolean).length;
+  const slots = { t: "Customer|Vendor|Party", a: "Amount|Total", s: cfg.head[0]!.label, d: "Date", p: "Payment|Status" };
   const draftsTab = !!cfg.tabs?.find((x) => x.id === tab)?.drafts;
   const mod = cfg.who === "vendor" ? "purchase" : "sales";
   // Documents that are already cancelled have nothing left to cancel.
@@ -68,14 +70,15 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
     <>
       <PageHead title={cfg.title} sub={cfg.sub}>
         {cfg.extra}
-        {cfg.canCreate && cfg.newHref && <LinkBtn href={cfg.newHref} icon="plus">{cfg.newLabel}</LinkBtn>}
+        {cfg.canCreate && cfg.newHref && <LinkBtn href={cfg.newHref} icon="plus" className="hide-sm">{cfg.newLabel}</LinkBtn>}
       </PageHead>
+      {cfg.canCreate && cfg.newHref && <Fab href={cfg.newHref} label={cfg.newLabel ?? "New"} />}
       {cfg.kpis}
       {cfg.tabs && <TabsBar items={cfg.tabs} value={tab} onChange={setTab} />}
-      <div className="po-tools">
+      <div className={`po-tools dl${fopen ? " fopen" : ""}`}>
         <div className="grp">
           <SearchBox value={q} onChange={setQ} placeholder={cfg.searchPh} width={300} />
-          <button type="button" className="tbtn fil-btn" aria-expanded={fopen} onClick={() => setFopen((o) => !o)}>Filters{fopen ? " ▴" : " ▾"}</button>
+          <button type="button" className="tbtn fil-btn" aria-expanded={fopen} onClick={() => setFopen((o) => !o)}>Filters{nFil ? ` (${nFil})` : ""}{fopen ? " ▴" : " ▾"}</button>
           <div className={`fil${fopen ? " open" : ""}`}>
           {!cfg.tabs?.find((x) => x.id === tab)?.drafts && <FilterMenu label="Period" value={period} options={PERIODS} onChange={(v) => setPeriod(v as Period)} />}
           <FilterMenu label={cfg.who === "vendor" ? "All vendors" : "All customers"} value={party} options={[{ id: "all", label: cfg.who === "vendor" ? "All vendors" : "All customers" }, ...people.map((p) => ({ id: p.id, label: p.name }))]} onChange={setParty} />
@@ -84,13 +87,13 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
           </div>
         </div>
         <div className="grp">
-          {canBulk && <Btn kind="secondary" onClick={() => setBulk(true)}>{verb} {pickedDocs.length} selected</Btn>}
+          {canBulk && <Btn kind="secondary" className="bulk" onClick={() => setBulk(true)}>{verb} {pickedDocs.length} selected</Btn>}
           <Btn kind="secondary" icon="download" onClick={exportCsv} disabled={rows.length === 0}>Export</Btn>
           <button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button>
         </div>
       </div>
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl cards min={680} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => void pickAll(e.target.checked)} />, w: 44 }, ...cfg.head.map((h) => ({ label: h.label, right: h.right })), { label: "", w: 56 }]}>
+      <Tbl cards compact={slots} min={680} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => void pickAll(e.target.checked)} />, w: 44 }, ...cfg.head.map((h) => ({ label: h.label, right: h.right })), { label: "", w: 56 }]}>
         {items === null && !error ? <SkelRows cols={cols} />
           : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{cfg.tabs?.find((x) => x.id === tab)?.drafts ? "No drafts. A bill you save without confirming shows up here." : q || party !== "all" || status !== "all" ? "Nothing matches these filters." : cfg.empty}</Empty></td></tr>
           : pg.view.map((r) => (

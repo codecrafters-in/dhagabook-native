@@ -6,8 +6,8 @@ import type { PartyKind, PartyRow, PartySummary } from "@dhagabook/shared";
 import { ApiError, parties } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
 import { useDebounced } from "../../../components/use-debounced";
-import { Btn, Card, Empty, Ico, Kpi, LinkBtn, PageHead, SearchBox, Sel, Tbl } from "../../../components/ds";
-import { RowMenu } from "../../../components/acct-ui";
+import { Btn, Card, Empty, Fab, Ico, Kpi, LinkBtn, PageHead, SearchBox, Sel, Tbl } from "../../../components/ds";
+import { RowMenu, StkBar } from "../../../components/acct-ui";
 import { DeleteParty } from "../../../components/delete-party";
 import { BulkDelete } from "../../../components/delete-flow";
 import { useSession } from "../../session";
@@ -55,15 +55,16 @@ export function PartyList({ kind }: { kind: PartyKind }) {
   return (
     <>
       <PageHead title={c.title} sub={c.sub}>
-        {s.can("parties", "create") && <><LinkBtn kind="secondary" icon="upload" href="/app/parties/import">Import</LinkBtn><LinkBtn icon="plus" href={`/app/parties/new?kind=${kind}`}>Add {c.one}</LinkBtn></>}
+        {s.can("parties", "create") && <><LinkBtn kind="secondary" icon="upload" href="/app/parties/import">Import</LinkBtn><LinkBtn icon="plus" href={`/app/parties/new?kind=${kind}`} className="hide-sm">Add {c.one}</LinkBtn></>}
       </PageHead>
+      {s.can("parties", "create") && <Fab href={`/app/parties/new?kind=${kind}`} label={`Add ${c.one}`} />}
       {sum && <div className="kpis">
         <Kpi tone="green" label={c.title} value={sum.count} note={kind === "customer" ? `${sum.business} business, ${sum.retail} retail` : kind === "vendor" ? "active this year" : kind === "agent" ? "active" : "saved"} testId="kpi-count" />
         {kind === "customer" && <><Kpi tone="blue" label="Owe you" value={rupee(sum.owed)} note={`${sum.owedParties} parties`} /><Kpi tone="red" label="Overdue" value={rupee(sum.overdue)} note={`${sum.overdueParties} parties`} /></>}
         {kind === "vendor" && <><Kpi tone="blue" label="You owe" value={rupee(sum.owed)} note={`${sum.owedParties} vendors`} /><Kpi tone="orange" label="Due this week" value={rupee(sum.dueWeek)} note={`${sum.dueWeekBills} ${sum.dueWeekBills === 1 ? "bill" : "bills"}`} /></>}
         {kind === "agent" && <Kpi tone="orange" label="Commission due" value={rupee(sum.commissionDue)} note={`${sum.commissionAgents} agents`} />}
       </div>}
-      <div className="flex sb">
+      <StkBar active={[city, agent, bal].filter(Boolean).length}>
         <div className="pr-filters">
           <SearchBox value={q} onChange={setQ} placeholder="Search name, phone or GSTIN" />
           <Sel aria-label="All cities" value={city} onChange={(e) => setCity(e.target.value)}><option value="">All cities</option>{(sum?.cities ?? []).map((x) => <option key={x}>{x}</option>)}</Sel>
@@ -71,10 +72,10 @@ export function PartyList({ kind }: { kind: PartyKind }) {
           {show && <Sel aria-label="Has balance" value={bal} onChange={(e) => setBal(e.target.value)}><option value="">Has balance</option><option value="1">Has balance only</option></Sel>}
         </div>
         <div className="flex"><Btn kind="secondary" icon="download" onClick={exp}>Export</Btn><button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" /></button></div>
-      </div>
+      </StkBar>
       {error && <p className="err" role="alert">{error}</p>}
       {!items ? <Card><div className="skel" style={{ height: 160 }} aria-busy="true" /></Card> : items.length === 0 ? <Card><Empty>No {c.title.toLowerCase()} found.</Empty></Card> : (
-        <Tbl min={760} head={[{ label: <input type="checkbox" aria-label="Select all" checked={sel.length === items.length} onChange={(e) => (e.target.checked ? pg.selectAll((all) => setSel(all.map((p) => p.id))) : setSel([]))} />, w: 44 }, ...head.map((h, i) => ({ label: h, right: i >= rightFrom })), { label: "", w: 44 }]}>
+        <Tbl cards compact={{ t: head[0]!, a: "Owes you|You owe|Commission due|Trips this month", s: "City", d: "Last bill|Customers", p: "Agent|Terms|Commission|Phone" }} min={760} head={[{ label: <input type="checkbox" aria-label="Select all" checked={sel.length === items.length} onChange={(e) => (e.target.checked ? pg.selectAll((all) => setSel(all.map((p) => p.id))) : setSel([]))} />, w: 44 }, ...head.map((h, i) => ({ label: h, right: i >= rightFrom })), { label: "", w: 44 }]}>
           {pg.view.map((p) => (
             <tr key={p.id}>
               <td><input type="checkbox" aria-label="Select row" checked={sel.includes(p.id)} onChange={(e) => setSel(e.target.checked ? [...sel, p.id] : sel.filter((x) => x !== p.id))} /></td>
