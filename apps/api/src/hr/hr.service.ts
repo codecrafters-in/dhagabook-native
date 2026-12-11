@@ -22,7 +22,7 @@ export class HrService {
   }
 
   async employees(today: string): Promise<EmployeeList> {
-    const rows = await this.db.q<EmployeeRow>(`SELECT (SELECT u.email FROM users u WHERE u.id = e.user_id) AS "loginEmail", e.pin_hash IS NOT NULL AS "hasPin", e.id, e.name, e.role, e.place, e.phone, to_char(e.joined_on, 'YYYY-MM-DD') AS "joinedOn", e.basic::float8 AS basic, e.advance::float8 AS advance, e.active,
+    const rows = await this.db.q<EmployeeRow>(`SELECT (SELECT u.email FROM users u WHERE u.id = e.user_id) AS "loginEmail", e.pin_hash IS NOT NULL AS "hasPin", e.id, e.name, e.role, e.place, e.phone, to_char(e.joined_on, 'YYYY-MM-DD') AS "joinedOn", e.basic::float8 AS basic, e.advance::float8 AS advance, e.break_min AS "breakMin", e.shift_hours::float8 AS "shiftHours", e.active,
         CASE WHEN NOT e.active THEN 'unmarked' WHEN EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND $1::date BETWEEN l.from_date AND l.to_date) THEN 'leave'
           ELSE coalesce((SELECT CASE a.mark WHEN 'P' THEN 'present' WHEN 'L' THEN 'leave' WHEN 'W' THEN 'off' ELSE 'absent' END FROM attendance a WHERE a.employee_id = e.id AND a.day = $1::date), 'unmarked') END AS today
       FROM employees e ORDER BY e.active DESC, e.name LIMIT 1000`, [today]);
@@ -57,20 +57,27 @@ export class HrService {
     await this.db.q("UPDATE employees SET user_id = NULL WHERE id = $1", [id]);
   }
 
-  private summarize(ev: { kind: string; at: Date }[], now: Date) {
+  private summarize(ev: { kind: string; at: Date }[], now: Date, fixedBreakMin = 0) {
     let inAt: Date | null = null, outAt: Date | null = null, brk = 0, bs: Date | null = null;
     for (const e of ev) {
       if (e.kind === "in") inAt ??= e.at;
+      else if (fixedBreakMin > 0 && (e.kind === "break_start" || e.kind === "break_end")) continue; // a fixed break ignores break punches
       else if (e.kind === "break_start") bs = e.at;
       else if (e.kind === "break_end" && bs) { brk += e.at.getTime() - bs.getTime(); bs = null; }
       else if (e.kind === "out") outAt = e.at;
     }
     const end = outAt ?? now;
     if (bs && !outAt) brk += end.getTime() - bs.getTime();
+    if (fixedBreakMin > 0) brk = inAt ? Math.min(fixedBreakMin * 60000, Math.max(end.getTime() - inAt.getTime(), 0)) : 0;
     const worked = inAt ? Math.max(end.getTime() - inAt.getTime() - brk, 0) : 0;
     const last = ev.at(-1);
     const status: DayStatus = !inAt ? "not_in" : outAt ? "out" : bs ? "on_break" : "working";
     return { inAt, outAt, breakMin: Math.round(brk / 60000), workedMin: Math.round(worked / 60000), status, since: last ? last.at.toISOString() : null };
+  }
+  /** The fixed break and daily hours set on the employee (0 = not set). */
+  private async shift(id: string): Promise<{ breakMin: number; shiftMin: number }> {
+    const r = await this.db.one<{ b: number; s: number }>("SELECT break_min AS b, round(shift_hours * 60)::int AS s FROM employees WHERE id = $1", [id]);
+    return { breakMin: r?.b ?? 0, shiftMin: r?.s ?? 0 };
   }
   private static hm(d: Date | null) { return d ? d.toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) : null; }
 
@@ -81,9 +88,9 @@ export class HrService {
     const byDay = new Map<string, { kind: string; at: Date }[]>();
     for (const e of ev) byDay.set(e.day, [...(byDay.get(e.day) ?? []), e]);
     const days = new Set([...byDay.keys(), ...marks.map((m) => m.day)]);
-    const now = new Date();
+    const now = new Date(), fx = (await this.shift(employeeId)).breakMin;
     const rows = [...days].sort().reverse().map((date) => {
-      const x = this.summarize(byDay.get(date) ?? [], now);
+      const x = this.summarize(byDay.get(date) ?? [], now, fx);
       return { date, mark: marks.find((m) => m.day === date)?.mark ?? "", inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin };
     });
     return { daysPresent: marks.filter((m) => m.mark === "P").length, workedMin: rows.reduce((t, r) => t + r.workedMin, 0), rows };
@@ -96,15 +103,17 @@ export class HrService {
   /** The owner's board: who is in, on a break or gone home right now. */
   async todayBoard(): Promise<TodayRow[]> {
     const day = istToday();
-    const emps = await this.db.q<{ id: string; name: string; has_login: boolean; mark: string | null; leave: boolean }>(
-      `SELECT e.id, e.name, e.user_id IS NOT NULL AS has_login, (SELECT a.mark FROM attendance a WHERE a.employee_id = e.id AND a.day = $1::date) AS mark,
+    const emps = await this.db.q<{ id: string; name: string; has_login: boolean; mark: string | null; leave: boolean; fb: number; sm: number }>(
+      `SELECT e.id, e.name, e.break_min AS fb, round(e.shift_hours * 60)::int AS sm, e.user_id IS NOT NULL AS has_login, (SELECT a.mark FROM attendance a WHERE a.employee_id = e.id AND a.day = $1::date) AS mark,
               EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND $1::date BETWEEN l.from_date AND l.to_date) AS leave
        FROM employees e WHERE e.active ORDER BY e.name`, [day]);
     const ev = await this.db.q<{ employee_id: string; kind: string; at: Date }>("SELECT employee_id, kind, at FROM attendance_events WHERE day = $1::date ORDER BY at", [day]);
+    const ph = await this.db.q<{ employee_id: string; kind: string; photo: Buffer }>("SELECT employee_id, kind, photo FROM attendance_events WHERE day = $1::date AND kind IN ('in','out') AND photo IS NOT NULL ORDER BY at", [day]);
+    const face = (id: string, kind: string) => { const p = ph.filter((v) => v.employee_id === id && v.kind === kind).at(-1); return p ? `data:image/jpeg;base64,${p.photo.toString("base64")}` : null; };
     const now = new Date();
     return emps.map((e) => {
-      const x = this.summarize(ev.filter((v) => v.employee_id === e.id), now);
-      return { id: e.id, name: e.name, mark: e.mark ?? "", status: e.leave || e.mark === "L" ? "leave" : x.status, inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin, hasLogin: e.has_login };
+      const x = this.summarize(ev.filter((v) => v.employee_id === e.id), now, e.fb);
+      return { id: e.id, name: e.name, mark: e.mark ?? "", status: e.leave || e.mark === "L" ? "leave" : x.status, inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin, hasLogin: e.has_login, shiftMin: e.sm, fixedBreakMin: e.fb, inPhoto: face(e.id, "in"), outPhoto: face(e.id, "out") };
     });
   }
 
@@ -117,9 +126,9 @@ export class HrService {
   async dayFor(e: { id: string; name: string }, month?: string): Promise<MyDay> {
     const day = istToday();
     const ev = await this.db.q<{ kind: string; at: Date }>("SELECT kind, at FROM attendance_events WHERE employee_id = $1 AND day = $2::date ORDER BY at", [e.id, day]);
-    const x = this.summarize(ev, new Date());
+    const sh = await this.shift(e.id), x = this.summarize(ev, new Date(), sh.breakMin);
     const onLeave = !!(await this.db.one("SELECT 1 FROM leave_requests WHERE employee_id = $1 AND status = 'approved' AND $2::date BETWEEN from_date AND to_date", [e.id, day]));
-    return { employee: e, date: day, status: onLeave && x.status === "not_in" ? "leave" : x.status, since: x.since, events: ev.map((v) => ({ kind: v.kind, t: HrService.hm(v.at)! })), inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin, month: await this.dayLog(e.id, month ?? day.slice(0, 7)) };
+    return { employee: e, date: day, status: onLeave && x.status === "not_in" ? "leave" : x.status, since: x.since, events: ev.map((v) => ({ kind: v.kind, t: HrService.hm(v.at)! })), inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin, shiftMin: sh.shiftMin, fixedBreakMin: sh.breakMin, month: await this.dayLog(e.id, month ?? day.slice(0, 7)) };
   }
   /** Punch in, start or end a break, punch out. Only in the right order; punching in marks the day present. */
   async punch(userId: string, teamId: string, kind: (typeof PUNCH_KINDS)[number]): Promise<MyDay> {
@@ -132,6 +141,8 @@ export class HrService {
     const ok: Record<string, string[]> = { not_in: ["in"], working: ["break_start", "out"], on_break: ["break_end"], out: [], leave: [] };
     if (cur === "leave") throw new ConflictException("You are on approved leave today");
     if (!ok[cur]!.includes(kind)) throw new ConflictException(cur === "out" ? "You have already punched out for today" : cur === "on_break" ? "End your break first" : cur === "not_in" ? "Punch in first" : kind === "in" ? "You are already punched in" : "That is not possible right now");
+    const fixed = (await this.shift(e.id)).breakMin;
+    if (fixed > 0 && (kind === "break_start" || kind === "break_end")) throw new ConflictException(`Your break is fixed at ${fixed} minutes and is taken off automatically. Just punch out when you finish.`);
     await this.assertOpen(e.id, day, day);
     await this.db.q("INSERT INTO attendance_events (team_id, employee_id, day, kind, source, photo) VALUES ($1, $2, $3::date, $4, $5, $6)", [teamId, e.id, day, kind, source, photo]);
     if (kind === "in") await this.db.q("INSERT INTO attendance (team_id, employee_id, day, mark) VALUES ($1, $2, $3::date, 'P') ON CONFLICT (team_id, employee_id, day) DO UPDATE SET mark = 'P' WHERE attendance.mark = 'A'", [teamId, e.id, day]);

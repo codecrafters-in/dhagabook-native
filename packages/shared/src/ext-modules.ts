@@ -118,9 +118,9 @@ export interface PlanSuggestion { bomId: string; bomName: string; variantId: str
 export interface PlanRow { id: string; number: string; item: string; bomId: string | null; bom: string; qty: number; startDate: string | null; dueDate: string | null; status: (typeof PLAN_STATUSES)[number]; note: string; godownId: string | null; outputVariantId: string | null; stockPosted: boolean; cancelReason: string }
 
 // ---- HR ----
-export const EmployeeSchema = z.object({ name, role: text(60).default(""), place: text(80).default(""), phone: text(20).regex(/^(|[0-9+\- ()]{6,20})$/, "Enter a phone number with digits only").default(""), joinedOn: date.nullable().optional(), basic: qty.default(0), advance: qty.default(0), active: z.boolean().default(true) });
+export const EmployeeSchema = z.object({ name, role: text(60).default(""), place: text(80).default(""), phone: text(20).regex(/^(|[0-9+\- ()]{6,20})$/, "Enter a phone number with digits only").default(""), joinedOn: date.nullable().optional(), basic: qty.default(0), advance: qty.default(0), breakMin: z.number().int().min(0).max(480).default(0), shiftHours: z.number().min(0).max(24).default(0), active: z.boolean().default(true) });
 export const EmployeeUpdateSchema = patchOf(EmployeeSchema);
-export interface EmployeeRow { loginEmail: string | null; hasPin: boolean; id: string; name: string; role: string; place: string; phone: string; joinedOn: string | null; basic: number; advance: number; active: boolean; today: "present" | "leave" | "absent" | "off" | "unmarked" }
+export interface EmployeeRow { loginEmail: string | null; hasPin: boolean; id: string; name: string; role: string; place: string; phone: string; joinedOn: string | null; basic: number; advance: number; breakMin: number; shiftHours: number; active: boolean; today: "present" | "leave" | "absent" | "off" | "unmarked" }
 export interface EmployeeList { rows: EmployeeRow[]; total: number; presentToday: number; onLeaveToday: number }
 export const MARKS = ["P", "L", "W", "A"] as const;
 export const AttendanceMarkSchema = z.object({ employeeId: z.string().uuid(), date, mark: z.enum(MARKS).nullable() });
@@ -136,8 +136,8 @@ export interface PublicPunchPage { team: string; employees: { id: string; name: 
 export type DayStatus = "not_in" | "working" | "on_break" | "out" | "leave";
 /** One day of an employee's punches: first in, last out, total break and the time actually worked (minutes). */
 export interface DayLog { date: string; mark: string; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number }
-export interface MyDay { employee: { id: string; name: string }; date: string; status: DayStatus; since: string | null; events: { kind: string; t: string }[]; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; month: { daysPresent: number; workedMin: number; rows: DayLog[] } }
-export interface TodayRow { id: string; name: string; mark: string; status: DayStatus; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; hasLogin: boolean }
+export interface MyDay { employee: { id: string; name: string }; date: string; status: DayStatus; since: string | null; events: { kind: string; t: string }[]; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; shiftMin: number; fixedBreakMin: number; month: { daysPresent: number; workedMin: number; rows: DayLog[] } }
+export interface TodayRow { id: string; name: string; mark: string; status: DayStatus; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; hasLogin: boolean; shiftMin: number; fixedBreakMin: number; inPhoto: string | null; outPhoto: string | null }
 export interface PunchPhoto { kind: string; t: string; photo: string | null }
 export interface EmployeeLog { employee: { id: string; name: string; loginEmail: string | null; hasPin: boolean }; month: string; daysPresent: number; workedMin: number; rows: DayLog[] }
 export const LEAVE_TYPES = ["casual", "sick", "earned", "unpaid"] as const;

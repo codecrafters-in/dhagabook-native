@@ -1601,3 +1601,7 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .sg-qty{display:flex;align-items:center;gap:10px;white-space:nowrap}
 @media(max-width:640px){.sg-row{flex-wrap:wrap}.sg-qty{order:3}}
 .sg-note{margin:0;padding:10px 14px;border-radius:12px;background:#FFF6E0;color:#6B4E00;font-size:14px}.sg-note a{color:inherit;font-weight:600;text-decoration:underline}
+.att-who{display:flex;align-items:center;gap:12px;min-width:0}
+.att-face{flex:none;width:44px;height:44px;padding:0;border:2px solid var(--g);border-radius:50%;overflow:hidden;background:var(--g-t2);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-weight:700;color:var(--g)}
+.att-face img{width:100%;height:100%;object-fit:cover;display:block}
+.att-face.none{border-color:var(--line);cursor:default;color:var(--mut)}
