@@ -80,3 +80,14 @@ test("W7 every WhatsApp page has the same menu, so you can go back and across in
   await expect(page.getByRole("heading", { name: "Templates" })).toBeVisible();
   await clean(page);
 });
+
+test("owner can hide and show the cash book (CH) from the account menu in one click", async ({ page }) => {
+  await boot(page);
+  let body = "";
+  await page.route("**/teams", (r) => r.fulfill({ json: [{ id: "t1", name: "Asha Textiles", role: "owner", ch: true, chManager: true }] }));
+  await page.route("**/teams/t1/books", (r) => { body = r.request().postData() ?? ""; return r.fulfill({ json: { chEnabled: false } }); });
+  await page.goto("/app");
+  await page.getByRole("button", { name: /account menu/ }).click();
+  await page.getByRole("menuitem", { name: "Hide cash book (CH)" }).click();
+  await expect.poll(() => body).toContain("false");
+});

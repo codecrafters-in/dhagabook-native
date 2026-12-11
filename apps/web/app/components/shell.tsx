@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { Module } from "@dhagabook/shared";
-import { parties as partiesApi } from "../lib/api";
+import { parties as partiesApi, teams as teamsApi } from "../lib/api";
 import { useSession, type Session } from "../app/session";
 import { Ico, usePop } from "./ds";
 import type { IconName } from "./icons";
@@ -102,6 +102,7 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ id: string; name: string; sub: string }[]>([]);
   const search = usePop(), neu = usePop(), bell = usePop(), user = usePop();
+  const [chBusy, setChBusy] = useState(false);
   useEffect(() => {
     if (q.trim().length < 2 || !s.can("parties", "view")) { setHits([]); return; }
     const ac = new AbortController();
@@ -145,6 +146,7 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
             <Link href="/app/profile" onClick={() => user.setOpen(false)}><Ico n="user" size={18} />My profile</Link>
             <Link href="/app/settings" onClick={() => user.setOpen(false)}><Ico n="settings" size={18} />Settings</Link>
             <Link href="/app/team" onClick={() => user.setOpen(false)}><Ico n="users" size={18} />Team</Link>
+            {session.team.role === "owner" && <button type="button" className="pi" role="menuitem" disabled={chBusy} onClick={() => { setChBusy(true); void teamsApi.setBooks(session.team.id, !session.team.ch).then(() => session.reload()).finally(() => { setChBusy(false); user.setOpen(false); }); }}><Ico n="eye" size={18} />{session.team.ch ? "Hide cash book (CH)" : "Show cash book (CH)"}</button>}
             <Link href="/app/subscription" onClick={() => user.setOpen(false)}><Ico n="star" size={18} /><span className="two"><span>Plan and billing</span><small>5 users included</small></span></Link>
             <Link href="/app/whatsapp" onClick={() => user.setOpen(false)}><Ico n="help" size={18} />Help and support</Link>
             <hr />
