@@ -333,18 +333,20 @@ test("quotation to order and invoice: when stock is short the order is made and 
   await expect(page.getByText(/The order is made, but the invoice could not be: Only 9 in stock/)).toBeVisible();
 });
 
-test("invoice page: make the e-way bill from the invoice itself, trip details filled in", async ({ page }) => {
+test("invoice page: make the e-way bill from the invoice itself, Part A comes from the invoice", async ({ page }) => {
   await boot(page);
   let body: Record<string, unknown> | undefined;
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
-  await page.route("**/teams/t1/e-way-bills", (r) => { if (r.request().method() === "POST") { body = r.request().postDataJSON(); return r.fulfill({ status: 201, json: { id: "e1" } }); } return r.fulfill({ json: { rows: [], active: 0, endingToday: 0, madeThisMonth: 0, gspConnected: false } }); });
+  await page.route("**/teams/t1/e-way-bills", (r) => { if (r.request().method() === "POST") { body = r.request().postDataJSON(); return r.fulfill({ status: 201, json: { id: "e1" } }); } return r.fulfill({ json: { rows: [], active: 0, endingToday: 0, madeThisMonth: 0 } }); });
+  await page.route("**/teams/t1/e-way-bills/invoice-options", (r) => r.fulfill({ json: [{ id: "d1", number: "INV-0451", party: "Shah Textile Traders", total: 38760, partyId: "p1", gstin: "24AAAAA0000A1Z3", pincode: "395002", noHsn: 0 }] }));
   await page.goto("/app/invoices/d1");
   await page.getByRole("button", { name: "Make e-way bill" }).click();
   await expect(page.getByLabel("Invoice", { exact: true })).toHaveValue(/INV-0451/);
   await page.getByLabel("Vehicle number").fill("GJ05AB4412");
   await page.getByLabel("Distance").fill("280");
   await page.getByRole("dialog").getByRole("button", { name: "Make e-way bill" }).click();
-  await expect.poll(() => body).toMatchObject({ docId: "d1", vehicleNo: "GJ05AB4412", distanceKm: 280, toPlace: "Mumbai" });
+  await expect.poll(() => body).toMatchObject({ docId: "d1", vehicleNo: "GJ05AB4412", distanceKm: 280 });
+  await expect(page.getByRole("dialog", { name: "Part A is ready" })).toBeVisible();
 });
 
 test("new invoice: choose products, press Add, then plus and minus set the metres", async ({ page }) => {

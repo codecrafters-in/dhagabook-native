@@ -46,7 +46,7 @@ export interface Gstr3b {
 }
 export interface HsnSummary { month: string; rows: HsnRow[]; totals: { qty: number; taxable: number; igst: number; cgst: number; sgst: number } }
 
-// ---- e-Invoice / e-Way bill (records only: IRN and e-way numbers need a GSP, not connected) ----
+// ---- e-Invoice / e-Way bill (e-invoice: records only, no GSP connected. e-way: Part A is prepared here, the bill is made on the portal) ----
 export const GSP_NOTE = "IRN, QR code and e-way bill numbers come from the GST portal through a GSP provider. No provider is connected yet, so these records are saved but not sent.";
 export const EInvoiceRequestSchema = z.object({ docIds: z.array(z.string().uuid()).min(1).max(100) });
 export interface EInvoiceRow { docId: string; number: string; date: string; party: string; gstin: string; total: number; status: "pending" | "queued" | "done" | "failed" | "cancelled"; irn: string }
@@ -57,8 +57,22 @@ export const EWayBillSchema = z.object({
   vehicleNo: text(20).default(""), distanceKm: z.number().int().min(0).max(4000).default(0), fromPlace: text(80).default(""), toPlace: text(80).default(""),
 });
 export interface EWayBillRow { id: string; billNo: string; docId: string; invoice: string; party: string; vehicleNo: string; validTill: string | null; status: "draft" | "active" | "done" | "cancelled"; transporter: string; mode: string; distanceKm: number; fromPlace: string; toPlace: string; total: number; madeOn: string }
-export interface EWayBillList { rows: EWayBillRow[]; active: number; endingToday: number; madeThisMonth: number; gspConnected: boolean }
-export interface EWayInvoiceOption { id: string; number: string; party: string; total: number }
+export interface EWayBillList { rows: EWayBillRow[]; active: number; endingToday: number; madeThisMonth: number }
+/** What the dialog needs to warn about missing data before Part A is saved. */
+export interface EWayInvoiceOption { id: string; number: string; party: string; total: number; partyId: string; gstin: string; pincode: string; noHsn: number }
+export const EWAY_NOTE = "Prepare Part A here, upload it on the e-way bill portal, then save the e-way bill number back.";
+/** Saved after the bill is made on the portal. The portal gives a 12 digit number and a valid-till date. */
+export const EWaySaveSchema = z.object({ billNo: z.string().trim().regex(/^\d{12}$/, "The e-way bill number has 12 digits"), validTill: date, vehicleNo: text(20).default("") });
+/** The portal's bulk upload file (Part A). Vehicle fields are only present when a vehicle number is known. */
+interface EWayPartAItem { productName: string; productDesc: string; hsnCode: number; quantity: number; qtyUnit: string; taxableAmount: number; cgstRate: number; sgstRate: number; igstRate: number; cessRate: number }
+export interface EWayPartABill {
+  userGstin: string; supplyType: "O"; subSupplyType: number; subSupplyDesc: string; docType: "INV"; docNo: string; docDate: string; transType: number;
+  fromGstin: string; fromTrdName: string; fromAddr1: string; fromAddr2: string; fromPlace: string; fromPincode: number; actFromStateCode: number; fromStateCode: number;
+  toGstin: string; toTrdName: string; toAddr1: string; toAddr2: string; toPlace: string; toPincode: number; actToStateCode: number; toStateCode: number;
+  totalValue: number; cgstValue: number; sgstValue: number; igstValue: number; cessValue: number; cessNonAdvolValue: number; otherValue: number; totInvValue: number;
+  transMode: number; transDistance: string; transporterName: string; transporterId: string; vehicleNo?: string; vehicleType?: "R"; itemList: EWayPartAItem[];
+}
+export interface EWayPartA { version: string; billLists: EWayPartABill[] }
 
 // ---- Production ----
 export const JobWorkSchema = z.object({ partyId: z.string().uuid(), workType: name.max(60), sentM: qty.positive(), receivedM: qty.default(0), dueDate: date.nullable().optional(), note: text(300).default(""), godownId: z.string().uuid().nullable().optional(), materialVariantId: z.string().uuid().nullable().optional(), outputVariantId: z.string().uuid().nullable().optional() });

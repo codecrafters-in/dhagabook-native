@@ -14,7 +14,7 @@ export function EInvoice() {
   const v = p.v, off = !p.canEdit;
   return (
     <>
-      <PageHead title="e-Invoice and e-way" sub="Connect once, then it works with one tap" crumbs={[{ href: "/app/settings", label: "Settings" }]} />
+      <PageHead title="e-Invoice and e-way" sub="e-Invoice connection and e-way bill rules" crumbs={[{ href: "/app/settings", label: "Settings" }]} />
       <Card title="GST portal connection" action={<Chip tone="grey">Not connected</Chip>}>
         <NotConnected>Not connected. Your GST portal login is set up by the Dhagabook team. Save your portal user now; the rules below apply once the connection is live.</NotConnected>
         <div className="set-g3">
@@ -26,7 +26,7 @@ export function EInvoice() {
       </Card>
       <Card title="Rules">
         <ToggleRow title="Create e-invoice when invoice is confirmed" sub="Skips the pending list" on={v.autoCreate} disabled={off} onChange={(x) => p.patch({ autoCreate: x })} />
-        <ToggleRow title="Create e-way bill for goods above ₹50,000" sub="Ask for vehicle number first" on={v.ewayAbove50k} disabled={off} onChange={(x) => p.patch({ ewayAbove50k: x })} />
+        <ToggleRow title="Create e-way bill for goods above ₹50,000" sub="Part A is prepared here; you make the bill on the e-way bill portal and save its number back" on={v.ewayAbove50k} disabled={off} onChange={(x) => p.patch({ ewayAbove50k: x })} />
         <ToggleRow title="Print QR code on invoice" on={v.printQr} disabled={off} onChange={(x) => p.patch({ printQr: x })} />
       </Card>
       {!off && <SaveBar busy={p.busy} saved={p.saved} error={p.error} onSave={() => void p.save()} />}

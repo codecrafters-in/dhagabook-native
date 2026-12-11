@@ -7,7 +7,7 @@ interface LineRow { doc_id: string; kind: string; hsn: string; name: string; uni
 
 const due0 = (month: string) => { const [y, m] = month.split("-").map(Number) as [number, number]; return new Date(Date.UTC(m === 12 ? y + 1 : y, m % 12, 11)).toISOString().slice(0, 10); };
 /** The portal's unit quantity codes (UQC) for the units a textile shop uses; anything else is OTH. */
-const uqc = (name: string, code = ""): string => {
+export const uqc = (name: string, code = ""): string => {
   const n = name.trim().toLowerCase(), c = code.trim().toUpperCase();
   const map: Record<string, string> = { meter: "MTR", metre: "MTR", mtr: "MTR", m: "MTR", piece: "PCS", pieces: "PCS", pcs: "PCS", pc: "PCS", kg: "KGS", kgs: "KGS", kilogram: "KGS", gram: "GMS", gm: "GMS", set: "SET", sets: "SET", number: "NOS", nos: "NOS", dozen: "DOZ", box: "BOX", pair: "PRS", pairs: "PRS", litre: "LTR", liter: "LTR", bag: "BAG", roll: "ROL", bundle: "BDL", yard: "YDS", yards: "YDS", saree: "PCS", sarees: "PCS", thaan: "PCS" };
   return map[n] ?? (/^[A-Z]{2,3}$/.test(c) && Object.values(map).includes(c) ? c : "OTH");
