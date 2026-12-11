@@ -34,13 +34,17 @@ export class AuthService {
   async refresh(refreshToken: string): Promise<TokenPair> {
     // Revoking a stolen family must commit, so the outcome is returned and the error thrown after the transaction.
     const out = await this.db.system(async (): Promise<TokenPair | "invalid" | "reused" | "expired"> => {
-      const row = await this.db.one<{ id: string; user_id: string; family_id: string; device: string | null; active_team_id: string | null; revoked: boolean; expired: boolean }>(
-        "SELECT id, user_id, family_id, device, active_team_id, revoked_at IS NOT NULL AS revoked, expires_at < now() AS expired FROM refresh_sessions WHERE token_hash = $1 FOR UPDATE",
+      const row = await this.db.one<{ id: string; user_id: string; family_id: string; device: string | null; active_team_id: string | null; revoked: boolean; expired: boolean; fresh: boolean }>(
+        "SELECT id, user_id, family_id, device, active_team_id, revoked_at IS NOT NULL AS revoked, expires_at < now() AS expired, coalesce(revoked_at > now() - interval '2 minutes', false) AS fresh FROM refresh_sessions WHERE token_hash = $1 FOR UPDATE",
         [sha256(refreshToken)]);
       if (!row) return "invalid";
+      if (row.revoked && row.fresh && !row.expired) {
+        // Two tabs (or a retry after a lost response) used the same token a moment apart: that is not theft, so keep the session going.
+        return this.issue(row.user_id, { device: row.device ?? undefined, familyId: row.family_id, teamId: row.active_team_id });
+      }
       if (row.revoked) {
         // A rotated token was presented again: assume theft and end the whole session family.
-        await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL", [row.family_id]);
+        await this.db.q("UPDATE refresh_sessions SET revoked_at = now() - interval '1 day' WHERE family_id = $1 AND revoked_at IS NULL", [row.family_id]); // back-dated, so the two-tab grace never revives a theft-revoked session
         return "reused";
       }
       if (row.expired) return "expired";

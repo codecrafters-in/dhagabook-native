@@ -16,7 +16,7 @@ export default function SettingsHub() {
           <div key={g.title} style={{ display: "contents" }}>
             <h2>{g.title}</h2>
             <div className="set-tiles">
-              {g.items.filter((i) => (!i.need || s.can(i.need, "view")) && (i.k !== "books" || s.team.ch)).map((i) => (
+              {g.items.filter((i) => (!i.need || s.can(i.need, "view")) && i.k !== "books").map((i) => (
                 <Link key={i.k} href={itemHref(i)} className="set-tile"><span className="set-ic"><Ico n={i.icon} /></span>{i.label}</Link>
               ))}
             </div>
