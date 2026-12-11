@@ -26,6 +26,8 @@ test("GSTR-3B and HSN summary render from the API", async ({ page }) => {
   await page.route("**/teams/t1/reports/hsn-summary*", (r) => r.fulfill({ json: { month: "2026-11", rows: [{ hsn: "6204", description: "Kurta", qty: 10, taxable: 10000, rate: 12, igst: 0, cgst: 600, sgst: 600 }], totals: { qty: 10, taxable: 10000, igst: 0, cgst: 600, sgst: 600 } } }));
   await page.goto("/app/gstr-3b");
   await expect(page.getByTestId("g3-pay")).toContainText("₹900");
+  await expect(page.getByRole("button", { name: "Download JSON" })).toBeEnabled();
+  await expect(page.getByText("4A(5) All other ITC")).toBeVisible();
   await clean(page);
   await page.goto("/app/hsn-summary");
   await expect(page.getByTestId("hsn-taxable")).toContainText("₹10,000");

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req } from "@nestjs/common";
 import { EInvoiceRequestSchema, EWayBillSchema, MonthSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
@@ -20,9 +20,15 @@ export class GstController {
   @TenantResource() @Can("reports", "view") @Get("reports/gstr1") gstr1(@Query("month") m?: string) { return this.rep.gstr1(month(m)); }
   @TenantResource() @Can("reports", "view") @Get("reports/gstr1/json") async gstr1Json(@Query("month") m?: string) {
     const c = await this.db.one<{ gstin: string }>("SELECT gstin FROM team_company LIMIT 1");
-    return this.rep.gstr1Json(month(m), c?.gstin ?? "");
+    if (!c?.gstin) throw new BadRequestException("Set your company GSTIN in Settings > Company before downloading the GSTR-1 file.");
+    return this.rep.gstr1Json(month(m), c.gstin);
   }
   @TenantResource() @Can("reports", "view") @Get("reports/gstr3b") gstr3b(@Query("month") m?: string) { return this.rep.gstr3b(month(m)); }
+  @TenantResource() @Can("reports", "view") @Get("reports/gstr3b/json") async gstr3bJson(@Query("month") m?: string) {
+    const c = await this.db.one<{ gstin: string }>("SELECT gstin FROM team_company LIMIT 1");
+    if (!c?.gstin) throw new BadRequestException("Set your company GSTIN in Settings > Company before downloading the GSTR-3B file.");
+    return this.rep.gstr3bJson(month(m), c.gstin);
+  }
   @TenantResource() @Can("reports", "view") @Get("reports/hsn-summary") hsn(@Query("month") m?: string) { return this.rep.hsn(month(m)); }
 
   @TenantResource() @Can("sales", "view") @Get("e-invoices") einvoices(@Query("month") m?: string) { return this.docs.einvoices(month(m)); }

@@ -68,11 +68,11 @@ export class Db implements OnModuleDestroy {
     return this.inTx(async (c) => {
       await c.query("SELECT set_config('app.user_id', $1, true), set_config('app.user_email', $2, true), set_config('app.team_id', '', true)", [ctx.userId, ctx.email ?? ""]);
       if (ctx.teamId) {
-        const m = await c.query<{ role: string; ch_access: boolean; ch_manager: boolean }>("SELECT role, ch_access, ch_manager FROM team_members WHERE team_id = $1 AND user_id = $2", [ctx.teamId, ctx.userId]);
+        const m = await c.query<{ role: string; ch_access: boolean; ch_manager: boolean; ch_enabled: boolean }>("SELECT m.role, m.ch_access, m.ch_manager, t.ch_enabled FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.team_id = $1 AND m.user_id = $2", [ctx.teamId, ctx.userId]);
         const row = m.rows[0];
         if (!row) throw new TeamAccessError();
         const owner = row.role === "owner";
-        info.role = row.role; info.chManager = owner || row.ch_manager; info.ch = info.chManager || row.ch_access;
+        info.role = row.role; info.chManager = row.ch_enabled && (owner || row.ch_manager); info.ch = row.ch_enabled && (info.chManager || row.ch_access); // an owner can switch the whole CH book off for the team
         await c.query("SELECT set_config('app.team_id', $1, true), set_config('app.ch', $2, true)", [ctx.teamId, info.ch ? "on" : ""]);
       }
     }, () => fn(info));

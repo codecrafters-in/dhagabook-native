@@ -6,6 +6,7 @@ import { ApiError, parties } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
 import { Btn, Card, Empty, Fld, Ico, PageHead, Sel, Tbl, usePop } from "../../../components/ds";
 import { longDate, rupee } from "../../parties/_c/fmt";
+import { RSheet } from "../../../components/rsheet";
 import { useSession } from "../../session";
 import { isoLocal } from "../../../lib/dates";
 
@@ -52,12 +53,20 @@ function Inner() {
         <Btn kind="secondary" aria-pressed={cmp} className={cmp ? "soft" : undefined} onClick={() => setCmp(!cmp)}>Compare with last month</Btn>
       </div>
       {error && <p className="err" role="alert">{error}</p>}
+      {rows && rows.length > 0 && (
+        <RSheet land company={s.team.name} title={title} period={`As on ${longDate(asOf)}${partyId ? ` · ${people.find((p) => p.id === partyId)?.name ?? ""}` : ""}${agentId ? ` · Agent: ${agents.find((p) => p.id === agentId)?.name ?? ""}` : ""}${s.team.ch ? ` · Book: ${book.toUpperCase()}` : ""} · ${rows.length} ${rows.length === 1 ? "party" : "parties"}`}
+          head={[{ label: "Party" }, { label: "Not yet due", right: true }, { label: "1 to 30 days late", right: true }, { label: "31 to 60", right: true }, { label: "61 to 90", right: true }, { label: "Over 90", right: true }, { label: "Total", right: true }, ...(cmp ? [{ label: "A month earlier", right: true }] : [])]}
+          rows={rows.map((r) => [r.name, dash(r.notDue), dash(r.d1_30), dash(r.d31_60), dash(r.d61_90), dash(r.d90), rupee(r.total), ...(cmp ? [rupee(prevTotal(r.partyId))] : [])])}
+          foot={["All parties", dash(sum((r) => r.notDue)), dash(sum((r) => r.d1_30)), dash(sum((r) => r.d31_60)), dash(sum((r) => r.d61_90)), dash(sum((r) => r.d90)), rupee(sum((r) => r.total)), ...(cmp ? [rupee(sum((r) => r.total, prev))] : [])]} />
+      )}
+      <div className="rs-hide">
       {!rows ? <Card><div className="skel" style={{ height: 140 }} aria-busy="true" /></Card> : rows.length === 0 ? <Card><Empty>Nothing outstanding.</Empty></Card> : (
         <Tbl cards min={640} head={[{ label: "Party" }, { label: "0 to 30 days", right: true }, { label: "31 to 60", right: true }, { label: "61 to 90", right: true }, { label: "Over 90", right: true }, { label: "Total", right: true }, ...(cmp ? [{ label: "Last month", right: true }] : [])]}
           foot={<tfoot><tr><td>All parties</td><td className="r">{dash(sum(b030))}</td><td className="r">{dash(sum((r) => r.d31_60))}</td><td className="r">{dash(sum((r) => r.d61_90))}</td><td className="r">{dash(sum((r) => r.d90))}</td><td className="r" data-testid="ageing-total">{rupee(sum((r) => r.total))}</td>{cmp && <td className="r">{rupee(sum((r) => r.total, prev))}</td>}</tr></tfoot>}>
           {rows.map((r) => <tr key={r.partyId}><td className="b">{r.name}</td><td className="r">{dash(b030(r))}</td><td className="r">{dash(r.d31_60)}</td><td className="r">{dash(r.d61_90)}</td><td className="r">{dash(r.d90)}</td><td className="r b">{rupee(r.total)}</td>{cmp && <td className="r">{rupee(prevTotal(r.partyId))}</td>}</tr>)}
         </Tbl>
       )}
+      </div>
     </>
   );
 }

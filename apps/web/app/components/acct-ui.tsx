@@ -38,6 +38,17 @@ export function Drop<T extends string>({ label, value, options, onChange, active
   );
 }
 
+/** The search/filter/export strip above a list. On a phone everything but the search box folds behind one "Filters" button that shows how many filters are on. */
+export function StkBar({ active = 0, children }: { active?: number; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`stk-bar${open ? " fopen" : ""}`}>
+      <button type="button" className="tbtn fil-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Filters{active ? ` (${active})` : ""}{open ? " ▴" : " ▾"}</button>
+      {children}
+    </div>
+  );
+}
+
 /** The three-dot menu at the end of a table row. */
 export function RowMenu({ items, label = "Row actions" }: { items: { label: string; onClick?: () => void; href?: string; danger?: boolean }[]; label?: string }) {
   const p = usePop();
@@ -58,7 +69,7 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLElement>("input:not([readonly]),select,textarea,button")?.focus();
+    (ref.current?.querySelector<HTMLElement>(".mdl-b input:not([readonly]),.mdl-b select,.mdl-b textarea") ?? ref.current?.querySelector<HTMLElement>(".mdl-b button,.mdl-f button"))?.focus();
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("keydown", esc); prev?.focus?.(); };

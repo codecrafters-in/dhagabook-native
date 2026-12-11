@@ -4,7 +4,7 @@ import { LEAVE_TYPES, type LeaveRow } from "@dhagabook/shared";
 import { Btn, Card, Empty, Input, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, Err, ExportPrint, FSel, Modal, RowMenu, dm, errMsg, exportRows, todayIso, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, XtBar, Err, ExportPrint, FSel, Modal, RowMenu, dm, errMsg, exportRows, todayIso, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "pending" | "approved" | "rejected";
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
@@ -25,12 +25,12 @@ export default function Leave() {
       <PageHead title="Leave" sub="Requests from your team">{s.can("hr", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>Add leave</Btn>}</PageHead>
       <Err>{error ?? err}</Err>
       <TabsBar items={[{ id: "pending", label: "To approve" }, { id: "approved", label: "Approved" }, { id: "rejected", label: "Rejected" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      <div className="xt-bar">
+      <XtBar active={(who ? 1 : 0) + (year !== String(y) ? 1 : 0)}>
         <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search name" />
           <FSel label="Person" value={who} onChange={setWho} options={[{ v: "", label: "All people" }, ...[...new Set(rows.map((r) => r.name))].sort().map((p) => ({ v: p, label: p }))]} />
           <FSel label="Year" value={year} onChange={setYear} options={[y, y - 1, y + 1].map((v) => ({ v: String(v), label: v === y ? "This year" : String(v) }))} /></div>
         <ExportPrint onExport={() => exportRows("leave.csv", ["Name", "Type", "From", "To", "Days", "Reason", "Status"], shown.map((r) => [r.name, cap(r.type), r.fromDate, r.toDate, r.days, r.reason, r.status]))} />
-      </div>
+      </XtBar>
       {who && <p className="sub" role="status" style={{ margin: "0 0 10px" }}>{who}, {year}: {used.length ? used.map(([t, n]) => `${cap(t)} ${n} day${n === 1 ? "" : "s"}`).join(", ") + " used." : "no approved leave yet."}</p>}
       {shown.length === 0 ? <Card><Empty>No leave requests here.</Empty></Card> : (
         <Tbl cards min={860} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Type" }, { label: "From" }, { label: "To" }, { label: "Days", right: true }, { label: "Reason" }, { label: <span className="sr">Approve</span> }, { label: <span className="sr">Actions</span>, w: 56 }]}>

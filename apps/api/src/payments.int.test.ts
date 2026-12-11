@@ -183,3 +183,41 @@ describe("cash, bank, expenses, transfers, day book (S7.2, BC4)", () => {
     expect((await post("/account-transfers", { fromAccountId: cash, toAccountId: chCash, amount: 10 })).status).toBe(201);
   });
 });
+describe("payment safety, net balance and refunds", () => {
+  it("refuses a cash payment that would take the cash account below zero, an absurd amount and a far-future date", async () => {
+    const v = await newParty("Safe");
+    const pay = (extra: object) => post("/payments", { kind: "payment", partyId: v, accountId: cash, ...extra }, o, { "idempotency-key": key() });
+    const before = (await get<AccountBalance[]>("/accounts/balances")).body.find((a) => a.id === cash)!.balance;
+    const over = await pay({ amount: before + 1 });
+    expect(over.status).toBe(400); expect(JSON.stringify(over.body)).toMatch(/has only/);
+    expect((await pay({ amount: 2_000_000_000 })).status).toBe(400);
+    const far = await receive(v, 100, { date: "2099-01-01" });
+    expect(far.status).toBe(400); expect(JSON.stringify(far.body)).toMatch(/future/);
+    expect((await receive(v, 100, { date: "2099-01-01", mode: "cheque", accountId: bank })).status).toBe(400);
+    expect((await pay({ amount: 10 })).status).toBe(201);
+    expect((await post("/payments", { kind: "payment", partyId: v, accountId: bank, amount: 999_999 }, o, { "idempotency-key": key() })).status).toBe(201); // a bank account may run an overdraft
+  });
+
+  it("the invoice-form balance nets advances and credit notes (same as the ledger), and a refund after a credit note on a paid invoice zeroes it", async () => {
+    const p = await newParty("Refund");
+    const inv = (await post("/sales/invoices", { partyId: p, godownId: godown, lines: [{ variantId: vS, qty: 2, rate: 1000, taxPct: 0 }] })).body;
+    await receive(p, 2000, { againstId: inv.id });
+    await receive(p, 500); // an advance
+    const ctxOf = async () => (await get<{ outstanding: number; refundable: number }>(`/sales/party-context?partyId=${p}`)).body;
+    expect(await ctxOf()).toMatchObject({ outstanding: -500, refundable: 0 });
+    expect((await ledger(p)).closing).toBe(-500);
+    const cn = await post<{ id: string; total: number }>(`/sales/docs/${inv.id}/credit-note`, { reason: "Return", godownId: godown, lines: [{ variantId: vS, qty: 1 }] }, o, { "idempotency-key": key() });
+    expect(cn.status).toBe(201);
+    expect(await ctxOf()).toMatchObject({ outstanding: -1500, refundable: 1000 });
+    expect((await ledger(p)).closing).toBe(-1500);
+    const refund = (amount: number) => post<PaymentInfo>("/payments", { kind: "payment", refund: true, partyId: p, accountId: cash, amount, note: "Refund" }, o, { "idempotency-key": key() });
+    expect((await refund(1001)).status).toBe(400);
+    const r = await refund(1000);
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ allocations: [], advanceLeft: 0 });
+    expect(await ctxOf()).toMatchObject({ outstanding: -500, refundable: 0 });
+    expect((await ledger(p)).closing).toBe(-500);
+    expect((await refund(1)).status).toBe(400);
+    expect((await get<PaymentInfo>(`/payments/${r.body.id}`)).body.number).toMatch(/^PV-/);
+  });
+});

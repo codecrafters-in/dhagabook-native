@@ -71,6 +71,25 @@ export function Sidebar({ path, session, onNavigate }: { path: string; session: 
   );
 }
 
+/** Phone only: the five places used all day, one tap away. The rest stays in the menu behind More. */
+export function BottomNav({ path, session, onMore, moreOpen }: { path: string; session: Session; onMore: () => void; moreOpen: boolean }) {
+  if (session.team.role === "employee") return null;
+  const tabs: { href: string; label: string; icon: IconName; also?: string[]; mod?: Module }[] = [
+    { href: "/app", label: "Home", icon: "home" },
+    { href: "/app/invoices", label: "Sales", icon: "receipt", mod: "sales", also: ["/app/quotations", "/app/sales-orders", "/app/credit-notes", "/app/pos"] },
+    { href: "/app/customers", label: "Parties", icon: "users", mod: "parties", also: ["/app/vendors", "/app/parties", "/app/agents"] },
+    { href: "/app/products", label: "Items", icon: "box", mod: "products", also: ["/app/stock", "/app/transfers", "/app/stock-count"] },
+  ];
+  const shown = tabs.filter((t) => !t.mod || session.can(t.mod, "view"));
+  const cur = (t: (typeof tabs)[number]) => !moreOpen && [t.href, ...(t.also ?? [])].some((h) => on(path, h));
+  return (
+    <nav className="tabbar" aria-label="Main tabs">
+      {shown.map((t) => <Link key={t.href} href={t.href} className="tb-i" aria-current={cur(t) ? "page" : undefined}><Ico n={t.icon} size={22} /><span>{t.label}</span></Link>)}
+      <button type="button" className="tb-i" aria-expanded={moreOpen} onClick={onMore}><Ico n="menu" size={22} /><span>More</span></button>
+    </nav>
+  );
+}
+
 const NEW_ITEMS: { href: string; label: string; icon: IconName; mod?: Module }[] = [
   { href: "/app/invoices/new", label: "New invoice", icon: "receipt", mod: "sales" }, { href: "/app/quotations/new", label: "New quotation", icon: "edit", mod: "sales" },
   { href: "/app/vendor-bills/new", label: "New vendor bill", icon: "cart", mod: "purchase" }, { href: "/app/products/new", label: "Add product", icon: "box", mod: "products" },
@@ -113,9 +132,9 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
         <button type="button" className="tbtn new" aria-expanded={neu.open} onClick={() => neu.setOpen(!neu.open)}><Ico n="plus" size={18} />New<Ico n="chevron" size={16} /></button>
         {neu.open && <div className="pop r" style={{ width: 260 }}>{NEW_ITEMS.filter((i) => !i.mod || s.can(i.mod, "create")).map((i) => <Link key={i.label} href={i.href} onClick={() => neu.setOpen(false)}><Ico n={i.icon} size={18} />{i.label}</Link>)}</div>}
       </div>
-      <div className="rel hide-sm" ref={bell.ref}>
+      <div className="rel" ref={bell.ref}>
         <button type="button" className="tbtn icon" aria-label="Notifications" aria-expanded={bell.open} onClick={() => bell.setOpen(!bell.open)}><Ico n="bell" /></button>
-        {bell.open && <div className="pop r" style={{ width: 320 }}><div className="flex sb" style={{ padding: "6px 12px" }}><strong>Notifications</strong><Link href="/app/notifications" onClick={() => bell.setOpen(false)} style={{ minHeight: 0, padding: 0, width: "auto" }}>See all</Link></div><span className="sub" style={{ padding: "6px 12px 10px" }}>You are all caught up.</span></div>}
+        {bell.open && <div className="pop r bellpop" style={{ width: 320 }}><div className="flex sb" style={{ padding: "6px 12px" }}><strong>Notifications</strong><Link href="/app/notifications" onClick={() => bell.setOpen(false)} style={{ minHeight: 0, padding: 0, width: "auto" }}>See all</Link></div><span className="sub" style={{ padding: "6px 12px 10px" }}>You are all caught up.</span></div>}
       </div>
       <div className="rel" ref={user.ref}>
         <button type="button" className="tbtn" aria-label={`${initials}, account menu`} aria-expanded={user.open} onClick={() => user.setOpen(!user.open)} style={{ borderRadius: 999, paddingInlineStart: 6 }}><span className="avt">{initials}</span><Ico n="chevron" size={16} className="hide-sm" /></button>

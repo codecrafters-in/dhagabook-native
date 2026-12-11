@@ -32,7 +32,7 @@ export const InvoiceSchema = z.object({
   godownId: uuid,
   lines: z.array(SalesLineSchema).min(1, "Add at least one item").max(200),
 }).merge(DocExtraSchema);
-export const BillSchema = InvoiceSchema.extend({ vendorBillNo: z.string().trim().max(60).default(""), vendorBillDate: date.nullable().optional() });
+export const BillSchema = InvoiceSchema.extend({ vendorBillNo: z.string().trim().max(60).default(""), vendorBillDate: date.nullable().optional(), /** The purchase order this bill is made from: its received goods are billed and not taken into stock again. */ purchaseOrderId: uuid.nullable().optional() });
 /** A saved, unnumbered invoice or bill: the same fields, but nothing is required except a party, so half-finished work can be kept. */
 export const DraftSchema = z.object({
   kind: z.enum(["invoice", "bill"]).default("invoice"), partyId: uuid, date: date.optional(), note: z.string().trim().max(300).default(""),
@@ -87,7 +87,7 @@ export interface SalesDoc extends SalesDocItem, Totals {
   irn: string; ackNo: string; ackDate: string | null; vendorBillDate: string | null; partyGstin: string; partyAddress: string; partyCity: string; partyPhone: string; godownId: string | null; related: Pick<SalesDocItem, "id" | "kind" | "book" | "number" | "status" | "total">[]; credited: Record<string, number> }
 export interface SalesItem { thumbUrl: string | null; colourImage: boolean; variantId: string; sku: string; label: string; designNo: string; name: string; colour: string; size: string; hex: string | null; rate: number; taxPct: number; stock: number; unit: string }
 /** What the invoice form needs to know about the chosen customer or vendor. */
-export interface PartyContext { id: string; name: string; gstin: string; stateCode: string | null; creditDays: number; creditLimit: number; agentId: string | null; agentName: string | null; agentCommissionPct: number; outstanding: number; phone: string }
+export interface PartyContext { id: string; name: string; gstin: string; stateCode: string | null; creditDays: number; creditLimit: number; agentId: string | null; agentName: string | null; agentCommissionPct: number; /** What they owe now, net of advances and credit notes; negative when they have credit with us. */ outstanding: number; /** Credit-note (or debit-note) value above what the documents were worth, not yet refunded. */ refundable: number; phone: string }
 export interface DocSummary { billed: number; billedCount: number; unpaid: number; unpaidParties: number; einvPending: number; paid: number; paidCount: number; dueWeek: number; dueWeekCount: number; inputGst: number }
 export type DraftInput = z.infer<typeof DraftSchema>;
 export interface DraftInfo extends DraftInput { id: string; partyName: string; total: number; updatedAt: string }

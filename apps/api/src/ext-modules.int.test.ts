@@ -43,9 +43,15 @@ describe("GSTR-1, GSTR-3B and HSN summary from the GST book", () => {
     expect(g.documents[0]).toMatchObject({ total: 2, cancelled: 0 });
   });
   it("JSON export has the GSTN sections; HSN and 3B reconcile with GSTR-1", async () => {
+    expect((await call("GET", `/reports/gstr1/json?month=${month}`)).status).toBe(400); // no company GSTIN yet
+    expect((await call("PUT", "/company", { legalName: "Aura Textiles", gstin: gstin("27AABCU9603R1Z") })).status).toBe(200);
     const j = (await call("GET", `/reports/gstr1/json?month=${month}`)).body;
     expect(j.fp).toBe(month.slice(5) + month.slice(0, 4));
     expect(j.b2b[0].inv).toHaveLength(1);
+    expect(j.b2b[0].inv[0]).toMatchObject({ pos: "27", rchrg: "N", inv_typ: "R" });
+    expect(j.b2b[0].inv[0].itms[0].itm_det).toMatchObject({ rt: 12, txval: 10000 });
+    expect(j.b2cs[0]).toMatchObject({ pos: "27", rt: 5, typ: "OE" }); // unknown place of supply falls back to the seller's state, never "No"
+    expect(j.doc_issue.doc_det[0]).toMatchObject({ doc_num: 1 });
     const h = (await call<HsnSummary>("GET", `/reports/hsn-summary?month=${month}`)).body;
     expect(h.totals.taxable).toBe(16000);
     expect(h.rows.map((r) => r.hsn).sort()).toEqual(["", "6204"]);
@@ -53,6 +59,15 @@ describe("GSTR-1, GSTR-3B and HSN summary from the GST book", () => {
     expect(b.outward.taxable).toBe(16000);
     expect(b.itc.taxable).toBe(5000);                // purchase bill 10 x 500
     expect(b.payable.total).toBe(Math.round((1500 - 600) * 100) / 100);
+    expect(b.s31.a.taxable + b.s31.c.taxable).toBe(b.outward.taxable);   // 3.1(a) + (c) is everything outward
+    expect(b.s4.net.cgst + b.s4.net.sgst + b.s4.net.igst).toBe(600);
+    expect(b.s4.available.map((r) => r.ref)).toEqual(["4A(1)", "4A(2)", "4A(3)", "4A(4)", "4A(5)"]);
+    expect(b.s61.itcUsed.cgst + b.s61.itcUsed.sgst + b.s61.itcUsed.igst).toBe(600);   // all the credit is used, the rest goes in cash
+    expect(b.s61.cash).toEqual({ igst: b.payable.igst, cgst: b.payable.cgst, sgst: b.payable.sgst });
+    expect(h.rows.every((r) => r.uqc.length >= 3)).toBe(true);
+    const bj = (await call("GET", `/reports/gstr3b/json?month=${month}`)).body;
+    expect(bj).toMatchObject({ ret_period: month.slice(5) + month.slice(0, 4), sup_details: { osup_det: { txval: b.s31.a.taxable } }, itc_elg: { itc_net: { camt: b.s4.net.cgst } } });
+    expect(bj.itc_elg.itc_avl.map((r: { ty: string }) => r.ty)).toEqual(["IMPG", "IMPS", "ISRC", "ISD", "OTH"]);
   });
   it("another month is empty, a bad month is 404, and a team only sees its own books", async () => {
     expect((await call<Gstr1>("GET", "/reports/gstr1?month=2020-01")).body.invoiceCount).toBe(0);
@@ -206,7 +221,7 @@ describe("HR flow: attendance, leave and payroll stay in step", () => {
     for (let d = 21; d <= 22; d++) await call("PUT", "/attendance", { employeeId: e1, date: `${month}-${d}`, mark: "P" });
     expect((await payroll()).rows.find((r) => r.name === "Flow Worker")).toMatchObject({ daysPaid: 22, netPay: 20000 });
     // an approved leave over two present days turns them into L, and the pay drops by itself
-    const l = await call("POST", "/leave-requests", { employeeId: e1, type: "casual", fromDate: `${month}-21`, toDate: `${month}-22` });
+    const l = await call("POST", "/leave-requests", { employeeId: e1, type: "unpaid", fromDate: `${month}-21`, toDate: `${month}-22` });
     expect((await call("POST", `/leave-requests/${l.body.id}/decision`, { status: "approved" })).status).toBe(200);
     expect((await payroll()).rows.find((r) => r.name === "Flow Worker")!.daysPaid).toBe(20);
     // cancelling the approved leave clears those days again

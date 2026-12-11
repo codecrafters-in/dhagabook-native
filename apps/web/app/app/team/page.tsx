@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ROLES, ROLE_INFO, ROLE_LABEL, whatsappLink, type MemberInfo, type PendingInvite, type Role } from "@dhagabook/shared";
@@ -26,7 +27,8 @@ export default function Team() {
 
   return (
     <>
-      <PageHead title="Team" sub="People who share this set of books" />
+      <PageHead title="Team" sub="People who share this set of books" crumbs={[{ href: "/app/settings", label: "Settings" }]} />
+      {canManage && <p className="sub">To add someone with their phone number and godown, use <Link href="/app/settings/users" style={{ textDecoration: "underline" }}>Settings, Users</Link>.</p>}
       <div className="mset">
         <Card title={t("team.members")}>
           {!members ? <Skeleton h={80} /> : (

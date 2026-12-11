@@ -4,6 +4,8 @@ const uuid = z.string().uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 const money = z.number().min(0).max(100_000_000_000);
 
+/** The most one receipt or payment may be: a typing slip (an extra zero or two) is refused instead of posted. */
+export const MAX_PAYMENT = 100_000_000;
 export const DEDUCTION_KINDS = ["kasar", "vatav", "discount"] as const;
 export const PAY_MODES = ["cash", "upi", "bank", "cheque", "card"] as const;
 export const PaymentSchema = z.object({
@@ -14,7 +16,11 @@ export const PaymentSchema = z.object({
   date: date.optional(), note: z.string().trim().max(300).default(""),
   /** Paying from one invoice or bill: that document is settled first, the rest goes oldest first. */
   againstId: uuid.optional(),
+  /** Money given back for a credit note (or taken back for a debit note): settles no bill and cannot exceed the credit the party has. */
+  refund: z.boolean().default(false),
 }).superRefine((p, ctx) => {
+  if (p.refund && p.deduction > 0) ctx.addIssue({ code: "custom", message: "A refund cannot have a deduction", path: ["deduction"] });
+  if (p.amount > MAX_PAYMENT) ctx.addIssue({ code: "custom", message: "That amount is too large. Check the figure", path: ["amount"] });
   if (p.amount + p.deduction <= 0) ctx.addIssue({ code: "custom", message: "Enter an amount", path: ["amount"] });
   if (p.deduction > 0 && !p.deductionKind) ctx.addIssue({ code: "custom", message: "Say what the deduction is (kasar, vatav or discount)", path: ["deductionKind"] });
 });
@@ -53,5 +59,5 @@ export interface DashboardData {
   trend: { date: string; total: number }[]; topDesigns: { designNo: string; name: string; qty: number; amount: number }[];
 }
 export interface ProfitLoss { from: string; to: string; sales: number; cogs: number; grossProfit: number; expenses: { category: string; amount: number }[]; expensesTotal: number; net: number }
-export interface SalesByRow { label: string; qty: number; amount: number }
+export interface SalesByRow { label: string; qty: number; amount: number; unit?: string; unitCode?: string }
 export interface StockSummaryDesign { productId: string; designNo: string; name: string; total: number; byGodown: Record<string, number> }

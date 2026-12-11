@@ -129,3 +129,21 @@ describe("list, summary and customer context", () => {
     expect((await get<SalesDoc>(`/sales/docs/${o1.id}`)).body.fulfil).toBe("delivered");
   });
 });
+describe("a retried convert returns the document already made", () => {
+  it("quotation to order and order to invoice, same Idempotency-Key twice: one document, no 409", async () => {
+    const q = (await post<SalesDoc>("/sales/docs", { kind: "quotation", partyId: party, lines: [line(1)] })).body;
+    const k1 = key();
+    const a = await post<SalesDoc>(`/sales/docs/${q.id}/convert`, {}, { "idempotency-key": k1 });
+    const b = await post<SalesDoc>(`/sales/docs/${q.id}/convert`, {}, { "idempotency-key": k1 });
+    expect([a.status, b.status]).toEqual([201, 201]);
+    expect(b.body.id).toBe(a.body.id);
+    const k2 = key();
+    const before = await stockOf();
+    const i1 = await post<SalesDoc>(`/sales/docs/${a.body.id}/convert`, { godownId: godown }, { "idempotency-key": k2 });
+    const i2 = await post<SalesDoc>(`/sales/docs/${a.body.id}/convert`, { godownId: godown }, { "idempotency-key": k2 });
+    expect(i1.status).toBe(201); expect(i2.status).toBe(201);
+    expect(i2.body.id).toBe(i1.body.id);
+    expect(await stockOf()).toBe(before - 1);
+    expect((await post(`/sales/docs/${a.body.id}/convert`, { godownId: godown }, { "idempotency-key": key() })).status).toBe(409); // a different request is still refused
+  });
+});

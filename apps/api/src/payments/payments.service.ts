@@ -6,10 +6,12 @@ import { CompanyService } from "../settings/company.service";
 import { AuditService } from "../audit/audit.service";
 import { CommissionService } from "../commission/commission.service";
 import type { Ctx } from "../sales/sales.service";
+import { istToday } from "../today";
 
 type Book = "gst" | "ch";
+const rupee = (n: number) => `Rs ${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
-interface PayIn { againstId?: string; kind: "receipt" | "payment"; mode?: string; reference?: string; partyId: string; accountId: string; book: Book; amount: number; deduction: number; deductionKind?: string; date?: string; note: string }
+interface PayIn { againstId?: string; kind: "receipt" | "payment"; mode?: string; reference?: string; partyId: string; accountId: string; book: Book; amount: number; deduction: number; deductionKind?: string; date?: string; note: string; refund?: boolean }
 
 @Injectable()
 export class PaymentsService {
@@ -42,6 +44,32 @@ export class PaymentsService {
     }
   }
 
+  /** Money going out of a cash account may not take it below zero (unless the account is set to allow that). Bank accounts can run an overdraft. */
+  private async checkFunds(b: PayIn, _book: Book) {
+    if (b.kind !== "payment") return;
+    const a = await this.db.one<{ name: string; kind: string; allow: boolean; balance: number }>(
+      `SELECT a.name, a.kind, a.allow_overdraft AS allow, (a.opening_amount
+          + coalesce((SELECT sum(CASE WHEN p.kind = 'receipt' THEN p.amount ELSE -p.amount END) FROM payments p WHERE p.account_id = a.id AND p.status = 'confirmed'), 0)
+          - coalesce((SELECT sum(e.amount) FROM expenses e WHERE e.account_id = a.id), 0)
+          - coalesce((SELECT sum(t.amount) FROM account_transfers t WHERE t.from_account_id = a.id), 0)
+          + coalesce((SELECT sum(t.amount) FROM account_transfers t WHERE t.to_account_id = a.id), 0))::float8 AS balance
+       FROM accounts a WHERE a.id = $1`, [b.accountId]);
+    if (a && a.kind === "cash" && !a.allow && r2(a.balance - b.amount) < 0) throw new BadRequestException(`${a.name} has only ${rupee(Math.max(0, a.balance))}; this payment is ${rupee(b.amount)}. Pay from another account, or put money into ${a.name} first.`);
+  }
+
+  /** A refund can only return credit the party really has: a credit note larger than what the invoice had left (customers), or a debit note on a settled bill (vendors). */
+  private async checkRefund(b: PayIn) {
+    const docKind = b.kind === "payment" ? "invoice" : "bill";
+    const r = await this.db.one<{ credit: number; refunded: number }>(
+      `SELECT coalesce((SELECT sum(greatest(coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.invoice_id = d.id AND pm.status = 'confirmed'), 0)
+                  - (d.total - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind IN ('credit_note','debit_note') AND c.status <> 'cancelled'), 0)), 0))
+               FROM sales_docs d WHERE d.party_id = $1 AND d.book = $2 AND d.kind = $3 AND d.status <> 'cancelled'), 0)::float8 AS credit,
+              coalesce((SELECT sum(p.amount) FROM payments p WHERE p.party_id = $1 AND p.book = $2 AND p.refund AND p.kind = $4 AND p.status = 'confirmed'), 0)::float8 AS refunded`,
+      [b.partyId, b.book, docKind, b.kind]);
+    const room = r2((r?.credit ?? 0) - (r?.refunded ?? 0));
+    if (b.amount > room) throw new BadRequestException(room > 0 ? `Only ${rupee(room)} can be refunded: that is the credit note value above what was owed.` : "There is nothing to refund: no credit note exceeds what this party owed.");
+  }
+
   /** One amount, applied to the oldest bills first. What is left over stays as an advance on the party. */
   private async make(ctx: Ctx, key: string | undefined, b: PayIn): Promise<string> {
     this.needBook(b.book, ctx);
@@ -55,15 +83,19 @@ export class PaymentsService {
     if (!acc) throw new BadRequestException("Unknown or archived account");
     if (acc.book !== b.book) throw new BadRequestException(`That account belongs to the ${acc.book.toUpperCase()} book`);
     const settle = r2(b.amount + b.deduction);
-    const bills = await this.openBills(b.partyId, b.book, b.kind);
+    const today = istToday(), last = new Date(Date.parse(`${today}T00:00:00Z`) + (b.mode === "cheque" ? 180 : 7) * 86_400_000).toISOString().slice(0, 10);
+    if (b.date && b.date > last) throw new BadRequestException(b.mode === "cheque" ? `A cheque date can be at most 6 months ahead (up to ${last}).` : `${b.date} is in the future. Use today's date, or choose Cheque for a post-dated cheque.`);
+    if (b.kind === "payment" || b.refund) await this.checkFunds(b, acc.book);
+    if (b.refund) await this.checkRefund(b);
+    const bills = b.refund ? [] : await this.openBills(b.partyId, b.book, b.kind);
     if (b.againstId) bills.sort((x, y) => Number(y.id === b.againstId) - Number(x.id === b.againstId)); // stable: the chosen document first, the others keep their oldest-first order
-    let left = settle; const allocs: { target: string; id: string; amount: number }[] = [];
+    let left = b.refund ? 0 : settle; const allocs: { target: string; id: string; amount: number }[] = [];
     for (const bill of bills) { if (left <= 0) break; const a = Math.min(left, r2(bill.outstanding)); allocs.push({ target: bill.target, id: bill.id, amount: r2(a) }); left = r2(left - a); }
     const number = await this.company.next(b.kind, b.book);
     const p = await this.db.one<{ id: string }>(
-      `INSERT INTO payments (team_id, kind, book, number, party_id, account_id, amount, deduction, deduction_kind, advance_left, pay_date, note, idem_key, created_by, mode, reference, cheque_status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::date, current_date),$12,$13,$14,$15,$16,CASE WHEN $15 = 'cheque' THEN 'pending' END) RETURNING id`,
-      [ctx.teamId, b.kind, b.book, number, b.partyId, b.accountId, b.amount, b.deduction, b.deduction > 0 ? b.deductionKind : "", left, b.date ?? null, b.note, key ?? null, ctx.userId, b.mode ?? "cash", b.reference ?? ""]);
+      `INSERT INTO payments (team_id, kind, book, number, party_id, account_id, amount, deduction, deduction_kind, advance_left, pay_date, note, idem_key, created_by, mode, reference, cheque_status, refund)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::date, current_date),$12,$13,$14,$15,$16,CASE WHEN $15 = 'cheque' THEN 'pending' END,$17) RETURNING id`,
+      [ctx.teamId, b.kind, b.book, number, b.partyId, b.accountId, b.amount, b.deduction, b.deduction > 0 ? b.deductionKind : "", left, b.date ?? null, b.note, key ?? null, ctx.userId, b.mode ?? "cash", b.reference ?? "", b.refund ?? false]);
     await this.insertAllocs(ctx.teamId, b.book, p!.id, allocs);
     return p!.id;
   }
@@ -127,7 +159,7 @@ export class PaymentsService {
     const rows = await this.db.q<PaymentItem & { ts: string }>(
       `SELECT p.id, p.kind, p.book, p.number, p.party_id AS "partyId", pa.name AS "partyName", p.amount::float8 AS amount, p.deduction::float8 AS deduction, to_char(p.pay_date, 'YYYY-MM-DD') AS date, p.status,
               p.mode, p.reference, p.cheque_status AS "chequeStatus", ac.name AS "accountName",
-              CASE WHEN p.advance_left > 0 AND NOT EXISTS (SELECT 1 FROM payment_allocations a WHERE a.payment_id = p.id) THEN 'Advance'
+              CASE WHEN p.refund THEN 'Refund' WHEN p.advance_left > 0 AND NOT EXISTS (SELECT 1 FROM payment_allocations a WHERE a.payment_id = p.id) THEN 'Advance'
                    ELSE coalesce((SELECT string_agg(coalesce(d.number, nullif(o.ref, ''), 'Opening'), ', ' ORDER BY d.doc_date NULLS FIRST, a.id) FROM payment_allocations a LEFT JOIN sales_docs d ON d.id = a.invoice_id LEFT JOIN opening_bills o ON o.id = a.opening_id WHERE a.payment_id = p.id), '') ||
                         CASE WHEN p.advance_left > 0 THEN ' + Advance' ELSE '' END END AS against,
               to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ts

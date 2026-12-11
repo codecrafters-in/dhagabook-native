@@ -22,6 +22,6 @@ export function parseCsv(text: string): string[][] {
 /** Download rows as a CSV file the browser can hand to Excel. Cells that start with = + - @ are prefixed so a spreadsheet never runs them as formulas. */
 export function downloadCsv(name: string, rows: (string | number)[][]) {
   const cell = (v: string | number) => { const t = String(v); const safe = /^[=+\-@]/.test(t) && typeof v === "string" ? `'${t}` : t; return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe; };
-  const url = URL.createObjectURL(new Blob([rows.map((r) => r.map(cell).join(",")).join("\n")], { type: "text/csv;charset=utf-8" }));
+  const url = URL.createObjectURL(new Blob(["\uFEFF" + rows.map((r) => r.map(cell).join(",")).join("\n")], { type: "text/csv;charset=utf-8" }));
   const a = document.createElement("a"); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
 }

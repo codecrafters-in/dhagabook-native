@@ -27,8 +27,13 @@ const bcls = (k: BtnProps["kind"] = "primary", block?: boolean) => `btn ${k}${bl
 export function Btn({ kind, icon, block, busy, children, ...p }: BtnProps & ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type="button" {...p} disabled={busy || p.disabled} className={`${bcls(kind, block)}${p.className ? " " + p.className : ""}`}>{icon && <Ico n={icon} size={18} />}{busy ? "Please wait…" : children}</button>;
 }
-export function LinkBtn({ kind, icon, block, href, children }: BtnProps & { href: string; children: ReactNode }) {
-  return <Link href={href} className={bcls(kind, block)}>{icon && <Ico n={icon} size={18} />}{children}</Link>;
+export function LinkBtn({ kind, icon, block, href, children, className }: BtnProps & { href: string; children: ReactNode; className?: string }) {
+  return <Link href={href} className={`${bcls(kind, block)}${className ? " " + className : ""}`}>{icon && <Ico n={icon} size={18} />}{children}</Link>;
+}
+/** Phone only: a 56px round "+" above the tab bar for the page's main create action. Same name as the header button, which is hidden on phones. */
+export function Fab({ href, onClick, label }: { href?: string; onClick?: () => void; label: string }) {
+  return href ? <Link href={href} className="fab" aria-label={label}><Ico n="plus" size={26} stroke={2.2} /></Link>
+    : <button type="button" className="fab" aria-label={label} onClick={onClick}><Ico n="plus" size={26} stroke={2.2} /></button>;
 }
 
 export function Card({ title, sub, action, children, className, tone }: { title?: ReactNode; sub?: ReactNode; action?: ReactNode; children?: ReactNode; className?: string; tone?: string }) {
@@ -88,18 +93,25 @@ function openRow(e: React.MouseEvent<HTMLTableSectionElement>, go: (href: string
   if (!a || a.target === "_blank" || (e.metaKey || e.ctrlKey)) return;
   go(a.getAttribute("href")!);
 }
-export function Tbl({ head, children, min = 640, foot, cards }: { head: { label: ReactNode; right?: boolean; w?: number }[]; children: ReactNode; min?: number; foot?: ReactNode; cards?: boolean }) {
+/** Phone rows: which column goes where. t = title (top left), a = amount (top right), s = sub line start (number), d = date, p = status pill. Other columns stay in the page for screen readers but are not drawn. */
+export type RowSlots = Partial<Record<"t" | "a" | "s" | "d" | "p", string>>;
+export function Tbl({ head, children, min = 640, foot, cards, compact }: { head: { label: ReactNode; right?: boolean; w?: number }[]; children: ReactNode; min?: number; foot?: ReactNode; cards?: boolean; compact?: RowSlots }) {
   const router = useRouter();
   const ref = useRef<HTMLTableElement>(null);
   // On a phone a "cards" table shows each row as a card: every cell gets its column name as a small label.
   useEffect(() => {
     if (!cards || !ref.current) return;
     const names = [...ref.current.querySelectorAll("thead th")].map((th) => (th.textContent ?? "").trim());
-    ref.current.querySelectorAll("tbody tr").forEach((tr) => [...tr.children].forEach((td, i) => { if ((td as HTMLElement).dataset.label !== names[i] && names[i] && (td as HTMLTableCellElement).colSpan <= 1) (td as HTMLElement).dataset.label = names[i]!; }));
+    const slot = (n: string) => (compact ? (Object.entries(compact).find(([, v]) => v && new RegExp(`^(${v})$`, "i").test(n))?.[0] ?? "x") : undefined);
+    ref.current.querySelectorAll("tbody tr").forEach((tr) => [...tr.children].forEach((td, i) => {
+      const el = td as HTMLElement;
+      if (el.dataset.label !== names[i] && names[i] && (td as HTMLTableCellElement).colSpan <= 1) el.dataset.label = names[i]!;
+      if (compact && names[i] && (td as HTMLTableCellElement).colSpan <= 1 && !el.matches(".act,.chkc,.ck") && !el.querySelector("[aria-label='Row actions'],input[type=checkbox]")) { const sl = slot(names[i]!); const keep = sl === "x" && el.querySelector("button,a,input,select"); const v = keep ? "e" : sl; if (v && el.dataset.slot !== v) el.dataset.slot = v; }
+    }));
   });
   return (
     <div className={cards ? "tw cards" : "tw"} tabIndex={0}>
-      <table className={cards ? "tb cards" : "tb"} style={{ minWidth: min }} ref={ref}>
+      <table className={cards ? (compact ? "tb cards cmp" : "tb cards") : "tb"} style={{ minWidth: min }} ref={ref}>
         <thead><tr>{head.map((h, i) => <th key={i} className={h.right ? "r" : undefined} style={h.w ? { width: h.w } : undefined}>{h.label}</th>)}</tr></thead>
         <tbody onClick={(e) => openRow(e, (h) => router.push(h))}>{children}</tbody>
         {foot}

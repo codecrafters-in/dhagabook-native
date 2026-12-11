@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
-import type { DayStatus } from "@dhagabook/shared";
-import { Btn, Card, Chip, Empty, Kpi, PageHead, Tbl } from "../../components/ds";
+import { LEAVE_TYPES, type DayStatus, type LeaveRow } from "@dhagabook/shared";
+import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, Sel, Tbl } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { useSession } from "../session";
 import { AttendanceCalendar } from "../_ext/calendar";
-import { Err, MonthPick, thisMonth, dmy, errMsg, hrs, useLoad } from "../_ext/ui";
+import { Err, Modal, MonthPick, thisMonth, dmy, errMsg, hrs, useLoad } from "../_ext/ui";
+import { todayIso } from "../../lib/dates";
 
 const LABEL: Record<DayStatus, [string, "green" | "yellow" | "grey" | "blue"]> = { not_in: ["Not punched in", "grey"], working: ["Working", "green"], on_break: ["On a break", "yellow"], out: ["Done for today", "blue"], leave: ["On leave today", "yellow"] };
 const EV: Record<string, string> = { in: "Punched in", break_start: "Break started", break_end: "Break ended", out: "Punched out" };
@@ -60,6 +61,46 @@ export default function MyAttendance() {
           )}
         </>
       )}
+      <MyLeave />
     </>
+  );
+}
+
+const TONE: Record<LeaveRow["status"], "yellow" | "green" | "grey"> = { pending: "yellow", approved: "green", rejected: "grey", cancelled: "grey" };
+const cap = (x: string) => x[0]!.toUpperCase() + x.slice(1);
+
+/** Ask for leave; the owner approves it under Leave. */
+function MyLeave() {
+  const s = useSession();
+  const { data, error, reload } = useLoad(() => hr.myLeaves(s.team.id), [s.team.id]);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <PageHead title="My leave" sub="Ask for leave; your manager approves it"><Btn icon="plus" onClick={() => setOpen(true)}>Apply for leave</Btn></PageHead>
+      <Err>{error}</Err>
+      {data && data.length === 0 ? <Card><Empty>You have not asked for any leave yet.</Empty></Card> : (
+        <Tbl cards min={520} head={[{ label: "Dates" }, { label: "Type" }, { label: "Days", right: true }, { label: "Status" }]}>
+          {(data ?? []).map((l) => <tr key={l.id}><td className="b">{dmy(l.fromDate)}{l.toDate !== l.fromDate ? ` to ${dmy(l.toDate)}` : ""}</td><td>{cap(l.type)}</td><td className="r">{l.days}</td><td><Chip tone={TONE[l.status]}>{cap(l.status)}</Chip></td></tr>)}
+        </Tbl>
+      )}
+      {open && <ApplyLeave onClose={() => setOpen(false)} onSaved={() => { setOpen(false); void reload(); }} />}
+    </>
+  );
+}
+function ApplyLeave({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const s = useSession();
+  const [f, setF] = useState({ type: "casual", fromDate: todayIso(), toDate: todayIso(), reason: "" });
+  const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const save = async () => { setBusy(true); setErr(undefined); try { await hr.applyLeave(s.team.id, f); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
+  return (
+    <Modal title="Apply for leave" onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Send request</Btn></>}>
+      <div className="fgrid">
+        <Sel label="Type" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{LEAVE_TYPES.map((t) => <option key={t} value={t}>{cap(t)}{t === "unpaid" ? " (no salary)" : ""}</option>)}</Sel>
+        <Input label="From" type="date" value={f.fromDate} onChange={(e) => setF({ ...f, fromDate: e.target.value, toDate: e.target.value > f.toDate ? e.target.value : f.toDate })} />
+        <Input label="To" type="date" value={f.toDate} min={f.fromDate} onChange={(e) => setF({ ...f, toDate: e.target.value })} />
+        <Input label="Reason" value={f.reason} maxLength={200} onChange={(e) => setF({ ...f, reason: e.target.value })} />
+      </div>
+      <Err>{err}</Err>
+    </Modal>
   );
 }

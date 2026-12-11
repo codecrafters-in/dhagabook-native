@@ -3,8 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { AccountBalance, ExpenseReport } from "@dhagabook/shared";
 import { PAY_MODES } from "@dhagabook/shared";
 import { ApiError, payments } from "../../lib/api";
-import { Area, Btn, Empty, Ico, Input, Kpi, PageHead, SearchBox, Sel, Tbl, SkelRows } from "../../components/ds";
-import { Drop, Modal, ModalActions, PERIODS, RowMenu, dmy, downloadCsv, range, rs, today, type Period } from "../../components/acct-ui";
+import { Area, Btn, Fab, Empty, Ico, Input, Kpi, PageHead, SearchBox, Sel, Tbl, SkelRows } from "../../components/ds";
+import { StkBar, Drop, Modal, ModalActions, PERIODS, RowMenu, dmy, downloadCsv, range, rs, today, type Period } from "../../components/acct-ui";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
 
@@ -57,12 +57,13 @@ export function ExpensesView({ openNew = false }: { openNew?: boolean }) {
   const create = s.can("payments", "create"), del = s.can("payments", "delete");
   return (
     <>
-      <PageHead title="Expenses" sub="Rent, wages, transport and other costs">{create && <Btn icon="plus" onClick={() => setAdding(true)}>Add expense</Btn>}</PageHead>
+      <PageHead title="Expenses" sub="Rent, wages, transport and other costs">{create && <Btn icon="plus" className="hide-sm" onClick={() => setAdding(true)}>Add expense</Btn>}</PageHead>
+      {create && <Fab label="Add expense" onClick={() => setAdding(true)} />}
       <div className="kpis">
         <Kpi tone="green" label="This month" value={data ? rs(data.total) : "…"} note={data ? `${data.count} entr${data.count === 1 ? "y" : "ies"}` : ""} />
         <Kpi tone="orange" label="Biggest" value={data?.biggest ? data.biggest.category : "None"} note={data?.biggest ? rs(data.biggest.amount) : ""} />
       </div>
-      <div className="stk-bar">
+      <StkBar active={[period !== "month", !!cat, !!mode].filter(Boolean).length}>
         <div>
           <SearchBox value={q} onChange={setQ} placeholder="Search expenses" />
           <Drop label="Period" value={period} options={PERIODS} onChange={setPeriod} />
@@ -70,9 +71,9 @@ export function ExpensesView({ openNew = false }: { openNew?: boolean }) {
           <Drop label="All modes" value={mode} options={[{ id: "", label: "All modes" }, ...PAY_MODES.map((m) => ({ id: m as string, label: MODE_LABEL[m]! }))]} onChange={setMode} active={!!mode} />
         </div>
         <div><Btn kind="secondary" icon="download" onClick={() => downloadCsv("expenses.csv", [["Date", "Type", "Paid to", "Mode", "Note", "Amount"], ...rows.filter((r) => !sel.size || sel.has(r.id)).map((r) => [r.date, r.category, r.paidTo, MODE_LABEL[r.mode] ?? r.mode, r.note, r.amount])])}>Export</Btn><button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button></div>
-      </div>
+      </StkBar>
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl min={760} head={[{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={rows.length > 0 && sel.size === rows.length} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Date" }, { label: "Type" }, { label: "Paid to" }, { label: "Mode" }, { label: "Note" }, { label: "Amount", right: true }, { label: "", w: 56 }]}>
+      <Tbl cards compact={{ t: "Paid to", a: "Amount", s: "Type", d: "Date", p: "Mode" }} min={760} head={[{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={rows.length > 0 && sel.size === rows.length} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Date" }, { label: "Type" }, { label: "Paid to" }, { label: "Mode" }, { label: "Note" }, { label: "Amount", right: true }, { label: "", w: 56 }]}>
         {!data ? <SkelRows cols={8} /> : rows.length === 0 ? <tr><td colSpan={8}><Empty>No expenses here yet.</Empty></td></tr> : rows.map((r) => (
           <tr key={r.id}><td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.category} ${r.date}`} checked={sel.has(r.id)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
             <td>{dmy(r.date)}</td><td className="b">{r.category}</td><td>{r.paidTo}</td><td>{MODE_LABEL[r.mode] ?? r.mode}</td><td>{r.note}</td><td className="r">{rs(r.amount)}</td>

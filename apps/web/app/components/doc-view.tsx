@@ -53,8 +53,8 @@ function Paper({ d, co }: { d: SalesDoc; co: Company | null }) {
       </div>
       <div className="tw" tabIndex={0}>
         <table className="tb" style={{ minWidth: 520 }}>
-          <thead><tr><th>Item</th><th>HSN</th><th className="r">Qty{unitOf(d.lines) ? ` (${unitOf(d.lines)})` : ""}</th><th className="r">Rate</th>{disc && <th className="r">Disc</th>}<th className="r">Amount</th></tr></thead>
-          <tbody>{d.lines.map((l) => <tr key={l.id}><td>{[l.name, [l.colour, l.size].filter(Boolean).join(" ")].filter(Boolean).join(", ")}</td><td>{l.hsn}</td><td className="r">{l.qty}</td><td className="r">{n2(l.rate)}</td>{disc && <td className="r">{l.discPct}%</td>}<td className="r">{n2(l.taxable)}</td></tr>)}</tbody>
+          <thead><tr><th>Item</th><th className="hsn-c">HSN</th><th className="r">Qty{unitOf(d.lines) ? ` (${unitOf(d.lines)})` : ""}</th><th className="r">Rate</th>{disc && <th className="r">Disc</th>}<th className="r">Amount</th></tr></thead>
+          <tbody>{d.lines.map((l) => <tr key={l.id}><td>{[l.name, [l.colour, l.size].filter(Boolean).join(" ")].filter(Boolean).join(", ")}{l.hsn && <small className="hsn-sm">HSN {l.hsn}</small>}</td><td className="hsn-c">{l.hsn}</td><td className="r">{l.qty}</td><td className="r">{n2(l.rate)}</td>{disc && <td className="r">{l.discPct}%</td>}<td className="r">{n2(l.taxable)}</td></tr>)}</tbody>
         </table>
       </div>
       <div className="top" style={{ alignItems: "flex-end" }}>
@@ -175,13 +175,16 @@ function Inner({ kind }: { kind: DocKind }) {
   const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]); const [godownId, setGodown] = useState("");
   const [busy, setBusy] = useState(false);
   const [eway, setEway] = useState<SalesDoc | null>(null), [ewayNo, setEwayNo] = useState<Record<string, string>>({});
-  const [pay, setPay] = useState<SalesDoc | null>(null), [linked, setLinked] = useState<SalesDoc | null>(null);
+  const [pay, setPay] = useState<SalesDoc | null>(null), [refundable, setRefundable] = useState(0), [refunding, setRefunding] = useState(false), [linked, setLinked] = useState<SalesDoc | null>(null);
   const key = useRef(crypto.randomUUID());
   const bill = kind === "bill" || kind === "debit_note";
   const downloadPdf = async () => { if (!d) return; setPdfBusy(true); try { downloadBlob(await pagePdf(), pdfName(d)); } catch { setError("Could not make the PDF. Try Print, then Save as PDF."); } finally { setPdfBusy(false); } };
   const load = useCallback(() => (bill ? sales.getBill(s.team.id, id) : sales.get(s.team.id, id)).then(setD, (e) => setError(e instanceof ApiError ? e.message : "Could not load.")), [s.team.id, id, bill]);
   useEffect(() => { void load(); void settings.company(s.team.id).then(setCo, () => undefined); void settings.masters(s.team.id, "godowns").then((g) => { setGodowns(g); setGodown(g[0]?.id ?? ""); }, () => undefined); }, [load, s.team.id]);
   useEffect(() => { if (d && sp.get("share") === "1") setShare(true); if (d && sp.get("print") === "1") r.replace(`${NAME[d.kind][2]}/${d.id}/print`); }, [d, sp, r]);
+  const noteKind = d?.kind === "credit_note" || d?.kind === "debit_note" ? d.kind : null, notePartyId = d?.partyId, noteLive = d?.status !== "cancelled";
+  const loadRefundable = useCallback(() => { if (!noteKind || !notePartyId || !noteLive) { setRefundable(0); return; } void sales.context(s.team.id, noteKind === "credit_note" ? "invoice" : "bill", notePartyId).then((c) => setRefundable(c.refundable), () => setRefundable(0)); }, [noteKind, notePartyId, noteLive, s.team.id]);
+  useEffect(loadRefundable, [loadRefundable]);
   const invId = d?.kind === "order" ? d.related.find((x) => x.kind === "invoice" && x.status !== "cancelled")?.id : undefined;
   useEffect(() => { if (!invId) { setLinked(null); return; } void sales.get(s.team.id, invId).then(setLinked, () => setLinked(null)); }, [invId, s.team.id]);
   const loadEway = useCallback(() => { void gst.eways(s.team.id).then((l) => setEwayNo(Object.fromEntries(l.rows.filter((r) => r.status !== "cancelled").map((r) => [r.invoice, r.billNo || "Draft, awaiting GSP"]))), () => undefined); }, [s.team.id]);
@@ -210,7 +213,7 @@ function Inner({ kind }: { kind: DocKind }) {
   const paid = d.outstanding <= 0 ? "Paid" : d.paid > 0 ? `Part paid, ${rs(d.outstanding)} left` : d.dueDate ? `Due ${fmtDay(d.dueDate)}` : "Due";
   const status: [string, string][] = d.kind === "invoice" || d.kind === "bill" ? [
     ["Payment", live ? paid : "Cancelled"], ...(d.kind === "invoice" ? [["e-Invoice", d.einv === "done" ? "IRN done" : d.einv === "pending" ? "IRN pending" : "Not needed"] as [string, string], ["e-Way bill", ewayNo[d.number] ?? (d.total >= 50000 ? "Needed" : "Not needed")] as [string, string]] : []),
-    ["Stock", !live ? "Put back" : d.kind === "bill" ? `Raised by ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}` : `Reduced by ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}`], ...(d.kind === "invoice" && Object.values(d.credited).some((n) => n > 0) ? [["Returned", `${Object.values(d.credited).reduce((a, n) => a + n, 0)} m, credit note made`] as [string, string]] : [])] : d.kind === "order" ? [["Order", d.status === "cancelled" ? "Cancelled" : "Confirmed"], ["Delivery", d.status === "invoiced" || d.fulfil === "delivered" ? "Delivered" : "Not delivered yet"], ["Invoice", linked ? `${linked.number}, ${rs(linked.total)}` : "Not made yet"], ["Payment", linked ? (linked.outstanding <= 0 ? "Paid" : linked.paid > 0 ? `Part paid, ${rs(linked.outstanding)} left` : `${rs(linked.outstanding)} to receive`) : "—"]] : [["Status", d.status === "converted" ? "Won" : d.status]];
+    ["Stock", !live ? "Put back" : d.kind === "bill" ? `Raised by ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}` : `Reduced by ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}`], ...(d.kind === "invoice" && Object.values(d.credited).some((n) => n > 0) ? [["Returned", `${Object.values(d.credited).reduce((a, n) => a + n, 0)}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}, credit note made`] as [string, string]] : [])] : d.kind === "order" ? [["Order", d.status === "cancelled" ? "Cancelled" : "Confirmed"], ["Delivery", d.status === "invoiced" || d.fulfil === "delivered" ? "Delivered" : "Not delivered yet"], ["Invoice", linked ? `${linked.number}, ${rs(linked.total)}` : "Not made yet"], ["Payment", linked ? (linked.outstanding <= 0 ? "Paid" : linked.paid > 0 ? `Part paid, ${rs(linked.outstanding)} left` : `${rs(linked.outstanding)} to receive`) : "—"]] : [["Status", d.status === "converted" ? "Won" : d.status]];
   const sub = d.status === "draft" ? `Saved on ${fmtDay(d.date, true)}` : `${live ? "Confirmed" : "Cancelled"} on ${fmtDay(d.date, true)}${d.kind === "invoice" && d.einv === "done" ? " · e-invoice created" : ""}`;
 
   return (
@@ -229,6 +232,7 @@ function Inner({ kind }: { kind: DocKind }) {
             <div className="stack" style={{ gap: 10 }}>
               {d.kind === "invoice" && live && d.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(d)}>Receive payment</Btn>}
               {d.kind === "bill" && live && d.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(d)}>Pay vendor</Btn>}
+              {noteKind && live && refundable > 0 && s.can("payments", "create") && <Btn onClick={() => setRefunding(true)}>{noteKind === "credit_note" ? "Refund the customer" : "Record refund from vendor"} {rs(refundable)}</Btn>}
               {d.kind === "invoice" && live && s.can("sales", "create") && (ewayNo[d.number] ? <span className="muted">e-Way bill: {ewayNo[d.number]}</span> : <Btn kind="secondary" onClick={() => setEway(d)}>Make e-way bill</Btn>)}
               {d.kind === "invoice" && live && s.can("sales", "create") && <LinkBtn kind="secondary" href={`/app/credit-notes/new?invoice=${d.id}`}>Make credit note</LinkBtn>}
               {d.kind === "bill" && live && s.can("purchase", "create") && <LinkBtn kind="secondary" href={`/app/debit-notes/new?bill=${d.id}`}>Make debit note</LinkBtn>}
@@ -259,6 +263,7 @@ function Inner({ kind }: { kind: DocKind }) {
       </div>
       {eway && <MakeBill pre={{ docId: eway.id, number: eway.number, party: eway.partyName, total: eway.total, transporterId: eway.transporterId, fromPlace: [co?.city, co?.pincode].filter(Boolean).join(" "), toPlace: eway.partyCity }} onClose={() => setEway(null)} onSaved={() => { setEway(null); loadEway(); }} />}
       {pay && <QuickPay d={pay} onClose={() => setPay(null)} onDone={() => { void load(); if (linked) void sales.get(s.team.id, linked.id).then(setLinked, () => undefined); }} />}
+      {refunding && <QuickPay d={d} refund={refundable} onClose={() => setRefunding(false)} onDone={() => { loadRefundable(); void load(); }} />}
       {share && <Share d={d} onClose={() => setShare(false)} />}
       {cancel && <CancelDialog doc={d} label={one.toLowerCase()} onClose={() => setCancel(false)} onDone={() => void load()} />}
     </>

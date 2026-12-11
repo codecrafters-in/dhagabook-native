@@ -7,8 +7,9 @@ import { Drop, Modal, ModalActions, PERIODS, Pick, RowMenu, dmy, downloadCsv, qt
 import { useDebounced } from "../../components/use-debounced";
 import { ItemBrowser } from "../../components/variant-picker";
 import { useSession } from "../session";
+import { unitOf } from "../../lib/catalog";
 
-type Hit = { variantId: string; sku: string; label: string; qty: number };
+type Hit = { variantId: string; sku: string; label: string; qty: number; unit?: string };
 
 function NewTransfer({ godowns, onClose, onDone }: { godowns: MasterItem[]; onClose: () => void; onDone: () => void }) {
   const s = useSession();
@@ -16,6 +17,7 @@ function NewTransfer({ godowns, onClose, onDone }: { godowns: MasterItem[]; onCl
   const [lines, setLines] = useState<{ hit: Hit; q: string }[]>([]);
   const [transit, setTransit] = useState(true), [note, setNote] = useState(""), [browse, setBrowse] = useState(false);
   // The browser shows total stock; fetch what is in the source godown when a product is first added.
+  const un = unitOf(lines.map((l) => l.hit)) ? ` (${unitOf(lines.map((l) => l.hit))})` : "";
   async function setFromBrowser(item: { variantId: string }, n: number) {
     if (n <= 0) { setLines((l) => l.filter((x) => x.hit.variantId !== item.variantId)); return; }
     if (lines.some((x) => x.hit.variantId === item.variantId)) { setLines((l) => l.map((x) => (x.hit.variantId === item.variantId ? { ...x, q: String(n) } : x))); return; }
@@ -39,10 +41,10 @@ function NewTransfer({ godowns, onClose, onDone }: { godowns: MasterItem[]; onCl
       </div>
       <p style={{ margin: 0 }}><Btn icon="layers" onClick={() => setBrowse(true)}>Choose products</Btn></p>
       {browse && <ItemBrowser qtyOf={(id) => Number(lines.find((x) => x.hit.variantId === id)?.q) || 0} onSet={(i, n) => void setFromBrowser(i, n)} onClose={() => setBrowse(false)} />}
-      <Pick key={lines.length} label="Add product" value="" placeholder="Search a product or colour" load={(q, sig) => stock.variants(s.team.id, q, from, sig)} text={(h) => <><span>{h.label}</span><span className="muted">{qty(h.qty)} m here</span></>}
+      <Pick key={lines.length} label="Add product" value="" placeholder="Search a product or colour" load={(q, sig) => stock.variants(s.team.id, q, from, sig)} text={(h) => <><span>{h.label}</span><span className="muted">{qty(h.qty)}{h.unit ? ` ${h.unit}` : ""} here</span></>}
         onPick={(h) => setLines((l) => (l.some((x) => x.hit.variantId === h.variantId) ? l : [...l, { hit: h, q: "" }]))} />
       {lines.length > 0 && (
-        <Tbl min={360} head={[{ label: "Product" }, { label: "In godown (m)", right: true }, { label: "Move (m)", right: true, w: 120 }, { label: "", w: 56 }]}>
+        <Tbl min={360} head={[{ label: "Product" }, { label: `In godown${un}`, right: true }, { label: `Move${un}`, right: true, w: 120 }, { label: "", w: 56 }]}>
           {lines.map((l, i) => (
             <tr key={l.hit.variantId}><td className="b">{l.hit.label}</td><td className="r">{qty(l.hit.qty)}</td>
               <td className="r"><input className="cnt-in" type="number" min={1} aria-label={`Quantity of ${l.hit.label}`} value={l.q} onChange={(e) => setLines((x) => x.map((y, j) => (j === i ? { ...y, q: e.target.value } : y)))} /></td>

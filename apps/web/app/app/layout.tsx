@@ -6,7 +6,7 @@ import { ApiError, auth, teams, tokens } from "../lib/api";
 import { AuthLayout, Button, ErrorText, Field, Skeleton } from "../components/ui";
 import { useSubmit } from "../components/use-form";
 import { canDo, SessionCtx, type Session } from "./session";
-import { Sidebar, Topbar } from "../components/shell";
+import { BottomNav, Sidebar, Topbar } from "../components/shell";
 import { PrintMeta } from "../components/print";
 
 type Raw = { userId: string; email: string; emailVerified: boolean; teamId: string | null; list: TeamSummary[] };
@@ -72,6 +72,8 @@ export default function Shell({ children }: { children: ReactNode }) {
           <Topbar session={session} onSignOut={signOut} onMenu={() => setMenu((m) => !m)} />
           <main className="main" id="main"><PrintMeta team={session.team.name} />{children}</main>
         </div>
+        {menu && <div className="scrim" role="presentation" onClick={() => setMenu(false)} />}
+        <BottomNav path={path} session={session} moreOpen={menu} onMore={() => setMenu((m) => !m)} />
       </div>
     </SessionCtx.Provider>
   );

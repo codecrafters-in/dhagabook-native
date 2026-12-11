@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { Ico, PageHead } from "../../components/ds";
 import { useSession } from "../session";
-import { SET_GROUPS } from "./nav";
+import { itemHref, SET_GROUPS } from "./nav";
 
 export default function SettingsHub() {
   const s = useSession();
@@ -15,9 +15,9 @@ export default function SettingsHub() {
         {SET_GROUPS.map((g) => (
           <div key={g.title} style={{ display: "contents" }}>
             <h2>{g.title}</h2>
-            <div className="set-tiles" style={{ gridTemplateColumns: `repeat(${g.cols},minmax(0,1fr))` }}>
+            <div className="set-tiles">
               {g.items.filter((i) => !i.need || s.can(i.need, "view")).map((i) => (
-                <Link key={i.k} href={`/app/settings/${i.k}`} className="set-tile"><span className="set-ic"><Ico n={i.icon} /></span>{i.label}</Link>
+                <Link key={i.k} href={itemHref(i)} className="set-tile"><span className="set-ic"><Ico n={i.icon} /></span>{i.label}</Link>
               ))}
             </div>
           </div>

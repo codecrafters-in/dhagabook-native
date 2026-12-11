@@ -255,6 +255,7 @@ test("point of sale: tap products, GST is included in the price, pay and print t
   await page.route("**/teams/t1/sales/invoices", (r) => { inv = r.request().postDataJSON(); return r.fulfill({ status: 201, json: full({ total: 1050, number: "INV-0453" }) }); });
   await page.route("**/teams/t1/payments", (r) => r.fulfill({ status: 201, json: { id: "pay1" } }));
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
+  await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: items.map((i) => ({ ...i, unit: "m" })) }));
   await page.goto("/app/pos");
   await expect(page.getByRole("heading", { name: "Point of sale" })).toBeVisible();
   await expect(page.getByText("₹148 per m")).toBeVisible();
@@ -272,7 +273,7 @@ test("point of sale: tap products, GST is included in the price, pay and print t
 
 test("point of sale: a design with options is one card, and its colours are picked and added together", async ({ page }) => {
   await boot(page);
-  const v = (id: string, colour: string, size: string, o: object = {}) => ({ variantId: id, sku: id, label: `${colour} ${size}`, designNo: "AK-1", name: "Anarkali", colour, size, hex: "#B03060", rate: 500, taxPct: 5, stock: 12, thumbUrl: null, colourImage: false, ...o });
+  const v = (id: string, colour: string, size: string, o: object = {}) => ({ variantId: id, sku: id, label: `${colour} ${size}`, designNo: "AK-1", name: "Anarkali", colour, size, hex: "#B03060", rate: 500, taxPct: 5, stock: 12, thumbUrl: null, colourImage: false, unit: "m", ...o });
   await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [v("a1", "Red", "S"), v("a2", "Red", "M"), v("a3", "Blue", "S", { rate: 600 }), { ...v("k1", "Cream", "Free"), designNo: "KT-2", name: "Cotton Kurti" }] }));
   await page.route("**/teams/t1/parties/search*", (r) => r.fulfill({ json: [{ ...customer, id: "w1", name: "Walk-in customer", gstin: "" }] }));
   await page.route("**/teams/t1/accounts", (r) => r.fulfill({ json: [] }));
@@ -455,7 +456,7 @@ test("credit note: the returned piece is scanned and the order's invoice links t
 
 test("invoice page shows which goods came back and the credit note", async ({ page }) => {
   await boot(page);
-  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full({ credited: { v1: 5 }, related: [{ id: "c1", kind: "credit_note", book: "gst", number: "CN-0003", status: "confirmed", total: 777 }] }) }));
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full({ credited: { v1: 5 }, lines: [{ ...full().lines[0]!, unit: "m" }], related: [{ id: "c1", kind: "credit_note", book: "gst", number: "CN-0003", status: "confirmed", total: 777 }] }) }));
   await page.goto("/app/invoices/d1");
   await expect(page.getByText("5 of 120 returned")).toBeVisible();
   await expect(page.getByRole("link", { name: "Credit note CN-0003" }).first()).toBeVisible();

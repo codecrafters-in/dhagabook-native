@@ -104,6 +104,9 @@ describe("home, design reports and ledger (UI rebuild)", () => {
     expect(t.debtors).toBe(6300 + 3290 - 560 - 1000); expect(t.creditors).toBe(700); expect(t.cash).toBe(2000);
     const g = (await get<LedgerGroup>("/reports/ledger-group?group=debtors&book=gst")).body;
     expect(g.rows.find((x) => x.label === "Raj")!.vals).toEqual([6300, 1000, 5300]);
+    expect(g.rows.reduce((a, x) => a + x.vals[2]!, 0)).toBeCloseTo(t.debtors, 2); // the rows add up to the header figure
+    const c = (await get<LedgerGroup>("/reports/ledger-group?group=creditors&book=gst")).body;
+    expect(c.rows.reduce((a, x) => a + x.vals[2]!, 0)).toBeCloseTo(t.creditors, 2);
     expect((await get("/reports/ledger-group?group=nope")).status).toBe(404);
   });
 });

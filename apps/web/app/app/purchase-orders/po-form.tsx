@@ -10,10 +10,11 @@ import { Area, Btn, Card, Input, Sel, Swatch, Tbl, Ico } from "../../components/
 import { useSession } from "../session";
 import { rupee } from "./bits";
 import { todayIso } from "../../lib/dates";
+import { unitOf } from "../../lib/catalog";
 
-interface Line { variantId: string; label: string; sku: string; name: string; colour: string; size: string; designNo: string; hex: string | null; qty: number; rate: number; taxPct: number }
+interface Line { variantId: string; label: string; sku: string; name: string; colour: string; size: string; designNo: string; hex: string | null; qty: number; rate: number; taxPct: number; unit?: string }
 const today = () => todayIso();
-const fromItem = (i: SalesItem, qty = 1): Line => ({ variantId: i.variantId, label: i.label, sku: i.sku, name: i.name, colour: i.colour, size: i.size, designNo: i.designNo, hex: i.hex, qty, rate: i.rate, taxPct: i.taxPct });
+const fromItem = (i: SalesItem, qty = 1): Line => ({ variantId: i.variantId, label: i.label, sku: i.sku, name: i.name, colour: i.colour, size: i.size, designNo: i.designNo, hex: i.hex, qty, rate: i.rate, taxPct: i.taxPct, unit: i.unit });
 
 /** New or edit purchase order: vendor, dates, godown, items with cost price. The page keeps the vendor account and the order total in view; Place order sends it to the vendor. */
 export function PoForm({ edit }: { edit?: PurchaseOrder }) {
@@ -26,7 +27,7 @@ export function PoForm({ edit }: { edit?: PurchaseOrder }) {
   const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]);
   const [godownId, setGodown] = useState(edit?.godownId ?? "");
   const [note, setNote] = useState(edit?.note ?? "");
-  const [lines, setLines] = useState<Line[]>(edit ? edit.lines.map((l) => ({ variantId: l.variantId, label: l.label, sku: l.sku, name: l.label, colour: "", size: "", designNo: "", hex: null, qty: l.qty, rate: l.rate, taxPct: l.taxPct })) : []);
+  const [lines, setLines] = useState<Line[]>(edit ? edit.lines.map((l) => ({ variantId: l.variantId, label: l.label, sku: l.sku, name: l.label, colour: "", size: "", designNo: "", hex: null, qty: l.qty, rate: l.rate, taxPct: l.taxPct, unit: l.unit })) : []);
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const [browse, setBrowse] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -88,7 +89,7 @@ export function PoForm({ edit }: { edit?: PurchaseOrder }) {
         <div className="sl-side">
           <Card title="Order total">
             <div className="sl-rows" data-testid="totals">
-              <div className="tr"><span>{qty.toLocaleString("en-IN")} m, {lines.length} item{lines.length === 1 ? "" : "s"}</span><span>{rupee(t.subtotal)}</span></div>
+              <div className="tr"><span>{qty.toLocaleString("en-IN")}{unitOf(lines) ? ` ${unitOf(lines)}` : ""}, {lines.length} item{lines.length === 1 ? "" : "s"}</span><span>{rupee(t.subtotal)}</span></div>
               <div className="tr"><span>Input GST</span><span>{rupee(t.tax)}</span></div>
               {t.roundOff !== 0 && <div className="tr"><span>Round off</span><span>{rupee(t.roundOff)}</span></div>}
               <div className="tr"><strong>Total</strong><strong data-testid="total">{rupee(t.total)}</strong></div>
