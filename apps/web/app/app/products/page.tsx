@@ -6,6 +6,7 @@ import { bundlePart, type BundleInfo, type CategoryRow, type ProductListItem } f
 import { ApiError, catalog, stock } from "../../lib/api";
 import { plural, qtyText, rs, unitShort } from "../../lib/catalog";
 import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, Seg, Tbl, usePop } from "../../components/ds";
+import { Modal, RowMenu } from "../../components/acct-ui";
 import { Photo } from "../../components/photo";
 import { useDebounced } from "../../components/use-debounced";
 import { ErrorText, Skeleton } from "../../components/ui";
@@ -66,6 +67,21 @@ export default function Products() {
 
   useEffect(() => { if (s.can("stock", "view")) void stock.bundles(tid).then((b) => setBundles(b.filter((x) => !x.archived)), () => undefined); }, [tid, s]);
   const shownBundles = drafts ? [] : bundles.filter((b) => !dq.trim() || `${b.name} ${b.designNo}`.toLowerCase().includes(dq.trim().toLowerCase()));
+  const [gone, setGone] = useState<{ ids: string[]; names: string; forever: boolean } | null>(null), [busy, setBusy] = useState(false);
+  const canDelete = s.can("products", "delete"), canEdit = s.can("products", "edit");
+  const menu = (p: ProductListItem) => [
+    { label: "View", href: `/app/products/${p.id}` },
+    ...(canEdit && !drafts ? [{ label: "Edit", href: `/app/products/${p.id}` }] : []),
+    ...(drafts && canEdit ? [{ label: "Restore", onClick: () => void restore(p) }] : []),
+    ...(canDelete ? [{ label: drafts ? "Delete for good" : "Delete", danger: true, onClick: () => setGone({ ids: [p.id], names: p.name, forever: drafts }) }] : []),
+  ];
+  async function confirmDelete() {
+    if (!gone) return; setBusy(true); setError(undefined);
+    try {
+      for (const id of gone.ids) { if (gone.forever) await catalog.remove(tid, id); else await catalog.update(tid, id, { archived: true }); }
+      setItems((c) => (c ?? []).filter((x) => !gone.ids.includes(x.id))); setPicked((c) => c.filter((x) => !gone.ids.includes(x))); setGone(null);
+    } catch (e) { setError(e instanceof ApiError ? e.message : "Could not delete."); setGone(null); } finally { setBusy(false); }
+  }
   const restore = async (p: ProductListItem) => { try { await catalog.update(tid, p.id, { archived: false }); setItems((c) => (c ?? []).filter((x) => x.id !== p.id)); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not restore."); } };
   const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? "All categories";
   const opts = (p: ProductListItem) => [p.colourCount ? plural(p.colourCount, "color") : "", p.widthCount ? plural(p.widthCount, "width") : ""].filter(Boolean).join(" · ") || plural(p.variantCount, "variant");
@@ -110,7 +126,8 @@ export default function Products() {
       ) : view === "grid" ? (
         <div className="pcg">
           {pg.view.map((p) => (
-            <div key={p.id} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div key={p.id} style={{ display: "flex", flexDirection: "column", gap: 8, position: "relative" }}>
+            <div className="pcd-menu"><RowMenu label={`Actions for ${p.name}`} items={menu(p)} /></div>
             <Link href={`/app/products/${p.id}`} className="pcd">
               <div className="im">
                 <Photo src={p.thumbUrl} lqip={p.lqip} alt="" ratio="3 / 2" />
@@ -123,7 +140,6 @@ export default function Products() {
                 <span className="cd">{opts(p)}</span>
               </div>
             </Link>
-            {drafts && <Btn kind="secondary" onClick={() => void restore(p)}>Restore {p.name}</Btn>}
             </div>
           ))}
         </div>
@@ -135,7 +151,7 @@ export default function Products() {
               <td><Link href={`/app/products/${p.id}`} className="cellp"><span className="thumb"><Photo src={p.thumbUrl} lqip={p.lqip} alt="" /></span><b>{p.name}</b></Link></td>
               <td>{p.designNo}</td><td>{p.categoryName ?? ""}</td>
               <td className="r">{rs(p.priceWholesale)}</td><td className="r">{rs(p.mrp)}</td><td className="r">{qtyText(p.stock, unit(p))}</td><td>{opts(p)}</td>
-              <td>{drafts ? <Btn kind="secondary" className="sm" onClick={() => void restore(p)}>Restore</Btn> : <Link className="iconbtn" href={`/app/products/${p.id}`} aria-label={`Open ${p.name}`}><Ico n="more" /></Link>}</td>
+              <td className="act"><RowMenu label={`Actions for ${p.name}`} items={menu(p)} /></td>
             </tr>
           ))}
         </Tbl>
@@ -153,6 +169,10 @@ export default function Products() {
               </div></Link>); })}
           </div>
         </section>)}
+      {gone && <Modal title={gone.forever ? "Delete for good?" : "Delete this product?"} onClose={() => setGone(null)} footer={<><Btn kind="secondary" onClick={() => setGone(null)}>Keep {gone.ids.length === 1 ? "it" : "them"}</Btn><Btn kind="danger" busy={busy} onClick={() => void confirmDelete()}>{gone.forever ? "Delete for good" : "Delete"}</Btn></>}>
+        <p style={{ margin: 0 }}>{gone.forever ? `${gone.names} will be removed for good, with all its colors and sizes. This cannot be undone.` : `${gone.names} moves to Drafts. It disappears from lists, sales and scanning, and you can restore it any time from Products, Drafts.`}</p>
+      </Modal>}
+      {picked.length > 0 && canDelete && <p style={{ margin: 0 }}><Btn kind="secondary" onClick={() => setGone({ ids: picked, names: `${picked.length} products`, forever: drafts })}>Delete {picked.length} selected</Btn></p>}
       {picked.length > 0 && <p style={{ margin: 0 }}><LinkBtn kind="secondary" icon="barcode" href={`/app/barcode-labels?products=${picked.join(",")}`}>Print labels for {picked.length} selected</LinkBtn></p>}
       {pg.node}
     </>

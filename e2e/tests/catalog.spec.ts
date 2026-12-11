@@ -295,7 +295,8 @@ test("deleting a product moves it to Drafts; Drafts lists it and Restore brings 
   await expect(page).toHaveURL(/\/app\/products$/);
   await page.getByRole("button", { name: "Drafts" }).click();
   await expect.poll(() => filters).toContain("only");
-  await page.getByRole("button", { name: /^Restore / }).click();
+  await page.getByRole("button", { name: /^Actions for / }).click();
+  await page.getByRole("menuitem", { name: "Restore" }).click();
   await expect.poll(() => patches[1]).toMatchObject({ archived: false });
 });
 
@@ -310,4 +311,28 @@ test("products page also lists the bundles, and the search filters them", async 
   await expect(sec.getByText("6 made")).toBeVisible();
   await page.getByPlaceholder("Search name, code or barcode").fill("zzz");
   await expect(sec).toBeHidden();
+});
+
+test("products: every card and list row has a menu with Delete that is never cut off; delete moves it to Drafts after a confirm", async ({ page }) => {
+  await boot(page);
+  const archived: string[] = [];
+  await page.route("**/teams/t1/products?*", (r) => r.fulfill({ json: { items: [item(1), item(2)], nextCursor: null, total: 2 } }));
+  await page.route("**/teams/t1/products/p2", (r) => { if (r.request().method() === "PATCH") { archived.push(r.request().postData() ?? ""); return r.fulfill({ json: detail }); } return r.fulfill({ json: detail }); });
+  await page.goto("/app/products");
+  await page.getByRole("button", { name: "Actions for Cotton 2" }).click();
+  const menu = page.getByRole("menu");
+  for (const t of ["View", "Edit", "Delete"]) await expect(menu.getByText(t, { exact: true })).toBeVisible();
+  await menu.getByText("Delete", { exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Delete this product?" })).toBeVisible();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText("Cotton 2")).toHaveCount(0);
+  expect(archived[0]).toContain('"archived":true');
+  // list view on a short screen: the last row's menu opens upward, fully on screen
+  await page.setViewportSize({ width: 1200, height: 520 });
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for Cotton 1" }).click();
+  const box = await page.getByRole("menu").boundingBox();
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(520);
+  await expect(page.getByRole("menu").getByText("Delete", { exact: true })).toBeVisible();
 });
