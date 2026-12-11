@@ -85,7 +85,7 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
   const s = useSession();
   const [godowns, setGodowns] = useState<MasterItem[]>([]), [cats, setCats] = useState<MasterItem[]>([]);
   const [godown, setGodown] = useState(""), [q, setQ] = useState(""), [cat, setCat] = useState(""), [below, setBelow] = useState(false), [slow, setSlow] = useState(false);
-  useEffect(() => { if (new URLSearchParams(window.location.search).get("slow") === "1") setSlow(true); }, []);
+  useEffect(() => { const q = new URLSearchParams(window.location.search); if (q.get("slow") === "1") setSlow(true); if (q.get("low") === "1") setBelow(true); }, []);
   const dq = useDebounced(q, 300);
   const [data, setData] = useState<StockOverview | null>(null), [rows, setRows] = useState<StockOverviewRow[]>([]);
   const [error, setError] = useState<string>();

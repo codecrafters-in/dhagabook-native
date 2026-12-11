@@ -1,8 +1,8 @@
 "use client";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
-import { Btn, Ico, usePop } from "./ds";
+import { Btn, Ico, menuPlace, usePop } from "./ds";
 import { todayIso } from "../lib/dates";
 
 /** Helpers shared by the stock and accounts screens (modal, drop-down filter, row menu, money and date formats). */
@@ -41,10 +41,11 @@ export function Drop<T extends string>({ label, value, options, onChange, active
 /** The three-dot menu at the end of a table row. */
 export function RowMenu({ items, label = "Row actions" }: { items: { label: string; onClick?: () => void; href?: string; danger?: boolean }[]; label?: string }) {
   const p = usePop();
+  const [at, setAt] = useState<CSSProperties>();
   return (
     <div ref={p.ref} style={{ display: "inline-block", position: "relative" }}>
-      <button type="button" className="iconbtn" aria-label={label} aria-haspopup="menu" aria-expanded={p.open} onClick={() => p.setOpen(!p.open)}><Ico n="more" /></button>
-      {p.open && <div className="pop r rowpop" role="menu">{items.map((i) => i.href
+      <button type="button" className="iconbtn" aria-label={label} aria-haspopup="menu" aria-expanded={p.open} onClick={(e) => { setAt(menuPlace(e.currentTarget, items.length)); p.setOpen(!p.open); }}><Ico n="more" /></button>
+      {p.open && <div className="pop r rowpop" role="menu" style={at}>{items.map((i) => i.href
         ? <Link key={i.label} role="menuitem" href={i.href}>{i.label}</Link>
         : <button type="button" role="menuitem" key={i.label} className="pi" style={i.danger ? { color: "var(--red)" } : undefined} onClick={() => { p.setOpen(false); i.onClick?.(); }}>{i.label}</button>)}</div>}
     </div>

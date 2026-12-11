@@ -1,9 +1,9 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
 import type { PartyListItem } from "@dhagabook/shared";
 import { parties } from "../../lib/api";
-import { Ico, usePop } from "../../components/ds";
+import { Ico, menuPlace, usePop } from "../../components/ds";
 import { useSession } from "../session";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -46,16 +46,17 @@ export function useVendors(): PartyListItem[] {
 }
 
 /** The kebab button of a table row. Items are links or buttons. */
-export function RowMenu({ items }: { items: ({ label: string; href?: string; onClick?: () => void } | false)[] }) {
+export function RowMenu({ items }: { items: ({ label: string; href?: string; onClick?: () => void; danger?: boolean } | false | "-")[] }) {
   const { open, setOpen, ref } = usePop();
+  const [at, setAt] = useState<CSSProperties>();
   return (
     <td className="act" ref={ref as never}>
-      <button type="button" className="rowbtn" aria-label="Row actions" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Ico n="more" /></button>
+      <button type="button" className="rowbtn" aria-label="Row actions" aria-haspopup="menu" aria-expanded={open} onClick={(e) => { setAt(menuPlace(e.currentTarget, items.length)); setOpen(!open); }}><Ico n="more" /></button>
       {open && (
-        <div className="pop" role="menu">
-          {items.map((i, n) => i && (i.href
+        <div className="pop" role="menu" style={at}>
+          {items.map((i, n) => i === "-" ? <hr key={n} /> : i && (i.href
             ? <Link key={n} href={i.href} role="menuitem">{i.label}</Link>
-            : <button key={n} type="button" role="menuitem" className="pi" onClick={() => { setOpen(false); i.onClick?.(); }}>{i.label}</button>))}
+            : <button key={n} type="button" role="menuitem" className={`pi${i.danger ? " sl-danger" : ""}`} onClick={() => { setOpen(false); i.onClick?.(); }}>{i.label}</button>))}
         </div>
       )}
     </td>
