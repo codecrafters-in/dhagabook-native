@@ -1,4 +1,4 @@
-import type { PunchPhoto, AttendanceGrid, EmployeeLog, MyDay, TodayRow, BomRow, EInvoiceList, EmployeeList, EWayBillList, EWayInvoiceOption, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow } from "@dhagabook/shared";
+import type { PunchPhoto, AttendanceGrid, EmployeeLog, MyDay, TodayRow, BomRow, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow } from "@dhagabook/shared";
 import { api } from "./api";
 
 /** Client for the GST, production, HR and CRM modules. Every call is for the active team. */
@@ -15,10 +15,12 @@ export const gst = {
   einvoices: (tid: string, month: string) => get<EInvoiceList>(tid, `/e-invoices?month=${month}`),
   requestEinvoices: (tid: string, docIds: string[]) => send<{ queued: number; gspConnected: boolean }>(tid, "/e-invoices", { docIds }),
   eways: (tid: string) => get<EWayBillList>(tid, "/e-way-bills"),
-  ewayInvoices: (tid: string) => get<EWayInvoiceOption[]>(tid, "/e-way-bills/invoice-options"),
-  createEway: (tid: string, b: object) => send<{ id: string }>(tid, "/e-way-bills", b),
-  cancelEway: (tid: string, id: string) => send(tid, `/e-way-bills/${id}/cancel`, {}),
-  doneEway: (tid: string, id: string) => send(tid, `/e-way-bills/${id}/done`, {}),
+  ewayOne: (tid: string, id: string) => get<EWayBillDetail>(tid, `/e-way-bills/${id}`),
+  createEway: (tid: string, docId: string) => send<{ id: string; existed: boolean }>(tid, "/e-way-bills", { docId }),
+  editEway: (tid: string, id: string, b: object) => send(tid, `/e-way-bills/${id}`, b, "PATCH"),
+  deleteEway: (tid: string, id: string) => api<void>(t(tid, `/e-way-bills/${id}`), { auth: true, method: "DELETE" }),
+  cancelEway: (tid: string, id: string, b: { reason: number; remarks: string }) => send(tid, `/e-way-bills/${id}/cancel`, b),
+  resetEway: (tid: string, id: string) => send(tid, `/e-way-bills/${id}/reset`, {}),
   saveEwayNumber: (tid: string, id: string, b: object) => send(tid, `/e-way-bills/${id}/number`, b),
   ewayPartA: (tid: string, ids: string[]) => get<EWayPartA>(tid, ids.length === 1 ? `/e-way-bills/${ids[0]}/part-a` : `/e-way-bills/part-a?ids=${ids.join(",")}`),
 };

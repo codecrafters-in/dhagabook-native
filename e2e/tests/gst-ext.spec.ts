@@ -52,33 +52,145 @@ test("e-Invoice: select two, the dialog says no GSP is connected and queues them
   await clean(page);
 });
 
-test("e-Way bill: list, make dialog with warnings, save the bill number", async ({ page }) => {
+const today = new Date().toISOString().slice(0, 10);
+const party = { name: "Aura Textiles", gstin: "27AABCU9603R1Z5", address: "12 Ring Road", place: "Mumbai", pincode: "400003", state: "27" };
+const buyer = { name: "Mehta Fabrics", gstin: "27AAACL1234A1Z8", address: "5 Market Road", place: "Pune", pincode: "", state: "27" };
+const partA = { userGstin: party.gstin, supplyType: "O", subSupplyType: 1, subSupplyDesc: "", docType: "INV", docNo: "INV-0452", docDate: "07/12/2026", transType: 1, fromGstin: party.gstin, fromTrdName: "Aura Textiles", fromAddr1: "12 Ring Road", fromAddr2: "", fromPlace: "Mumbai", fromPincode: 400003, actFromStateCode: 27, fromStateCode: 27, toGstin: buyer.gstin, toTrdName: "Mehta Fabrics", toAddr1: "5 Market Road", toAddr2: "", toPlace: "Pune", toPincode: 411001, actToStateCode: 27, toStateCode: 27, totalValue: 10000, cgstValue: 600, sgstValue: 600, igstValue: 0, cessValue: 0, cessNonAdvolValue: 0, otherValue: 0, totInvValue: 11200, transMode: 1, transDistance: "0", itemList: [{ productName: "Khadi Check", productDesc: "KC-1", hsnCode: 5208, quantity: 10, qtyUnit: "MTR", taxableAmount: 10000, cgstRate: 6, sgstRate: 6, igstRate: 0, cessRate: 0 }] };
+const mkBill = () => ({ id: "w1", status: "draft", billNo: "", ewayDate: null, validTill: null, docId: "d2", invoice: "INV-0452", invoiceDate: "2026-12-07", total: 11200, partyId: "p2", party: "Mehta Fabrics", docType: "INV", subType: 1, billFrom: party, billTo: { ...buyer }, shipFrom: { address: party.address, place: party.place, pincode: party.pincode, state: "27" }, shipTo: { address: buyer.address, place: buyer.place, pincode: "", state: "27" }, shipFromSet: false, shipToSet: false,
+  transporterId: null, transporter: "", transporterGstin: "", mode: "road", vehicleType: "R", vehicleNo: "", distanceKm: 0, transDocNo: "", transDocDate: null, cancelReason: null, cancelRemarks: "", issues: [] as { t: string; href?: string }[], partA });
+
+test("e-Way bill index: status filter, open the form, bulk content JSON, and Create from an invoice link", async ({ page }) => {
   await boot(page);
-  const row = { id: "w1", billNo: "", docId: "d2", invoice: "INV-0452", party: "Mehta Fabrics", vehicleNo: "", validTill: null, status: "draft", transporter: "Shree Roadlines", mode: "road", distanceKm: 280, fromPlace: "", toPlace: "", total: 45302, madeOn: new Date().toISOString().slice(0, 10) };
-  let saved: Record<string, unknown> | undefined;
-  await page.route("**/teams/t1/e-way-bills", (r) => r.request().method() === "GET" ? r.fulfill({ json: { rows: [row], active: 1, endingToday: 0, madeThisMonth: 1 } }) : r.fulfill({ json: { id: "w2" } }));
-  await page.route("**/teams/t1/e-way-bills/invoice-options", (r) => r.fulfill({ json: [{ id: "d2", number: "INV-0452", party: "Mehta Fabrics", total: 55302, partyId: "p2", gstin: "27AAAAA0000A1Z5", pincode: "", noHsn: 1 }] }));
-  await page.route("**/teams/t1/e-way-bills/w1/number", (r) => { saved = r.request().postDataJSON(); return r.fulfill({ json: { id: "w1" } }); });
-  await page.goto("/app/e-way-bill/new");
-  await expect(page.getByText("Prepare Part A here, upload it on the e-way bill portal").first()).toBeVisible();
-  await expect(page.getByRole("cell", { name: "Not made on portal yet" })).toBeVisible();
-  const dlg = page.getByRole("dialog", { name: "Make e-way bill" });
-  await dlg.getByLabel("Invoice").selectOption("d2");
-  await expect(dlg.getByLabel("Goods value")).toHaveValue("₹55,302");
-  await expect(dlg.getByText(/Mehta Fabrics has no pincode/)).toBeVisible();
-  await expect(dlg.getByText(/no HSN code/)).toBeVisible();
-  await expect(dlg.getByText(/₹50,000 or more/)).toBeVisible();
-  await dlg.getByLabel("Distance").fill("280");
-  await dlg.getByRole("button", { name: "Close" }).click();
-  await page.getByRole("button", { name: "Row actions" }).click();
-  await page.getByRole("menuitem", { name: "Save e-way bill number" }).click();
-  const sv = page.getByRole("dialog", { name: "Save e-way bill number" });
-  await sv.getByLabel("E-way bill number").fill("123");
-  await sv.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(sv.getByText("The e-way bill number has 12 digits.")).toBeVisible();
-  await sv.getByLabel("E-way bill number").fill("291005551234");
-  await sv.getByLabel("Valid till").fill("2026-12-20");
-  await sv.getByRole("button", { name: "Save", exact: true }).click();
-  await expect.poll(() => saved).toMatchObject({ billNo: "291005551234", validTill: "2026-12-20" });
+  const mk = (id: string, status: string, billNo: string, invoice: string) => ({ id, billNo, docId: "d" + id, invoice, party: "Mehta Fabrics", vehicleNo: status === "draft" ? "" : "GJ05AB4412", validTill: status === "active" ? "2026-12-20T18:29:59Z" : null, status, transporter: "", mode: "road", distanceKm: 120, fromPlace: "", toPlace: "", total: 45302, madeOn: today });
+  const rows = [mk("w1", "draft", "", "INV-0452"), mk("w2", "active", "291005551234", "INV-0453"), mk("w3", "cancelled", "291005559999", "INV-0454")];
+  let asked = "";
+  await page.route("**/teams/t1/e-way-bills/w1/part-a", (r) => { asked = r.request().url(); return r.fulfill({ json: { version: "1.0.0621", billLists: [partA] } }); });
+  await page.route("**/teams/t1/e-way-bills", (r) => r.request().method() === "POST" ? r.fulfill({ status: 201, json: { id: "w9", existed: false } }) : r.fulfill({ json: { rows, active: 2, endingToday: 0, madeThisMonth: 3 } }));
+  await page.goto("/app/e-way-bill");
+  await expect(page.getByText("To make one, open the invoice and choose Create e-way bill.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Pending" }).first()).toBeVisible();
+  await expect(page.getByText("INV-0453").first()).toBeVisible();
+  await expect(page.getByText("20/12/2026").first()).toBeVisible();
+  await page.getByRole("tab", { name: "Generated" }).click();
+  await expect(page.getByText("INV-0452")).toHaveCount(0);
+  await expect(page.getByText("INV-0453").first()).toBeVisible();
+  await page.getByRole("tab", { name: "All" }).click();
+  await page.getByRole("checkbox", { name: "Select row" }).first().check();
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: /Download content JSON \(1\)/ }).click()]);
+  expect(dl.suggestedFilename()).toBe("EWB-INV-0452.json");
+  expect(asked).toContain("/e-way-bills/w1/part-a");
+  await page.route("**/teams/t1/e-way-bills/w9", (r) => r.fulfill({ json: { ...mkBill(), id: "w9" } }));
+  await page.goto("/app/e-way-bill/new?doc=d2");
+  await expect(page).toHaveURL(/\/app\/e-way-bill\/w9$/);
   await clean(page);
+});
+
+test("e-Way bill form: checks block Download and Generate until fixed, then Generate, Cancel and Reset like Odoo", async ({ page }) => {
+  await boot(page);
+  const bill = mkBill(), calls: Record<string, unknown> = {};
+  const issues = () => (bill.billTo.pincode.length === 6 ? [] : [{ t: "Bill to Mehta Fabrics: pincode is required and should be 6 digits.", href: "/app/parties/p2/edit" }]);
+  const out = () => ({ ...bill, issues: bill.status === "draft" ? issues() : [] });
+  await page.route("**/teams/t1/e-way-bills/w1", async (r) => {
+    const m = r.request().method();
+    if (m === "PATCH") {
+      const b = r.request().postDataJSON() as Record<string, unknown>; calls.patch = { ...(calls.patch as object), ...b };
+      for (const [k, base] of [["shipFrom", { ...party, state: "27" }], ["shipTo", bill.billTo]] as const) if (k in b) { Object.assign(bill, { [`${k}Set`]: b[k] !== null, [k]: b[k] ?? { address: base.address, place: base.place, pincode: base.pincode, state: base.state } }); delete b[k]; }
+      Object.assign(bill, b); return r.fulfill({ json: { id: "w1" } });
+    }
+    if (m === "DELETE") return r.fulfill({ status: 204 });
+    return r.fulfill({ json: out() });
+  });
+  await page.route("**/teams/t1/e-way-bills/w1/part-a", (r) => r.fulfill({ json: { version: "1.0.0621", billLists: [partA] } }));
+  await page.route("**/teams/t1/e-way-bills/w1/number", (r) => { calls.number = r.request().postDataJSON(); Object.assign(bill, { status: "active", billNo: "291005551234", ewayDate: today, validTill: "2026-12-20T18:29:59Z" }); return r.fulfill({ json: { id: "w1" } }); });
+  await page.route("**/teams/t1/e-way-bills/w1/cancel", (r) => { calls.cancel = r.request().postDataJSON(); Object.assign(bill, { status: "cancelled", cancelReason: 1, cancelRemarks: "Raised twice" }); return r.fulfill({ json: { id: "w1" } }); });
+  await page.route("**/teams/t1/e-way-bills/w1/reset", (r) => { Object.assign(bill, { status: "draft", billNo: "", ewayDate: null, validTill: null, cancelReason: null, cancelRemarks: "" }); return r.fulfill({ json: { id: "w1" } }); });
+  const stage = page.locator('[aria-current="step"]');
+  await page.goto("/app/e-way-bill/w1");
+  await expect(page.getByRole("heading", { name: "e-Way bill (pending)" })).toBeVisible();
+  await expect(stage).toHaveText("Pending");
+  for (const h of ["Document details", "Address details", "Transporter details", "Transportation details (Part B)"]) await expect(page.getByRole("heading", { name: h })).toBeVisible();
+  // the error block is on top and Download / Generate are blocked
+  const block = page.getByRole("alert").filter({ hasText: "Fix these before you download or generate" });
+  await expect(block).toContainText("Bill to Mehta Fabrics: pincode is required and should be 6 digits.");
+  await expect(block.getByRole("link", { name: "Fix it" })).toHaveAttribute("href", "/app/parties/p2/edit");
+  await expect(page.getByRole("button", { name: "Download content JSON" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Mark as generated" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Print challan" }).or(page.getByRole("link", { name: "Print challan" }))).toBeVisible();
+  await expect(page.getByRole("link", { name: "Print", exact: true })).toHaveCount(0);   // Print only once generated
+  // fix the party (as on its own page), come back: the block is gone
+  bill.billTo.pincode = "411001"; bill.shipTo.pincode = "411001";
+  await page.reload();
+  await expect(block).toHaveCount(0);
+  // Part B follows the mode: vehicle for road, RR no for rail
+  await page.getByLabel("Vehicle number").fill("gj05ab4412");
+  await page.getByLabel("Distance (km)").fill("120");
+  await expect.poll(() => calls.patch).toMatchObject({ vehicleNo: "gj05ab4412", distanceKm: 120 });
+  await page.getByLabel("Transportation mode").selectOption("rail");
+  await expect(page.getByLabel("RR no", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Vehicle number")).toHaveCount(0);
+  await page.getByLabel("Transportation mode").selectOption("ship");
+  await expect(page.getByLabel("Vehicle type")).toHaveValue("O");
+  await page.getByLabel("Transportation mode").selectOption("road");
+  // ship to is its own address, defaulting to bill to
+  await page.getByRole("checkbox", { name: /Same as bill to/ }).uncheck();
+  await page.getByLabel("Ship to pincode").fill("421302");
+  await expect.poll(() => (calls.patch as { shipTo?: { pincode: string } }).shipTo?.pincode).toBe("421302");
+  await page.getByRole("checkbox", { name: /Same as bill to/ }).check();
+  await expect.poll(() => (calls.patch as { shipTo?: unknown }).shipTo).toBeNull();
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download content JSON" }).click()]);
+  expect(dl.suggestedFilename()).toBe("EWB-INV-0452.json");
+  // Mark as generated with the portal's number
+  await page.getByRole("button", { name: "Mark as generated" }).click();
+  const gen = page.getByRole("dialog", { name: "Mark as generated" });
+  await gen.getByLabel("E-way bill number").fill("123");
+  await gen.getByRole("button", { name: "Mark as generated" }).click();
+  await expect(gen.getByText("The e-way bill number has 12 digits.")).toBeVisible();
+  await gen.getByLabel("E-way bill number").fill("291005551234");
+  await gen.getByLabel("E-way bill date").fill("2026-12-05");
+  await gen.getByLabel("Valid upto").fill("2026-12-20");
+  await gen.getByRole("button", { name: "Mark as generated" }).click();
+  await expect.poll(() => calls.number).toMatchObject({ billNo: "291005551234", ewayDate: "2026-12-05", validTill: "2026-12-20" });
+  await expect(stage).toHaveText("Generated");
+  await expect(page.getByRole("heading", { name: "e-Way bill 291005551234" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mark as generated" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Download content JSON" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Print", exact: true })).toHaveAttribute("href", "/app/e-way-bill/w1/print?kind=ewb");
+  await expect(page.getByLabel("Vehicle number")).toHaveJSProperty("readOnly", true);
+  await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  // Cancel with Odoo's reasons
+  await page.getByRole("button", { name: "Cancel e-way bill" }).click();
+  const cd = page.getByRole("dialog", { name: "Cancel e-way bill" });
+  await expect(cd.getByRole("option")).toHaveText(["Duplicate", "Data entry mistake", "Order cancelled", "Others"]);
+  await expect(cd.getByText(/within 24 hours/)).toBeVisible();
+  await cd.getByLabel("Cancel reason").selectOption("1");
+  await cd.getByLabel("Cancel remarks").fill("Raised twice");
+  await cd.getByRole("button", { name: "Cancel e-way bill" }).click();
+  await expect.poll(() => calls.cancel).toEqual({ reason: 1, remarks: "Raised twice" });
+  await expect(stage).toHaveText("Cancelled");
+  await expect(page.getByRole("heading", { name: "Cancel details" })).toBeVisible();
+  await expect(page.getByText("Also cancel it on the e-way bill portal")).toBeVisible();
+  await clean(page);
+  // Reset to pending clears the number and the cancel details
+  await page.getByRole("button", { name: "Reset to pending" }).click();
+  await page.getByRole("dialog", { name: "Reset to pending" }).getByRole("button", { name: "Reset to pending" }).click();
+  await expect(stage).toHaveText("Pending");
+  await expect(page.getByRole("heading", { name: "Cancel details" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Mark as generated" })).toBeEnabled();
+  await clean(page);
+});
+
+test("e-Way bill print: the e-way bill sheet only once generated, the challan any time", async ({ page }) => {
+  await boot(page);
+  const bill = mkBill();
+  await page.route("**/teams/t1/e-way-bills/w1", (r) => r.fulfill({ json: bill }));
+  await page.route("**/teams/t1/company", (r) => r.fulfill({ json: { legalName: "Aura Textiles", phone: "9800000000" } }));
+  await page.goto("/app/e-way-bill/w1/print?kind=ewb");
+  await expect(page.getByText("Please generate the e-way bill to print it.")).toBeVisible();
+  await page.goto("/app/e-way-bill/w1/print");
+  await expect(page.getByText("Delivery challan / e-way bill details")).toBeVisible();
+  Object.assign(bill, { status: "active", billNo: "291005551234", ewayDate: today, validTill: "2026-12-20T18:29:59Z", vehicleNo: "GJ05AB4412" });
+  await page.goto("/app/e-way-bill/w1/print?kind=ewb");
+  const sheet = page.getByTestId("ewb-sheet");
+  for (const t of ["E-WAY BILL Details", "Address Details", "Goods Details", "Transportation Details", "Vehicle Details", "291005551234", "6.00 + 6.00 + 0.00 + 0.00 + NE", "Total Inv. Amt"]) await expect(sheet.getByText(t).first()).toBeVisible();
+  await expect(sheet.getByRole("img", { name: "Barcode 291005551234" })).toBeVisible();
 });

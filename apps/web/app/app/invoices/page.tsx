@@ -44,7 +44,7 @@ export default function Invoices() {
         const draft = d.status === "draft";
         return <RowMenu items={draft ? [{ label: "Edit", href: `/app/invoices/new?draft=${d.id}` }, "-", s.can("sales", "delete") && { label: "Delete draft", danger: true, onClick: () => { if (window.confirm("Delete this draft? It cannot be brought back.")) void sales.drafts.remove(s.team.id, "invoice", d.id).then(reload); } }] : [
           { label: "View invoice", href: `/app/invoices/${d.id}` }, { label: "Duplicate", href: `/app/invoices/new?from=${d.id}` }, { label: "Print", href: `/app/invoices/${d.id}/print` },
-          d.einv === "pending" && { label: "Create e-invoice", href: "/app/e-invoice" }, { label: "Make e-way bill", href: "/app/e-way-bill" },
+          d.einv === "pending" && { label: "Create e-invoice", href: "/app/e-invoice" }, d.status === "confirmed" && s.can("sales", "create") && { label: "Create e-way bill", href: `/app/e-way-bill/new?doc=${d.id}` },
           d.status !== "cancelled" && s.can("sales", "create") && { label: "Make credit note", href: `/app/credit-notes/new?invoice=${d.id}` },
           "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Cancel invoice", danger: true, onClick: () => setCancel(d) }]} />;
       }} />

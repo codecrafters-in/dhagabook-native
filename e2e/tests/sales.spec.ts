@@ -57,7 +57,7 @@ test("invoices list: tiles, tabs, design columns, row menu, filters sent to the 
   await expect(page.getByText("Not needed", { exact: true })).toBeVisible();
   await shot(page, "Invoices");
   await page.getByRole("button", { name: "Row actions" }).first().click();
-  for (const m of ["View invoice", "Duplicate", "Print", "Create e-invoice", "Make e-way bill", "Make credit note", "Cancel invoice"]) await expect(page.getByRole("menuitem", { name: m })).toBeVisible();
+  for (const m of ["View invoice", "Duplicate", "Print", "Create e-invoice", "Create e-way bill", "Make credit note", "Cancel invoice"]) await expect(page.getByRole("menuitem", { name: m })).toBeVisible();
   await shot(page, "Invoices-RowMenu");
   // Cancelling an invoice that has a receipt offers to undo the whole sale with one reason.
   await page.route("**/teams/t1/sales/docs/*/delete-check", (r) => r.fulfill({ json: { blockers: [{ text: "Receipt RC-0007 was recorded against this. Go there and cancel it first.", href: "/app/payments/pay7" }] } }));
@@ -212,7 +212,7 @@ test("invoice view: paper, status, next steps and the share dialog", async ({ pa
   await expect(page.getByText("IGST 5%")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Status" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Receive payment" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Make e-way bill" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create e-way bill" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Make credit note" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Send reminder on WhatsApp" })).toHaveCount(0);
   await shot(page, "InvoiceView");
@@ -333,20 +333,23 @@ test("quotation to order and invoice: when stock is short the order is made and 
   await expect(page.getByText(/The order is made, but the invoice could not be: Only 9 in stock/)).toBeVisible();
 });
 
-test("invoice page: make the e-way bill from the invoice itself, Part A comes from the invoice", async ({ page }) => {
+test("invoice page: Create e-way bill opens its form; once made the invoice shows its number, valid upto and Open e-way bill", async ({ page }) => {
   await boot(page);
   let body: Record<string, unknown> | undefined;
+  const made = { id: "e1", billNo: "", docId: "d1", invoice: "INV-0451", party: "Shah Textile Traders", vehicleNo: "", validTill: null as string | null, status: "draft", transporter: "", mode: "road", distanceKm: 0, fromPlace: "", toPlace: "", total: 38760, madeOn: "2026-12-07" };
+  let rows: unknown[] = [];
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
-  await page.route("**/teams/t1/e-way-bills", (r) => { if (r.request().method() === "POST") { body = r.request().postDataJSON(); return r.fulfill({ status: 201, json: { id: "e1" } }); } return r.fulfill({ json: { rows: [], active: 0, endingToday: 0, madeThisMonth: 0 } }); });
-  await page.route("**/teams/t1/e-way-bills/invoice-options", (r) => r.fulfill({ json: [{ id: "d1", number: "INV-0451", party: "Shah Textile Traders", total: 38760, partyId: "p1", gstin: "24AAAAA0000A1Z3", pincode: "395002", noHsn: 0 }] }));
+  await page.route("**/teams/t1/e-way-bills", (r) => { if (r.request().method() === "POST") { body = r.request().postDataJSON(); rows = [made]; return r.fulfill({ status: 201, json: { id: "e1", existed: false } }); } return r.fulfill({ json: { rows, active: 0, endingToday: 0, madeThisMonth: 0 } }); });
   await page.goto("/app/invoices/d1");
-  await page.getByRole("button", { name: "Make e-way bill" }).click();
-  await expect(page.getByLabel("Invoice", { exact: true })).toHaveValue(/INV-0451/);
-  await page.getByLabel("Vehicle number").fill("GJ05AB4412");
-  await page.getByLabel("Distance").fill("280");
-  await page.getByRole("dialog").getByRole("button", { name: "Make e-way bill" }).click();
-  await expect.poll(() => body).toMatchObject({ docId: "d1", vehicleNo: "GJ05AB4412", distanceKm: 280 });
-  await expect(page.getByRole("dialog", { name: "Part A is ready" })).toBeVisible();
+  await page.getByRole("button", { name: "Create e-way bill" }).click();
+  await expect.poll(() => body).toEqual({ docId: "d1" });
+  await expect(page).toHaveURL(/\/app\/e-way-bill\/e1$/);
+  // one e-way bill per invoice: the invoice now shows the bill instead of the button
+  Object.assign(made, { status: "active", billNo: "291005551234", validTill: "2026-12-20T18:29:59Z" });
+  await page.goto("/app/invoices/d1");
+  await expect(page.getByRole("button", { name: "Create e-way bill" })).toHaveCount(0);
+  await expect(page.getByText("e-Way bill: 291005551234 · valid upto 20/12/2026").first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open e-way bill" })).toHaveAttribute("href", "/app/e-way-bill/e1");
 });
 
 test("new invoice: choose products, press Add, then plus and minus set the metres", async ({ page }) => {
