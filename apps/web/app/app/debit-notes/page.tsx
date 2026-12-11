@@ -9,6 +9,7 @@ import { downloadCsv } from "../../lib/csv";
 import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, Tbl, SkelRows } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
+import { CancelDialog } from "../../components/cancel-dialog";
 import { FilterMenu, PERIODS, RowMenu, fmtDay, periodRange, useVendors, type Period, rupee } from "../purchase-orders/bits";
 
 export default function DebitNotes() {
@@ -21,6 +22,7 @@ export default function DebitNotes() {
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [sel, setSel] = useState<Set<string>>(new Set());
+  const [cancel, setCancel] = useState<SalesDocItem | null>(null);
   const load = useCallback((cursor?: string) =>
     debitNotes.list(s.team.id, { q: dq.trim(), partyId: vendor === "all" ? undefined : vendor, ...periodRange(period), cursor }).then(
       (p) => { setItems((c) => (cursor && c ? [...c, ...p.items] : p.items)); setNext(p.nextCursor); setError(undefined); },
@@ -59,9 +61,10 @@ export default function DebitNotes() {
               <td className="chkc"><input type="checkbox" aria-label="Select row" checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
               <td><Link className="num" href={`/app/debit-notes/${r.id}`}>{r.number}</Link></td>
               <td>{fmtDay(r.date)}</td><td>{r.partyName}</td><td>{r.against ?? ""}</td><td>{r.note}</td><td className="r">{rupee(r.total)}</td>
-              <RowMenu items={[{ label: "Open", href: `/app/debit-notes/${r.id}` }]} />
+              <RowMenu items={[{ label: "Open", href: `/app/debit-notes/${r.id}` }, { label: "Print", href: `/app/debit-notes/${r.id}?print=1` }, r.status !== "cancelled" && s.can("purchase", "delete") && "-", r.status !== "cancelled" && s.can("purchase", "delete") && { label: "Cancel debit note", danger: true, onClick: () => setCancel(r) }]} />
             </tr>))}
       </Tbl>
+      {cancel && <CancelDialog doc={cancel} label="debit note" onClose={() => setCancel(null)} onDone={() => { setItems(null); void load(); }} />}
       {pg.node}
     </>
   );

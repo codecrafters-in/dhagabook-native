@@ -4,7 +4,7 @@ import type { BomRow } from "@dhagabook/shared";
 import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, TabsBar, Tbl } from "../../components/ds";
 import { production } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, XtBar, Err, ExportPrint, Modal, ReasonDialog, RowMenu, VariantPick, errMsg, exportRows, rs, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, XtBar, Err, ExportPrint, Modal, ReasonDialog, RowMenu, VariantPick, OpenName, Suggest, openOnClick, errMsg, exportRows, rs, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "active" | "inactive" | "all";
 type Line = { component: string; qty: string; unit: string; rate: string; variantId: string; label: string };
@@ -26,8 +26,8 @@ export default function Bom() {
       {shown.length === 0 ? <Card><Empty>No bill of materials here yet.</Empty></Card> : (
         <Tbl cards min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Item" }, { label: "Makes", right: true }, { label: "Components" }, { label: "Cost per batch", right: true }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
-            <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
-              <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b">{r.name}</td><td className="r">{r.outputQty} {r.unit}</td>
+            <tr key={r.id} className={`clk${sel.has(r.id) ? " sel" : ""}`} onClick={openOnClick(s.can("production", "edit") ? () => setEdit(r) : null)}>
+              <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b"><OpenName open={s.can("production", "edit") ? () => setEdit(r) : null}>{r.name}</OpenName></td><td className="r">{r.outputQty} {r.unit}</td>
               <td>{r.lines.length === 0 ? "None" : r.lines.slice(0, 3).map((l) => l.component).join(", ") + (r.lines.length > 3 ? ` +${r.lines.length - 3}` : "")}</td>
               <td className="r">{rs(r.cost)}</td><td><Chip tone={r.active ? "green" : "grey"}>{r.active ? "Active" : "Inactive"}</Chip></td>
               <td className="r">{s.can("production", "edit") && <RowMenu items={[{ label: "Edit", onClick: () => setEdit(r) }, { label: r.active ? "Make inactive" : "Make active", onClick: () => void production.setBom(s.team.id, r.id, { active: !r.active }).then(reload) }, ...(s.can("production", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop(r) }] : [])]} />}</td>
@@ -36,12 +36,12 @@ export default function Bom() {
         </Tbl>
       )}
       {drop && <ReasonDialog title={`Delete ${drop.name}`} action="Delete" text="The bill of materials is removed. If a production plan uses it, make it inactive instead." onClose={() => setDrop(null)} onConfirm={async (reason) => { await production.deleteBom(s.team.id, drop.id, reason); setDrop(null); void reload(); }} />}
-      {edit && <BomForm row={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}
+      {edit && <BomForm row={edit === "new" ? undefined : edit} others={data ?? []} onSwitch={(b) => setEdit(b)} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}
     </>
   );
 }
 
-function BomForm({ row, onClose, onSaved }: { row?: BomRow; onClose: () => void; onSaved: () => void }) {
+function BomForm({ row, others, onSwitch, onClose, onSaved }: { row?: BomRow; others: BomRow[]; onSwitch: (b: BomRow) => void; onClose: () => void; onSaved: () => void }) {
   const s = useSession();
   const [f, setF] = useState({ name: row?.name ?? "", outputQty: String(row?.outputQty ?? 1), unit: row?.unit ?? "pcs", note: row?.note ?? "" });
   const [lines, setLines] = useState<Line[]>(row?.lines.map((l) => ({ component: l.component, qty: String(l.qty), unit: l.unit, rate: String(l.rate), variantId: l.variantId ?? "", label: "" })) ?? [{ component: "", qty: "", unit: "m", rate: "", variantId: "", label: "" }]);
@@ -56,14 +56,15 @@ function BomForm({ row, onClose, onSaved }: { row?: BomRow; onClose: () => void;
   };
   return (
     <Modal wide title={row ? `Edit ${row.name}` : "New bill of materials"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
+      <VariantPick tid={s.team.id} label="Finished product" value={out.id} current={out.label || f.name || "Linked item"} onChange={(id, label) => { setOut({ id, label }); setF((x) => ({ ...x, name: !x.name || x.name === out.label ? label || x.name : x.name })); }} />
+      <Suggest label="This product already has a bill of materials, open it instead:" options={others.filter((o) => !!out.id && o.outputVariantId === out.id && o.id !== row?.id).map((o) => ({ text: o.name, onUse: () => onSwitch(o) }))} />
       <div className="fgrid c3">
-        <Input label="Finished item" value={f.name} maxLength={120} onChange={(e) => setF({ ...f, name: e.target.value })} />
+        <Input label="Item name" value={f.name} maxLength={120} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <Input label="Makes" type="number" min={0} step="0.01" value={f.outputQty} onChange={(e) => setF({ ...f, outputQty: e.target.value })} />
         <Input label="Unit" value={f.unit} maxLength={12} onChange={(e) => setF({ ...f, unit: e.target.value })} />
       </div>
-      <VariantPick tid={s.team.id} label="Finished item in stock" value={out.id} current={out.label || "Linked item"} onChange={(id, label) => setOut({ id, label })} />
       <strong style={{ fontSize: 14 }}>Components</strong>
-      <p className="sub" style={{ margin: 0 }}>Link a component to a stock item and it is used up from stock when a plan using this bill is marked Done.</p>
+      <p className="sub" style={{ margin: 0 }}>Link each component to a stock item: it is then used up from stock when a plan using this bill is marked Done. {lines.filter((l) => l.component.trim()).length > 0 && `${lines.filter((l) => l.component.trim() && l.variantId).length} of ${lines.filter((l) => l.component.trim()).length} linked.`}</p>
       {lines.map((l, i) => (
         <div key={i} className="fgrid" style={{ gridTemplateColumns: "2fr 1fr 1fr 1fr auto", alignItems: "end" }}>
           <Input label={`Component ${i + 1}`} value={l.component} onChange={(e) => set(i, "component", e.target.value)} />
