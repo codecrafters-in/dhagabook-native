@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { ICONS, type IconName } from "./icons";
 
 /** Design-system building blocks. Class names map 1:1 to globals.css; sizes and colours come from the design canvas. */
@@ -123,6 +123,16 @@ export const Empty = ({ children }: { children: ReactNode }) => <p className="em
 export function Avatar({ name }: { name: string }) { return <span className="av" aria-hidden="true">{name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}</span>; }
 export const Swatch = ({ hex, size = 36 }: { hex: string; size?: number }) => <span className="sw" style={{ background: hex, width: size, height: size }} aria-hidden="true" />;
 
+/**
+ * Where to put a menu opened from a button so it is never cut off: fixed to the screen, opening upward when there is no room below.
+ * (A table scrolls sideways, which clips anything hanging below its last row.)
+ */
+export function menuPlace(btn: HTMLElement, items: number): CSSProperties {
+  const r = btn.getBoundingClientRect(), need = items * 40 + 24;
+  const up = window.innerHeight - r.bottom < need && r.top > need;
+  return { position: "fixed", insetInlineEnd: "auto", insetInlineStart: "auto", left: "auto", right: Math.max(8, window.innerWidth - r.right), ...(up ? { top: "auto", bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4, bottom: "auto" }), maxHeight: Math.max(160, (up ? r.top : window.innerHeight - r.bottom) - 16), overflowY: "auto" };
+}
+
 /** Popover that closes on outside click / Escape. */
 export function usePop() {
   const [open, setOpen] = useState(false);
@@ -131,8 +141,9 @@ export function usePop() {
     if (!open) return;
     const away = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", away); document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+    const t0 = Date.now(), close = () => { if (Date.now() - t0 > 300) setOpen(false); }; // a scroll right after opening is the page making room, not the user leaving
+    document.addEventListener("mousedown", away); document.addEventListener("keydown", esc); window.addEventListener("scroll", close, true); window.addEventListener("resize", close);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); };
   }, [open]);
   return { open, setOpen, ref };
 }

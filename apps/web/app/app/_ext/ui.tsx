@@ -1,9 +1,9 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ApiError } from "../../lib/api";
 import { downloadCsv } from "../../lib/csv";
 import { todayIso } from "../../lib/dates";
-import { Btn, Ico, Input, Sel, usePop } from "../../components/ds";
+import { Btn, Ico, Input, Sel, menuPlace, usePop } from "../../components/ds";
 
 export const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -49,11 +49,12 @@ export const exportRows = (name: string, head: string[], rows: (string | number)
 
 export function RowMenu({ items }: { items: { label: string; onClick: () => void; danger?: boolean }[] }) {
   const p = usePop();
+  const [at, setAt] = useState<CSSProperties>();
   if (!items.length) return null;
   return (
     <div className="rel" ref={p.ref} style={{ display: "inline-block" }}>
-      <button type="button" className="iconbtn" aria-label="Row actions" aria-expanded={p.open} onClick={() => p.setOpen(!p.open)}><Ico n="more" size={18} /></button>
-      {p.open && <div className="pop r" role="menu" style={{ minWidth: 190 }}>{items.map((i) => <button key={i.label} type="button" role="menuitem" className="pi" style={i.danger ? { color: "var(--red)" } : undefined} onClick={() => { p.setOpen(false); i.onClick(); }}>{i.label}</button>)}</div>}
+      <button type="button" className="iconbtn" aria-label="Row actions" aria-expanded={p.open} onClick={(e) => { setAt(menuPlace(e.currentTarget, items.length)); p.setOpen(!p.open); }}><Ico n="more" size={18} /></button>
+      {p.open && <div className="pop r" role="menu" style={{ minWidth: 190, ...at }}>{items.map((i) => <button key={i.label} type="button" role="menuitem" className="pi" style={i.danger ? { color: "var(--red)" } : undefined} onClick={() => { p.setOpen(false); i.onClick(); }}>{i.label}</button>)}</div>}
     </div>
   );
 }
