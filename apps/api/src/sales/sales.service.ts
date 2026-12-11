@@ -23,6 +23,7 @@ const NET = `(d.total - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.
 const PAID = `coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.invoice_id = d.id AND pm.status = 'confirmed'), 0)`;
 const OUT = `(CASE WHEN d.kind IN ('invoice','bill') AND d.status <> 'cancelled' THEN greatest(${NET} - ${PAID}, 0) ELSE 0 END)`;
 const SEL = `d.id, d.kind, d.book, d.number, d.status, d.party_id AS "partyId", p.name AS "partyName", to_char(d.doc_date, 'YYYY-MM-DD') AS date, d.total::float8 AS total, d.pair_id AS "pairId",
+  (CASE WHEN d.book = 'gst' AND d.status <> 'cancelled' THEN coalesce((SELECT greatest(c.total - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.invoice_id = c.id AND pm.status = 'confirmed'), 0), 0) FROM sales_docs c WHERE c.id = d.pair_id AND c.status <> 'cancelled'), 0) ELSE 0 END)::float8 AS "chDue",
   ${PAID}::float8 AS paid, ${OUT}::float8 AS outstanding, to_char(d.due_date, 'YYYY-MM-DD') AS "dueDate", to_char(d.valid_till, 'YYYY-MM-DD') AS "validTill",
   coalesce((SELECT sum(l.qty) FROM sales_lines l WHERE l.doc_id = d.id), 0)::int AS qty, ag.name AS "agentName", d.fulfil_status AS fulfil, d.note, pd.number AS against, d.vendor_bill_no AS "vendorBillNo",
   (CASE WHEN d.kind <> 'invoice' OR d.book <> 'gst' OR p.gstin = '' THEN 'not_needed' WHEN EXISTS (SELECT 1 FROM einvoice_requests e WHERE e.doc_id = d.id AND e.status = 'done') THEN 'done' ELSE 'pending' END) AS einv`;

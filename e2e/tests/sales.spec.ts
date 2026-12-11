@@ -52,7 +52,7 @@ test("invoices list: tiles, tabs, design columns, row menu, filters sent to the 
   await expect(page.getByText("₹6,42,300")).toBeVisible();
   for (const h of ["Invoice", "Date", "Customer", "Amount", "Payment", "e-Invoice"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "INV-0451" })).toBeVisible();
-  await expect(page.getByText("₹38,760")).toBeVisible();
+  await expect(page.getByText("₹38,760", { exact: true })).toBeVisible();
   await expect(page.getByText("IRN done")).toBeVisible();
   await expect(page.getByText("Not needed", { exact: true })).toBeVisible();
   await shot(page, "Invoices");
