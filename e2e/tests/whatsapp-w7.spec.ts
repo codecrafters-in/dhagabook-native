@@ -122,6 +122,7 @@ test("owner flips the cash book (CH) with a quiet shortcut and a code: no menu i
 test("with the cash book off, Settings does not list Books (CH)", async ({ page }) => {
   await boot(page);
   await page.goto("/app/settings");
-  await expect(page.getByRole("link", { name: "Company details" })).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/settings\/company$/, { timeout: 20000 });
   await expect(page.getByRole("link", { name: /Books/ })).toHaveCount(0);
+  await expect(page.locator("option", { hasText: /Books/ })).toHaveCount(0);
 });
