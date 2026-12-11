@@ -77,7 +77,7 @@ export type EinvStatus = "not_needed" | "pending" | "done";
 export interface SalesDocItem {
   id: string; kind: DocKind; book: "gst" | "ch"; number: string; status: string; partyId: string; partyName: string; date: string; total: number; pairId: string | null;
   /** Money paid so far and still to come (invoice: received, bill: paid), after credit/debit notes. */
-  paid: number; outstanding: number; dueDate: string | null; validTill: string | null; qty: number; agentName: string | null;
+  paid: number; outstanding: number; /** Still to receive on the paired CH bill (0 unless the viewer has the CH right). */ chDue?: number; dueDate: string | null; validTill: string | null; qty: number; agentName: string | null;
   fulfil: "to_pack" | "ready" | "delivered"; einv: EinvStatus; note: string; against: string | null; vendorBillNo: string;
 }
 export interface SalesDocPage { items: SalesDocItem[]; nextCursor: string | null }

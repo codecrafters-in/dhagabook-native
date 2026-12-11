@@ -71,6 +71,8 @@ describe("split order (S6-AT-02, S6-TC-01, BC3)", () => {
     expect(i.body.pairId).toBeTruthy(); // the GST invoice and its confirmed CH bill are made together
     const chBill = (await get<SalesDoc>(`/sales/docs/${i.body.pairId}`)).body;
     expect(chBill).toMatchObject({ kind: "invoice", book: "ch", status: "confirmed", total: 4000 });
+    const row = (await get<SalesDocPage>(`/sales/docs?kind=invoice&book=gst&limit=50`)).body.items.find((x) => x.id === i.body.id);
+    expect(row?.chDue).toBe(4000); // the list shows what is still due on the CH bill without opening the invoice
     expect((await get<SalesDoc>(`/sales/docs/${order.id}`)).body.status).toBe("invoiced");
     expect((await api.call("PUT", `${T()}/sales/docs/${order.id}`, { token: o.token, body: { partyId: party, lines: [line(vS, 1)] } })).status).toBe(409);
   });

@@ -70,7 +70,10 @@ export function useParties(kind: "customer" | "vendor" | "agent" | "transporter"
 
 const PAY: Record<string, ["green" | "grey" | "blue", string]> = { paid: ["green", "Paid"], due: ["grey", "Due"], part: ["blue", "Part paid"] };
 export function payState(d: { paid: number; outstanding: number }): string { return d.outstanding <= 0 ? "paid" : d.paid > 0 ? "part" : "due"; }
-export const PayChip = ({ d }: { d: { paid: number; outstanding: number } }) => { const [t, l] = PAY[payState(d)]!; return <span className={`pill ${t}`}>{l}</span>; };
+export const PayChip = ({ d }: { d: { paid: number; outstanding: number; chDue?: number } }) => {
+  const st = payState(d), [t, l] = PAY[st]!;
+  return <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}><span className={`pill ${t}`}>{st === "paid" ? l : `${l} ${rs(d.outstanding)}`}</span>{(d.chDue ?? 0) > 0 && <span className="pill yellow" title="Still to receive on the CH bill">CH due {rs(d.chDue!)}</span>}</span>;
+};
 export const EinvChip = ({ s }: { s: string }) => s === "done" ? <span className="pill green">IRN done</span> : s === "pending" ? <span className="pill yellow">e-invoice pending</span> : <span className="pill grey">Not needed</span>;
 
 /** ₹1,26,500 (whole rupees drop the decimals, as in the design's lists) and ₹17,760.00 (always two decimals, as in the forms). */

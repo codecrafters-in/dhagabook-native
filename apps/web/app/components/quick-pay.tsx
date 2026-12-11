@@ -21,6 +21,10 @@ export function QuickPay({ d, onClose, onDone, refund }: { d: SalesDoc; onClose:
   useEffect(() => {
     void parties.accounts(s.team.id).then((a) => {
       const mine = a.filter((x) => !x.archived && x.book === d.book);
+      if (mine.length === 0) { // a book with no cash account yet (the CH book starts empty): make one so money can be received straight away
+        void parties.createAccount(s.team.id, { name: d.book === "ch" ? "Cash (CH)" : "Cash", kind: "cash", book: d.book, openingAmount: 0 }).then((all) => { const m = all.filter((x) => !x.archived && x.book === d.book); setAccounts(m); setAccountId((c) => c || m[0]?.id || ""); }, () => undefined);
+        return;
+      }
       setAccounts(mine); setAccountId((c) => c || mine.find((x) => x.kind === "cash")?.id || mine[0]?.id || "");
     }, () => undefined);
   }, [s.team.id, d.book]);
