@@ -1444,12 +1444,12 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
  /* one row: search + Filters; the rest opens under the button */
  .po-tools.dl .grp:first-child>:first-child{flex:1 1 0;width:auto!important;min-width:0}
  .po-tools.dl:not(.fopen) .grp:last-child>:not(.bulk){display:none}
- .stk-bar{gap:8px}
- .stk-bar>div{display:contents}
+ .stk-bar:has(>.fil-btn){gap:8px}
+ .stk-bar:has(>.fil-btn)>div{display:contents}
  .stk-bar>.fil-btn{order:1}
- .stk-bar .searchbox{order:0;flex:1 1 0;width:auto!important;min-width:0}
- .stk-bar>div>:not(.searchbox),.stk-bar>:not(.fil-btn):not(div){order:2}
- .stk-bar:not(.fopen)>div>:not(.searchbox),.stk-bar:not(.fopen)>:not(.fil-btn):not(div){display:none}
+ .stk-bar:has(>.fil-btn) .searchbox{order:0;flex:1 1 0;width:auto!important;min-width:0}
+ .stk-bar:has(>.fil-btn)>div>:not(.searchbox),.stk-bar:has(>.fil-btn)>:not(.fil-btn):not(div){order:2}
+ .stk-bar:has(>.fil-btn):not(.fopen)>div>:not(.searchbox),.stk-bar:has(>.fil-btn):not(.fopen)>:not(.fil-btn):not(div){display:none}
  .xt-bar:has(>.fil-btn){gap:8px}
  .xt-bar:has(>.fil-btn) .l,.xt-bar:has(>.fil-btn) .rt{display:contents}
  .xt-bar>.fil-btn{order:1}
