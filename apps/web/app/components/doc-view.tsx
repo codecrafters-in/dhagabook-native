@@ -2,12 +2,11 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { DOC_TEMPLATE, GST_STATES, r2, splitAmount, templateVarCount, whatsappLink, whatsappNumber, type WhatsappTemplate, type Company, type DocKind, type SalesDoc } from "@dhagabook/shared";
+import { DOC_TEMPLATE, GST_STATES, r2, splitAmount, templateVarCount, whatsappLink, whatsappNumber, type WhatsappTemplate, type Company, type DocKind, type EWayBillRow, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, sales, settings, whatsapp } from "../lib/api";
-import { Btn, Card, LinkBtn, PageHead, Sel, Input, Area, Ico, SkelBlock } from "./ds";
+import { Btn, Card, Chip, LinkBtn, PageHead, Sel, Input, Area, Ico, SkelBlock } from "./ds";
 import { CancelDialog } from "./cancel-dialog";
 import { QuickPay } from "./quick-pay";
-import { MakeBill } from "../app/e-way-bill/eway-list";
 import { gst } from "../lib/ext-api";
 import { fmtDay, rs, rs2 } from "./sales-bits";
 import { downloadBlob, paperToPdf, sharePdf } from "../lib/pdf";
@@ -162,6 +161,12 @@ function Share({ d, onClose }: { d: SalesDoc; onClose: () => void }) {
   );
 }
 
+const ewayText = (w?: EWayBillRow) => (!w ? undefined : w.status === "cancelled" ? "Cancelled" : w.status === "draft" ? "Pending" : `${w.billNo}${w.validTill ? ` · valid upto ${w.validTill.slice(8, 10)}/${w.validTill.slice(5, 7)}/${w.validTill.slice(0, 4)}` : ""}`);
+/** One e-way bill per invoice: Create e-way bill, or its number with Open e-way bill once made. */
+function EwayAction({ row, busy, onCreate }: { row?: EWayBillRow; busy: boolean; onCreate: () => void }) {
+  if (!row) return <Btn kind="secondary" busy={busy} onClick={onCreate}>Create e-way bill</Btn>;
+  return <div className="ewb-chip"><Chip tone={row.status === "cancelled" ? "red" : row.status === "draft" ? "yellow" : "green"}>e-Way bill: {ewayText(row)}</Chip><Link className="btn secondary" href={`/app/e-way-bill/${row.id}`}>Open e-way bill</Link></div>;
+}
 function Inner({ kind }: { kind: DocKind }) {
   const { id } = useParams<{ id: string }>();
   const s = useSession();
@@ -174,7 +179,7 @@ function Inner({ kind }: { kind: DocKind }) {
   const [share, setShare] = useState(false), [cancel, setCancel] = useState(false), [pdfBusy, setPdfBusy] = useState(false);
   const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]); const [godownId, setGodown] = useState("");
   const [busy, setBusy] = useState(false);
-  const [eway, setEway] = useState<SalesDoc | null>(null), [ewayNo, setEwayNo] = useState<Record<string, string>>({});
+  const [ewayBy, setEwayBy] = useState<Record<string, EWayBillRow>>({}), [ewayBusy, setEwayBusy] = useState(false);
   const [pay, setPay] = useState<SalesDoc | null>(null), [refundable, setRefundable] = useState(0), [refunding, setRefunding] = useState(false), [linked, setLinked] = useState<SalesDoc | null>(null);
   const key = useRef(crypto.randomUUID());
   const bill = kind === "bill" || kind === "debit_note";
@@ -192,7 +197,8 @@ function Inner({ kind }: { kind: DocKind }) {
   const pairId = (d?.kind === "invoice" ? d.pairId : d?.kind === "order" ? linked?.pairId : null) ?? null;
   const chOn = s.team.ch;
   useEffect(() => { if (!pairId || !chOn) { setPair(null); return; } void sales.get(s.team.id, pairId).then(setPair, () => setPair(null)); }, [pairId, chOn, s.team.id, pairTick]);
-  const loadEway = useCallback(() => { void gst.eways(s.team.id).then((l) => setEwayNo(Object.fromEntries(l.rows.filter((r) => r.status !== "cancelled").map((r) => [r.invoice, r.billNo || "Part A ready, bill not made on portal yet"]))), () => undefined); }, [s.team.id]);
+  const loadEway = useCallback(() => { void gst.eways(s.team.id).then((l) => setEwayBy(Object.fromEntries(l.rows.map((r) => [r.invoice, r]))), () => undefined); }, [s.team.id]);
+  const createEway = async (docId: string) => { setEwayBusy(true); try { r.push(`/app/e-way-bill/${(await gst.createEway(s.team.id, docId)).id}`); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not make the e-way bill."); setEwayBusy(false); } };
   const hasEway = d?.kind === "invoice" || d?.kind === "order";
   useEffect(() => { if (hasEway) loadEway(); }, [hasEway, loadEway]);
   if (!d) return <>{error ? <p className="err" role="alert">{error}</p> : <SkelBlock />}</>;
@@ -217,7 +223,7 @@ function Inner({ kind }: { kind: DocKind }) {
   const qty = d.lines.reduce((a, l) => a + l.qty, 0);
   const paid = d.outstanding <= 0 ? "Paid" : d.paid > 0 ? `Part paid, ${rs(d.outstanding)} left` : d.dueDate ? `Due ${fmtDay(d.dueDate)}` : "Due";
   const status: [string, string][] = d.kind === "invoice" || d.kind === "bill" ? [
-    ["Payment", live ? paid : "Cancelled"], ...(d.kind === "invoice" ? [["e-Invoice", d.einv === "done" ? "IRN done" : d.einv === "pending" ? "IRN pending" : "Not needed"] as [string, string], ["e-Way bill", ewayNo[d.number] ?? (d.total >= 50000 ? "Needed" : "Not needed")] as [string, string]] : []),
+    ["Payment", live ? paid : "Cancelled"], ...(d.kind === "invoice" ? [["e-Invoice", d.einv === "done" ? "IRN done" : d.einv === "pending" ? "IRN pending" : "Not needed"] as [string, string], ["e-Way bill", ewayText(ewayBy[d.number]) ?? (d.total >= 50000 ? "Needed" : "Not needed")] as [string, string]] : []),
     ["Stock", !live ? "Put back" : d.kind === "bill" ? `Raised by ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}` : `Reduced by ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}`], ...(d.kind === "invoice" && Object.values(d.credited).some((n) => n > 0) ? [["Returned", `${Object.values(d.credited).reduce((a, n) => a + n, 0)}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}, credit note made`] as [string, string]] : [])] : d.kind === "order" ? [["Order", d.status === "cancelled" ? "Cancelled" : "Confirmed"], ["Delivery", d.status === "invoiced" || d.fulfil === "delivered" ? "Delivered" : "Not delivered yet"], ["Invoice", linked ? `${linked.number}, ${rs(linked.total)}` : "Not made yet"], ["Payment", linked ? (linked.outstanding <= 0 ? "Paid" : linked.paid > 0 ? `Part paid, ${rs(linked.outstanding)} left` : `${rs(linked.outstanding)} to receive`) : "—"]] : [["Status", d.status === "converted" ? "Won" : d.status]];
   const sub = d.status === "draft" ? `Saved on ${fmtDay(d.date, true)}` : `${live ? "Confirmed" : "Cancelled"} on ${fmtDay(d.date, true)}${d.kind === "invoice" && d.einv === "done" ? " · e-invoice created" : ""}`;
 
@@ -243,7 +249,7 @@ function Inner({ kind }: { kind: DocKind }) {
               {d.kind === "invoice" && live && d.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(d)}>Receive payment</Btn>}
               {d.kind === "bill" && live && d.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(d)}>Pay vendor</Btn>}
               {noteKind && live && refundable > 0 && s.can("payments", "create") && <Btn onClick={() => setRefunding(true)}>{noteKind === "credit_note" ? "Refund the customer" : "Record refund from vendor"} {rs(refundable)}</Btn>}
-              {d.kind === "invoice" && live && s.can("sales", "create") && (ewayNo[d.number] ? <span className="muted">e-Way bill: {ewayNo[d.number]}</span> : <Btn kind="secondary" onClick={() => setEway(d)}>Make e-way bill</Btn>)}
+              {d.kind === "invoice" && live && s.can("sales", "create") && <EwayAction row={ewayBy[d.number]} busy={ewayBusy} onCreate={() => void createEway(d.id)} />}
               {d.kind === "invoice" && live && s.can("sales", "create") && <LinkBtn kind="secondary" href={`/app/credit-notes/new?invoice=${d.id}`}>Make credit note</LinkBtn>}
               {d.kind === "bill" && live && s.can("purchase", "create") && <LinkBtn kind="secondary" href={`/app/debit-notes/new?bill=${d.id}`}>Make debit note</LinkBtn>}
               {d.kind === "quotation" && d.status === "draft" && s.can("sales", "create") && <><Btn busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and invoice</Btn><Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.convert(s.team.id, d.id, {}, key.current), true)}>Convert to order only</Btn></>}
@@ -252,7 +258,7 @@ function Inner({ kind }: { kind: DocKind }) {
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "edit") && <Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.fulfil(s.team.id, d.id, d.fulfil === "delivered" ? "to_pack" : "delivered"))}>{d.fulfil === "delivered" ? "Undo delivered" : "Mark delivered, done"}</Btn>}
               {d.kind === "order" && linked && <>
                 {linked.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(linked)}>Receive payment {rs(linked.outstanding)}</Btn>}
-                {s.can("sales", "create") && (ewayNo[linked.number] ? <span className="muted">e-Way bill: {ewayNo[linked.number]}</span> : <Btn kind="secondary" onClick={() => setEway(linked)}>Make e-way bill</Btn>)}
+                {s.can("sales", "create") && <EwayAction row={ewayBy[linked.number]} busy={ewayBusy} onCreate={() => void createEway(linked.id)} />}
                 <LinkBtn kind="secondary" href={`/app/invoices/${linked.id}/print`}>Print invoice {linked.number}</LinkBtn>
                 <Link className="btn ghost" href={`/app/invoices/${linked.id}`}>Open invoice</Link>
               </>}
@@ -274,7 +280,6 @@ function Inner({ kind }: { kind: DocKind }) {
           {d.related.length > 0 && <Card title="Linked documents"><div className="sl-rows">{d.related.map((x) => <div className="tr" key={x.id}><Link href={`${NAME[x.kind][2]}/${x.id}`}>{NAME[x.kind][0]} {x.number}{x.status === "cancelled" ? " (cancelled)" : ""}</Link><span>{rs(x.total)}</span></div>)}</div></Card>}
         </div>
       </div>
-      {eway && <MakeBill pre={{ docId: eway.id, number: eway.number, party: eway.partyName, total: eway.total, transporterId: eway.transporterId }} onClose={() => setEway(null)} onSaved={() => { setEway(null); loadEway(); }} />}
       {pay && <QuickPay d={pay} onClose={() => setPay(null)} onDone={() => { setPairTick((n) => n + 1); void load(); if (linked) void sales.get(s.team.id, linked.id).then(setLinked, () => undefined); }} />}
       {refunding && <QuickPay d={d} refund={refundable} onClose={() => setRefunding(false)} onDone={() => { loadRefundable(); void load(); }} />}
       {share && <Share d={d} onClose={() => setShare(false)} />}

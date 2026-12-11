@@ -52,27 +52,51 @@ export const EInvoiceRequestSchema = z.object({ docIds: z.array(z.string().uuid(
 export interface EInvoiceRow { docId: string; number: string; date: string; party: string; gstin: string; total: number; status: "pending" | "queued" | "done" | "failed" | "cancelled"; irn: string }
 export interface EInvoiceList { rows: EInvoiceRow[]; pending: number; doneThisMonth: number; failed: number; gspConnected: boolean }
 export const EWAY_MODES = ["road", "rail", "air", "ship"] as const;
-export const EWayBillSchema = z.object({
-  docId: z.string().uuid(), mode: z.enum(EWAY_MODES).default("road"), transporterId: z.string().uuid().nullable().optional(),
-  vehicleNo: text(20).default(""), distanceKm: z.number().int().min(0).max(4000).default(0), fromPlace: text(80).default(""), toPlace: text(80).default(""),
-});
+/** The portal's transMode codes (Odoo l10n_in_ewaybill: mode 1 road, 2 rail, 3 air, 4 ship). */
+export const EWAY_TRANS_CODE: Record<(typeof EWAY_MODES)[number], number> = { road: 1, rail: 2, air: 3, ship: 4 };
+export const EWAY_DOC_TYPES = { INV: "Tax invoice", BIL: "Bill of supply" } as const;
+export const EWAY_SUB_TYPES = { 1: "Supply", 3: "Export", 9: "SKD/CKD/Lots" } as const;
+export const EWAY_CANCEL_REASONS = { 1: "Duplicate", 2: "Data entry mistake", 3: "Order cancelled", 4: "Others" } as const;
+/** The label of the transporter document changes with the mode (Odoo form: RR No, Airway Bill, Bill of lading No). */
+export const EWAY_DOC_LABEL: Record<(typeof EWAY_MODES)[number], string> = { road: "Transporter doc no (LR no)", rail: "RR no", air: "Airway bill", ship: "Bill of lading no" };
+export const EWAY_STAGES = { draft: "Pending", active: "Generated", done: "Generated", cancelled: "Cancelled" } as const;
+/** Ship from / ship to. Empty (null on the bill) means the bill-from / bill-to address is used. */
+export const EWayAddrSchema = z.object({ address: text(240).default(""), place: text(50).default(""), pincode: text(6).default(""), state: text(2).default("") });
+export type EWayAddr = z.infer<typeof EWayAddrSchema>;
+/** One e-way bill per invoice: it is made pending from the invoice and everything else is filled on its form. */
+export const EWayBillSchema = z.object({ docId: z.string().uuid() });
+export const EWayUpdateSchema = z.object({
+  docType: z.enum(["INV", "BIL"]), subType: z.union([z.literal(1), z.literal(3), z.literal(9)]), shipFrom: EWayAddrSchema.nullable(), shipTo: EWayAddrSchema.nullable(),
+  transporterId: z.string().uuid().nullable(), mode: z.enum(EWAY_MODES), vehicleType: z.enum(["R", "O"]), vehicleNo: text(20), distanceKm: z.number().int().min(0).max(4000),
+  transDocNo: text(30), transDocDate: date.nullable(),
+}).partial();
+/** "Mark as generated": the number, date and validity the portal gave. */
+export const EWaySaveSchema = z.object({ billNo: z.string().trim().regex(/^\d{12}$/, "The e-way bill number has 12 digits"), ewayDate: date, validTill: date })
+  .refine((v) => v.validTill >= v.ewayDate, { message: "Valid upto cannot be before the e-way bill date", path: ["validTill"] });
+export const EWayCancelSchema = z.object({ reason: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]), remarks: text(100).default("") });
 export interface EWayBillRow { id: string; billNo: string; docId: string; invoice: string; party: string; vehicleNo: string; validTill: string | null; status: "draft" | "active" | "done" | "cancelled"; transporter: string; mode: string; distanceKm: number; fromPlace: string; toPlace: string; total: number; madeOn: string }
 export interface EWayBillList { rows: EWayBillRow[]; active: number; endingToday: number; madeThisMonth: number }
-/** What the dialog needs to warn about missing data before Part A is saved. */
-export interface EWayInvoiceOption { id: string; number: string; party: string; total: number; partyId: string; gstin: string; pincode: string; noHsn: number }
-export const EWAY_NOTE = "Prepare Part A here, upload it on the e-way bill portal, then save the e-way bill number back.";
-/** Saved after the bill is made on the portal. The portal gives a 12 digit number and a valid-till date. */
-export const EWaySaveSchema = z.object({ billNo: z.string().trim().regex(/^\d{12}$/, "The e-way bill number has 12 digits"), validTill: date, vehicleNo: text(20).default("") });
-/** The portal's bulk upload file (Part A). Vehicle fields are only present when a vehicle number is known. */
+export const EWAY_NOTE = "Download the content JSON here, upload it on the e-way bill portal, then mark the bill as generated with the number the portal gives.";
+/** The portal's bulk upload file (Part A + Part B). Part B keys are only present when they have a value, like Odoo's transportation payload. */
 interface EWayPartAItem { productName: string; productDesc: string; hsnCode: number; quantity: number; qtyUnit: string; taxableAmount: number; cgstRate: number; sgstRate: number; igstRate: number; cessRate: number }
 export interface EWayPartABill {
-  userGstin: string; supplyType: "O"; subSupplyType: number; subSupplyDesc: string; docType: "INV"; docNo: string; docDate: string; transType: number;
+  userGstin: string; supplyType: "O"; subSupplyType: number; subSupplyDesc: string; docType: "INV" | "BIL"; docNo: string; docDate: string; transType: number;
   fromGstin: string; fromTrdName: string; fromAddr1: string; fromAddr2: string; fromPlace: string; fromPincode: number; actFromStateCode: number; fromStateCode: number;
   toGstin: string; toTrdName: string; toAddr1: string; toAddr2: string; toPlace: string; toPincode: number; actToStateCode: number; toStateCode: number;
   totalValue: number; cgstValue: number; sgstValue: number; igstValue: number; cessValue: number; cessNonAdvolValue: number; otherValue: number; totInvValue: number;
-  transMode: number; transDistance: string; transporterName: string; transporterId: string; vehicleNo?: string; vehicleType?: "R"; itemList: EWayPartAItem[];
+  transMode: number; transDistance: string; transporterName?: string; transporterId?: string; transDocNo?: string; transDocDate?: string; vehicleNo?: string; vehicleType?: "R" | "O"; itemList: EWayPartAItem[];
 }
 export interface EWayPartA { version: string; billLists: EWayPartABill[] }
+export interface EWayParty { name: string; gstin: string; address: string; place: string; pincode: string; state: string }
+/** A problem that blocks Generate and Download (Odoo's _check_configuration); href points to where it is fixed. */
+export interface EWayIssue { t: string; href?: string }
+export interface EWayBillDetail {
+  id: string; status: EWayBillRow["status"]; billNo: string; ewayDate: string | null; validTill: string | null;
+  docId: string; invoice: string; invoiceDate: string; total: number; partyId: string; party: string;
+  docType: "INV" | "BIL"; subType: 1 | 3 | 9; billFrom: EWayParty; billTo: EWayParty; shipFrom: EWayAddr; shipTo: EWayAddr; shipFromSet: boolean; shipToSet: boolean;
+  transporterId: string | null; transporter: string; transporterGstin: string; mode: (typeof EWAY_MODES)[number]; vehicleType: "R" | "O"; vehicleNo: string; distanceKm: number; transDocNo: string; transDocDate: string | null;
+  cancelReason: number | null; cancelRemarks: string; issues: EWayIssue[]; partA: EWayPartABill;
+}
 
 // ---- Production ----
 export const JobWorkSchema = z.object({ partyId: z.string().uuid(), workType: name.max(60), sentM: qty.positive(), receivedM: qty.default(0), dueDate: date.nullable().optional(), note: text(300).default(""), godownId: z.string().uuid().nullable().optional(), materialVariantId: z.string().uuid().nullable().optional(), outputVariantId: z.string().uuid().nullable().optional() });

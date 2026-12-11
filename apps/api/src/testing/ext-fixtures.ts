@@ -21,6 +21,6 @@ export async function extFixtures(api: TestApi, B: { token: string; teamId: stri
   await post("/stock/adjust", { godownId: godown, lines: [{ variantId: prod.body.variants[0]!.id, qty: 10 }] });
   const cust = (await post("/parties", { name: "XT Buyer", kinds: ["customer"], phone: "9000000078" })).id;
   const inv = await post("/sales/invoices", { partyId: cust, godownId: godown, lines: [{ variantId: prod.body.variants[0]!.id, qty: 1, rate: 100, taxPct: 0 }] });
-  fill[":ewayId"] = (await post("/e-way-bills", { docId: inv.id, vehicleNo: "GJ05AB4412" })).id;
+  fill[":ewayId"] = (await post("/e-way-bills", { docId: inv.id })).id;
   return fill;
 }

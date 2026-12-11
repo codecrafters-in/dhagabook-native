@@ -1525,3 +1525,16 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .lnk{background:none;border:0;padding:0;font:inherit;font-weight:600;color:var(--g);cursor:pointer;text-align:start;text-decoration:underline;text-underline-offset:2px}
 .tb tr.clk{cursor:pointer}.tb tr.clk:hover td{background:var(--th)}
 .suggest{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:0}
+
+/* e-way bill form (Odoo style): status bar + actions stay in view while the sections scroll */
+.ewb-bar{position:sticky;top:0;z-index:6;background:var(--bg,#fff);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:10px 0;border-bottom:1px solid var(--line)}
+.ewb-steps{display:flex;gap:6px;list-style:none;margin:0;padding:0}
+.ewb-steps li{padding:6px 14px;border-radius:999px;background:#EEF0F4;color:var(--ink2);font-size:13px;font-weight:600}
+.ewb-steps li.on{background:var(--ink);color:#fff}
+.ewb-acts{display:flex;flex-wrap:wrap;gap:8px}
+.ewb-issues{margin:12px 0;padding:12px 14px;border-radius:12px;background:#FCE8E8;color:#9B1C1C;font-size:14px}
+.ewb-issues ul{margin:6px 0 0;padding-inline-start:20px}.ewb-issues a{color:#7A1414;font-weight:600;text-decoration:underline}
+.ewb-p{display:flex;flex-direction:column;gap:4px;font-size:14px;min-width:0;overflow-wrap:anywhere}.ewb-p .k{font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--mut);text-transform:uppercase}
+.ewb-same{display:flex;align-items:center;gap:8px;font-size:14px}
+.ewb-chip{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+@media(max-width:700px){.ewb-bar{padding:8px 0}.ewb-acts{width:100%}.ewb-acts .btn{flex:1 1 140px;justify-content:center}}
