@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import type { ProfitLoss } from "@dhagabook/shared";
 import { ApiError, reports } from "../../../lib/api";
-import { PERIODS, periodRange } from "../../../lib/dates";
+import { useReportPeriod } from "../../../components/report-period";
 import { Btn, Card, Kpi, PageHead, Sel, SkelBlock } from "../../../components/ds";
 import { rs } from "../../../components/sales-bits";
 import { RSheet } from "../../../components/rsheet";
@@ -11,16 +11,16 @@ import { useSession } from "../../session";
 
 export default function ProfitLossPage() {
   const s = useSession();
-  const [per, setPer] = useState("month"), [book, setBook] = useState("gst");
+  const period = useReportPeriod(), [book, setBook] = useState("gst");
   const [p, setP] = useState<ProfitLoss | null>(null), [error, setError] = useState<string>();
-  useEffect(() => { setP(null); const [f, t] = periodRange(per); void reports.profitLoss(s.team.id, f, t, book).then((r) => { setP(r); setError(undefined); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load the report.")); }, [s.team.id, per, book]);
+  useEffect(() => { setP(null); if (!period.ready) return; const [f, t] = period.range; void reports.profitLoss(s.team.id, f, t, book).then((r) => { setP(r); setError(undefined); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load the report.")); }, [s.team.id, period.range[0], period.range[1], period.ready, book]);
   return (
     <>
       <PageHead title="Profit and loss" sub="Sales less what the goods cost, less expenses" crumbs={[{ href: "/app/reports", label: "Reports" }, { label: "Profit and loss" }]}>
         <Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn>
       </PageHead>
       <div className="pr-filters">
-        <Sel aria-label="Period" value={per} onChange={(e) => setPer(e.target.value)}>{PERIODS.map(([id, l]) => <option key={id} value={id}>{l}</option>)}</Sel>
+        {period.picker}
         {s.team.ch && <Sel aria-label="Book" value={book} onChange={(e) => setBook(e.target.value)}><option value="gst">GST</option><option value="ch">CH</option><option value="both">Both</option></Sel>}
       </div>
       {error && <p className="err" role="alert">{error}</p>}

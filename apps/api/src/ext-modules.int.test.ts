@@ -158,6 +158,10 @@ describe("HR", () => {
     expect(r).toMatchObject({ daysPaid: 24, advance: 3000 });
     expect(r.netPay).toBe(Math.round((14000 * 24 / 30 - 3000) * 100) / 100);
     expect(run.advance).toBe(3000);
+    // an employee saved with no salary is named, not silently missing
+    const np = (await call("POST", "/employees", { name: "No Pay Yet", role: "Helper", basic: 0, advance: 0, joinedOn: "2021-04-01" })).body.id;
+    expect((await call<PayrollView>("GET", `/payroll?month=${m}`)).body.noSalary?.map((x) => x.name)).toContain("No Pay Yet");
+    await call("DELETE", `/employees/${np}`);
     expect(run.toPay).toBe(a.netPay + r.netPay);
     expect((await call("POST", "/payroll/run", { month: "2026-13" })).status).toBe(400);
   });
@@ -401,11 +405,14 @@ describe("Shop attendance link: name + PIN + selfie, no account", () => {
     expect(locked.status).toBe(400);
     expect(JSON.stringify(locked.body)).toMatch(/Too many wrong PINs/);
 
-    // a PIN is optional: with none set, name + selfie are enough (the selfie is still required)
+    // a PIN is required: with none set, the link refuses the punch until the owner sets one
     const id3 = (await call("POST", "/employees", { name: "Link NoPin", basic: 9000 })).body.id as string;
     expect((await api.call("GET", `/public/punch/${key}`)).body.employees.find((e: { name: string }) => e.name === "Link NoPin").needsPin).toBe(false);
     expect((await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id3, kind: "in" } })).status).toBe(400);
-    expect((await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id3, kind: "in", photo: selfie } })).body.status).toBe("working");
+    const noPin = await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id3, kind: "in", photo: selfie } });
+    expect(noPin.status).toBe(400); expect(JSON.stringify(noPin.body)).toMatch(/No PIN is set/);
+    await call("PUT", `/employees/${id3}/pin`, { pin: "3333" });
+    expect((await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id3, kind: "in", photo: selfie, pin: "3333" } })).body.status).toBe("working");
     expect((await call("GET", `/employees/${id3}/attendance-log?month=${today.slice(0, 7)}`)).body.rows[0]).toMatchObject({ mark: "P" });
     // someone who has a PIN cannot skip it
     expect((await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id, kind: "in", photo: selfie } })).status).toBe(400);

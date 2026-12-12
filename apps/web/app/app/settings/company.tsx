@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CompanySchema, GST_STATES, type Company as CompanyT } from "@dhagabook/shared";
+import { CompanySchema, GSTIN_MESSAGES, GST_STATES, gstinProblem, type Company as CompanyT } from "@dhagabook/shared";
 import { Area, Btn, Card, Fld, Input, LinkBtn, PageHead, Sel, SkelBlock } from "../../components/ds";
 import { useSession } from "../session";
 import { sx } from "./api";
@@ -28,7 +28,6 @@ export function Company() {
     try { setC(await settings.saveCompany(s.team.id, ok.data)); setSt({ busy: false, saved: true }); } catch (e) { setSt({ busy: false, saved: false, error: errText(e) }); }
   };
   const y = new Date().getMonth() + 1 >= c.fyStartMonth ? new Date().getFullYear() : new Date().getFullYear() - 1;
-  const banks = BANKS.includes(c.bankName) || !c.bankName ? BANKS : [c.bankName, ...BANKS];
   return (
     <>
       <PageHead title="Company details" sub="Shown on every invoice and challan" crumbs={[{ href: "/app/settings", label: "Settings" }]}>
@@ -37,18 +36,24 @@ export function Company() {
       <Card title="Business">
         <div className="set-g3">
           {f("legalName", "Business name")}{f("tradeName", "Trade name")}
-          <Input label="GSTIN" value={c.gstin} maxLength={15} disabled={!canEdit} icon={c.gstin.length === 15 ? "check" : undefined} onChange={(e) => set({ gstin: e.target.value.toUpperCase() })} />
-          {f("pan", "PAN", { maxLength: 10 })}{f("phone", "Phone")}{f("email", "Email", { type: "email" })}
+          <Input label="GSTIN" value={c.gstin} maxLength={15} disabled={!canEdit} icon={c.gstin.length === 15 && !gstinProblem(c.gstin) ? "check" : undefined} error={c.gstin.length === 15 && gstinProblem(c.gstin) ? GSTIN_MESSAGES[gstinProblem(c.gstin)!] : undefined}
+            onChange={(e) => {
+              const g = e.target.value.toUpperCase();
+              // A valid GSTIN carries the state and the PAN: fill them in so they cannot disagree.
+              if (g.length === 15 && !gstinProblem(g)) set({ gstin: g, state: GST_STATES[g.slice(0, 2)] ?? c.state, pan: c.pan || g.slice(2, 12) });
+              else set({ gstin: g });
+            }} />
+          {f("pan", "PAN", { maxLength: 10 })}{f("phone", "Phone", { type: "tel", inputMode: "tel" })}{f("email", "Email", { type: "email" })}
           <div className="span2"><Area label="Address" rows={4} value={c.address} disabled={!canEdit} onChange={(e) => set({ address: e.target.value })} /></div>
           {f("city", "City")}
-          <Sel label="State" value={c.state} disabled={!canEdit} onChange={(e) => set({ state: e.target.value })}><option value="">Choose state</option>{[...new Set(Object.values(GST_STATES))].sort().map((n) => <option key={n}>{n}</option>)}</Sel>
+          <Sel label="State" value={c.state} disabled={!canEdit} onChange={(e) => set({ state: e.target.value })}><option value="">Choose state</option>{[...new Set(Object.values(GST_STATES))].filter((n) => !n.includes("(old)") && n !== "Centre Jurisdiction").sort().map((n) => <option key={n}>{n}</option>)}</Sel>
           {f("pincode", "Pincode", { maxLength: 6, inputMode: "numeric" })}
         </div>
       </Card>
-      <Card title="Bank for invoices" sub="Printed on the invoice with a UPI QR">
+      <Card title="Bank for invoices" sub="Printed on the invoice with a UPI QR. Type the bank name if it is not in the list.">
         <div className="set-g3">
-          <Sel label="Bank" value={c.bankName} disabled={!canEdit} onChange={(e) => set({ bankName: e.target.value })}><option value="">Choose bank</option>{banks.map((b) => <option key={b}>{b}</option>)}</Sel>
-          {f("bankHolder", "Account holder")}{f("bankAccount", "Account number")}{f("bankIfsc", "IFSC", { maxLength: 11 })}{f("upiId", "UPI ID")}
+          <><Input label="Bank" list="bank-names" value={c.bankName} disabled={!canEdit} onChange={(e) => set({ bankName: e.target.value })} /><datalist id="bank-names">{BANKS.filter((b) => b !== "Other").map((b) => <option key={b} value={b} />)}</datalist></>
+          {f("bankHolder", "Account holder")}{f("bankAccount", "Account number", { inputMode: "numeric" })}{f("bankIfsc", "IFSC", { maxLength: 11 })}{f("upiId", "UPI ID")}
         </div>
       </Card>
       <Card title="Financial year">

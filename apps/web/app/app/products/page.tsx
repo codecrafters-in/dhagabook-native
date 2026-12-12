@@ -36,7 +36,10 @@ export default function Products() {
   const [categoryId, setCategoryId] = useState("");
   const [price, setPrice] = useState("");
   const [stockLevel, setStockLevel] = useState(""), [sort, setSort] = useState("newest");
-  const [view, setView] = useState<"grid" | "list">("grid"), [drafts, setDrafts] = useState(false);
+  const [view, setViewRaw] = useState<"grid" | "list">("grid"), [drafts, setDrafts] = useState(false);
+  // The choice is remembered; on a phone, where one photo card fills the screen, the compact list is the first choice.
+  useEffect(() => { try { const v = localStorage.getItem("dhagabook.products.view"); setViewRaw(v === "grid" || v === "list" ? v : window.innerWidth < 700 ? "list" : "grid"); } catch { /* private mode */ } }, []);
+  const setView = (v: "grid" | "list") => { setViewRaw(v); try { localStorage.setItem("dhagabook.products.view", v); } catch { /* private mode */ } };
   const [cats, setCats] = useState<CategoryRow[]>([]);
   const [items, setItems] = useState<ProductListItem[] | null>(null);
   const [total, setTotal] = useState<number | null>(null);
@@ -72,6 +75,7 @@ export default function Products() {
   const menu = (p: ProductListItem) => [
     { label: "View", href: `/app/products/${p.id}` },
     ...(canEdit && !drafts ? [{ label: "Edit", href: `/app/products/${p.id}` }] : []),
+    ...(s.can("products", "create") && !drafts ? [{ label: "Duplicate", href: `/app/products/new?copy=${p.id}` }, { label: "Print labels", href: "/app/barcode-labels" }] : []),
     ...(drafts && canEdit ? [{ label: "Restore", onClick: () => void restore(p) }] : []),
     ...(canDelete ? [{ label: drafts ? "Delete for good" : "Delete", danger: true, onClick: () => setGone({ ids: [p.id], names: p.name, forever: drafts }) }] : []),
   ];

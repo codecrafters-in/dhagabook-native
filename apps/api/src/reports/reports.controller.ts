@@ -36,6 +36,14 @@ export class ReportsController {
     return this.reports.purchaseByVendor(f, t, sel(b), !!r.auth.ch);
   }
 
+  @TenantResource() @Can("reports", "view") @Get("reports/register")
+  register(@Req() r: AuthedRequest, @Query("side") side?: string, @Query("from") from?: string, @Query("to") to?: string, @Query("book") b?: string) {
+    if (side !== "sales" && side !== "purchase") throw new NotFoundException();
+    const t = to ?? today(), f = from ?? `${t.slice(0, 7)}-01`;
+    if (!dateRe.test(f) || !dateRe.test(t)) throw new NotFoundException();
+    return this.reports.register(side, f, t, sel(b === undefined ? "gst" : b), !!r.auth.ch);
+  }
+
   @TenantResource() @Can("reports", "view") @Get("reports/profit-loss")
   profitLoss(@Req() r: AuthedRequest, @Query("from") from?: string, @Query("to") to?: string, @Query("book") b?: string) {
     const t = to ?? today(), f = from ?? `${t.slice(0, 7)}-01`;

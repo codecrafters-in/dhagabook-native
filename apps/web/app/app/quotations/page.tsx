@@ -32,7 +32,7 @@ export default function Quotations() {
         const open = d.status === "draft";
         return <RowMenu items={[{ label: "View quotation", href: `/app/quotations/${d.id}` }, open && s.can("sales", "edit") && { label: "Edit", href: `/app/quotations/new?edit=${d.id}` },
           open && s.can("sales", "create") && { label: "Convert to order", onClick: () => void sales.convert(s.team.id, d.id, {}, crypto.randomUUID()).then(() => setTick((t) => t + 1), (e) => setErr(e instanceof ApiError ? e.message : "Could not convert.")) },
-          { label: "Print", href: `/app/quotations/${d.id}?print=1` }, "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Delete quotation", danger: true, onClick: () => setCancel(d) }]} />;
+          open && s.can("sales", "create") && { label: "Make invoice", href: `/app/quotations/${d.id}` }, s.can("sales", "create") && { label: "Duplicate", href: `/app/quotations/new?from=${d.id}` }, d.status !== "cancelled" && { label: "Share", href: `/app/quotations/${d.id}?share=1` }, { label: "Print", href: `/app/quotations/${d.id}?print=1` }, "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Delete quotation", danger: true, onClick: () => setCancel(d) }]} />;
       }} />
       {cancel && <CancelDialog doc={cancel} label="quotation" onClose={() => setCancel(null)} onDone={() => setTick((t) => t + 1)} />}
     </>

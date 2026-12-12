@@ -50,7 +50,7 @@ export interface DayEntry { time: string; date: string; kind: string; type: stri
 export interface DayEntries { rows: DayEntry[]; totalIn: number; totalOut: number }
 export interface BankEntry { id: string; accountId: string; date: string; text: string; amount: number; matched: boolean; matchRef: string; candidates: { kind: "payment" | "expense"; id: string; ref: string }[] }
 export interface OpenBill { target: "invoice" | "opening"; id: string; ref: string; date: string; due: string; outstanding: number }
-export interface LedgerRow { date: string; kind: string; ref: string; debit: number; credit: number; balance: number }
+export interface LedgerRow { date: string; kind: string; ref: string; id: string | null; debit: number; credit: number; balance: number }
 export interface AccountBalance { id: string; name: string; kind: "cash" | "bank"; book: "gst" | "ch"; balance: number; last4: string; note: string; lastMatchedAt: string | null }
 export interface ExpenseItem { id: string; book: "gst" | "ch"; accountId: string; category: string; amount: number; date: string; note: string }
 

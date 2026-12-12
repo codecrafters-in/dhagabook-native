@@ -26,6 +26,13 @@ afterAll(async () => { await api.app.close(); });
 
 describe("production plan stock effect", () => {
   let bom: string, pl: string;
+  it("a component linked to a stock item with no rate takes that item's cost", async () => {
+    const sizes = (await call("GET", "/masters/sizes")).body as { id: string }[];
+    const p = (await call("POST", "/products", { designNo: "COST-1", name: "Costed voile", cost: 80, sizeIds: [sizes[0]!.id] })).body;
+    const b = await call("POST", "/boms", { name: "Costed", outputQty: 1, lines: [{ component: "Voile", qty: 2, unit: "m", rate: 0, variantId: p.variants[0].id }] });
+    expect(b.status).toBe(201);
+    expect((await call<{ id: string; cost: number }[]>("GET", "/boms")).body.find((x) => x.id === b.body.id)!.cost).toBe(160);
+  });
   it("a BOM needs at least one component and valid stock links", async () => {
     expect((await call("POST", "/boms", { name: "Empty", outputQty: 1, lines: [] })).status).toBe(400);
     expect((await call("POST", "/boms", { name: "Bad", outputQty: 1, lines: [{ component: "x", qty: 1, variantId: o.userId }] })).status).toBe(400);
@@ -119,9 +126,21 @@ describe("job work stock effect", () => {
     expect(await level(fabric)).toBe(50);
     expect((await call("POST", `/job-works/${id}/receive`, { receivedM: 1, returnedQty: 60 })).status).toBe(400); // more than was sent
     expect((await call("POST", `/job-works/${id}/receive`, { receivedM: 100 })).status).toBe(400); // over 1.2 x sent
-    expect((await call("POST", `/job-works/${id}/receive`, { receivedM: 20, pieces: 9, jobCharge: 450.5 })).status).toBe(200);
-    expect(await jw(id)).toMatchObject({ receivedM: 60, wastageM: 2, jobCharge: 1350.5, piecesIn: 27, status: "received" });
+    expect(await jw(id)).toMatchObject({ status: "part", balanceM: 8 }); // 60 sent - 40 back - 2 lost - 10 returned
+    expect((await call("POST", `/job-works/${id}/receive`, { receivedM: 20, pieces: 9, jobCharge: 450.5 })).status).toBe(400); // 72 of 60: more than went out
+    expect((await call("POST", `/job-works/${id}/receive`, { receivedM: 8, pieces: 9, jobCharge: 450.5 })).status).toBe(200);
+    expect(await jw(id)).toMatchObject({ receivedM: 48, wastageM: 2, returnedQty: 10, jobCharge: 1350.5, piecesIn: 27, status: "received", balanceM: 0 });
     expect(await level(kurta)).toBe(27);
+  });
+  it("a job with wastage reaches Received, and finished cloth comes back in decimal metres", async () => {
+    const dye = (await call("POST", "/job-works", { partyId: vendor, workType: "Dyeing", sentM: 40.5, materialVariantId: fabric, outputVariantId: fabric, vehicleNo: "GJ05AB1234" })).body.id;
+    const before = await level(fabric);
+    expect(await jw(dye)).toMatchObject({ issuedQty: 40.5, vehicleNo: "GJ05AB1234", outputUnit: expect.any(String) });
+    expect((await call("POST", `/job-works/${dye}/receive`, { receivedM: 38, wastageM: 2.5, pieces: 37.5 })).status).toBe(200);
+    expect(await level(fabric)).toBe(before + 37.5);
+    expect(await jw(dye)).toMatchObject({ status: "received", balanceM: 0, piecesIn: 37.5 });
+    expect((await call("POST", `/job-works/${dye}/receive`, { receivedM: 5 })).status).toBe(400); // fabric cannot come back longer than it went out
+    expect((await call("DELETE", `/job-works/${dye}?reason=Test cleanup`)).status).toBe(204);
   });
   it("cancel with a reason puts everything back; delete after cancel only removes the record", async () => {
     expect((await call("POST", `/job-works/${id}/cancel`, { reason: "no" })).status).toBe(400);

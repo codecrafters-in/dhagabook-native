@@ -1,6 +1,6 @@
 "use client";
 import type { Company, EWayBillDetail, Prefs } from "@dhagabook/shared";
-import { EWAY_DOC_TYPES, EWAY_SUB_TYPES, GST_STATES } from "@dhagabook/shared";
+import { EWAY_DOC_LABEL, EWAY_DOC_TYPES, EWAY_SUB_TYPES, GST_STATES } from "@dhagabook/shared";
 import { Barcode, Qr } from "../../components/catalog-codes";
 
 const n2 = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -46,9 +46,10 @@ export function EwayPaper({ d, co, br = null }: { d: EWayBillDetail; co: Company
         </div>
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-        <Field k="E-way bill number" v={d.billNo} /><Field k="Valid till" v={day(d.validTill)} />
+        <Field k="E-way bill number (typed from the portal, not checked by this app)" v={d.billNo} /><Field k="Valid till" v={day(d.validTill)} />
         <Field k="Vehicle number" v={d.vehicleNo} /><Field k="Transporter" v={d.transporter ? `${d.transporter}${d.transporterGstin ? ` · ${d.transporterGstin}` : ""}` : ""} />
         <Field k="Distance (km)" v={d.distanceKm ? String(d.distanceKm) : ""} />
+        {(d.transDocNo || d.transDocDate) && <Field k={`${EWAY_DOC_LABEL[d.mode]}${d.transDocDate ? " / date" : ""}`} v={`${d.transDocNo}${d.transDocDate ? ` · ${day(d.transDocDate)}` : ""}`} />}
       </div>
       {br?.footerNote?.trim() && <p className="muted" style={{ margin: 0, fontSize: 12, whiteSpace: "pre-line" }}>{br.footerNote.trim()}</p>}
       <div style={{ display: "flex", justifyContent: "space-between", gap: 24, marginTop: 36, fontSize: 13 }}>

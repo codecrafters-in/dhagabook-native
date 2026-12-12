@@ -1,5 +1,5 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { r2, type DashboardData, type DashboardExtra, type LedgerGroup, type LedgerTotals, type ProfitLoss, type SalesByDesignColour, type SalesByRow, type StockByCategory, type StockSummaryDesign } from "@dhagabook/shared";
+import { r2, type DashboardData, type DashboardExtra, type LedgerGroup, type LedgerTotals, type ProfitLoss, type Register, type RegisterRow, type SalesByDesignColour, type SalesByRow, type StockByCategory, type StockSummaryDesign } from "@dhagabook/shared";
 import { signImage } from "../catalog/images";
 import { CONFIG, type AppConfig } from "../config";
 import { Db } from "../db/db.service";
@@ -45,6 +45,11 @@ export class ReportsService {
   /** Counts, stock value at purchase cost, the five newest invoices and designs under their alert level. */
   private async dashboardExtra(bk: string | null, today: string): Promise<DashboardExtra> {
     const invoicesToday = (await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM sales_docs d WHERE d.kind = 'invoice' AND d.status <> 'cancelled' AND d.doc_date = $1::date AND ($2::text IS NULL OR d.book = $2)`, [today, bk]))!.n;
+    const rt = (await this.db.one<{ n: number; v: number }>(`SELECT count(*)::int AS n, coalesce(sum(d.total), 0)::float8 AS v FROM sales_docs d WHERE d.kind = 'credit_note' AND d.status <> 'cancelled' AND d.doc_date = $1::date AND ($2::text IS NULL OR d.book = $2)`, [today, bk]))!;
+    const todo = (await this.db.one<{ o: number; d: number; e: number }>(`SELECT
+        (SELECT count(*)::int FROM sales_docs d WHERE d.kind = 'order' AND d.status = 'confirmed' AND d.fulfil_status = 'to_pack' AND ($1::text IS NULL OR d.book = $1)) AS o,
+        (SELECT count(*)::int FROM sales_drafts) AS d,
+        (SELECT count(*)::int FROM eway_bills w WHERE w.status = 'draft') AS e`, [bk]))!;
     // open bills per party, same rules as the ageing report
     const open = await this.db.q<{ type: string; party_id: string; left: number; late: number }>(
       `SELECT x.type, x.party_id, x.left::float8 AS left, x.late FROM (
@@ -64,7 +69,7 @@ export class ReportsService {
          CASE WHEN d.status = 'cancelled' THEN 'cancelled' WHEN d.status = 'draft' THEN 'draft'
               WHEN d.total - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.invoice_id = d.id AND pm.status = 'confirmed'), 0)
                          - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind = 'credit_note' AND c.status <> 'cancelled'), 0) <= 0 THEN 'paid' ELSE 'due' END AS status
-       FROM sales_docs d JOIN parties pa ON pa.id = d.party_id WHERE d.kind = 'invoice' AND ($1::text IS NULL OR d.book = $1) ORDER BY d.doc_date DESC, d.created_at DESC LIMIT 5`, [bk]);
+       FROM sales_docs d JOIN parties pa ON pa.id = d.party_id WHERE d.kind = 'invoice' AND ($1::text IS NULL OR d.book = $1) ORDER BY d.created_at DESC LIMIT 5`, [bk]);
     const lowRows = await this.db.q<{ productId: string; name: string; designNo: string; qty: number; alertBelow: number; imageId: string | null; lqip: string | null }>(
       `SELECT DISTINCT ON (p.id) p.id AS "productId", p.name, p.design_no AS "designNo", coalesce(s.qty, 0)::float8 AS qty, coalesce(nullif(al.below, 0), p.alert_below)::float8 AS "alertBelow", im.id AS "imageId", im.lqip
        FROM products p JOIN product_variants v ON v.product_id = p.id AND NOT v.archived
@@ -75,12 +80,28 @@ export class ReportsService {
        ORDER BY p.id, coalesce(s.qty, 0)::float / coalesce(nullif(al.below, 0), p.alert_below)`);
     lowRows.sort((a, b) => a.qty / a.alertBelow - b.qty / b.alertBelow || a.designNo.localeCompare(b.designNo));
     return {
-      invoicesToday, receivableParties: rec.parties, payableParties: pay.parties, stockValue: r2(stockValue),
+      invoicesToday, returnsToday: { count: rt.n, amount: r2(rt.v) }, todo: { ordersToPack: todo.o, drafts: todo.d, ewayPending: todo.e }, receivableParties: rec.parties, payableParties: pay.parties, stockValue: r2(stockValue),
       overdue: { amount: rec.overdue, parties: rec.overdueParties }, dueWeek: { amount: sum("payable", week), bills: open.filter((r) => r.type === "payable" && week(r)).length },
       recent,
       low: lowRows.slice(0, 4).map((r) => ({ productId: r.productId, name: r.name, designNo: r.designNo, qty: r.qty, alertBelow: r.alertBelow, thumbUrl: r.imageId ? this.imageUrl(r.imageId) : null, lqip: r.lqip })),
       lowCount: lowRows.length,
     };
+  }
+
+  /** Every bill of the period with its tax split: the sales register (invoices less credit notes) or the purchase register (bills less debit notes). Cancelled and draft documents are left out. */
+  async register(side: "sales" | "purchase", from: string, to: string, book: BookSel, ch: boolean): Promise<Register> {
+    const bk = this.book(book, ch);
+    const kinds = side === "sales" ? ["invoice", "credit_note"] : ["bill", "debit_note"];
+    const rows = await this.db.q<RegisterRow>(
+      `SELECT d.id, d.kind, d.number, to_char(d.doc_date, 'YYYY-MM-DD') AS date, p.name AS party, p.gstin, coalesce(d.place_of_supply, p.state_code, '') AS place, d.vendor_bill_no AS "vendorBillNo",
+              (CASE WHEN d.kind IN ('credit_note','debit_note') THEN -1 ELSE 1 END) * d.subtotal::float8 AS taxable, (CASE WHEN d.kind IN ('credit_note','debit_note') THEN -1 ELSE 1 END) * d.cgst::float8 AS cgst,
+              (CASE WHEN d.kind IN ('credit_note','debit_note') THEN -1 ELSE 1 END) * d.sgst::float8 AS sgst, (CASE WHEN d.kind IN ('credit_note','debit_note') THEN -1 ELSE 1 END) * d.igst::float8 AS igst,
+              (CASE WHEN d.kind IN ('credit_note','debit_note') THEN -1 ELSE 1 END) * d.total::float8 AS total, 0::float8 AS due
+       FROM sales_docs d JOIN parties p ON p.id = d.party_id
+       WHERE d.kind = ANY($1) AND d.status <> 'cancelled' AND d.status <> 'draft' AND d.doc_date BETWEEN $2::date AND $3::date AND ($4::text IS NULL OR d.book = $4)
+       ORDER BY d.doc_date, d.created_at LIMIT 5000`, [kinds, from, to, bk]);
+    const sum = (k: "taxable" | "cgst" | "sgst" | "igst" | "total") => r2(rows.reduce((a, r) => a + r[k], 0));
+    return { from, to, side, rows, totals: { taxable: sum("taxable"), cgst: sum("cgst"), sgst: sum("sgst"), igst: sum("igst"), total: sum("total") } };
   }
 
   /** Sales by design then colour, with each line's share of the period total. */
@@ -129,8 +150,10 @@ export class ReportsService {
       const rows = await this.db.q<{ id: string; name: string; archived: boolean; billed: number; paid: number }>(
         `SELECT * FROM (SELECT pa.id, pa.name, pa.archived,
            (coalesce((SELECT sum(o.amount) FROM opening_bills o WHERE o.party_id = pa.id AND o.type = $2 AND ($1::text IS NULL OR o.book = $1)), 0)
-            + coalesce((SELECT sum(CASE WHEN d.kind IN ('invoice','bill') THEN d.total ELSE -d.total END) FROM sales_docs d WHERE d.party_id = pa.id AND d.kind IN (${cust ? "'invoice','credit_note'" : "'bill','debit_note'"}) AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1)), 0))::float8 AS billed,
-           coalesce((SELECT sum(p.amount + p.deduction) FROM payments p WHERE p.party_id = pa.id AND p.kind = $3 AND p.status = 'confirmed' AND ($1::text IS NULL OR p.book = $1)), 0)::float8 AS paid
+            + coalesce((SELECT sum(CASE WHEN d.kind IN ('invoice','bill') THEN d.total ELSE -d.total END) FROM sales_docs d WHERE d.party_id = pa.id AND d.kind IN (${cust ? "'invoice','credit_note'" : "'bill','debit_note'"}) AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1)), 0)
+            ${cust ? "+ coalesce((SELECT sum(p.amount) FROM payments p WHERE p.party_id = pa.id AND p.kind <> $3 AND p.status = 'confirmed' AND ($1::text IS NULL OR p.book = $1)), 0)" : ""})::float8 AS billed,
+           (coalesce((SELECT sum(p.amount + p.deduction) FROM payments p WHERE p.party_id = pa.id AND p.kind = $3 AND p.status = 'confirmed' AND ($1::text IS NULL OR p.book = $1)), 0)
+            ${cust ? "" : "- coalesce((SELECT sum(p.amount) FROM payments p WHERE p.party_id = pa.id AND p.kind <> $3 AND p.status = 'confirmed' AND ($1::text IS NULL OR p.book = $1)), 0)"})::float8 AS paid
          FROM parties pa WHERE ${cust ? "pa.is_customer" : "pa.is_vendor"}) x WHERE x.billed <> 0 OR x.paid <> 0 ORDER BY lower(x.name) LIMIT 1000`, [bk, cust ? "receivable" : "payable", cust ? "receipt" : "payment"]);
       // Every party with a balance is listed (archived ones too, marked), so the rows add up to the figure on the left. That figure counts
       // only open bills; money received in advance or over-paid is netted per party above, so the difference gets its own line.

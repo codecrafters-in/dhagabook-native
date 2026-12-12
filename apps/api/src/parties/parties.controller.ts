@@ -24,7 +24,12 @@ export class PartiesController {
     return this.parties.search((q ?? "").trim().slice(0, 60), kind as PartyKind | undefined);
   }
 
-  @TenantResource() @Can("parties", "create") @Post("parties") create(@Req() r: AuthedRequest, @Body() b: unknown) { return this.parties.create(r.auth.teamId!, parse(PartySchema, b), !!r.auth.ch); }
+  @TenantResource() @Can("parties", "create") @Post("parties") create(@Req() r: AuthedRequest, @Body() b: unknown) {
+    const x = parse(PartySchema, b);
+    // A vendor created without saying anything about terms gets the usual 30 days, not "Immediate": otherwise every bill is due the day it is entered.
+    if (x.kinds.includes("vendor") && (b as { creditDays?: unknown } | null)?.creditDays === undefined) x.creditDays = 30;
+    return this.parties.create(r.auth.teamId!, x, !!r.auth.ch);
+  }
 
   @TenantResource() @Can("parties", "create") @Post("parties/import") @HttpCode(200)
   import(@Req() r: AuthedRequest, @Body() b: unknown, @Query("offset") offset?: string) { return this.parties.importRows(r.auth.teamId!, parse(PartyImportSchema, b).rows, Math.max(0, Number(offset) || 0), !!r.auth.ch); }

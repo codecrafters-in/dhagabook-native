@@ -25,14 +25,14 @@ function Form() {
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const key = useRef(crypto.randomUUID());
 
-  useEffect(() => { void api<{ id: string; name: string }[]>(`/teams/${s.team.id}/masters/godowns`, { auth: true }).then(setGodowns, () => undefined); }, [s.team.id]);
+  useEffect(() => { void api<{ id: string; name: string }[]>(`/teams/${s.team.id}/masters/godowns`, { auth: true }).then((g) => { setGodowns(g); setGodown((cur) => cur || g[0]?.id || ""); }, () => undefined); }, [s.team.id]);
   useEffect(() => {
     if (!dbq.trim() || bill) { setFound([]); return; }
     const c = new AbortController();
     debitNotes.list(s.team.id, { kind: "bill", q: dbq.trim() }, c.signal).then((p) => setFound(p.items.filter((b) => b.status !== "cancelled")), () => undefined);
     return () => c.abort();
   }, [dbq, bill, s.team.id]);
-  const pick = (id: string) => debitNotes.get(s.team.id, id).then((b) => { setBill(b); setBq(b.number); setQty({}); setError(undefined); if (b.godownId) setGodown((g) => g || b.godownId!); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load the bill."));
+  const pick = (id: string) => debitNotes.get(s.team.id, id).then((b) => { setBill(b); setBq(b.number); setQty({}); setError(undefined); setGodown((g) => g || b.godownId || godowns[0]?.id || ""); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load the bill."));
   useEffect(() => { if (preset) void pick(preset); }, [preset]);
 
   const left = (l: SalesDoc["lines"][number]) => roundQty(l.qty - (bill?.credited[l.variantId] ?? 0));
@@ -54,7 +54,7 @@ function Form() {
           <Combo label="Vendor bill" value={bq} placeholder="Bill number or vendor" onQuery={(v) => { setBq(v); setBill(null); }} results={found.map((b) => ({ ...b, key: b.id }))} onPick={(b) => void pick(b.id)}
             render={(b) => <><span>{b.number} · {b.partyName}</span><small>{rupee(b.total)}</small></>} />
           <div className="span2"><Area label="Reason" rows={2} maxLength={300} value={reason} placeholder="Shade mismatch, short length…" onChange={(e) => setReason(e.target.value)} /></div>
-          <Sel label="Take returned stock out of" value={godownId} onChange={(e) => setGodown(e.target.value)}><option value="">Do not change stock (claim only)</option>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
+          <Sel label="Take returned stock out of" value={godownId} onChange={(e) => setGodown(e.target.value)}><option value="">Do not change stock (money claim only)</option>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
         </div>
       </Card>
       <Card title="Items returned" sub={bill ? `${bill.number} · ${bill.partyName}` : undefined}>

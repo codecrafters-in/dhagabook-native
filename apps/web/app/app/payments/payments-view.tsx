@@ -55,6 +55,7 @@ function PaymentModal({ kind, presetParty, onClose, onDone }: { kind: "receipt" 
   }
   return (
     <Modal title={receipt ? "Receive payment" : "Pay vendor"} onClose={onClose} wide footer={<ModalActions onCancel={onClose} save="Save payment" busy={busy} disabled={loadingBills} onSave={save} />}>
+      {error && <p className="err" role="alert">{error}</p>}
       {s.team.ch && <Seg label="Book" items={[{ id: "gst", label: "GST" }, { id: "ch", label: "CH" }]} value={book} onChange={(b) => { setBook(b); setParty(null); }} />}
       <div className="fgrid">
         <Pick key={book} label="Party" value={party?.name ?? ""} placeholder={receipt ? "Search a customer" : "Search a vendor"} load={(q, sig) => parties.search(s.team.id, q.trim(), receipt ? "customer" : "vendor", sig)} text={(p) => <><span>{p.name}</span><span className="muted">{p.city}</span></>} onPick={setParty} hint={party ? (loadingBills ? "Loading bills…" : `${receipt ? "Owes" : "You owe"} ${rs(owes)}`) : undefined} />
@@ -69,16 +70,15 @@ function PaymentModal({ kind, presetParty, onClose, onDone }: { kind: "receipt" 
       {party && (
         <>
           <b style={{ fontSize: 14 }}>Settle against</b>
-          <Tbl min={420} head={[{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={plan.rows.length > 0 && plan.rows.every((r) => r.pay > 0)} disabled readOnly />, w: 44 }, { label: receipt ? "Invoice" : "Bill" }, { label: "Due", right: true }, { label: "Settle", right: true }]}>
-            {plan.rows.length === 0 && !plan.advance ? <tr><td colSpan={4}><Empty>No open bills. The amount will be kept as an advance.</Empty></td></tr> : null}
-            {plan.rows.map((b) => <tr key={b.id}><td className="ck"><input type="checkbox" className="chk2" aria-label={`Settles ${b.ref}`} checked={b.pay > 0} disabled readOnly /></td><td className="b">{b.ref}</td><td className="r">{rs(b.outstanding)}</td><td className="r">{b.pay ? rs(b.pay) : ""}</td></tr>)}
-            {plan.advance > 0 && <tr><td className="ck" /><td className="b">Advance (kept for later)</td><td className="r" /><td className="r">{rs(plan.advance)}</td></tr>}
+          <Tbl min={420} head={[{ label: receipt ? "Invoice" : "Bill" }, { label: "Due", right: true }, { label: "Settle", right: true }]}>
+            {plan.rows.length === 0 && !plan.advance ? <tr><td colSpan={3}><Empty>No open bills. The amount will be kept as an advance.</Empty></td></tr> : null}
+            {plan.rows.map((b) => <tr key={b.id}><td className="b">{b.ref}</td><td className="r">{rs(b.outstanding)}</td><td className="r">{b.pay ? rs(b.pay) : ""}</td></tr>)}
+            {plan.advance > 0 && <tr><td className="b">Advance (kept for later)</td><td className="r" /><td className="r">{rs(plan.advance)}</td></tr>}
           </Tbl>
           <p className="sub" style={{ margin: 0 }}>The money settles the oldest bills first.</p>
           {plan.advance > 0 && owes > 0 && <label className="chk"><input type="checkbox" checked={okAdvance} onChange={(e) => setOkAdvance(e.target.checked)} />{rs(plan.advance)} is more than {receipt ? "the customer owes" : "you owe"} ({rs(owes)}). Keep the extra as an advance.</label>}
         </>
       )}
-      {error && <p className="err" role="alert">{error}</p>}
     </Modal>
   );
 }
@@ -140,9 +140,9 @@ export function PaymentsView({ openNew, presetParty }: { openNew?: "receipt" | "
         {!rows ? <SkelRows cols={cols} /> : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{tab === "cheques" ? "No cheques." : "No payments here yet."}</Empty></td></tr> : pg.view.map((r) => (
           <tr key={r.id} style={r.status === "cancelled" ? { opacity: 0.6 } : undefined} {...open(`/app/payments/${r.id}`)}>
             <td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.number}`} checked={sel.has(r.id)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
-            <td className="b"><Link href={`/app/payments/${r.id}`}>{r.number}</Link>{r.book === "ch" && <> <Chip tone="purple">CH</Chip></>}</td><td>{dmy(r.date)}</td><td>{r.partyName}</td><td>{MODE_LABEL[r.mode] ?? r.mode}</td><td>{r.against || "Advance"}</td>
+            <td className="b"><Link href={`/app/payments/${r.id}`}>{r.number}</Link>{r.status === "cancelled" && tab !== "cheques" && <> <Chip tone="red">Cancelled</Chip></>}{r.book === "ch" && <> <Chip tone="purple">CH</Chip></>}</td><td>{dmy(r.date)}</td><td>{r.partyName}</td><td>{MODE_LABEL[r.mode] ?? r.mode}</td><td>{r.against || "Advance"}</td>
             {tab === "cheques" && <td><Chip tone={chequeTone(r.chequeStatus, r.status)}>{r.status === "cancelled" ? "Bounced" : r.chequeStatus === "cleared" ? "Cleared" : "Pending"}</Chip></td>}
-            <td className="r">{rs(r.amount)}</td>
+            <td className="r" style={r.status === "cancelled" ? { textDecoration: "line-through" } : undefined}>{rs(r.amount)}</td>
             <td className="act"><RowMenu items={[{ label: "View", href: `/app/payments/${r.id}` }, ...(r.status === "confirmed" && s.can("payments", "delete") ? [{ label: r.kind === "receipt" ? "Cancel receipt" : "Cancel payment", danger: true, href: `/app/payments/${r.id}?cancel=1` }] : []), ...(r.chequeStatus === "pending" && edit ? [{ label: "Mark cheque cleared", onClick: () => void payments.cheque(s.team.id, r.id, "cleared").then(() => { void load(); loadSum(); }, (e) => setError(e instanceof ApiError ? e.message : "Could not update.")) }, { label: "Mark cheque bounced", danger: true, onClick: () => void payments.cheque(s.team.id, r.id, "bounced").then(() => { void load(); loadSum(); }, (e) => setError(e instanceof ApiError ? e.message : "Could not update.")) }] : [])]} /></td>
           </tr>
         ))}

@@ -8,7 +8,7 @@ export type CommissionScope = (typeof COMMISSION_SCOPES)[number];
 export const CommissionRuleSchema = z.object({ scope: z.enum(COMMISSION_SCOPES), targetId: z.string().uuid(), rate: z.number().min(0).max(100) });
 export const CommissionPayoutSchema = z.object({
   amount: z.number().positive().max(99_999_999), date: date.optional(), mode: z.enum(["cash", "bank", "upi", "cheque"]).default("cash"),
-  reference: z.string().trim().max(60).default(""), note: z.string().trim().max(200).default(""),
+  reference: z.string().trim().max(60).default(""), note: z.string().trim().max(200).default(""), accountId: z.string().uuid().optional(),
 });
 export const CommissionRangeSchema = z.object({ from: date.optional(), to: date.optional() });
 

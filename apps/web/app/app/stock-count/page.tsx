@@ -62,7 +62,6 @@ export default function StockCount() {
   return (
     <>
       <PageHead title="Stock count" sub="Count in the godown with a phone or a scanner">
-        {cnt && edit && <Btn kind="secondary" onClick={() => setMsg("Saved. Every entry is kept as you type, so you can come back later.")}>Save for later</Btn>}
         {cnt && edit && <Btn kind="secondary" onClick={() => void refresh()}>Add new stock</Btn>}
         {cnt && edit && <Btn kind="secondary" onClick={() => setDiscard(true)}>Discard count</Btn>}
         {cnt && edit && <Btn icon="check" busy={busy} disabled={stat.done === 0} onClick={() => setReview(true)}>Review {stat.diff} difference{stat.diff === 1 ? "" : "s"}</Btn>}

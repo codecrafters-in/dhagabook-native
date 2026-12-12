@@ -72,6 +72,8 @@ export class SettingsController {
   }
 
   /** Preference blocks of the Settings screens (branding, whatsapp, ...). Anything not saved yet comes back as the design's default. */
+  /** Which optional menu parts are on. Everyone on the team may read it (the menu needs it); only settings editors change it. */
+  @TenantResource() @Get("modules") modules() { return this.company.pref("modules"); }
   @TenantResource() @Can("settings", "view") @Get("prefs/:section")
   getPref(@Param("section") section: string) { return this.company.pref(prefOf(section)); }
   @TenantResource() @Can("settings", "edit") @Put("prefs/:section")

@@ -1,13 +1,14 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { DocSummary, SalesDocItem } from "@dhagabook/shared";
+import type { DocSummary, SalesDoc, SalesDocItem } from "@dhagabook/shared";
 import { sales } from "../../lib/api";
 
 import { Kpi } from "../../components/ds";
 import { DocList, type ListCfg } from "../../components/doc-list";
 import { CancelDialog } from "../../components/cancel-dialog";
 import { RowMenu, addDays, fmtDay, payState, rs, ymd } from "../../components/sales-bits";
+import { QuickPay } from "../../components/quick-pay";
 import { useSession } from "../session";
 
 const state = (d: SalesDocItem): [string, string] => {
@@ -23,7 +24,7 @@ export default function VendorBills() {
   const s = useSession();
   const [sum, setSum] = useState<DocSummary | null>(null);
   const [cancel, setCancel] = useState<SalesDocItem | null>(null);
-  const [tick, setTick] = useState(0);
+  const [tick, setTick] = useState(0), [payBill, setPayBill] = useState<SalesDoc | null>(null);
   useEffect(() => { void sales.summary(s.team.id, "bill").then(setSum, () => undefined); }, [s.team.id, tick]);
   const cfg: ListCfg = {
     kind: "bill", title: "Vendor bills", sub: "What you owe to vendors", searchPh: "Search bill or vendor", empty: "No vendor bills yet. Use New bill when goods arrive.",
@@ -39,7 +40,7 @@ export default function VendorBills() {
     tabs: undefined,
     kpis: (
       <div className="kpis">
-        <Kpi tone="orange" label="Unpaid bills" value={rs(sum?.unpaid ?? 0)} note={`${sum?.unpaidParties ?? 0} vendors · bills only, no opening balances`} />
+        <Kpi tone="orange" label="Unpaid bills" value={rs(sum?.unpaid ?? 0)} note={`${sum?.unpaidParties ?? 0} vendor${sum?.unpaidParties === 1 ? "" : "s"} · bills only. Opening balances are on the Vendors page`} />
         <Kpi tone="yellow" label="Due this week" value={rs(sum?.dueWeek ?? 0)} note={`${sum?.dueWeekCount ?? 0} bill${sum?.dueWeekCount === 1 ? "" : "s"}`} />
         <Kpi tone="green" label="Input GST this month" value={rs(sum?.inputGst ?? 0)} note="Ready for GSTR-3B" />
       </div>),
@@ -48,8 +49,9 @@ export default function VendorBills() {
     <>
       <DocList cfg={cfg} renderMenu={(d) => d.status === "draft"
         ? <RowMenu items={[{ label: "Edit", href: `/app/vendor-bills/new?draft=${d.id}` }, "-", s.can("purchase", "delete") && { label: "Delete draft", danger: true, onClick: () => { if (window.confirm("Delete this draft? It cannot be brought back.")) void sales.drafts.remove(s.team.id, "bill", d.id).then(() => setTick((t) => t + 1)); } }]} />
-        : <RowMenu items={[{ label: "View bill", href: `/app/vendor-bills/${d.id}` }, s.can("payments", "create") && { label: "Pay vendor", href: "/app/payments/new?kind=payment" }, s.can("sales", "create") && s.can("purchase", "create") && { label: "Make debit note", href: `/app/debit-notes/new?bill=${d.id}` },
-          "-", d.status !== "cancelled" && s.can("purchase", "delete") && { label: "Delete bill", danger: true, onClick: () => setCancel(d) }]} />} />
+        : <RowMenu items={[{ label: "View bill", href: `/app/vendor-bills/${d.id}` }, { label: "Print", href: `/app/vendor-bills/${d.id}/print` }, { label: "Download PDF", href: `/app/vendor-bills/${d.id}?share=1` }, s.can("purchase", "create") && { label: "Duplicate", href: `/app/vendor-bills/new?from=${d.id}` }, s.can("payments", "create") && { label: "Pay vendor", onClick: () => void sales.getBill(s.team.id, d.id).then(setPayBill, () => undefined) }, s.can("sales", "create") && s.can("purchase", "create") && { label: "Make debit note", href: `/app/debit-notes/new?bill=${d.id}` },
+          "-", d.status !== "cancelled" && s.can("purchase", "delete") && { label: "Cancel bill", danger: true, onClick: () => setCancel(d) }]} />} />
+      {payBill && <QuickPay d={payBill} onClose={() => setPayBill(null)} onDone={() => { setPayBill(null); setTick((t) => t + 1); }} />}
       {cancel && <CancelDialog doc={cancel} label="bill" onClose={() => setCancel(null)} onDone={() => setTick((t) => t + 1)} />}
     </>
   );

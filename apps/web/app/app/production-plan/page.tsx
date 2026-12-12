@@ -57,7 +57,7 @@ export default function ProductionPlan() {
           {shown.map((r) => (
             <tr key={r.id} className={`clk${sel.has(r.id) ? " sel" : ""}`} onClick={openOnClick(s.can("production", "edit") ? () => setEdit(r) : null)}>
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b"><OpenName open={s.can("production", "edit") ? () => setEdit(r) : null}>{r.number}</OpenName></td><td>{r.item}</td><td>{r.bom || "-"}</td><td className="r">{r.qty}</td><td>{dm(r.startDate)}</td><td>{dm(r.dueDate)}</td>
-              <td><Chip tone={TONE[r.status]}>{LABEL[r.status]}</Chip></td>
+              <td><Chip tone={TONE[r.status]}>{LABEL[r.status]}</Chip>{r.status === "done" && !r.stockPosted && <Chip tone="yellow">Stock not updated</Chip>}</td>
               <td className="r"><RowMenu items={[
                 ...(s.can("production", "edit") ? [{ label: "Edit", onClick: () => setEdit(r) }, ...(r.status === "planned" ? [{ label: "Start", onClick: () => setStatus(r, "in_progress") }] : []), ...(r.status === "planned" || r.status === "in_progress" ? [{ label: "Mark done", onClick: () => setStatus(r, "done") }] : []), ...(r.status === "done" ? [{ label: "Reopen", onClick: () => setStatus(r, "in_progress") }] : []), ...(r.status !== "cancelled" ? [{ label: "Cancel", danger: true, onClick: () => setDrop({ row: r, mode: "cancel" }) }] : [])] : []),
                 ...(s.can("production", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop({ row: r, mode: "delete" }) }] : [])]} /></td>
@@ -94,7 +94,7 @@ function PlanForm({ row, seed, onClose, onSaved }: { row?: PlanRow; seed?: PlanS
   };
   const save = async () => {
     setBusy(true); setErr(undefined);
-    const b = { item: f.item, bomId: f.bomId || null, qty: Number(f.qty), startDate: f.startDate || null, dueDate: f.dueDate || null, status: f.status, note: f.note, godownId: godown || null, outputVariantId: out.id || null };
+    const b = { item: f.item, bomId: f.bomId || null, qty: Number(f.qty), startDate: f.startDate || null, dueDate: f.dueDate || null, ...(row ? { status: f.status } : {}), note: f.note, godownId: godown || null, outputVariantId: out.id || null };
     try { if (row) await production.setPlan(s.team.id, row.id, b); else await production.addPlan(s.team.id, b); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
@@ -104,7 +104,7 @@ function PlanForm({ row, seed, onClose, onSaved }: { row?: PlanRow; seed?: PlanS
         <Input label="Item name" value={f.item} maxLength={120} onChange={(e) => setF({ ...f, item: e.target.value })} hint={out.id ? "Linked to your product: stock is added when the plan is Done" : "Not linked to a product, so stock will not move"} />
         <Sel label="Bill of materials" value={f.bomId} onChange={(e) => useBom(e.target.value)}><option value="">None</option>{boms.data?.filter((b) => b.active || b.id === f.bomId).map((b) => <option key={b.id} value={b.id}>{b.name}{b.outputVariantId && b.outputVariantId === out.id ? " (this product)" : ""}</option>)}</Sel>
         <Input label="Quantity" type="number" min={0} step="0.01" value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} />
-        <Sel label="Status" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value as PlanRow["status"] })}>{PLAN_STATUSES.map((x) => <option key={x} value={x}>{LABEL[x]}</option>)}</Sel>
+        {row && <Sel label="Status" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value as PlanRow["status"] })}>{PLAN_STATUSES.map((x) => <option key={x} value={x}>{LABEL[x]}</option>)}</Sel>}
         <Input label="Start" type="date" value={f.startDate} onChange={(e) => setF({ ...f, startDate: e.target.value })} />
         <Input label="Due" type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} />
         <Input label="Note" value={f.note} maxLength={300} onChange={(e) => setF({ ...f, note: e.target.value })} />

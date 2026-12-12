@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { STARTER_EQUIV, STARTER_TEMPLATES, templateEditableHere, templateVarCount, whatsappNumber, type WhatsappTemplate } from "@dhagabook/shared";
+import { isMetaSample, STARTER_EQUIV, STARTER_TEMPLATES, templateEditableHere, templateVarCount, whatsappNumber, type WhatsappTemplate } from "@dhagabook/shared";
 import { whatsapp } from "../../../lib/api";
 import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, SkelBlock, TabsBar } from "../../../components/ds";
 import { TemplatePreview } from "../../../components/wa-preview";
@@ -53,7 +53,8 @@ export default function Templates() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const seenTab = useRef(false);
   const [busy, setBusy] = useState(""), [tab, setTab] = useState("all"), [q, setQ] = useState(""), [sendId, setSendId] = useState("");
-  const load = useCallback(() => whatsapp.templates(tid).then((l) => { setList(l); setTab((t) => (t === "all" && !seenTab.current && l.some((x) => x.status === "approved") ? "approved" : t)); seenTab.current = true; }, () => setList([])), [tid]);
+  const own = (list ?? []).filter((t) => !isMetaSample(t.name)), samples = (list ?? []).filter((t) => isMetaSample(t.name));
+  const load = useCallback(() => whatsapp.templates(tid).then((l) => { setList(l); setTab((t) => (t === "all" && !seenTab.current && l.some((x) => x.status === "approved" && !isMetaSample(x.name)) ? "approved" : t)); seenTab.current = true; }, () => setList([])), [tid]);
   useEffect(() => { void load(); }, [load]);
   const say = (ok: boolean, text: string) => setMsg({ ok, text });
   const fail = (e: unknown) => say(false, e instanceof Error ? e.message : "Something went wrong");
@@ -111,11 +112,11 @@ export default function Templates() {
         <>
           {list.length === 0 && <Empty>No templates yet. Start from one below or make your own.</Empty>}
           {list.length > 0 && <>
-            <TabsBar items={[{ id: "all", label: `All (${list.length})` }, { id: "approved", label: `Approved (${list.filter((t) => t.status === "approved").length})` }, { id: "pending", label: `Waiting (${list.filter((t) => t.status === "pending").length})` }, { id: "draft", label: `Drafts (${list.filter((t) => t.status === "draft").length})` }, { id: "rejected", label: `Rejected (${list.filter((t) => ["rejected", "paused", "disabled"].includes(t.status)).length})` }]} value={tab} onChange={setTab} />
+            <TabsBar items={[{ id: "all", label: `All (${own.length})` }, { id: "approved", label: `Approved (${own.filter((t) => t.status === "approved").length})` }, { id: "pending", label: `Waiting (${own.filter((t) => t.status === "pending").length})` }, { id: "draft", label: `Drafts (${own.filter((t) => t.status === "draft").length})` }, { id: "rejected", label: `Rejected (${own.filter((t) => ["rejected", "paused", "disabled"].includes(t.status)).length})` }, ...(samples.length ? [{ id: "samples", label: `Meta samples (${samples.length})` }] : [])]} value={tab} onChange={setTab} />
             <SearchBox value={q} onChange={setQ} placeholder="Search templates" />
           </>}
           <ul className="wa-tlist" aria-label="Templates">
-            {list.filter((t) => (tab === "all" || (tab === "rejected" ? ["rejected", "paused", "disabled"].includes(t.status) : t.status === tab)) && (!q || `${t.name} ${t.body}`.toLowerCase().includes(q.toLowerCase()))).map((t) => (
+            {(tab === "samples" ? samples : own).filter((t) => (tab === "all" || tab === "samples" || (tab === "rejected" ? ["rejected", "paused", "disabled"].includes(t.status) : t.status === tab)) && (!q || `${t.name} ${t.body}`.toLowerCase().includes(q.toLowerCase()))).map((t) => (
               <li key={t.id} className="wa-tcard">
                 <div className="wa-thead"><b>{t.name}</b><small className="hint">{t.language} · {t.category === "UTILITY" ? "Utility" : "Marketing"}</small><Chip tone={TONE[t.status]}>{LABEL[t.status]}</Chip></div>
                 <TemplatePreview t={t} vars={t.examples} />

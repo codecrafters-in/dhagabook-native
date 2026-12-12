@@ -21,6 +21,9 @@ function Attention({ d }: { d: D }) {
   if (d.lowCount > 0) a.push({ tone: "orange", title: `${d.lowCount} ${d.lowCount === 1 ? "design" : "designs"} below minimum`, sub: "Reorder from vendors", go: "See list", href: "/app/stock" });
   if (d.dueWeek.bills > 0) a.push({ tone: "yellow", title: `${rupee(d.dueWeek.amount)} to pay this week`, sub: `${d.dueWeek.bills} ${d.dueWeek.bills === 1 ? "bill" : "bills"} due`, go: "Review", href: "/app/reports/ageing?type=payable" });
   if (d.negativeStock > 0) a.push({ tone: "blue", title: `${d.negativeStock} item(s) have negative stock`, sub: "Check the last stock entries", go: "Open", href: "/app/stock" });
+  if (d.todo.ordersToPack > 0) a.push({ tone: "blue", title: `${d.todo.ordersToPack} ${d.todo.ordersToPack === 1 ? "order" : "orders"} to pack`, sub: "Confirmed orders waiting to be packed", go: "Open", href: "/app/sales-orders" });
+  if (d.todo.drafts > 0) a.push({ tone: "grey", title: `${d.todo.drafts} unfinished ${d.todo.drafts === 1 ? "draft" : "drafts"}`, sub: "Saved invoices and bills that are not confirmed", go: "Open", href: "/app/invoices" });
+  if (d.todo.ewayPending > 0) a.push({ tone: "yellow", title: `${d.todo.ewayPending} e-way ${d.todo.ewayPending === 1 ? "bill" : "bills"} not made yet`, sub: "Goods that need an e-way bill before they travel", go: "Open", href: "/app/e-way-bill" });
   return (
     <Card title="Needs attention">
       {a.length === 0 ? <Empty>Nothing needs attention.</Empty> : <div className="stack" style={{ gap: 12 }}>{a.map((x) => <Link key={x.title} href={x.href} className={`attn ${x.tone}`}><span><b>{x.title}</b><small>{x.sub}</small></span><span className="go">{x.go}</span></Link>)}</div>}
@@ -70,7 +73,7 @@ function Home() {
       <GettingStarted />
       {s.team.ch && <div><Seg label="Books" items={[{ id: "gst", label: "GST" }, { id: "ch", label: "CH" }, { id: "both", label: "Both" }]} value={book} onChange={setBook} /></div>}
       <div className="kpis">
-        <Kpi tone="green" label="Sales today" value={<span data-testid="sales-today">{rupee(d.salesToday)}</span>} note={`${d.invoicesToday} ${d.invoicesToday === 1 ? "invoice" : "invoices"}`} />
+        <Kpi tone="green" label="Sales today" value={<span data-testid="sales-today">{rupee(d.salesToday)}</span>} note={`${d.invoicesToday} ${d.invoicesToday === 1 ? "invoice" : "invoices"}${d.returnsToday.count > 0 ? `, less ${d.returnsToday.count} ${d.returnsToday.count === 1 ? "return" : "returns"} (${rupee(d.returnsToday.amount)})` : ""}`} />
         <Kpi tone="blue" label="To receive" value={<span data-testid="receivable">{rupee(d.receivable)}</span>} note={`from ${d.receivableParties} ${d.receivableParties === 1 ? "party" : "parties"}`} />
         <Kpi tone="orange" label="To pay" value={<span data-testid="payable">{rupee(d.payable)}</span>} note={`to ${d.payableParties} ${d.payableParties === 1 ? "vendor" : "vendors"}`} />
         <Kpi tone="purple" label="Stock value" value={<span data-testid="stock-value">{rupee(d.stockValue)}</span>} note="at purchase cost" />

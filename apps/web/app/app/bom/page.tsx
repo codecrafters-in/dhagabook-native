@@ -55,7 +55,7 @@ function BomForm({ row, others, onSwitch, onClose, onSaved }: { row?: BomRow; ot
     try { if (row) await production.setBom(s.team.id, row.id, b); else await production.addBom(s.team.id, b); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
-    <Modal wide title={row ? `Edit ${row.name}` : "New bill of materials"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
+    <Modal wide title={row ? `Edit ${row.name}` : "New bill of materials"} onClose={onClose} footer={<>{err && <span className="err" role="alert" style={{ marginRight: "auto", textAlign: "left" }}>{err}</span>}<Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
       <VariantPick tid={s.team.id} label="Finished product" value={out.id} current={out.label || f.name || "Linked item"} onChange={(id, label) => { setOut({ id, label }); setF((x) => ({ ...x, name: !x.name || x.name === out.label ? label || x.name : x.name })); }} />
       <Suggest label="This product already has a bill of materials, open it instead:" options={others.filter((o) => !!out.id && o.outputVariantId === out.id && o.id !== row?.id).map((o) => ({ text: o.name, onUse: () => onSwitch(o) }))} />
       <div className="fgrid c3">
@@ -66,13 +66,13 @@ function BomForm({ row, others, onSwitch, onClose, onSaved }: { row?: BomRow; ot
       <strong style={{ fontSize: 14 }}>Components</strong>
       <p className="sub" style={{ margin: 0 }}>Link each component to a stock item: it is then used up from stock when a plan using this bill is marked Done. {lines.filter((l) => l.component.trim()).length > 0 && `${lines.filter((l) => l.component.trim() && l.variantId).length} of ${lines.filter((l) => l.component.trim()).length} linked.`}</p>
       {lines.map((l, i) => (
-        <div key={i} className="fgrid" style={{ gridTemplateColumns: "2fr 1fr 1fr 1fr auto", alignItems: "end" }}>
-          <Input label={`Component ${i + 1}`} value={l.component} onChange={(e) => set(i, "component", e.target.value)} />
-          <Input label={`Qty ${i + 1}`} type="number" min={0} step="0.01" value={l.qty} onChange={(e) => set(i, "qty", e.target.value)} />
-          <Input label={`Unit ${i + 1}`} value={l.unit} onChange={(e) => set(i, "unit", e.target.value)} />
-          <Input label={`Rate ${i + 1}`} type="number" min={0} step="0.01" value={l.rate} onChange={(e) => set(i, "rate", e.target.value)} />
+        <div key={i} className="fgrid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", alignItems: "end" }}>
+          <Input label="Component" value={l.component} onChange={(e) => set(i, "component", e.target.value)} />
+          <Input label="Qty" type="number" min={0} step="0.01" value={l.qty} onChange={(e) => set(i, "qty", e.target.value)} />
+          <Input label="Unit" value={l.unit} onChange={(e) => set(i, "unit", e.target.value)} />
+          <Input label="Rate" type="number" min={0} step="0.01" value={l.rate} onChange={(e) => set(i, "rate", e.target.value)} />
           <button type="button" className="iconbtn" aria-label={`Remove component ${i + 1}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>×</button>
-          <div style={{ gridColumn: "1 / -1" }}><VariantPick tid={s.team.id} label={`Stock item ${i + 1}`} value={l.variantId} current={l.label || l.component} onChange={(id, label) => link(i, id, label)} /></div>
+          <div style={{ gridColumn: "1 / -1" }}><VariantPick tid={s.team.id} label="Stock item" value={l.variantId} current={l.label || l.component} onChange={(id, label) => link(i, id, label)} /></div>
         </div>
       ))}
       <div><Btn kind="soft" icon="plus" onClick={() => setLines([...lines, { component: "", qty: "", unit: "m", rate: "", variantId: "", label: "" }])}>Add component</Btn></div>

@@ -62,8 +62,10 @@ export default function Pos() {
   }, [dq, cat, s.team.id]);
 
   const add = (i: SalesItem) => setRows((c) => (c.some((x) => x.item.variantId === i.variantId) ? c.map((x) => (x.item.variantId === i.variantId ? { ...x, qty: x.qty + 1 } : x)) : [...c, { item: i, qty: 1 }]));
-  const lines = rows.map((x) => ({ qty: x.qty, rate: x.item.rate, taxPct: x.item.taxPct }));
-  const t = useMemo(() => computeTotals(lines, { book: "gst", intra: true }), [rows]);
+  const [disc, setDisc] = useState(""), [given, setGiven] = useState("");
+  const dp = Math.min(100, Math.max(0, Number(disc) || 0));
+  const lines = rows.map((x) => ({ qty: x.qty, rate: x.item.rate, taxPct: x.item.taxPct, discPct: dp }));
+  const t = useMemo(() => computeTotals(lines, { book: "gst", intra: true }), [rows, dp]);
   const rateTxt = [...new Set(rows.map((x) => x.item.taxPct))];
   const account = accounts.find((a) => (method === "Cash" ? a.kind === "cash" : a.kind === "bank")) ?? accounts[0];
 
@@ -72,16 +74,16 @@ export default function Pos() {
     if (!godownId) return setErr("No godown is set up. Add one in Settings.");
     setBusy(true); setErr(undefined);
     try {
-      const d = await sales.invoice(s.team.id, { partyId: walkin.id, godownId, book: "gst", note: `Counter sale, ${method}`, termsDays: 0, lines: rows.map((x, n) => ({ variantId: x.item.variantId, qty: x.qty, rate: lines[n]!.rate, taxPct: x.item.taxPct })) }, key.current);
+      const d = await sales.invoice(s.team.id, { partyId: walkin.id, godownId, book: "gst", note: `Counter sale, ${method}`, termsDays: 0, lines: rows.map((x, n) => ({ variantId: x.item.variantId, qty: x.qty, rate: lines[n]!.rate, taxPct: x.item.taxPct, discPct: dp })) }, key.current);
       let received = false, payErr = "";
       if (account && s.can("payments", "create")) {
         try { await payments.create(s.team.id, { kind: "receipt", mode: method.toLowerCase(), partyId: walkin.id, accountId: account.id, amount: d.total, book: "gst", againstId: d.id, note: `${d.number} (${method})` }, crypto.randomUUID()); received = true; }
         catch (x) { payErr = x instanceof ApiError ? x.message : "could not reach the server"; }
       }
-      key.current = crypto.randomUUID(); setRows([]);
+      key.current = crypto.randomUUID(); setRows([]); setDisc(""); setGiven("");
       if (payErr) { r.push(`/app/invoices/${d.id}?error=${encodeURIComponent(`${d.number} is saved, but the ${method.toLowerCase()} payment was not recorded (${payErr}). Use Receive payment here.`)}`); return; }
       setOk(`${d.number} saved, ${rs(d.total)} ${received ? `received by ${method.toLowerCase()}` : "to receive (you may not record payments, so it stays unpaid)"}.`);
-      r.push(`/app/invoices/${d.id}/print?receipt=1`);
+      r.push(`/app/invoices/${d.id}/print?receipt=1&auto=1&pos=1`);
     } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second bill."); } finally { setBusy(false); }
   }
   async function hold() {
@@ -93,7 +95,7 @@ export default function Pos() {
     <>
       <PageHead title="Point of sale" sub="Counter billing for retail customers">
         <Btn kind="secondary" disabled={!rows.length} onClick={() => void hold()}>Hold bill</Btn>
-        <Btn onClick={() => { setRows([]); setErr(undefined); setOk(undefined); }}>New bill</Btn>
+        <Btn kind="secondary" onClick={() => { if (rows.length && !window.confirm("Clear this bill and start a new one?")) return; setRows([]); setDisc(""); setGiven(""); setErr(undefined); setOk(undefined); }}>New bill</Btn>
       </PageHead>
       {err && <p className="err" role="alert">{err}</p>}{ok && <p role="status" className="ok">{ok}</p>}
       <div className="sl-pos">
@@ -123,9 +125,14 @@ export default function Pos() {
                   <td className="r">{rs2(x.qty * x.item.rate)}</td><td><button type="button" className="iconbtn" aria-label={`Remove ${x.item.name} ${x.item.colour}`} onClick={() => setRows(rows.filter((y) => y !== x))}><Ico n="close" size={16} /></button></td></tr>))}
             </tbody></table></div>
             <div className="sl-rows"><div className="tr"><span>Items (before GST)</span><strong>{rs2(t.subtotal)}</strong></div><div className="tr"><span>GST {rateTxt.length === 1 ? `${rateTxt[0]}% ` : ""}added on top</span><strong>{rs2(t.tax)}</strong></div><div className="tr"><strong>To pay</strong><strong data-testid="total" style={{ fontSize: 24 }}>{rs(t.total)}</strong></div></div>
+            <label className="fld">Discount %<span className="box"><input type="number" inputMode="decimal" min={0} max={100} step="any" value={disc} aria-label="Discount percent" placeholder="0" onChange={(e) => setDisc(e.target.value)} /></span></label>
             <div className="sl-pay" role="group" aria-label="Payment method">{(["Cash", "UPI", "Card"] as Method[]).map((m) => <button type="button" key={m} className={`btn ${method === m ? "primary" : "secondary"}`} aria-pressed={method === m} onClick={() => setMethod(m)}>{m}</button>)}</div>
+            {method === "Cash" && rows.length > 0 && <>
+              <label className="fld">Cash given<span className="box"><input type="number" inputMode="decimal" min={0} step="any" value={given} aria-label="Cash given" placeholder={String(t.total)} onChange={(e) => setGiven(e.target.value)} /></span></label>
+              {Number(given) > 0 && <div className="tr"><span>{Number(given) >= t.total ? "Change to give back" : "Still to collect"}</span><strong>{rs2(Math.abs(Number(given) - t.total))}</strong></div>}
+            </>}
             {!account && s.can("payments", "create") && <p className="muted" style={{ margin: 0, fontSize: 12 }}>No cash or bank account yet, so the bill is saved without a receipt.</p>}
-            <Btn kind="soft" icon="print" block busy={busy} disabled={!rows.length || !walkin || !s.can("sales", "create")} onClick={() => void pay()}>Print receipt</Btn>
+            <Btn kind="soft" icon="print" block busy={busy} disabled={!rows.length || !walkin || !s.can("sales", "create")} onClick={() => void pay()}>{rows.length ? `Take payment ${rs(t.total)} and print` : "Take payment"}</Btn>
           </div>
         </Card></div>
       </div>
@@ -157,7 +164,7 @@ function OptionPicker({ d, have, onClose, onApply }: { d: Design; have: Row[]; o
             <span className="ol-name"><b>{[i.colour, i.size].filter(Boolean).join(" · ") || i.sku}</b><small>{rs(i.rate)}{per([i])} · {i.stock > 0 ? `${i.stock} in stock` : "Out of stock"}</small></span>
             <span className="stepper">
               <button type="button" aria-label={`Less ${i.colour} ${i.size}`} onClick={() => set(i.variantId, (qty[i.variantId] ?? 0) - 1)} disabled={(qty[i.variantId] ?? 0) === 0}>−</button>
-              <input aria-label={`Metres of ${i.colour} ${i.size}`} type="number" min={0} step="any" inputMode="decimal" value={qty[i.variantId] ?? 0} onChange={(e) => set(i.variantId, Number(e.target.value) || 0)} />
+              <input aria-label={`Quantity of ${i.colour} ${i.size}`} type="number" min={0} step="any" inputMode="decimal" value={qty[i.variantId] ?? 0} onChange={(e) => set(i.variantId, Number(e.target.value) || 0)} />
               <button type="button" aria-label={`More ${i.colour} ${i.size}`} onClick={() => set(i.variantId, (qty[i.variantId] ?? 0) + 1)}>+</button>
             </span>
           </li>))}

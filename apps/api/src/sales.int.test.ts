@@ -156,6 +156,13 @@ describe("CH visibility and permissions (BC5)", () => {
     const items = (await get<{ sku: string; stock: number }[]>("/sales/items?q=K-1")).body;
     expect(items.length).toBeGreaterThan(0);
   });
+  it("item picker matches every typed word, in any order (design and size together)", async () => {
+    const both = (await get<{ designNo: string; size: string }[]>("/sales/items?q=K-1 44 inch")).body;
+    expect(both.length).toBeGreaterThan(0);
+    expect(both.every((i) => i.designNo === "K-1" && i.size === "44 inch")).toBe(true);
+    expect((await get<unknown[]>("/sales/items?q=44 inch K-1")).body).toHaveLength(both.length);
+    expect((await get<unknown[]>("/sales/items?q=K-1 nonexistentword")).body).toHaveLength(0);
+  });
 });
 
 describe("Undo this sale", () => {
@@ -241,5 +248,29 @@ describe("deleting a customer follows the flow", () => {
     const other = await api.newOwner("flow2");
     const p = (await post("/parties", { name: "Flow Two", kinds: ["customer"], phone: "9000000089" })).body.id;
     expect((await api.call("GET", `/teams/${other.teamId}/parties/${p}/delete-check`, { token: other.token })).status).toBe(404);
+  });
+});
+
+describe("P1 list fixes", () => {
+  it("a cancelled invoice is not 'e-invoice pending', and the Overdue filter finds only unpaid invoices past their due date", async () => {
+    const biz = (await post("/parties", { name: "GST Buyer", kinds: ["customer"], phone: "9000000002", gstin: "24ABCDE1234F1Z6", stateCode: "24" })).body.id as string;
+    const mk = async () => (await post<SalesDoc>("/sales/invoices", { partyId: biz, godownId: godown, lines: [line(vS, 1)] }, o, { "idempotency-key": key() })).body;
+    const a = await mk(), b = await mk();
+    const page = async (q: string) => (await get<SalesDocPage>(`/sales/docs?kind=invoice&limit=100${q}`)).body.items;
+    expect((await page("&einv=pending")).some((d) => d.id === a.id)).toBe(true);
+    expect((await api.call("POST", `${T()}/sales/docs/${a.id}/cancel`, { token: o.token, body: { reason: "test" } })).status).toBeLessThan(300);
+    expect((await page("&einv=pending")).some((d) => d.id === a.id)).toBe(false);
+    expect((await page("")).find((d) => d.id === a.id)?.einv).toBe("not_needed");
+    // not overdue yet: due date is in the future for a new invoice with terms, so Overdue is empty for it
+    expect((await page("&pay=overdue")).some((d) => d.id === b.id)).toBe(false);
+    expect((await get(`/sales/docs?pay=nonsense`)).status).toBe(400);
+  });
+
+  it("the audit trail can be read for one document", async () => {
+    const d = (await post<SalesDoc>("/sales/invoices", inv([line(vS, 1)]), o, { "idempotency-key": key() })).body;
+    await api.call("POST", `${T()}/sales/docs/${d.id}/cancel`, { token: o.token, body: { reason: "wrong party" } });
+    const rows = (await get<{ action: string; detail: string }[]>(`/audit?entityId=${d.id}`)).body;
+    expect(rows.length).toBeGreaterThan(0);
+    expect((await get<{ action: string }[]>(`/audit?entityId=00000000-0000-0000-0000-000000000000`)).body).toEqual([]);
   });
 });

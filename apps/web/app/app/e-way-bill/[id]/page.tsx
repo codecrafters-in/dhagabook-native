@@ -177,8 +177,8 @@ function Generate({ d, onClose, onSave }: { d: EWayBillDetail; onClose: () => vo
     setE(undefined); void onSave({ ...f, billNo: f.billNo.trim() });
   };
   return (
-    <Modal title="Mark as generated" onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn onClick={go}>Mark as generated</Btn></>}>
-      <p className="xt-note">Invoice {d.invoice} · {d.party}. Copy these from the e-way bill portal after you upload the content JSON.</p>
+    <Modal title="Record the portal number" onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn onClick={go}>Save portal number</Btn></>}>
+      <p className="xt-note">Invoice {d.invoice} · {d.party}. This app does not connect to the portal. Type in exactly what the e-way bill portal gave you after you uploaded the content JSON; the number is not checked.</p>
       <div className="fgrid">
         <Input label="E-way bill number" inputMode="numeric" maxLength={12} value={f.billNo} placeholder="12 digits" onChange={(x) => setF({ ...f, billNo: x.target.value.replace(/\D/g, "") })} />
         <Input label="E-way bill date" type="date" value={f.ewayDate} onChange={(x) => setF({ ...f, ewayDate: x.target.value })} />

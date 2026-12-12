@@ -84,7 +84,7 @@ export class GstDocsService {
     if (!d) throw new BadRequestException("Only a confirmed GST invoice can have an e-way bill");
     const found = () => this.db.one<{ id: string }>("SELECT id FROM eway_bills WHERE doc_id = $1 ORDER BY (status <> 'cancelled') DESC, created_at DESC LIMIT 1", [docId]);
     const old = await found();
-    if (old) return { id: old.id, existed: true };
+    if (old && (await this.db.one<{ status: string }>("SELECT status FROM eway_bills WHERE id = $1", [old.id]))?.status !== "cancelled") return { id: old.id, existed: true }; // a cancelled bill stays as history: a fresh one may be made for the invoice
     const co = await this.db.one<{ city: string }>("SELECT city FROM team_company LIMIT 1");
     try { return { id: await insertRow(this.db, "eway_bills", teamId, { docId, transporterId: d.transporter_id, transDocNo: d.lr_no ?? "", fromPlace: co?.city ?? "", toPlace: d.pcity, createdBy: userId }), existed: false }; }
     catch (e) { if ((e as { code?: string }).code === "23505") { const x = await found(); if (x) return { id: x.id, existed: true }; } throw e; }
@@ -114,9 +114,10 @@ export class GstDocsService {
   }
   /** Odoo action_reset_to_pending: a cancelled bill goes back to pending; number, dates and reason are cleared. */
   async resetEway(id: string) {
-    const r = await this.db.one<{ status: string }>("SELECT status FROM eway_bills WHERE id = $1", [id]);
+    const r = await this.db.one<{ status: string; live: boolean }>("SELECT status, EXISTS (SELECT 1 FROM eway_bills o WHERE o.doc_id = eway_bills.doc_id AND o.id <> eway_bills.id AND o.status <> 'cancelled') AS live FROM eway_bills WHERE id = $1", [id]);
     if (!r) throw new NotFoundException();
     if (r.status !== "cancelled") throw new BadRequestException("Only a cancelled e-way bill can be reset to pending.");
+    if (r.live) throw new BadRequestException("A new e-way bill has already been made for this invoice.");
     await this.db.q("UPDATE eway_bills SET status = 'draft', bill_no = '', eway_date = NULL, valid_till = NULL, cancel_reason = NULL, cancel_remarks = '' WHERE id = $1", [id]);
   }
   /** "Mark as generated": the user made the bill on the portal. Allowed only for a pending bill whose checks pass. Validity runs to the end of that day, IST, and must fit the portal's rule (1 day per 200 km). */

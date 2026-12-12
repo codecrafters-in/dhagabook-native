@@ -25,7 +25,7 @@ export default function PurchaseOrderView() {
   const [godownId, setGodown] = useState("");
   const [recv, setRecv] = useState<Record<string, number>>({});
   const [billNo, setBillNo] = useState(""), [reason, setReason] = useState("");
-  const [code, setCode] = useState(""), [scanMsg, setScanMsg] = useState<{ ok: boolean; t: string }>(), [makeBill, setMakeBill] = useState(true);
+  const [code, setCode] = useState(""), [scanMsg, setScanMsg] = useState<{ ok: boolean; t: string }>(), [makeBill, setMakeBill] = useState(false);
   const [bill, setBill] = useState<SalesDoc | null>(null), [pay, setPay] = useState(false);
   const [co, setCo] = useState<Company | null>(null), [vendor, setVendor] = useState<PartyDetail | null>(null);
   const key = useRef(crypto.randomUUID());
@@ -40,6 +40,7 @@ export default function PurchaseOrderView() {
   const open = (m: Mode) => {
     setError(undefined); key.current = crypto.randomUUID(); setMode(m === mode ? "" : m);
     if (m === "receive") { setRecv({}); setScanMsg(undefined); setCode(""); }
+    window.scrollTo({ top: 0, behavior: "smooth" }); // the form opens at the top of the page; take the person there
   };
   async function run(f: () => Promise<unknown>) {
     setBusy(true); setError(undefined);
@@ -76,7 +77,7 @@ export default function PurchaseOrderView() {
   const msg = `Hello ${po.partyName}, please find purchase order ${po.number} dated ${fmtDay(po.date)} for ${rupee(po.total)}${po.expectedDate ? `, needed by ${fmtDay(po.expectedDate)}` : ""}. Thank you.`;
   const billStatus = bill ? (bill.outstanding <= 0 ? "Paid in full" : bill.paid > 0 ? `Part paid, ${rupee(bill.outstanding)} left` : `${rupee(bill.outstanding)} to pay`) : "Not billed yet";
   const status: [string, string][] = [
-    ["Order", po.status === "draft" ? "Draft, not sent" : po.status === "cancelled" ? "Cancelled" : "Placed"],
+    ["Order", po.status === "draft" ? "Draft, not sent" : po.status === "cancelled" ? "Cancelled" : po.status === "part_received" ? "Part received" : po.status === "received" ? "Fully received" : "Placed"],
     ["Goods", `${po.receivedQty.toLocaleString("en-IN")} of ${po.qty.toLocaleString("en-IN")}${unitOf(po.lines) ? ` ${unitOf(po.lines)}` : ""} received`],
     ["Bill", bill ? `${bill.number}, ${rupee(bill.total)}` : "Not billed yet"],
     ["Payment", billStatus],
@@ -87,13 +88,13 @@ export default function PurchaseOrderView() {
         {canEdit && (po.status === "draft" || po.status === "sent") && <LinkBtn kind="secondary" icon="edit" href={`/app/purchase-orders/${po.id}/edit`}>Edit</LinkBtn>}
         <LinkBtn kind="secondary" href={`/app/purchase-orders/${po.id}/print?auto=1`}>Print</LinkBtn>
         <Btn kind="secondary" icon="download" onClick={() => void paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]).then((b) => downloadBlob(b, `${po.number.replace(/[^\w.-]+/g, "-")}.pdf`), () => setError("Could not make the PDF. Try Print, then Save as PDF."))}>Download PDF</Btn>
-        <a className="btn" target="_blank" rel="noreferrer" href={whatsappLink(vendorPhone, msg)}>Send to vendor on WhatsApp</a>
+        {(po.status === "draft" || po.status === "sent" || po.status === "part_received") && <a className="btn" target="_blank" rel="noreferrer" href={whatsappLink(vendorPhone, msg)}>Send to vendor on WhatsApp</a>}
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}
       {mode === "receive" && (
-        <Card title="Receive goods" sub="Scan each piece as it comes out of the parcel, or type the count. Stock, the bill and the payment follow from here.">
+        <Card title="Receive goods" sub="Scan each roll or piece as it comes out of the parcel, or type the metres received. Stock goes up now. Tick the box below only if the vendor bill has arrived.">
           <form onSubmit={(e) => void scanIn(e)} style={{ marginTop: 12, maxWidth: 420 }}>
-            <Input label="Scan barcode or SKU" autoFocus value={code} onChange={(e) => setCode(e.target.value)} hint="Scan with the reader, or type the code and press Enter. Each scan counts one piece." />
+            <Input label="Scan barcode or SKU" autoFocus value={code} onChange={(e) => setCode(e.target.value)} hint="Scan with the reader, or type the code and press Enter. Each scan adds one roll or piece; you can also type metres (like 11.5) below." />
           </form>
           {scanMsg && <p role="status" className={scanMsg.ok ? "" : "err"} style={{ margin: "8px 0 0" }}>{scanMsg.t}</p>}
           <div className="fgrid c3" style={{ marginTop: 12 }}>
@@ -119,7 +120,7 @@ export default function PurchaseOrderView() {
           <p style={{ margin: "16px 0 0", display: "flex", gap: 8 }}><Btn kind="danger" busy={busy} disabled={reason.trim().length < 3 || stop === null || stop.length > 0} onClick={() => run(() => purchaseOrders.cancel(s.team.id, po.id, reason.trim()))}>Cancel order</Btn><Btn kind="secondary" onClick={() => setMode("")}>Keep order</Btn></p>
         </Card>
       )}
-      <div className="sl-form">
+      <div className="sl-form po-page">
         <PoPaper po={po} co={co} vendor={vendor} />
         <div className="sl-side">
           <Card title="Status"><div className="sl-rows">{status.map(([k, v]) => <div className="tr" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div></Card>
@@ -130,7 +131,7 @@ export default function PurchaseOrderView() {
                 <>
                   {godowns.length > 1 && <Sel label="Goods arrive in" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}
                   <Input label="Vendor bill number (optional)" maxLength={60} value={billNo} onChange={(e) => setBillNo(e.target.value)} />
-                  <Btn busy={busy} disabled={!godownId} onClick={() => run(async () => { await purchaseOrders.toBill(s.team.id, po.id, { godownId, vendorBillNo: billNo }, key.current); })}>Receive and make bill</Btn>
+                  {!po.billId && <Btn busy={busy} disabled={!godownId} onClick={() => run(async () => { await purchaseOrders.toBill(s.team.id, po.id, { godownId, vendorBillNo: billNo }, key.current); })}>Receive and make bill</Btn>}
                   {canEdit && <Btn kind="secondary" busy={busy} disabled={!godownId} onClick={() => run(() => purchaseOrders.receive(s.team.id, po.id, { godownId, lines: po.lines.filter((l) => l.receivedQty < l.qty).map((l) => ({ variantId: l.variantId, qty: l.qty - l.receivedQty })) }, key.current))}>Receive all, bill later</Btn>}
                 </>)}
               {canCreate && (open_ || po.status === "received") && !due && unbilled && <Btn busy={busy} disabled={!godownId} onClick={() => run(async () => { await purchaseOrders.toBill(s.team.id, po.id, { godownId, vendorBillNo: billNo, lines: [] }, key.current); })}>Bill the goods received</Btn>}

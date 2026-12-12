@@ -53,7 +53,7 @@ export class StockService {
     } catch (e) { if ((e as { code?: string }).code === "23503") throw new BadRequestException("Unknown item or godown"); throw e; }
     delta = roundQty(delta);
     const after = roundQty(r!.qty);
-    if (after < 0 && !allowNeg) throw new BadRequestException(`Not enough stock${label ? ` of ${label}` : ""}: ${fmtQty(after - delta)} available, ${fmtQty(-delta)} needed`);
+    if (after < 0 && !allowNeg) throw new BadRequestException(`Not enough stock${label ? ` of ${label}` : ""}: ${fmtQty(after - delta)} available, ${fmtQty(-delta)} needed. Add the stock first, or allow selling below zero in Settings, Units.`);
     await this.db.q(`INSERT INTO stock_moves (team_id, doc_id, variant_id, bundle_id, godown_id, qty, expected) VALUES (app_tid(), $1, $2, $3, $4, $5, $6)`,
       [doc, item.variantId ?? null, item.bundleId ?? null, godownId, delta, expected]);
     return roundQty(after - delta);
@@ -113,11 +113,14 @@ export class StockService {
   }
 
   /** Used by sales and purchase: pieces out (sale, purchase_return) or in (return, purchase), as one stock document. Same locking order as everything else. */
-  async postSale(kind: "sale" | "return" | "purchase" | "purchase_return", userId: string, godownId: string, lines: { variantId: string; qty: number }[], note: string): Promise<string> {
+  async postSale(kind: "sale" | "return" | "purchase" | "purchase_return", userId: string, godownId: string, lines: { variantId: string; qty: number }[], note: string): Promise<string | null> {
     await this.godown(godownId);
     const neg = await this.allowNegative();
     const out = kind === "sale" || kind === "purchase_return";
-    const merged = this.merge(lines, (a, b) => ({ ...a, qty: roundQty(a.qty + b.qty) }));
+    // Service and charge items (freight, packing) have no stock: they are billed but never moved.
+    const services = new Set((await this.db.q<{ id: string }>("SELECT v.id FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ANY($1::uuid[]) AND p.is_service", [lines.map((l) => l.variantId)])).map((r) => r.id));
+    const merged = this.merge(lines.filter((l) => !services.has(l.variantId)), (a, b) => ({ ...a, qty: roundQty(a.qty + b.qty) }));
+    if (!merged.length) return null; // a bill of services only has no stock document
     const doc = await this.newDoc(kind, userId, out ? godownId : null, out ? null : godownId, note);
     const lab = await this.labels(merged.map((l) => l.variantId));
     for (const l of merged) await this.move(doc, { variantId: l.variantId }, godownId, out ? -l.qty : l.qty, !out || neg, null, lab.get(l.variantId));
@@ -225,7 +228,10 @@ export class StockService {
     const low = (r: { onHand: number; alertBelow: number }) => r.alertBelow > 0 && r.onHand < r.alertBelow;
     const kpiRows = all;
     const designs = (xs: typeof all) => new Set(xs.map((r) => r.productId)).size;
+    // Goods still on the truck have left the source godown but are not at the destination yet: shown separately so the stock does not just seem to vanish.
+    const inTransit = await this.db.q<{ unit: string; qty: number }>(`SELECT coalesce(${UNIT_SQL}, '') AS unit, sum(-m.qty)::float8 AS qty FROM stock_transfers t JOIN stock_moves m ON m.doc_id = t.doc_id AND m.qty < 0 JOIN product_variants v ON v.id = m.variant_id JOIN products p ON p.id = v.product_id LEFT JOIN units u ON u.id = p.unit_id WHERE t.status = 'transit' GROUP BY 1 HAVING sum(-m.qty) <> 0`);
     const kpis = {
+      inTransit,
       stockValue: Math.round(kpiRows.reduce((a, r) => a + Math.max(0, r.onHand) * r.cost, 0) * 100) / 100,
       totalOnHand: kpiRows.reduce((a, r) => a + r.onHand, 0), totals: [...kpiRows.reduce((m, r) => m.set(r.unit, (m.get(r.unit) ?? 0) + r.onHand), new Map<string, number>())].map(([unit, qty]) => ({ unit, qty })).filter((t) => t.qty !== 0), designs: designs(kpiRows.filter((r) => r.onHand > 0)),
       belowAlert: designs(kpiRows.filter(low)), slowMoving: designs(kpiRows.filter((r) => r.slow)),

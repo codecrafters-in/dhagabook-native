@@ -7,6 +7,8 @@ import { UNIT_SQL } from "../common/unit-sql";
 import { insertRow, nextNumber, updateRow } from "../common/rows";
 import { istToday } from "../today";
 
+/** A job may come back up to 2% over what went out (measuring tolerance); more than that is a typing slip. */
+const OVER = 1.02;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 /** Stock keeps up to 3 decimals: a need of 12.5 m is issued as 12.5 m and 0.4 m as 0.4 m, never rounded to whole metres. */
 const units = (x: number) => (x > 0 ? roundQty(x) : 0);
@@ -39,17 +41,22 @@ export class ProductionService {
 
   // ---------- job work ----------
   async jobWorks(): Promise<JobWorkRow[]> {
-    const r = await this.db.q<Omit<JobWorkRow, "status"> & { cancelled: boolean }>(`SELECT j.id, j.number, j.party_id AS "partyId", p.name AS party, j.work_type AS "workType", j.sent_m::float8 AS "sentM", j.received_m::float8 AS "receivedM", to_char(j.due_date, 'YYYY-MM-DD') AS "dueDate", j.note, to_char(j.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS date,
+    const r = await this.db.q<Omit<JobWorkRow, "status" | "balanceM"> & { cancelled: boolean }>(`SELECT j.id, j.number, j.party_id AS "partyId", p.name AS party, j.work_type AS "workType", j.sent_m::float8 AS "sentM", j.received_m::float8 AS "receivedM", to_char(j.due_date, 'YYYY-MM-DD') AS "dueDate", j.note, to_char(j.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS date,
         j.godown_id AS "godownId", j.material_variant_id AS "materialVariantId", j.output_variant_id AS "outputVariantId", coalesce(${VARIANT("j.material_variant_id")}, '') AS "materialLabel", coalesce((SELECT ${UNIT_SQL} FROM product_variants mv JOIN products mp ON mp.id = mv.product_id LEFT JOIN units u ON u.id = mp.unit_id WHERE mv.id = j.material_variant_id), 'm') AS "materialUnit", coalesce(${VARIANT("j.output_variant_id")}, '') AS "outputLabel",
+        coalesce((SELECT ${UNIT_SQL} FROM product_variants ov JOIN products op ON op.id = ov.product_id LEFT JOIN units u ON u.id = op.unit_id WHERE ov.id = j.output_variant_id), 'pcs') AS "outputUnit",
+        coalesce((SELECT sum(x.returned_qty) FROM job_work_receipts x WHERE x.job_work_id = j.id), 0)::float8 AS "returnedQty", j.vehicle_no AS "vehicleNo",
+        coalesce((SELECT mp.hsn FROM product_variants mv JOIN products mp ON mp.id = mv.product_id WHERE mv.id = j.material_variant_id), '') AS hsn,
+        coalesce((SELECT mp.cost * j.issued_qty FROM product_variants mv JOIN products mp ON mp.id = mv.product_id WHERE mv.id = j.material_variant_id), 0)::float8 AS value,
         j.issued_qty::float8 AS "issuedQty", j.wastage_m::float8 AS "wastageM", j.job_charge::float8 AS "jobCharge", j.cancel_reason AS "cancelReason", j.cancelled_at IS NOT NULL AS cancelled,
-        coalesce((SELECT sum(x.pieces) FROM job_work_receipts x WHERE x.job_work_id = j.id), 0)::int AS "piecesIn"
+        coalesce((SELECT sum(x.pieces) FROM job_work_receipts x WHERE x.job_work_id = j.id), 0)::float8 AS "piecesIn"
       FROM job_works j JOIN parties p ON p.id = j.party_id ORDER BY j.created_at DESC, j.id DESC LIMIT 500`);
-    return r.map(({ cancelled, ...x }) => ({ ...x, status: cancelled ? "cancelled" : x.receivedM <= 0 ? "with_party" : x.receivedM >= x.sentM ? "received" : "part" }));
+    // Everything that has left the worker's hands counts: what came back, what was lost (wastage) and what material was returned. Dyeing shrinks cloth, so a job with wastage still closes.
+    return r.map(({ cancelled, ...x }) => { const balanceM = r2(x.sentM - x.receivedM - x.wastageM - x.returnedQty); return { ...x, balanceM, status: cancelled ? "cancelled" : x.receivedM + x.wastageM + x.returnedQty <= 0 ? "with_party" : balanceM <= 0 ? "received" : "part" } as JobWorkRow; });
   }
   private async party(id: string) { if (!(await this.db.one("SELECT 1 FROM parties WHERE id = $1 AND NOT archived AND is_vendor", [id]))) throw new BadRequestException("Choose an active party marked as a vendor"); }
   async createJobWork(teamId: string, userId: string, b: { partyId: string; sentM: number; receivedM: number; godownId?: string | null; materialVariantId?: string | null; outputVariantId?: string | null } & Record<string, unknown>) {
     await this.party(b.partyId);
-    if (b.receivedM > b.sentM * 1.2) throw new BadRequestException("Received is more than sent");
+    if (b.receivedM > b.sentM * OVER) throw new BadRequestException("Received is more than sent");
     await this.variant(b.materialVariantId); await this.variant(b.outputVariantId); await this.godown(b.godownId);
     if (b.outputVariantId && !b.materialVariantId) throw new BadRequestException("Choose the material that is sent");
     const linked = !!b.materialVariantId;
@@ -72,7 +79,7 @@ export class ProductionService {
     if (cur.cancelled) throw new ConflictException("A cancelled job work cannot be edited");
     if (b.partyId && b.partyId !== cur.party) await this.party(b.partyId);
     const sent = b.sentM ?? cur.sent, rec = b.receivedM ?? cur.rec;
-    if (rec > sent * 1.2) throw new BadRequestException("Received is more than sent");
+    if (rec > sent * OVER) throw new BadRequestException("Received is more than sent");
     if (cur.issued > 0) {
       if ((b.sentM !== undefined && b.sentM !== cur.sent) || (b.receivedM !== undefined && b.receivedM !== cur.rec) || (b.godownId !== undefined && b.godownId !== cur.godown) || (b.materialVariantId !== undefined && b.materialVariantId !== cur.material) || (b.outputVariantId !== undefined && b.outputVariantId !== cur.output))
         throw new ConflictException("Stock has moved for this job work. Record what came back with Receive, or cancel it and start again.");
@@ -86,7 +93,9 @@ export class ProductionService {
   async receiveJobWork(teamId: string, userId: string, id: string, b: { receivedM: number; wastageM: number; pieces: number; returnedQty: number; jobCharge: number }) {
     const cur = await this.jw(id);
     if (cur.cancelled) throw new ConflictException("A cancelled job work cannot receive goods");
-    if (cur.rec + b.receivedM > cur.sent * 1.2) throw new BadRequestException("Received is more than sent");
+    const gone = (await this.db.one<{ w: number; r: number }>("SELECT wastage_m::float8 AS w, coalesce((SELECT sum(returned_qty) FROM job_work_receipts WHERE job_work_id = $1), 0)::float8 AS r FROM job_works WHERE id = $1", [id]))!;
+    const total = cur.rec + gone.w + gone.r + b.receivedM + b.wastageM + b.returnedQty;
+    if (total > cur.sent * OVER) throw new BadRequestException(`That is more than was sent: ${roundQty(cur.sent)} sent, ${roundQty(total - b.receivedM - b.wastageM - b.returnedQty)} already accounted for.`);
     let doc: string | null = null;
     if (cur.issued > 0) {
       if (b.pieces > 0 && !cur.output) throw new BadRequestException("This job work has no finished item set, so pieces cannot be added to stock");
@@ -132,16 +141,20 @@ export class ProductionService {
     const r = await this.db.q<Omit<BomRow, "cost">>(`SELECT id, name, output_qty::float8 AS "outputQty", unit, lines, note, active, output_variant_id AS "outputVariantId" FROM boms ORDER BY created_at DESC, id DESC LIMIT 500`);
     return r.map((x) => ({ ...x, cost: r2(x.lines.reduce((s, l) => s + l.qty * l.rate, 0)) }));
   }
-  private async bomVariants(b: { outputVariantId?: string | null; lines?: { variantId?: string | null }[] }) {
+  private async bomVariants(b: { outputVariantId?: string | null; lines?: { variantId?: string | null; rate?: number }[] }) {
     await this.variant(b.outputVariantId);
-    for (const l of b.lines ?? []) await this.variant(l.variantId);
+    for (const l of b.lines ?? []) {
+      await this.variant(l.variantId);
+      // A component linked to a stock item with no rate typed takes that item's cost, so the cost per batch is never silently zero.
+      if (l.variantId && !(l.rate && l.rate > 0)) l.rate = (await this.db.one<{ cost: number }>("SELECT p.cost::float8 AS cost FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = $1", [l.variantId]))?.cost ?? 0;
+    }
   }
-  async createBom(teamId: string, userId: string, b: { lines: { variantId?: string | null }[]; outputVariantId?: string | null }) {
+  async createBom(teamId: string, userId: string, b: { lines: { variantId?: string | null; rate?: number }[]; outputVariantId?: string | null }) {
     if (!b.lines.length) throw new BadRequestException("Add at least one component");
     await this.bomVariants(b);
     return insertRow(this.db, "boms", teamId, { ...b, createdBy: userId });
   }
-  async updateBom(id: string, b: { lines?: { variantId?: string | null }[]; outputVariantId?: string | null }) {
+  async updateBom(id: string, b: { lines?: { variantId?: string | null; rate?: number }[]; outputVariantId?: string | null }) {
     if (b.lines && !b.lines.length) throw new BadRequestException("Add at least one component");
     await this.bomVariants(b);
     return updateRow(this.db, "boms", id, b);
@@ -190,6 +203,7 @@ export class ProductionService {
   private async bom(id: string | null | undefined) { if (id && !(await this.db.one("SELECT 1 FROM boms WHERE id = $1", [id]))) throw new BadRequestException("Unknown bill of materials"); }
   private dates(s: string | null | undefined, d: string | null | undefined) { if (s && d && d < s) throw new BadRequestException("The due date is before the start date"); }
   async createPlan(teamId: string, userId: string, b: { bomId?: string | null; status?: string; startDate?: string | null; dueDate?: string | null; godownId?: string | null; outputVariantId?: string | null }) {
+    if (b.status === "cancelled") throw new BadRequestException("A new plan cannot start as cancelled. Make it, then cancel it from the list and say why.");
     await this.bom(b.bomId); await this.variant(b.outputVariantId); await this.godown(b.godownId); this.dates(b.startDate, b.dueDate);
     const id = await insertRow(this.db, "production_plans", teamId, { ...b, status: b.status === "done" ? "planned" : b.status, number: await nextNumber(this.db, "production_plans", "PP", teamId), createdBy: userId });
     if (b.status === "done") await this.setStatus(teamId, userId, id, "done");

@@ -17,20 +17,20 @@ export default function Agents() {
   return (
     <>
       <PageHead title="Agents" sub="Brokers who bring customers and earn commission">
-        <Btn kind="secondary" icon="download" disabled={!rows.length} onClick={() => downloadCsv("agents.csv", [["Agent", "City", "Phone", "Commission %", "Basis", "Customers", "Sales this month", "Earned", "Paid", "Commission due"], ...rows.map((a) => [a.name, a.city, a.phone, a.commissionRate, a.commissionBasis === "billing" ? "billing" : "payment received", a.customers, a.salesMonth, a.earned - a.reversed, a.paid, a.due])])}>Export</Btn>
+        <Btn kind="secondary" icon="download" disabled={!rows.length} onClick={() => downloadCsv("agents.csv", [["Agent", "City", "Phone", "Commission %", "Basis", "Customers", "Sales this month (before GST)", "Earned", "Paid", "Commission due"], ...rows.map((a) => [a.name, a.city, a.phone, a.commissionRate, a.commissionBasis === "billing" ? "billing" : "payment received", a.customers, a.salesMonth, a.earned - a.reversed, a.paid, a.due])])}>Export</Btn>
         <Btn kind="secondary" icon="print" disabled={!rows.length} onClick={() => window.print()}>Print</Btn>
         {s.can("parties", "create") && <LinkBtn icon="plus" href="/app/parties/new?kind=agent">Add agent</LinkBtn>}
       </PageHead>
       <Err>{error}</Err>
       <div className="kpis">
         <Kpi tone="green" label="Agents" value={data?.agents ?? 0} note={`${data?.customers ?? 0} customers`} testId="kpi-agents" />
-        <Kpi tone="blue" label="Sales this month" value={rupee(data?.salesMonth ?? 0)} note="Through agents" />
+        <Kpi tone="blue" label="Sales this month (before GST)" value={rupee(data?.salesMonth ?? 0)} note="Through agents" />
         <Kpi tone="purple" label="Commission earned" value={rupee(data?.earned ?? 0)} note="On payments received" testId="kpi-earned" />
         <Kpi tone="orange" label="Commission due" value={rupee(data?.due ?? 0)} note={`${rupee(data?.paid ?? 0)} paid so far`} testId="kpi-due" />
       </div>
       <div className="flex sb"><SearchBox value={q} onChange={setQ} placeholder="Search name, city or phone" /></div>
       {!data ? <Card><div className="skel" style={{ height: 160 }} aria-busy="true" /></Card> : rows.length === 0 ? <Card><Empty>No agents found. Add an agent to start tracking commission.</Empty></Card> : (
-        <Tbl cards min={900} head={[{ label: "Agent" }, { label: "City" }, { label: "Commission" }, { label: "Customers", right: true }, { label: "Sales this month", right: true }, { label: "Earned", right: true }, { label: "Paid", right: true }, { label: "Commission due", right: true }, { label: "", w: 120 }]}>
+        <Tbl cards min={900} head={[{ label: "Agent" }, { label: "City" }, { label: "Commission" }, { label: "Customers", right: true }, { label: "Sales this month (before GST)", right: true }, { label: "Net earned", right: true }, { label: "Paid", right: true }, { label: "Commission due", right: true }, { label: "", w: 120 }]}>
           {rows.map((a) => (
             <tr key={a.id} className="rowlink" onClick={() => r.push(`/app/agents/${a.id}`)}>
               <td className="b"><span className="cellp"><Avatar name={a.name} />{a.name}</span></td>

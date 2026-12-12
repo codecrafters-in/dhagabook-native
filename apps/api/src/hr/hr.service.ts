@@ -135,6 +135,7 @@ export class HrService {
   }
   async punchAs(e: { id: string; name: string }, teamId: string, kind: (typeof PUNCH_KINDS)[number], source: "login" | "link", photo: Buffer | null): Promise<MyDay> {
     const day = istToday();
+    await this.dropOldPhotos();
     await this.db.q("SELECT 1 FROM employees WHERE id = $1 FOR UPDATE", [e.id]); // two taps at once cannot both pass the checks
     const cur = (await this.dayFor(e)).status;
     const ok: Record<string, string[]> = { not_in: ["in"], working: ["break_start", "out"], on_break: ["break_end"], out: [], leave: [] };
@@ -146,6 +147,11 @@ export class HrService {
     await this.db.q("INSERT INTO attendance_events (team_id, employee_id, day, kind, source, photo) VALUES ($1, $2, $3::date, $4, $5, $6)", [teamId, e.id, day, kind, source, photo]);
     if (kind === "in") await this.db.q("INSERT INTO attendance (team_id, employee_id, day, mark) VALUES ($1, $2, $3::date, 'P') ON CONFLICT (team_id, employee_id, day) DO UPDATE SET mark = 'P' WHERE attendance.mark = 'A'", [teamId, e.id, day]);
     return this.dayFor(e);
+  }
+
+  /** Punch selfies are personal data: the picture is kept 60 days, then dropped (the punch time stays). Runs on every punch, for this company only. */
+  async dropOldPhotos(): Promise<number> {
+    return (await this.db.q<{ n: number }>("WITH d AS (UPDATE attendance_events SET photo = NULL WHERE photo IS NOT NULL AND at < now() - interval '60 days' RETURNING 1) SELECT count(*)::int AS n FROM d"))[0]?.n ?? 0;
   }
 
   // ---------- the shop attendance link (PIN + selfie, no account) ----------
@@ -167,7 +173,7 @@ export class HrService {
   async checkPin(employeeId: string, pin: string | undefined): Promise<{ id: string; name: string } | { error: string }> {
     const e = await this.db.one<{ id: string; name: string; pin_hash: string | null; locked: boolean }>("SELECT id, name, pin_hash, coalesce(pin_locked_until > now(), false) AS locked FROM employees WHERE id = $1 AND active FOR UPDATE", [employeeId]);
     if (!e) return { error: "Choose your name" };
-    if (!e.pin_hash) return { id: e.id, name: e.name }; // a PIN is optional: no PIN set means the name and the selfie are enough
+    if (!e.pin_hash) return { error: "No PIN is set for you yet. Ask your manager to set one, then punch in with it." }; // a name and a selfie alone are too easy to borrow
     if (e.locked) return { error: "Too many wrong PINs. Try again in 15 minutes or ask your manager." };
     if (!pin || !(await verifyPassword(e.pin_hash, pin))) {
       await this.db.q("UPDATE employees SET pin_locked_until = CASE WHEN pin_failed + 1 >= 5 THEN now() + interval '15 minutes' ELSE pin_locked_until END, pin_failed = CASE WHEN pin_failed + 1 >= 5 THEN 0 ELSE pin_failed + 1 END WHERE id = $1", [e.id]);
@@ -291,7 +297,8 @@ export class HrService {
     const rows = await this.db.q<PayrollView["rows"][number] & { entry_id: string | null; net_pay: number }>(`SELECT * FROM (${HrService.LIVE}) t ORDER BY name`, [month, istToday()]);
     const out = rows.map(({ entry_id, net_pay, emp_id, ...r }: any) => ({ ...r, id: entry_id ?? emp_id, basic: Number(r.basic), earned: Number(r.earned), advance: Number(r.advance), netPay: Number(net_pay) })); // eslint-disable-line @typescript-eslint/no-explicit-any
     const r2 = (n: number) => Math.round(n * 100) / 100;
-    return { month, rows: out, total: r2(out.reduce((s, r) => s + r.earned, 0)), basic: r2(out.reduce((s, r) => s + r.basic, 0)), advance: r2(out.reduce((s, r) => s + r.advance, 0)), toPay: r2(out.filter((r) => !r.paidOn).reduce((s, r) => s + r.netPay, 0)) };
+    const noSalary = await this.db.q<{ id: string; name: string }>("SELECT id, name FROM employees WHERE active AND coalesce(basic, 0) <= 0 ORDER BY name");
+    return { month, noSalary, rows: out, total: r2(out.reduce((s, r) => s + r.earned, 0)), basic: r2(out.reduce((s, r) => s + r.basic, 0)), advance: r2(out.reduce((s, r) => s + r.advance, 0)), toPay: r2(out.filter((r) => !r.paidOn).reduce((s, r) => s + r.netPay, 0)) };
   }
   /** Kept for old callers: the payroll no longer needs running, it is always current. */
   runPayroll(_teamId: string, _userId: string, month: string): Promise<PayrollView> { return this.payroll(month); }

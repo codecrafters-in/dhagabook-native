@@ -72,14 +72,20 @@ function Transfer({ accounts, onClose, onDone }: { accounts: AccountBalance[]; o
   async function save() {
     if (from === to) return setError("Choose two different accounts");
     if (!(Number(amount) > 0)) return setError("Enter an amount");
+    const a = accounts.find((x) => x.id === from), b = accounts.find((x) => x.id === to);
+    if (a && Number(amount) > a.balance) {
+      if (a.kind === "cash") return setError(`${a.name} has only ${rs(a.balance)}. A cash account cannot go below zero.`);
+      if (!window.confirm(`${a.name} has ${rs(a.balance)}, so this would leave it at ${rs(a.balance - Number(amount))}. Transfer anyway?`)) return;
+    }
+    if (a && b && a.book !== b.book && !window.confirm(`This moves money between the GST book and the CH book (${a.name} to ${b.name}). Both books change. Continue?`)) return;
     setBusy(true); setError(undefined);
     try { await payments.transfer(s.team.id, { fromAccountId: from, toAccountId: to, amount: Number(amount), date, note }); onDone(); } catch (e) { setError(fail(e, "Could not save.")); setBusy(false); }
   }
   return (
     <Modal title="Transfer money" onClose={onClose} footer={<ModalActions onCancel={onClose} save="Transfer" busy={busy} onSave={save} />}>
       <div className="fgrid">
-        <Sel label="From" value={from} onChange={(e) => setFrom(e.target.value)}>{accounts.map((a) => <option key={a.id} value={a.id}>{name(a)} ({rs(a.balance)})</option>)}</Sel>
-        <Sel label="To" value={to} onChange={(e) => setTo(e.target.value)}>{accounts.map((a) => <option key={a.id} value={a.id}>{name(a)}</option>)}</Sel>
+        <Sel label="From" value={from} onChange={(e) => { setFrom(e.target.value); if (e.target.value === to) setTo(accounts.find((x) => x.id !== e.target.value)?.id ?? ""); }}>{accounts.map((a) => <option key={a.id} value={a.id}>{name(a)} ({rs(a.balance)})</option>)}</Sel>
+        <Sel label="To" value={to} onChange={(e) => setTo(e.target.value)}>{accounts.filter((a) => a.id !== from).map((a) => <option key={a.id} value={a.id}>{name(a)}{a.book === "ch" ? " (CH)" : ""}</option>)}</Sel>
         <Input label="Amount" type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
         <Input label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
       </div>
@@ -138,8 +144,9 @@ export default function CashBank() {
     const done = (r: BankEntry[]) => { setEntries(r); load(); };
     const bad = (x: unknown) => setError(fail(x, "Could not match."));
     if (v === "party") return setPick(e);
-    if (v === "expense") return void payments.matchBank(s.team.id, e.id, { to: "expense", category: "Other" }).then(done, bad);
+    if (v === "expense") { const cat = window.prompt(`What was this ${rs(Math.abs(e.amount))} spent on? For example Bank charges, Rent, Transport.`, "Bank charges")?.trim(); if (!cat) return; return void payments.matchBank(s.team.id, e.id, { to: "expense", category: cat }).then(done, bad); }
     const c = e.candidates.find((x) => x.id === v);
+    if (c && !window.confirm(`Match "${e.text}" with ${c.ref}? This cannot be undone here.`)) return;
     if (c) void payments.matchBank(s.team.id, e.id, { to: "payment", id: c.id }).then(done, bad);
   };
   return (
@@ -156,10 +163,10 @@ export default function CashBank() {
       </div>
       {accs && accs.length > 0 && (edit || s.can("payments", "delete")) && (
         <Card title="Manage accounts">
-          <Tbl min={520} head={[{ label: "Account" }, { label: "Type" }, { label: "Balance", right: true }, { label: <span className="sr">Actions</span>, w: 56 }]}>
+          <Tbl cards min={520} head={[{ label: "Account" }, { label: "Type" }, { label: "Balance", right: true }, { label: <span className="sr">Actions</span>, w: 56 }]}>
             {sorted.map((a) => (
               <tr key={a.id}><td className="b">{name(a)}</td><td>{a.kind === "cash" ? "Cash" : "Bank"}</td><td className="r">{rs(a.balance)}</td>
-                <td className="r"><RowMenu items={[...(edit ? [{ label: "Rename", onClick: () => setRename(a) }, { label: "Archive", onClick: () => void parties.updateAccount(s.team.id, a.id, { archived: true }).then(load, (e) => setError(fail(e))) }] : []), ...(s.can("payments", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop(a) }] : [])]} /></td></tr>
+                <td className="r"><RowMenu items={[...(edit ? [{ label: "Rename", onClick: () => setRename(a) }, { label: "Archive", onClick: () => { if (window.confirm(`Archive ${a.name}? It holds ${rs(a.balance)}. It will stop showing in lists and dropdowns, and its history stays.`)) void parties.updateAccount(s.team.id, a.id, { archived: true }).then(load, (e) => setError(fail(e))); } }] : []), ...(s.can("payments", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop(a) }] : [])]} /></td></tr>
             ))}
           </Tbl>
         </Card>

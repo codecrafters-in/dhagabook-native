@@ -22,7 +22,7 @@ function StockQuick({ variantId, label, current, onClose, onDone }: { variantId:
       let gid = g;
       if (!gid) gid = (await settings.addMaster(s.team.id, "godowns", { name: newG.trim() || "Main godown" })).id;
       const delta = dir === "add" ? n : -n;
-      await stock.post(s.team.id, "adjust", { godownId: gid, note: "Changed while working on a document", reason: dir === "add" ? "Opening stock" : "Counting correction", lines: [{ variantId, qty: delta }] });
+      await stock.post(s.team.id, "adjust", { godownId: gid, note: dir === "add" ? "Stock added by hand" : "Stock taken off by hand", reason: dir === "add" ? "Opening stock" : "Counting correction", lines: [{ variantId, qty: delta }] });
       onDone(delta); onClose();
     } catch (x) { setError(x instanceof ApiError ? x.message : "Could not update the stock."); setBusy(false); }
   };

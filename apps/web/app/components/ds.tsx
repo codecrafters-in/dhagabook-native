@@ -10,6 +10,8 @@ export function Ico({ n, size = 20, className, stroke }: { n: IconName; size?: n
 }
 
 export function PageHead({ title, sub, crumbs, children }: { title: ReactNode; sub?: ReactNode; crumbs?: { href?: string; label: string }[]; children?: ReactNode }) {
+  // The browser tab says which page this is, not just the product name.
+  useEffect(() => { if (typeof title === "string" && title) document.title = `${title} - Dhagabook`; }, [title]);
   return (
     <div className="ph">
       <div className="ph-t">
@@ -95,13 +97,15 @@ function openRow(e: React.MouseEvent<HTMLTableSectionElement>, go: (href: string
 }
 /** Phone rows: which column goes where. t = title (top left), a = amount (top right), s = sub line start (number), d = date, p = status pill. Other columns stay in the page for screen readers but are not drawn. */
 export type RowSlots = Partial<Record<"t" | "a" | "s" | "d" | "p", string>>;
-export function Tbl({ head, children, min = 640, foot, cards, compact }: { head: { label: ReactNode; right?: boolean; w?: number }[]; children: ReactNode; min?: number; foot?: ReactNode; cards?: boolean; compact?: RowSlots }) {
+export interface SortState { key: string; dir: "asc" | "desc" }
+/** `sortKey` on a heading turns it into a button; `sort` and `onSort` carry the choice. A second click flips the direction. */
+export function Tbl({ head, children, min = 640, foot, cards, compact, sort, onSort }: { head: { label: ReactNode; right?: boolean; w?: number; sortKey?: string }[]; children: ReactNode; min?: number; foot?: ReactNode; cards?: boolean; compact?: RowSlots; sort?: SortState | null; onSort?: (key: string) => void }) {
   const router = useRouter();
   const ref = useRef<HTMLTableElement>(null);
   // On a phone a "cards" table shows each row as a card: every cell gets its column name as a small label.
   useEffect(() => {
     if (!cards || !ref.current) return;
-    const names = [...ref.current.querySelectorAll("thead th")].map((th) => (th.textContent ?? "").trim());
+    const names = [...ref.current.querySelectorAll("thead th")].map((th) => (th.textContent ?? "").replace(/\s*[▲▼]$/, "").trim());
     const slot = (n: string) => (compact ? (Object.entries(compact).find(([, v]) => v && new RegExp(`^(${v})$`, "i").test(n))?.[0] ?? "x") : undefined);
     ref.current.querySelectorAll("tbody tr").forEach((tr) => [...tr.children].forEach((td, i) => {
       const el = td as HTMLElement;
@@ -112,7 +116,11 @@ export function Tbl({ head, children, min = 640, foot, cards, compact }: { head:
   return (
     <div className={cards ? "tw cards" : "tw"} tabIndex={0}>
       <table className={cards ? (compact ? "tb cards cmp" : "tb cards") : "tb"} style={{ minWidth: min }} ref={ref}>
-        <thead><tr>{head.map((h, i) => <th key={i} className={h.right ? "r" : undefined} style={h.w ? { width: h.w } : undefined}>{h.label}</th>)}</tr></thead>
+        <thead><tr>{head.map((h, i) => {
+          const on = !!h.sortKey && sort?.key === h.sortKey;
+          return <th key={i} className={h.right ? "r" : undefined} style={h.w ? { width: h.w } : undefined} aria-sort={on ? (sort!.dir === "asc" ? "ascending" : "descending") : undefined}>
+            {h.sortKey && onSort ? <button type="button" className="th-sort" onClick={() => onSort(h.sortKey!)}>{h.label}<span aria-hidden="true">{on ? (sort!.dir === "asc" ? " ▲" : " ▼") : ""}</span></button> : h.label}</th>;
+        })}</tr></thead>
         <tbody onClick={(e) => openRow(e, (h) => router.push(h))}>{children}</tbody>
         {foot}
       </table>

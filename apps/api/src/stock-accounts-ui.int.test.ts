@@ -42,7 +42,9 @@ describe("stock screens", () => {
     const list = (await get<TransferRow[]>("/stock/transfers?status=transit")).body;
     expect(list[0]).toMatchObject({ number: "TR-0001", items: 1, qty: 30, status: "transit" });
     expect((await get<StockOverview>(`/stock/overview?godownId=${shop}`)).body.kpis.totalOnHand).toBe(0);
+    expect((await get<StockOverview>("/stock/overview")).body.kpis.inTransit).toEqual([expect.objectContaining({ qty: 30 })]); // shown as "on the way", not lost
     expect((await send("POST", `/stock/transfers/${list[0]!.docId}/receive`)).status).toBe(200);
+    expect((await get<StockOverview>("/stock/overview")).body.kpis.inTransit).toEqual([]);
     expect((await get<StockOverview>(`/stock/overview?godownId=${shop}`)).body.kpis.totalOnHand).toBe(30);
     expect((await send("POST", `/stock/transfers/${list[0]!.docId}/receive`)).status).toBe(400);
   });

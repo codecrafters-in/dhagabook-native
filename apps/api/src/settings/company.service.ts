@@ -50,6 +50,11 @@ export class CompanyService {
 
   async series(now = new Date()): Promise<NumberingSeries[]> {
     const fy = financialYear(now, (await this.get()).fyStartMonth);
+    // Every normal (GST book) document type shows in Numbering, even before its first use: give older teams the series they are missing.
+    for (const [key, d] of Object.entries(DEFAULT_SERIES)) {
+      const [docType, book] = key.split("/") as [string, "gst" | "ch"];
+      if (book === "gst") await this.db.q("INSERT INTO numbering_series (team_id, doc_type, book, pattern, reset_fy) VALUES (app_tid(), $1, $2, $3, $4) ON CONFLICT DO NOTHING", [docType, book, d.pattern, d.resetFy]);
+    }
     const rows = await this.db.q<{ id: string; docType: string; book: "gst" | "ch"; pattern: string; resetFy: boolean; counter: number }>(
       `SELECT s.id, s.doc_type AS "docType", s.book, s.pattern, s.reset_fy AS "resetFy",
               coalesce((SELECT c.counter FROM numbering_counters c WHERE c.series_id = s.id AND c.fy = CASE WHEN s.reset_fy AND s.pattern LIKE '%{FY}%' THEN $1 ELSE '' END), 0) AS counter

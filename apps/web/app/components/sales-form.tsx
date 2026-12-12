@@ -9,13 +9,14 @@ import { PartyPicker } from "./party-picker";
 import { StockPill } from "./stock-quick";
 import { QtyInput } from "./qty-input";
 import { unitOf } from "../lib/catalog";
+import { useLeaveGuard } from "../lib/leave-guard";
 import { ItemBrowser, ItemSearch, Thumb, itemSub } from "./variant-picker";
 import { addDays, fmtDay, rs, rs2, useParties, ymd } from "./sales-bits";
 import { useSession } from "../app/session";
 
 export type FormKind = "invoice" | "bill" | "quotation" | "order";
-interface Line { unit?: string; variantId: string; name: string; designNo: string; colour: string; size: string; hex: string | null; sku: string; qty: number; rate: number; disc: number; taxPct: number; stock: number | null; thumbUrl?: string | null }
-const fromItem = (i: SalesItem): Line => ({ unit: i.unit, variantId: i.variantId, name: i.name, designNo: i.designNo, colour: i.colour, size: i.size, hex: i.hex, sku: i.sku, qty: 1, rate: i.rate, disc: 0, taxPct: i.taxPct, stock: i.stock, thumbUrl: i.thumbUrl });
+interface Line { unit?: string; variantId: string; name: string; designNo: string; colour: string; size: string; hex: string | null; sku: string; qty: number; rate: number; disc: number; taxPct: number; stock: number | null; service?: boolean; thumbUrl?: string | null }
+const fromItem = (i: SalesItem): Line => ({ unit: i.unit, variantId: i.variantId, name: i.name, designNo: i.designNo, colour: i.colour, size: i.size, hex: i.hex, sku: i.sku, qty: 1, rate: i.rate, disc: 0, taxPct: i.taxPct, stock: i.service ? null : i.stock, service: i.service, thumbUrl: i.thumbUrl });
 const fromDoc = (l: SalesDoc["lines"][number]): Line => ({ unit: l.unit, variantId: l.variantId, name: l.name, designNo: l.designNo, colour: l.colour, size: l.size, hex: l.hex, sku: l.sku, qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, stock: null });
 const TITLE: Record<FormKind, string> = { invoice: "New sales invoice", bill: "New vendor bill", quotation: "New quotation", order: "New order" };
 const LIST: Record<FormKind, [string, string]> = { invoice: ["Invoices", "/app/invoices"], bill: ["Vendor bills", "/app/vendor-bills"], quotation: ["Quotations", "/app/quotations"], order: ["Sales orders", "/app/sales-orders"] };
@@ -42,6 +43,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const [ctx, setCtx] = useState<PartyContext | null>(null);
   const [archivedAgent, setArchivedAgent] = useState<string | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
+  useLeaveGuard(lines.length > 0);
   const [date, setDate] = useState(today);
   const [more, setMore] = useState(false);
   const [agentId, setAgentId] = useState(""), [agentPct, setAgentPct] = useState<number | null>(null);
@@ -96,7 +98,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           await pickParty({ id: d.partyId, name: d.partyName }, true);
           if (d.termsDays != null) setDueDate(addDays(d.date ?? today, d.termsDays));
         } else if (fromId || editId) {
-          const d = await sales.get(s.team.id, (fromId ?? editId)!);
+          const d = await (kind === "bill" ? sales.getBill : sales.get)(s.team.id, (fromId ?? editId)!);
           setNote(d.note); setLines(d.lines.map(fromDoc)); setAgentId(d.agentId ?? ""); setTerms(String(d.termsDays ?? 0)); setPlace(d.placeOfSupply ?? ""); setTransporter(d.transporterId ?? ""); setLr(d.lrNo);
           if (editId) { setDate(d.date); if (d.validTill) setValidTill(d.validTill); setCh(d.chPercent ?? 0); }
           await pickParty({ id: d.partyId, name: d.partyName }, true);
@@ -159,6 +161,8 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const intra = !place || !companyState || place === companyState;
   const gstinState = ctx?.gstin ? ctx.gstin.slice(0, 2) : "";
   const taxWarn = book === "gst" && companyState && gstinState && ((intra && gstinState !== companyState) ? "This customer's GSTIN is in another state, but CGST and SGST will be charged. Check the place of supply." : (!intra && gstinState === companyState) ? "This customer's GSTIN is in your state, but IGST will be charged. Check the place of supply." : "");
+  const dayDiff = Math.round((Date.parse(date) - Date.parse(today)) / 86400000);
+  const dateWarn = kind === "quotation" || kind === "order" ? "" : dayDiff > 7 ? `This date is ${dayDiff} days in the future (${fmtDay(date, true)}). Check the year: the bill will be counted in that month's GST return.` : dayDiff < -400 ? "This date is more than a year ago. Check the year." : "";
   const split = book === "gst" && s.team.ch && chPercent > 0 && chKind;
   const calc = useMemo(() => {
     const gstLines = lines.map((l) => { const full = { qty: l.qty, rate: l.rate, taxPct: book === "ch" ? 0 : l.taxPct, discPct: l.disc }; const v = computeTotals([full], { book: "ch", intra }).subtotal; return split ? { ...full, discPct: 0, taxable: splitAmount(v, chPercent).gst } : full; });
@@ -182,7 +186,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const body = () => ({
     partyId: party!.id, date, note, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, rate: l.rate, taxPct: book === "ch" ? 0 : l.taxPct, discPct: l.disc })),
     ...(kind === "quotation" || kind === "order" ? { chPercent: s.team.ch ? chPercent : 0 } : { book, chPercent: book === "gst" ? chPercent : 0, godownId: godownId || undefined }),
-    agentId: agentId || null, termsDays: isBill ? Math.max(0, Math.round((Date.parse(dueDate) - Date.parse(date)) / 86400000)) : termsDays, placeOfSupply: place || null,
+    agentId: agentId || null, ...(agentId && agentPct != null ? { agentCommissionPct: agentPct } : {}), termsDays: isBill ? Math.max(0, Math.round((Date.parse(dueDate) - Date.parse(date)) / 86400000)) : termsDays, placeOfSupply: place || null,
     transporterId: transporterId || null, lrNo,
     ...(kind === "quotation" ? { validTill } : {}), ...(isBill ? { vendorBillNo, purchaseOrderId: poId || null } : {}),
   });
@@ -208,7 +212,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   }
 
   const canSave = kind === "bill" ? s.can("purchase", "create") : s.can("sales", "create");
-  const confirmLabel = kind === "invoice" ? (hasGstin ? "Confirm and create e-invoice" : "Confirm invoice") : kind === "bill" ? "Confirm bill" : editId ? "Save changes" : kind === "order" ? "Save order" : "Save quotation";
+  const confirmLabel = kind === "invoice" ? "Confirm invoice" : kind === "bill" ? "Confirm bill" : editId ? "Save changes" : kind === "order" ? "Save order" : "Save quotation";
   const head = isBill
     ? [{ label: "Product" }, { label: unit ? `Qty (${unit})` : "Qty", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]
     : [{ label: "Product" }, { label: unit ? `Qty (${unit})` : "Qty", right: true }, { label: "Rate", right: true }, { label: "Disc", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }];
@@ -220,8 +224,8 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           <tr key={l.variantId}>
             <td><span className="cellp"><Thumb src={l.thumbUrl ?? null} hex={l.hex} name={l.colour} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l)}</small>{!isBill && l.stock != null && l.qty > l.stock && <small className="err">Only {l.stock} in stock</small>}{l.stock != null && !isBill && <StockPill variantId={l.variantId} label={`${l.name} ${l.colour} ${l.size}`} stock={l.stock} onChange={(n) => patch(l.variantId, { stock: n })} />}</span></span></td>
             <td className="r"><QtyInput className="q" data-q={l.variantId} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} aria-label={`Quantity of ${l.name} ${l.colour}`} value={l.qty} onChange={(qty) => patch(l.variantId, { qty })} /></td>
-            <td className="r"><input className="r" aria-label={`${isBill ? "Cost" : "Rate"} of ${l.name} ${l.colour}`} type="number" min={0} step="0.01" value={l.rate} onChange={(e) => patch(l.variantId, { rate: Math.max(0, Number(e.target.value) || 0) })} /></td>
-            {!isBill && <td className="r"><input className="d" aria-label={`Discount % of ${l.name} ${l.colour}`} type="number" min={0} max={100} step="0.5" value={l.disc} onChange={(e) => patch(l.variantId, { disc: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} /></td>}
+            <td className="r"><input className="r" aria-label={`${isBill ? "Cost" : "Rate"} of ${l.name} ${l.colour}`} type="number" inputMode="decimal" min={0} step="any" value={l.rate} onChange={(e) => patch(l.variantId, { rate: Math.max(0, Number(e.target.value) || 0) })} /></td>
+            {!isBill && <td className="r"><input className="d" aria-label={`Discount % of ${l.name} ${l.colour}`} type="number" inputMode="decimal" min={0} max={100} step="any" value={l.disc} onChange={(e) => patch(l.variantId, { disc: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} /></td>}
             <td className="r">{book === "ch" ? 0 : l.taxPct}%</td>
             <td className="r">{rs2(computeTotals([{ qty: l.qty, rate: l.rate, taxPct: 0, discPct: l.disc }], { book: "ch", intra }).subtotal)}</td>
             <td><button type="button" className="xbtn" aria-label={`Remove ${l.name} ${l.colour}`} onClick={() => setLines(lines.filter((x) => x.variantId !== l.variantId))}><Ico n="close" size={16} /></button></td>
@@ -242,7 +246,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           <div className="grand"><strong>{split ? "GST bill total" : "Total"}</strong><strong data-testid="total">{rs2(t.total)}</strong></div>
           {calc.ch && <div className="tr"><span>CH bill (no tax)</span><span data-testid="ch-total">{rs2(calc.ch.total)}</span></div>}
         </div>)}
-      {s.team.ch && chKind && (
+      {s.team.ch && kind === "invoice" && (
         <details className="sl-ch" open><summary>Cash book (CH)</summary>
           <div className="sl-ch">
             {kind === "invoice" && <label className="chk"><input type="checkbox" checked={chBook} onChange={(e) => { setChBook(e.target.checked); if (e.target.checked) setCh(0); }} />Bill this fully in the CH book (no tax)</label>}
@@ -271,6 +275,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
         <span className="sl-confirm"><Btn busy={busy} disabled={!canSave} onClick={() => { const m = need(); if (m) return setError(m); setError(undefined); if (kind === "invoice" || isBill) setConfirm(true); else void go(); }}>{confirmLabel}</Btn></span>
       </PageHead>
       {taxWarn && <p className="err" role="status">{taxWarn}</p>}
+      {dateWarn && <p className="err" role="status">{dateWarn}</p>}
       {error && <p className="err" role="alert">{error}</p>}
       <div className="sl-form">
         <div className="col">
@@ -281,7 +286,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
               {dateFld}
               <div className={`sl-extra${more ? " open" : ""}`}>
               {isBill ? <>
-                <Input label="Due date" type="date" icon="calendar" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+                <Input label="Due date" type="date" icon="calendar" value={dueDate} hint={Number(terms) > 0 ? `Vendor terms: ${terms} days` : "Vendor terms: due on the bill date"} onChange={(e) => setDueDate(e.target.value)} />
                 {godownSel || <Input label="Godown" readOnly value={godowns[0]?.name ?? ""} />}
                 <Sel label="Purchase order" value={poId} onChange={(e) => void pickPo(e.target.value)} hint={party && pos.length === 0 ? "No open orders for this vendor" : undefined}>
                   <option value="">None</option>{pos.map((o) => <option key={o.id} value={o.id}>{o.number}</option>)}
@@ -289,6 +294,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
                 <Sel label="Agent" value={agentId} onChange={(e) => setAgentId(e.target.value)} hint={agentId ? (agentPct ? `Gets ${agentPct}% when payment comes` : agent ? "No commission set" : undefined) : "Direct sale"}>
                   <option value="">Direct</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                 </Sel>
+                {agentId && <Input label="Commission %" type="number" inputMode="decimal" min={0} max={100} step="any" value={agentPct ?? ""} hint="From the agent. Change it for this bill only." onChange={(e) => setAgentPct(e.target.value === "" ? 0 : Math.min(100, Math.max(0, Number(e.target.value) || 0)))} />}
                 {archivedAgent && !agentId && <p className="err" role="status" style={{ gridColumn: "1 / -1", margin: 0 }}>{archivedAgent} was this customer&apos;s agent but is archived, so this sale is Direct (no commission). Pick another agent above if someone should earn on it.</p>}
                 {kind === "quotation" && <Input label="Valid till" type="date" icon="calendar" value={validTill} onChange={(e) => setValidTill(e.target.value)} />}
                 <Sel label="Payment terms" value={terms} onChange={(e) => setTerms(e.target.value)} hint={kind === "quotation" ? "Carried to the order and invoice" : `Due on ${fmtDay(due, true)}`}>
@@ -306,18 +312,19 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
             <Card>
               <div className="fgrid" style={{ gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)" }}>
                 <Area label={kind === "invoice" ? "Notes for the customer" : "Notes"} value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
-                <div className="stack" style={{ gap: 14 }}>
-                  <Sel label="Transporter" value={transporterId} onChange={(e) => setTransporter(e.target.value)}><option value="">None</option>{transporters.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
-                  {godownSel}
-                </div>
-                <Input label="LR number" value={lrNo} maxLength={40} onChange={(e) => setLr(e.target.value)} />
+                {kind === "invoice" ? <>
+                  <div className="stack" style={{ gap: 14 }}>
+                    <Sel label="Transporter" value={transporterId} onChange={(e) => setTransporter(e.target.value)}><option value="">None</option>{transporters.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
+                    {godownSel}
+                  </div>
+                  <Input label="LR number" value={lrNo} maxLength={40} onChange={(e) => setLr(e.target.value)} /></> : <><span /><span /></>}
               </div>
             </Card>)}
         </div>
         <div className="sl-side">
           {kind === "invoice" && (
             <Card title="Tax papers">
-              <div className="sl-paper"><div className="hd"><strong>e-Invoice</strong><Chip tone={hasGstin ? "yellow" : "grey"}>{hasGstin ? "On confirm" : "Not needed"}</Chip></div><span>{hasGstin ? "IRN and QR code are made when you confirm and printed on the invoice." : "This customer has no GSTIN, so no IRN is needed."}</span></div>
+              <div className="sl-paper"><div className="hd"><strong>e-Invoice</strong><Chip tone={hasGstin ? "yellow" : "grey"}>{hasGstin ? "Make on portal" : "Not needed"}</Chip></div><span>{hasGstin ? "This app does not make the IRN yet. Make it on the GST portal after you confirm." : "This customer has no GSTIN, so no IRN is needed."}</span></div>
               <div className="sl-paper"><div className="hd"><strong>e-Way bill</strong><Chip tone={t.total >= 50000 ? "yellow" : "grey"}>{t.total >= 50000 ? "Needed" : "Not needed"}</Chip></div><span>{t.total >= 50000 ? "Goods value is ₹50,000 or more. Make an e-way bill after you confirm." : "Goods value is under ₹50,000. You can still add a vehicle and make one."}</span></div>
               {agentId && <div className="sl-paper"><div className="hd"><strong>Agent commission</strong><Chip tone="purple">{rs(commission)}</Chip></div><span>{agentPct ? `${agentPct}% of ${rs(t.subtotal)} for ${agent?.name ?? "the agent"}, counted when ${party?.name ?? "the customer"} pays.` : "No commission rate is set for this agent."}</span></div>}
             </Card>)}
@@ -337,10 +344,10 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
 
       {confirm && (
         <Modal title={kind === "bill" ? "Confirm bill" : confirmLabel} onClose={() => setConfirm(false)} foot={<><Btn kind="secondary" onClick={() => setConfirm(false)}>Go back</Btn><Btn busy={busy} onClick={() => void go()}>Confirm</Btn></>}>
-          <p style={{ margin: 0 }}>{kind === "invoice" ? <>This makes the invoice final{hasGstin ? " and queues it for the GST portal" : ""}. Stock goes down by {uq(calc.qty)}.</> : <>This makes the bill final. Stock goes up by {calc.qty.toLocaleString("en-IN")} m.</>}</p>
+          <p style={{ margin: 0 }}>{kind === "invoice" ? <>This makes the invoice final. Stock goes down by {uq(calc.qty)}.{hasGstin ? " The e-invoice (IRN) is not made by this app yet: make it on the GST portal." : ""}</> : <>This makes the bill final. Stock goes up by {calc.qty.toLocaleString("en-IN")} m.</>}</p>
           <div className="sl-rows">
             <div className="tr" style={{ background: "#DDF0E6", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Stock rises" : "Stock reduces"}</strong><span>{uq(calc.qty)} across {lines.length} product{lines.length === 1 ? "" : "s"}</span></div>
-            {kind === "invoice" && <div className="tr" style={{ background: "#FBF0C9", padding: "12px 14px", borderRadius: 10 }}><strong>e-Invoice (IRN and QR)</strong><span>{hasGstin ? "Queued now, printed on the invoice" : "Not needed for this customer"}</span></div>}
+            {kind === "invoice" && <div className="tr" style={{ background: "#FBF0C9", padding: "12px 14px", borderRadius: 10 }}><strong>e-Invoice (IRN and QR)</strong><span>{hasGstin ? "Not made by this app yet: use the GST portal" : "Not needed for this customer"}</span></div>}
             {ctx && <div className="tr" style={{ background: "#E1EFF8", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Vendor balance" : "Customer balance"}</strong><span>{rs(ctx.outstanding)} becomes {rs(after)}{ctx.outstanding < 0 ? " (negative is credit in their favour)" : ""}</span></div>}
           </div>
         </Modal>)}

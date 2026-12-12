@@ -13,6 +13,6 @@ export const digits = (v: string) => v.replace(/[^0-9.]/g, "");
 /** A quantity being typed: digits and one decimal point, at most 3 decimals (12.5, 0.4). */
 export const qtyDigits = (v: string) => { const [a = "", ...r] = digits(v).split("."); return r.length ? `${a}.${r.join("").slice(0, 3)}` : a; };
 /** "₹1,26,500" (no paise unless there are some), as in the design. */
-export const rs = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+export const rs = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 /** The unit every line shares ("m", "pcs"), or "" when the lines mix units or none is known. */
 export const unitOf = (lines: { unit?: string }[]): string => { const u = new Set(lines.map((l) => l.unit ?? "")); return u.size === 1 ? [...u][0]! : ""; };

@@ -34,6 +34,13 @@ beforeAll(async () => {
 afterAll(async () => { await api.app.close(); });
 
 describe("commission is earned as the customer pays", () => {
+  it("is paid on the value before GST, not on the tax part of the receipt", async () => {
+    const a = await agent(2), c = await party("Taxed", { agentId: a });
+    await call("POST", "/sales/invoices", { partyId: c, godownId: godown, lines: [{ variantId: v[1], qty: 10, rate: 1000, taxPct: 5 }] }, { "idempotency-key": `inv-tax-${Date.now()}-abcdefghij` });
+    await receive(c, 10500); // 10,000 + 5% GST
+    expect((await detail(a)).agent.earned).toBe(200); // 2% of 10,000, not of 10,500
+  });
+
   it("partial payments earn on the cash applied, nothing before any payment", async () => {
     const a = await agent(5), c = await party("Cust", { agentId: a });
     await invoice(c, [{ i: 1, qty: 10, rate: 1000 }]); // 10,000
@@ -145,5 +152,33 @@ describe("payouts and statement", () => {
     const a = await agent(1);
     expect((await as("POST", `/commission/agents/${a}/payouts`, { amount: 1 })).status).toBe(403);
     expect((await as("POST", `/commission/agents/${a}/rules`, { scope: "category", targetId: catId, rate: 1 })).status).toBe(403);
+  });
+});
+
+describe("deleting an agent lists the real blockers", () => {
+  it("names the customers, rules and commission that still use him", async () => {
+    const a = await agent(3), c = await party("Tied cust", { agentId: a });
+    await call("POST", `/commission/agents/${a}/rules`, { scope: "customer", targetId: c, rate: 4 });
+    const chk = (await call<{ blockers: { text: string }[] }>("GET", `/parties/${a}/delete-check`)).body;
+    const text = chk.blockers.map((b) => b.text).join(" | ");
+    expect(text).toMatch(/has this party as the agent/);
+    expect(text).toMatch(/commission rule/);
+  });
+});
+
+describe("a commission payout comes out of an account", () => {
+  it("books an expense against the chosen account and gives it back when cancelled", async () => {
+    const a = await agent(10), c = await party("Payout cust", { agentId: a });
+    await invoice(c, [{ i: 1, qty: 10, rate: 1000 }]);
+    await receive(c, 10000); // 1,000 commission
+    const bal = async () => (await call<{ id: string; balance: number }[]>("GET", "/accounts/balances")).body.find((x) => x.id === cash)!.balance;
+    const before = await bal();
+    const p = await call("POST", `/commission/agents/${a}/payouts`, { amount: 400, mode: "cash", accountId: cash });
+    expect(p.status).toBe(201);
+    expect(await bal()).toBe(before - 400);
+    const exp = (await call<{ items: { category: string; amount: number }[] }>("GET", "/expenses-report")).body;
+    expect(exp.items.some((e) => e.category === "Agent commission" && e.amount === 400)).toBe(true);
+    await call("POST", `/commission/payouts/${p.body.id}/cancel`);
+    expect(await bal()).toBe(before);
   });
 });

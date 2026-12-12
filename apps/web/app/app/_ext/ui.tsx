@@ -5,10 +5,11 @@ import { downloadCsv } from "../../lib/csv";
 import { todayIso } from "../../lib/dates";
 import { Btn, Ico, Input, Sel, menuPlace, usePop } from "../../components/ds";
 
-export const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+export const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-export const dm = (iso: string | null | undefined) => (iso ? `${iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]}` : "");
+/** Day and month; the year is added when it is not this year, so an old date is never mistaken for a coming one. */
+export const dm = (iso: string | null | undefined) => (iso ? `${iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]}${iso.slice(0, 4) !== todayIso().slice(0, 4) ? ` ${iso.slice(0, 4)}` : ""}` : "");
 export const dmy = (iso: string) => `${iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
 export const monthName = (m: string) => `${FULL[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
 export const monthOpts = (n = 12) => { const d = new Date(); return Array.from({ length: n }, (_, i) => { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth() - i, 1)); const v = x.toISOString().slice(0, 7); return { v, label: monthName(v) }; }); };

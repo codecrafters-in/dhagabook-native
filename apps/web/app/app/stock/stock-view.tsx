@@ -79,7 +79,7 @@ function HistoryModal({ row, names, onClose }: { row: StockOverviewRow; names: M
       <p className="sub" style={{ margin: 0 }}>{row.name}{row.colour ? `, ${row.colour}` : ""} {row.size}</p>
       {!moves ? <SkelBlock /> : moves.length === 0 ? <Empty>No movements yet.</Empty> : (
         <Tbl min={420} head={[{ label: "Date" }, { label: "Type" }, { label: "Godown" }, { label: `Change${row.unit ? ` (${row.unit})` : ""}`, right: true }]}>
-          {moves.map((m) => <tr key={m.id}><td>{dmy(m.createdAt.slice(0, 10))}</td><td style={{ textTransform: "capitalize" }}>{m.kind.replace("_", " ")}{m.note && m.kind !== "sale" ? <span className="sub"> · {m.note}</span> : null}</td><td>{names.get(m.godownId) ?? ""}</td><td className="r">{m.qty > 0 ? "+" : ""}{qty(m.qty)}</td></tr>)}
+          {moves.map((m) => <tr key={m.id}><td>{dmy(new Date(m.createdAt).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }))}</td><td style={{ textTransform: "capitalize" }}>{m.kind.replace("_", " ")}{m.note && m.kind !== "sale" ? <span className="sub"> · {m.note}</span> : null}</td><td>{names.get(m.godownId) ?? ""}</td><td className="r">{m.qty > 0 ? "+" : ""}{qty(m.qty)}</td></tr>)}
         </Tbl>
       )}
     </Modal>
@@ -128,8 +128,8 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
       </PageHead>
       <div className="kpis stk-kpis" role="group" aria-label="Stock summary" tabIndex={0}>
         <Kpi tone="purple" label="Stock value" value={k ? rs(k.stockValue) : "…"} note="at purchase cost" />
-        <Kpi tone="green" label="Total on hand" value={k ? ((k.totals ?? []).map((t) => `${qty(t.qty)}${t.unit ? ` ${t.unit}` : ""}`).join(" + ") || "0") : "…"} note={k ? `${k.designs} designs` : ""} />
-        <Kpi tone="red" label="Below alert" value={k ? `${k.belowAlert} designs` : "…"} note="Reorder now" />
+        <Kpi tone="green" label="Total on hand" value={k ? ((k.totals ?? []).map((t) => `${qty(t.qty)}${t.unit ? ` ${t.unit}` : ""}`).join(" + ") || "0") : "…"} note={k ? `${k.designs} designs${(k.inTransit ?? []).length ? ` · ${(k.inTransit ?? []).map((t) => `${qty(t.qty)}${t.unit ? ` ${t.unit}` : ""}`).join(" + ")} on the way` : ""}` : ""} />
+        <Kpi tone="red" label="Below alert" value={k ? `${k.belowAlert} designs` : "…"} note={k && k.belowAlert > 0 ? <span className="flex" style={{ gap: 10 }}><button type="button" className="lnk" onClick={() => { setBelow(true); setSlow(false); }}>Show these</button>{s.can("purchase", "create") && <Link href="/app/purchase-orders/new" className="lnk">Order more</Link>}</span> : "All above their alert level"} />
         <Kpi tone="orange" label="Slow moving" value={k ? `${k.slowMoving} designs` : "…"} note="No sale in 90 days" />
       </div>
       <TabsBar items={[{ id: "", label: "All godowns" }, ...godowns.map((g) => ({ id: g.id, label: g.name }))]} value={godown} onChange={setGodown} />
@@ -150,12 +150,13 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
           <tr key={r.variantId} {...open(`/app/products/${r.productId}`)}>
             <td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.name} ${r.colour ?? ""}`} checked={sel.has(r.variantId)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.variantId); else n.delete(r.variantId); return n; })} /></td>
             <td className="b"><Link href={`/app/products/${r.productId}`}>{r.name}</Link></td>
-            <td><span className="cellsw">{r.colourHex && <Swatch hex={r.colourHex} size={14} />}{r.colour}</span></td>
+            <td><span className="cellsw">{r.colourHex && <Swatch hex={r.colourHex} size={14} />}{r.colour}<span className="sz-inline"> · {r.size}</span></span></td>
             <td>{r.size}</td><td className="r">{qty(r.onHand)}</td><td className="r">{qty(r.promised)}</td><td className="r">{qty(r.free)}</td><td className="r">{r.alertBelow ? qty(r.alertBelow) : ""}</td>
             <td><Chip tone={r.low ? "red" : "green"}>{r.low ? "Low" : "Fine"}</Chip></td>
             <td className="act"><RowMenu items={[
               ...(create ? [{ label: "Adjust stock", onClick: () => setAdj({ variant: { variantId: r.variantId, sku: "", label: `${r.name}${r.colour ? `, ${r.colour}` : ""} ${r.size}`, qty: r.onHand, unit: r.unit } }) }] : []),
               ...(s.can("stock", "edit") ? [{ label: "Set alert level", onClick: () => setAlertRow(r) }] : []),
+              ...(r.low && s.can("purchase", "create") ? [{ label: "Order more", href: "/app/purchase-orders/new" }] : []),
               { label: "Stock history", onClick: () => setHist(r) }]} /></td>
           </tr>
         ))}

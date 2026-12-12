@@ -10,7 +10,7 @@ import { CheckAll, CheckRow, Err, ExportPrint, FSel, Modal, RowMenu, dm, downloa
 type Tab = "pending" | "done" | "cancelled";
 const TONE = { pending: "yellow", done: "green", cancelled: "grey" } as const;
 const LABEL = { pending: "Ready to upload", done: "IRN received", cancelled: "Cancelled" } as const;
-const mask = (g: string) => (g ? `${g.slice(0, 2)} •••••••••• ${g.slice(-3)}` : "No GSTIN");
+const mask = (g: string) => g || "No GSTIN";
 
 /** Manual upload: the app builds the portal's JSON; the owner uploads it on the e-invoice portal and types back the IRN, acknowledgement number and date. */
 export function EInvoiceList() {

@@ -60,6 +60,12 @@ export class AuthService {
   logout(sid: string) {
     return this.db.system(async () => void (await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL", [sid])));
   }
+  async profile(userId: string): Promise<{ name: string; phone: string }> {
+    return this.db.system(async () => (await this.db.q<{ name: string; phone: string }>("SELECT name, phone FROM users WHERE id = $1", [userId]))[0] ?? { name: "", phone: "" });
+  }
+  updateProfile(userId: string, name: string, phone: string) {
+    return this.db.system(async () => void (await this.db.q("UPDATE users SET name = $2, phone = $3 WHERE id = $1", [userId, name, phone])));
+  }
   logoutAll(userId: string) {
     return this.db.system(async () => void (await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL", [userId])));
   }

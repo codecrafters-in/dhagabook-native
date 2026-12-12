@@ -12,7 +12,7 @@ export default function CreditNotes() {
   const s = useSession();
   const [cancel, setCancel] = useState<{ doc: SalesDocItem; reload: () => void } | null>(null);
   const cfg: ListCfg = {
-    kind: "credit_note", title: "Credit notes", sub: "Sales returns and price corrections", searchPh: "Search credit note", empty: "No credit notes yet. Use New credit note for a return or a price correction.",
+    kind: "credit_note", title: "Credit notes", sub: "Goods returned by customers", searchPh: "Search credit note", empty: "No credit notes yet. Use New credit note when goods come back.",
     newLabel: "New credit note", newHref: "/app/credit-notes/new", canCreate: s.can("sales", "create"), who: "customer",
     head: [{ label: "Credit note" }, { label: "Date" }, { label: "Customer" }, { label: "Against" }, { label: "Reason" }, { label: "Amount", right: true }],
     csv: ["Credit note", "Date", "Customer", "Against", "Reason", "Amount"], csvRow: (d) => [d.number, d.date, d.partyName, d.against ?? "", d.note, d.total],

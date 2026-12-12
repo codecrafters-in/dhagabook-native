@@ -47,6 +47,13 @@ describe("WhatsApp automatic messages", () => {
     expect(r.body).toMatchObject({ event: "invoice_confirmed", enabled: true, templateId: tplId });
   });
 
+  it("refuses a template whose blanks do not match what the message fills in", async () => {
+    // payment_received fills 2 values; invoice_ready has 3
+    const r = await api.call("PUT", `${W()}/automation/payment_received`, { token: o.token, body: { enabled: true, templateId: tplId, days: 2 } });
+    expect(r.status).toBe(409);
+    expect(JSON.stringify(r.body)).toMatch(/2 values/);
+  });
+
   it("queues a confirmed invoice once, sends the template with customer, number and amount, and does not repeat", async () => {
     partyId = (await api.call<{ id: string }>("POST", `/teams/${o.teamId}/parties`, { token: o.token, body: { name: "Mehta Fabrics", kinds: ["customer"], phone: "98765 43210", email: "", gstin: "", address: "", city: "", pincode: "", state: "" } })).body.id;
     await admin("INSERT INTO sales_docs (team_id, kind, book, number, status, party_id, doc_date, due_date, subtotal, total) VALUES ($1,'invoice','gst','INV-1','confirmed',$2,current_date,current_date + 1,10000,12500)", [o.teamId, partyId]);

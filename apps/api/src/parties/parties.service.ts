@@ -115,7 +115,7 @@ export class PartiesService {
          coalesce((SELECT pl.name FROM pricelists pl WHERE pl.id = p.pricelist_id), '') AS "pricelistName", coalesce(ag.name, '') AS "agentName",
          coalesce(bal.owes, 0) AS owes, coalesce(bal.owe, 0) AS owe,
          to_char((SELECT max(d.doc_date) FROM sales_docs d WHERE d.party_id = p.id AND d.kind IN ('invoice','bill') AND d.status <> 'cancelled'), 'YYYY-MM-DD') AS "lastBill",
-         (SELECT jsonb_build_object('amount', pm.amount::float8, 'date', to_char(pm.pay_date, 'YYYY-MM-DD')) FROM payments pm WHERE pm.party_id = p.id AND pm.status = 'confirmed' AND pm.amount > 0 ORDER BY pm.pay_date DESC, pm.created_at DESC LIMIT 1) AS "lastPayment"
+         (SELECT jsonb_build_object('amount', pm.amount::float8, 'date', to_char(pm.pay_date, 'YYYY-MM-DD')) FROM payments pm WHERE pm.party_id = p.id AND pm.status = 'confirmed' AND pm.amount > 0 AND pm.kind = CASE WHEN p.is_customer OR NOT p.is_vendor THEN 'receipt' ELSE 'payment' END ORDER BY pm.pay_date DESC, pm.created_at DESC LIMIT 1) AS "lastPayment"
        FROM parties p LEFT JOIN bal ON bal.party_id = p.id LEFT JOIN parties ag ON ag.id = p.agent_id WHERE p.id = $1`, [id]);
     if (!p) throw new NotFoundException("Party not found");
     const openings = await this.db.q<OpeningBill & { amount: string }>(
@@ -235,6 +235,15 @@ export class PartiesService {
     for (const o of pos) out.push({ step: 3, text: o.status === "part_received" || o.status === "received" ? `Purchase order ${o.number} has goods received. Reverse the stock, then it can be closed.` : `Purchase order ${o.number} is open. Cancel it first.`, href: `/app/purchase-orders/${o.id}` });
     const opens = await this.db.q<{ amount: number; ref: string }>("SELECT amount::float8 AS amount, ref FROM opening_bills WHERE party_id = $1 ORDER BY bill_date LIMIT 20", [id]);
     for (const o of opens) out.push({ step: 6, text: `Old balance ${rupee(o.amount)}${o.ref ? ` (${o.ref})` : ""} is on the party. Delete it from the party page first.`, href: `/app/parties/${id}` });
+    // The roles this party plays for others: an agent with customers, rules or commission, a transporter on documents.
+    const custs = await this.db.q<{ id: string; name: string }>("SELECT id, name FROM parties WHERE agent_id = $1 ORDER BY name LIMIT 10", [id]);
+    for (const c of custs) out.push({ step: 7, text: `${c.name} has this party as the agent. Move the customer to another agent (or Direct) first.`, href: `/app/parties/${c.id}/edit` });
+    const rules = (await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM commission_rules WHERE agent_id = $1 OR customer_id = $1", [id]))?.n ?? 0;
+    if (rules > 0) out.push({ step: 7, text: `${rules} commission rule${rules > 1 ? "s" : ""} use this party. Delete the rule${rules > 1 ? "s" : ""} on the agent page first.`, href: `/app/agents/${id}` });
+    const comm = (await this.db.one<{ n: number }>("SELECT (SELECT count(*) FROM commission_entries WHERE agent_id = $1) + (SELECT count(*) FROM commission_payouts WHERE agent_id = $1) AS n", [id]))?.n ?? 0;
+    if (comm > 0) out.push({ step: 8, text: `Commission is recorded for this agent (${comm} entr${comm > 1 ? "ies" : "y"}). Archive the party instead of deleting it.`, href: `/app/agents/${id}` });
+    const trips = (await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM sales_docs WHERE transporter_id = $1", [id]))?.n ?? 0;
+    if (trips > 0) out.push({ step: 8, text: `This transporter is on ${trips} document${trips > 1 ? "s" : ""}. Archive the party instead of deleting it.`, href: "/app/invoices" });
     return { blockers: out.sort((a, b) => (a.step ?? 9) - (b.step ?? 9)) };
   }
 
@@ -265,17 +274,17 @@ export class PartiesService {
     return this.db.q<{ book: Book; type: string; total: number; bills: number }>(`SELECT book, type, sum(amount)::float AS total, count(*)::int AS bills FROM opening_bills GROUP BY book, type ORDER BY book, type`);
   }
 
-  /** Who owes what and for how long, from the dated opening bills (later joined by invoices). Buckets run from the due date, or the bill date if there is none. */
+  /** Who owes what and for how long, as it stood on the `asOf` date (later documents, notes and payments are left out), from the dated opening bills (later joined by invoices). Buckets run from the due date, or the bill date if there is none. */
   async ageing(type: "receivable" | "payable", book: Book, asOf: string, ch: boolean, f: { partyId?: string; agentId?: string } = {}): Promise<AgeingRow[]> {
     this.requireBook(book, ch);
     const rows = await this.db.q<AgeingRow>(
       `WITH b AS (
-         SELECT o.party_id, o.amount - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.opening_id = o.id AND pm.status = 'confirmed'), 0) AS amount, ($3::date - coalesce(o.due_date, o.bill_date)) AS late
-           FROM opening_bills o WHERE o.type = $1 AND o.book = $2
+         SELECT o.party_id, o.amount - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.opening_id = o.id AND pm.status = 'confirmed' AND pm.pay_date <= $3::date), 0) AS amount, ($3::date - coalesce(o.due_date, o.bill_date)) AS late
+           FROM opening_bills o WHERE o.type = $1 AND o.book = $2 AND o.bill_date <= $3::date
          UNION ALL
-         SELECT d.party_id, d.total - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind IN ('credit_note','debit_note') AND c.status <> 'cancelled'), 0)
-                  - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.invoice_id = d.id AND pm.status = 'confirmed'), 0), ($3::date - coalesce(d.due_date, d.doc_date))
-           FROM sales_docs d WHERE d.kind = CASE WHEN $1 = 'receivable' THEN 'invoice' ELSE 'bill' END AND d.status <> 'cancelled' AND d.book = $2)
+         SELECT d.party_id, d.total - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind IN ('credit_note','debit_note') AND c.status <> 'cancelled' AND c.doc_date <= $3::date), 0)
+                  - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.invoice_id = d.id AND pm.status = 'confirmed' AND pm.pay_date <= $3::date), 0), ($3::date - coalesce(d.due_date, d.doc_date))
+           FROM sales_docs d WHERE d.kind = CASE WHEN $1 = 'receivable' THEN 'invoice' ELSE 'bill' END AND d.status <> 'cancelled' AND d.book = $2 AND d.doc_date <= $3::date)
        SELECT p.id AS "partyId", p.name,
          coalesce(sum(b.amount) FILTER (WHERE b.late <= 0), 0)::float AS "notDue", coalesce(sum(b.amount) FILTER (WHERE b.late BETWEEN 1 AND 30), 0)::float AS "d1_30",
          coalesce(sum(b.amount) FILTER (WHERE b.late BETWEEN 31 AND 60), 0)::float AS "d31_60", coalesce(sum(b.amount) FILTER (WHERE b.late BETWEEN 61 AND 90), 0)::float AS "d61_90",
@@ -314,17 +323,19 @@ export class PartiesService {
     const seen = new Set<string>();
     const good: { row: number; p: Party; open?: { type: string; amount: number; date: string; book: Book } }[] = [];
     const kindOf = (s?: string): PartyKind[] | null => {
-      const parts = (s || "customer").split(/[,;|/]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+      const parts = (s || "customer").split(/[,;|/\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
       return parts.every((x) => x in KIND_COL) ? (parts as PartyKind[]) : null;
     };
     raw.forEach((r, i) => {
       const row = offset + i + 1;
       const d = PartyImportRowSchema.safeParse(r);
-      if (!d.success) return void errors.push({ row, message: d.error.issues.map((x) => `${x.path.join(".")}: ${x.message}`).join("; ") });
+      if (!d.success) return void errors.push({ row, message: d.error.issues.map((x) => { const f = String(x.path[0] ?? "row"); const nice: Record<string, string> = { name: "name", openingAmount: "opening amount", creditDays: "credit days", pincode: "pincode", phone: "phone" }; const w = nice[f] ?? f; return x.code === "invalid_type" ? `${w} is missing or not valid` : /too_small|>=/.test(x.code + x.message) && f === "openingAmount" ? "opening amount cannot be negative" : `${w} is not valid`; }).join("; ") });
       const v = d.data;
       const kinds = kindOf(v.kind);
-      if (!kinds) return void errors.push({ row, message: `Unknown type "${v.kind}" (use customer, vendor, agent or transporter)` });
+      if (!kinds) return void errors.push({ row, message: `Unknown type "${v.kind}" (use customer, vendor, agent or transporter; separate several with a comma or space)` });
       const gstin = (v.gstin ?? "").toUpperCase();
+      const phoneDigits = (v.phone ?? "").replace(/\D/g, "");
+      if (phoneDigits && (phoneDigits.length < 10 || phoneDigits.length > 13)) return void errors.push({ row, message: `Phone ${v.phone} should have 10 digits` });
       if (gstin && !stateOfGstin(gstin)) return void errors.push({ row, message: `GSTIN ${gstin} is not valid` });
       const key = `${gstin || v.name.toLowerCase()}|${phoneKey(v.phone ?? "")}`;
       if (seen.has(key)) return void errors.push({ row, message: "Appears twice in this upload" });

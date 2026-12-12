@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { GSTIN_MESSAGES, GST_STATES, gstinProblem } from "./gstin";
 
 const name = z.string().trim().min(1).max(60);
 const sort = z.number().int().min(0).max(100000).optional();
@@ -26,21 +27,21 @@ export interface MasterItem { id: string; name: string; sort: number; archived: 
 
 export const CompanySchema = z.object({
   legalName: z.string().trim().max(120).default(""),
-  gstin: z.string().trim().toUpperCase().regex(/^([0-9A-Z]{15})?$/, "GSTIN has 15 characters").default(""),
+  gstin: z.string().trim().toUpperCase().max(15).default("").superRefine((g, ctx) => { const p = g ? gstinProblem(g) : null; if (p) ctx.addIssue({ code: "custom", message: GSTIN_MESSAGES[p] }); }),
   address: z.string().trim().max(300).default(""),
   city: z.string().trim().max(80).default(""),
   state: z.string().trim().max(80).default(""),
-  pincode: z.string().trim().max(10).default(""),
-  phone: z.string().trim().max(30).default(""),
-  email: z.string().trim().max(254).default(""),
+  pincode: z.string().trim().regex(/^(\d{6})?$/, "Pincode is 6 digits").default(""),
+  phone: z.string().trim().max(30).refine((v) => v === "" || (/^[0-9+\-\s()]+$/.test(v) && v.replace(/\D/g, "").length >= 10), "Phone needs at least 10 digits").default(""),
+  email: z.string().trim().max(254).refine((v) => v === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "Email looks wrong, like name@example.com").default(""),
   fyStartMonth: z.number().int().min(1).max(12).default(4),
   tradeName: z.string().trim().max(120).default(""),
   pan: z.string().trim().toUpperCase().regex(/^([A-Z]{5}[0-9]{4}[A-Z])?$/, "PAN looks like ABCDE1234F").default(""),
-  bankName: z.string().trim().max(80).default(""), bankHolder: z.string().trim().max(120).default(""), bankAccount: z.string().trim().max(30).default(""),
+  bankName: z.string().trim().max(80).default(""), bankHolder: z.string().trim().max(120).default(""), bankAccount: z.string().trim().max(30).regex(/^(\d{6,30})?$/, "Account number is digits only").default(""),
   bankIfsc: z.string().trim().toUpperCase().regex(/^([A-Z]{4}0[A-Z0-9]{6})?$/, "IFSC looks like SBIN0001234").default(""),
   upiId: z.string().trim().max(80).default(""),
   booksLockedTill: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/).default(""),
-});
+}).refine((v) => !v.gstin || !v.state || GST_STATES[v.gstin.slice(0, 2)] === v.state, { message: "The state does not match the GSTIN", path: ["state"] });
 export type Company = z.infer<typeof CompanySchema>;
 
 export const NumberingPatchSchema = z.object({

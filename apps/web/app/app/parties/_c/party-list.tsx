@@ -2,7 +2,7 @@
 import { usePager } from "../../../components/pager";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { PartyKind, PartyRow, PartySummary } from "@dhagabook/shared";
+import { whatsappLink, type PartyKind, type PartyRow, type PartySummary } from "@dhagabook/shared";
 import { ApiError, parties } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
 import { useDebounced } from "../../../components/use-debounced";
@@ -52,7 +52,12 @@ export function PartyList({ kind }: { kind: PartyKind }) {
     : kind === "vendor" ? [p.city || "–", maskGstin(p.gstin), p.creditDays ? `Net ${p.creditDays}` : "Immediate", dual(p, p.owe), shortDate(p.lastBill)]
     : kind === "agent" ? [p.city || "–", `${p.commissionRate}% on ${p.commissionBasis === "billing" ? "billing" : "payment received"}`, String(p.customers), rupee(p.salesMonth), rupee(p.commissionDue)]
     : [p.city || "–", maskGstin(p.gstin), p.phone || "–", "–"];
-  const exp = () => downloadCsv(`${c.title.toLowerCase()}.csv`, [head, ...(items ?? []).map((p) => [p.name, ...cells(p)])]);
+  // A spreadsheet export carries plain numbers, the full GSTIN and empty cells, not display text.
+  const csvCells = (p: PartyRow): (string | number)[] => kind === "customer" ? [p.city, p.gstin, p.agentName || "Direct", p.owes, p.lastBill ?? ""]
+    : kind === "vendor" ? [p.city, p.gstin, p.creditDays, p.owe, p.lastBill ?? ""]
+    : kind === "agent" ? [p.city, p.commissionRate, p.customers, p.salesMonth, p.commissionDue]
+    : [p.city, p.gstin, p.phone, ""];
+  const exp = () => downloadCsv(`${c.title.toLowerCase()}.csv`, [head, ...(items ?? []).map((p) => [p.name, ...csvCells(p)])]);
   const pick = sel.length ? (items ?? []).filter((p) => sel.includes(p.id)) : [];
   return (
     <>
@@ -82,9 +87,9 @@ export function PartyList({ kind }: { kind: PartyKind }) {
           {pg.view.map((p) => (
             <tr key={p.id}>
               <td><input type="checkbox" aria-label="Select row" checked={sel.includes(p.id)} onChange={(e) => setSel(e.target.checked ? [...sel, p.id] : sel.filter((x) => x !== p.id))} /></td>
-              <td className="b"><Link href={`/app/parties/${p.id}`}>{p.name}</Link>{p.archived && <> <Chip tone="grey">Archived</Chip></>}</td>
+              <td className="b"><Link href={`/app/parties/${p.id}`}>{p.name}</Link>{p.archived && <> <Chip tone="grey">Archived</Chip></>}{show && p.phone && <div className="sub" style={{ fontWeight: 400 }}>{p.phone}</div>}</td>
               {cells(p).map((v, i) => <td key={i} className={i + 1 >= rightFrom ? "r" : undefined}>{v}</td>)}
-              <td><RowMenu items={[...(s.can("parties", "edit") ? [{ label: "Edit", href: `/app/parties/${p.id}/edit` }] : [{ label: "Open", href: `/app/parties/${p.id}` }]), ...(s.can("parties", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop({ id: p.id, name: p.name }) }] : [])]} /></td>
+              <td><RowMenu items={[...(p.phone ? [{ label: `Call ${p.phone}`, href: `tel:${p.phone.replace(/[^\d+]/g, "")}` }, { label: "WhatsApp", href: whatsappLink(p.phone, "") }] : []), ...(kind === "customer" && s.can("payments", "create") ? [{ label: "Receive payment", href: `/app/payments/new?partyId=${p.id}` }] : []), ...(kind === "customer" && s.can("sales", "create") ? [{ label: "New invoice", href: `/app/invoices/new?partyId=${p.id}` }] : []), ...(kind === "vendor" && s.can("payments", "create") ? [{ label: "Make payment", href: `/app/payments/new?kind=payment&partyId=${p.id}` }] : []), ...(kind === "agent" && p.commissionDue > 0 ? [{ label: "Pay commission / statement", href: `/app/parties/${p.id}` }] : []), ...(s.can("parties", "edit") ? [{ label: "Edit", href: `/app/parties/${p.id}/edit` }] : [{ label: "Open", href: `/app/parties/${p.id}` }]), ...(s.can("parties", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop({ id: p.id, name: p.name }) }] : [])]} /></td>
             </tr>
           ))}
         </Tbl>

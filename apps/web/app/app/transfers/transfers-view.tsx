@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { roundQty, type MasterItem, type TransferRow } from "@dhagabook/shared";
 import { ApiError, settings, stock } from "../../lib/api";
-import { Area, Btn, Chip, Empty, PageHead, SearchBox, Sel, TabsBar, Tbl, SkelRows } from "../../components/ds";
-import { Drop, Modal, ModalActions, PERIODS, Pick, RowMenu, dmy, downloadCsv, qty, range, type Period } from "../../components/acct-ui";
+import { Area, Btn, Chip, Empty, LinkBtn, PageHead, SearchBox, Sel, TabsBar, Tbl, SkelRows } from "../../components/ds";
+import { Drop, Modal, ModalActions, PERIODS, Pick, dmy, downloadCsv, qty, range, type Period } from "../../components/acct-ui";
 import { useDebounced } from "../../components/use-debounced";
 import { ItemBrowser } from "../../components/variant-picker";
 import { useSession } from "../session";
@@ -33,6 +33,11 @@ function NewTransfer({ godowns, onClose, onDone }: { godowns: MasterItem[]; onCl
     try { await stock.post(s.team.id, "transfer", { fromGodownId: from, toGodownId: to, note, inTransit: transit, lines: ls.map((l) => ({ variantId: l.hit.variantId, qty: roundQty(Number(l.q)) })) }); onDone(); }
     catch (e) { setError(e instanceof ApiError ? e.message : "Could not save. Try again."); setBusy(false); }
   }
+  if (godowns.length < 2) return (
+    <Modal title="New transfer" onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Close</Btn><LinkBtn href="/app/settings/godowns">Add a second godown</LinkBtn></>}>
+      <p style={{ margin: 0 }}>A transfer moves stock from one godown or shop to another. You have only one godown so far, so add the second one first.</p>
+    </Modal>
+  );
   return (
     <Modal title="New transfer" onClose={onClose} wide footer={<ModalActions onCancel={onClose} save="Save transfer" busy={busy} onSave={save} />}>
       <div className="fgrid">
@@ -92,7 +97,7 @@ export function TransfersView({ openNew }: { openNew?: boolean }) {
         {!rows ? <SkelRows cols={8} /> : rows.length === 0 ? <tr><td colSpan={8}><Empty>No transfers here yet.</Empty></td></tr> : rows.map((r) => (
           <tr key={r.id}><td className="b">{r.number}</td><td>{dmy(r.date)}</td><td>{r.from}</td><td>{r.to}</td><td className="r">{r.items}</td><td className="r">{qty(r.qty)}</td>
             <td><Chip tone={r.status === "transit" ? "yellow" : "green"}>{r.status === "transit" ? "On the way" : "Received"}</Chip></td>
-            <td className="act">{r.status === "transit" && create ? <RowMenu items={[{ label: "Mark as received", onClick: () => void stock.receiveTransfer(s.team.id, r.docId).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not receive.")) }]} /> : null}</td></tr>
+            <td className="r">{r.status === "transit" && create ? <Btn kind="secondary" onClick={() => void stock.receiveTransfer(s.team.id, r.docId).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not receive."))}>Receive</Btn> : null}</td></tr>
         ))}
       </Tbl>
       {adding && godowns.length > 0 && <NewTransfer godowns={godowns} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}

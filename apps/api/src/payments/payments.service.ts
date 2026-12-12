@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { onceWithin } from "../common/dedupe";
 import { z } from "zod";
 import { r2, type AccountBalance, type BankEntry, type DayEntries, type ExpenseItem, type ExpenseReport, type LedgerRow, type OpenBill, type PaymentInfo, type PaymentItem, type PaymentSummary } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
@@ -220,15 +221,15 @@ export class PaymentsService {
     if (!(await this.db.one("SELECT 1 FROM parties WHERE id = $1", [partyId]))) throw new NotFoundException();
     const rows = await this.db.q<LedgerRow>(
       `WITH r AS (
-         SELECT o.bill_date AS dt, o.created_at AS ts, 'opening' AS kind, coalesce(nullif(o.ref, ''), 'Opening') AS ref, CASE WHEN o.type = 'receivable' THEN o.amount ELSE 0 END AS dr, CASE WHEN o.type = 'payable' THEN o.amount ELSE 0 END AS cr
+         SELECT o.bill_date AS dt, o.created_at AS ts, 'opening' AS kind, coalesce(nullif(o.ref, ''), 'Opening') AS ref, NULL::text AS rid, CASE WHEN o.type = 'receivable' THEN o.amount ELSE 0 END AS dr, CASE WHEN o.type = 'payable' THEN o.amount ELSE 0 END AS cr
            FROM opening_bills o WHERE o.party_id = $1 AND o.book = $2
-         UNION ALL SELECT d.doc_date, d.created_at, d.kind, d.number, CASE WHEN d.kind IN ('invoice', 'debit_note') THEN d.total ELSE 0 END, CASE WHEN d.kind IN ('credit_note', 'bill') THEN d.total ELSE 0 END
+         UNION ALL SELECT d.doc_date, d.created_at, d.kind, d.number, d.id::text, CASE WHEN d.kind IN ('invoice', 'debit_note') THEN d.total ELSE 0 END, CASE WHEN d.kind IN ('credit_note', 'bill') THEN d.total ELSE 0 END
            FROM sales_docs d WHERE d.party_id = $1 AND d.book = $2 AND d.kind IN ('invoice', 'credit_note', 'bill', 'debit_note') AND d.status <> 'cancelled'
-         UNION ALL SELECT p.pay_date, p.created_at, p.kind, p.number, CASE WHEN p.kind = 'payment' THEN p.amount ELSE 0 END, CASE WHEN p.kind = 'receipt' THEN p.amount ELSE 0 END
+         UNION ALL SELECT p.pay_date, p.created_at, p.kind, p.number, p.id::text, CASE WHEN p.kind = 'payment' THEN p.amount ELSE 0 END, CASE WHEN p.kind = 'receipt' THEN p.amount ELSE 0 END
            FROM payments p WHERE p.party_id = $1 AND p.book = $2 AND p.status = 'confirmed' AND p.amount > 0
-         UNION ALL SELECT p.pay_date, p.created_at + interval '1 microsecond', p.deduction_kind, p.number, CASE WHEN p.kind = 'payment' THEN p.deduction ELSE 0 END, CASE WHEN p.kind = 'receipt' THEN p.deduction ELSE 0 END
+         UNION ALL SELECT p.pay_date, p.created_at + interval '1 microsecond', p.deduction_kind, p.number, p.id::text, CASE WHEN p.kind = 'payment' THEN p.deduction ELSE 0 END, CASE WHEN p.kind = 'receipt' THEN p.deduction ELSE 0 END
            FROM payments p WHERE p.party_id = $1 AND p.book = $2 AND p.status = 'confirmed' AND p.deduction > 0)
-       SELECT to_char(dt, 'YYYY-MM-DD') AS date, kind, ref, dr::float8 AS debit, cr::float8 AS credit, sum(dr - cr) OVER (ORDER BY dt, ts)::float8 AS balance FROM r ORDER BY dt, ts`, [partyId, book]);
+       SELECT to_char(dt, 'YYYY-MM-DD') AS date, kind, ref, rid AS id, dr::float8 AS debit, cr::float8 AS credit, sum(dr - cr) OVER (ORDER BY dt, ts)::float8 AS balance FROM r ORDER BY dt, ts`, [partyId, book]);
     const last = rows[rows.length - 1];
     return { rows: rows.map((r) => ({ ...r, balance: r2(r.balance) })), closing: last ? r2(last.balance) : 0 };
   }
@@ -253,6 +254,7 @@ export class PaymentsService {
   }
 
   async addExpense(ctx: Ctx, b: { accountId: string; category: string; amount: number; date?: string; note: string; mode?: string; paidTo?: string }): Promise<ExpenseItem[]> {
+    await onceWithin(this.db, ctx.userId, "expense", b);
     const acc = await this.db.one<{ book: Book }>("SELECT book FROM accounts WHERE id = $1 AND NOT archived", [b.accountId]);
     if (!acc) throw new BadRequestException("Unknown or archived account");
     this.needBook(acc.book, ctx);
@@ -291,6 +293,7 @@ export class PaymentsService {
   }
 
   async transfer(ctx: Ctx, b: { fromAccountId: string; toAccountId: string; amount: number; date?: string; note: string }) {
+    await onceWithin(this.db, ctx.userId, "account-transfer", b);
     const accs = await this.db.q<{ id: string; book: Book }>("SELECT id, book FROM accounts WHERE id = ANY($1::uuid[]) AND NOT archived", [[b.fromAccountId, b.toAccountId]]);
     const from = accs.find((a) => a.id === b.fromAccountId), to = accs.find((a) => a.id === b.toAccountId);
     if (!from || !to) throw new BadRequestException("Unknown or archived account");

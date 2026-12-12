@@ -129,13 +129,13 @@ export interface EWayBillDetail {
 }
 
 // ---- Production ----
-export const JobWorkSchema = z.object({ partyId: z.string().uuid(), workType: name.max(60), sentM: qty.positive(), receivedM: qty.default(0), dueDate: date.nullable().optional(), note: text(300).default(""), godownId: z.string().uuid().nullable().optional(), materialVariantId: z.string().uuid().nullable().optional(), outputVariantId: z.string().uuid().nullable().optional() });
+export const JobWorkSchema = z.object({ partyId: z.string().uuid(), workType: name.max(60), sentM: qty.positive(), receivedM: qty.default(0), dueDate: date.nullable().optional(), note: text(300).default(""), godownId: z.string().uuid().nullable().optional(), materialVariantId: z.string().uuid().nullable().optional(), outputVariantId: z.string().uuid().nullable().optional(), vehicleNo: text(20).default("") });
 /** One delivery back from the job worker: metres received now, wastage, finished pieces, leftover material returned and the job charge for this lot. */
-export const JobWorkReceiveSchema = z.object({ receivedM: qty.default(0), wastageM: qty.default(0), pieces: z.number().int().min(0).max(1_000_000).default(0), returnedQty: qtyNum(0).default(0), jobCharge: qty.default(0) })
+export const JobWorkReceiveSchema = z.object({ receivedM: qty.default(0), wastageM: qty.default(0), pieces: qtyNum(0).default(0), returnedQty: qtyNum(0).default(0), jobCharge: qty.default(0) })
   .refine((v) => v.receivedM > 0 || v.wastageM > 0 || v.pieces > 0 || v.returnedQty > 0 || v.jobCharge > 0, { message: "Enter what was received" });
 export const ProductionCancelSchema = z.object({ reason: z.string().trim().min(3, "Say why it is cancelled").max(300) });
 export const JobWorkUpdateSchema = patchOf(JobWorkSchema);
-export interface JobWorkRow { id: string; number: string; partyId: string; party: string; workType: string; sentM: number; receivedM: number; dueDate: string | null; note: string; status: "with_party" | "part" | "received" | "cancelled"; godownId: string | null; materialVariantId: string | null; outputVariantId: string | null; materialLabel: string; /** Short unit of the material sent ("m", "kg", "pcs"). */ materialUnit: string; outputLabel: string; issuedQty: number; wastageM: number; jobCharge: number; cancelReason: string; piecesIn: number; date: string }
+export interface JobWorkRow { id: string; number: string; partyId: string; party: string; workType: string; sentM: number; receivedM: number; dueDate: string | null; note: string; status: "with_party" | "part" | "received" | "cancelled"; godownId: string | null; materialVariantId: string | null; outputVariantId: string | null; materialLabel: string; /** Short unit of the material sent ("m", "kg", "pcs"). */ materialUnit: string; outputLabel: string; issuedQty: number; wastageM: number; jobCharge: number; cancelReason: string; piecesIn: number; date: string; /** Short unit of the finished item. */ outputUnit: string; /** Leftover material already given back. */ returnedQty: number; /** Still with the worker: sent less received, wastage and returned. Negative when more came back than went out. */ balanceM: number; vehicleNo: string; hsn: string; /** Approximate value of the material sent, at cost. */ value: number }
 export const BomLineSchema = z.object({ component: name, qty: qty.positive(), unit: text(12).default("m"), rate: qty.default(0), variantId: z.string().uuid().nullable().optional() });
 export const BomSchema = z.object({ name, outputQty: qty.positive().default(1), unit: text(12).default("pcs"), lines: z.array(BomLineSchema).max(60).default([]), note: text(300).default(""), active: z.boolean().default(true), outputVariantId: z.string().uuid().nullable().optional() });
 export const BomUpdateSchema = patchOf(BomSchema);
@@ -178,7 +178,7 @@ export const PayrollRunSchema = z.object({ month: MonthSchema });
 export interface PayrollRow { id: string; employeeId: string; name: string; basic: number; daysPaid: number; daysInMonth: number; absentDays: number; earned: number; advance: number; netPay: number; paidOn: string | null; accountName: string | null }
 export const PayrollPaySchema = z.object({ month: MonthSchema, accountId: z.string().uuid(), date: date.optional(), employeeIds: z.array(z.string().uuid()).max(500).optional() });
 export const PayrollUndoSchema = z.object({ month: MonthSchema, employeeId: z.string().uuid() });
-export interface PayrollView { month: string; rows: PayrollRow[]; total: number; basic: number; advance: number; toPay: number }
+export interface PayrollView { month: string; rows: PayrollRow[]; total: number; basic: number; advance: number; toPay: number; /** Working employees with no basic salary set: they are not in the rows until a salary is entered. */ noSalary?: { id: string; name: string }[] }
 
 // ---- CRM ----
 export const LEAD_STAGES = ["new", "contacted", "quote", "won", "lost"] as const;

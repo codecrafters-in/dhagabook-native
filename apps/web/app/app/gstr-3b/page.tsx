@@ -37,7 +37,6 @@ export default function Gstr3bPage() {
         <Btn kind="secondary" icon="download" onClick={() => void json()} disabled={!g}>Download JSON</Btn>
         <Btn kind="secondary" icon="download" onClick={csv} disabled={!g}>Download CSV</Btn>
         <Btn kind="secondary" icon="print" onClick={() => window.print()} disabled={!g}>Print</Btn>
-        <Btn icon="check" disabled title="Filing on the GST portal needs a GSP provider, which is not connected">Mark as filed</Btn>
       </PageHead>
       <Err>{error ?? err}</Err>
       <div className="kpis">
@@ -46,19 +45,19 @@ export default function Gstr3bPage() {
         <Kpi tone="orange" label="Tax to pay" value={rs(g?.payable.total ?? 0)} note="after input credit" testId="g3-pay" />
       </div>
       <Card title="3.1 Outward supplies and inward supplies liable to reverse charge" sub="Sales less credit notes in the GST book. The CH book is not included. A 0% line counts as nil rated.">
-        <Tbl min={640} head={head("Nature of supply")}>{r31.map(([l, v], i) => <tr key={l}><td className="b">{l}</td><td className="r">{rs(v.taxable)}</td><td className="r">{i === 2 || i === 4 ? "–" : rs(v.igst)}</td><td className="r">{i === 2 || i === 4 ? "–" : rs(v.cgst)}</td><td className="r">{i === 2 || i === 4 ? "–" : rs(v.sgst)}</td></tr>)}</Tbl>
+        <Tbl cards min={640} head={head("Nature of supply")}>{r31.map(([l, v], i) => <tr key={l}><td className="b">{l}</td><td className="r">{rs(v.taxable)}</td><td className="r">{i === 2 || i === 4 ? "–" : rs(v.igst)}</td><td className="r">{i === 2 || i === 4 ? "–" : rs(v.cgst)}</td><td className="r">{i === 2 || i === 4 ? "–" : rs(v.sgst)}</td></tr>)}</Tbl>
       </Card>
       <Card title="3.2 Supplies to unregistered buyers in other states" sub="By place of supply. Supplies to composition dealers and UIN holders are not tracked.">
-        {s32.length === 0 ? <p className="hint">No inter-state supplies to unregistered buyers in this month.</p> : <Tbl min={480} head={[{ label: "Place of supply" }, { label: "Taxable value", right: true }, { label: "IGST", right: true }]}>{s32.map((r) => <tr key={r.code || r.place}><td className="b">{r.place}</td><td className="r">{rs(r.taxable)}</td><td className="r">{rs(r.igst)}</td></tr>)}</Tbl>}
+        {s32.length === 0 ? <p className="hint">No inter-state supplies to unregistered buyers in this month.</p> : <Tbl cards min={480} head={[{ label: "Place of supply" }, { label: "Taxable value", right: true }, { label: "IGST", right: true }]}>{s32.map((r) => <tr key={r.code || r.place}><td className="b">{r.place}</td><td className="r">{rs(r.taxable)}</td><td className="r">{rs(r.igst)}</td></tr>)}</Tbl>}
       </Card>
       <Card title="4. Eligible input tax credit" sub="From vendor bills in the GST book, less debit notes. Imports, reverse charge, ISD, reversals and ineligible credit are not tracked and show as zero.">
-        <Tbl min={640} head={tax("Details")}>{itcRows.map((r) => <tr key={r.ref}><td className="b">{r.ref} {r.label}</td><td className="r">{rs(r.igst)}</td><td className="r">{rs(r.cgst)}</td><td className="r">{rs(r.sgst)}</td></tr>)}</Tbl>
+        <Tbl cards min={640} head={tax("Details")}>{itcRows.map((r) => <tr key={r.ref}><td className="b">{r.ref} {r.label}</td><td className="r">{rs(r.igst)}</td><td className="r">{rs(r.cgst)}</td><td className="r">{rs(r.sgst)}</td></tr>)}</Tbl>
       </Card>
       <Card title="5. Exempt, nil rated and non-GST inward supplies" sub="Not tracked, so these are zero.">
-        <Tbl min={480} head={[{ label: "Nature of supply" }, { label: "Inter-state", right: true }, { label: "Intra-state", right: true }]}>{(s5.length ? s5 : [{ ...NIL, label: "From a supplier under composition scheme, exempt and nil rated supply" }, { ...NIL, label: "Non-GST supply" }]).map((r) => <tr key={r.label}><td className="b">{r.label}</td><td className="r">{rs(r.inter)}</td><td className="r">{rs(r.intra)}</td></tr>)}</Tbl>
+        <Tbl cards min={480} head={[{ label: "Nature of supply" }, { label: "Inter-state", right: true }, { label: "Intra-state", right: true }]}>{(s5.length ? s5 : [{ ...NIL, label: "From a supplier under composition scheme, exempt and nil rated supply" }, { ...NIL, label: "Non-GST supply" }]).map((r) => <tr key={r.label}><td className="b">{r.label}</td><td className="r">{rs(r.inter)}</td><td className="r">{rs(r.intra)}</td></tr>)}</Tbl>
       </Card>
       <Card title="6.1 Payment of tax" sub="Credit is set off IGST first, then CGST, then SGST; what is left is paid in cash. Interest and late fee are not calculated.">
-        <Tbl min={640} head={tax("Tax head")}
+        <Tbl cards min={640} head={tax("Tax head")}
           foot={<tfoot><tr><td>Tax to pay in cash</td><td className="r">{rs(s61.cash.igst)}</td><td className="r">{rs(s61.cash.cgst)}</td><td className="r">{rs(s61.cash.sgst)}</td></tr></tfoot>}>
           {r61.slice(0, 2).concat(r61.slice(3)).map(([l, v]) => <tr key={l}><td className="b">{l}</td><td className="r">{rs(v.igst)}</td><td className="r">{rs(v.cgst)}</td><td className="r">{rs(v.sgst)}</td></tr>)}
         </Tbl>

@@ -1,8 +1,9 @@
 "use client";
+import { useLeaveGuard } from "../../lib/leave-guard";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { computeTotals, r2, type PartyContext, type PartyListItem, type PurchaseOrder, type SalesItem } from "@dhagabook/shared";
-import { ApiError, api, sales } from "../../lib/api";
+import { ApiError, api, sales, settings } from "../../lib/api";
 import { purchaseOrders } from "../../lib/api-purchase";
 import { ItemBrowser, ItemSearch, itemSub } from "../../components/variant-picker";
 import { PartyPicker } from "../../components/party-picker";
@@ -24,7 +25,7 @@ export function PoForm({ edit }: { edit?: PurchaseOrder }) {
   const [vendor, setVendor] = useState<{ id: string; name: string } | null>(edit ? { id: edit.partyId, name: edit.partyName } : null);
   const [ctx, setCtx] = useState<PartyContext | null>(null);
   const [date, setDate] = useState(edit?.date ?? today());
-  const [expected, setExpected] = useState(edit?.expectedDate ?? "");
+  const [expected, setExpected] = useState(edit?.expectedDate ?? new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)); // a week from now unless told otherwise
   const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]);
   const [godownId, setGodown] = useState(edit?.godownId ?? "");
   const [note, setNote] = useState(edit?.note ?? "");
@@ -41,9 +42,14 @@ export function PoForm({ edit }: { edit?: PurchaseOrder }) {
   const add = (i: SalesItem) => setLines((l) => (l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: x.qty + 1 } : x)) : [...l, fromItem(i)]));
   const setQty = (i: SalesItem, n: number) => setLines((l) => (n <= 0 ? l.filter((x) => x.variantId !== i.variantId) : l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: n } : x)) : [...l, fromItem(i, n)]));
   const patch = (id: string, p: Partial<Line>) => setLines((l) => l.map((x) => (x.variantId === id ? { ...x, ...p } : x)));
-  const t = useMemo(() => computeTotals(lines, { book: "gst", intra: true }), [lines]);
+  const [companyState, setCompanyState] = useState<string | null>(null);
+  useEffect(() => { void settings.company(s.team.id).then((c) => setCompanyState(c.gstin ? c.gstin.slice(0, 2) : null), () => undefined); }, [s.team.id]);
+  // Another state means IGST, the shop's own state means CGST and SGST (same rule as the vendor bill).
+  const vState = ctx?.stateCode ?? (ctx?.gstin ? ctx.gstin.slice(0, 2) : null), intra = !vState || !companyState || vState === companyState;
+  const t = useMemo(() => computeTotals(lines, { book: "gst", intra }), [lines, intra]);
   const qty = lines.reduce((a, l) => a + l.qty, 0);
   const ready = !!vendor && lines.length > 0;
+  useLeaveGuard(!edit && lines.length > 0);
   const owe = ctx?.outstanding ?? 0;
 
   async function save(status: "draft" | "sent") {
@@ -97,9 +103,10 @@ export function PoForm({ edit }: { edit?: PurchaseOrder }) {
             </div>
           </Card>
           {ctx && <Card title={`${ctx.name} account`}><div className="sl-rows"><div className="tr"><span>You owe now</span><strong>{rupee(owe)}</strong></div></div></Card>}
-          <Card title="What happens next"><div className="sl-rows"><span>The order is sent to the vendor. Stock does not change yet.</span><span>When the goods arrive, press Receive and make bill on the order page.</span></div></Card>
+          <Card title="What happens next"><div className="sl-rows"><span>The order is saved, not sent. Send it to the vendor on WhatsApp from the order page. Stock does not change yet.</span><span>When the goods arrive, press Receive and make bill on the order page.</span></div></Card>
         </div>
       </div>
+      {!ready && <p className="sub" role="status" style={{ textAlign: "end", margin: "12px 0 0" }}>{!vendor ? "Choose the vendor to continue." : "Add at least one item to continue."}</p>}
       <div className="ph-a" style={{ justifyContent: "flex-end", marginTop: 20 }}>
         <Btn kind="secondary" disabled={!ready || busy} onClick={() => void save("draft")}>Save as draft</Btn>
         <Btn type="submit" busy={busy} disabled={!ready}>{edit ? "Save order" : "Place order"}</Btn>

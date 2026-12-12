@@ -112,9 +112,9 @@ describe("books stay apart (S7-AT-02, S7-TC-05)", () => {
     expect(r.status).toBe(201);
     expect((await bills(p, "gst"))[0]!.outstanding).toBe(1000);
     expect((await bills(p, "ch"))[0]!.outstanding).toBe(3000);
-    const gst = (await get<AgeingRow[]>("/reports/ageing?type=receivable&book=gst&asOf=2026-06-01")).body.find((x) => x.partyId === p)!;
+    const gst = (await get<AgeingRow[]>("/reports/ageing?type=receivable&book=gst&asOf=2099-01-01")).body.find((x) => x.partyId === p)!;
     expect(gst.total).toBe(1000);
-    const ch = (await get<AgeingRow[]>("/reports/ageing?type=receivable&book=ch&asOf=2026-06-01")).body.find((x) => x.partyId === p)!;
+    const ch = (await get<AgeingRow[]>("/reports/ageing?type=receivable&book=ch&asOf=2099-01-01")).body.find((x) => x.partyId === p)!;
     expect(ch.total).toBe(3000);
   });
 

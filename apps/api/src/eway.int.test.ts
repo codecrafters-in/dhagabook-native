@@ -1,3 +1,4 @@
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { gstinCheckChar, type EWayBillDetail, type EWayBillList, type EWayPartA } from "@dhagabook/shared";
 import { bootApi, type TestApi } from "./testing/api";
@@ -99,8 +100,9 @@ describe("e-way bill per invoice, pending until generated", () => {
     await call("POST", "/stock/adjust", { godownId: godown, lines: [{ variantId: svc.body.variants[0].id, qty: 10 }] });
     const onlySvc = await mkDoc([{ variantId: svc.body.variants[0].id, qty: 1, rate: 100, taxPct: 18 }]);
     expect((await texts(onlySvc))[0]).toMatch(/at least one line with goods/);
-    const bad = await call("POST", "/products", { designNo: "BD-1", name: "Odd", hsn: "520", sizeIds: [((await call("GET", "/masters/sizes")).body as { id: string }[])[0]!.id] });
+    const bad = await call("POST", "/products", { designNo: "BD-1", name: "Odd", hsn: "5208", sizeIds: [((await call("GET", "/masters/sizes")).body as { id: string }[])[0]!.id] });
     await call("POST", "/stock/adjust", { godownId: godown, lines: [{ variantId: bad.body.variants[0].id, qty: 10 }] });
+    { const c = new Client({ connectionString: process.env.TEST_ADMIN_URL }); await c.connect(); try { await c.query("UPDATE products SET hsn = '520' WHERE id = $1", [bad.body.id]); } finally { await c.end(); } } // an old product saved before HSN had to be 4, 6 or 8 digits
     expect(await texts(await mkDoc([{ variantId: bad.body.variants[0].id, qty: 1, rate: 100, taxPct: 5 }]))).toContain("Invalid HSN code (520) in item Odd: it has 4, 6 or 8 digits.");
     // cancelled invoice
     const d2 = await invoice(buyer, [{ variantId: v1, qty: 1, rate: 100, taxPct: 5 }]); const e2 = await make(d2);
@@ -132,7 +134,10 @@ describe("e-way bill per invoice, pending until generated", () => {
     d = (await get(id)).body;
     expect(d).toMatchObject({ status: "cancelled", cancelReason: 2, cancelRemarks: "Wrong vehicle", billNo: "291005551234" });
     expect((await call("POST", `/e-way-bills/${id}/cancel`, { reason: 2 })).status).toBe(400);
-    expect((await make(doc))).toBe(id);                                                          // still the one bill of this invoice
+    const fresh = await make(doc);                                                               // a cancelled bill is kept as history and a new one can be made
+    expect(fresh).not.toBe(id);
+    expect(await make(doc)).toBe(fresh);                                                         // but only one live bill per invoice
+    expect((await call("DELETE", `/e-way-bills/${fresh}`)).status).toBe(204);
     expect((await call("POST", `/e-way-bills/${id}/reset`)).status).toBe(200);
     d = (await get(id)).body;
     expect(d).toMatchObject({ status: "draft", billNo: "", ewayDate: null, validTill: null, cancelReason: null, cancelRemarks: "" });

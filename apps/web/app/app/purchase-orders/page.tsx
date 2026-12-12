@@ -12,7 +12,10 @@ import { useSession } from "../session";
 import { BulkDelete } from "../../components/delete-flow";
 import { FilterMenu, PERIODS, RowMenu, StatusChip, fmtDay, periodRange, useVendors, type Period, rupee } from "./bits";
 
-const TABS = [{ id: "all", label: "All" }, { id: "sent", label: "Ordered" }, { id: "part_received", label: "Part received" }, { id: "received", label: "Received" }];
+const TABS = [{ id: "all", label: "All" }, { id: "sent", label: "Ordered" }, { id: "part_received", label: "Part received" }, { id: "received", label: "Received" }, { id: "draft", label: "Drafts" }, { id: "cancelled", label: "Cancelled" }];
+
+/** Days past the expected date for an order that is still waiting for goods; 0 otherwise. */
+const lateDays = (r: PurchaseOrderItem) => (r.expectedDate && (r.status === "sent" || r.status === "part_received") ? Math.max(0, Math.floor((Date.now() - Date.parse(r.expectedDate)) / 86400000)) : 0);
 
 export default function PurchaseOrders() {
   const s = useSession();
@@ -70,7 +73,7 @@ export default function PurchaseOrders() {
             <tr key={r.id}>
               <td className="chkc"><input type="checkbox" aria-label="Select row" checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
               <td><Link className="num" href={`/app/purchase-orders/${r.id}`}>{r.number}</Link></td>
-              <td>{fmtDay(r.date)}</td><td>{r.partyName}</td><td>{fmtDay(r.expectedDate)}</td>
+              <td>{fmtDay(r.date)}</td><td>{r.partyName}</td><td>{lateDays(r) > 0 ? <span style={{ color: "#C0392B", fontWeight: 600 }}>{fmtDay(r.expectedDate)} · Late {lateDays(r)}d</span> : fmtDay(r.expectedDate) || "–"}</td>
               <td className="r">{r.qty.toLocaleString("en-IN")}</td><td className="r">{rupee(r.total)}</td><td><StatusChip status={r.status} /></td>
               <RowMenu items={[{ label: "Open", href: `/app/purchase-orders/${r.id}` }, canEdit && (r.status === "draft" || r.status === "sent") && { label: "Edit", href: `/app/purchase-orders/${r.id}/edit` }, canDel && r.status !== "cancelled" && { label: "Cancel order", href: `/app/purchase-orders/${r.id}?cancel=1` }]} />
             </tr>))}

@@ -59,7 +59,7 @@ export default function DebitNotes() {
           : pg.view.map((r) => (
             <tr key={r.id}>
               <td className="chkc"><input type="checkbox" aria-label="Select row" checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
-              <td><Link className="num" href={`/app/debit-notes/${r.id}`}>{r.number}</Link></td>
+              <td><Link className="num" href={`/app/debit-notes/${r.id}`}>{r.number}</Link>{r.status === "cancelled" && <> <span className="pill red">Cancelled</span></>}</td>
               <td>{fmtDay(r.date)}</td><td>{r.partyName}</td><td>{r.against ?? ""}</td><td>{r.note}</td><td className="r">{rupee(r.total)}</td>
               <RowMenu items={[{ label: "Open", href: `/app/debit-notes/${r.id}` }, { label: "Print", href: `/app/debit-notes/${r.id}?print=1` }, r.status !== "cancelled" && s.can("purchase", "delete") && "-", r.status !== "cancelled" && s.can("purchase", "delete") && { label: "Cancel debit note", danger: true, onClick: () => setCancel(r) }]} />
             </tr>))}

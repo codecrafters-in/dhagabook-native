@@ -5,6 +5,6 @@ import { SalesForm } from "../../../components/sales-form";
 
 function Inner() {
   const q = useSearchParams();
-  return <SalesForm kind="bill" draftId={q.get("draft")} editId={q.get("edit")} />;
+  return <SalesForm kind="bill" draftId={q.get("draft")} fromId={q.get("from")} editId={q.get("edit")} />;
 }
 export default function Page() { return <Suspense><Inner /></Suspense>; }

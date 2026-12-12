@@ -191,8 +191,11 @@ describe("CH rights (S2-AT-02, S2-TC-02, S2-UAT-02)", () => {
 describe("company and numbering (S2-TC-05, S2-AT-06)", () => {
   it("saves company details and validates GSTIN", async () => {
     expect((await api.call("PUT", `${T()}/company`, { token: owner.token, body: { legalName: "Tulsi Textiles", gstin: "bad" } })).status).toBe(400);
-    const ok = await api.call<{ legalName: string; gstin: string }>("PUT", `${T()}/company`, { token: owner.token, body: { legalName: "Tulsi Textiles", gstin: "24abcde1234f1z5" } });
-    expect(ok.body).toMatchObject({ legalName: "Tulsi Textiles", gstin: "24ABCDE1234F1Z5" });
+    const ok = await api.call<{ legalName: string; gstin: string }>("PUT", `${T()}/company`, { token: owner.token, body: { legalName: "Tulsi Textiles", gstin: "24abcde1234f1z6" } });
+    expect(ok.body).toMatchObject({ legalName: "Tulsi Textiles", gstin: "24ABCDE1234F1Z6" });
+    // right shape but wrong check character, and a state that does not match the number
+    expect((await api.call("PUT", `${T()}/company`, { token: owner.token, body: { legalName: "Tulsi Textiles", gstin: "24ABCDE1234F1Z5" } })).status).toBe(400);
+    expect((await api.call("PUT", `${T()}/company`, { token: owner.token, body: { legalName: "Tulsi Textiles", gstin: "24ABCDE1234F1Z6", state: "Maharashtra" } })).status).toBe(400);
   });
 
   it("numbers rise without gaps or repeats, keep rising, and reset only on 1 April", async () => {
@@ -273,5 +276,29 @@ describe("company, prefs, usage and users (settings screens)", () => {
     expect(r.body.users.find((u) => u.name === "Meena Joshi")).toMatchObject({ kind: "invite", status: "Invited", phone: "+91 98000 00000", godown: "Main shop", role: "salesperson" });
     expect(r.body.users[0]).toMatchObject({ role: "owner", godown: "All", status: "Active" });
     expect((await api.call("GET", `${T()}/users`, { token: members.salesperson!.token })).status).toBe(403);
+  });
+});
+
+describe("P1 settings fixes", () => {
+  it("Numbering lists every normal series, even ones never used yet", async () => {
+    const n = (await api.call<{ docType: string; book: string }[]>("GET", `${T()}/numbering`, { token: owner.token })).body;
+    for (const t of ["quotation", "bill", "debit_note", "payment", "challan"]) expect(n.some((x) => x.docType === t && x.book === "gst"), t).toBe(true);
+  });
+
+  it("the menu-parts switch is readable by the whole team and starts off for a new company", async () => {
+    const m = await api.call<Record<string, boolean>>("GET", `${T()}/modules`, { token: members.salesperson!.token });
+    expect(m.body).toEqual({ production: false, staff: false, crm: false, eInvoice: false });
+    expect((await api.call("PUT", `${T()}/prefs/modules`, { token: members.salesperson!.token, body: { production: true, staff: true, crm: true, eInvoice: true } })).status).toBe(403);
+    await api.call("PUT", `${T()}/prefs/modules`, { token: owner.token, body: { production: true, staff: false, crm: false, eInvoice: false } });
+    expect((await api.call<Record<string, boolean>>("GET", `${T()}/modules`, { token: members.staff!.token })).body.production).toBe(true);
+  });
+
+  it("a person can change their own name and mobile", async () => {
+    const r = await api.call<{ name: string; phone: string }>("PATCH", "/auth/me", { token: owner.token, body: { name: "Asha Shah", phone: "+91 98250 10009" } });
+    expect(r.body).toEqual({ name: "Asha Shah", phone: "+91 98250 10009" });
+    const me = await api.call<{ name: string; phone: string }>("GET", "/auth/me", { token: owner.token });
+    expect(me.body).toMatchObject({ name: "Asha Shah", phone: "+91 98250 10009" });
+    expect((await api.call("PATCH", "/auth/me", { token: owner.token, body: { name: "", phone: "" } })).status).toBe(400);
+    expect((await api.call("PATCH", "/auth/me", { token: owner.token, body: { name: "A", phone: "abc" } })).status).toBe(400);
   });
 });

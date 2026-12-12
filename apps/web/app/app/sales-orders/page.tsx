@@ -9,7 +9,7 @@ import { CancelDialog } from "../../components/cancel-dialog";
 import { RowMenu, fmtDay, rs } from "../../components/sales-bits";
 import { useSession } from "../session";
 
-const state = (d: SalesDocItem): [string, string] => d.status === "cancelled" ? ["red", "Cancelled"] : d.fulfil === "delivered" ? ["green", "Delivered"] : d.fulfil === "ready" ? ["blue", "Ready to ship"] : ["yellow", "Confirmed"];
+const state = (d: SalesDocItem): [string, string] => d.status === "cancelled" ? ["red", "Cancelled"] : d.fulfil === "delivered" ? ["green", "Delivered"] : d.fulfil === "ready" ? ["blue", "Ready to ship"] : ["yellow", "To pack"];
 
 export default function SalesOrders() {
   const s = useSession();

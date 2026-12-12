@@ -23,10 +23,11 @@ export function Godowns() {
         <Tbl head={[{ label: "Name" }, { label: "Type" }, { label: "City" }, { label: "In charge" }, { label: "Stock value" }, { label: "Status" }, { label: "" }]} min={720}>
           {(m.items ?? []).map((g) => (
             <tr key={g.id}><td className="b">{g.name}</td><td>{KINDS[g.kind as keyof typeof KINDS] ?? String(g.kind)}</td><td>{String(g.city || "-")}</td><td>{String(g.inCharge || "-")}</td><td>{rupees(m.usage[g.id] ?? 0)}</td><td><Chip tone="green">Active</Chip></td>
-              <td className="r">{m.canDelete && <Btn kind="danger" className="sm" aria-label={`Delete ${g.name}`} onClick={() => void m.remove(g.id)}>Delete</Btn>}</td></tr>
+              <td className="r">{m.canDelete && <Btn kind="danger" className="sm" aria-label={`Delete ${g.name}`} disabled={(m.usage[g.id] ?? 0) > 0} title={(m.usage[g.id] ?? 0) > 0 ? "Move the stock out of this godown first" : undefined} onClick={() => void m.remove(g.id)}>Delete</Btn>}</td></tr>
           ))}
         </Tbl>
         {m.items?.length === 0 && <p className="empty">No godowns yet.</p>}
+        {(m.items ?? []).some((g) => (m.usage[g.id] ?? 0) > 0) && <p className="hint">A godown that still holds stock cannot be deleted: move the stock to another godown first.</p>}
       </Card>
       {open && (
         <Modal title="Add godown or shop" onClose={close} footer={<><Btn kind="secondary" onClick={close}>Cancel</Btn>

@@ -13,7 +13,7 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const ListQuery = z.object({
   kind: z.enum(["quotation", "order", "invoice", "credit_note", "bill", "debit_note"]).optional(), status: z.string().max(20).optional(), state: z.enum(["open", "won", "expired", "to_pack", "ready", "delivered"]).optional(),
   partyId: z.string().uuid().optional(), agentId: z.union([z.string().uuid(), z.literal("none")]).optional(), q: z.string().trim().max(60).optional(), from: day.optional(), to: day.optional(),
-  book: z.enum(["gst", "ch"]).optional(), pay: z.enum(["unpaid", "paid", "part"]).optional(), einv: z.literal("pending").optional(), cursor: z.string().max(500).optional(), limit: z.coerce.number().int().min(1).max(100).default(30),
+  book: z.enum(["gst", "ch"]).optional(), pay: z.enum(["unpaid", "paid", "part", "overdue"]).optional(), einv: z.literal("pending").optional(), cursor: z.string().max(500).optional(), limit: z.coerce.number().int().min(1).max(100).default(30),
 });
 const PurchaseListQuery = ListQuery.extend({ kind: z.enum(["bill", "debit_note"]).default("bill") });
 const SummaryQuery = z.object({ book: z.enum(["gst", "ch"]).default("gst") });

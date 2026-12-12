@@ -14,6 +14,8 @@ const config: NextConfig = {
   poweredByHeader: false,
   async redirects() {
     return [
+      // The test mailbox reads a dev-only API route; it has no place on a live site.
+      ...(process.env.NODE_ENV === "production" && !process.env.NEXT_PUBLIC_DEV_MAILBOX ? [{ source: "/mailbox", destination: "/login", permanent: false }] : []),
       { source: "/app/online-store", destination: "/app", permanent: false },
       { source: "/app/e-invoice/generate", destination: "/app/e-invoice", permanent: false },
     ];

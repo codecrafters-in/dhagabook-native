@@ -14,7 +14,8 @@ export const uqc = (name: string, code = ""): string => {
 };
 /** The 2-digit state code a document is supplied to: its own place of supply first, then the customer's state, then the state in their GSTIN. */
 const posCode = (d: { place: string | null; state: string | null; gstin: string }): string => String((d.place && /^\d\d/.test(d.place) ? d.place : d.state || (d.gstin ? d.gstin.slice(0, 2) : "")) || "").slice(0, 2);
-const place = (d: { place: string | null; state: string | null; gstin: string }) => { const c = posCode(d); return c ? (GST_STATES[c] ? `${c}-${GST_STATES[c]}` : c) : "Not set"; };
+/** Place of supply for reports. A bill with no place at all is a counter sale in the seller's own state (the rule when the buyer's location is not known), so it is shown as that state, never as "Not set". */
+const place = (d: { place: string | null; state: string | null; gstin: string }, seller = "") => { const c = posCode(d) || seller; return c ? (GST_STATES[c] ? `${c}-${GST_STATES[c]}` : c) : "Not set"; };
 /** Inter-state sale to an unregistered buyer above Rs 2.5 lakh: reported one invoice at a time (B2CL), not rolled into the small-supply table. */
 export const B2CL_LIMIT = 250_000;
 export const isB2cl = (d: { kind: string; gstin: string; total: number; place: string | null; state: string | null }, seller: string): boolean => d.kind === "invoice" && !d.gstin && !!seller && total2(d) > B2CL_LIMIT && !!posCode(d) && posCode(d) !== seller;
@@ -78,7 +79,7 @@ export class ReportsGstService {
       r.invoices++; r.taxable = r2(r.taxable + d.subtotal); r.igst = r2(r.igst + d.igst); r.cgst = r2(r.cgst + d.cgst); r.sgst = r2(r.sgst + d.sgst); b2bMap.set(d.gstin, r);
     }
     const noGstin = new Set(inv.filter((x) => !x.gstin && !b2clIds.has(x.id)).map((x) => x.id));
-    const placeOf = new Map(inv.map((d) => [d.id, place(d)]));
+    const placeOf = new Map(inv.map((d) => [d.id, place(d, seller)]));
     const b2cMap = new Map<string, Gstr1B2cRow>(), seen = new Set<string>(), b2cDocs = new Set<string>();
     for (const l of lines.filter((x) => noGstin.has(x.doc_id))) {
       b2cDocs.add(l.doc_id); const pl = placeOf.get(l.doc_id)!, k = `${pl}|${l.tax_pct}|${l.inter ? "inter" : "intra"}`, s = this.split(l);
@@ -96,7 +97,7 @@ export class ReportsGstService {
       const pc = posCode(d), tax = d.cgst + d.sgst + d.igst;
       if (!pc || tax === 0) continue;
       const kind = d.kind === "credit_note" ? "Credit note" : "Invoice";
-      if (pc !== seller && d.igst === 0) issues.push({ ref: d.number, href: d.kind === "invoice" ? "/app/invoices" : "/app/credit-notes", title: `${kind} ${d.number} is for ${place(d)} but charges CGST and SGST`, hint: "Another state must be charged IGST. Cancel it and make it again, with the place of supply set." });
+      if (pc !== seller && d.igst === 0) issues.push({ ref: d.number, href: d.kind === "invoice" ? "/app/invoices" : "/app/credit-notes", title: `${kind} ${d.number} is for ${place(d, seller)} but charges CGST and SGST`, hint: "Another state must be charged IGST. Cancel it and make it again, with the place of supply set." });
       else if (pc === seller && d.igst !== 0) issues.push({ ref: d.number, href: d.kind === "invoice" ? "/app/invoices" : "/app/credit-notes", title: `${kind} ${d.number} is for your own state but charges IGST`, hint: "Your own state must be charged CGST and SGST. Cancel it and make it again." });
     }
 
@@ -106,10 +107,10 @@ export class ReportsGstService {
     return {
       month, due: due0(month), taxable: sum("subtotal"), tax: r2(sum("igst") + sum("cgst") + sum("sgst")), igst: sum("igst"), cgst: sum("cgst"), sgst: sum("sgst"), invoiceCount: inv.length, b2cInvoices: b2cDocs.size, issues,
       b2b: [...b2bMap.values()].sort((a, b) => b.taxable - a.taxable),
-      b2cl: b2cl.map((d): Gstr1B2clRow => ({ number: d.number, date: d.date, party: d.party, place: place(d), taxable: d.subtotal, igst: d.igst, total: d.total })),
+      b2cl: b2cl.map((d): Gstr1B2clRow => ({ number: d.number, date: d.date, party: d.party, place: place(d, seller), taxable: d.subtotal, igst: d.igst, total: d.total })),
       b2c: [...b2cMap.values()].sort((a, b) => a.place.localeCompare(b.place) || a.rate - b.rate || a.head.localeCompare(b.head)),
       creditNotes, hsn: this.hsnRows(hsnLines), documents: [...docOf("invoice", "Invoices for outward supply"), ...docOf("credit_note", "Credit notes")],
-      invoices: inv.map((d) => ({ number: d.number, date: d.date, party: d.party, gstin: d.gstin, place: place(d), taxable: d.subtotal, igst: d.igst, cgst: d.cgst, sgst: d.sgst, total: d.total })),
+      invoices: inv.map((d) => ({ number: d.number, date: d.date, party: d.party, gstin: d.gstin, place: place(d, seller), taxable: d.subtotal, igst: d.igst, cgst: d.cgst, sgst: d.sgst, total: d.total })),
     };
   }
 

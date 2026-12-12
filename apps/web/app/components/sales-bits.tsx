@@ -9,18 +9,11 @@ import { useSession } from "../app/session";
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** 2026-12-06 -> "06 Dec" (list date); with year -> "06 Dec 2026" (form and invoice date). */
 export const fmtDay = (iso: string | null | undefined, year = false) => (iso ? `${iso.slice(8, 10)} ${MON[Number(iso.slice(5, 7)) - 1] ?? ""}${year ? ` ${iso.slice(0, 4)}` : ""}` : "");
-export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+import { ymd } from "../lib/ymd";
+export { ymd };
 export const addDays = (iso: string, n: number) => ymd(new Date(Date.parse(`${iso}T00:00:00`) + n * 86400000));
 
-export type Period = "month" | "last" | "year" | "all";
-export const PERIODS: { id: Period; label: string }[] = [{ id: "month", label: "This month" }, { id: "last", label: "Last month" }, { id: "year", label: "This financial year" }, { id: "all", label: "All time" }];
-export function periodRange(p: Period, now = new Date()): { from?: string; to?: string } {
-  const y = now.getFullYear(), m = now.getMonth();
-  if (p === "month") return { from: ymd(new Date(y, m, 1)), to: ymd(new Date(y, m + 1, 0)) };
-  if (p === "last") return { from: ymd(new Date(y, m - 1, 1)), to: ymd(new Date(y, m, 0)) };
-  if (p === "year") { const s = m >= 3 ? y : y - 1; return { from: `${s}-04-01`, to: `${s + 1}-03-31` }; }
-  return {};
-}
+export { PERIODS, PERIODS_CUSTOM, periodRange, type Period } from "../lib/period";
 
 /** A toolbar button that opens a small list of choices (the design's "This month", "All customers"). */
 export function FilterMenu({ label, value, options, onChange }: { label: string; value: string; options: { id: string; label: string }[]; onChange: (v: string) => void }) {

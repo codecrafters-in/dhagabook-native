@@ -55,7 +55,7 @@ export default function Attendance() {
     const next = CYCLE[(CYCLE.indexOf((cur || "") as (typeof CYCLE)[number]) + 1) % CYCLE.length]!;
     try { await hr.mark(s.team.id, { employeeId: id, date: `${month}-${String(d).padStart(2, "0")}`, mark: next || null }); await reload(); } catch (e) { setErr(errMsg(e)); }
   };
-  const markToday = async () => { try { const r = await hr.markToday(s.team.id); setInfo(r.marked === 0 ? "Everyone is already marked for today. Tap a name below to change one." : `${r.marked} marked present.`); setMonth(thisMonth()); await reload(); } catch (e) { setErr(errMsg(e)); } };
+  const markToday = async () => { const un = (board.data ?? []).filter((e) => !e.mark && e.status !== "leave"); if (un.length && !window.confirm(`Mark ${un.length} ${un.length === 1 ? "person" : "people"} present for today?\n\n${un.map((e) => e.name).join(", ")}\n\nYou can change any of them afterwards.`)) return; try { const r = await hr.markToday(s.team.id); setInfo(r.marked === 0 ? "Everyone is already marked for today. Tap a name below to change one." : `${r.marked} marked present.`); setMonth(thisMonth()); await reload(); } catch (e) { setErr(errMsg(e)); } };
   const today = todayIso(), dayNo = month === today.slice(0, 7) ? +today.slice(8, 10) : month > today.slice(0, 7) ? 0 : 99;
   const setToday = async (id: string, mark: string) => { try { await hr.mark(s.team.id, { employeeId: id, date: today, mark }); await reload(); await board.reload(); } catch (e) { setErr(errMsg(e)); } };
   const days = Array.from({ length: g?.days ?? 0 }, (_, i) => i + 1);
@@ -69,10 +69,10 @@ export default function Attendance() {
       {board.data && board.data.length > 0 && month === today.slice(0, 7) && (
         <Card title="Today" sub="Who is in, on a break or gone home. Employees with a login punch themselves; you can still set anyone by hand.">
           <ul className="att-today" aria-label="Today">
-            {(board.data ?? []).map((e) => { const m = e.mark; return (
+            {[...(board.data ?? [])].sort((a, b) => Number(!!a.mark) - Number(!!b.mark)).map((e) => { const m = e.mark; return (
               <li key={e.id}>
                 <span className="att-who">{e.inPhoto ? <button type="button" className="att-face" aria-label={`See ${e.name}'s photo`} onClick={() => setFaces(e)}><img src={e.inPhoto} alt="" /></button> : <span className="att-face none" aria-hidden="true">{e.name.slice(0, 1)}</span>}<span><b>{e.name}</b>
-                  <span className="sub" style={{ display: "block" }}>{e.status === "working" ? `In since ${e.inAt}` : e.status === "on_break" ? `On a break (in ${e.inAt})` : e.status === "out" ? `${e.inAt} to ${e.outAt} · break ${hrs(e.breakMin)} · worked ${hrs(e.workedMin)}` : e.status === "leave" ? "On leave" : e.hasLogin ? "Has not punched in" : "Marked by you"}{e.shiftMin > 0 && (e.status === "working" || e.status === "out") ? ` · shift ${hrs(e.shiftMin)}` : ""}{e.fixedBreakMin > 0 && e.status === "working" ? ` · break ${hrs(e.fixedBreakMin)} fixed` : ""}</span></span></span>
+                  <span className="sub" style={{ display: "block" }}>{e.status === "working" ? `In since ${e.inAt}` : e.status === "on_break" ? `On a break (in ${e.inAt})` : e.status === "out" ? `${e.inAt} to ${e.outAt} · break ${hrs(e.breakMin)} · worked ${hrs(e.workedMin)}` : e.status === "leave" ? "On leave" : m === "L" ? "Leave marked by you: unpaid unless an approved leave request covers it" : m ? `${NAME[m]} (marked by you)` : e.hasLogin ? "Has not punched in" : "Not marked yet"}{e.shiftMin > 0 && (e.status === "working" || e.status === "out") ? ` · shift ${hrs(e.shiftMin)}` : ""}{e.fixedBreakMin > 0 && e.status === "working" ? ` · break ${hrs(e.fixedBreakMin)} fixed` : ""}</span></span></span>
                 <span className="att-btns" role="group" aria-label={`${e.name} today`}>
                   {(["P", "A", "L"] as const).map((k) => <button key={k} type="button" className={`att-b ${k}${m === k ? " on" : ""}`} aria-pressed={m === k} disabled={!can} onClick={() => void setToday(e.id, m === k ? "" : k)}>{k === "P" ? "Present" : k === "A" ? "Absent" : "Leave"}</button>)}
                 </span></li>); })}
@@ -80,22 +80,22 @@ export default function Attendance() {
         </Card>
       )}
       {faces && <Faces e={faces} onClose={() => setFaces(null)} />}
-      {s.can("team", "create") && <LinkCard />}
       <Card>
         {g && g.employees.length === 0 ? <Empty>No working employees yet. Add them under Employees.</Empty> : g && (
-          <div className="tw" tabIndex={0}>
+          <div className="tw" tabIndex={0} ref={(el) => { if (el && month === thisMonth() && el.dataset.scrolled !== month) { el.dataset.scrolled = month; const th = el.querySelector<HTMLElement>(`thead th:nth-child(${dayNo + 1})`); if (th) el.scrollLeft = Math.max(0, th.offsetLeft - el.clientWidth / 2); } }}>
             <table className="tb xt-att" style={{ minWidth: 1100 }}>
-              <thead><tr><th>Name</th>{days.map((d) => <th key={d}>{d}</th>)}<th className="r">Days</th></tr></thead>
+              <thead><tr><th style={{ position: "sticky", left: 0, background: "var(--surface, #fff)", zIndex: 1 }}>Name</th>{days.map((d) => <th key={d}>{d}</th>)}<th className="r" style={{ position: "sticky", right: 0, background: "var(--surface, #fff)" }} title="Present days plus weekly offs: the days that are paid">Paid days</th></tr></thead>
               <tbody>{g.employees.map((e) => (
-                <tr key={e.id}><td className="b">{e.name}</td>
+                <tr key={e.id}><td className="b" style={{ position: "sticky", left: 0, background: "var(--surface, #fff)", zIndex: 1 }}>{e.name}</td>
                   {days.map((d) => { const m = e.marks[String(d)] ?? ""; return <td key={d}><button type="button" className={`xt-mk ${m}`} disabled={!can || d > dayNo} aria-label={`${e.name}, ${d} ${monthName(month)}: ${NAME[m]}`} onClick={() => void click(e.id, d, m)}>{m || "·"}</button></td>; })}
-                  <td className="r b">{e.total}</td></tr>
+                  <td className="r b" style={{ position: "sticky", right: 0, background: "var(--surface, #fff)" }}>{e.total}</td></tr>
               ))}</tbody>
             </table>
           </div>
         )}
         <div className="xt-legend"><span><span className="xt-mk P">P</span>Present</span><span><span className="xt-mk L">L</span>Leave</span><span><span className="xt-mk W">W</span>Weekly off</span><span><span className="xt-mk A">A</span>Absent</span><span>Tap a day to change it.</span></div>
       </Card>
+      {s.can("team", "create") && <LinkCard />}
     </>
   );
 }

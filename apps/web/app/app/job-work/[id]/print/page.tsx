@@ -38,12 +38,12 @@ function Challan() {
           </div>
           <div className="two2">
             <div className="col2"><span className="k">JOB WORKER</span><strong>{jw.party}</strong><span>{[party?.address, party?.city].filter(Boolean).join(", ")}</span><span>{[party?.gstin && `GSTIN ${party.gstin}`, party?.phone && `Phone ${party.phone}`].filter(Boolean).join(" · ")}</span></div>
-            <div className="col2"><span className="k">WORK</span><strong>{jw.workType}</strong>{jw.note && <span>{jw.note}</span>}</div>
+            <div className="col2"><span className="k">WORK</span><strong>{jw.workType}</strong><span>Purpose: {jw.workType}, goods to be returned</span>{jw.vehicleNo && <span>Vehicle {jw.vehicleNo}</span>}{jw.note && <span>{jw.note}</span>}</div>
           </div>
           <div className="tw">
             <table className="tb" style={{ minWidth: 420 }}>
-              <thead><tr><th>Item sent</th><th className="r">Qty sent ({jw.materialUnit || "m"})</th><th className="r">Received so far ({jw.materialUnit || "m"})</th><th className="r">Balance with worker ({jw.materialUnit || "m"})</th></tr></thead>
-              <tbody><tr><td>{material}</td><td className="r">{jw.sentM}</td><td className="r">{jw.receivedM}</td><td className="r">{Math.max(Math.round((jw.sentM - jw.receivedM) * 100) / 100, 0)}</td></tr></tbody>
+              <thead><tr><th>Item sent</th><th className="r">Qty sent ({jw.materialUnit || "m"})</th><th className="r">Received so far ({jw.materialUnit || "m"})</th><th>HSN</th><th className="r">Approx. value</th><th className="r">Balance with worker ({jw.materialUnit || "m"})</th></tr></thead>
+              <tbody><tr><td>{material}</td><td className="r">{jw.sentM}</td><td className="r">{jw.receivedM}</td><td>{jw.hsn}</td><td className="r">{jw.value > 0 ? `₹${jw.value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : ""}</td><td className="r">{jw.balanceM}</td></tr></tbody>
             </table>
           </div>
           {jw.outputLabel && <p style={{ margin: "8px 0" }}>Finished item expected: <strong>{jw.outputLabel}</strong></p>}

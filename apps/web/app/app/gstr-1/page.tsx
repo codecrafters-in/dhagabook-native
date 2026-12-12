@@ -7,7 +7,7 @@ import { gst } from "../../lib/ext-api";
 import { useSession } from "../session";
 import { Err, MonthPick, dmy, downloadJson, errMsg, exportRows, monthName, rs, thisMonth, useLoad } from "../_ext/ui";
 
-const mask = (g: string) => (g ? `${g.slice(0, 2)} •••••••••• ${g.slice(-3)}` : "No GSTIN");
+const mask = (g: string) => g || "No GSTIN";
 type Tab = "b2b" | "b2cl" | "b2c" | "cn" | "hsn" | "docs";
 
 export default function Gstr1() {
@@ -36,13 +36,12 @@ export default function Gstr1() {
         <Btn kind="secondary" icon="download" onClick={() => void json()} disabled={!g}>Download JSON</Btn>
         <Btn kind="secondary" icon="download" onClick={csv} disabled={!g}>Download CSV</Btn>
         <Btn kind="secondary" icon="print" onClick={() => { setSheet(true); setTimeout(() => { window.print(); setSheet(false); }, 150); }} disabled={!g}>Print filing sheet</Btn>
-        <Btn icon="check" disabled title="Filing on the GST portal needs a GSP provider, which is not connected">Mark as filed</Btn>
         <span className="hint" style={{ flexBasis: "100%" }}>Filing from here needs a GST provider connection, which is not set up. Download the JSON and upload it on the GST portal.</span>
       </PageHead>
       <Err>{error ?? err}</Err>
       <div className="kpis fs-hide">
-        <Kpi tone="green" label="Taxable value" value={rs(g?.taxable ?? 0)} note={`${g?.invoiceCount ?? 0} invoices`} testId="g1-taxable" />
-        <Kpi tone="blue" label="Tax" value={rs(g?.tax ?? 0)} note={`IGST ${rs(g?.igst ?? 0)} · CGST/SGST ${rs((g?.cgst ?? 0) + (g?.sgst ?? 0))}`} testId="g1-tax" />
+        <Kpi tone="green" label="Invoices, before credit notes" value={rs(g?.taxable ?? 0)} note={`${g?.invoiceCount ?? 0} invoices · after credit notes ${rs(r2((g?.taxable ?? 0) - (g?.creditNotes ?? []).reduce((a, n) => a + n.taxable, 0)))} (same as GSTR-3B)`} testId="g1-taxable" />
+        <Kpi tone="blue" label="Tax, before credit notes" value={rs(g?.tax ?? 0)} note={`IGST ${rs(g?.igst ?? 0)} · CGST/SGST ${rs((g?.cgst ?? 0) + (g?.sgst ?? 0))} · after credit notes ${rs(r2((g?.tax ?? 0) - (g?.creditNotes ?? []).reduce((a, n) => a + n.igst + n.cgst + n.sgst, 0)))}`} testId="g1-tax" />
         <Kpi tone="orange" label="To fix" value={g?.issues.length ?? 0} note="before filing" />
       </div>
       {g && g.issues.length > 0 && (

@@ -15,7 +15,7 @@ export default function Categories() {
   const s = useSession();
   const tid = s.team.id;
   const [cats, setCats] = useState<CategoryRow[] | null>(null), [colours, setColours] = useState<MasterItem[]>([]), [sizes, setSizes] = useState<MasterItem[]>([]), [groups, setGroups] = useState<OptionGroup[]>([]);
-  const [taxes, setTaxes] = useState<MasterItem[]>([]);
+  const [taxes, setTaxes] = useState<MasterItem[]>([]), [total, setTotal] = useState<number | null>(null);
   const [modal, setModal] = useState<"category" | "option" | null>(null);
   const [error, setError] = useState<string>(), [done, setDone] = useState<string>();
   const canCreate = s.can("products", "create"), canEdit = s.can("products", "edit");
@@ -23,6 +23,7 @@ export default function Categories() {
   const load = useCallback(async () => {
     try {
       const [c, co, sz, g, t] = await Promise.all([catalog.categories(tid), settings.masters(tid, "colours"), settings.masters(tid, "sizes"), catalog.optionGroups(tid), settings.masters(tid, "taxes").catch(() => [])]);
+      void catalog.list(tid, { limit: "1" }).then((p) => setTotal(p.total), () => undefined);
       setCats(c); setColours(co); setSizes(sz); setGroups(g); setTaxes(t);
     } catch (e) { setError(e instanceof ApiError ? e.message : "Could not load categories."); }
   }, [tid]);
@@ -41,7 +42,13 @@ export default function Categories() {
   const totalProducts = tree.reduce((n, c) => n + c.products, 0);
   const row = (c: CategoryRow, depth: number): React.ReactNode => (
     <div key={c.id} style={{ display: "contents" }}>
-      <Link className="crow" href={`/app/products?category=${c.id}`} style={{ paddingInlineStart: 12 + depth * 20 }}><span>{c.name}</span><span className="muted">{c.products}</span></Link>
+      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        <Link className="crow" href={`/app/products?category=${c.id}`} style={{ paddingInlineStart: 12 + depth * 20, flex: 1 }}><span>{c.name}</span><span className="muted">{c.products}</span></Link>
+        {canEdit && <>
+          <button type="button" className="lnk" aria-label={`Rename ${c.name}`} onClick={() => { const n = window.prompt("New name for this category", c.name)?.trim(); if (n && n !== c.name) void guard(() => catalog.updateCategory(tid, c.id, { name: n })); }}>Rename</button>
+          <button type="button" className="lnk" aria-label={`Remove ${c.name}`} title={c.products > 0 || kids(c.id).length > 0 ? "Move its products to another category first" : undefined} disabled={c.products > 0 || kids(c.id).length > 0}
+            onClick={() => { if (window.confirm(`Remove the category ${c.name}?`)) void guard(() => catalog.updateCategory(tid, c.id, { archived: true })); }}>Remove</button></>}
+      </div>
       {kids(c.id).map((k) => row(k, depth + 1))}
     </div>
   );
@@ -57,7 +64,8 @@ export default function Categories() {
         <Card title="Categories">
           {cats === null ? <SkelBlock /> : (
             <div className="clist">
-              <Link className="crow on" href="/app/products"><span>All products</span><span>{totalProducts}</span></Link>
+              <Link className="crow on" href="/app/products"><span>All products</span><span>{total ?? totalProducts}</span></Link>
+              {total !== null && total > totalProducts && <div className="crow" style={{ paddingInlineStart: 12 }}><span>Without a category</span><span className="muted">{total - totalProducts}</span></div>}
               {tree.map((c) => row(c, 1))}
               {tree.length === 0 && <Empty>No categories yet.</Empty>}
             </div>

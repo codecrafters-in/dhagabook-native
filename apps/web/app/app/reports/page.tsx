@@ -8,11 +8,17 @@ const R = "/app/reports";
 type Item = { name: string; desc: string; href: string; icon: IconName };
 const GROUPS: { title: string; items: Item[] }[] = [
   { title: "Sales", items: [
+    { name: "Sales register", desc: "Every invoice with GSTIN, taxable value and GST", href: `${R}/register?side=sales`, icon: "receipt" },
     { name: "Sales by party", desc: "Who bought the most, before GST", href: `${R}/sales-by?kind=party`, icon: "users" },
     { name: "Sales by agent", desc: "What each agent brought in", href: `${R}/sales-by?kind=agent`, icon: "staff" },
     { name: "Sales by design and color", desc: "Which designs and colors sell best", href: `${R}/design`, icon: "chart" },
   ] },
-  { title: "Purchase", items: [{ name: "Purchase by vendor", desc: "Who you bought from, before GST", href: `${R}/sales-by?kind=vendor`, icon: "cart" }] },
+  { title: "Purchase", items: [{ name: "Purchase register", desc: "Every vendor bill with GSTIN, taxable value and input GST", href: `${R}/register?side=purchase`, icon: "receipt" }, { name: "Purchase by vendor", desc: "Who you bought from, before GST", href: `${R}/sales-by?kind=vendor`, icon: "cart" }] },
+  { title: "GST returns", items: [
+    { name: "GSTR-1", desc: "Sales for the month, ready to upload", href: "/app/gstr-1", icon: "receipt" },
+    { name: "GSTR-3B", desc: "Tax to pay and input credit", href: "/app/gstr-3b", icon: "receipt" },
+    { name: "HSN summary", desc: "Goods sold by HSN code", href: "/app/hsn-summary", icon: "receipt" },
+  ] },
   { title: "Stock", items: [
     { name: "Stock summary", desc: "What is on hand, by category", href: `${R}/stock`, icon: "box" },
     { name: "Low stock", desc: "Items that need re-ordering", href: "/app/stock?low=1", icon: "layers" },

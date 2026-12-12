@@ -26,7 +26,8 @@ export default function Followups() {
     const now = new Date(), t0 = day(now), wk = day(new Date(now.getTime() + 7 * 86400_000));
     return rows.filter((r) => { const d = day(new Date(r.dueAt)); return (tab === "today" ? d === t0 : tab === "week" ? d >= t0 && d <= wk : d < t0) && (!owner || r.ownerName === owner) && (!q || `${r.partyName} ${r.about}`.toLowerCase().includes(q.toLowerCase())); });
   }, [rows, tab, owner, q]);
-  const done = async (r: FollowupRow) => { try { await crm.setFollowup(s.team.id, r.id, { done: true }); await reload(); } catch (e) { setErr(errMsg(e)); } };
+  const [undo, setUndo] = useState<FollowupRow | null>(null);
+  const done = async (r: FollowupRow) => { try { await crm.setFollowup(s.team.id, r.id, { done: true }); setUndo(r); setTimeout(() => setUndo((u) => (u?.id === r.id ? null : u)), 8000); await reload(); } catch (e) { setErr(errMsg(e)); } };
   return (
     <>
       <PageHead title="Follow-ups" sub="Calls and payment reminders due">{s.can("crm", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>Add follow-up</Btn>}</PageHead>
@@ -50,13 +51,14 @@ export default function Followups() {
         </Tbl>
       )}
       </>}
+      {undo && <p role="status" style={{ position: "fixed", insetInline: 0, bottom: 20, margin: "0 auto", width: "fit-content", background: "#16302A", color: "#fff", padding: "8px 16px", borderRadius: 999, zIndex: 60 }}>Marked done. <button type="button" className="lnk" style={{ color: "#fff", textDecoration: "underline" }} onClick={() => { const u = undo; setUndo(null); void crm.setFollowup(s.team.id, u.id, { done: false }).then(() => reload()); }}>Undo</button></p>}
       {del && <ConfirmDelete title="Delete this follow-up?" text={`${del.partyName}: ${del.about || "follow-up"}. It is removed from the list.`} onClose={() => setDel(null)} onConfirm={async () => { await crm.deleteFollowup(s.team.id, del.id); setDel(null); await reload(); }} />}
       {edit && <FuForm row={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}
     </>
   );
 }
 
-type PartyHit = { name: string; sub: string; tag: string };
+type PartyHit = { name: string; sub: string; tag: string; leadId?: string };
 function FuForm({ row, onClose, onSaved }: { row?: FollowupRow; onClose: () => void; onSaved: () => void }) {
   const s = useSession();
   const leads = useLoad(() => crm.leads(s.team.id), [s.team.id]);
@@ -70,9 +72,9 @@ function FuForm({ row, onClose, onSaved }: { row?: FollowupRow; onClose: () => v
   return (
     <Modal title={row ? "Edit follow-up" : "Add follow-up"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
       <div className="fgrid">
-        <Pick<PartyHit> label="Party" value={f.partyName} placeholder="Type a customer or lead name" onText={(t) => setF((x) => ({ ...x, partyName: t }))} onPick={(h) => setF((x) => ({ ...x, partyName: h.name }))}
+        <Pick<PartyHit> label="Party" value={f.partyName} placeholder="Type a customer or lead name" onText={(t) => setF((x) => ({ ...x, partyName: t }))} onPick={(h) => setF((x) => ({ ...x, partyName: h.name, leadId: h.leadId ?? "" }))}
           text={(h) => <><span className="pk-main"><span className="pk-name">{h.name}</span>{h.sub && <span className="pk-sub">{h.sub}</span>}</span><span className="pk-tag">{h.tag}</span></>}
-          load={async (t, sig) => { const k = t.trim().toLowerCase(); const ps: PartyHit[] = (await parties.list(s.team.id, { q: t.trim() }, sig)).items.map((p) => ({ name: p.name, sub: [p.phone, p.city].filter(Boolean).join(" · "), tag: p.kinds.includes("customer") ? "Customer" : p.kinds.includes("vendor") ? "Vendor" : "Party" })); const ls: PartyHit[] = (leads.data ?? []).filter((l) => !k || l.name.toLowerCase().includes(k)).map((l) => ({ name: l.name, sub: "", tag: "Lead" })); const seen = new Set<string>(); return [...ps, ...ls].filter((h) => !seen.has(h.name) && seen.add(h.name)).slice(0, 12); }} />
+          load={async (t, sig) => { const k = t.trim().toLowerCase(); const ps: PartyHit[] = (await parties.list(s.team.id, { q: t.trim() }, sig)).items.map((p) => ({ name: p.name, sub: [p.phone, p.city].filter(Boolean).join(" · "), tag: p.kinds.includes("customer") ? "Customer" : p.kinds.includes("vendor") ? "Vendor" : "Party" })); const ls: PartyHit[] = (leads.data ?? []).filter((l) => !k || l.name.toLowerCase().includes(k)).map((l) => ({ name: l.name, sub: "", tag: "Lead", leadId: l.id })); const seen = new Set<string>(); return [...ps, ...ls].filter((h) => !seen.has(h.name) && seen.add(h.name)).slice(0, 12); }} />
         <Sel label="Lead" value={f.leadId} onChange={(e) => { const l = leads.data?.find((x) => x.id === e.target.value); setF({ ...f, leadId: e.target.value, partyName: f.partyName || l?.name || "" }); }}><option value="">Not a lead</option>{leads.data?.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Sel>
         <Input label="When" type="datetime-local" value={f.dueAt} onChange={(e) => setF({ ...f, dueAt: e.target.value })} />
         <Sel label="Type" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as "call" | "reminder" })}><option value="call">Call</option><option value="reminder">Payment reminder</option></Sel>
@@ -99,7 +101,7 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
   const [q, setQ] = useState(""), [lvl, setLvl] = useState(""), [call, setCall] = useState<(AgeingRow & { lv: number }) | null>(null), [err, setErr] = useState<string>();
   const rows = useMemo(() => (dues.data ?? []).map((r) => {
     const mine = all.filter((f) => f.partyName === r.name);
-    const open = mine.filter((f) => !f.done && f.dueAt.slice(0, 10) >= today).sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
+    const open = mine.filter((f) => !f.done && f.kind === "reminder" && f.about.startsWith("Promised to pay") && f.dueAt.slice(0, 10) >= today).sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
     const last = mine.filter((f) => f.done).sort((a, b) => b.dueAt.localeCompare(a.dueAt))[0];
     return { ...r, over: r.d1_30 + r.d31_60 + r.d61_90 + r.d90, lv: levelOf(r), open, last };
   }).filter((r) => (!lvl || String(r.lv) === lvl) && (!q || r.name.toLowerCase().includes(q.toLowerCase()))), [dues.data, all, lvl, q, today]);
@@ -138,7 +140,7 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
               <td className="r fu-acts">
                 {phones[r.partyId] ? <>
                   <a className="btn secondary" href={`tel:${phones[r.partyId]}`} aria-label={`Call ${r.name}`}>Call</a>
-                  <a className="btn secondary" target="_blank" rel="noreferrer" aria-label={`WhatsApp reminder to ${r.name}`} href={whatsappLink(phones[r.partyId], `Dear ${r.name}, a gentle reminder: ${rs(r.over)} is overdue (oldest ${oldest(r)}). Please arrange the payment. Thank you.`)} onClick={() => { if (s.can("crm", "create")) void log(r, "reminder", "WhatsApp reminder sent"); }}>WhatsApp</a>
+                  <a className="btn secondary" target="_blank" rel="noreferrer" aria-label={`WhatsApp reminder to ${r.name}`} href={whatsappLink(phones[r.partyId], `Dear ${r.name}, a gentle reminder: ${rs(r.over)} is overdue (oldest ${oldest(r)}). Please arrange the payment. Thank you.`)} onClick={() => { if (s.can("crm", "create")) void log(r, "reminder", "Opened WhatsApp to remind them (not confirmed as sent)"); }}>WhatsApp</a>
                 </> : null}
                 {s.can("crm", "create") && <Btn kind="secondary" onClick={() => setCall(r)}>Log call</Btn>}
               </td>

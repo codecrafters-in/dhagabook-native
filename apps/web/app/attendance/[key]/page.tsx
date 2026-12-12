@@ -52,7 +52,7 @@ export default function PunchPage() {
   if (bad) return <main className="punch-pub"><h1>Attendance</h1><p role="alert">This attendance link is not active. Ask your manager for the new link.</p></main>;
   if (!page) return <main className="punch-pub" aria-busy="true"><h1>Attendance</h1></main>;
   const st = day ? STATUS[day.status]! : null;
-  const needsPin = !!page.employees.find((e) => e.id === who)?.needsPin;
+  const needsPin = !!who; // everyone punches with a PIN
   return (
     <main className="punch-pub">
       <h1>{page.team}</h1>

@@ -15,7 +15,7 @@ export const ProductCreateSchema = z.object({
   categoryId: uuid.nullable().optional(),
   taxRateId: uuid.nullable().optional(),
   unitId: uuid.nullable().optional(),
-  hsn: z.string().trim().regex(/^\d{0,8}$/, "HSN is up to 8 digits").optional(),
+  hsn: z.string().trim().regex(/^(\d{4}|\d{6}|\d{8})?$/, "HSN code must be 4, 6 or 8 digits (for example 5208 or 6204)").optional(),
   /** Retail price (kept under the old column name `mrp`) and purchase cost. */
   mrp: money.optional(),
   cost: money.optional(),
@@ -25,6 +25,8 @@ export const ProductCreateSchema = z.object({
   biggerUnitName: z.string().trim().max(30).optional(),
   biggerUnitQty: z.number().min(0).max(1_000_000).optional(),
   vendorId: uuid.nullable().optional(),
+  /** A service or charge (freight, packing, stitching): billed like an item, but there is no stock to count or run out. */
+  isService: z.boolean().optional(),
   alertBelow: qtyNum(0).optional(),
   reorderTo: qtyNum(0).optional(),
   extra: z.array(ProductExtraFieldSchema).max(30).optional(),
@@ -58,7 +60,7 @@ export const ImportRowSchema = z.object({
   designNo: z.string().trim().min(1).max(40),
   name: z.string().trim().min(1).max(120),
   category: z.string().trim().max(60).optional(),
-  hsn: z.string().trim().regex(/^\d{0,8}$/, "HSN is up to 8 digits").optional(),
+  hsn: z.string().trim().regex(/^(\d{4}|\d{6}|\d{8})?$/, "HSN code must be 4, 6 or 8 digits (for example 5208 or 6204)").optional(),
   tax: z.string().trim().max(60).optional(),
   unit: z.string().trim().max(60).optional(),
   mrp: z.coerce.number().min(0).max(10_000_000).optional(),
@@ -83,7 +85,7 @@ export const CategoryCreateSchema = z.object({
   name: z.string().trim().min(1).max(60),
   parentId: uuid.nullable().optional(),
   defaultTaxRateId: uuid.nullable().optional(),
-  defaultHsn: z.string().trim().regex(/^\d{0,8}$/, "HSN is up to 8 digits").optional(),
+  defaultHsn: z.string().trim().regex(/^(\d{4}|\d{6}|\d{8})?$/, "HSN code must be 4, 6 or 8 digits (for example 5208 or 6204)").optional(),
   showOnline: z.boolean().optional(),
 });
 export const CategoryPatchSchema = CategoryCreateSchema.partial().extend({ archived: z.boolean().optional() });
@@ -102,6 +104,6 @@ export interface VariantInfo { id: string; sku: string; ean13: string; sizeId: s
 export interface ImageInfo { slot: PhotoSlot | ""; colourId: string | null; id: string; url: string; thumbUrl: string; lqip: string; width: number; height: number }
 export interface ProductDetail { id: string; designNo: string; name: string; description: string; categoryId: string | null; taxRateId: string | null; unitId: string | null; hsn: string; mrp: number; cost: number; archived: boolean;
   categoryName: string | null; unitName: string | null; unitCode: string | null; taxRate: number | null;
-  biggerUnitName: string; biggerUnitQty: number; vendorId: string | null; vendorName: string | null;
+  biggerUnitName: string; biggerUnitQty: number; vendorId: string | null; vendorName: string | null; isService: boolean;
   priceWholesale: number; priceLowest: number; alertBelow: number; reorderTo: number; extra: { name: string; value: string }[];
   stock: number; godowns: string[]; variants: VariantInfo[]; images: ImageInfo[] }

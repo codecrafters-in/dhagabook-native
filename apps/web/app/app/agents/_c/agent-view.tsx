@@ -1,5 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { AccountBalance } from "@dhagabook/shared";
+import { payments } from "../../../lib/api";
 import { Btn, Card, Chip, Empty, Input, Kpi, LinkBtn, PageHead, Sel, TabsBar, Tbl } from "../../../components/ds";
 import { RuleTable } from "./rule-builder";
 import { commission } from "../../../lib/commission-api";
@@ -68,11 +70,15 @@ function Statement({ id, onChanged }: { id: string; onChanged: () => Promise<voi
 
 function Payout({ id, due, onClose, onSaved }: { id: string; due: number; onClose: () => void; onSaved: () => void }) {
   const s = useSession();
-  const [f, setF] = useState({ amount: String(due), date: todayIso(), mode: "cash", reference: "", note: "" });
+  const [f, setF] = useState({ amount: String(due), date: todayIso(), mode: "cash", reference: "", note: "", accountId: "" });
+  const [accs, setAccs] = useState<AccountBalance[]>([]);
+  useEffect(() => { void payments.balances(s.team.id).then(setAccs, () => undefined); }, [s.team.id]);
+  const pool = accs.filter((a) => a.book === "gst" || s.team.ch), want = f.mode === "cash" ? "cash" : "bank";
+  useEffect(() => { setF((x) => (pool.some((a) => a.id === x.accountId && a.kind === want) ? x : { ...x, accountId: (pool.find((a) => a.kind === want) ?? pool[0])?.id ?? "" })); }, [f.mode, accs]);
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true); setErr(undefined);
-    try { await commission.payout(s.team.id, id, { amount: Number(f.amount), date: f.date, mode: f.mode, reference: f.reference, note: f.note }); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+    try { await commission.payout(s.team.id, id, { amount: Number(f.amount), date: f.date, mode: f.mode, reference: f.reference, note: f.note, accountId: f.accountId || undefined }); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
     <Modal title="Record payout" onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save payout</Btn></>}>
@@ -80,6 +86,7 @@ function Payout({ id, due, onClose, onSaved }: { id: string; due: number; onClos
         <Input label="Amount" type="number" min={0} step="0.01" hint={`Commission due ${rupee(due)}`} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
         <Input label="Date" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
         <Sel label="Mode" value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}><option value="cash">Cash</option><option value="bank">Bank transfer</option><option value="upi">UPI</option><option value="cheque">Cheque</option></Sel>
+        <Sel label="Paid from" value={f.accountId} onChange={(e) => setF({ ...f, accountId: e.target.value })}>{pool.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
         <Input label="Reference" value={f.reference} maxLength={60} placeholder="UTR or cheque no." onChange={(e) => setF({ ...f, reference: e.target.value })} />
         <Input label="Note" value={f.note} maxLength={200} onChange={(e) => setF({ ...f, note: e.target.value })} />
       </div>

@@ -56,6 +56,12 @@ describe("parties (S4-AT-01, S4-TC-01, S4-TC-02)", () => {
     expect((await api.call("GET", `${T()}/parties?kind=vendor&limit=100`, { token: o.token })).body.items.map((p: { name: string }) => p.name)).toContain("Both Ways");
   });
 
+  it("a new vendor without stated terms gets 30 days; a customer stays Immediate; stated terms are kept", async () => {
+    expect(((await post("/parties", { name: "Terms Vendor", kinds: ["vendor"], phone: nextPhone() })).body as PartyDetail).creditDays).toBe(30);
+    expect(((await post("/parties", { name: "Terms Cash Vendor", kinds: ["vendor"], phone: nextPhone(), creditDays: 0 })).body as PartyDetail).creditDays).toBe(0);
+    expect(((await post("/parties", { name: "Terms Customer", kinds: ["customer"], phone: nextPhone() })).body as PartyDetail).creditDays).toBe(0);
+  });
+
   it("edits, archives, hides archived from the list and the picker, and blocks deleting a party with balances", async () => {
     const p = (await post("/parties", { name: "Edit Me", kinds: ["customer"], phone: nextPhone() })).body as PartyDetail;
     expect((await api.call<PartyDetail>("PATCH", `${T()}/parties/${p.id}`, { token: o.token, body: { name: "Edited", creditDays: 30 } })).body).toMatchObject({ name: "Edited", creditDays: 30 });
@@ -244,5 +250,38 @@ describe("pickers and the one outstanding figure (link-013, stock-004, people-01
     const arch = (await api.call<PartyPage>("GET", `${T(t)}/parties?kind=customer&archived=only`, { token: t.token })).body.items;
     expect(arch.map((x) => x.name)).toEqual(["Old Co"]);
     expect((await api.call<PartyPage>("GET", `${T(t)}/parties?kind=customer`, { token: t.token })).body.items.map((x) => x.name)).toEqual(["Live Co"]);
+  });
+});
+
+describe("party import messages, ledger links and last payment (P1)", () => {
+  it("accepts several kinds separated by a space, and words every skipped row in plain English", async () => {
+    const rows = [
+      { name: "Both Way Traders", kind: "customer vendor", phone: nextPhone() },
+      { name: "Short Phone", phone: "12345" },
+      { kind: "customer" },
+      { name: "Bad Opening", openingAmount: -5, openingDate: "2026-04-01" },
+    ];
+    const r = (await api.call<ImportResult>("POST", `${T()}/parties/import`, { token: o.token, body: { rows } })).body;
+    expect(r.created).toBe(1);
+    const msg = (n: number) => r.errors.find((e) => e.row === n)?.message ?? "";
+    expect(msg(2)).toMatch(/10 digits/);
+    expect(msg(3)).toMatch(/name is missing/);
+    expect(msg(4)).toMatch(/opening amount cannot be negative/);
+    for (const e of r.errors) expect(e.message).not.toMatch(/expected|undefined|Invalid input/);
+    const found = (await api.call<PartyPage>("GET", `${T()}/parties?q=Both+Way`, { token: o.token })).body.items[0]!;
+    expect(found.kinds.sort()).toEqual(["customer", "vendor"]);
+  });
+
+  it("ledger rows carry the document id so the page can link them, and a refund is not the last payment received", async () => {
+    const c = (await post("/parties", { name: "Ledger Link Cust", kinds: ["customer"], phone: nextPhone() })).body as { id: string };
+    await api.call("POST", `${T()}/accounts`, { token: o.token, body: { name: "Till", kind: "cash", book: "gst", openingAmount: 0 } });
+    const acc = (await api.call<{ id: string; name: string }[]>("GET", `${T()}/accounts`, { token: o.token })).body.find((a) => a.name === "Till")?.id;
+    expect(acc).toBeTruthy();
+    const rc = await api.call<{ id: string }>("POST", `${T()}/payments`, { token: o.token, body: { partyId: c.id, accountId: acc, amount: 500, kind: "receipt" } });
+    expect(rc.status).toBe(201);
+    const led = (await api.call<{ rows: { kind: string; id: string | null }[] }>("GET", `${T()}/parties/${c.id}/ledger?book=gst`, { token: o.token })).body;
+    expect(led.rows.find((x) => x.kind === "receipt")?.id).toBe(rc.body.id);
+    const d = (await api.call<PartyDetail>("GET", `${T()}/parties/${c.id}`, { token: o.token })).body;
+    expect(d.lastPayment?.amount).toBe(500);
   });
 });

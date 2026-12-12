@@ -25,7 +25,7 @@ export default function HsnSummary() {
         <Kpi tone="orange" label="Items with no HSN" value={missing} note="add before filing" />
       </div>
       {h && h.rows.length === 0 ? <Card><Empty>No items sold in this month.</Empty></Card> : h && (
-        <Tbl min={760} head={[{ label: "HSN" }, { label: "Description" }, { label: "UQC" }, { label: "Quantity", right: true }, { label: "Rate", right: true }, { label: "Taxable value", right: true }, { label: "IGST", right: true }, { label: "CGST", right: true }, { label: "SGST", right: true }]}
+        <Tbl cards min={760} head={[{ label: "HSN" }, { label: "Description" }, { label: "UQC" }, { label: "Quantity", right: true }, { label: "Rate", right: true }, { label: "Taxable value", right: true }, { label: "IGST", right: true }, { label: "CGST", right: true }, { label: "SGST", right: true }]}
           foot={<tfoot><tr><td>Total</td><td /><td /><td className="r">{h.totals.qty}</td><td /><td className="r">{rs(h.totals.taxable)}</td><td className="r">{rs(h.totals.igst)}</td><td className="r">{rs(h.totals.cgst)}</td><td className="r">{rs(h.totals.sgst)}</td></tr></tfoot>}>
           {h.rows.map((r) => <tr key={r.hsn + r.rate + r.uqc}><td className="b">{r.hsn || "Missing"}</td><td>{r.description}</td><td>{r.uqc}</td><td className="r">{r.qty}</td><td className="r">{r.rate}%</td><td className="r">{rs(r.taxable)}</td><td className="r">{rs(r.igst)}</td><td className="r">{rs(r.cgst)}</td><td className="r">{rs(r.sgst)}</td></tr>)}
         </Tbl>

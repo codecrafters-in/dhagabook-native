@@ -51,21 +51,27 @@ export default function Leave() {
 function LeaveForm({ row, onClose, onSaved }: { row?: LeaveRow; onClose: () => void; onSaved: () => void }) {
   const s = useSession();
   const emps = useLoad(() => hr.employees(s.team.id), [s.team.id]);
-  const [f, setF] = useState({ employeeId: row?.employeeId ?? "", type: row?.type ?? "casual", fromDate: row?.fromDate ?? "", toDate: row?.toDate ?? "", reason: row?.reason ?? "" });
+  const [f, setF] = useState({ employeeId: row?.employeeId ?? "", type: row?.type ?? "casual", fromDate: row?.fromDate ?? todayIso(), toDate: row?.toDate ?? "", reason: row?.reason ?? "" });
+  const [approve, setApprove] = useState(true);
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const save = async () => {
+    if (!row && !f.employeeId) return setErr("Choose a person");
+    if (!f.fromDate) return setErr("Pick the first day of the leave");
+    if (!f.toDate) return setErr("Pick the last day of the leave");
+    if (f.toDate < f.fromDate) return setErr("The last day cannot be before the first day");
     setBusy(true); setErr(undefined);
-    try { if (row) await hr.setLeave(s.team.id, row.id, { type: f.type, fromDate: f.fromDate, toDate: f.toDate, reason: f.reason }); else await hr.addLeave(s.team.id, f); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+    try { if (row) await hr.setLeave(s.team.id, row.id, { type: f.type, fromDate: f.fromDate, toDate: f.toDate, reason: f.reason }); else { const r = (await hr.addLeave(s.team.id, f)) as { id?: string } | undefined; if (approve && r?.id && s.can("hr", "edit")) await hr.decide(s.team.id, r.id, "approved"); } onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
     <Modal title={row ? "Edit leave" : "Add leave"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
       <div className="fgrid">
         <Sel label="Person" value={f.employeeId} disabled={!!row} onChange={(e) => setF({ ...f, employeeId: e.target.value })}><option value="">Choose a person</option>{emps.data?.rows.filter((r) => r.active || r.id === f.employeeId).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Sel>
         <Sel label="Type" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as LeaveRow["type"] })}>{LEAVE_TYPES.map((t) => <option key={t} value={t}>{cap(t)}</option>)}</Sel>
-        <Input label="From" type="date" value={f.fromDate} onChange={(e) => setF({ ...f, fromDate: e.target.value })} />
+        <Input label="From" type="date" value={f.fromDate} onChange={(e) => setF({ ...f, fromDate: e.target.value, toDate: f.toDate || e.target.value })} />
         <Input label="To" type="date" value={f.toDate} onChange={(e) => setF({ ...f, toDate: e.target.value })} />
         <Input label="Reason" value={f.reason} maxLength={200} onChange={(e) => setF({ ...f, reason: e.target.value })} />
       </div>
+      {!row && s.can("hr", "edit") && <label className="chk"><input type="checkbox" checked={approve} onChange={(e) => setApprove(e.target.checked)} />Mark as approved</label>}
       <Err>{err}</Err>
     </Modal>
   );

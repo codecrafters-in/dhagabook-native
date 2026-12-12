@@ -9,6 +9,6 @@ export const commission = {
   statement: (tid: string, id: string, from: string, to: string) => api<CommissionStatement>(t(tid, `/agents/${id}/statement?from=${from}&to=${to}`), { auth: true }),
   setRule: (tid: string, id: string, body: { scope: CommissionScope; targetId: string; rate: number }) => api<{ id: string }>(t(tid, `/agents/${id}/rules`), { auth: true, body }),
   deleteRule: (tid: string, ruleId: string) => api(t(tid, `/rules/${ruleId}`), { auth: true, method: "DELETE" }),
-  payout: (tid: string, id: string, body: { amount: number; date?: string; mode: string; reference: string; note: string }) => api<{ id: string }>(t(tid, `/agents/${id}/payouts`), { auth: true, body }),
+  payout: (tid: string, id: string, body: { amount: number; date?: string; mode: string; reference: string; note: string; accountId?: string }) => api<{ id: string }>(t(tid, `/agents/${id}/payouts`), { auth: true, body }),
   cancelPayout: (tid: string, payoutId: string) => api(t(tid, `/payouts/${payoutId}/cancel`), { auth: true, method: "POST", body: {} }),
 };

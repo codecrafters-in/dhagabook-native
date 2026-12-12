@@ -22,12 +22,12 @@ const EMPTY_M: Masters = { cats: [], units: [], taxes: [], sizes: [], colours: [
 const unitWord = (short: string, name: string) => (short === "m" ? "meter" : (name || short || "unit").toLowerCase());
 const slug = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]+/g, "");
 
-type Form = { name: string; designNo: string; categoryId: string; unitId: string; bigger: string; hsn: string; taxRateId: string; vendorId: string; wholesale: string; retail: string; cost: string; lowest: string; alertBelow: string; reorderTo: string; extra: Extra[] };
-const blank: Form = { name: "", designNo: "", categoryId: "", unitId: "", bigger: "", hsn: "", taxRateId: "", vendorId: "", wholesale: "", retail: "", cost: "", lowest: "", alertBelow: "", reorderTo: "", extra: [] };
+type Form = { name: string; designNo: string; categoryId: string; unitId: string; bigger: string; hsn: string; taxRateId: string; vendorId: string; isService: boolean; wholesale: string; retail: string; cost: string; lowest: string; alertBelow: string; reorderTo: string; extra: Extra[] };
+const blank: Form = { name: "", designNo: "", categoryId: "", unitId: "", bigger: "", hsn: "", taxRateId: "", vendorId: "", isService: false, wholesale: "", retail: "", cost: "", lowest: "", alertBelow: "", reorderTo: "", extra: [] };
 
 function fromProduct(p: ProductDetail): Form {
   return {
-    name: p.name, designNo: p.designNo, categoryId: p.categoryId ?? "", unitId: p.unitId ?? "", hsn: p.hsn, taxRateId: p.taxRateId ?? "", vendorId: p.vendorId ?? "",
+    name: p.name, designNo: p.designNo, categoryId: p.categoryId ?? "", unitId: p.unitId ?? "", hsn: p.hsn, taxRateId: p.taxRateId ?? "", vendorId: p.vendorId ?? "", isService: p.isService,
     bigger: p.biggerUnitName ? `1 ${p.biggerUnitName} = ${p.biggerUnitQty} ${unitShort(p.unitName, p.unitCode)}`.trim() : "",
     wholesale: String(p.priceWholesale || ""), retail: String(p.mrp || ""), cost: String(p.cost || ""), lowest: String(p.priceLowest || ""),
     alertBelow: String(p.alertBelow || ""), reorderTo: String(p.reorderTo || ""), extra: p.extra,
@@ -52,7 +52,7 @@ function parseBigger(v: string): { name: string; qty: number } | null | undefine
   return m ? { name: m[1]!.trim(), qty: Number(m[2]) } : undefined;
 }
 
-export function ProductForm({ id }: { id?: string }) {
+export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string | null }) {
   const s = useSession();
   const r = useRouter();
   const tid = s.team.id;
@@ -73,10 +73,17 @@ export function ProductForm({ id }: { id?: string }) {
   const canCreate = s.can("products", "create"), canDelete = s.can("products", "delete");
 
   const load = useCallback(async () => {
+    if (!id && copyFrom) {
+      // Duplicate: same basics, prices, colours and widths; the design number is left empty and nothing is copied that is stock or photos.
+      const d = await catalog.get(tid, copyFrom);
+      setF({ ...fromProduct(d), designNo: "", name: `${d.name} copy` });
+      setNewColours([...new Set(d.variants.map((v) => v.colourId).filter((x): x is string => !!x))]); setNewSizes([...new Set(d.variants.map((v) => v.sizeId))]);
+      return;
+    }
     if (!id) return;
     const d = await catalog.get(tid, id);
     setP(d); setF(fromProduct(d));
-  }, [tid, id]);
+  }, [tid, id, copyFrom]);
   useEffect(() => {
     void load().catch((e) => setError(e instanceof ApiError ? e.message : "Could not load this product."));
     const safe = <T,>(x: Promise<T>, d: T) => x.catch(() => d);
@@ -107,7 +114,8 @@ export function ProductForm({ id }: { id?: string }) {
     const big = parseBigger(f.bigger);
     if (big === undefined) throw new ApiError(400, "Write the bigger unit like: 1 thaan = 90 m");
     return {
-      name: f.name, designNo: f.designNo, categoryId: f.categoryId || null, unitId: f.unitId || null, taxRateId: f.taxRateId || null, hsn: f.hsn, vendorId: f.vendorId || null,
+      name: f.name, designNo: f.designNo.trim() || f.name.trim().replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toUpperCase().slice(0, 30), categoryId: f.categoryId || null, unitId: f.unitId || null, taxRateId: f.taxRateId || null, hsn: f.hsn, vendorId: f.vendorId || null,
+      isService: f.isService,
       priceWholesale: Number(f.wholesale) || 0, mrp: Number(f.retail) || 0, cost: Number(f.cost) || 0, priceLowest: Number(f.lowest) || 0,
       biggerUnitName: big?.name ?? "", biggerUnitQty: big?.qty ?? 0, alertBelow: roundQty(Number(f.alertBelow)) || 0, reorderTo: roundQty(Number(f.reorderTo)) || 0,
       extra: f.extra.filter((e) => e.name.trim()),
@@ -116,8 +124,12 @@ export function ProductForm({ id }: { id?: string }) {
   const save = () => run(async () => {
     const b = body();
     if (id) { await catalog.update(tid, id, b); return; }
-    if (!newSizes.length) throw new ApiError(400, "Pick at least one width (size).");
-    const created = await catalog.create(tid, { ...b, sizeIds: newSizes, colourIds: newColours });
+    let sizeIds = newSizes;
+    if (!sizeIds.length) { // Width is optional: fabric sold by the metre has none, so use a plain "Standard" size.
+      const have = m.sizes.find((x) => x.name.toLowerCase() === "standard");
+      sizeIds = [(have ?? (await settings.addMaster(tid, "sizes", { name: "Standard" }))).id];
+    }
+    const created = await catalog.create(tid, { ...b, sizeIds, colourIds: newColours });
     for (const [n, file] of pending.slice(0, SLOTS.length).entries()) await catalog.uploadImage(tid, created.id, file, SLOTS[n]![0]).catch(() => undefined);
     r.push(`/app/products/${created.id}`);
   }, id ? "Saved." : undefined);
@@ -148,12 +160,13 @@ export function ProductForm({ id }: { id?: string }) {
     <Card title="Basics">
       <div className="fgrid">
         <Input label="Name" value={f.name} disabled={!canEdit} maxLength={120} onChange={(e) => set("name", e.target.value)} />
-        <Input label="Product code" value={f.designNo} disabled={!canEdit} maxLength={40} onChange={(e) => set("designNo", e.target.value)} />
+        <Input label="Product code" hint="Leave empty to make one from the name" value={f.designNo} disabled={!canEdit} maxLength={40} onChange={(e) => set("designNo", e.target.value)} />
         <Sel label="Category" value={f.categoryId} disabled={!canEdit} onChange={(e) => pickCategory(e.target.value)}><option value="">None</option>{m.cats.map((c) => <option key={c.id} value={c.id}>{catLabel(c)}</option>)}</Sel>
         <Sel label="Main unit" value={f.unitId} disabled={!canEdit} onChange={(e) => set("unitId", e.target.value)}><option value="">None</option>{m.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Sel>
         <Input label="Bigger unit" value={f.bigger} disabled={!canEdit} placeholder="1 thaan = 90 m" onChange={(e) => set("bigger", e.target.value)} />
-        <Input label="HSN code" value={f.hsn} disabled={!canEdit} inputMode="numeric" maxLength={8} onChange={(e) => set("hsn", e.target.value.replace(/\D/g, ""))} />
+        <Input label="HSN code" hint="4, 6 or 8 digits, for example 5208" value={f.hsn} disabled={!canEdit} inputMode="numeric" maxLength={8} onChange={(e) => set("hsn", e.target.value.replace(/\D/g, ""))} />
         <Sel label="GST rate" value={f.taxRateId} disabled={!canEdit} onChange={(e) => set("taxRateId", e.target.value)}><option value="">None</option>{m.taxes.map((t) => <option key={t.id} value={t.id}>{t.rate !== undefined ? `${t.rate}%` : t.name}</option>)}</Sel>
+        <label className="chk" style={{ gridColumn: "1 / -1" }}><input type="checkbox" checked={f.isService} disabled={!canEdit} onChange={(e) => set("isService", e.target.checked)} />This is a service or charge (freight, packing, stitching): no stock to count</label>
         <Sel label="Usual vendor" value={f.vendorId} disabled={!canEdit} onChange={(e) => set("vendorId", e.target.value)}>
           <option value="">None</option>
           {p?.vendorId && !m.vendors.some((v) => v.id === p.vendorId) && <option value={p.vendorId}>{p.vendorName}</option>}
@@ -193,6 +206,7 @@ export function ProductForm({ id }: { id?: string }) {
         <LinkBtn kind="secondary" href="/app/products">Discard</LinkBtn>
         {canEdit && <Btn busy={busy} onClick={() => void save()}>Save</Btn>}
       </PageHead>
+      {canEdit && <div className="pf-bar"><LinkBtn kind="secondary" href="/app/products">Discard</LinkBtn><Btn busy={busy} onClick={() => void save()}>Save</Btn></div>}
       <ErrorText>{error}</ErrorText>
       <Notice>{done}</Notice>
       <TabsBar items={TABS.map(([i, l]) => ({ id: i, label: l }))} value={tab} onChange={(v) => setTab(v as Tab)} />
@@ -252,7 +266,6 @@ function Matrix({ p, short, canCreate, onStock, onColor, onWidth }: { p: Product
   const widths = [...new Map(vs.map((v) => [v.sizeId, v.size])).entries()];
   const colours = [...new Map(vs.map((v) => [v.colourId ?? "", { name: v.colour ?? "No color", hex: v.colourHex }])).entries()];
   const cell = (c: string, w: string): VariantInfo | undefined => vs.find((v) => (v.colourId ?? "") === c && v.sizeId === w);
-  const info0 = (c: string) => colours.find(([id]) => id === c)?.[1].name ?? "";
   const unitName = short === "m" ? "meters" : (p.unitName ?? short).toLowerCase();
   const total = (list: VariantInfo[]) => list.reduce((n, v) => n + v.stock, 0);
   const low = (v: VariantInfo) => p.alertBelow > 0 && v.stock < p.alertBelow;
@@ -265,7 +278,7 @@ function Matrix({ p, short, canCreate, onStock, onColor, onWidth }: { p: Product
           {colours.map(([c, info]) => (
             <tr key={c}>
               <td><span className="cellp"><Swatch hex={info.hex ?? "#DCE8E1"} size={34} /><b>{info.name}</b></span></td>
-              {widths.map(([w]) => { const v = cell(c, w); return <td key={w} className="r">{!v ? "–" : <StockPill bare variantId={v.id} label={`${info0(c)} ${w}`} stock={v.stock} text={low(v) ? `Low ${v.stock}` : undefined} onChange={onStock} />}</td>; })}
+              {widths.map(([w]) => { const v = cell(c, w); return <td key={w} className="r">{!v ? "–" : <StockPill bare variantId={v.id} label={`${info.name} - ${widths.find(([id]) => id === w)?.[1] ?? ""}`} stock={v.stock} text={low(v) ? `Low ${v.stock}` : undefined} onChange={onStock} />}</td>; })}
               <td className="r">{total(vs.filter((v) => (v.colourId ?? "") === c)).toLocaleString("en-IN")}</td>
             </tr>
           ))}

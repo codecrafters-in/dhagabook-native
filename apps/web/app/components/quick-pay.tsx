@@ -3,10 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { r2, type AccountInfo, type OpenBill, type PaymentInfo, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, parties, payments } from "../lib/api";
 import { Btn, Ico, Input, Sel } from "./ds";
-import { rs } from "./sales-bits";
+import { rs, ymd } from "./sales-bits";
 import { useSession } from "../app/session";
 
-const MODES = [["cash", "Cash"], ["upi", "UPI"], ["bank", "Bank"], ["cheque", "Cheque"], ["card", "Card"]] as const;
+const MODES = [["cash", "Cash"], ["upi", "UPI"], ["bank", "Bank transfer"], ["cheque", "Cheque"], ["card", "Card"]] as const;
 
 /** Receive (or pay) money for one document without leaving its page. Older bills are cleared first by the server. */
 export function QuickPay({ d, onClose, onDone, refund }: { d: SalesDoc; onClose: () => void; onDone: () => void; refund?: number }) {
@@ -16,6 +16,7 @@ export function QuickPay({ d, onClose, onDone, refund }: { d: SalesDoc; onClose:
   const [accounts, setAccounts] = useState<AccountInfo[]>([]);
   const [accountId, setAccountId] = useState(""), [mode, setMode] = useState<string>("cash");
   const [amount, setAmount] = useState(String(back ? refund : d.outstanding || d.total)), [reference, setReference] = useState("");
+  const [date, setDate] = useState(ymd(new Date()));
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const key = useRef(crypto.randomUUID());
   const [others, setOthers] = useState<OpenBill[]>([]), [rest, setRest] = useState<"advance" | "oldest">("advance"), [okAdvance, setOkAdvance] = useState(false), [done, setDone] = useState<PaymentInfo | null>(null);
@@ -44,7 +45,7 @@ export function QuickPay({ d, onClose, onDone, refund }: { d: SalesDoc; onClose:
     if (over > 0 && advance > 0 && !okAdvance) return setError(`Tick the box to keep ${rs(advance)} as an advance, or lower the amount.`);
     setBusy(true); setError(undefined);
     try {
-      const r = await payments.create(s.team.id, { kind: out ? "payment" : "receipt", mode, partyId: d.partyId, accountId, book: d.book, amount: n, reference, ...(back ? { refund: true, note: `Refund against ${d.number}` } : { againstId: d.id, rest }) }, key.current);
+      const r = await payments.create(s.team.id, { kind: out ? "payment" : "receipt", mode, partyId: d.partyId, accountId, book: d.book, amount: n, reference, date, ...(back ? { refund: true, note: `Refund against ${d.number}` } : { againstId: d.id, rest }) }, key.current);
       if (back || (r.allocations.length === 1 && r.advanceLeft === 0)) { onDone(); onClose(); } else { setDone(r); onDone(); setBusy(false); }
     } catch (x) { setError(x instanceof ApiError ? x.message : "Could not reach the server. Press the button again: it will not record twice."); setBusy(false); }
   };
@@ -74,6 +75,7 @@ export function QuickPay({ d, onClose, onDone, refund }: { d: SalesDoc; onClose:
             <div className="fld span2" role="radiogroup" aria-label="How"><span>How</span>
               <div className="qp-modes">{MODES.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={mode === k} className={mode === k ? "on" : ""} onClick={() => pickMode(k)}>{l}</button>)}</div></div>
             <Sel label={out ? "Paid from" : "Into"} value={accountId} onChange={(e) => setAccountId(e.target.value)}>{accounts.length === 0 && <option value="">No account</option>}{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
+            <Input label="Date" type="date" icon="calendar" max={ymd(new Date())} value={date} onChange={(e) => setDate(e.target.value || ymd(new Date()))} />
             {mode !== "cash" && <Input label="Reference (UTR or cheque no)" value={reference} maxLength={60} onChange={(e) => setReference(e.target.value)} />}
           </div>
           {over > 0 && (
