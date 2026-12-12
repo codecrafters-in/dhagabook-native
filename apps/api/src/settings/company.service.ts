@@ -28,6 +28,13 @@ export class CompanyService {
     return this.get();
   }
 
+  /** Counts for the Home checklist: products, parties and invoices that exist (cancelled invoices do not count). */
+  async started(): Promise<{ products: number; parties: number; invoices: number }> {
+    const r = await this.db.one<{ products: number; parties: number; invoices: number }>(
+      "SELECT (SELECT count(*) FROM products)::int AS products, (SELECT count(*) FROM parties)::int AS parties, (SELECT count(*) FROM sales_docs WHERE kind = 'invoice' AND status <> 'cancelled')::int AS invoices");
+    return r!;
+  }
+
   /** One preference block (branding, whatsapp, ...) with the design's defaults filled in for anything not saved yet. */
   async pref<K extends PrefSection>(section: K): Promise<Prefs[K]> {
     const row = await this.db.one<{ v: Partial<Prefs[K]> | null }>("SELECT prefs -> $1 AS v FROM team_company", [section]);
@@ -43,9 +50,11 @@ export class CompanyService {
 
   async series(now = new Date()): Promise<NumberingSeries[]> {
     const fy = financialYear(now, (await this.get()).fyStartMonth);
-    const rows = await this.db.q<{ id: string; docType: string; book: "gst" | "ch"; pattern: string; resetFy: boolean; fy: string; counter: number }>(
-      `SELECT id, doc_type AS "docType", book, pattern, reset_fy AS "resetFy", fy, counter FROM numbering_series ORDER BY doc_type, book`);
-    return rows.map((r) => ({ id: r.id, docType: r.docType, book: r.book, pattern: r.pattern, resetFy: r.resetFy, next: (r.resetFy && r.fy !== fy ? 0 : r.counter) + 1, preview: formatNumber(r.pattern, (r.resetFy && r.fy !== fy ? 0 : r.counter) + 1, fy) }));
+    const rows = await this.db.q<{ id: string; docType: string; book: "gst" | "ch"; pattern: string; resetFy: boolean; counter: number }>(
+      `SELECT s.id, s.doc_type AS "docType", s.book, s.pattern, s.reset_fy AS "resetFy",
+              coalesce((SELECT c.counter FROM numbering_counters c WHERE c.series_id = s.id AND c.fy = CASE WHEN s.reset_fy AND s.pattern LIKE '%{FY}%' THEN $1 ELSE '' END), 0) AS counter
+       FROM numbering_series s ORDER BY s.doc_type, s.book`, [fy]);
+    return rows.map((r) => ({ id: r.id, docType: r.docType, book: r.book, pattern: r.pattern, resetFy: r.resetFy, next: r.counter + 1, preview: formatNumber(r.pattern, r.counter + 1, fy) }));
   }
 
   async patchSeries(id: string, p: { pattern?: string; resetFy?: boolean; next?: number }): Promise<NumberingSeries | undefined> {
@@ -54,18 +63,22 @@ export class CompanyService {
       const cur = (await this.series()).find((s) => s.id === id);
       if (!cur) return undefined;
       if (p.next < cur.next) throw new BadRequestException(`The next number cannot go back below ${cur.next}. Numbers are never reused.`);
-      await this.db.q("UPDATE numbering_series SET counter = $2, fy = $3 WHERE id = $1", [id, p.next - 1, financialYear(new Date(), (await this.get()).fyStartMonth)]);
+      const fy = financialYear(new Date(), (await this.get()).fyStartMonth), sr = await this.db.one<{ resets: boolean }>("SELECT (reset_fy AND pattern LIKE '%{FY}%') AS resets FROM numbering_series WHERE id = $1", [id]);
+      await this.db.q("INSERT INTO numbering_counters (team_id, series_id, fy, counter) VALUES (app_tid(), $1, $2, $3) ON CONFLICT (series_id, fy) DO UPDATE SET counter = $3", [id, sr?.resets === false ? "" : fy, p.next - 1]);
+      await this.db.q("UPDATE numbering_series SET counter = $2, fy = $3 WHERE id = $1", [id, p.next - 1, fy]);
     }
     await this.db.q("UPDATE numbering_series SET pattern = coalesce($2, pattern), reset_fy = coalesce($3, reset_fy) WHERE id = $1", [id, p.pattern ?? null, p.resetFy ?? null]);
     return (await this.series()).find((s) => s.id === id);
   }
 
   /**
-   * Takes the next number of a series. The row is locked, so two requests can never get the same number, and a counter
-   * only goes up (deleting a document never frees its number). Resets when the financial year changes, if the series says so.
+   * Takes the next number of a series. The series row is locked, so two requests can never get the same number, and a counter
+   * only goes up (deleting a document never frees its number). The financial year comes from the DOCUMENT DATE, and each year has its own
+   * counter (if the series resets yearly), so a back-dated or future-dated invoice never disturbs another year's numbers.
    */
-  async next(docType: string, book: "gst" | "ch", now = new Date()): Promise<string> {
-    const fy = financialYear(now, (await this.get()).fyStartMonth);
+  async next(docType: string, book: "gst" | "ch", date: Date | string = new Date()): Promise<string> {
+    const when = typeof date === "string" ? new Date(`${date.slice(0, 10)}T00:00:00Z`) : date;
+    const fy = financialYear(when, (await this.get()).fyStartMonth);
     const find = () => this.db.one<{ id: string; pattern: string; reset_fy: boolean; fy: string; counter: number }>(
       "SELECT id, pattern, reset_fy, fy, counter FROM numbering_series WHERE doc_type = $1 AND book = $2 FOR UPDATE", [docType, book]);
     let s = await find();
@@ -77,8 +90,12 @@ export class CompanyService {
       s = await find();
       if (!s) throw new Error(`No numbering series for ${docType}/${book}`);
     }
-    const counter = (s.reset_fy && s.fy !== fy ? 0 : s.counter) + 1;
-    await this.db.q("UPDATE numbering_series SET counter = $2, fy = $3 WHERE id = $1", [s.id, counter, fy]);
+    // A series restarts each year only when its pattern carries the year; otherwise a restart would repeat numbers.
+    const resets = s.reset_fy && s.pattern.includes("{FY}"), key = resets ? fy : "";
+    const row = await this.db.one<{ counter: number }>(
+      "INSERT INTO numbering_counters (team_id, series_id, fy, counter) VALUES (app_tid(), $1, $2, 1) ON CONFLICT (series_id, fy) DO UPDATE SET counter = numbering_counters.counter + 1 RETURNING counter", [s.id, key]);
+    const counter = row!.counter;
+    if (!resets || fy >= s.fy) await this.db.q("UPDATE numbering_series SET counter = $2, fy = $3 WHERE id = $1", [s.id, counter, fy]);
     return formatNumber(s.pattern, counter, fy);
   }
 }

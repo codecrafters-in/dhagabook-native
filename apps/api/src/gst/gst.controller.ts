@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Patch, Param, ParseUUIDPipe, Post, Query, Req } from "@nestjs/common";
-import { EInvoiceRequestSchema, EWayBillSchema, EWayCancelSchema, EWaySaveSchema, EWayUpdateSchema, MonthSchema } from "@dhagabook/shared";
+import { EInvoiceCancelSchema, EInvoiceDoneSchema, EWayBillSchema, EWayCancelSchema, EWayExtendSchema, EWayPartBSchema, EWaySaveSchema, EWayUpdateSchema, MonthSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { must } from "../common/rows";
@@ -33,7 +33,9 @@ export class GstController {
   @TenantResource() @Can("reports", "view") @Get("reports/hsn-summary") hsn(@Query("month") m?: string) { return this.rep.hsn(month(m)); }
 
   @TenantResource() @Can("sales", "view") @Get("e-invoices") einvoices(@Query("month") m?: string) { return this.docs.einvoices(month(m)); }
-  @TenantResource() @Can("sales", "create") @Post("e-invoices") @HttpCode(200) requestEinvoices(@Req() r: AuthedRequest, @Body() b: unknown) { return this.docs.requestEinvoices(r.auth.teamId!, r.auth.userId, parse(EInvoiceRequestSchema, b).docIds); }
+  @Can("sales", "view") @Get("e-invoices/json") einvoiceFile(@Query("ids") ids = "") { return this.docs.einvoiceFile(ids.split(",").filter(Boolean).map((i) => { if (!isUUID(i)) throw new NotFoundException(); return i; })); }
+  @TenantResource() @Can("sales", "edit") @Post("e-invoices/:docId/done") @HttpCode(200) async einvoiceDone(@Req() r: AuthedRequest, @Param("docId", new ParseUUIDPipe()) id: string, @Body() b: unknown) { await must(this.db, "sales_docs", id); await this.docs.einvoiceDone(r.auth.teamId!, r.auth.userId, id, parse(EInvoiceDoneSchema, b)); return { id }; }
+  @TenantResource() @Can("sales", "edit") @Post("e-invoices/:docId/cancel") @HttpCode(200) async einvoiceCancel(@Param("docId", new ParseUUIDPipe()) id: string, @Body() b: unknown) { await must(this.db, "sales_docs", id); parse(EInvoiceCancelSchema, b); await this.docs.einvoiceCancel(id); return { id }; }
   @TenantResource() @Can("sales", "view") @Get("e-way-bills") eways() { return this.docs.eways(); }
   @Can("sales", "view") @Get("e-way-bills/part-a") partAMany(@Query("ids") ids = "") { return this.docs.partA(ids.split(",").filter(Boolean).map((i) => { if (!isUUID(i)) throw new NotFoundException(); return i; })); }
   @TenantResource() @Can("sales", "view") @Get("e-way-bills/:ewayId") async ewayOne(@Param("ewayId", new ParseUUIDPipe()) id: string) { await must(this.db, "eway_bills", id); return this.docs.detail(id); }
@@ -43,5 +45,7 @@ export class GstController {
   @TenantResource() @Can("sales", "delete") @Delete("e-way-bills/:ewayId") @HttpCode(204) async deleteEway(@Param("ewayId", new ParseUUIDPipe()) id: string) { await must(this.db, "eway_bills", id); await this.docs.deleteEway(id); }
   @TenantResource() @Can("sales", "edit") @Post("e-way-bills/:ewayId/cancel") @HttpCode(200) async cancelEway(@Param("ewayId", new ParseUUIDPipe()) id: string, @Body() b: unknown) { await must(this.db, "eway_bills", id); await this.docs.cancelEway(id, parse(EWayCancelSchema, b)); return { id }; }
   @TenantResource() @Can("sales", "edit") @Post("e-way-bills/:ewayId/reset") @HttpCode(200) async resetEway(@Param("ewayId", new ParseUUIDPipe()) id: string) { await must(this.db, "eway_bills", id); await this.docs.resetEway(id); return { id }; }
+  @TenantResource() @Can("sales", "edit") @Post("e-way-bills/:ewayId/part-b") @HttpCode(200) async partB(@Req() r: AuthedRequest, @Param("ewayId", new ParseUUIDPipe()) id: string, @Body() b: unknown) { await must(this.db, "eway_bills", id); await this.docs.updatePartB(id, r.auth.userId, parse(EWayPartBSchema, b)); return { id }; }
+  @TenantResource() @Can("sales", "edit") @Post("e-way-bills/:ewayId/extend") @HttpCode(200) async extend(@Req() r: AuthedRequest, @Param("ewayId", new ParseUUIDPipe()) id: string, @Body() b: unknown) { await must(this.db, "eway_bills", id); await this.docs.extendEway(id, r.auth.userId, parse(EWayExtendSchema, b)); return { id }; }
   @TenantResource() @Can("sales", "edit") @Post("e-way-bills/:ewayId/number") @HttpCode(200) async saveEway(@Param("ewayId", new ParseUUIDPipe()) id: string, @Body() b: unknown) { await must(this.db, "eway_bills", id); await this.docs.generateEway(id, parse(EWaySaveSchema, b)); return { id }; }
 }

@@ -50,9 +50,4 @@ export class PaymentsController {
   }
   @TenantResource() @Can("payments", "create") @Post("expenses") expense(@Req() r: AuthedRequest, @Body() b: unknown) { return this.pay.addExpense(ctx(r), parse(ExpenseSchema, b)); }
   @TenantResource() @Can("payments", "create") @Post("account-transfers") transfer(@Req() r: AuthedRequest, @Body() b: unknown) { return this.pay.transfer(ctx(r), parse(AccountTransferSchema, b)); }
-  @TenantResource() @Can("reports", "view") @Get("reports/daybook") dayBook(@Query("from") from?: string, @Query("to") to?: string, @Query("book") b?: string) {
-    const f = from ?? istToday(), t = to ?? f;
-    if (!dateRe.test(f) || !dateRe.test(t) || (b && b !== "gst" && b !== "ch")) throw new NotFoundException();
-    return this.pay.dayBook(f, t, b as "gst" | "ch" | undefined);
-  }
 }

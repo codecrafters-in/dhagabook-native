@@ -190,7 +190,7 @@ function PartyMatch({ entry, onClose, onDone }: { entry: BankEntry; onClose: () 
   return (
     <Modal title={entry.amount > 0 ? "Record a receipt" : "Record a payment"} onClose={onClose} footer={<ModalActions onCancel={onClose} save="Save" busy={busy} onSave={save} />}>
       <p className="sub" style={{ margin: 0 }}>{entry.text}: {rs(entry.amount)} on {dmy(entry.date)}</p>
-      <Pick label="Party" value={p?.name ?? ""} load={(q, sig) => parties.search(s.team.id, q.trim() || "a", undefined, sig)} text={(x) => x.name} onPick={setP} />
+      <Pick label="Party" value={p?.name ?? ""} load={(q, sig) => parties.search(s.team.id, q.trim(), undefined, sig)} text={(x) => x.name} onPick={setP} />
       {error && <p className="err" role="alert">{error}</p>}
     </Modal>
   );

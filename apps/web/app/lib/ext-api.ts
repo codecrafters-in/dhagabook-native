@@ -1,4 +1,4 @@
-import type { PunchPhoto, AttendanceGrid, EmployeeLog, MyDay, TodayRow, BomRow, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow } from "@dhagabook/shared";
+import type { PunchPhoto, AttendanceGrid, EmployeeLog, MyDay, TodayRow, BomRow, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow, PlanSuggestion } from "@dhagabook/shared";
 import { api } from "./api";
 
 /** Client for the GST, production, HR and CRM modules. Every call is for the active team. */
@@ -13,7 +13,9 @@ export const gst = {
   gstr3bJson: (tid: string, month: string) => get<unknown>(tid, `/reports/gstr3b/json?month=${month}`),
   hsn: (tid: string, month: string) => get<HsnSummary>(tid, `/reports/hsn-summary?month=${month}`),
   einvoices: (tid: string, month: string) => get<EInvoiceList>(tid, `/e-invoices?month=${month}`),
-  requestEinvoices: (tid: string, docIds: string[]) => send<{ queued: number; gspConnected: boolean }>(tid, "/e-invoices", { docIds }),
+  einvoiceFile: (tid: string, docIds: string[]) => get<unknown[]>(tid, `/e-invoices/json?ids=${docIds.join(",")}`),
+  einvoiceDone: (tid: string, docId: string, b: { irn: string; ackNo: string; ackDate: string }) => send(tid, `/e-invoices/${docId}/done`, b),
+  einvoiceCancel: (tid: string, docId: string) => send(tid, `/e-invoices/${docId}/cancel`, {}),
   eways: (tid: string) => get<EWayBillList>(tid, "/e-way-bills"),
   ewayOne: (tid: string, id: string) => get<EWayBillDetail>(tid, `/e-way-bills/${id}`),
   createEway: (tid: string, docId: string) => send<{ id: string; existed: boolean }>(tid, "/e-way-bills", { docId }),
@@ -21,6 +23,8 @@ export const gst = {
   deleteEway: (tid: string, id: string) => api<void>(t(tid, `/e-way-bills/${id}`), { auth: true, method: "DELETE" }),
   cancelEway: (tid: string, id: string, b: { reason: number; remarks: string }) => send(tid, `/e-way-bills/${id}/cancel`, b),
   resetEway: (tid: string, id: string) => send(tid, `/e-way-bills/${id}/reset`, {}),
+  ewayPartB: (tid: string, id: string, b: { vehicleNo: string; reason: number; remarks: string }) => send(tid, `/e-way-bills/${id}/part-b`, b),
+  ewayExtend: (tid: string, id: string, b: { validTill: string; remainingKm: number; fromPlace: string; reason: number; remarks: string }) => send(tid, `/e-way-bills/${id}/extend`, b),
   saveEwayNumber: (tid: string, id: string, b: object) => send(tid, `/e-way-bills/${id}/number`, b),
   ewayPartA: (tid: string, ids: string[]) => get<EWayPartA>(tid, ids.length === 1 ? `/e-way-bills/${ids[0]}/part-a` : `/e-way-bills/part-a?ids=${ids.join(",")}`),
 };
@@ -38,6 +42,7 @@ export const production = {
   addBom: (tid: string, b: object) => send(tid, "/boms", b),
   setBom: (tid: string, id: string, b: object) => send(tid, `/boms/${id}`, b, "PATCH"),
   plans: (tid: string) => get<PlanRow[]>(tid, "/production-plans"),
+  suggestions: (tid: string) => get<PlanSuggestion[]>(tid, "/production-suggestions"),
   addPlan: (tid: string, b: object) => send(tid, "/production-plans", b),
   setPlan: (tid: string, id: string, b: object) => send(tid, `/production-plans/${id}`, b, "PATCH"),
 };

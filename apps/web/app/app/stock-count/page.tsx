@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import type { CountDetail, CountLine, MasterItem } from "@dhagabook/shared";
+import { roundQty, type CountDetail, type CountLine, type MasterItem } from "@dhagabook/shared";
 import { ApiError, settings, stock } from "../../lib/api";
 import { Btn, Card, Chip, Empty, Kpi, PageHead, Sel, Tbl, Ico, SkelBlock } from "../../components/ds";
-import { qty } from "../../components/acct-ui";
+import { Modal, qty } from "../../components/acct-ui";
 import { useSession } from "../session";
 import { unitOf } from "../../lib/catalog";
 
@@ -14,7 +14,7 @@ export default function StockCount() {
   const [godowns, setGodowns] = useState<MasterItem[]>([]), [g, setG] = useState("");
   const [cnt, setCnt] = useState<CountDetail | null | undefined>(undefined);
   const [scan, setScan] = useState(""), [error, setError] = useState<string>(), [busy, setBusy] = useState(false), [msg, setMsg] = useState<string>();
-  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [draft, setDraft] = useState<Record<string, string>>({}), [review, setReview] = useState(false), [discard, setDiscard] = useState(false);
   useEffect(() => { settings.masters(s.team.id, "godowns").then((r) => { setGodowns(r); setG((x) => x || r[0]?.id || ""); }, () => undefined); }, [s.team.id]);
   useEffect(() => {
     stock.counts(s.team.id).then(async (list) => { const open = list.find((c) => c.status === "open"); setCnt(open ? await stock.count(s.team.id, open.id) : null); }, () => setCnt(null));
@@ -39,16 +39,33 @@ export default function StockCount() {
   }
   async function apply() {
     setBusy(true); setError(undefined);
-    try { await stock.postCount(s.team.id, cnt!.id); setMsg(`Applied ${stat.diff} difference${stat.diff === 1 ? "" : "s"} to the stock.`); setCnt(null); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not apply."); }
+    try { await stock.postCount(s.team.id, cnt!.id); setMsg(`Applied ${stat.diff} difference${stat.diff === 1 ? "" : "s"} to the stock.`); setCnt(null); setReview(false); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not apply."); }
     setBusy(false);
   }
-  const diffOf = (l: CountLine) => (l.counted === null ? null : l.counted - l.system);
+  async function doDiscard() {
+    setBusy(true); setError(undefined);
+    try { await stock.discardCount(s.team.id, cnt!.id); setMsg("Count discarded. The stock was not changed."); setCnt(null); setDiscard(false); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not discard."); }
+    setBusy(false);
+  }
+  async function refresh() {
+    setBusy(true); setError(undefined);
+    try { setCnt(await stock.refreshCount(s.team.id, cnt!.id)); setMsg("Items that gained stock since the count started were added."); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not refresh."); }
+    setBusy(false);
+  }
+  /** A roll number counts the roll's whole length once; an item code counts one piece. Never one unit against metres. */
+  async function scanCode(code: string) {
+    setError(undefined); setMsg(undefined);
+    try { const r = await stock.scanCount(s.team.id, cnt!.id, code); setCnt(r.detail); setMsg(r.message); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not count that."); }
+  }
+  const diffOf = (l: CountLine) => (l.counted === null ? null : roundQty(l.counted - l.system));
 
   return (
     <>
       <PageHead title="Stock count" sub="Count in the godown with a phone or a scanner">
         {cnt && edit && <Btn kind="secondary" onClick={() => setMsg("Saved. Every entry is kept as you type, so you can come back later.")}>Save for later</Btn>}
-        {cnt && edit && <Btn icon="check" busy={busy} disabled={stat.diff === 0 && stat.done === 0} onClick={apply}>Apply {stat.diff} difference{stat.diff === 1 ? "" : "s"}</Btn>}
+        {cnt && edit && <Btn kind="secondary" onClick={() => void refresh()}>Add new stock</Btn>}
+        {cnt && edit && <Btn kind="secondary" onClick={() => setDiscard(true)}>Discard count</Btn>}
+        {cnt && edit && <Btn icon="check" busy={busy} disabled={stat.done === 0} onClick={() => setReview(true)}>Review {stat.diff} difference{stat.diff === 1 ? "" : "s"}</Btn>}
       </PageHead>
       {msg && <p className="ok" role="status">{msg}</p>}
       {error && <p className="err" role="alert">{error}</p>}
@@ -67,7 +84,7 @@ export default function StockCount() {
             <Card title="Scan or type" sub={`${cnt.number} in ${cnt.godown}`}>
               <div className="flex">
                 <label className="searchbox"><Ico n="scan" size={18} /><input aria-label="Scan or type" placeholder="Scan or type a roll number or item" value={scan} onChange={(e) => setScan(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter" && shown.length === 1 && edit) { e.preventDefault(); const l = shown[0]!; void put(l, (l.counted ?? 0) + 1); setScan(""); } }} /></label>
+                  onKeyDown={(e) => { if (e.key === "Enter" && scan.trim() && edit) { e.preventDefault(); void scanCode(scan.trim()); setScan(""); } }} /></label>
                 <Btn kind="secondary" icon="phone" onClick={() => document.querySelector<HTMLInputElement>("input[aria-label='Scan or type']")?.focus()}>Open scanner on phone</Btn>
               </div>
               <Tbl min={640} head={[{ label: "Item" }, { label: "Roll or lot" }, { label: `System${un}`, right: true }, { label: `Counted${un}`, right: true }, { label: "Difference", right: true }]}>
@@ -75,8 +92,8 @@ export default function StockCount() {
                   const d = diffOf(l);
                   return (
                     <tr key={l.variantId}><td className="b">{label(l)}</td><td>{l.rolls.length ? l.rolls.join(", ") : "Lot"}</td><td className="r">{qty(l.system)}</td>
-                      <td className="r"><input className="cnt-in" type="number" min={0} aria-label={`Counted for ${label(l)}`} disabled={!edit} value={draft[l.variantId] ?? (l.counted ?? "")}
-                        onChange={(e) => setDraft((x) => ({ ...x, [l.variantId]: e.target.value }))} onBlur={(e) => { if (draft[l.variantId] !== undefined) void put(l, e.target.value === "" ? null : Math.max(0, Math.floor(Number(e.target.value)))); }} /></td>
+                      <td className="r"><input className="cnt-in" type="number" min={0} step="any" inputMode="decimal" aria-label={`Counted for ${label(l)}`} disabled={!edit} value={draft[l.variantId] ?? (l.counted ?? "")}
+                        onChange={(e) => setDraft((x) => ({ ...x, [l.variantId]: e.target.value }))} onBlur={(e) => { if (draft[l.variantId] !== undefined) void put(l, e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value) * 1000) / 1000)); }} /></td>
                       <td className={`r ${d ? (d > 0 ? "cnt-diff-up" : "cnt-diff-dn") : ""}`}>{d === null ? "" : d === 0 ? "0" : `${d > 0 ? "+" : ""}${qty(d)}${l.unit ? ` ${l.unit}` : ""}`}</td></tr>
                   );
                 })}
@@ -87,6 +104,20 @@ export default function StockCount() {
             </Card>
           </div>
         </>
+      )}
+      {cnt && review && (
+        <Modal title="Review before applying" wide onClose={() => setReview(false)} footer={<><Btn kind="secondary" onClick={() => setReview(false)}>Back to counting</Btn><Btn icon="check" busy={busy} disabled={stat.diff === 0} onClick={apply}>Confirm and change the stock</Btn></>}>
+          <p className="sub" style={{ margin: 0 }}>These items will be changed in {cnt.godown}. Items you did not count are left as they are.</p>
+          <Tbl min={520} head={[{ label: "Item" }, { label: "System", right: true }, { label: "Counted", right: true }, { label: "Difference", right: true }]}>
+            {lines.filter((l) => l.counted !== null && l.counted !== l.system).length === 0 ? <tr><td colSpan={4}><Empty>Nothing differs. Nothing will change.</Empty></td></tr> : lines.filter((l) => l.counted !== null && l.counted !== l.system).map((l) => { const d = l.counted! - l.system; return (
+              <tr key={l.variantId}><td className="b">{label(l)}</td><td className="r">{qty(l.system)}</td><td className="r">{qty(l.counted!)}</td><td className={`r ${d > 0 ? "cnt-diff-up" : "cnt-diff-dn"}`}>{d > 0 ? "+" : ""}{qty(d)}{l.unit ? ` ${l.unit}` : ""}</td></tr>); })}
+          </Tbl>
+        </Modal>
+      )}
+      {cnt && discard && (
+        <Modal title="Discard this count?" onClose={() => setDiscard(false)} footer={<><Btn kind="secondary" onClick={() => setDiscard(false)}>Keep counting</Btn><Btn busy={busy} onClick={doDiscard}>Discard count</Btn></>}>
+          <p style={{ margin: 0 }}>{cnt.number} will be closed without changing any stock. You can start a new count after this.</p>
+        </Modal>
       )}
     </>
   );

@@ -28,25 +28,33 @@ export default function PartyPage() {
   useEffect(() => { loadLedger(); }, [loadLedger]);
   useEffect(() => { if (tab === "payments" && canPay) payments.list(s.team.id, { partyId: id }).then((x) => setPays(x.items), () => setPays([])); if (tab === "items") parties.itemsBought(s.team.id, id).then(setItems, () => setItems([])); }, [tab, s.team.id, id, canPay]);
   if (!p) return <Card><p className="err" role="alert">{error}</p><div className="skel" style={{ height: 120 }} aria-busy="true" /></Card>;
-  const vendor = p.kinds.includes("vendor") && !p.kinds.includes("customer");
+  const isVend = p.kinds.includes("vendor"), vendor = isVend && !p.kinds.includes("customer"), dual = isVend && p.kinds.includes("customer");
   const owes = vendor ? p.owe : p.owes;
+  // A party that is both customer and vendor has one net position: what they owe us less what we owe them.
+  const net = Math.round((p.owes - p.owe) * 100) / 100;
   const kind = KIND[p.kinds[0]!];
   const place = [p.city, stateNameOf(p.stateCode)].filter(Boolean).join(", ");
   const edit = s.can("parties", "edit");
   const left = p.creditLimit > 0 ? Math.max(0, p.creditLimit - p.owes) : null;
-  const statement = `${p.name}: balance ${rupee(owes)} as on ${longDate(todayIso())}.`;
+  const statement = dual ? `${p.name}: ${net >= 0 ? "balance" : "you owe"} ${rupee(Math.abs(net))} net as on ${longDate(todayIso())}.` : `${p.name}: balance ${rupee(owes)} as on ${longDate(todayIso())}.`;
   const invoices = (led?.rows ?? []).filter((x) => x.kind === "invoice" || x.kind === "bill" || x.kind === "credit_note" || x.kind === "debit_note");
   const wa = whatsappLink(p.phone, statement);
   return (
     <>
       <PageHead title={p.name} sub={`${p.kinds.map((k) => KIND[k]).join(" and ")} · ${p.gstin ? "Business, with GSTIN" : "Retail"}${place ? ` · ${place}` : ""}`} crumbs={[{ href: vendor ? "/app/vendors" : "/app/customers", label: vendor ? "Vendors" : kind === "Agent" ? "Agents" : kind === "Transporter" ? "Transporters" : "Customers" }, { label: p.name }]}>
         <a className="btn secondary" href={wa} target="_blank" rel="noreferrer"><Ico n="chat" size={18} />Send statement</a>
-        {s.can("payments", "create") && <LinkBtn kind="secondary" icon="wallet" href={`/app/payments/new?partyId=${id}`}>{vendor ? "Make payment" : "Receive payment"}</LinkBtn>}
-        {s.can("sales", "create") && <LinkBtn icon="plus" href={`/app/invoices/new?partyId=${id}`}>New invoice</LinkBtn>}
+        {s.can("payments", "create") && !vendor && <LinkBtn kind="secondary" icon="wallet" href={`/app/payments/new?partyId=${id}`}>Receive payment</LinkBtn>}
+        {s.can("payments", "create") && isVend && <LinkBtn kind="secondary" icon="wallet" href={`/app/payments/new?kind=payment&partyId=${id}`}>Make payment</LinkBtn>}
+        {s.can("sales", "create") && !vendor && <LinkBtn icon="plus" href={`/app/invoices/new?partyId=${id}`}>New invoice</LinkBtn>}
+        {s.can("sales", "create") && isVend && <LinkBtn icon="plus" kind={dual ? "secondary" : undefined} href={`/app/vendor-bills/new?partyId=${id}`}>New vendor bill</LinkBtn>}
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}
       <div className="kpis">
-        <Kpi tone="blue" label={vendor ? "You owe" : "Owes you"} value={rupee(owes)} note={p.openings.length ? "Includes opening balance" : "Open bills"} testId="owes" />
+        {dual ? <>
+          <Kpi tone="blue" label="They owe you" value={rupee(p.owes)} note="Open invoices" testId="owes" />
+          <Kpi tone="orange" label="You owe them" value={rupee(p.owe)} note="Open vendor bills" testId="owe" />
+          <Kpi tone={net >= 0 ? "green" : "red"} label="Net position" value={net === 0 ? "Settled" : rupee(Math.abs(net))} note={net === 0 ? "Nothing either way" : net > 0 ? "They owe you" : "You owe them"} testId="net" />
+        </> : <Kpi tone="blue" label={vendor ? "You owe" : "Owes you"} value={rupee(owes)} note={p.openings.length ? "Includes opening balance" : "Open bills"} testId="owes" />}
         <Kpi tone="green" label="Credit left" value={left === null ? "No limit" : rupee(left)} note={p.creditLimit ? `Limit is ${rupee(p.creditLimit)}` : "No credit limit set"} />
         <Kpi tone="purple" label="Last payment" value={p.lastPayment ? rupee(p.lastPayment.amount) : "–"} note={p.lastPayment ? `${vendor ? "Paid" : "Received"} on ${longDate(p.lastPayment.date)}` : "No payments yet"} />
       </div>
@@ -56,7 +64,7 @@ export default function PartyPage() {
             {[["Contact person", p.contactPerson], ["Phone", p.phone], ["Email", p.email], ["GSTIN", p.gstin ? maskGstin(p.gstin) : ""], ["PAN", p.pan], ["Address", [p.address, p.city, p.pincode].filter(Boolean).join(", ")], ["Payment terms", p.creditDays ? `Net ${p.creditDays} days` : "Immediate"], ["Price list", p.pricelistName],
               ["Agent", p.agentName ? p.agentName : "Direct"], ["Bank", [p.bankAccountName, p.bankAccountNo, p.bankIfsc].filter(Boolean).join(" · ")], ...p.extra.map((x) => [x.label, x.value])].filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
-          {(edit || s.can("parties", "delete")) && <div className="flex">{edit && <Btn kind="secondary" className="sm" onClick={async () => setP(await parties.update(s.team.id, id, { archived: !p.archived }))}>{p.archived ? "Unarchive" : "Archive"}</Btn>}{s.can("parties", "delete") && <Btn kind="danger" className="sm" onClick={() => setAskDel(true)}>Delete</Btn>}</div>}
+          {(edit || s.can("parties", "delete")) && <div className="flex">{edit && <Btn kind="secondary" className="sm" onClick={async () => { if (!p.archived && (p.owes > 0 || p.owe > 0) && !window.confirm(`${p.name} still has a balance (${p.owes > 0 ? `owes you ${rupee(p.owes)}` : ""}${p.owes > 0 && p.owe > 0 ? ", " : ""}${p.owe > 0 ? `you owe ${rupee(p.owe)}` : ""}). Archived parties are hidden from lists but the money still counts, and you can find them under Archived. Archive anyway?`)) return; setP(await parties.update(s.team.id, id, { archived: !p.archived })); }}>{p.archived ? "Unarchive" : "Archive"}</Btn>}{s.can("parties", "delete") && <Btn kind="danger" className="sm" onClick={() => setAskDel(true)}>Delete</Btn>}</div>}
         </Card>
         <Card>
           <TabsBar items={TABS} value={tab} onChange={setTab} />

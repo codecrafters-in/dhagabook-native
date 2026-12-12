@@ -37,7 +37,6 @@ const MENU: Group[] = [
     { href: "/app/employees", label: "Employees" }, { href: "/app/attendance", label: "Attendance" }, { href: "/app/leave", label: "Leave" }, { href: "/app/payroll", label: "Payroll" }] },
   { id: "crm", label: "CRM", icon: "target", items: [{ href: "/app/leads", label: "Leads" }, { href: "/app/followups", label: "Follow-ups" }] },
   { id: "wa", label: "WhatsApp", icon: "chat", items: [{ href: "/app/whatsapp", label: "Overview" }, { href: "/app/whatsapp/templates", label: "Templates" }, { href: "/app/whatsapp/log", label: "Message log" }, { href: "/app/whatsapp/broadcast", label: "Broadcasts" }, { href: "/app/whatsapp/automation", label: "Automatic messages" }] },
-  { id: "store", label: "Online store", icon: "store", href: "/app/online-store" },
   { id: "reports", label: "Reports", icon: "chart", mod: "reports", href: "/app/reports" },
   { id: "settings", label: "Settings", icon: "settings", href: "/app/settings" },
 ];
@@ -55,6 +54,15 @@ export function Sidebar({ path, session, onNavigate }: { path: string; session: 
         <span className="lg"><Ico n="logo" size={22} stroke={2} /></span>
         <span className="bt"><strong>dhagabook</strong><span className="s">{session.team.name}</span></span>
       </Link>
+      {session.teams.length > 1 && (
+        <label className="team-sw" style={{ display: "block", margin: "0 12px 8px" }}>
+          <span className="sr">Switch company</span>
+          <select aria-label="Switch company" value={session.team.id} style={{ width: "100%", padding: "6px 8px", borderRadius: 8 }}
+            onChange={(e) => { void teamsApi.switchTo(e.target.value).then(() => { window.location.href = "/app"; }); }}>
+            {session.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </label>
+      )}
       <nav aria-label="Menu" style={{ display: "contents" }}>
         {groups.map((g) => "href" in g ? (
           <Link key={g.id} href={g.href} className="nv" aria-current={on(path, g.href) ? "page" : undefined} onClick={onNavigate}><Ico n={g.icon} /><span className="nvl">{g.label}</span></Link>

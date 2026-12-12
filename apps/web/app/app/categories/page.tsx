@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { CategoryRow, MasterItem, OptionGroup } from "@dhagabook/shared";
 import { ApiError, catalog, settings } from "../../lib/api";
 import { Btn, Card, Empty, Ico, Input, PageHead, Sel, Swatch, SkelBlock } from "../../components/ds";
-import { Modal, Switch } from "../../components/catalog-ui";
+import { Modal } from "../../components/catalog-ui";
 import { ErrorText, Notice } from "../../components/ui";
 import { useSession } from "../session";
 
@@ -96,12 +96,12 @@ function OptionBlock({ b, canEdit, canCreate, guard }: { b: Block; canEdit: bool
 }
 
 function NewCategory({ cats, taxes, tid, onClose, onDone }: { cats: CategoryRow[]; taxes: MasterItem[]; tid: string; onClose: () => void; onDone: () => Promise<void> }) {
-  const [f, setF] = useState({ name: "", parentId: "", tax: "", hsn: "", online: true });
+  const [f, setF] = useState({ name: "", parentId: "", tax: "", hsn: "" });
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const submit = async () => {
     if (!f.name.trim()) return setErr("Type the category name.");
     setBusy(true); setErr(undefined);
-    try { await catalog.createCategory(tid, { name: f.name.trim(), parentId: f.parentId || null, defaultTaxRateId: f.tax || null, defaultHsn: f.hsn, showOnline: f.online }); await onDone(); }
+    try { await catalog.createCategory(tid, { name: f.name.trim(), parentId: f.parentId || null, defaultTaxRateId: f.tax || null, defaultHsn: f.hsn }); await onDone(); }
     catch (e) { setErr(e instanceof ApiError ? e.message : "Could not create the category."); setBusy(false); }
   };
   return (
@@ -110,7 +110,6 @@ function NewCategory({ cats, taxes, tid, onClose, onDone }: { cats: CategoryRow[
       <Sel label="Inside" value={f.parentId} onChange={(e) => setF({ ...f, parentId: e.target.value })}><option value="">Nothing, a main category</option>{cats.filter((c) => !c.parentId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Sel>
       <Sel label="Default GST rate" value={f.tax} onChange={(e) => setF({ ...f, tax: e.target.value })}><option value="">None</option>{taxes.map((t) => <option key={t.id} value={t.id}>{t.rate !== undefined ? `${t.rate}%` : t.name}</option>)}</Sel>
       <Input label="Default HSN" inputMode="numeric" maxLength={8} value={f.hsn} onChange={(e) => setF({ ...f, hsn: e.target.value.replace(/\D/g, "") })} />
-      <div className="mrow"><span className="two"><strong>Show on online store</strong><small>Customers can browse this category</small></span><Switch checked={f.online} onChange={(v) => setF({ ...f, online: v })} label="Show on online store" /></div>
       <ErrorText>{err}</ErrorText>
     </Modal>
   );

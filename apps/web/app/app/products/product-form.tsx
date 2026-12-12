@@ -1,9 +1,9 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CategoryRow, ImageInfo, MasterItem, OptionGroup, ProductDetail, VariantInfo } from "@dhagabook/shared";
+import { roundQty, type CategoryRow, type ImageInfo, type MasterItem, type OptionGroup, type ProductDetail, type VariantInfo } from "@dhagabook/shared";
 import { ApiError, catalog, settings, stock } from "../../lib/api";
-import { digits, plural, qtyText, rs, unitShort } from "../../lib/catalog";
+import { digits, qtyDigits, plural, qtyText, rs, unitShort } from "../../lib/catalog";
 import { Btn, Card, Empty, Fld, Ico, Input, LinkBtn, PageHead, Sel, Swatch, TabsBar, Tbl } from "../../components/ds";
 import { Barcode, Qr } from "../../components/catalog-codes";
 import { Modal } from "../../components/catalog-ui";
@@ -109,7 +109,7 @@ export function ProductForm({ id }: { id?: string }) {
     return {
       name: f.name, designNo: f.designNo, categoryId: f.categoryId || null, unitId: f.unitId || null, taxRateId: f.taxRateId || null, hsn: f.hsn, vendorId: f.vendorId || null,
       priceWholesale: Number(f.wholesale) || 0, mrp: Number(f.retail) || 0, cost: Number(f.cost) || 0, priceLowest: Number(f.lowest) || 0,
-      biggerUnitName: big?.name ?? "", biggerUnitQty: big?.qty ?? 0, alertBelow: Math.floor(Number(f.alertBelow)) || 0, reorderTo: Math.floor(Number(f.reorderTo)) || 0,
+      biggerUnitName: big?.name ?? "", biggerUnitQty: big?.qty ?? 0, alertBelow: roundQty(Number(f.alertBelow)) || 0, reorderTo: roundQty(Number(f.reorderTo)) || 0,
       extra: f.extra.filter((e) => e.name.trim()),
     };
   };
@@ -179,8 +179,8 @@ export function ProductForm({ id }: { id?: string }) {
   const alerts = (
     <Card title="Alerts">
       <div className="fgrid">
-        <Input label="Alert below" inputMode="numeric" disabled={!canEdit} value={f.alertBelow ? `${f.alertBelow}${short ? ` ${short}` : ""}` : ""} placeholder={`0${short ? ` ${short}` : ""}`} onChange={(e) => set("alertBelow", digits(e.target.value).replace(/\..*/, ""))} />
-        <Input label="Reorder to" inputMode="numeric" disabled={!canEdit} value={f.reorderTo ? `${f.reorderTo}${short ? ` ${short}` : ""}` : ""} placeholder={`0${short ? ` ${short}` : ""}`} onChange={(e) => set("reorderTo", digits(e.target.value).replace(/\..*/, ""))} />
+        <Input label="Alert below" inputMode="decimal" disabled={!canEdit} value={f.alertBelow ? `${f.alertBelow}${short ? ` ${short}` : ""}` : ""} placeholder={`0${short ? ` ${short}` : ""}`} onChange={(e) => set("alertBelow", qtyDigits(e.target.value))} />
+        <Input label="Reorder to" inputMode="decimal" disabled={!canEdit} value={f.reorderTo ? `${f.reorderTo}${short ? ` ${short}` : ""}` : ""} placeholder={`0${short ? ` ${short}` : ""}`} onChange={(e) => set("reorderTo", qtyDigits(e.target.value))} />
       </div>
     </Card>
   );
@@ -447,7 +447,7 @@ function AddColor({ p, m, short, tid, canStock, onClose, onDone }: { p: ProductD
       const existing = m.colours.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
       const colourId = existing?.id ?? (await settings.addMaster(tid, "colours", { name: name.trim(), hex })).id;
       const res = await catalog.addToMatrix(tid, p.id, { colourIds: [colourId], colourCode: code.trim() || undefined });
-      const lines = res.variants.filter((v) => v.colourId === colourId && Number(open[v.sizeId]) > 0).map((v) => ({ variantId: v.id, qty: Math.floor(Number(open[v.sizeId])) }));
+      const lines = res.variants.filter((v) => v.colourId === colourId && Number(open[v.sizeId]) > 0).map((v) => ({ variantId: v.id, qty: roundQty(Number(open[v.sizeId])) }));
       if (lines.length && canStock && godown) await stock.post(tid, "adjust", { godownId: godown, note: `Opening stock, ${name.trim()}`, lines });
       if (photo) await catalog.uploadImage(tid, p.id, photo, undefined, colourId);
       await onDone();
@@ -467,7 +467,7 @@ function AddColor({ p, m, short, tid, canStock, onClose, onDone }: { p: ProductD
       {canStock && widths.length > 0 && (
         <>
           <strong>Opening stock in {short === "m" ? "meters" : (p.unitName ?? "units").toLowerCase()}</strong>
-          <div className="fgrid">{widths.map(([w, label]) => <Input key={w} label={label} inputMode="numeric" value={open[w] ?? ""} placeholder="0" onChange={(e) => setOpen({ ...open, [w]: digits(e.target.value).replace(/\..*/, "") })} />)}</div>
+          <div className="fgrid">{widths.map(([w, label]) => <Input key={w} label={label} inputMode="decimal" value={open[w] ?? ""} placeholder="0" onChange={(e) => setOpen({ ...open, [w]: qtyDigits(e.target.value) })} />)}</div>
           <Sel label="Godown" value={godown} onChange={(e) => setGodown(e.target.value)}>{m.godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
         </>
       )}

@@ -42,7 +42,7 @@ export default function Gstr3bPage() {
       <Err>{error ?? err}</Err>
       <div className="kpis">
         <Kpi tone="green" label="Outward taxable value" value={rs(g?.outward.taxable ?? 0)} note="sales less credit notes" testId="g3-out" />
-        <Kpi tone="blue" label="Input tax credit" value={rs(itcTotal)} note="purchase bills less debit notes" testId="g3-itc" />
+        <Kpi tone="blue" label="Input tax credit" value={rs(itcTotal)} note={g && g.itcBlocked.bills > 0 ? `bills of vendors with a GSTIN, less debit notes. ${rs(g.itcBlocked.igst + g.itcBlocked.cgst + g.itcBlocked.sgst)} on ${g.itcBlocked.bills} bill${g.itcBlocked.bills === 1 ? "" : "s"} from vendors with no GSTIN is not eligible (${g.itcBlocked.numbers.slice(0, 3).join(", ")}${g.itcBlocked.numbers.length > 3 ? "..." : ""})` : "bills of vendors with a GSTIN, less debit notes"} testId="g3-itc" />
         <Kpi tone="orange" label="Tax to pay" value={rs(g?.payable.total ?? 0)} note="after input credit" testId="g3-pay" />
       </div>
       <Card title="3.1 Outward supplies and inward supplies liable to reverse charge" sub="Sales less credit notes in the GST book. The CH book is not included. A 0% line counts as nil rated.">

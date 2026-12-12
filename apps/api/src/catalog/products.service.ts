@@ -68,11 +68,12 @@ export class ProductsService {
        LEFT JOIN units u ON u.team_id = p.team_id AND u.id = p.unit_id
        LEFT JOIN LATERAL (
          SELECT count(*)::int AS variants, count(DISTINCT v.colour_id)::int AS colours, count(DISTINCT v.size_id)::int AS widths,
-                coalesce(sum(q.qty), 0)::int AS stock,
-                count(*) FILTER (WHERE p.alert_below > 0 AND q.qty < p.alert_below)::int AS low_count,
-                (array_agg(coalesce(c.name, 'stock') ORDER BY c.sort NULLS FIRST, v.sku) FILTER (WHERE p.alert_below > 0 AND q.qty < p.alert_below))[1] AS low_colour
+                coalesce(sum(q.qty), 0)::float8 AS stock,
+                count(*) FILTER (WHERE coalesce(nullif(al.below, 0), p.alert_below) > 0 AND q.qty < coalesce(nullif(al.below, 0), p.alert_below))::int AS low_count,
+                (array_agg(coalesce(c.name, 'stock') ORDER BY c.sort NULLS FIRST, v.sku) FILTER (WHERE coalesce(nullif(al.below, 0), p.alert_below) > 0 AND q.qty < coalesce(nullif(al.below, 0), p.alert_below)))[1] AS low_colour
          FROM product_variants v
          LEFT JOIN colours c ON c.team_id = v.team_id AND c.id = v.colour_id
+         LEFT JOIN stock_alerts al ON al.team_id = v.team_id AND al.variant_id = v.id
          LEFT JOIN LATERAL (SELECT coalesce(sum(l.qty), 0) AS qty FROM stock_levels l WHERE l.team_id = v.team_id AND l.variant_id = v.id) q ON TRUE
          WHERE v.team_id = p.team_id AND v.product_id = p.id AND NOT v.archived) s ON TRUE
        LEFT JOIN LATERAL (SELECT id, lqip FROM product_images i WHERE i.team_id = p.team_id AND i.product_id = p.id ORDER BY (slot = 'front') DESC, position, created_at LIMIT 1) i ON TRUE
@@ -95,14 +96,14 @@ export class ProductsService {
       `SELECT p.id, p.design_no AS "designNo", p.name, p.description, p.category_id AS "categoryId", p.tax_rate_id AS "taxRateId", p.unit_id AS "unitId", p.hsn, p.mrp, p.cost, p.archived,
               cat.name AS "categoryName", u.name AS "unitName", u.code AS "unitCode", t.rate AS "taxRate",
               p.bigger_unit_name AS "biggerUnitName", p.bigger_unit_qty AS "biggerUnitQty", p.vendor_id AS "vendorId", v.name AS "vendorName",
-              p.price_wholesale AS "priceWholesale", p.price_lowest AS "priceLowest", p.alert_below AS "alertBelow", p.reorder_to AS "reorderTo", p.extra
+              p.price_wholesale AS "priceWholesale", p.price_lowest AS "priceLowest", p.alert_below::float8 AS "alertBelow", p.reorder_to::float8 AS "reorderTo", p.extra
        FROM products p LEFT JOIN categories cat ON cat.team_id = p.team_id AND cat.id = p.category_id
        LEFT JOIN units u ON u.team_id = p.team_id AND u.id = p.unit_id LEFT JOIN tax_rates t ON t.team_id = p.team_id AND t.id = p.tax_rate_id
        LEFT JOIN parties v ON v.team_id = p.team_id AND v.id = p.vendor_id WHERE p.id = $1`, [id]);
     if (!p) throw new NotFoundException("Product not found");
     const variants = await this.db.q<VariantInfo & { mrp: string | null }>(
       `SELECT v.id, v.sku, v.ean13, v.size_id AS "sizeId", s.name AS size, v.colour_id AS "colourId", c.name AS colour, c.hex AS "colourHex", v.mrp, v.archived,
-              (SELECT coalesce(sum(l.qty), 0)::int FROM stock_levels l WHERE l.team_id = v.team_id AND l.variant_id = v.id) AS stock
+              (SELECT coalesce(sum(l.qty), 0)::float8 FROM stock_levels l WHERE l.team_id = v.team_id AND l.variant_id = v.id) AS stock
        FROM product_variants v JOIN sizes s ON s.team_id = v.team_id AND s.id = v.size_id LEFT JOIN colours c ON c.team_id = v.team_id AND c.id = v.colour_id
        WHERE v.product_id = $1 ORDER BY s.sort, c.sort NULLS FIRST, v.sku`, [id]);
     const images = await this.db.q<{ id: string; lqip: string; width: number; height: number; slot: ImageInfo["slot"]; colourId: string | null }>("SELECT id, lqip, width, height, slot, colour_id AS \"colourId\" FROM product_images WHERE product_id = $1 ORDER BY (slot = 'front') DESC, position, created_at", [id]);

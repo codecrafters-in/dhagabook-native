@@ -10,6 +10,8 @@ export const qtyText = (n: number, unit: string) => `${n.toLocaleString("en-IN")
 export const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 /** "₹148" while typing: keep digits and one dot only. */
 export const digits = (v: string) => v.replace(/[^0-9.]/g, "");
+/** A quantity being typed: digits and one decimal point, at most 3 decimals (12.5, 0.4). */
+export const qtyDigits = (v: string) => { const [a = "", ...r] = digits(v).split("."); return r.length ? `${a}.${r.join("").slice(0, 3)}` : a; };
 /** "₹1,26,500" (no paise unless there are some), as in the design. */
 export const rs = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 /** The unit every line shares ("m", "pcs"), or "" when the lines mix units or none is known. */

@@ -58,7 +58,7 @@ export const PartyListQuerySchema = z.object({
   city: z.string().trim().max(80).optional(),
   agentId: uuid.optional(),
   hasBalance: z.enum(["0", "1"]).optional(),
-  archived: z.enum(["0", "1"]).optional(),
+  archived: z.enum(["0", "1", "only"]).optional(),
   cursor: z.string().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
@@ -83,6 +83,14 @@ export const AccountSchema = z.object({
   archived: z.boolean().optional(),
 });
 
+/** A change to an account names only what it changes. Not `AccountSchema.partial()`: zod 4 still fills the defaults (opening 0, book GST) into a partial, so a rename wiped the opening balance. */
+export const AccountPatchSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  openingAmount: z.number().min(-100_000_000_000).max(100_000_000_000).optional(),
+  openingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  archived: z.boolean().optional(),
+});
+
 export const PartyImportRowSchema = z.object({
   name: z.string().trim().min(1).max(120),
   kind: z.string().trim().max(60).optional(),
@@ -100,7 +108,7 @@ export const PartyImportRowSchema = z.object({
 });
 export const PartyImportSchema = z.object({ rows: z.array(z.unknown()).min(1).max(500) });
 
-export interface OpeningBill { id: string; book: Book; type: "receivable" | "payable"; amount: number; billDate: string; dueDate: string | null; ref: string }
+export interface OpeningBill { id: string; book: Book; type: "receivable" | "payable"; amount: number; billDate: string; dueDate: string | null; ref: string; /** Received (or paid) against it so far: it cannot be lowered below this. */ settled?: number }
 export interface AgeingRow { partyId: string; name: string; notDue: number; d1_30: number; d31_60: number; d61_90: number; d90: number; total: number }
 export interface AccountInfo { id: string; name: string; kind: "cash" | "bank"; book: Book; openingAmount: number; openingDate: string; archived: boolean }
 
@@ -116,5 +124,5 @@ export interface PartyDetail extends PartyListItem {
   pan: string; contactPerson: string; deliveryAddress: string; creditLimit: number; bankAccountName: string; bankAccountNo: string; bankIfsc: string; commissionRate: number; commissionBasis: "payment" | "billing"; extra: { label: string; value: string }[];
   pricelistName: string; agentName: string; owes: number; owe: number; lastBill: string | null; lastPayment: { amount: number; date: string } | null;
 }
-export interface PartySummary { count: number; business: number; retail: number; owed: number; owedParties: number; overdue: number; overdueParties: number; dueWeek: number; dueWeekBills: number; commissionDue: number; commissionAgents: number; cities: string[] }
+export interface PartySummary { count: number; business: number; retail: number; owed: number; owedParties: number; overdue: number; overdueParties: number; dueWeek: number; dueWeekBills: number; commissionDue: number; commissionAgents: number; cities: string[]; /** Part of `owed` that belongs to archived parties (still owing), and how many. */ archivedOwed?: number; archivedOwedParties?: number; /** Received or paid in advance, not yet set against a bill. */ advances?: number }
 export interface ItemBought { label: string; qty: number; amount: number; last: string }

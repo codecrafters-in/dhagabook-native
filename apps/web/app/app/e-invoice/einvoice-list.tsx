@@ -1,69 +1,89 @@
 "use client";
 import { useMemo, useState } from "react";
 import { GSP_NOTE, type EInvoiceRow } from "@dhagabook/shared";
-import { Btn, Card, Chip, Empty, Kpi, PageHead, SearchBox, TabsBar, Tbl } from "../../components/ds";
+import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, TabsBar, Tbl } from "../../components/ds";
 import { gst } from "../../lib/ext-api";
+import { todayIso } from "../../lib/dates";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, Err, ExportPrint, FSel, Modal, RowMenu, dm, errMsg, exportRows, monthOpts, rs, thisMonth, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, Err, ExportPrint, FSel, Modal, RowMenu, dm, downloadJson, errMsg, exportRows, monthOpts, rs, thisMonth, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "pending" | "done" | "cancelled";
-const TONE = { pending: "yellow", queued: "blue", done: "green", failed: "red", cancelled: "grey" } as const;
-const LABEL = { pending: "Ready", queued: "Queued, not sent", done: "Done", failed: "Failed", cancelled: "Cancelled" } as const;
+const TONE = { pending: "yellow", done: "green", cancelled: "grey" } as const;
+const LABEL = { pending: "Ready to upload", done: "IRN received", cancelled: "Cancelled" } as const;
 const mask = (g: string) => (g ? `${g.slice(0, 2)} •••••••••• ${g.slice(-3)}` : "No GSTIN");
 
-export function EInvoiceList({ startOpen = false }: { startOpen?: boolean }) {
+/** Manual upload: the app builds the portal's JSON; the owner uploads it on the e-invoice portal and types back the IRN, acknowledgement number and date. */
+export function EInvoiceList() {
   const s = useSession();
   const [month, setMonth] = useState(thisMonth()), [tab, setTab] = useState<Tab>("pending"), [q, setQ] = useState(""), [cust, setCust] = useState("");
   const { data, error, reload } = useLoad(() => gst.einvoices(s.team.id, month), [s.team.id, month]);
   const { sel, toggle, all, clear } = useSelection();
-  const [open, setOpen] = useState(startOpen), [ids, setIds] = useState<string[]>([]), [saved, setSaved] = useState(false), [fail, setFail] = useState<string>(), [busy, setBusy] = useState(false);
-  const canCreate = s.can("sales", "create");
+  const [done, setDone] = useState<EInvoiceRow | null>(null), [fail, setFail] = useState<string>(), [busy, setBusy] = useState(false);
+  const canEdit = s.can("sales", "edit");
   const rows = data?.rows ?? [];
-  const shown = useMemo(() => rows.filter((r) => (tab === "pending" ? r.status === "pending" || r.status === "queued" || r.status === "failed" : r.status === tab) && (!cust || r.party === cust) && (!q || `${r.number} ${r.party}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, cust, q]);
+  const shown = useMemo(() => rows.filter((r) => r.status === tab && (!cust || r.party === cust) && (!q || `${r.number} ${r.party}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, cust, q]);
   const parties = [...new Set(rows.map((r) => r.party))].sort();
-  const pick = (list: string[]) => { setIds(list); setSaved(false); setFail(undefined); setOpen(true); };
-  const chosen = rows.filter((r) => ids.includes(r.docId));
   const selected = [...sel];
-  const save = async () => { setBusy(true); setFail(undefined); try { await gst.requestEinvoices(s.team.id, ids); setSaved(true); clear(); await reload(); } catch (e) { setFail(errMsg(e)); } finally { setBusy(false); } };
+  const download = async (ids: string[]) => {
+    setFail(undefined); setBusy(true);
+    try { downloadJson(ids.length === 1 ? `e-invoice-${rows.find((r) => r.docId === ids[0])?.number.replace(/[^\w-]+/g, "-")}.json` : `e-invoices-${month}.json`, await gst.einvoiceFile(s.team.id, ids)); clear(); }
+    catch (e) { setFail(errMsg(e)); } finally { setBusy(false); }
+  };
+  const cancelIrn = async (r: EInvoiceRow) => { setFail(undefined); try { await gst.einvoiceCancel(s.team.id, r.docId); await reload(); } catch (e) { setFail(errMsg(e)); } };
   const row = (r: EInvoiceRow) => (
     <tr key={r.docId} className={sel.has(r.docId) ? "sel" : undefined}>
-      <td><CheckRow id={r.docId} sel={sel} toggle={toggle} /></td><td className="b">{r.number}</td><td>{dm(r.date)}</td><td>{r.party}</td><td>{mask(r.gstin)}</td><td className="r">{rs(r.total)}</td>
-      <td><Chip tone={TONE[r.status]}>{LABEL[r.status]}</Chip></td>
-      <td className="r">{canCreate && r.status === "pending" ? <RowMenu items={[{ label: "Create e-invoice", onClick: () => pick([r.docId]) }]} /> : null}</td>
+      <td>{r.status === "pending" ? <CheckRow id={r.docId} sel={sel} toggle={toggle} /> : null}</td><td className="b">{r.number}</td><td>{dm(r.date)}</td><td>{r.party}</td><td>{mask(r.gstin)}</td><td className="r">{rs(r.total)}</td>
+      <td><Chip tone={TONE[r.status]}>{LABEL[r.status]}</Chip>{r.irn && <small className="sub" style={{ display: "block" }} title={r.irn}>IRN {r.irn.slice(0, 10)}... · Ack {r.ackNo}</small>}</td>
+      <td className="r"><RowMenu items={[
+        ...(r.status === "pending" ? [{ label: "Download e-invoice JSON", onClick: () => void download([r.docId]) }] : []),
+        ...(r.status === "pending" && canEdit ? [{ label: "Mark as generated", onClick: () => { setFail(undefined); setDone(r); } }] : []),
+        ...(r.status === "done" && canEdit ? [{ label: "Mark IRN as cancelled", danger: true, onClick: () => void cancelIrn(r) }] : []),
+      ]} /></td>
     </tr>
   );
   return (
     <>
-      <PageHead title="e-Invoice" sub="Create the IRN and QR code for tax invoices">
-        {canCreate && <Btn icon="receipt" disabled={selected.length === 0} onClick={() => pick(selected)}>Create for {selected.length} selected</Btn>}
+      <PageHead title="e-Invoice (manual upload)" sub="Make the file here, upload it on the e-invoice portal, then type back the IRN">
+        <Btn icon="download" busy={busy} disabled={selected.length === 0} onClick={() => void download(selected)}>Download JSON for {selected.length} selected</Btn>
       </PageHead>
-      <p className="xt-note" role="note">{GSP_NOTE}</p>
-      <Err>{error}</Err>
+      <div className="warnbox" role="note"><b>Not connected to the GST portal</b><p style={{ margin: "4px 0 0" }}>{GSP_NOTE}</p></div>
+      <Err>{error ?? fail}</Err>
       <div className="kpis">
-        <Kpi tone="yellow" label="Pending" value={data?.pending ?? 0} note="Create IRN now" testId="einv-pending" />
-        <Kpi tone="green" label="Done this month" value={data?.doneThisMonth ?? 0} note="with QR code" />
-        <Kpi tone="blue" label="Failed" value={data?.failed ?? 0} note={data?.failed ? "Check and try again" : "Nothing to fix"} />
+        <Kpi tone="yellow" label="Ready to upload" value={data?.pending ?? 0} note="Download the JSON" testId="einv-pending" />
+        <Kpi tone="green" label="IRN received this month" value={data?.doneThisMonth ?? 0} note="typed in from the portal" />
       </div>
-      <TabsBar items={[{ id: "pending", label: "Pending" }, { id: "done", label: "Done" }, { id: "cancelled", label: "Cancelled" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
+      <TabsBar items={[{ id: "pending", label: "Ready to upload" }, { id: "done", label: "IRN received" }, { id: "cancelled", label: "Cancelled" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
       <div className="xt-bar">
         <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search invoice" /><FSel label="Month" value={month} onChange={setMonth} options={monthOpts().map((m) => ({ v: m.v, label: m.v === thisMonth() ? "This month" : m.label }))} />
           <FSel label="Customer" value={cust} onChange={setCust} options={[{ v: "", label: "All customers" }, ...parties.map((p) => ({ v: p, label: p }))]} /></div>
-        <ExportPrint onExport={() => exportRows(`e-invoices-${month}.csv`, ["Invoice", "Date", "Customer", "GSTIN", "Amount", "Status"], shown.map((r) => [r.number, r.date, r.party, r.gstin, r.total, LABEL[r.status]]))} />
+        <ExportPrint onExport={() => exportRows(`e-invoices-${month}.csv`, ["Invoice", "Date", "Customer", "GSTIN", "Amount", "Status", "IRN", "Ack no", "Ack date"], shown.map((r) => [r.number, r.date, r.party, r.gstin, r.total, LABEL[r.status], r.irn, r.ackNo, r.ackDate ?? ""]))} />
       </div>
       {shown.length === 0 ? <Card><Empty>No invoices here. Only confirmed GST invoices of customers with a GSTIN need an e-invoice.</Empty></Card> : (
-        <Tbl cards min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.docId)} sel={sel} all={all} />, w: 44 }, { label: "Invoice" }, { label: "Date" }, { label: "Customer" }, { label: "GSTIN" }, { label: "Amount", right: true }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>{shown.map(row)}</Tbl>
+        <Tbl cards min={760} head={[{ label: tab === "pending" ? <CheckAll ids={shown.map((r) => r.docId)} sel={sel} all={all} /> : "", w: 44 }, { label: "Invoice" }, { label: "Date" }, { label: "Customer" }, { label: "GSTIN" }, { label: "Amount", right: true }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>{shown.map(row)}</Tbl>
       )}
-      {open && (
-        <Modal title={`Create e-invoice for ${ids.length} invoice${ids.length === 1 ? "" : "s"}`} onClose={() => setOpen(false)}
-          footer={<><Btn kind="secondary" onClick={() => setOpen(false)}>Close</Btn>{!saved && <Btn icon="receipt" busy={busy} disabled={ids.length === 0} onClick={() => void save()}>Save request</Btn>}</>}>
-          <span className="sub">{saved ? "Saved. These invoices stay queued until a GSP provider is connected." : GSP_NOTE}</span>
-          <Err>{fail}</Err>
-          <div className="stack" style={{ gap: 8 }}>
-            {chosen.map((r) => <div key={r.docId} className="xt-item"><span><strong>{r.number}</strong> · {r.party}</span><Chip tone={saved ? "blue" : "yellow"}>{saved ? "Queued, not sent" : "Ready"}</Chip></div>)}
-            {chosen.length === 0 && <Empty>Pick invoices from the list first.</Empty>}
-          </div>
-        </Modal>
-      )}
+      {done && <MarkDone r={done} onClose={() => setDone(null)} onSave={async (b) => { await gst.einvoiceDone(s.team.id, done.docId, b); setDone(null); await reload(); }} />}
     </>
+  );
+}
+
+function MarkDone({ r, onClose, onSave }: { r: EInvoiceRow; onClose: () => void; onSave: (b: { irn: string; ackNo: string; ackDate: string }) => Promise<void> }) {
+  const [f, setF] = useState({ irn: "", ackNo: "", ackDate: todayIso() }), [e, setE] = useState<string>(), [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (!/^[0-9a-fA-F]{64}$/.test(f.irn.trim())) return setE("The IRN has 64 letters and digits. Copy it from the portal.");
+    if (!/^\d{1,20}$/.test(f.ackNo.trim())) return setE("Enter the acknowledgement number (digits only).");
+    if (!f.ackDate) return setE("Enter the acknowledgement date.");
+    setE(undefined); setBusy(true);
+    try { await onSave({ irn: f.irn.trim(), ackNo: f.ackNo.trim(), ackDate: f.ackDate }); } catch (x) { setE(errMsg(x)); setBusy(false); }
+  };
+  return (
+    <Modal title={`Mark ${r.number} as generated`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void go()}>Save</Btn></>}>
+      <p className="xt-note">{r.party}. Copy these from the e-invoice portal after you upload the JSON. The IRN then shows on the invoice and its print.</p>
+      <div className="fgrid">
+        <Input label="IRN" value={f.irn} maxLength={64} placeholder="64 letters and digits" onChange={(x) => setF({ ...f, irn: x.target.value.replace(/\s/g, "") })} />
+        <Input label="Acknowledgement number" inputMode="numeric" value={f.ackNo} onChange={(x) => setF({ ...f, ackNo: x.target.value.replace(/\D/g, "") })} />
+        <Input label="Acknowledgement date" type="date" value={f.ackDate} onChange={(x) => setF({ ...f, ackDate: x.target.value })} />
+      </div>
+      <Err>{e}</Err>
+    </Modal>
   );
 }

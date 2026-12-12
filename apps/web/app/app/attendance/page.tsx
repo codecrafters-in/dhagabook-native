@@ -1,9 +1,10 @@
 "use client";
 import { useState } from "react";
+import type { TodayRow } from "@dhagabook/shared";
 import { Btn, Card, Empty, PageHead } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { Err, MonthPick, errMsg, hrs, monthName, thisMonth, useLoad } from "../_ext/ui";
+import { Err, MonthPick, Modal, errMsg, hrs, monthName, thisMonth, useLoad } from "../_ext/ui";
 import { todayIso } from "../../lib/dates";
 
 const CYCLE = ["P", "L", "W", "A", ""] as const;
@@ -32,8 +33,20 @@ function LinkCard() {
   );
 }
 
+/** The faces taken when this person punched in and out today. */
+function Faces({ e, onClose }: { e: TodayRow; onClose: () => void }) {
+  return (
+    <Modal title={`${e.name}, today`} onClose={onClose} footer={<Btn onClick={onClose}>Close</Btn>}>
+      <div className="photo-grid">
+        <figure>{e.inPhoto ? <img src={e.inPhoto} alt={`${e.name} punched in at ${e.inAt}`} /> : <div className="nophoto">No photo</div>}<figcaption>Punched in {e.inAt ?? "-"}</figcaption></figure>
+        {(e.outAt || e.outPhoto) && <figure>{e.outPhoto ? <img src={e.outPhoto} alt={`${e.name} punched out at ${e.outAt}`} /> : <div className="nophoto">No photo</div>}<figcaption>Punched out {e.outAt ?? "-"}</figcaption></figure>}
+      </div>
+    </Modal>
+  );
+}
+
 export default function Attendance() {
-  const s = useSession();
+  const s = useSession(), [faces, setFaces] = useState<TodayRow | null>(null);
   const [month, setMonth] = useState(thisMonth()), [err, setErr] = useState<string>(), [info, setInfo] = useState<string>();
   const { data: g, error, reload } = useLoad(() => hr.attendance(s.team.id, month), [s.team.id, month]);
   const board = useLoad(() => hr.board(s.team.id), [s.team.id]);
@@ -58,14 +71,15 @@ export default function Attendance() {
           <ul className="att-today" aria-label="Today">
             {(board.data ?? []).map((e) => { const m = e.mark; return (
               <li key={e.id}>
-                <span><b>{e.name}</b>
-                  <span className="sub" style={{ display: "block" }}>{e.status === "working" ? `In since ${e.inAt}` : e.status === "on_break" ? `On a break (in ${e.inAt})` : e.status === "out" ? `${e.inAt} to ${e.outAt} · break ${hrs(e.breakMin)} · worked ${hrs(e.workedMin)}` : e.status === "leave" ? "On leave" : e.hasLogin ? "Has not punched in" : "Marked by you"}</span></span>
+                <span className="att-who">{e.inPhoto ? <button type="button" className="att-face" aria-label={`See ${e.name}'s photo`} onClick={() => setFaces(e)}><img src={e.inPhoto} alt="" /></button> : <span className="att-face none" aria-hidden="true">{e.name.slice(0, 1)}</span>}<span><b>{e.name}</b>
+                  <span className="sub" style={{ display: "block" }}>{e.status === "working" ? `In since ${e.inAt}` : e.status === "on_break" ? `On a break (in ${e.inAt})` : e.status === "out" ? `${e.inAt} to ${e.outAt} · break ${hrs(e.breakMin)} · worked ${hrs(e.workedMin)}` : e.status === "leave" ? "On leave" : e.hasLogin ? "Has not punched in" : "Marked by you"}{e.shiftMin > 0 && (e.status === "working" || e.status === "out") ? ` · shift ${hrs(e.shiftMin)}` : ""}{e.fixedBreakMin > 0 && e.status === "working" ? ` · break ${hrs(e.fixedBreakMin)} fixed` : ""}</span></span></span>
                 <span className="att-btns" role="group" aria-label={`${e.name} today`}>
                   {(["P", "A", "L"] as const).map((k) => <button key={k} type="button" className={`att-b ${k}${m === k ? " on" : ""}`} aria-pressed={m === k} disabled={!can} onClick={() => void setToday(e.id, m === k ? "" : k)}>{k === "P" ? "Present" : k === "A" ? "Absent" : "Leave"}</button>)}
                 </span></li>); })}
           </ul>
         </Card>
       )}
+      {faces && <Faces e={faces} onClose={() => setFaces(null)} />}
       {s.can("team", "create") && <LinkCard />}
       <Card>
         {g && g.employees.length === 0 ? <Empty>No working employees yet. Add them under Employees.</Empty> : g && (

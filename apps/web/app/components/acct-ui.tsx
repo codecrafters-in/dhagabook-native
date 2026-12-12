@@ -8,7 +8,7 @@ import { todayIso } from "../lib/dates";
 /** Helpers shared by the stock and accounts screens (modal, drop-down filter, row menu, money and date formats). */
 
 export const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
-export const qty = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+export const qty = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 3 });
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** 2026-12-07 to "07 Dec" (or "07 Dec 2026"). */
 export const dmy = (iso: string, year = false) => { const [y, m, d] = iso.split("-"); return `${d} ${MONTHS[Number(m) - 1]}${year ? ` ${y}` : ""}`; };

@@ -1,4 +1,4 @@
-import { EWAY_DOC_LABEL, EWAY_TRANS_CODE, gstinProblem, r2, type EWayAddr, type EWayIssue, type EWayParty, type EWayPartABill } from "@dhagabook/shared";
+import { EWAY_DOC_LABEL, EWAY_TRANS_CODE, gstinProblem, r2, vehicleNoProblem, type EWayAddr, type EWayIssue, type EWayParty, type EWayPartABill } from "@dhagabook/shared";
 import { uqc } from "./reports-gst.service";
 
 /** Everything the e-way bill JSON and the pre-generate checks need, already read from the database. The JSON and the checks follow Odoo's l10n_in_ewaybill (see the notes on each function). */
@@ -81,6 +81,7 @@ export function ewayChecks(i: EwayIn): EWayIssue[] {
   if (!exp && i.billTo.gstin && gstinProblem(i.billTo.gstin)) add(`${i.billTo.name}: the GSTIN is not valid. Fix it, or clear it to send the bill to an unregistered buyer (URP).`, party);
   // _check_transporter
   if (i.f.transporterId && gstinProblem(i.f.tGstin) && (i.f.mode !== "road" || !i.f.vehicleNo)) add(`Transporter ${i.f.transporter} does not have a valid GST number.`, `/app/parties/${i.f.transporterId}/edit`);
+  if ((i.f.mode === "road" || i.f.mode === "ship") && vehicleNoProblem(i.f.vehicleNo)) add("The vehicle number is not valid. Enter it like GJ05AB1234.");
   if (i.f.mode === "ship" && i.f.vehicleNo && i.f.vehicleType === "R") add("Vehicle type cannot be regular when the transportation mode is ship.");
   // _check_pincode
   if (i.shipFrom.pincode.trim() === i.shipTo.pincode.trim() && i.shipFrom.pincode.trim() && !i.f.distanceKm) add("Set a valid distance when the dispatch and delivery pincodes are the same.");

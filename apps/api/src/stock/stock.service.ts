@@ -1,5 +1,6 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
+import { roundQty, fmtQty } from "@dhagabook/shared";
 import type { BundleInfo, CountDetail, CountLine, CountSummary, RollRow, StockDoc, StockDocItem, StockLevelPage, StockLevelRow, StockMoveRow, StockOverview, StockOverviewRow, StockSummaryRow, StockVariantHit, TransferRow } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { UNIT_SQL } from "../common/unit-sql";
@@ -48,13 +49,14 @@ export class StockService {
     try {
       r = await this.db.one<{ qty: number }>(
         `INSERT INTO ${table} (team_id, ${col}, godown_id, qty) VALUES (app_tid(), $1, $2, $3)
-         ON CONFLICT (team_id, ${col}, godown_id) DO UPDATE SET qty = ${table}.qty + EXCLUDED.qty RETURNING qty`, [id, godownId, delta]);
+         ON CONFLICT (team_id, ${col}, godown_id) DO UPDATE SET qty = ${table}.qty + EXCLUDED.qty RETURNING qty::float8 AS qty`, [id, godownId, delta]);
     } catch (e) { if ((e as { code?: string }).code === "23503") throw new BadRequestException("Unknown item or godown"); throw e; }
-    const after = r!.qty;
-    if (after < 0 && !allowNeg) throw new BadRequestException(`Not enough stock${label ? ` of ${label}` : ""}: ${after - delta} available, ${-delta} needed`);
+    delta = roundQty(delta);
+    const after = roundQty(r!.qty);
+    if (after < 0 && !allowNeg) throw new BadRequestException(`Not enough stock${label ? ` of ${label}` : ""}: ${fmtQty(after - delta)} available, ${fmtQty(-delta)} needed`);
     await this.db.q(`INSERT INTO stock_moves (team_id, doc_id, variant_id, bundle_id, godown_id, qty, expected) VALUES (app_tid(), $1, $2, $3, $4, $5, $6)`,
       [doc, item.variantId ?? null, item.bundleId ?? null, godownId, delta, expected]);
-    return after - delta;
+    return roundQty(after - delta);
   }
 
   private async labels(ids: string[]): Promise<Map<string, string>> {
@@ -74,7 +76,7 @@ export class StockService {
   async adjust(userId: string, b: { godownId: string; note: string; reason?: string; lines: { variantId: string; qty: number }[] }) {
     await this.godown(b.godownId);
     const neg = await this.allowNegative();
-    const lines = this.merge(b.lines, (x, y) => ({ ...x, qty: x.qty + y.qty })).filter((l) => l.qty !== 0);
+    const lines = this.merge(b.lines, (x, y) => ({ ...x, qty: roundQty(x.qty + y.qty) })).filter((l) => l.qty !== 0);
     if (!lines.length) throw new BadRequestException("Nothing to adjust");
     const doc = await this.newDoc("adjust", userId, null, b.godownId, b.note, b.reason ?? "");
     const lab = await this.labels(lines.map((l) => l.variantId));
@@ -85,7 +87,7 @@ export class StockService {
   async transfer(userId: string, b: { fromGodownId: string; toGodownId: string; note: string; inTransit?: boolean; lines: { variantId: string; qty: number }[] }) {
     await this.godown(b.fromGodownId); await this.godown(b.toGodownId);
     const neg = await this.allowNegative();
-    const lines = this.merge(b.lines, (x, y) => ({ ...x, qty: x.qty + y.qty }));
+    const lines = this.merge(b.lines, (x, y) => ({ ...x, qty: roundQty(x.qty + y.qty) }));
     const doc = await this.newDoc("transfer", userId, b.fromGodownId, b.toGodownId, b.note);
     const lab = await this.labels(lines.map((l) => l.variantId));
     // Rows are locked in one global order (godown, then variant) so two opposite transfers cannot wait on each other.
@@ -103,9 +105,9 @@ export class StockService {
     const doc = await this.newDoc("count", userId, null, b.godownId, b.note);
     for (const l of lines) {
       let r: { qty: number } | undefined;
-      try { r = await this.db.one<{ qty: number }>(`INSERT INTO stock_levels (team_id, variant_id, godown_id, qty) VALUES (app_tid(), $1, $2, 0) ON CONFLICT (team_id, variant_id, godown_id) DO UPDATE SET qty = stock_levels.qty RETURNING qty`, [l.variantId, b.godownId]); }
+      try { r = await this.db.one<{ qty: number }>(`INSERT INTO stock_levels (team_id, variant_id, godown_id, qty) VALUES (app_tid(), $1, $2, 0) ON CONFLICT (team_id, variant_id, godown_id) DO UPDATE SET qty = stock_levels.qty RETURNING qty::float8 AS qty`, [l.variantId, b.godownId]); }
       catch (e) { if ((e as { code?: string }).code === "23503") throw new BadRequestException("Unknown item"); throw e; }
-      await this.move(doc, { variantId: l.variantId }, b.godownId, l.counted - r!.qty, true, r!.qty);
+      await this.move(doc, { variantId: l.variantId }, b.godownId, roundQty(l.counted - r!.qty), true, r!.qty);
     }
     return this.doc(doc);
   }
@@ -115,7 +117,7 @@ export class StockService {
     await this.godown(godownId);
     const neg = await this.allowNegative();
     const out = kind === "sale" || kind === "purchase_return";
-    const merged = this.merge(lines, (a, b) => ({ ...a, qty: a.qty + b.qty }));
+    const merged = this.merge(lines, (a, b) => ({ ...a, qty: roundQty(a.qty + b.qty) }));
     const doc = await this.newDoc(kind, userId, out ? godownId : null, out ? null : godownId, note);
     const lab = await this.labels(merged.map((l) => l.variantId));
     for (const l of merged) await this.move(doc, { variantId: l.variantId }, godownId, out ? -l.qty : l.qty, !out || neg, null, lab.get(l.variantId));
@@ -126,7 +128,7 @@ export class StockService {
   async postMoves(kind: "production" | "job_work", userId: string, godownId: string, lines: { variantId: string; qty: number }[], note: string): Promise<string> {
     await this.godown(godownId);
     const neg = await this.allowNegative();
-    const merged = this.merge(lines, (a, b) => ({ ...a, qty: a.qty + b.qty })).filter((l) => l.qty !== 0);
+    const merged = this.merge(lines, (a, b) => ({ ...a, qty: roundQty(a.qty + b.qty) })).filter((l) => l.qty !== 0);
     if (!merged.length) throw new BadRequestException("No stock to move");
     const doc = await this.newDoc(kind, userId, null, godownId, note);
     const lab = await this.labels(merged.map((l) => l.variantId));
@@ -137,7 +139,7 @@ export class StockService {
   async reverseDoc(docId: string, userId: string, note: string): Promise<string> {
     const d = await this.db.one<{ kind: Kind }>("SELECT kind FROM stock_docs WHERE id = $1", [docId]);
     if (!d) throw new NotFoundException();
-    const moves = await this.db.q<{ variant_id: string; godown_id: string; qty: number }>("SELECT variant_id, godown_id, qty FROM stock_moves WHERE doc_id = $1 AND variant_id IS NOT NULL", [docId]);
+    const moves = await this.db.q<{ variant_id: string; godown_id: string; qty: number }>("SELECT variant_id, godown_id, qty::float8 AS qty FROM stock_moves WHERE doc_id = $1 AND variant_id IS NOT NULL", [docId]);
     const neg = await this.allowNegative();
     const doc = await this.newDoc(d.kind, userId, null, moves[0]?.godown_id ?? null, note);
     const lab = await this.labels(moves.map((m) => m.variant_id));
@@ -150,7 +152,7 @@ export class StockService {
       `SELECT id, kind, from_godown_id AS "fromGodownId", to_godown_id AS "toGodownId", note, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt" FROM stock_docs WHERE id = $1`, [id]);
     if (!d) throw new NotFoundException();
     const moves = await this.db.q<StockMoveRow>(
-      `SELECT m.id, m.doc_id AS "docId", $2::text AS kind, m.variant_id AS "variantId", m.bundle_id AS "bundleId", m.godown_id AS "godownId", m.qty, m.expected,
+      `SELECT m.id, m.doc_id AS "docId", $2::text AS kind, m.variant_id AS "variantId", m.bundle_id AS "bundleId", m.godown_id AS "godownId", m.qty::float8 AS qty, m.expected::float8 AS expected,
               to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt", coalesce(v.sku, b.name) AS label
        FROM stock_moves m LEFT JOIN product_variants v ON v.id = m.variant_id LEFT JOIN bundles b ON b.id = m.bundle_id WHERE m.doc_id = $1 ORDER BY label, m.qty`, [id, d.kind]);
     return { ...d, moves };
@@ -175,7 +177,7 @@ export class StockService {
     if (f.q) { const n = arg(like(f.q)); where.push(`(v.sku ILIKE ${n} OR p.name ILIKE ${n} OR p.design_no ILIKE ${n})`); }
     if (f.cursor) { const c = dec(f.cursor, z.object({ s: z.string(), v: z.string().uuid(), g: z.string().uuid() })); where.push(`(v.sku, l.variant_id, l.godown_id) > (${arg(c.s)}, ${arg(c.v)}::uuid, ${arg(c.g)}::uuid)`); }
     const rows = await this.db.q<StockLevelRow>(
-      `SELECT l.variant_id AS "variantId", l.godown_id AS "godownId", l.qty, v.sku, p.design_no AS "designNo", p.name, s.name AS size, c.name AS colour
+      `SELECT l.variant_id AS "variantId", l.godown_id AS "godownId", l.qty::float8 AS qty, v.sku, p.design_no AS "designNo", p.name, s.name AS size, c.name AS colour
        FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id
        WHERE ${where.join(" AND ")} ORDER BY v.sku, l.variant_id, l.godown_id LIMIT ${f.limit + 1}`, args);
     const page = rows.slice(0, f.limit), last = page[page.length - 1];
@@ -184,14 +186,14 @@ export class StockService {
 
   summary(): Promise<StockSummaryRow[]> {
     return this.db.q<StockSummaryRow>(
-      `SELECT g.id AS "godownId", g.name AS godown, coalesce(sum(l.qty), 0)::int AS pieces, count(l.variant_id) FILTER (WHERE l.qty <> 0)::int AS variants,
-              coalesce((SELECT sum(bl.qty) FROM bundle_levels bl WHERE bl.godown_id = g.id), 0)::int AS bundles
+      `SELECT g.id AS "godownId", g.name AS godown, coalesce(sum(l.qty), 0)::float8 AS pieces, count(l.variant_id) FILTER (WHERE l.qty <> 0)::int AS variants,
+              coalesce((SELECT sum(bl.qty) FROM bundle_levels bl WHERE bl.godown_id = g.id), 0)::float8 AS bundles
        FROM godowns g LEFT JOIN stock_levels l ON l.godown_id = g.id WHERE NOT g.archived GROUP BY g.id, g.name, g.sort ORDER BY g.sort, g.name`);
   }
 
   async ledger(variantId: string): Promise<StockMoveRow[]> {
     return this.db.q<StockMoveRow>(
-      `SELECT m.id, m.doc_id AS "docId", d.kind, m.variant_id AS "variantId", NULL::uuid AS "bundleId", m.godown_id AS "godownId", m.qty, m.expected,
+      `SELECT m.id, m.doc_id AS "docId", d.kind, m.variant_id AS "variantId", NULL::uuid AS "bundleId", m.godown_id AS "godownId", m.qty::float8 AS qty, m.expected::float8 AS expected,
               to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt", v.sku AS label, d.note
        FROM stock_moves m JOIN stock_docs d ON d.id = m.doc_id JOIN product_variants v ON v.id = m.variant_id WHERE m.variant_id = $1 ORDER BY m.created_at DESC, m.id DESC LIMIT 200`, [variantId]);
   }
@@ -206,14 +208,14 @@ export class StockService {
   // ---- stock screen ----
   private overviewSql = `
     SELECT v.id AS "variantId", p.id AS "productId", p.design_no AS "designNo", p.name, p.category_id AS "categoryId", s.name AS size, c.name AS colour, c.hex AS "colourHex",
-           coalesce(q.qty, 0)::int AS "onHand", coalesce(pr.promised, 0)::int AS promised, coalesce(a.below, 0)::int AS "alertBelow", p.cost::float8 AS cost, coalesce(${UNIT_SQL}, '') AS unit,
+           coalesce(q.qty, 0)::float8 AS "onHand", coalesce(pr.promised, 0)::float8 AS promised, coalesce(nullif(a.below, 0), p.alert_below, 0)::float8 AS "alertBelow", p.cost::float8 AS cost, coalesce(${UNIT_SQL}, '') AS unit,
            (coalesce(q.qty, 0) > 0 AND fm.first_move < now() - interval '90 days' AND NOT EXISTS (SELECT 1 FROM stock_moves m JOIN stock_docs d ON d.id = m.doc_id WHERE m.variant_id = v.id AND d.kind = 'sale' AND m.created_at > now() - interval '90 days')) AS slow
     FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN units u ON u.id = p.unit_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id
     LEFT JOIN stock_alerts a ON a.variant_id = v.id
     LEFT JOIN LATERAL (SELECT sum(l.qty) AS qty FROM stock_levels l WHERE l.variant_id = v.id AND ($1::uuid IS NULL OR l.godown_id = $1)) q ON true
     LEFT JOIN LATERAL (SELECT sum(sl.qty) AS promised FROM sales_lines sl JOIN sales_docs d ON d.id = sl.doc_id WHERE sl.variant_id = v.id AND d.kind = 'order' AND d.status = 'confirmed' AND ($1::uuid IS NULL OR d.godown_id IS NULL OR d.godown_id = $1)) pr ON true
     LEFT JOIN LATERAL (SELECT min(m.created_at) AS first_move FROM stock_moves m WHERE m.variant_id = v.id) fm ON true
-    WHERE NOT v.archived AND (q.qty IS NOT NULL OR a.below IS NOT NULL)`;
+    WHERE NOT v.archived AND (q.qty IS NOT NULL OR a.below IS NOT NULL OR p.alert_below > 0)`;
 
   async overview(f: { godownId?: string; q?: string; categoryId?: string; below?: boolean; slow?: boolean; offset: number; limit: number }): Promise<StockOverview> {
     const g = f.godownId ?? null;
@@ -243,7 +245,7 @@ export class StockService {
   variants(q: string, godownId?: string, variantId?: string): Promise<StockVariantHit[]> {
     return this.db.q<StockVariantHit>(
       `SELECT v.id AS "variantId", v.sku, p.name || coalesce(', ' || c.name, '') || ' ' || s.name AS label,
-              coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = v.id AND ($2::uuid IS NULL OR l.godown_id = $2)), 0)::int AS qty, coalesce(${UNIT_SQL}, '') AS unit
+              coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = v.id AND ($2::uuid IS NULL OR l.godown_id = $2)), 0)::float8 AS qty, coalesce(${UNIT_SQL}, '') AS unit
        FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN units u ON u.id = p.unit_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id
        WHERE NOT v.archived AND ($4::uuid IS NULL OR v.id = $4) AND ($1 = '' OR v.sku ILIKE $3 OR p.name ILIKE $3 OR p.design_no ILIKE $3 OR v.ean13 = $1) ORDER BY p.name, c.name NULLS LAST, s.sort LIMIT 12`, [q.trim(), godownId ?? null, like(q.trim()), variantId ?? null]);
   }
@@ -262,7 +264,7 @@ export class StockService {
       `SELECT d.id AS id, d.id AS "docId", coalesce(t.number, 'T-' || upper(left(d.id::text, 6))) AS number, to_char(d.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS date,
               d.from_godown_id AS "fromGodownId", fg.name AS "from", d.to_godown_id AS "toGodownId", tg.name AS "to",
               (SELECT count(DISTINCT m.variant_id) FROM stock_moves m WHERE m.doc_id = d.id AND m.qty < 0)::int AS items,
-              (SELECT coalesce(sum(-m.qty), 0) FROM stock_moves m WHERE m.doc_id = d.id AND m.qty < 0)::int AS qty, coalesce(t.status, 'received') AS status
+              (SELECT coalesce(sum(-m.qty), 0) FROM stock_moves m WHERE m.doc_id = d.id AND m.qty < 0)::float8 AS qty, coalesce(t.status, 'received') AS status
        FROM stock_docs d LEFT JOIN stock_transfers t ON t.doc_id = d.id JOIN godowns fg ON fg.id = d.from_godown_id JOIN godowns tg ON tg.id = d.to_godown_id
        WHERE ${where.join(" AND ")} ORDER BY d.created_at DESC, d.id DESC LIMIT 300`, args);
   }
@@ -273,7 +275,7 @@ export class StockService {
       "SELECT t.id, t.status, d.to_godown_id AS \"to\" FROM stock_transfers t JOIN stock_docs d ON d.id = t.doc_id WHERE t.doc_id = $1 FOR UPDATE OF t", [docId]);
     if (!t) throw new NotFoundException();
     if (t.status !== "transit") throw new BadRequestException("This transfer was already received");
-    const lines = await this.db.q<{ variantId: string; qty: number }>("SELECT variant_id AS \"variantId\", -qty AS qty FROM stock_moves WHERE doc_id = $1 AND qty < 0 ORDER BY variant_id", [docId]);
+    const lines = await this.db.q<{ variantId: string; qty: number }>("SELECT variant_id AS \"variantId\", -qty::float8 AS qty FROM stock_moves WHERE doc_id = $1 AND qty < 0 ORDER BY variant_id", [docId]);
     const doc = await this.newDoc("transfer", userId, null, t.to, "Received");
     for (const l of lines) await this.move(doc, { variantId: l.variantId }, t.to, l.qty, true);
     await this.db.q("UPDATE stock_transfers SET status = 'received', receive_doc_id = $2, received_at = now() WHERE id = $1", [t.id, doc]);
@@ -301,14 +303,14 @@ export class StockService {
     const number = b.number ?? await this.nextRollNumber(b.kind);
     let id: string;
     try {
-      id = (await this.db.one<{ id: string }>("INSERT INTO rolls (team_id, number, kind, variant_id, godown_id, length, created_by) VALUES (app_tid(), $1, $2, $3, $4, $5, $6) RETURNING id", [number, b.kind, b.variantId, b.godownId, b.length, userId]))!.id;
+      id = (await this.db.one<{ id: string }>("INSERT INTO rolls (team_id, number, kind, variant_id, godown_id, length, created_by) VALUES (app_tid(), $1, $2, $3, $4, $5, $6) RETURNING id", [number, b.kind, b.variantId, b.godownId, roundQty(b.length), userId]))!.id;
     } catch (e) {
       const c = (e as { code?: string }).code;
       if (c === "23505") throw new BadRequestException("A roll with this number already exists");
       if (c === "23503") throw new BadRequestException("Unknown item or godown");
       throw e;
     }
-    if (b.addToStock) await this.adjust(userId, { godownId: b.godownId, note: `${b.kind === "roll" ? "Roll" : "Cut piece"} ${number}`, reason: "Opening stock", lines: [{ variantId: b.variantId, qty: Math.max(1, Math.round(b.length)) }] });
+    if (b.addToStock) await this.adjust(userId, { godownId: b.godownId, note: `${b.kind === "roll" ? "Roll" : "Cut piece"} ${number}`, reason: "Opening stock", lines: [{ variantId: b.variantId, qty: roundQty(b.length) }] });
     return (await this.rolls({})).find((r) => r.id === id)!;
   }
   private async nextRollNumber(kind: string): Promise<string> {
@@ -343,8 +345,8 @@ export class StockService {
     if (!c) throw new NotFoundException();
     const lines = await this.db.q<CountLine>(
       `SELECT l.variant_id AS "variantId", v.sku, p.name, col.name AS colour, s.name AS size, coalesce(cat.name, 'No category') AS category,
-              coalesce((SELECT array_agg(r.number ORDER BY r.number) FROM rolls r WHERE r.variant_id = l.variant_id AND r.godown_id = $2 AND r.status <> 'sold'), '{}') AS rolls,
-              CASE WHEN $3::text = 'open' THEN coalesce(lv.qty, 0) ELSE l.system_qty END AS system, l.counted_qty AS counted, coalesce(${UNIT_SQL}, '') AS unit
+              coalesce((SELECT array_agg(r.number ORDER BY r.number) FROM rolls r WHERE r.variant_id = l.variant_id AND r.godown_id = $2 AND r.status <> 'sold'), '{}') AS rolls, l.scanned_rolls AS scanned,
+              CASE WHEN $3::text = 'open' THEN coalesce(lv.qty, 0) ELSE l.system_qty END::float8 AS system, l.counted_qty::float8 AS counted, coalesce(${UNIT_SQL}, '') AS unit
        FROM stock_count_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id JOIN sizes s ON s.id = v.size_id
        LEFT JOIN stock_levels lv ON lv.variant_id = l.variant_id AND lv.godown_id = $2 LEFT JOIN units u ON u.id = p.unit_id
        LEFT JOIN colours col ON col.id = v.colour_id LEFT JOIN categories cat ON cat.id = p.category_id WHERE l.count_id = $1 ORDER BY cat.name NULLS LAST, p.name, col.name NULLS LAST, s.sort`, [id, c.godownId, c.status]);
@@ -363,13 +365,60 @@ export class StockService {
     return this.count_(id);
   }
 
+  /** Scan or type one code into an open count. A roll number counts that roll's whole length once; an item code counts one piece (items kept in rolls must be scanned roll by roll). */
+  async scanCount(id: string, code: string): Promise<{ detail: CountDetail; message: string }> {
+    const c = await this.db.one<{ status: string; godownId: string }>("SELECT status, godown_id AS \"godownId\" FROM stock_counts WHERE id = $1 FOR UPDATE", [id]);
+    if (!c) throw new NotFoundException();
+    if (c.status !== "open") throw new BadRequestException("This count is not open any more");
+    const q = code.trim();
+    if (!q) throw new BadRequestException("Scan or type a code");
+    const roll = await this.db.one<{ id: string; number: string; variantId: string; length: number; godownId: string; status: string }>("SELECT id, number, variant_id AS \"variantId\", length::float8 AS length, godown_id AS \"godownId\", status FROM rolls WHERE lower(number) = lower($1)", [q]);
+    if (roll) {
+      if (roll.godownId !== c.godownId) throw new BadRequestException(`Roll ${roll.number} is recorded in another godown`);
+      if (roll.status === "sold") throw new BadRequestException(`Roll ${roll.number} is already sold`);
+      const line = await this.db.one<{ scanned: string[] }>("SELECT scanned_rolls AS scanned FROM stock_count_lines WHERE count_id = $1 AND variant_id = $2", [id, roll.variantId]);
+      if (line?.scanned.some((n) => n.toLowerCase() === roll.number.toLowerCase())) throw new BadRequestException(`Roll ${roll.number} is already counted`);
+      await this.db.q(`INSERT INTO stock_count_lines (team_id, count_id, variant_id, system_qty, counted_qty, scanned_rolls)
+        VALUES (app_tid(), $1, $2, coalesce((SELECT qty FROM stock_levels WHERE variant_id = $2 AND godown_id = $3), 0), $4, ARRAY[$5]::text[])
+        ON CONFLICT (count_id, variant_id) DO UPDATE SET counted_qty = coalesce(stock_count_lines.counted_qty, 0) + $4, scanned_rolls = stock_count_lines.scanned_rolls || ARRAY[$5]::text[]`, [id, roll.variantId, c.godownId, roll.length, roll.number]);
+      return { detail: await this.count_(id), message: `Roll ${roll.number}: ${roll.length} counted` };
+    }
+    const v = await this.db.one<{ id: string; label: string }>(
+      `SELECT v.id, p.name || coalesce(', ' || col.name, '') || ' ' || s.name AS label FROM product_variants v JOIN products p ON p.id = v.product_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours col ON col.id = v.colour_id
+       WHERE NOT v.archived AND (lower(v.sku) = lower($1) OR v.ean13 = $1) LIMIT 1`, [q]);
+    if (!v) throw new BadRequestException(`${q} is not a roll or item code`);
+    if (await this.db.one("SELECT 1 FROM rolls WHERE variant_id = $1 AND godown_id = $2 AND status <> 'sold' LIMIT 1", [v.id, c.godownId])) throw new BadRequestException(`${v.label} is kept in rolls here. Scan each roll's number, or type the total metres in the Counted box.`);
+    await this.db.q(`INSERT INTO stock_count_lines (team_id, count_id, variant_id, system_qty, counted_qty)
+      VALUES (app_tid(), $1, $2, coalesce((SELECT qty FROM stock_levels WHERE variant_id = $2 AND godown_id = $3), 0), 1)
+      ON CONFLICT (count_id, variant_id) DO UPDATE SET counted_qty = coalesce(stock_count_lines.counted_qty, 0) + 1`, [id, v.id, c.godownId]);
+    return { detail: await this.count_(id), message: `${v.label}: 1 counted` };
+  }
+
+  /** Give up an open count without touching the stock. */
+  async discardCount(id: string): Promise<CountDetail> {
+    const c = await this.db.one<{ status: string }>("SELECT status FROM stock_counts WHERE id = $1 FOR UPDATE", [id]);
+    if (!c) throw new NotFoundException();
+    if (c.status !== "open") throw new BadRequestException("Only an open count can be discarded");
+    await this.db.q("UPDATE stock_counts SET status = 'cancelled' WHERE id = $1", [id]);
+    return this.count_(id);
+  }
+
+  /** Bring in items that gained stock since the count was started (new colours, receipts); lines already counted stay as they are. */
+  async refreshCount(id: string): Promise<CountDetail> {
+    const c = await this.db.one<{ status: string; godownId: string }>("SELECT status, godown_id AS \"godownId\" FROM stock_counts WHERE id = $1 FOR UPDATE", [id]);
+    if (!c) throw new NotFoundException();
+    if (c.status !== "open") throw new BadRequestException("This count is not open any more");
+    await this.db.q("INSERT INTO stock_count_lines (team_id, count_id, variant_id, system_qty) SELECT app_tid(), $1, l.variant_id, l.qty FROM stock_levels l WHERE l.godown_id = $2 AND l.qty <> 0 ON CONFLICT (count_id, variant_id) DO NOTHING", [id, c.godownId]);
+    return this.count_(id);
+  }
+
   /** Posts only the lines whose count differs from the stock the books hold right now (sales since the count opened are already in it); an equal count posts nothing. */
   async postCount(userId: string, id: string): Promise<CountDetail> {
     const c = await this.db.one<{ status: string; godownId: string; note: string }>("SELECT status, godown_id AS \"godownId\", note FROM stock_counts WHERE id = $1 FOR UPDATE", [id]);
     if (!c) throw new NotFoundException();
     if (c.status !== "open") throw new BadRequestException("This count is already posted");
     await this.db.q("UPDATE stock_count_lines l SET system_qty = coalesce((SELECT qty FROM stock_levels s WHERE s.variant_id = l.variant_id AND s.godown_id = $2), 0) WHERE l.count_id = $1", [id, c.godownId]); // keep what the books said at posting
-    const diff = await this.db.q<{ variantId: string; counted: number }>("SELECT variant_id AS \"variantId\", counted_qty AS counted FROM stock_count_lines WHERE count_id = $1 AND counted_qty IS NOT NULL AND counted_qty <> system_qty", [id]);
+    const diff = await this.db.q<{ variantId: string; counted: number }>("SELECT variant_id AS \"variantId\", counted_qty::float8 AS counted FROM stock_count_lines WHERE count_id = $1 AND counted_qty IS NOT NULL AND counted_qty <> system_qty", [id]);
     let docId: string | null = null;
     if (diff.length) docId = (await this.count(userId, { godownId: c.godownId, note: c.note || "Stock count", lines: diff })).id;
     await this.db.q("UPDATE stock_counts SET status = 'posted', posted_at = now(), doc_id = $2 WHERE id = $1", [id, docId]);

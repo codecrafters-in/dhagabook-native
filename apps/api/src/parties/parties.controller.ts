@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req } from "@nestjs/common";
-import { AccountSchema, OpeningSchema, PARTY_KINDS, PartyImportSchema, PartyListQuerySchema, PartyPatchSchema, PartySchema, type PartyKind } from "@dhagabook/shared";
+import { AccountPatchSchema, AccountSchema, OpeningSchema, PARTY_KINDS, PartyImportSchema, PartyListQuerySchema, PartyPatchSchema, PartySchema, type PartyKind } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
@@ -57,6 +57,6 @@ export class PartiesController {
 
   @TenantResource() @Can("payments", "view") @Get("accounts") accounts(@Query("archived") a?: string) { return this.parties.accounts(a === "1"); }
   @TenantResource() @Can("payments", "create") @Post("accounts") createAccount(@Req() r: AuthedRequest, @Body() b: unknown) { return this.parties.createAccount(r.auth.teamId!, parse(AccountSchema, b), !!r.auth.ch); }
-  @TenantResource() @Can("payments", "edit") @Patch("accounts/:accountId") updateAccount(@Param("accountId", uuid) id: string, @Body() b: unknown) { return this.parties.updateAccount(id, parse(AccountSchema.partial(), b)); }
+  @TenantResource() @Can("payments", "edit") @Patch("accounts/:accountId") updateAccount(@Param("accountId", uuid) id: string, @Body() b: unknown) { return this.parties.updateAccount(id, parse(AccountPatchSchema, b)); }
   @TenantResource() @Can("payments", "delete") @Delete("accounts/:accountId") @HttpCode(204) async removeAccount(@Param("accountId", uuid) id: string) { await this.parties.removeAccount(id); }
 }

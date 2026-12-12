@@ -5,7 +5,7 @@ import type { SalesByRow } from "@dhagabook/shared";
 import { ApiError, reports } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
 import { PERIODS, periodRange } from "../../../lib/dates";
-import { Btn, Empty, PageHead, Sel, SkelRows, Tbl } from "../../../components/ds";
+import { Btn, Empty, Kpi, PageHead, Sel, SkelRows, Tbl } from "../../../components/ds";
 import { rs } from "../../../components/sales-bits";
 import { useSession } from "../../session";
 import { qtyText, unitShort } from "../../../lib/catalog";
@@ -41,9 +41,14 @@ function Inner() {
         {s.team.ch && <Sel aria-label="Book" value={book} onChange={(e) => setBook(e.target.value)}><option value="gst">GST</option><option value="ch">CH</option><option value="both">Both</option></Sel>}
       </div>
       {error && <p className="err" role="alert">{error}</p>}
+      {rows && rows.length > 0 && <div className="kpis">
+        <Kpi tone="blue" label="Total" value={rs(total)} note="before GST" />
+        <Kpi tone="green" label={`Top ${k.col.toLowerCase()}`} value={rows[0]!.label} note={`${total > 0 ? Math.round((rows[0]!.amount / total) * 100) : 0}% of the total`} />
+        <Kpi tone="orange" label={`${k.col}s`} value={rows.length} note="in this period" />
+      </div>}
       <Tbl min={420} head={[{ label: k.col }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Share", right: true }]}>
         {rows === null && !error ? <SkelRows cols={4} /> : rows?.length === 0 ? <tr><td colSpan={4}><Empty>Nothing in this period.</Empty></td></tr> : rows?.map((r) => (
-          <tr key={r.label}><td>{r.label}</td><td className="r">{qtyText(r.qty, unitShort(r.unit, r.unitCode))}</td><td className="r">{rs(r.amount)}</td><td className="r">{total > 0 ? Math.round((r.amount / total) * 100) : 0}%</td></tr>))}
+          <tr key={r.label}><td>{r.label}</td><td className="r">{qtyText(r.qty, unitShort(r.unit, r.unitCode))}</td><td className="r">{rs(r.amount)}</td><td className="r"><span className="shr"><i style={{ width: `${total > 0 ? Math.max(2, Math.round((r.amount / total) * 100)) : 0}%` }} /><span>{total > 0 ? Math.round((r.amount / total) * 100) : 0}%</span></span></td></tr>))}
         {rows && rows.length > 0 && <tr><td><strong>Total</strong></td><td className="r"><strong>{qtyText(rows.reduce((a, r) => a + r.qty, 0), same(rows))}</strong></td><td className="r"><strong>{rs(total)}</strong></td><td /></tr>}
       </Tbl>
     </>

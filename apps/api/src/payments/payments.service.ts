@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
-import { r2, type AccountBalance, type BankEntry, type DayBook, type DayBookRow, type DayEntries, type ExpenseItem, type ExpenseReport, type LedgerRow, type OpenBill, type PaymentInfo, type PaymentItem, type PaymentSummary } from "@dhagabook/shared";
+import { r2, type AccountBalance, type BankEntry, type DayEntries, type ExpenseItem, type ExpenseReport, type LedgerRow, type OpenBill, type PaymentInfo, type PaymentItem, type PaymentSummary } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { CompanyService } from "../settings/company.service";
 import { AuditService } from "../audit/audit.service";
@@ -11,7 +11,7 @@ import { istToday } from "../today";
 type Book = "gst" | "ch";
 const rupee = (n: number) => `Rs ${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
-interface PayIn { againstId?: string; kind: "receipt" | "payment"; mode?: string; reference?: string; partyId: string; accountId: string; book: Book; amount: number; deduction: number; deductionKind?: string; date?: string; note: string; refund?: boolean }
+interface PayIn { againstId?: string; kind: "receipt" | "payment"; mode?: string; reference?: string; partyId: string; accountId: string; book: Book; amount: number; deduction: number; deductionKind?: string; date?: string; note: string; refund?: boolean; rest?: "advance" | "oldest" }
 
 @Injectable()
 export class PaymentsService {
@@ -87,7 +87,9 @@ export class PaymentsService {
     if (b.date && b.date > last) throw new BadRequestException(b.mode === "cheque" ? `A cheque date can be at most 6 months ahead (up to ${last}).` : `${b.date} is in the future. Use today's date, or choose Cheque for a post-dated cheque.`);
     if (b.kind === "payment" || b.refund) await this.checkFunds(b, acc.book);
     if (b.refund) await this.checkRefund(b);
-    const bills = b.refund ? [] : await this.openBills(b.partyId, b.book, b.kind);
+    let bills = b.refund ? [] : await this.openBills(b.partyId, b.book, b.kind);
+    // Paid from one document: money beyond it never lands on another bill unless the user said so ("oldest"); otherwise it stays as an advance.
+    if (b.againstId && (b.rest ?? "advance") === "advance") bills = bills.filter((x) => x.id === b.againstId);
     if (b.againstId) bills.sort((x, y) => Number(y.id === b.againstId) - Number(x.id === b.againstId)); // stable: the chosen document first, the others keep their oldest-first order
     let left = b.refund ? 0 : settle; const allocs: { target: string; id: string; amount: number }[] = [];
     for (const bill of bills) { if (left <= 0) break; const a = Math.min(left, r2(bill.outstanding)); allocs.push({ target: bill.target, id: bill.id, amount: r2(a) }); left = r2(left - a); }
@@ -115,6 +117,21 @@ export class PaymentsService {
       if (allocs.length) { await this.insertAllocs(ctx.teamId, book, p.id, allocs); await this.db.q("UPDATE payments SET advance_left = $2 WHERE id = $1", [p.id, adv]); }
     }
     return { applied };
+  }
+
+  /** A receipt that also paid other bills (or kept an advance) stays when one sale is undone: only its share on `invoiceIds` is taken off, the cash it covered returns to the party as an advance. */
+  async detach(ctx: Ctx, id: string, invoiceIds: string[], reason: string): Promise<PaymentInfo> {
+    const p = await this.db.one<{ book: Book; status: string }>("SELECT book, status FROM payments WHERE id = $1 FOR UPDATE", [id]);
+    if (!p) throw new NotFoundException();
+    if (p.status === "cancelled") return this.get(id);
+    if (p.book === "ch" && !ctx.chManager) throw new ForbiddenException("Only a CH manager can change a CH payment");
+    const freed = (await this.db.one<{ n: number }>("SELECT coalesce(sum(amount), 0)::float8 AS n FROM payment_allocations WHERE payment_id = $1 AND invoice_id = ANY($2::uuid[])", [id, invoiceIds]))!.n;
+    if (freed <= 0) return this.get(id);
+    await this.db.q("DELETE FROM payment_allocations WHERE payment_id = $1 AND invoice_id = ANY($2::uuid[])", [id, invoiceIds]);
+    await this.db.q("UPDATE payments SET advance_left = advance_left + $2 WHERE id = $1", [id, freed]);
+    await this.commission.reverseForPayment(ctx.teamId, id, "Sale undone", invoiceIds);
+    await this.audit.log(ctx.teamId, ctx.userId, "detach", "payment", id, reason, p.book);
+    return this.get(id);
   }
 
   async cancel(ctx: Ctx, id: string, reason: string): Promise<PaymentInfo> {
@@ -284,33 +301,25 @@ export class PaymentsService {
     return this.balances();
   }
 
-  /** Cash and bank movements of a period, with totals. Sales on credit are not here: nothing moved. */
-  async dayBook(from: string, to: string, book?: Book): Promise<DayBook> {
-    const rows = await this.db.q<DayBookRow>(
-      `SELECT * FROM (
-         SELECT to_char(p.pay_date, 'YYYY-MM-DD') AS date, p.kind AS kind, p.number AS ref, pa.name AS party, ac.name AS account, ac.id AS "accountId", CASE WHEN p.kind = 'receipt' THEN p.amount ELSE 0 END::float8 AS "inAmt", CASE WHEN p.kind = 'payment' THEN p.amount ELSE 0 END::float8 AS "outAmt", p.book, p.created_at AS ts
-           FROM payments p JOIN parties pa ON pa.id = p.party_id JOIN accounts ac ON ac.id = p.account_id WHERE p.status = 'confirmed' AND p.amount > 0 AND p.pay_date BETWEEN $1::date AND $2::date
-         UNION ALL SELECT to_char(e.exp_date, 'YYYY-MM-DD'), 'expense', e.category, '', ac.name, ac.id, 0, e.amount::float8, e.book, e.created_at FROM expenses e JOIN accounts ac ON ac.id = e.account_id WHERE e.exp_date BETWEEN $1::date AND $2::date
-         UNION ALL SELECT to_char(t.tr_date, 'YYYY-MM-DD'), 'transfer', t.note, '', ac.name, ac.id, 0, t.amount::float8, ac.book, t.created_at FROM account_transfers t JOIN accounts ac ON ac.id = t.from_account_id WHERE t.tr_date BETWEEN $1::date AND $2::date
-         UNION ALL SELECT to_char(t.tr_date, 'YYYY-MM-DD'), 'transfer', t.note, '', ac.name, ac.id, t.amount::float8, 0, ac.book, t.created_at FROM account_transfers t JOIN accounts ac ON ac.id = t.to_account_id WHERE t.tr_date BETWEEN $1::date AND $2::date
-       ) x WHERE ($3::text IS NULL OR x.book = $3) ORDER BY x.date, x.ts`, [from, to, book ?? null]);
-    return { rows: rows.map(({ ...r }) => r), totalIn: r2(rows.reduce((a, r) => a + r.inAmt, 0)), totalOut: r2(rows.reduce((a, r) => a + r.outAmt, 0)) };
-  }
-  /** Every entry of one day or period, in time order: sales and purchases as well as money that moved. */
+  /**
+   * The day book: money movements only (receipts, payments, expenses, transfers), in time order. Invoices and bills are not here:
+   * a credit sale moves no money. Transfers show both sides but are left out of the In and Out totals, because they only move money between accounts.
+   */
   async dayEntries(from: string, to: string, book?: Book): Promise<DayEntries> {
     const rows = await this.db.q<DayEntries["rows"][number]>(
-      `SELECT to_char(x.dt, 'YYYY-MM-DD') AS date, to_char(x.ts AT TIME ZONE 'Asia/Kolkata', 'HH24:MI') AS time, x.kind, x.type, x.ref, x.party, x."inAmt", x."outAmt", x.book, x."docId" FROM (
-         SELECT d.doc_date AS dt, d.created_at AS ts, d.kind, CASE d.kind WHEN 'invoice' THEN 'Sale' WHEN 'bill' THEN 'Purchase' WHEN 'credit_note' THEN 'Sales return' ELSE 'Purchase return' END AS type, d.number AS ref, pa.name AS party,
-                CASE WHEN d.kind IN ('invoice', 'debit_note') THEN d.total ELSE 0 END::float8 AS "inAmt", CASE WHEN d.kind IN ('bill', 'credit_note') THEN d.total ELSE 0 END::float8 AS "outAmt", d.book, d.id AS "docId"
-           FROM sales_docs d JOIN parties pa ON pa.id = d.party_id WHERE d.kind IN ('invoice', 'bill', 'credit_note', 'debit_note') AND d.status <> 'cancelled' AND d.doc_date BETWEEN $1::date AND $2::date
-         UNION ALL SELECT p.pay_date, p.created_at, p.kind, CASE p.kind WHEN 'receipt' THEN 'Receipt' ELSE 'Payment' END, p.number, pa.name,
-                CASE WHEN p.kind = 'receipt' THEN p.amount ELSE 0 END::float8, CASE WHEN p.kind = 'payment' THEN p.amount ELSE 0 END::float8, p.book, p.id
-           FROM payments p JOIN parties pa ON pa.id = p.party_id WHERE p.status = 'confirmed' AND p.amount > 0 AND p.pay_date BETWEEN $1::date AND $2::date
-         UNION ALL SELECT e.exp_date, e.created_at, 'expense', 'Expense', e.category, e.paid_to, 0, e.amount::float8, e.book, NULL::uuid FROM expenses e WHERE e.exp_date BETWEEN $1::date AND $2::date
-         UNION ALL SELECT t.tr_date, t.created_at, 'transfer', 'Transfer', fa.name || ' to ' || ta.name, '', 0, 0, fa.book, NULL::uuid
+      `SELECT to_char(x.dt, 'YYYY-MM-DD') AS date, to_char(x.ts AT TIME ZONE 'Asia/Kolkata', 'HH24:MI') AS time, x.kind, x.type, x.ref, x.party, x.account, x."accountId", x."inAmt", x."outAmt", x.book, x."docId" FROM (
+         SELECT p.pay_date AS dt, p.created_at AS ts, p.kind, CASE p.kind WHEN 'receipt' THEN 'Receipt' ELSE 'Payment' END AS type, p.number AS ref, pa.name AS party, ac.name AS account, ac.id AS "accountId",
+                CASE WHEN p.kind = 'receipt' THEN p.amount ELSE 0 END::float8 AS "inAmt", CASE WHEN p.kind = 'payment' THEN p.amount ELSE 0 END::float8 AS "outAmt", p.book, p.id AS "docId"
+           FROM payments p JOIN parties pa ON pa.id = p.party_id JOIN accounts ac ON ac.id = p.account_id WHERE p.status = 'confirmed' AND p.amount > 0 AND p.pay_date BETWEEN $1::date AND $2::date
+         UNION ALL SELECT e.exp_date, e.created_at, 'expense', 'Expense', e.category, e.paid_to, ac.name, ac.id, 0, e.amount::float8, e.book, NULL::uuid
+           FROM expenses e JOIN accounts ac ON ac.id = e.account_id WHERE e.exp_date BETWEEN $1::date AND $2::date
+         UNION ALL SELECT t.tr_date, t.created_at, 'transfer', 'Transfer', fa.name || ' to ' || ta.name, '', fa.name, fa.id, 0, t.amount::float8, fa.book, NULL::uuid
+           FROM account_transfers t JOIN accounts fa ON fa.id = t.from_account_id JOIN accounts ta ON ta.id = t.to_account_id WHERE t.tr_date BETWEEN $1::date AND $2::date
+         UNION ALL SELECT t.tr_date, t.created_at, 'transfer', 'Transfer', fa.name || ' to ' || ta.name, '', ta.name, ta.id, t.amount::float8, 0, ta.book, NULL::uuid
            FROM account_transfers t JOIN accounts fa ON fa.id = t.from_account_id JOIN accounts ta ON ta.id = t.to_account_id WHERE t.tr_date BETWEEN $1::date AND $2::date
        ) x WHERE ($3::text IS NULL OR x.book = $3) ORDER BY x.dt, x.ts`, [from, to, book ?? null]);
-    return { rows, totalIn: r2(rows.reduce((a, r) => a + r.inAmt, 0)), totalOut: r2(rows.reduce((a, r) => a + r.outAmt, 0)) };
+    const real = rows.filter((r) => r.kind !== "transfer");
+    return { rows, totalIn: r2(real.reduce((a, r) => a + r.inAmt, 0)), totalOut: r2(real.reduce((a, r) => a + r.outAmt, 0)) };
   }
 
   // ---- bank statement matching ----

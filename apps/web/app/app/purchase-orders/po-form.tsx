@@ -11,6 +11,7 @@ import { useSession } from "../session";
 import { rupee } from "./bits";
 import { todayIso } from "../../lib/dates";
 import { unitOf } from "../../lib/catalog";
+import { QtyInput } from "../../components/qty-input";
 
 interface Line { variantId: string; label: string; sku: string; name: string; colour: string; size: string; designNo: string; hex: string | null; qty: number; rate: number; taxPct: number; unit?: string }
 const today = () => todayIso();
@@ -75,7 +76,7 @@ export function PoForm({ edit }: { edit?: PurchaseOrder }) {
               {lines.length === 0 ? <tr><td colSpan={6}><p className="empty">No items yet. Press Choose products or type in the search box above.</p></td></tr> : lines.map((l) => (
                 <tr key={l.variantId}>
                   <td><span className="cellp"><Swatch hex={l.hex ?? "#DDD0B6"} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l) || l.sku}</small></span></span></td>
-                  <td className="r"><input className="q" data-q={l.variantId} aria-label={`Quantity of ${l.sku}`} type="number" min={1} value={l.qty} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} onChange={(e) => patch(l.variantId, { qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) })} /></td>
+                  <td className="r"><QtyInput className="q" data-q={l.variantId} aria-label={`Quantity of ${l.sku}`} value={l.qty} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} onChange={(qty) => patch(l.variantId, { qty })} /></td>
                   <td className="r"><input className="r" aria-label={`Rate of ${l.sku}`} type="number" min={0} step="0.01" value={l.rate} onChange={(e) => patch(l.variantId, { rate: Math.max(0, Number(e.target.value) || 0) })} /></td>
                   <td className="r">{l.taxPct}%</td><td className="r">{rupee(r2(l.qty * l.rate))}</td>
                   <td><button type="button" className="xbtn" aria-label={`Remove ${l.sku}`} onClick={() => setLines(lines.filter((x) => x.variantId !== l.variantId))}><Ico n="close" size={16} /></button></td>

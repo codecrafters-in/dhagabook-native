@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { MasterItem } from "@dhagabook/shared";
+import { roundQty, type MasterItem } from "@dhagabook/shared";
 import { ApiError, settings, stock } from "../lib/api";
 import { Btn, Ico, Input, Sel } from "./ds";
 import { useSession } from "../app/session";
@@ -15,7 +15,7 @@ function StockQuick({ variantId, label, current, onClose, onDone }: { variantId:
   useEffect(() => { void settings.masters(s.team.id, "godowns").then((l) => { setGodowns(l); setG(l[0]?.id ?? ""); }, () => setGodowns([])); }, [s.team.id]);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const n = Math.floor(Number(qty));
+    const n = roundQty(Number(qty));
     if (!(n > 0)) return setError("Enter how many to " + (dir === "add" ? "add." : "take off."));
     setBusy(true); setError(undefined);
     try {
@@ -37,7 +37,7 @@ function StockQuick({ variantId, label, current, onClose, onDone }: { variantId:
             <button type="button" aria-pressed={dir === "less"} onClick={() => setDir("less")}>Take off stock</button>
           </div>
           <div className="fgrid">
-            <Input label={dir === "add" ? "How many to add" : "How many to take off"} type="number" min={1} autoFocus value={qty} onChange={(e) => setQty(e.target.value)} />
+            <Input label={dir === "add" ? "How many to add" : "How many to take off"} type="number" min={0} step="any" inputMode="decimal" autoFocus value={qty} onChange={(e) => setQty(e.target.value)} />
             {godowns && godowns.length > 1 && <Sel label="Godown" value={g} onChange={(e) => setG(e.target.value)}>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel>}
             {godowns && godowns.length === 0 && <Input label="Godown (first time)" value={newG} maxLength={60} onChange={(e) => setNewG(e.target.value)} />}
           </div>

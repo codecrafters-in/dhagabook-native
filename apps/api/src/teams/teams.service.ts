@@ -1,5 +1,5 @@
 import { ConflictException, ForbiddenException, GoneException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import type { BooksState, MemberInfo, PendingInvite, Role, TeamSummary, TokenPair } from "@dhagabook/shared";
+import { GST_STATES, type CreateTeam, type BooksState, type MemberInfo, PendingInvite, Role, TeamSummary, TokenPair } from "@dhagabook/shared";
 import { AuthService } from "../auth/auth.service";
 import { hashPassword, randomToken, sha256, verifyPassword } from "../auth/crypto";
 import { MAILER, type Mailer } from "../auth/mailer";
@@ -21,18 +21,23 @@ export class TeamsService {
     if (a.role !== "owner" && a.role !== "manager") throw new ForbiddenException("Only owners and managers can do this");
   }
 
-  async create(a: AuthInfo, name: string): Promise<TokenPair & { team: TeamSummary }> {
+  async create(a: AuthInfo, b: CreateTeam): Promise<TokenPair & { team: TeamSummary }> {
+    const name = b.name;
     const t = await this.db.one<{ id: string }>("INSERT INTO teams (name, owner_id) VALUES ($1, $2) RETURNING id", [name, a.userId]);
-    await this.db.q("INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, 'owner')", [t!.id, a.userId]);
+    await this.db.q("INSERT INTO team_members (team_id, user_id, role, last_used_at) VALUES ($1, $2, 'owner', clock_timestamp())", [t!.id, a.userId]);
     // The creator is now a member, so the transaction may act as this team: copy the starting template into it.
     await this.db.q("SELECT set_config('app.team_id', $1, true), set_config('app.ch', 'on', true)", [t!.id]);
     await seedTeam(this.db, t!.id);
+    // The business details from the setup step: the legal name is the business name; the state comes from the GSTIN when there is one.
+    const state = (b.gstin && GST_STATES[b.gstin.slice(0, 2)]) || b.state;
+    await this.db.q("UPDATE team_company SET legal_name = $2, gstin = $3, state = $4, city = $5, phone = $6 WHERE team_id = $1", [t!.id, name, b.gstin, state, b.city, b.phone]);
     const tokens = await this.auth.setActiveTeam(a.userId, a.sid, t!.id);
-    return { ...tokens, team: { id: t!.id, name, role: "owner", ch: true, chManager: true } };
+    // A new company starts with the CH (second) book off; the owner can switch it on in Settings.
+    return { ...tokens, team: { id: t!.id, name, role: "owner", ch: false, chManager: false } };
   }
 
   list(a: AuthInfo): Promise<TeamSummary[]> {
-    return this.db.q<TeamSummary>(`SELECT t.id, t.name, m.role, (t.ch_enabled AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS ch, (t.ch_enabled AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = $1 ORDER BY t.name`, [a.userId]);
+    return this.db.q<TeamSummary>(`SELECT t.id, t.name, m.role, (t.ch_enabled AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS ch, (t.ch_enabled AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = $1 ORDER BY m.last_used_at DESC NULLS LAST, m.created_at DESC, t.name`, [a.userId]);
   }
 
   async get(a: AuthInfo, id: string): Promise<TeamSummary> {
@@ -73,6 +78,9 @@ export class TeamsService {
 
   async switchTo(a: AuthInfo, id: string): Promise<TokenPair> {
     await this.get(a, id);
+    // The membership was just checked, so this request may act as that team for the one update (same as create()).
+    await this.db.q("SELECT set_config('app.team_id', $1, true)", [id]);
+    await this.db.q("UPDATE team_members SET last_used_at = clock_timestamp() WHERE team_id = $1 AND user_id = $2", [id, a.userId]);
     return this.auth.setActiveTeam(a.userId, a.sid, id);
   }
 

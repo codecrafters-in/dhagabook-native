@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { DOC_TEMPLATE, GST_STATES, r2, splitAmount, templateVarCount, whatsappLink, whatsappNumber, type WhatsappTemplate, type Company, type DocKind, type EWayBillRow, type SalesDoc } from "@dhagabook/shared";
+import { DOC_TEMPLATE, GST_STATES, paperOf, r2, splitAmount, templateVarCount, whatsappLink, whatsappNumber, type WhatsappTemplate, type Company, type DocKind, type EWayBillRow, type Prefs, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, sales, settings, whatsapp } from "../lib/api";
 import { Btn, Card, Chip, LinkBtn, PageHead, Sel, Input, Area, Ico, SkelBlock } from "./ds";
 import { CancelDialog } from "./cancel-dialog";
@@ -27,7 +27,7 @@ const pdfName = (d: SalesDoc) => `${d.number.replace(/[^\w.-]+/g, "-")}.pdf`;
 const pagePdf = () => paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]);
 
 /** The printed document: company, party, items, tax, totals. Also used on the print page. */
-function Paper({ d, co }: { d: SalesDoc; co: Company | null }) {
+function Paper({ d, co, br }: { d: SalesDoc; co: Company | null; br: Prefs["branding"] | null }) {
   const team = useSession().team.name;
   const disc = d.lines.some((l) => l.discPct > 0);
   const place = d.placeOfSupply ? GST_STATES[d.placeOfSupply] : null;
@@ -35,14 +35,14 @@ function Paper({ d, co }: { d: SalesDoc; co: Company | null }) {
   const rt = (n: number) => (rates.length === 1 ? ` ${rates[0]! / n}%` : "");
   const tag = d.book === "ch" ? "BILL" : PAPER[d.kind];
   const due = d.kind === "invoice" && d.status !== "cancelled" ? d.outstanding : 0;
-  const upi = d.kind === "invoice" && co?.upiId && due > 0 ? `upi://pay?pa=${encodeURIComponent(co.upiId)}&pn=${encodeURIComponent(co.legalName || team)}&am=${due.toFixed(2)}&cu=INR&tn=${encodeURIComponent(d.number)}` : "";
+  const upi = d.kind === "invoice" && br?.showUpiQr !== false && co?.upiId && due > 0 ? `upi://pay?pa=${encodeURIComponent(co.upiId)}&pn=${encodeURIComponent(co.legalName || team)}&am=${due.toFixed(2)}&cu=INR&tn=${encodeURIComponent(d.number)}` : "";
   const [qr, setQr] = useState("");
   useEffect(() => { if (!upi) { setQr(""); return; } void QRCode.toDataURL(upi, { margin: 1, width: 160 }).then(setQr, () => setQr("")); }, [upi]);
-  const bank = d.kind === "invoice" && co && (co.bankAccount || co.upiId);
+  const bank = d.kind === "invoice" && br?.showTerms !== false && co && (co.bankAccount || co.upiId);
   return (
-    <div className="sl-inv">
+    <div className={`sl-inv tpl-${br?.template === "modern" ? "modern" : "classic"}`}>
       <div className="top">
-        <div className="col2"><strong>{co?.legalName || team}</strong><span>{[co?.address, co?.city, co?.state, co?.pincode].filter(Boolean).join(", ")}</span><span>{[co?.gstin && `GSTIN ${co.gstin}`, co?.phone && `Phone ${co.phone}`].filter(Boolean).join(" · ")}</span></div>
+        <div className="col2">{br?.logo && <img src={br.logo} alt="" className="inv-logo" />}<strong>{co?.legalName || team}</strong><span>{[co?.address, co?.city, co?.state, co?.pincode].filter(Boolean).join(", ")}</span><span>{[co?.gstin && `GSTIN ${co.gstin}`, co?.phone && `Phone ${co.phone}`].filter(Boolean).join(" · ")}</span></div>
         <div className="col2 r"><strong>{tag}</strong><span>{d.number} · {fmtDay(d.date, true)}</span>{d.dueDate && (d.kind === "invoice" || d.kind === "bill") && <span>Due {fmtDay(d.dueDate, true)}</span>}{d.validTill && d.kind === "quotation" && <span>Valid till {fmtDay(d.validTill, true)}</span>}</div>
       </div>
       <div className="two2">
@@ -75,6 +75,7 @@ function Paper({ d, co }: { d: SalesDoc; co: Company | null }) {
           {qr && <div className="col2 r"><img src={qr} alt={`Scan to pay ${rs2(due)} by UPI`} width={96} height={96} /><span style={{ fontSize: 11 }}>Scan to pay {rs2(due)}</span></div>}
         </div>)}
       {d.note && <p className="muted" style={{ margin: 0 }}>{d.note}</p>}
+      {br?.footerNote?.trim() && <p className="muted inv-foot" style={{ margin: 0, fontSize: 12, whiteSpace: "pre-line" }}>{br.footerNote.trim()}</p>}
       <div className="top"><span className="muted" style={{ fontSize: 13 }}>{d.cancelReason && `Cancelled: ${d.cancelReason}`}</span><span style={{ fontSize: 13, textAlign: "end" }}>For {co?.legalName || team}<br /><br />Authorised signatory</span></div>
     </div>
   );
@@ -173,7 +174,7 @@ function Inner({ kind }: { kind: DocKind }) {
   const r = useRouter();
   const sp = useSearchParams();
   const [d, setD] = useState<SalesDoc | null>(null);
-  const [co, setCo] = useState<Company | null>(null);
+  const [co, setCo] = useState<Company | null>(null), [br, setBr] = useState<Prefs["branding"] | null>(null);
   const [error, setError] = useState<string>();
   useEffect(() => { const m = new URLSearchParams(window.location.search).get("error"); if (m) setError(m); }, []);
   const [share, setShare] = useState(false), [cancel, setCancel] = useState(false), [pdfBusy, setPdfBusy] = useState(false);
@@ -185,7 +186,7 @@ function Inner({ kind }: { kind: DocKind }) {
   const bill = kind === "bill" || kind === "debit_note";
   const downloadPdf = async () => { if (!d) return; setPdfBusy(true); try { downloadBlob(await pagePdf(), pdfName(d)); } catch { setError("Could not make the PDF. Try Print, then Save as PDF."); } finally { setPdfBusy(false); } };
   const load = useCallback(() => (bill ? sales.getBill(s.team.id, id) : sales.get(s.team.id, id)).then(setD, (e) => setError(e instanceof ApiError ? e.message : "Could not load.")), [s.team.id, id, bill]);
-  useEffect(() => { void load(); void settings.company(s.team.id).then(setCo, () => undefined); void settings.masters(s.team.id, "godowns").then((g) => { setGodowns(g); setGodown(g[0]?.id ?? ""); }, () => undefined); }, [load, s.team.id]);
+  useEffect(() => { void load(); void settings.printProfile(s.team.id).then((p) => { setCo(p.company); setBr(p.branding); }, () => undefined); void settings.masters(s.team.id, "godowns").then((g) => { setGodowns(g); setGodown(g[0]?.id ?? ""); }, () => undefined); }, [load, s.team.id]);
   useEffect(() => { if (d && sp.get("share") === "1") setShare(true); if (d && sp.get("print") === "1") r.replace(`${NAME[d.kind][2]}/${d.id}/print`); }, [d, sp, r]);
   const noteKind = d?.kind === "credit_note" || d?.kind === "debit_note" ? d.kind : null, notePartyId = d?.partyId, noteLive = d?.status !== "cancelled";
   const loadRefundable = useCallback(() => { if (!noteKind || !notePartyId || !noteLive) { setRefundable(0); return; } void sales.context(s.team.id, noteKind === "credit_note" ? "invoice" : "bill", notePartyId).then((c) => setRefundable(c.refundable), () => setRefundable(0)); }, [noteKind, notePartyId, noteLive, s.team.id]);
@@ -204,6 +205,7 @@ function Inner({ kind }: { kind: DocKind }) {
   if (!d) return <>{error ? <p className="err" role="alert">{error}</p> : <SkelBlock />}</>;
 
   const [one, many, base] = NAME[d.kind];
+  const taxWarning = d.status !== "cancelled" ? d.taxWarning : null;
   const edit = (d.kind === "quotation" && d.status === "draft") || (d.kind === "order" && d.status === "confirmed");
   const live = d.status !== "cancelled";
   const run = async (f: () => Promise<SalesDoc>, go = false) => { setBusy(true); setError(undefined); try { const n = await f(); key.current = crypto.randomUUID(); if (go || n.id !== d.id) r.push(`${NAME[n.kind][2]}/${n.id}`); else setD(n); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second document."); } finally { setBusy(false); } };
@@ -236,7 +238,7 @@ function Inner({ kind }: { kind: DocKind }) {
         <Btn onClick={() => setShare(true)}>Share</Btn>
       </PageHead>
       <div className="sl-form">
-        <Paper d={d} co={co} />
+        <Paper d={d} co={co} br={br} />
         <div className="sl-side">
           <Card title="Status"><div className="sl-rows">{status.map(([k, v]) => <div className="tr" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div></Card>
           {(d.kind === "quotation" || d.kind === "order") && d.chPercent ? (() => { const sp = splitAmount(d.subtotal, d.chPercent), gstBill = r2(sp.gst + d.tax * (sp.gst / (d.subtotal || 1))); return (
@@ -267,6 +269,7 @@ function Inner({ kind }: { kind: DocKind }) {
                 {pair.status === "confirmed" && pair.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(pair)}>Receive payment on CH bill {rs(pair.outstanding)}</Btn>}
                 <Link className="btn ghost" href={`/app/invoices/${pair.id}`}>Open the CH bill {pair.number}</Link>
               </>}
+              {taxWarning && <p className="err" role="status" style={{ margin: 0 }}>{taxWarning}</p>}
               {error && <p className="err" role="alert" style={{ margin: 0 }}>{error}</p>}
             </div>
           </Card>
@@ -295,10 +298,11 @@ function PrintInner() {
   const { id } = useParams<{ id: string }>();
   const q = useSearchParams(), auto = q.get("auto") === "1", rcpt = q.get("receipt") === "1"; // receipt=1: a narrow 80 mm counter receipt
   const s = useSession();
-  const [docs, setDocs] = useState<SalesDoc[] | null>(null); const [co, setCo] = useState<Company | null>(null);
+  const [docs, setDocs] = useState<SalesDoc[] | null>(null); const [co, setCo] = useState<Company | null>(null), [br, setBr] = useState<Prefs["branding"] | null>(null);
   useEffect(() => {
     void (async () => {
-      setCo(await settings.company(s.team.id).catch(() => null));
+      const pp = await settings.printProfile(s.team.id).catch(() => null);
+      setCo(pp?.company ?? null); setBr(pp?.branding ?? null);
       let d: SalesDoc;
       try { d = await sales.get(s.team.id, id); } catch { d = await sales.getBill(s.team.id, id); }
       const pair = d.pairId && s.team.ch ? await sales.get(s.team.id, d.pairId).catch(() => null) : null;
@@ -307,10 +311,13 @@ function PrintInner() {
   }, [s.team.id, s.team.ch, id]);
   useEffect(() => { if (docs && auto) { const t = setTimeout(() => window.print(), 400); return () => clearTimeout(t); } }, [docs, auto]);
   if (!docs) return <SkelBlock />;
+  // The paper chosen in Settings > Logo and print look: A4, A5, or the narrow 3 inch counter receipt (also ?receipt=1).
+  const size = paperOf(br?.invoicePaper), narrow = rcpt || size === "3 inch";
   return (
-    <div className={`print-root${rcpt ? " rcpt" : ""}`}>
+    <div className={`print-root${narrow ? " rcpt" : ""}`}>
+      {size === "A5" && !narrow && <style>{"@page{size:A5;margin:8mm}"}</style>}
       <p className="no-print" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><Btn onClick={() => window.print()} icon="print">Print</Btn><Btn kind="secondary" onClick={() => void paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]).then((b) => downloadBlob(b, pdfName(docs[0]!)))}>Download PDF</Btn><a className="btn secondary" href={rcpt ? "?" : "?receipt=1"}>{rcpt ? "Full page (A4)" : "Receipt (80 mm)"}</a></p>
-      {docs.map((d) => <div key={d.id} className="print-page"><Paper d={d} co={co} /></div>)}
+      {docs.map((d) => <div key={d.id} className="print-page"><Paper d={d} co={co} br={br} /></div>)}
     </div>
   );
 }

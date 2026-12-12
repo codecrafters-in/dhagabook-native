@@ -5,6 +5,7 @@ import { CONFIG, type AppConfig } from "../config";
 import { Db } from "../db/db.service";
 import { PaymentsService } from "../payments/payments.service";
 import { istToday } from "../today";
+import { outstanding } from "../parties/outstanding";
 
 export type BookSel = "gst" | "ch" | "both";
 const SIGN = `CASE WHEN d.kind = 'invoice' THEN 1 ELSE -1 END`;
@@ -25,14 +26,7 @@ export class ReportsService {
     const month = `${today.slice(0, 7)}-01`;
     const sales = async (from: string, to: string) => (await this.db.one<{ v: number }>(
       `SELECT coalesce(sum(${SIGN} * d.total), 0)::float8 AS v FROM sales_docs d WHERE d.kind IN ('invoice','credit_note') AND d.status <> 'cancelled' AND d.doc_date BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR d.book = $3)`, [from, to, bk]))!.v;
-    const owed = async (type: "receivable" | "payable") => (await this.db.one<{ v: number }>(
-      `SELECT coalesce(sum(x.left), 0)::float8 AS v FROM (
-         SELECT o.amount - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments p ON p.id = a.payment_id WHERE a.opening_id = o.id AND p.status = 'confirmed'), 0) AS left
-           FROM opening_bills o WHERE o.type = $1 AND ($2::text IS NULL OR o.book = $2)
-         UNION ALL
-         SELECT d.total - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind IN ('credit_note','debit_note') AND c.status <> 'cancelled'), 0)
-                  - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments p ON p.id = a.payment_id WHERE a.invoice_id = d.id AND p.status = 'confirmed'), 0)
-           FROM sales_docs d WHERE d.kind = CASE WHEN $1 = 'receivable' THEN 'invoice' ELSE 'bill' END AND d.status <> 'cancelled' AND ($2::text IS NULL OR d.book = $2)) x WHERE x.left > 0`, [type, bk]))!.v;
+    const owed = async (type: "receivable" | "payable") => (await outstanding(this.db, type, today, bk)).total;
     const salesToday = await sales(today, today), salesMonth = await sales(month, today), receivable = await owed("receivable"), payable = await owed("payable"), balances = await this.pay.balances();
     const neg = await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM stock_levels WHERE qty < 0");
     const trend = await this.db.q<{ date: string; total: number }>(
@@ -60,7 +54,7 @@ export class ReportsService {
          SELECT CASE WHEN d.kind = 'invoice' THEN 'receivable' ELSE 'payable' END, d.party_id, d.total - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind IN ('credit_note','debit_note') AND c.status <> 'cancelled'), 0)
                   - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments p ON p.id = a.payment_id WHERE a.invoice_id = d.id AND p.status = 'confirmed'), 0), ($1::date - coalesce(d.due_date, d.doc_date))
            FROM sales_docs d WHERE d.kind IN ('invoice','bill') AND d.status <> 'cancelled' AND ($2::text IS NULL OR d.book = $2)) x WHERE x.left > 0`, [today, bk]);
-    const parties = (t: string, pred: (r: { late: number }) => boolean = () => true) => new Set(open.filter((r) => r.type === t && pred(r)).map((r) => r.party_id)).size;
+    const rec = await outstanding(this.db, "receivable", today, bk), pay = await outstanding(this.db, "payable", today, bk);
     const sum = (t: string, pred: (r: { late: number }) => boolean) => r2(open.filter((r) => r.type === t && pred(r)).reduce((a, r) => a + r.left, 0));
     const week = (r: { late: number }) => r.late >= -7 && r.late <= 0;
     const stockValue = (await this.db.one<{ v: number }>(
@@ -72,13 +66,17 @@ export class ReportsService {
                          - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind = 'credit_note' AND c.status <> 'cancelled'), 0) <= 0 THEN 'paid' ELSE 'due' END AS status
        FROM sales_docs d JOIN parties pa ON pa.id = d.party_id WHERE d.kind = 'invoice' AND ($1::text IS NULL OR d.book = $1) ORDER BY d.doc_date DESC, d.created_at DESC LIMIT 5`, [bk]);
     const lowRows = await this.db.q<{ productId: string; name: string; designNo: string; qty: number; alertBelow: number; imageId: string | null; lqip: string | null }>(
-      `SELECT p.id AS "productId", p.name, p.design_no AS "designNo", coalesce(s.qty, 0)::int AS qty, p.alert_below AS "alertBelow", im.id AS "imageId", im.lqip
-       FROM products p LEFT JOIN LATERAL (SELECT sum(l.qty) AS qty FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id WHERE v.product_id = p.id) s ON TRUE
+      `SELECT DISTINCT ON (p.id) p.id AS "productId", p.name, p.design_no AS "designNo", coalesce(s.qty, 0)::float8 AS qty, coalesce(nullif(al.below, 0), p.alert_below)::float8 AS "alertBelow", im.id AS "imageId", im.lqip
+       FROM products p JOIN product_variants v ON v.product_id = p.id AND NOT v.archived
+         LEFT JOIN stock_alerts al ON al.variant_id = v.id
+         LEFT JOIN LATERAL (SELECT sum(l.qty) AS qty FROM stock_levels l WHERE l.variant_id = v.id) s ON TRUE
          LEFT JOIN LATERAL (SELECT i.id, i.lqip FROM product_images i WHERE i.product_id = p.id ORDER BY i.position LIMIT 1) im ON TRUE
-       WHERE NOT p.archived AND p.alert_below > 0 AND coalesce(s.qty, 0) < p.alert_below ORDER BY coalesce(s.qty, 0)::float / p.alert_below, p.design_no`);
+       WHERE NOT p.archived AND coalesce(nullif(al.below, 0), p.alert_below) > 0 AND coalesce(s.qty, 0) < coalesce(nullif(al.below, 0), p.alert_below)
+       ORDER BY p.id, coalesce(s.qty, 0)::float / coalesce(nullif(al.below, 0), p.alert_below)`);
+    lowRows.sort((a, b) => a.qty / a.alertBelow - b.qty / b.alertBelow || a.designNo.localeCompare(b.designNo));
     return {
-      invoicesToday, receivableParties: parties("receivable"), payableParties: parties("payable"), stockValue: r2(stockValue),
-      overdue: { amount: sum("receivable", (r) => r.late > 0), parties: parties("receivable", (r) => r.late > 0) }, dueWeek: { amount: sum("payable", week), bills: open.filter((r) => r.type === "payable" && week(r)).length },
+      invoicesToday, receivableParties: rec.parties, payableParties: pay.parties, stockValue: r2(stockValue),
+      overdue: { amount: rec.overdue, parties: rec.overdueParties }, dueWeek: { amount: sum("payable", week), bills: open.filter((r) => r.type === "payable" && week(r)).length },
       recent,
       low: lowRows.slice(0, 4).map((r) => ({ productId: r.productId, name: r.name, designNo: r.designNo, qty: r.qty, alertBelow: r.alertBelow, thumbUrl: r.imageId ? this.imageUrl(r.imageId) : null, lqip: r.lqip })),
       lowCount: lowRows.length,
@@ -173,7 +171,7 @@ export class ReportsService {
     return this.db.q<SalesByRow>(
       `SELECT ${label} AS label, sum(${SIGN} * l.qty)::float8 AS qty, sum(${SIGN} * l.taxable)::float8 AS amount, CASE WHEN count(DISTINCT coalesce(p.unit_id::text, '')) = 1 THEN coalesce(max(u.name), '') ELSE '' END AS unit, CASE WHEN count(DISTINCT coalesce(p.unit_id::text, '')) = 1 THEN coalesce(max(u.code), '') ELSE '' END AS "unitCode"
        FROM sales_lines l JOIN sales_docs d ON d.id = l.doc_id JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id LEFT JOIN units u ON u.id = p.unit_id
-         JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id JOIN parties pa ON pa.id = d.party_id LEFT JOIN parties ag ON ag.id = coalesce(d.agent_id, pa.agent_id)
+         JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id JOIN parties pa ON pa.id = d.party_id LEFT JOIN parties ag ON ag.id = d.agent_id
        WHERE d.kind IN ('invoice','credit_note') AND d.status <> 'cancelled' AND d.doc_date BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR d.book = $3)
        GROUP BY 1 ORDER BY amount DESC, 1 LIMIT 500`, [from, to, bk]);
   }
@@ -203,7 +201,7 @@ export class ReportsService {
 
   async stockSummary(): Promise<StockSummaryDesign[]> {
     const rows = await this.db.q<{ productId: string; designNo: string; name: string; godownId: string; qty: number }>(
-      `SELECT p.id AS "productId", p.design_no AS "designNo", p.name, l.godown_id AS "godownId", sum(l.qty)::int AS qty
+      `SELECT p.id AS "productId", p.design_no AS "designNo", p.name, l.godown_id AS "godownId", sum(l.qty)::float8 AS qty
        FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id GROUP BY p.id, p.design_no, p.name, l.godown_id ORDER BY p.design_no LIMIT 5000`);
     const m = new Map<string, StockSummaryDesign>();
     for (const r of rows) {

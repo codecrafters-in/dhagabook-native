@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { DashboardData, DashboardExtra } from "@dhagabook/shared";
-import { auth, imgSrc, reports } from "../lib/api";
+import { auth, imgSrc, reports, settings } from "../lib/api";
 import { Btn, Card, Chip, Empty, Ico, Kpi, PageHead, Seg, Tbl } from "../components/ds";
 import type { IconName } from "../components/icons";
 import { rupee } from "./parties/_c/fmt";
@@ -28,6 +28,34 @@ function Attention({ d }: { d: D }) {
   );
 }
 
+/** First-run checklist for a new owner: three steps, each one click. It disappears once all three are done, or when dismissed. */
+function GettingStarted() {
+  const s = useSession(), [c, setC] = useState<{ products: number; parties: number; invoices: number } | null>(null), [hide, setHide] = useState(true);
+  const key = `dhagabook.started.${s.team.id}`;
+  useEffect(() => {
+    try { setHide(localStorage.getItem(key) === "1"); } catch { setHide(false); }
+    if (s.team.role === "owner" || s.team.role === "manager") void settings.gettingStarted(s.team.id).then(setC, () => undefined);
+  }, [s.team.id, s.team.role, key]);
+  if (hide || !c) return null;
+  const steps = [
+    { done: c.products > 0, label: "Add a product", sub: "A design with its sizes and colours", href: "/app/products/new" },
+    { done: c.parties > 0, label: "Add a customer", sub: "Name and phone is enough", href: "/app/parties/new" },
+    { done: c.invoices > 0, label: "Make your first invoice", sub: "Pick the customer and the designs", href: "/app/invoices/new" },
+  ];
+  if (steps.every((x) => x.done)) return null;
+  const next = steps.findIndex((x) => !x.done);
+  return (
+    <Card title="Get started" action={<button type="button" className="btn ghost sm" onClick={() => { try { localStorage.setItem(key, "1"); } catch { /* private mode */ } setHide(true); }}>Hide</button>}>
+      <ol className="stack" style={{ gap: 10, margin: 0, padding: 0, listStyle: "none" }}>
+        {steps.map((x, i) => (
+          <li key={x.label}><Link href={x.href} className={`attn ${x.done ? "green" : i === next ? "blue" : "grey"}`}>
+            <span><b>{x.done ? "Done: " : `Step ${i + 1}: `}{x.label}</b><small>{x.sub}</small></span><span className="go">{x.done ? "Open" : "Start"}</span></Link></li>
+        ))}
+      </ol>
+    </Card>
+  );
+}
+
 function Home() {
   const s = useSession();
   const [book, setBook] = useState<"gst" | "ch" | "both">("gst"), [d, setD] = useState<D | null>(null), [err, setErr] = useState(false);
@@ -39,6 +67,7 @@ function Home() {
   const k = (v: number) => `${Math.round(v / 100) / 10}k`;
   return (
     <>
+      <GettingStarted />
       {s.team.ch && <div><Seg label="Books" items={[{ id: "gst", label: "GST" }, { id: "ch", label: "CH" }, { id: "both", label: "Both" }]} value={book} onChange={setBook} /></div>}
       <div className="kpis">
         <Kpi tone="green" label="Sales today" value={<span data-testid="sales-today">{rupee(d.salesToday)}</span>} note={`${d.invoicesToday} ${d.invoicesToday === 1 ? "invoice" : "invoices"}`} />

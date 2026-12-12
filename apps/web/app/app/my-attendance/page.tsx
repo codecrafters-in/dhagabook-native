@@ -37,7 +37,8 @@ export default function MyAttendance() {
               </div>
               <div className="punch-btns">
                 {st === "not_in" && <Btn busy={busy} onClick={() => void go("in")}>Punch in</Btn>}
-                {st === "working" && <><Btn kind="secondary" busy={busy} onClick={() => void go("break_start")}>Start break</Btn><Btn busy={busy} onClick={() => void go("out")}>Punch out</Btn></>}
+                {st === "working" && <>{d.fixedBreakMin === 0 && <Btn kind="secondary" busy={busy} onClick={() => void go("break_start")}>Start break</Btn>}<Btn busy={busy} onClick={() => void go("out")}>Punch out</Btn></>}
+                {st === "working" && d.fixedBreakMin > 0 && <p className="sub" style={{ margin: 0 }}>Break {hrs(d.fixedBreakMin)} is fixed and taken off automatically.{d.shiftMin > 0 ? ` Shift ${hrs(d.shiftMin)}.` : ""}</p>}
                 {st === "on_break" && <Btn busy={busy} onClick={() => void go("break_end")}>End break</Btn>}
                 {st === "out" && <p className="sub" style={{ margin: 0 }}>You are done for today. See you tomorrow.</p>}
                 {st === "leave" && <p className="sub" style={{ margin: 0 }}>You are on approved leave today.</p>}

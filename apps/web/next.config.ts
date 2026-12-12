@@ -12,6 +12,12 @@ const config: NextConfig = {
   images: { formats: ["image/avif", "image/webp"] },
   compress: true,
   poweredByHeader: false,
+  async redirects() {
+    return [
+      { source: "/app/online-store", destination: "/app", permanent: false },
+      { source: "/app/e-invoice/generate", destination: "/app/e-invoice", permanent: false },
+    ];
+  },
   async headers() {
     return [{ source: "/:path*", headers: [
       { key: "Content-Security-Policy", value: csp }, { key: "X-Content-Type-Options", value: "nosniff" }, { key: "X-Frame-Options", value: "DENY" },

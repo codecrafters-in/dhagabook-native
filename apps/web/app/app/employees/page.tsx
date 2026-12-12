@@ -55,11 +55,11 @@ export default function Employees() {
 
 function EmpForm({ row, onClose, onSaved }: { row?: EmployeeRow; onClose: () => void; onSaved: () => void }) {
   const s = useSession();
-  const [f, setF] = useState({ name: row?.name ?? "", role: row?.role ?? "", place: row?.place ?? "", phone: row?.phone ?? "", joinedOn: row?.joinedOn ?? "", basic: String(row?.basic ?? ""), advance: String(row?.advance ?? 0) });
+  const [f, setF] = useState({ name: row?.name ?? "", role: row?.role ?? "", place: row?.place ?? "", phone: row?.phone ?? "", joinedOn: row?.joinedOn ?? "", basic: String(row?.basic ?? ""), advance: String(row?.advance ?? 0), shiftHours: String(row?.shiftHours || ""), breakMin: String(row?.breakMin || "") });
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true); setErr(undefined);
-    const b = { name: f.name, role: f.role, place: f.place, phone: f.phone, joinedOn: f.joinedOn || null, basic: Number(f.basic) || 0, advance: Number(f.advance) || 0 };
+    const b = { name: f.name, role: f.role, place: f.place, phone: f.phone, joinedOn: f.joinedOn || null, basic: Number(f.basic) || 0, advance: Number(f.advance) || 0, shiftHours: Number(f.shiftHours) || 0, breakMin: Math.floor(Number(f.breakMin)) || 0 };
     try { if (row) await hr.setEmployee(s.team.id, row.id, b); else await hr.addEmployee(s.team.id, b); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
@@ -72,6 +72,8 @@ function EmpForm({ row, onClose, onSaved }: { row?: EmployeeRow; onClose: () => 
         <Input label="Joined" type="date" value={f.joinedOn} onChange={(e) => setF({ ...f, joinedOn: e.target.value })} />
         <Input label="Basic salary" type="number" min={0} step="1" hint={f.basic ? rs(Number(f.basic)) : undefined} value={f.basic} onChange={(e) => setF({ ...f, basic: e.target.value })} />
         <Input label="Advance to cut" type="number" min={0} step="1" value={f.advance} onChange={(e) => setF({ ...f, advance: e.target.value })} />
+        <Input label="Daily hours" type="number" min={0} max={24} step="0.5" placeholder="9" hint="Shift length, for example 9. Leave empty if not fixed." value={f.shiftHours} onChange={(e) => setF({ ...f, shiftHours: e.target.value })} />
+        <Input label="Fixed break (minutes)" type="number" min={0} max={480} step="5" placeholder="60" hint="Taken off automatically. They only punch in and out." value={f.breakMin} onChange={(e) => setF({ ...f, breakMin: e.target.value })} />
       </div>
       <Err>{err}</Err>
     </Modal>

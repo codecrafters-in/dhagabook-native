@@ -36,17 +36,20 @@ export function DocList({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sal
   const [sel, setSel] = useState<Set<string>>(new Set());
   const seen = useRef<SalesDocItem[]>([]); // every row loaded so far, for Select all
   const [tick, setTick] = useState(0), [bulk, setBulk] = useState(false), [fopen, setFopen] = useState(false);
+  const gen = useRef(0); // each fresh load (new tab, search or filter) starts a new generation: answers from an older one are dropped, so rows of the previous tab are never appended
   const cfgRef = useRef(cfg); cfgRef.current = cfg; // the page builds cfg anew on every render; a new identity must not reload the list and clear the ticks
   const load = useCallback((cursor?: string) => {
     const cfg = cfgRef.current;
+    const mine = cursor ? gen.current : ++gen.current;
     const t = cfg.tabs?.find((x) => x.id === tab);
     const st = cfg.status?.find((x) => x.id === status);
     const f: DocFilter = { kind: cfg.kind, q: dq.trim() || undefined, ...periodRange(period), partyId: party === "all" ? undefined : party, agentId: agent === "all" ? undefined : agent, book: "gst", ...t?.f, ...st?.f, cursor };
     if (t?.drafts) { delete f.from; delete f.to; }
     const run = t?.drafts && (cfg.kind === "invoice" || cfg.kind === "bill") ? sales.drafts.list(s.team.id, cfg.kind, dq.trim()) : sales.list(s.team.id, f);
-    return run.then((p) => { seen.current = cursor ? [...seen.current, ...p.items] : p.items; setItems((c) => (cursor && c ? [...c, ...p.items] : p.items)); setNext(p.nextCursor); setError(undefined); return p.nextCursor; }, (e) => { setError(e instanceof ApiError ? e.message : "Could not load. Try again."); return null; });
+    const merge = (old: SalesDocItem[], add: SalesDocItem[]) => { const have = new Set(old.map((r) => r.id)); return [...old, ...add.filter((r) => !have.has(r.id))]; };
+    return run.then((p) => { if (mine !== gen.current) return null; seen.current = cursor ? merge(seen.current, p.items) : p.items; setItems((c) => (cursor && c ? merge(c, p.items) : p.items)); setNext(p.nextCursor); setError(undefined); return p.nextCursor; }, (e) => { if (mine === gen.current) setError(e instanceof ApiError ? e.message : "Could not load. Try again."); return null; });
   }, [s.team.id, tab, dq, period, party, agent, status]);
-  useEffect(() => { setItems(null); setSel(new Set()); void load(); }, [load, tick]);
+  useEffect(() => { setItems(null); setNext(null); setSel(new Set()); void load(); }, [load, tick]);
 
   // Select all means all of them: load the rest of the list first, then tick every row.
   const pickAll = async (on: boolean) => {

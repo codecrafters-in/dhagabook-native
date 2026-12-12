@@ -42,7 +42,7 @@ function Challan() {
           </div>
           <div className="tw">
             <table className="tb" style={{ minWidth: 420 }}>
-              <thead><tr><th>Item sent</th><th className="r">Qty sent (m)</th><th className="r">Received so far (m)</th><th className="r">Balance with worker (m)</th></tr></thead>
+              <thead><tr><th>Item sent</th><th className="r">Qty sent ({jw.materialUnit || "m"})</th><th className="r">Received so far ({jw.materialUnit || "m"})</th><th className="r">Balance with worker ({jw.materialUnit || "m"})</th></tr></thead>
               <tbody><tr><td>{material}</td><td className="r">{jw.sentM}</td><td className="r">{jw.receivedM}</td><td className="r">{Math.max(Math.round((jw.sentM - jw.receivedM) * 100) / 100, 0)}</td></tr></tbody>
             </table>
           </div>

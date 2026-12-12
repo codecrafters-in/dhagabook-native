@@ -3,6 +3,8 @@ import { PartyImportRowSchema, stateOfGstin, type AccountInfo, type DeleteBlocke
 import { z } from "zod";
 const rupee = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 import { Db } from "../db/db.service";
+import { istToday } from "../today";
+import { outstanding } from "./outstanding";
 
 type Row = Record<string, unknown>;
 interface Party { pan?: string; contactPerson?: string; deliveryAddress?: string; creditLimit?: number; bankAccountName?: string; bankAccountNo?: string; bankIfsc?: string; commissionRate?: number; commissionBasis?: string; extra?: { label: string; value: string }[]; opening?: { amount: number; type: "receivable" | "payable"; book: Book; billDate?: string }; name: string; kinds: PartyKind[]; phone: string; email: string; gstin: string; stateCode?: string | null; address: string; city: string; pincode: string; pricelistId?: string | null; agentId?: string | null; creditDays: number; notes: string; force?: boolean }
@@ -25,7 +27,7 @@ const BAL = `${BILLS}, bal AS (
   FROM b WHERE amount > 0 GROUP BY party_id)`;
 const MONTH = `date_trunc('month', current_date)`;
 /** What an agent's customers were billed this month, and the commission on it (on billing: of the invoices; on payment: of the receipts). */
-const AGENT_SALES = `CASE WHEN p.is_agent THEN coalesce((SELECT sum(d.total) FROM sales_docs d JOIN parties c ON c.id = d.party_id WHERE c.agent_id = p.id AND d.kind = 'invoice' AND d.status <> 'cancelled' AND d.doc_date >= ${MONTH}), 0) ELSE 0 END::float8`;
+const AGENT_SALES = `CASE WHEN p.is_agent THEN coalesce((SELECT sum(d.total) FROM sales_docs d WHERE d.agent_id = p.id AND d.kind = 'invoice' AND d.status <> 'cancelled' AND d.doc_date >= ${MONTH}), 0) ELSE 0 END::float8`;
 const AGENT_COMMISSION = `CASE WHEN p.is_agent THEN round((p.commission_rate / 100 * (CASE WHEN p.commission_basis = 'billing' THEN ${AGENT_SALES}
   ELSE coalesce((SELECT sum(pm.amount) FROM payments pm JOIN parties c ON c.id = pm.party_id WHERE c.agent_id = p.id AND pm.kind = 'receipt' AND pm.status = 'confirmed' AND pm.pay_date >= ${MONTH}), 0) END))::numeric, 2) ELSE 0 END::float8`;
 const phoneKey = (p: string) => p.replace(/\D/g, "").slice(-10);
@@ -47,7 +49,7 @@ export class PartiesService {
   }
 
   async list(f: { q?: string; kind?: PartyKind; city?: string; agentId?: string; hasBalance?: string; archived?: string; cursor?: string; limit: number }): Promise<PartyPage> {
-    const where: string[] = [f.archived === "1" ? "TRUE" : "NOT p.archived"];
+    const where: string[] = [f.archived === "only" ? "p.archived" : f.archived === "1" ? "TRUE" : "NOT p.archived"];
     const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
     if (f.q) { const n = arg(like(f.q)); where.push(`(p.name ILIKE ${n} OR p.phone ILIKE ${n} OR p.gstin ILIKE ${n})`); }
@@ -87,14 +89,20 @@ export class PartiesService {
          coalesce(sum(${AGENT_COMMISSION}), 0)::float8 AS "commissionDue", count(*) FILTER (WHERE ${AGENT_COMMISSION} > 0)::int AS "commissionAgents",
          coalesce(array_agg(DISTINCT p.city) FILTER (WHERE p.city <> ''), '{}') AS cities
        FROM parties p LEFT JOIN bal ON bal.party_id = p.id WHERE NOT p.archived AND ${col}`);
+    // The money on the cards comes from the one shared definition (archived parties that still owe included).
+    if (kind === "customer" || kind === "vendor") {
+      const o = await outstanding(this.db, kind === "vendor" ? "payable" : "receivable", istToday());
+      return { ...r!, owed: o.total, owedParties: o.parties, overdue: kind === "customer" ? o.overdue : r!.overdue, overdueParties: kind === "customer" ? o.overdueParties : r!.overdueParties, archivedOwed: o.archivedTotal, archivedOwedParties: o.archivedParties, advances: o.advances };
+    }
     return r!;
   }
 
-  /** The picker used by every document: the best 10 matches by name, phone or GSTIN. */
+  /** The picker used by every document: the best 10 matches by name, phone or GSTIN. With nothing typed, the first 20 parties of that kind by name, so a dropdown is never empty. */
   search(q: string, kind?: PartyKind): Promise<PartyListItem[]> {
-    if (!q) return Promise.resolve([]);
+    const kindSql = kind && KIND_COL[kind] ? `AND p.${KIND_COL[kind]}` : "";
+    if (!q) return this.db.q<PartyListItem>(`SELECT ${SELECT} FROM parties p WHERE NOT p.archived ${kindSql} ORDER BY lower(p.name) LIMIT 20`);
     return this.db.q<PartyListItem>(
-      `SELECT ${SELECT} FROM parties p WHERE NOT p.archived AND (p.name ILIKE $1 OR p.phone ILIKE $1 OR p.gstin ILIKE $1) ${kind ? `AND p.${KIND_COL[kind]}` : ""}
+      `SELECT ${SELECT} FROM parties p WHERE NOT p.archived AND (p.name ILIKE $1 OR p.phone ILIKE $1 OR p.gstin ILIKE $1) ${kindSql}
        ORDER BY (p.name ILIKE $2) DESC, lower(p.name) LIMIT 10`, [like(q), `${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`]);
   }
 
@@ -111,7 +119,9 @@ export class PartiesService {
        FROM parties p LEFT JOIN bal ON bal.party_id = p.id LEFT JOIN parties ag ON ag.id = p.agent_id WHERE p.id = $1`, [id]);
     if (!p) throw new NotFoundException("Party not found");
     const openings = await this.db.q<OpeningBill & { amount: string }>(
-      `SELECT id, book, type, amount, bill_date AS "billDate", due_date AS "dueDate", ref FROM opening_bills WHERE party_id = $1 ORDER BY bill_date, created_at`, [id]);
+      `SELECT o.id, o.book, o.type, o.amount, to_char(o.bill_date, 'YYYY-MM-DD') AS "billDate", to_char(o.due_date, 'YYYY-MM-DD') AS "dueDate", o.ref,
+              coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.opening_id = o.id AND pm.status = 'confirmed'), 0)::float8 AS settled
+         FROM opening_bills o WHERE o.party_id = $1 ORDER BY o.bill_date, o.created_at`, [id]);
     const bills = openings.map((o) => ({ ...o, amount: Number(o.amount), billDate: iso(o.billDate), dueDate: o.dueDate ? iso(o.dueDate) : null }));
     const sum = (t: string) => bills.filter((b) => b.type === t).reduce((s, b) => s + b.amount, 0);
     // CH bills are already hidden by the database policy for members without the CH right.
@@ -121,7 +131,7 @@ export class PartiesService {
   /** What this party bought (or, for a vendor, what we bought from them), by design and colour. */
   itemsBought(id: string): Promise<ItemBought[]> {
     return this.db.q<ItemBought>(
-      `SELECT p.design_no || ' · ' || p.name || coalesce(' · ' || c.name, '') AS label, sum(CASE WHEN d.kind IN ('invoice','bill') THEN l.qty ELSE -l.qty END)::int AS qty,
+      `SELECT p.design_no || ' · ' || p.name || coalesce(' · ' || c.name, '') AS label, sum(CASE WHEN d.kind IN ('invoice','bill') THEN l.qty ELSE -l.qty END)::float8 AS qty,
               sum(CASE WHEN d.kind IN ('invoice','bill') THEN l.taxable ELSE -l.taxable END)::float8 AS amount, to_char(max(d.doc_date), 'YYYY-MM-DD') AS last
        FROM sales_lines l JOIN sales_docs d ON d.id = l.doc_id JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id LEFT JOIN colours c ON c.id = v.colour_id
        WHERE d.party_id = $1 AND d.kind IN ('invoice','bill','credit_note','debit_note') AND d.status <> 'cancelled' GROUP BY p.id, p.design_no, p.name, c.name ORDER BY max(d.doc_date) DESC, 1 LIMIT 200`, [id]);
@@ -146,11 +156,17 @@ export class PartiesService {
   /** The old dues typed on the party form live in one bill called "Opening balance", dated at the start of the financial year. Amount 0 removes it. */
   private async setOpening(teamId: string, partyId: string, o: NonNullable<Party["opening"]>, ch: boolean) {
     this.requireBook(o.book, ch);
-    const ex = await this.db.one<{ id: string }>("SELECT id FROM opening_bills WHERE party_id = $1 AND ref = 'Opening balance' AND book = $2 LIMIT 1", [partyId, o.book]);
+    const ex = await this.db.one<{ id: string; type: string; amount: number; billDate: unknown; settled: number }>(
+      `SELECT o.id, o.type, o.amount::float8 AS amount, to_char(o.bill_date, 'YYYY-MM-DD') AS "billDate",
+              coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.opening_id = o.id AND pm.status = 'confirmed'), 0)::float8 AS settled
+         FROM opening_bills o WHERE o.party_id = $1 AND o.ref = 'Opening balance' AND o.book = $2 LIMIT 1 FOR UPDATE`, [partyId, o.book]);
+    // Money already received (or paid) against the old dues cannot be taken away by retyping the figure.
+    if (ex && ex.settled > 0 && (o.amount < ex.settled || o.type !== ex.type)) throw new ConflictException(`${rupee(ex.settled)} has already been ${ex.type === "receivable" ? "received" : "paid"} against this opening balance, so it cannot be ${o.amount <= 0 ? "removed" : o.type !== ex.type ? "changed to the other side" : `lowered below ${rupee(ex.settled)}`}. Cancel that ${ex.type === "receivable" ? "receipt" : "payment"} first.`);
     if (o.amount <= 0) { if (ex) await this.db.q("DELETE FROM opening_bills WHERE id = $1", [ex.id]); return; }
     const now = new Date(), fy = now.getUTCMonth() >= 3 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
-    const date = o.billDate ?? `${fy}-04-01`;
-    if (ex) await this.db.q("UPDATE opening_bills SET type = $2, amount = $3, bill_date = $4 WHERE id = $1", [ex.id, o.type, o.amount, date]);
+    // Saving the party again without a new date keeps the date the opening balance already has.
+    const date = o.billDate ?? (ex ? iso(ex.billDate) : `${fy}-04-01`);
+    if (ex) { if (ex.amount !== o.amount || ex.type !== o.type || iso(ex.billDate) !== date) await this.db.q("UPDATE opening_bills SET type = $2, amount = $3, bill_date = $4 WHERE id = $1", [ex.id, o.type, o.amount, date]); }
     else await this.db.q("INSERT INTO opening_bills (team_id, party_id, book, type, amount, bill_date, ref) VALUES ($1,$2,$3,$4,$5,$6,'Opening balance')", [teamId, partyId, o.book, o.type, o.amount, date]);
   }
 
@@ -172,6 +188,13 @@ export class PartiesService {
 
   async update(id: string, b: Partial<Party> & { archived?: boolean }, teamId = "", ch = false): Promise<PartyDetail> {
     await this.checkLinks(b.agentId);
+    if (b.archived === true || b.kinds) {
+      const me = await this.db.one<{ name: string; is_agent: boolean; archived: boolean }>("SELECT name, is_agent, archived FROM parties WHERE id = $1", [id]);
+      if (me?.is_agent && (b.archived === true ? !me.archived : !b.kinds!.includes("agent"))) {
+        const n = (await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM parties WHERE agent_id = $1 AND NOT archived", [id]))?.n ?? 0;
+        if (n > 0) throw new ConflictException(`${me.name} is still the agent of ${n} customer${n > 1 ? "s" : ""}. Move them to another agent (or to Direct) first, then ${b.archived === true ? "archive" : "remove the agent role"}.`);
+      }
+    }
     if (b.phone && !b.force) {
       const dup = await this.duplicatePhone(b.phone, id);
       if (dup.length) throw new ConflictException({ message: `${dup[0]!.name} already has this phone number. Save anyway if it is a different party.`, code: "duplicate_phone", existing: dup });
@@ -232,6 +255,8 @@ export class PartiesService {
   }
 
   async removeOpening(id: string): Promise<void> {
+    const used = await this.db.one<{ n: number; type: string }>("SELECT coalesce(sum(a.amount), 0)::float8 AS n, o.type FROM opening_bills o LEFT JOIN payment_allocations a ON a.opening_id = o.id AND EXISTS (SELECT 1 FROM payments pm WHERE pm.id = a.payment_id AND pm.status = 'confirmed') WHERE o.id = $1 GROUP BY o.type", [id]);
+    if (used && used.n > 0) throw new ConflictException(`${rupee(used.n)} has already been ${used.type === "receivable" ? "received" : "paid"} against this. Cancel that ${used.type === "receivable" ? "receipt" : "payment"} first.`);
     if (!(await this.db.one("DELETE FROM opening_bills WHERE id = $1 RETURNING id", [id]))) throw new NotFoundException("Opening bill not found");
   }
 
