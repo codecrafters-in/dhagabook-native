@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRowOpen } from "../../components/row-open";
 import type { MasterItem, StockMoveRow, StockOverview, StockOverviewRow } from "@dhagabook/shared";
-import { ADJUST_REASONS } from "@dhagabook/shared";
+import { ADJUST_REASONS, roundQty } from "@dhagabook/shared";
 import { ApiError, settings, stock } from "../../lib/api";
 import { Area, Btn, Chip, Empty, Ico, Input, Kpi, PageHead, SearchBox, Sel, Swatch, TabsBar, Tbl, SkelRows, SkelBlock } from "../../components/ds";
 import { Drop, Modal, ModalActions, Pick, RowMenu, dmy, downloadCsv, qty, rs } from "../../components/acct-ui";
@@ -21,11 +21,15 @@ function AdjustModal({ godowns, godownId, variant, onClose, onDone }: { godowns:
   const [counted, setCounted] = useState(variant ? String(variant.qty) : "");
   const [reason, setReason] = useState<string>("Counting correction"), [note, setNote] = useState("");
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
-  const sys = hit?.qty ?? 0, diff = (Number(counted) || 0) - sys;
-  async function changeGodown(id: string) {
-    setG(id);
-    if (hit) { const r = await stock.variants(s.team.id, "", id, undefined, hit.variantId).catch(() => []); const h = r.find((x) => x.variantId === hit.variantId); if (h) { setHit(h); setCounted(String(h.qty)); } }
-  }
+  const sys = hit?.qty ?? 0, diff = roundQty((Number(counted) || 0) - sys);
+  // The system stock must be the chosen godown's, never the all-godown total: re-read it whenever the product or the godown changes.
+  const vid = hit?.variantId;
+  useEffect(() => {
+    if (!vid) return;
+    let live = true;
+    stock.variants(s.team.id, "", g, undefined, vid).then((r) => { const h = r.find((x) => x.variantId === vid); if (live && h) { setHit((cur) => (cur && cur.variantId === vid ? { ...cur, qty: h.qty } : cur)); setCounted(String(h.qty)); } }, () => undefined);
+    return () => { live = false; };
+  }, [vid, g, s.team.id]);
   async function save() {
     if (!hit) return setError("Choose a product");
     if (counted === "" || Number(counted) < 0) return setError("Enter the counted stock");
@@ -38,12 +42,12 @@ function AdjustModal({ godowns, godownId, variant, onClose, onDone }: { godowns:
     <Modal title="Adjust stock" onClose={onClose} footer={<ModalActions onCancel={onClose} save="Save adjustment" busy={busy} onSave={save} />}>
       <Pick label="Product" value={hit?.label ?? ""} placeholder="Search a product or colour" load={(q, sig) => stock.variants(s.team.id, q, g, sig)} text={(h) => <><span>{h.label}</span><span className="muted">{qty(h.qty)}{h.unit ? ` ${h.unit}` : ""}</span></>} onPick={(h) => { setHit(h); setCounted(String(h.qty)); }} />
       <div className="fgrid c3">
-        <Input label="System stock" readOnly value={hit ? `${qty(sys)}${hit.unit ? ` ${hit.unit}` : ""}` : ""} />
-        <Input label="Counted stock" type="number" min={0} value={counted} onChange={(e) => setCounted(e.target.value)} />
+        <Input label={`System stock in ${godowns.find((x) => x.id === g)?.name ?? "this godown"}`} readOnly value={hit ? `${qty(sys)}${hit.unit ? ` ${hit.unit}` : ""}` : ""} />
+        <Input label="Counted stock" type="number" min={0} step="any" inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)} />
         <Input label="Difference" readOnly value={hit && counted !== "" ? `${diff > 0 ? "+" : ""}${qty(diff)}${hit.unit ? ` ${hit.unit}` : ""}` : ""} />
       </div>
       <Sel label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} hint={ADJUST_REASONS.join(", ")}>{ADJUST_REASONS.map((r) => <option key={r}>{r}</option>)}</Sel>
-      <Sel label="Godown" value={g} onChange={(e) => void changeGodown(e.target.value)}>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel>
+      <Sel label="Godown" value={g} onChange={(e) => setG(e.target.value)}>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel>
       <Area label="Note" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder="Found one roll end in rack 4." />
       {error && <p className="err" role="alert">{error}</p>}
     </Modal>
@@ -55,12 +59,12 @@ function AlertModal({ row, onClose, onDone }: { row: StockOverviewRow; onClose: 
   const [v, setV] = useState(String(row.alertBelow)), [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   async function save() {
     setBusy(true);
-    try { await stock.setAlert(s.team.id, row.variantId, Math.max(0, Math.floor(Number(v) || 0))); onDone(); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not save."); setBusy(false); }
+    try { await stock.setAlert(s.team.id, row.variantId, Math.max(0, roundQty(Number(v) || 0))); onDone(); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not save."); setBusy(false); }
   }
   return (
     <Modal title="Alert level" onClose={onClose} footer={<ModalActions onCancel={onClose} save="Save" busy={busy} onSave={save} />}>
       <p className="sub" style={{ margin: 0 }}>{row.name}{row.colour ? `, ${row.colour}` : ""} {row.size}</p>
-      <Input label={`Alert below${row.unit ? ` (${row.unit})` : ""}`} type="number" min={0} value={v} onChange={(e) => setV(e.target.value)} hint="Shown as Low when the stock goes under this. Use 0 for no alert." />
+      <Input label={`Alert below${row.unit ? ` (${row.unit})` : ""}`} type="number" min={0} step="any" inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} hint="Only for this colour and size. Shown as Low when the stock goes under it. Use 0 to follow the level set on the product." />
       {error && <p className="err" role="alert">{error}</p>}
     </Modal>
   );

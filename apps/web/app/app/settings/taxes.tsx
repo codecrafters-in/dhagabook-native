@@ -1,14 +1,13 @@
 "use client";
 import { useState } from "react";
 import { Btn, Card, Chip, Input, PageHead, Sel, Tbl } from "../../components/ds";
-import { Modal, ToggleRow, useMasters, usePref } from "./ui";
+import { Modal, useMasters } from "./ui";
 
 const split = (r: number) => (r === 0 ? "Nil rated" : `CGST ${r / 2}% + SGST ${r / 2}%`);
 const empty = { name: "", rate: "", hsnDefault: "", appliesTo: "Sales and purchase" };
 
 export function Taxes() {
   const m = useMasters("taxes", true);
-  const p = usePref("taxes");
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(empty);
   const close = () => { setOpen(false); setF(empty); };
@@ -28,9 +27,8 @@ export function Taxes() {
         </Tbl>
         {m.items?.length === 0 && <p className="empty">No tax rates yet.</p>}
       </Card>
-      <Card title="Rules">
-        <ToggleRow title="Cheaper fabric below ₹1,000 per piece gets 5%" sub="Rate changes by price automatically" on={p.v?.priceBasedFivePct ?? false} disabled={!p.canEdit || !p.v} onChange={(x) => void p.save({ ...p.v!, priceBasedFivePct: x })} />
-        <ToggleRow title="Show tax separately on invoice" sub="Taxable value, CGST, SGST, IGST" on={p.v?.showTaxSeparate ?? false} disabled={!p.canEdit || !p.v} onChange={(x) => void p.save({ ...p.v!, showTaxSeparate: x })} />
+      <Card title="How tax is worked out">
+        <p className="muted" style={{ margin: 0 }}>Prices on invoices, quotations and the counter are before GST, and the tax is added on top, using the rate set on each product. Another state is charged IGST; your own state is charged CGST and SGST. Tax is always shown separately: taxable value, then CGST and SGST (or IGST). If one fabric needs 5% below ₹1,000 and 12% above, give the products different rates.</p>
       </Card>
       {open && (
         <Modal title="Add tax rate" onClose={close} footer={<><Btn kind="secondary" onClick={close}>Cancel</Btn>

@@ -7,6 +7,7 @@ import { ApiError, api, catalog, parties, sales, settings, stock } from "../lib/
 import { Area, Btn, Card, Chip, Ico, Input, PageHead, Sel, Tbl, SkelBlock } from "./ds";
 import { PartyPicker } from "./party-picker";
 import { StockPill } from "./stock-quick";
+import { QtyInput } from "./qty-input";
 import { unitOf } from "../lib/catalog";
 import { ItemBrowser, ItemSearch, Thumb, itemSub } from "./variant-picker";
 import { addDays, fmtDay, rs, rs2, useParties, ymd } from "./sales-bits";
@@ -39,6 +40,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const today = ymd(new Date());
   const [party, setParty] = useState<Pick<PartyListItem, "id" | "name"> | null>(null);
   const [ctx, setCtx] = useState<PartyContext | null>(null);
+  const [archivedAgent, setArchivedAgent] = useState<string | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [date, setDate] = useState(today);
   const [more, setMore] = useState(false);
@@ -75,8 +77,9 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
     try {
       const c = await sales.context(s.team.id, dk, p.id);
       setCtx(c);
+      setArchivedAgent(c.archivedAgentName ?? null);
       if (!keep) {
-        setAgentId(c.agentId ?? ""); setAgentPct(c.agentId ? c.agentCommissionPct : null); setTerms(String(c.creditDays)); setDueDate(addDays(date, c.creditDays)); setPlace(c.stateCode ?? "");
+        setAgentId(c.agentId ?? ""); setAgentPct(c.agentId ? c.agentCommissionPct : null); setTerms(String(c.creditDays)); setDueDate(addDays(date, c.creditDays)); setPlace(c.stateCode ?? (c.gstin ? c.gstin.slice(0, 2) : ""));
       }
     } catch { setCtx(null); }
   };
@@ -101,6 +104,14 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
       } catch (e) { setError(e instanceof ApiError ? e.message : "Could not open that document."); }
     })();
   }, [draftId, fromId, editId]);
+
+  // Opened from a customer or vendor page (?partyId=): that party is already chosen, with his agent, terms and place of supply.
+  useEffect(() => {
+    if (draftId || fromId || editId) return;
+    const id = new URLSearchParams(window.location.search).get("partyId");
+    if (!id) return;
+    void parties.get(s.team.id, id).then((p) => pickParty({ id: p.id, name: p.name }), () => undefined);
+  }, []);
 
   async function hydrate(ls: { variantId: string; qty: number; rate: number; discPct: number; taxPct: number }[]): Promise<Line[]> {
     const out: Line[] = [];
@@ -128,7 +139,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   useEffect(() => {
     if (!agentId) { setAgentPct(null); return; }
     if (ctx?.agentId === agentId) { setAgentPct(ctx.agentCommissionPct); return; }
-    void parties.get(s.team.id, agentId).then((a) => setAgentPct(a.commissionRate), () => setAgentPct(null));
+    void parties.get(s.team.id, agentId).then((a) => { if (a.archived) { setArchivedAgent(a.name); setAgentId(""); setAgentPct(null); } else setAgentPct(a.commissionRate); }, () => setAgentPct(null));
   }, [agentId, ctx, s.team.id]);
 
   const add = (i: SalesItem, n = 1) => { setLines((l) => (l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: x.qty + n } : x)) : [...l, { ...fromItem(i), qty: n }])); };
@@ -146,6 +157,8 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
 
   const book: "gst" | "ch" = chBook ? "ch" : "gst";
   const intra = !place || !companyState || place === companyState;
+  const gstinState = ctx?.gstin ? ctx.gstin.slice(0, 2) : "";
+  const taxWarn = book === "gst" && companyState && gstinState && ((intra && gstinState !== companyState) ? "This customer's GSTIN is in another state, but CGST and SGST will be charged. Check the place of supply." : (!intra && gstinState === companyState) ? "This customer's GSTIN is in your state, but IGST will be charged. Check the place of supply." : "");
   const split = book === "gst" && s.team.ch && chPercent > 0 && chKind;
   const calc = useMemo(() => {
     const gstLines = lines.map((l) => { const full = { qty: l.qty, rate: l.rate, taxPct: book === "ch" ? 0 : l.taxPct, discPct: l.disc }; const v = computeTotals([full], { book: "ch", intra }).subtotal; return split ? { ...full, discPct: 0, taxable: splitAmount(v, chPercent).gst } : full; });
@@ -206,7 +219,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
         {lines.length === 0 ? <tr><td colSpan={head.length}><p className="empty">No items yet. Press Browse products or type in the search box above.</p></td></tr> : lines.map((l) => (
           <tr key={l.variantId}>
             <td><span className="cellp"><Thumb src={l.thumbUrl ?? null} hex={l.hex} name={l.colour} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l)}</small>{!isBill && l.stock != null && l.qty > l.stock && <small className="err">Only {l.stock} in stock</small>}{l.stock != null && !isBill && <StockPill variantId={l.variantId} label={`${l.name} ${l.colour} ${l.size}`} stock={l.stock} onChange={(n) => patch(l.variantId, { stock: n })} />}</span></span></td>
-            <td className="r"><input className="q" data-q={l.variantId} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} aria-label={`Quantity of ${l.name} ${l.colour}`} type="number" min={1} step={1} value={l.qty} onChange={(e) => patch(l.variantId, { qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) })} /></td>
+            <td className="r"><QtyInput className="q" data-q={l.variantId} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} aria-label={`Quantity of ${l.name} ${l.colour}`} value={l.qty} onChange={(qty) => patch(l.variantId, { qty })} /></td>
             <td className="r"><input className="r" aria-label={`${isBill ? "Cost" : "Rate"} of ${l.name} ${l.colour}`} type="number" min={0} step="0.01" value={l.rate} onChange={(e) => patch(l.variantId, { rate: Math.max(0, Number(e.target.value) || 0) })} /></td>
             {!isBill && <td className="r"><input className="d" aria-label={`Discount % of ${l.name} ${l.colour}`} type="number" min={0} max={100} step="0.5" value={l.disc} onChange={(e) => patch(l.variantId, { disc: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} /></td>}
             <td className="r">{book === "ch" ? 0 : l.taxPct}%</td>
@@ -257,6 +270,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
         {(kind === "invoice" || isBill) && <Btn kind="secondary" busy={busy} disabled={!canSave} onClick={() => void saveDraft()}>Save draft</Btn>}
         <span className="sl-confirm"><Btn busy={busy} disabled={!canSave} onClick={() => { const m = need(); if (m) return setError(m); setError(undefined); if (kind === "invoice" || isBill) setConfirm(true); else void go(); }}>{confirmLabel}</Btn></span>
       </PageHead>
+      {taxWarn && <p className="err" role="status">{taxWarn}</p>}
       {error && <p className="err" role="alert">{error}</p>}
       <div className="sl-form">
         <div className="col">
@@ -275,6 +289,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
                 <Sel label="Agent" value={agentId} onChange={(e) => setAgentId(e.target.value)} hint={agentId ? (agentPct ? `Gets ${agentPct}% when payment comes` : agent ? "No commission set" : undefined) : "Direct sale"}>
                   <option value="">Direct</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                 </Sel>
+                {archivedAgent && !agentId && <p className="err" role="status" style={{ gridColumn: "1 / -1", margin: 0 }}>{archivedAgent} was this customer&apos;s agent but is archived, so this sale is Direct (no commission). Pick another agent above if someone should earn on it.</p>}
                 {kind === "quotation" && <Input label="Valid till" type="date" icon="calendar" value={validTill} onChange={(e) => setValidTill(e.target.value)} />}
                 <Sel label="Payment terms" value={terms} onChange={(e) => setTerms(e.target.value)} hint={kind === "quotation" ? "Carried to the order and invoice" : `Due on ${fmtDay(due, true)}`}>
                   {[...termList.map((x) => ({ k: x.id, v: x.days, n: x.name })), ...(termList.some((x) => x.days === termsDays) ? [] : [{ k: "cur", v: termsDays, n: termsDays === 0 ? "Immediate" : `Net ${termsDays}` }])].map((x) => <option key={x.k} value={x.v}>{x.n}</option>)}

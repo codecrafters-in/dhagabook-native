@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
-import { computeTotals, lineTax, lineTaxable, type PurchaseOrder, type PurchaseOrderItem, type PurchaseOrderPage } from "@dhagabook/shared";
+import { computeTotals, fmtQty, roundQty, lineTax, lineTaxable, type PurchaseOrder, type PurchaseOrderItem, type PurchaseOrderPage } from "@dhagabook/shared";
 import { AuditService } from "../audit/audit.service";
 import { Db } from "../db/db.service";
 import { UNIT_SQL } from "../common/unit-sql";
@@ -13,7 +13,7 @@ interface InLine { variantId: string; qty: number; rate: number; taxPct: number 
 interface Input { partyId: string; date?: string; expectedDate?: string | null; godownId?: string | null; note: string; status: "draft" | "sent"; lines: InLine[] }
 interface Row { id: string; status: string; party_id: string; number: string; bill_id: string | null }
 const SEL = `o.id, o.number, o.status, o.party_id AS "partyId", p.name AS "partyName", to_char(o.po_date, 'YYYY-MM-DD') AS date, to_char(o.expected_date, 'YYYY-MM-DD') AS "expectedDate", o.total::float8 AS total,
-  coalesce((SELECT sum(l.qty) FROM purchase_order_lines l WHERE l.po_id = o.id), 0)::int AS qty, coalesce((SELECT sum(l.received_qty) FROM purchase_order_lines l WHERE l.po_id = o.id), 0)::int AS "receivedQty"`;
+  coalesce((SELECT sum(l.qty) FROM purchase_order_lines l WHERE l.po_id = o.id), 0)::float8 AS qty, coalesce((SELECT sum(l.received_qty) FROM purchase_order_lines l WHERE l.po_id = o.id), 0)::float8 AS "receivedQty"`;
 const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 
 @Injectable()
@@ -77,11 +77,11 @@ export class PurchaseOrdersService {
     }
     if (o.status !== "sent" && o.status !== "part_received") throw new ConflictException(o.status === "draft" ? "Mark the order as sent before receiving goods" : "No goods are due on this order");
     if (new Set(b.lines.map((l) => l.variantId)).size !== b.lines.length) throw new BadRequestException("An item is listed twice");
-    const lines = await this.db.q<{ variantId: string; qty: number; received: number }>(`SELECT variant_id AS "variantId", qty, received_qty AS received FROM purchase_order_lines WHERE po_id = $1`, [id]);
+    const lines = await this.db.q<{ variantId: string; qty: number; received: number }>(`SELECT variant_id AS "variantId", qty::float8 AS qty, received_qty::float8 AS received FROM purchase_order_lines WHERE po_id = $1`, [id]);
     for (const w of b.lines) {
       const l = lines.find((x) => x.variantId === w.variantId);
       if (!l) throw new BadRequestException("That item is not on the order");
-      if (w.qty > l.qty - l.received) throw new BadRequestException(`Only ${l.qty - l.received} can still be received for this item`);
+      if (w.qty > roundQty(l.qty - l.received)) throw new BadRequestException(`Only ${fmtQty(l.qty - l.received)} can still be received for this item`);
     }
     const stockDoc = await this.stock.postSale("purchase", ctx.userId, b.godownId, b.lines, `Received against ${o.number}`);
     await this.db.q("INSERT INTO purchase_receipts (team_id, po_id, godown_id, stock_doc_id, idem_key, created_by) VALUES ($1,$2,$3,$4,$5,$6)", [ctx.teamId, id, b.godownId, stockDoc, key ?? null, ctx.userId]);
@@ -98,20 +98,20 @@ export class PurchaseOrdersService {
       if (seen) return { billId: seen.id, order: await this.get(id) };
     }
     if (o.status === "cancelled" || o.status === "draft") throw new ConflictException(o.status === "cancelled" ? "A cancelled order cannot be billed" : "Mark the order as sent before billing it");
-    const rows = await this.db.q<InLine & { received: number; billed: number; ordered: number }>(`SELECT variant_id AS "variantId", qty AS ordered, received_qty AS received, billed_qty AS billed, rate::float8 AS rate, tax_pct::float8 AS "taxPct", 0 AS qty FROM purchase_order_lines WHERE po_id = $1 ORDER BY sort`, [id]);
+    const rows = await this.db.q<InLine & { received: number; billed: number; ordered: number }>(`SELECT variant_id AS "variantId", qty::float8 AS ordered, received_qty::float8 AS received, billed_qty::float8 AS billed, rate::float8 AS rate, tax_pct::float8 AS "taxPct", 0 AS qty FROM purchase_order_lines WHERE po_id = $1 ORDER BY sort`, [id]);
     if (rows.every((r) => r.billed >= r.ordered)) throw new ConflictException("This order is already billed in full");
     if (b.lines) {
       if (new Set(b.lines.map((l) => l.variantId)).size !== b.lines.length) throw new BadRequestException("An item is listed twice");
       for (const w of b.lines) {
         const r = rows.find((x) => x.variantId === w.variantId);
         if (!r) throw new BadRequestException("That item is not on this order");
-        if (w.qty > r.ordered - r.received) throw new BadRequestException(`Only ${r.ordered - r.received} can still be received for this item`);
+        if (w.qty > roundQty(r.ordered - r.received)) throw new BadRequestException(`Only ${fmtQty(r.ordered - r.received)} can still be received for this item`);
       }
     }
     // Per item: stock-in = goods arriving with this bill; billed = those plus what was received earlier and is still unbilled.
     const lines = rows.map((r) => {
-      const arriving = b.lines ? (b.lines.find((w) => w.variantId === r.variantId)?.qty ?? 0) : r.ordered - r.received;
-      return { variantId: r.variantId, rate: r.rate, taxPct: r.taxPct, arriving, qty: Math.max(0, r.received - r.billed) + arriving };
+      const arriving = b.lines ? (b.lines.find((w) => w.variantId === r.variantId)?.qty ?? 0) : roundQty(r.ordered - r.received);
+      return { variantId: r.variantId, rate: r.rate, taxPct: r.taxPct, arriving, qty: roundQty(Math.max(0, r.received - r.billed) + arriving) };
     }).filter((l) => l.qty > 0);
     if (!lines.length) throw new BadRequestException("Nothing to bill: no goods were received and none were counted");
     const stockLines = lines.filter((l) => l.arriving > 0).map((l) => ({ variantId: l.variantId, qty: l.arriving }));
@@ -124,14 +124,14 @@ export class PurchaseOrdersService {
 
   /** What stops this order from being cancelled: a bill made from it, or goods already received. */
   async deleteCheck(id: string): Promise<{ blockers: { text: string; href: string; step?: number }[] }> {
-    const o = await this.db.one<{ status: string; number: string; bill_id: string | null; qty: number }>("SELECT o.status, o.number, o.bill_id, coalesce((SELECT sum(l.received_qty) FROM purchase_order_lines l WHERE l.po_id = o.id), 0)::int AS qty FROM purchase_orders o WHERE o.id = $1", [id]);
+    const o = await this.db.one<{ status: string; number: string; bill_id: string | null; qty: number }>("SELECT o.status, o.number, o.bill_id, coalesce((SELECT sum(l.received_qty) FROM purchase_order_lines l WHERE l.po_id = o.id), 0)::float8 AS qty FROM purchase_orders o WHERE o.id = $1", [id]);
     if (!o) throw new NotFoundException();
     const out: { text: string; href: string; step?: number }[] = [];
     if (o.bill_id) {
       const b = await this.db.one<{ number: string; status: string }>("SELECT number, status FROM sales_docs WHERE id = $1", [o.bill_id]);
       if (b && b.status !== "cancelled") out.push({ step: 1, text: `Vendor bill ${b.number} was made from this order. Cancel it first.`, href: `/app/vendor-bills/${o.bill_id}` });
     }
-    if (o.status === "part_received" || o.status === "received") out.push({ step: 2, text: `${o.qty.toLocaleString("en-IN")} received into stock against this order. Reverse that stock under Stock first, then the order can be closed.`, href: "/app/stock" });
+    if (o.status === "part_received" || o.status === "received") out.push({ step: 2, text: `${fmtQty(o.qty)} received into stock against this order. Reverse that stock under Stock first, then the order can be closed.`, href: "/app/stock" });
     return { blockers: out };
   }
 
@@ -171,7 +171,7 @@ export class PurchaseOrdersService {
        FROM purchase_orders o JOIN parties p ON p.id = o.party_id LEFT JOIN sales_docs b ON b.id = o.bill_id WHERE o.id = $1`, [id]);
     if (!d) throw new NotFoundException();
     const lines = await this.db.q<PurchaseOrder["lines"][number]>(
-      `SELECT l.id, l.variant_id AS "variantId", v.sku, pr.design_no || ' · ' || s.name || coalesce(' · ' || c.name, '') AS label, l.qty, l.received_qty AS "receivedQty", l.billed_qty AS "billedQty", l.rate::float8 AS rate, l.tax_pct::float8 AS "taxPct", l.taxable::float8 AS taxable, l.tax::float8 AS tax, coalesce(${UNIT_SQL}, '') AS unit
+      `SELECT l.id, l.variant_id AS "variantId", v.sku, pr.design_no || ' · ' || s.name || coalesce(' · ' || c.name, '') AS label, l.qty::float8 AS qty, l.received_qty::float8 AS "receivedQty", l.billed_qty::float8 AS "billedQty", l.rate::float8 AS rate, l.tax_pct::float8 AS "taxPct", l.taxable::float8 AS taxable, l.tax::float8 AS tax, coalesce(${UNIT_SQL}, '') AS unit
        FROM purchase_order_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products pr ON pr.id = v.product_id LEFT JOIN units u ON u.id = pr.unit_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id WHERE l.po_id = $1 ORDER BY l.sort`, [id]);
     return { ...d, lines };
   }

@@ -1,8 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { GST_STATES, type EInvoiceList, type EInvoiceRow, type EWayAddr, type EWayBillDetail, type EWayBillList, type EWayBillRow, type EWayParty, type EWayPartA } from "@dhagabook/shared";
+import { GST_STATES, ewayMaxDays, normVehicleNo, type EWayEvent, type EInvoiceList, type EInvoiceRow, type EWayAddr, type EWayBillDetail, type EWayBillList, type EWayBillRow, type EWayParty, type EWayPartA } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { insertRow, updateRow } from "../common/rows";
 import { ewayChecks, ewayPartA, type EwayIn } from "./eway-core";
+import { einvoiceJson, einvoiceProblems } from "./einvoice-core";
+import { uqc } from "./reports-gst.service";
 import { istToday } from "../today";
 
 const stateOf = (gstin: string, code: string | null, name = "") => { if (/^\d\d/.test(gstin)) return gstin.slice(0, 2); if (code && /^\d\d/.test(code)) return code.slice(0, 2); const k = Object.entries(GST_STATES).find(([, n]) => n.toLowerCase() === name.trim().toLowerCase()); return k ? k[0] : ""; };
@@ -16,20 +18,51 @@ export class GstDocsService {
   constructor(private readonly db: Db) {}
 
   async einvoices(month: string): Promise<EInvoiceList> {
+    // 'queued' and 'failed' rows from the old request flow count as "ready": nothing was ever sent.
     const rows = await this.db.q<EInvoiceRow>(`SELECT d.id AS "docId", d.number, to_char(d.doc_date, 'YYYY-MM-DD') AS date, p.name AS party, p.gstin, d.total::float8 AS total,
-        coalesce(CASE e.status WHEN 'queued' THEN 'queued' ELSE e.status END, 'pending') AS status, coalesce(e.irn, '') AS irn
+        (CASE WHEN e.status IN ('done','cancelled') THEN e.status ELSE 'pending' END) AS status, coalesce(e.irn, '') AS irn, coalesce(e.ack_no, '') AS "ackNo", to_char(e.ack_date, 'YYYY-MM-DD') AS "ackDate"
       FROM sales_docs d JOIN parties p ON p.id = d.party_id LEFT JOIN einvoice_requests e ON e.doc_id = d.id
-      WHERE d.book = 'gst' AND d.kind = 'invoice' AND d.status <> 'draft' AND (d.status <> 'cancelled' OR e.status = 'done') AND p.gstin <> ''
+      WHERE d.book = 'gst' AND d.kind = 'invoice' AND d.status <> 'draft' AND (d.status <> 'cancelled' OR e.status IN ('done','cancelled')) AND p.gstin <> ''
         AND d.doc_date >= ($1 || '-01')::date AND d.doc_date < (($1 || '-01')::date + interval '1 month') ORDER BY d.doc_date DESC, d.number DESC LIMIT 500`, [month]);
-    const open = rows.filter((r) => r.status === "pending" || r.status === "queued");
-    return { rows, pending: open.length, doneThisMonth: rows.filter((r) => r.status === "done").length, failed: rows.filter((r) => r.status === "failed").length, gspConnected: false };
+    return { rows, pending: rows.filter((r) => r.status === "pending").length, doneThisMonth: rows.filter((r) => r.status === "done").length, gspConnected: false };
   }
-  /** Records the request. Without a GSP it stays queued: the invoice is valid for e-invoicing (GST book, confirmed, buyer has a GSTIN) but nothing is sent. */
-  async requestEinvoices(teamId: string, userId: string, docIds: string[]) {
-    const ok = await this.db.q<{ id: string }>("SELECT d.id FROM sales_docs d JOIN parties p ON p.id = d.party_id WHERE d.id = ANY($1) AND d.book = 'gst' AND d.kind = 'invoice' AND d.status = 'confirmed' AND p.gstin <> ''", [docIds]);
-    if (ok.length !== new Set(docIds).size) throw new BadRequestException("Only confirmed GST invoices of customers with a GSTIN can get an e-invoice");
-    for (const x of ok) await this.db.q("INSERT INTO einvoice_requests (team_id, doc_id, requested_by) VALUES ($1,$2,$3) ON CONFLICT (team_id, doc_id) DO NOTHING", [teamId, x.id, userId]);
-    return { queued: ok.length, gspConnected: false };
+  /** The portal's bulk-upload JSON (NIC schema 1.1): an array with one entry per invoice. Each invoice must pass the checks first. */
+  async einvoiceFile(docIds: string[]) {
+    const uniq = [...new Set(docIds)];
+    if (!uniq.length) throw new BadRequestException("Choose at least one invoice");
+    const co = (await this.db.one<{ legal_name: string; gstin: string; address: string; city: string; state: string; pincode: string }>("SELECT legal_name, gstin, address, city, state, pincode FROM team_company LIMIT 1")) ?? { legal_name: "", gstin: "", address: "", city: "", state: "", pincode: "" };
+    const ds = await this.db.q<{ id: string; number: string; date: string; total: number; place: string | null; pname: string; pgstin: string; pstate: string | null; paddr: string; pcity: string; ppin: string }>(
+      `SELECT d.id, d.number, to_char(d.doc_date, 'YYYY-MM-DD') AS date, d.total::float8 AS total, d.place_of_supply AS place, p.name AS pname, p.gstin AS pgstin, p.state_code AS pstate, p.address AS paddr, p.city AS pcity, p.pincode AS ppin
+       FROM sales_docs d JOIN parties p ON p.id = d.party_id WHERE d.id = ANY($1) AND d.book = 'gst' AND d.kind = 'invoice' AND d.status = 'confirmed'`, [uniq]);
+    if (ds.length !== uniq.length) throw new BadRequestException("Only confirmed GST invoices can go into an e-invoice file");
+    const ls = await this.db.q<{ doc_id: string; name: string; hsn: string; unit: string; ucode: string; qty: number; rate: number; taxable: number; tax_pct: number }>(
+      `SELECT l.doc_id, pr.name, coalesce(pr.hsn, '') AS hsn, coalesce(u.name, '') AS unit, coalesce(u.code, '') AS ucode, l.qty::float8 AS qty, l.rate::float8 AS rate, l.taxable::float8 AS taxable, l.tax_pct::float8 AS tax_pct
+       FROM sales_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products pr ON pr.id = v.product_id LEFT JOIN units u ON u.id = pr.unit_id WHERE l.doc_id = ANY($1) ORDER BY l.sort, l.id`, [uniq]);
+    const seller = { gstin: co.gstin, name: co.legal_name, address: co.address, city: co.city, pincode: co.pincode, state: stateOf(co.gstin, null, co.state) };
+    const ins = uniq.map((id) => {
+      const d = ds.find((x) => x.id === id)!;
+      return { number: d.number, in: { doc: { number: d.number, date: d.date, total: d.total, place: d.place }, seller,
+        buyer: { gstin: d.pgstin, name: d.pname, address: d.paddr, city: d.pcity, pincode: d.ppin, state: stateOf(d.pgstin, d.pstate) },
+        lines: ls.filter((l) => l.doc_id === id).map((l) => ({ name: l.name, hsn: l.hsn, unit: uqc(l.unit, l.ucode), qty: l.qty, rate: l.rate, taxable: l.taxable, taxPct: l.tax_pct })) } };
+    });
+    const bad = ins.flatMap((x) => einvoiceProblems(x.in).map((t) => `${x.number}: ${t}`));
+    if (bad.length) throw new BadRequestException(`Fix these first: ${bad.join(" ")}`);
+    return ins.map((x) => einvoiceJson(x.in));
+  }
+  /** "Mark as generated": the owner uploaded the file on the portal and types back what it gave. Only a confirmed GST invoice, once. */
+  async einvoiceDone(teamId: string, userId: string, docId: string, b: { irn: string; ackNo: string; ackDate: string }) {
+    const ok = await this.db.one("SELECT 1 FROM sales_docs d JOIN parties p ON p.id = d.party_id WHERE d.id = $1 AND d.book = 'gst' AND d.kind = 'invoice' AND d.status = 'confirmed' AND p.gstin <> ''", [docId]);
+    if (!ok) throw new BadRequestException("Only a confirmed GST invoice of a customer with a GSTIN can have an e-invoice");
+    const cur = await this.db.one<{ status: string }>("SELECT status FROM einvoice_requests WHERE doc_id = $1", [docId]);
+    if (cur?.status === "done") throw new BadRequestException("This invoice already has an IRN.");
+    await this.db.q(`INSERT INTO einvoice_requests (team_id, doc_id, status, irn, ack_no, ack_date, requested_by) VALUES ($1,$2,'done',$3,$4,$5,$6)
+      ON CONFLICT (team_id, doc_id) DO UPDATE SET status = 'done', irn = EXCLUDED.irn, ack_no = EXCLUDED.ack_no, ack_date = EXCLUDED.ack_date, error = ''`, [teamId, docId, b.irn.toLowerCase(), b.ackNo, b.ackDate, userId]);
+  }
+  /** The IRN was cancelled on the portal (within 24 hours); record it here. The invoice itself can then be cancelled. */
+  async einvoiceCancel(docId: string) {
+    const r = await this.db.one<{ status: string }>("SELECT status FROM einvoice_requests WHERE doc_id = $1", [docId]);
+    if (r?.status !== "done") throw new BadRequestException("This invoice has no IRN to cancel.");
+    await this.db.q("UPDATE einvoice_requests SET status = 'cancelled' WHERE doc_id = $1", [docId]);
   }
 
   async eways(): Promise<EWayBillList> {
@@ -62,7 +95,7 @@ export class GstDocsService {
     if (cur.status !== "draft") throw new BadRequestException(PENDING);
     if (b.transporterId && !(await this.db.one("SELECT 1 FROM parties WHERE id = $1 AND is_transporter AND NOT archived", [b.transporterId]))) throw new BadRequestException("Unknown transporter");
     const row: Record<string, unknown> = { ...b };
-    if (typeof b.vehicleNo === "string") row.vehicleNo = b.vehicleNo.toUpperCase();
+    if (typeof b.vehicleNo === "string") row.vehicleNo = normVehicleNo(b.vehicleNo);
     if (b.mode === "ship" && b.vehicleType === undefined) row.vehicleType = "O";   // Odoo _compute_vehicle_type: a ship needs an over-dimensional vehicle
     await updateRow(this.db, "eway_bills", id, row);
   }
@@ -86,12 +119,39 @@ export class GstDocsService {
     if (r.status !== "cancelled") throw new BadRequestException("Only a cancelled e-way bill can be reset to pending.");
     await this.db.q("UPDATE eway_bills SET status = 'draft', bill_no = '', eway_date = NULL, valid_till = NULL, cancel_reason = NULL, cancel_remarks = '' WHERE id = $1", [id]);
   }
-  /** "Mark as generated": the user made the bill on the portal. Allowed only for a pending bill whose checks pass. Validity runs to the end of that day, IST. */
+  /** "Mark as generated": the user made the bill on the portal. Allowed only for a pending bill whose checks pass. Validity runs to the end of that day, IST, and must fit the portal's rule (1 day per 200 km). */
   async generateEway(id: string, b: { billNo: string; ewayDate: string; validTill: string }) {
     const [c] = await this.ctxs([id]);
     if (c!.w.status !== "draft") throw new BadRequestException("Only a pending e-way bill can be marked as generated.");
     this.assertChecks(c!);
+    const today = istToday();
+    if (b.ewayDate > today) throw new BadRequestException("The e-way bill date cannot be in the future.");
+    const days = ewayMaxDays(c!.w.distance_km, c!.w.vehicle_type), last = new Date(Date.parse(b.ewayDate) + days * 86_400_000).toISOString().slice(0, 10);
+    if (b.validTill > last) throw new BadRequestException(`Valid upto is too far: for ${c!.w.distance_km ? `${c!.w.distance_km} km` : "this bill"} the portal allows ${days} day${days === 1 ? "" : "s"}, up to ${last.split("-").reverse().join("/")}. Check the date on the portal.`);
     await this.db.q("UPDATE eway_bills SET bill_no = $2, eway_date = $3, valid_till = ($4 || ' 23:59:59+05:30')::timestamptz, status = 'active' WHERE id = $1", [id, b.billNo, b.ewayDate, b.validTill]);
+  }
+  /** Part B after the bill is generated: the vehicle changed (or was added). Done on the portal by the user, recorded here with a dated history entry. */
+  async updatePartB(id: string, userId: string, b: { vehicleNo: string; reason: number; remarks: string }) {
+    const r = await this.db.one<{ team_id: string; status: string; mode: string }>("SELECT team_id, status, mode FROM eway_bills WHERE id = $1 FOR UPDATE", [id]);
+    if (!r) throw new NotFoundException();
+    if (r.status !== "active" && r.status !== "done") throw new BadRequestException("Part B can be changed only on a generated e-way bill.");
+    if (r.mode !== "road" && r.mode !== "ship") throw new BadRequestException("A vehicle number is only for road or ship transport.");
+    const v = normVehicleNo(b.vehicleNo);
+    await this.db.q("UPDATE eway_bills SET vehicle_no = $2 WHERE id = $1", [id, v]);
+    await insertRow(this.db, "eway_bill_events", r.team_id, { ewayId: id, kind: "part_b", vehicleNo: v, reason: b.reason, remarks: b.remarks, createdBy: userId });
+  }
+  /** Extend validity: the portal gave a new valid-upto date. It must be later than the current one, not in the past, and fit the remaining distance. */
+  async extendEway(id: string, userId: string, b: { validTill: string; remainingKm: number; fromPlace: string; reason: number; remarks: string }) {
+    const r = await this.db.one<{ team_id: string; status: string; vehicle_type: "R" | "O"; till: string | null }>("SELECT team_id, status, vehicle_type, to_char(valid_till AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS till FROM eway_bills WHERE id = $1 FOR UPDATE", [id]);
+    if (!r) throw new NotFoundException();
+    if (r.status !== "active" && r.status !== "done") throw new BadRequestException("Validity can be extended only on a generated e-way bill.");
+    const today = istToday();
+    if (b.validTill < today) throw new BadRequestException("The new valid-upto date cannot be in the past.");
+    if (r.till && b.validTill <= r.till) throw new BadRequestException("The new valid-upto date must be later than the current one.");
+    const days = ewayMaxDays(b.remainingKm, r.vehicle_type), last = new Date(Date.parse(today) + days * 86_400_000).toISOString().slice(0, 10);
+    if (b.validTill > last) throw new BadRequestException(`Valid upto is too far: for ${b.remainingKm} km the portal allows ${days} day${days === 1 ? "" : "s"}, up to ${last.split("-").reverse().join("/")}.`);
+    await this.db.q("UPDATE eway_bills SET valid_till = ($2 || ' 23:59:59+05:30')::timestamptz WHERE id = $1", [id, b.validTill]);
+    await insertRow(this.db, "eway_bill_events", r.team_id, { ewayId: id, kind: "extend", distanceKm: b.remainingKm, fromPlace: b.fromPlace, reason: b.reason, remarks: b.remarks, validTill: `${b.validTill} 23:59:59+05:30`, createdBy: userId });
   }
 
   private async ctxs(ids: string[]) {
@@ -126,8 +186,10 @@ export class GstDocsService {
   /** The e-way bill form: the bill, its parties, the checks that block Generate / Download, and the JSON. */
   async detail(id: string): Promise<EWayBillDetail> {
     const { w, input: i } = (await this.ctxs([id]))[0]!;
+    const history = await this.db.q<EWayEvent>(`SELECT id, kind, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at, vehicle_no AS "vehicleNo", reason, remarks, from_place AS "fromPlace", distance_km AS "distanceKm",
+        to_char(valid_till AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "validTill" FROM eway_bill_events WHERE eway_id = $1 ORDER BY created_at, id`, [id]);
     return {
-      id: w.id, status: w.status, billNo: w.bill_no, ewayDate: w.eway_date, validTill: w.valid_till, docId: w.doc_id, invoice: w.number, invoiceDate: w.date, total: w.total, partyId: w.pid, party: w.pname,
+      history, fromPlace: i.shipFrom.place, id: w.id, status: w.status, billNo: w.bill_no, ewayDate: w.eway_date, validTill: w.valid_till, docId: w.doc_id, invoice: w.number, invoiceDate: w.date, total: w.total, partyId: w.pid, party: w.pname,
       docType: w.doc_type, subType: w.sub_type, billFrom: i.billFrom, billTo: i.billTo, shipFrom: i.shipFrom, shipTo: i.shipTo, shipFromSet: i.shipFromSet, shipToSet: i.shipToSet,
       transporterId: w.transporter_id, transporter: w.tname, transporterGstin: w.tgstin, mode: w.mode, vehicleType: w.vehicle_type, vehicleNo: w.vehicle_no, distanceKm: w.distance_km, transDocNo: w.trans_doc_no, transDocDate: w.trans_doc_date,
       cancelReason: w.cancel_reason, cancelRemarks: w.cancel_remarks, issues: w.status === "draft" ? ewayChecks(i) : [], partA: ewayPartA(i),

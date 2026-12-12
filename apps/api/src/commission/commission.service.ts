@@ -4,8 +4,8 @@ import { Db } from "../db/db.service";
 
 interface Rule { scope: CommissionScope; customer_id: string | null; category_id: string | null; product_id: string | null; rate: number }
 
-/** The agent of an invoice: the one on the invoice, else the customer's own agent. */
-const INV_AGENT = "coalesce(d.agent_id, c.agent_id)";
+/** The agent of an invoice is the one stored on it when it was made (the customer's agent is copied then, or Direct is chosen): no fallback at payment time. */
+const INV_AGENT = "d.agent_id";
 
 @Injectable()
 export class CommissionService {
@@ -49,13 +49,14 @@ export class CommissionService {
       [teamId, inv.agent, invoiceId, paymentId, base, rate, amount, allocationDate, p.date]);
   }
 
-  /** A receipt was cancelled (or its cheque bounced): everything it earned is taken back. */
-  async reverseForPayment(teamId: string, paymentId: string, why: string): Promise<void> {
+  /** A receipt was cancelled (or its cheque bounced): everything it still holds earned is taken back. Only for some invoices when `invoiceIds` is given
+   *  (the receipt stays, but stops paying one sale). What an earlier partial reversal already took back is not taken twice. */
+  async reverseForPayment(teamId: string, paymentId: string, why: string, invoiceIds?: string[]): Promise<void> {
     await this.db.q(
       `INSERT INTO commission_entries (team_id, agent_id, kind, invoice_id, payment_id, base, rate, amount, entry_date, note)
-       SELECT team_id, agent_id, 'reversed', invoice_id, payment_id, -base, rate, -amount, current_date, $3 FROM commission_entries
-        WHERE team_id = $1 AND payment_id = $2 AND kind = 'earned'
-          AND NOT EXISTS (SELECT 1 FROM commission_entries r WHERE r.team_id = $1 AND r.payment_id = $2 AND r.kind = 'reversed')`, [teamId, paymentId, why]);
+       SELECT team_id, agent_id, 'reversed', invoice_id, payment_id, -sum(base), max(rate), -sum(amount), current_date, $3 FROM commission_entries
+        WHERE team_id = $1 AND payment_id = $2 AND ($4::uuid[] IS NULL OR invoice_id = ANY($4::uuid[]))
+        GROUP BY team_id, agent_id, invoice_id, payment_id HAVING sum(amount) > 0`, [teamId, paymentId, why, invoiceIds ?? null]);
   }
 
   /** A credit note reduces what the customer owes first; only the part that exceeds the unpaid balance is cash given back, and the commission on it is reversed (never below what was earned). */

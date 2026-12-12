@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { qtyNum } from "./qty";
 
 const uuid = z.string().uuid();
 const money = z.number().min(0).max(10_000_000);
@@ -24,8 +25,8 @@ export const ProductCreateSchema = z.object({
   biggerUnitName: z.string().trim().max(30).optional(),
   biggerUnitQty: z.number().min(0).max(1_000_000).optional(),
   vendorId: uuid.nullable().optional(),
-  alertBelow: z.number().int().min(0).max(1_000_000).optional(),
-  reorderTo: z.number().int().min(0).max(1_000_000).optional(),
+  alertBelow: qtyNum(0).optional(),
+  reorderTo: qtyNum(0).optional(),
   extra: z.array(ProductExtraFieldSchema).max(30).optional(),
   /** The size x colour matrix to create. No colours means one variant per size. */
   sizeIds: z.array(uuid).min(1).max(40),

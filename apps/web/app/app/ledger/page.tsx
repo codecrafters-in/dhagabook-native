@@ -39,7 +39,7 @@ export default function Ledger() {
         <Card title="Accounts"><div className="pr-acc">{ACC.map((a) => <button key={a.id} type="button" aria-pressed={sel === a.id} onClick={() => setSel(a.id)}><span>{a.label}</span><span>{tot ? rupee(tot[a.key]) : "…"}</span></button>)}</div></Card>
         <Card title={title}>
           {!grp ? <div className="skel" style={{ height: 120 }} aria-busy="true" /> : grp.rows.length === 0 ? <Empty>No entries yet.</Empty> : (
-            <Tbl min={460} head={grp.head.map((h, i) => ({ label: h, right: i > 0 }))} foot={addUp && grp.rows.length > 1 ? <tfoot><tr><td>Total</td>{sums.map((_, i) => <td key={i} className="r">{total(i)}</td>)}</tr></tfoot> : undefined}>
+            <Tbl cards compact={{ t: grp.head[0]!, a: grp.head[grp.head.length - 1]!, d: grp.head.slice(1, -1).join("|") || undefined }} min={460} head={grp.head.map((h, i) => ({ label: h, right: i > 0 }))} foot={addUp && grp.rows.length > 1 ? <tfoot><tr><td>Total</td>{sums.map((_, i) => <td key={i} className="r">{total(i)}</td>)}</tr></tfoot> : undefined}>
               {grp.rows.map((r) => <tr key={r.label}><td>{r.href ? <Link href={r.href}>{r.label}</Link> : r.label}</td>{r.vals.map((v, i) => <td key={i} className="r">{money(v, i, r)}</td>)}</tr>)}
             </Tbl>
           )}

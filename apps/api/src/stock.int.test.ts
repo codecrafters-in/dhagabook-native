@@ -22,7 +22,7 @@ beforeAll(async () => {
   sizes = await idsOf("sizes"); colours = await idsOf("colours");
   const g = await post<Named>("/masters/godowns", { name: "Shop", kind: "shop" });
   shop = g.body.id;
-  main = (await idsOf("godowns"))["Surat godown"]!;
+  main = (await idsOf("godowns"))["Main godown"]!;
   const p = await post<{ id: string; variants: { id: string; sku: string }[] }>("/products", { designNo: "K-1", name: "Kurta", sizeIds: [sizes["36 inch"], sizes["44 inch"], sizes["58 inch"]], colourIds: [colours["Indigo"]] });
   productId = p.body.id;
   v = { S: p.body.variants.find((x) => x.sku.includes("-36INCH-"))!.id, M: p.body.variants.find((x) => x.sku.includes("-44INCH-"))!.id, L: p.body.variants.find((x) => x.sku.includes("-58INCH-"))!.id };

@@ -11,8 +11,8 @@ import { RSheet } from "../../components/rsheet";
 import { longDate } from "../parties/_c/fmt";
 import { useSession } from "../session";
 
-const TYPES = ["Sale", "Receipt", "Purchase", "Payment", "Expense", "Sales return", "Purchase return", "Transfer"];
-const LINK: Record<string, string> = { Receipt: "/app/payments", Payment: "/app/payments", Sale: "/app/invoices", "Sales return": "/app/credit-notes", Purchase: "/app/vendor-bills", "Purchase return": "/app/debit-notes" };
+const TYPES = ["Receipt", "Payment", "Expense", "Transfer"];
+const LINK: Record<string, string> = { Receipt: "/app/payments", Payment: "/app/payments" };
 
 export default function DayBook() {
   const s = useSession();
@@ -24,10 +24,10 @@ export default function DayBook() {
   const open = useRowOpen();
   const pg = usePager(rows, false, () => undefined);
   const range = from !== to, nm = (r: DayEntries["rows"][number]) => `${range ? `${longDate(r.date)} ` : ""}${r.time}`;
-  const tin = rows.reduce((a, r) => a + r.inAmt, 0), tout = rows.reduce((a, r) => a + r.outAmt, 0);
+  const real = rows.filter((r) => r.type !== "Transfer"), tin = real.reduce((a, r) => a + r.inAmt, 0), tout = real.reduce((a, r) => a + r.outAmt, 0);
   return (
     <>
-      <PageHead title="Day book" sub="All entries for the day, in time order"><Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn></PageHead>
+      <PageHead title="Day book" sub="Money received, paid and moved, in time order. Sales and purchase bills are in their own lists."><Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn></PageHead>
       <div className="stk-bar">
         <div>
           <SearchBox value={q} onChange={setQ} placeholder="Search entries" />
@@ -35,19 +35,22 @@ export default function DayBook() {
           <label className="datebtn"><span className="sr">To date</span><input type="date" aria-label="To date" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value < from ? from : e.target.value)} /></label>
           <Drop label="All entry types" value={type} options={[{ id: "", label: "All entry types" }, ...TYPES.map((x) => ({ id: x, label: x }))]} onChange={setType} active={!!type} />
         </div>
-        <Btn kind="secondary" icon="download" onClick={() => downloadCsv(`day-book-${from}${range ? `-to-${to}` : ""}.csv`, [["Date", "Time", "Entry", "Party", "Type", "In", "Out"], ...rows.map((r) => [r.date, r.time, r.ref, r.party, r.type, r.inAmt || "", r.outAmt || ""])])}>Export</Btn>
+        <Btn kind="secondary" icon="download" onClick={() => downloadCsv(`day-book-${from}${range ? `-to-${to}` : ""}.csv`, [["Date", "Time", "Entry", "Party", "Type", "Account", "In", "Out"], ...rows.map((r) => [r.date, r.time, r.ref, r.party, r.type, r.account, r.inAmt || "", r.outAmt || ""])])}>Export</Btn>
       </div>
       {error && <p className="err" role="alert">{error}</p>}
-      <div className="rs-hide"><Tbl min={720} head={[{ label: range ? "Date and time" : "Time" }, { label: "Entry" }, { label: "Party" }, { label: "Type" }, { label: "In", right: true }, { label: "Out", right: true }, { label: "", w: 56 }]}
-        foot={rows.length ? <tfoot><tr><td /><td className="b">Totals</td><td /><td /><td className="r">{rs(tin)}</td><td className="r">{rs(tout)}</td><td /></tr></tfoot> : undefined}>
-        {!d ? <SkelRows cols={7} /> : rows.length === 0 ? <tr><td colSpan={7}><Empty>{range ? "No entries in this period." : "No entries for this day."}</Empty></td></tr> : pg.view.map((r, i) => {
+      <div className="kpis db-kpis"><div className="kpi"><span>Money in</span><b>{rs(tin)}</b></div><div className="kpi"><span>Money out</span><b>{rs(tout)}</b></div><div className="kpi"><span>Net</span><b>{rs(tin - tout)}</b></div></div>
+      {d && rows.length > 0 && <div className="db-cards rs-hide">{rows.map((r, i) => { const href = LINK[r.type] && r.docId ? `${LINK[r.type]}/${r.docId}` : null;
+        return <div key={i} className="mrow" {...open(href)}><div className="two"><b>{href ? <Link href={href}>{r.ref}</Link> : r.ref}</b><small>{r.party || r.account}{range ? ` · ${longDate(r.date)}` : ""}</small></div><div className="two" style={{ textAlign: "right" }}><b style={{ color: r.inAmt ? "var(--green, #15803d)" : "var(--red, #b91c1c)" }}>{r.inAmt ? `+ ${rs(r.inAmt)}` : `- ${rs(r.outAmt)}`}</b><small>{r.type}</small></div></div>; })}</div>}
+      <div className="rs-hide db-table"><Tbl min={720} head={[{ label: range ? "Date and time" : "Time" }, { label: "Entry" }, { label: "Party" }, { label: "Type" }, { label: "Account" }, { label: "In", right: true }, { label: "Out", right: true }, { label: "", w: 56 }]}
+        foot={rows.length ? <tfoot><tr><td /><td className="b">Totals</td><td /><td /><td /><td className="r">{rs(tin)}</td><td className="r">{rs(tout)}</td><td /></tr></tfoot> : undefined}>
+        {!d ? <SkelRows cols={8} /> : rows.length === 0 ? <tr><td colSpan={8}><Empty>{range ? "No entries in this period." : "No entries for this day."}</Empty></td></tr> : pg.view.map((r, i) => {
           const href = LINK[r.type] && r.docId ? `${LINK[r.type]}/${r.docId}` : null;
-          return <tr key={i} {...open(href)}><td>{nm(r)}</td><td className="b">{href ? <Link href={href}>{r.ref}</Link> : r.ref}</td><td>{r.party}</td><td>{r.type}</td><td className="r">{r.inAmt ? rs(r.inAmt) : ""}</td><td className="r">{r.outAmt ? rs(r.outAmt) : ""}</td><td className="act">{href && <RowMenu items={[{ label: "Open", href }]} />}</td></tr>;
+          return <tr key={i} {...open(href)}><td>{nm(r)}</td><td className="b">{href ? <Link href={href}>{r.ref}</Link> : r.ref}</td><td>{r.party}</td><td>{r.type}</td><td>{r.account}</td><td className="r">{r.inAmt ? rs(r.inAmt) : ""}</td><td className="r">{r.outAmt ? rs(r.outAmt) : ""}</td><td className="act">{href && <RowMenu items={[{ label: "Open", href }]} />}</td></tr>;
         })}
       </Tbl>
       {pg.node}</div>
-      {rows.length > 0 && <RSheet company={s.team.name} title="Day book" period={`${range ? `${longDate(from)} to ${longDate(to)}` : longDate(from)}${type ? ` · ${type}` : ""}${q.trim() ? ` · Search: ${q.trim()}` : ""} · ${rows.length} ${rows.length === 1 ? "entry" : "entries"}`} head={[{ label: range ? "Date and time" : "Time" }, { label: "Entry" }, { label: "Party" }, { label: "Type" }, { label: "In", right: true }, { label: "Out", right: true }]}
-        rows={rows.map((r) => [nm(r), r.ref, r.party, r.type, r.inAmt ? rs(r.inAmt) : "", r.outAmt ? rs(r.outAmt) : ""])} foot={["Totals", "", "", "", rs(tin), rs(tout)]} />}
+      {rows.length > 0 && <RSheet company={s.team.name} title="Day book" period={`${range ? `${longDate(from)} to ${longDate(to)}` : longDate(from)}${type ? ` · ${type}` : ""}${q.trim() ? ` · Search: ${q.trim()}` : ""} · ${rows.length} ${rows.length === 1 ? "entry" : "entries"}`} head={[{ label: range ? "Date and time" : "Time" }, { label: "Entry" }, { label: "Party" }, { label: "Type" }, { label: "Account" }, { label: "In", right: true }, { label: "Out", right: true }]}
+        rows={rows.map((r) => [nm(r), r.ref, r.party, r.type, r.account, r.inAmt ? rs(r.inAmt) : "", r.outAmt ? rs(r.outAmt) : ""])} foot={["Totals", "", "", "", "", rs(tin), rs(tout)]} />}
     </>
   );
 }

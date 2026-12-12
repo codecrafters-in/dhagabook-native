@@ -15,7 +15,7 @@ beforeAll(async () => {
   o = await api.newOwner("rep");
   const named = async (k: string) => Object.fromEntries((await get<{ id: string; name: string }[]>(`/masters/${k}`)).body.map((x) => [x.name, x.id]));
   const sizes = await named("sizes"), colours = await named("colours");
-  godown = (await named("godowns"))["Surat godown"]!; red = colours["Indigo"]!; blue = colours["Sky blue"]!;
+  godown = (await named("godowns"))["Main godown"]!; red = colours["Indigo"]!; blue = colours["Sky blue"]!;
   const p = (await post("/products", { designNo: "K-1", name: "Kurta", sizeIds: [sizes["36 inch"], sizes["44 inch"]], colourIds: [red, blue] })).body;
   vS = p.variants.find((x: { sku: string }) => x.sku.includes("-36INCH-INDIGO"))!.id; vM = p.variants.find((x: { sku: string }) => x.sku.includes("-44INCH-SKYBLUE"))!.id;
   await post("/stock/adjust", { godownId: godown, lines: [{ variantId: vS, qty: 100 }, { variantId: vM, qty: 100 }] });

@@ -52,6 +52,14 @@ export class SettingsController {
   @TenantResource() @Can("settings", "edit") @Put("company")
   putCompany(@Req() r: AuthedRequest, @Body() b: unknown) { return this.company.put(r.auth.teamId!, parse(CompanySchema, b)); }
 
+  /** What a printed document needs: company details and the print look (logo, UPI QR, footer note, paper). Anyone who can see sales may read it, so a salesman's prints carry the company too. */
+  @Can("sales", "view") @Get("print-profile")
+  async printProfile() { return { company: await this.company.get(), branding: await this.company.pref("branding") }; }
+
+  /** How far the owner is with the first steps: whether anything exists yet, for the checklist on Home. */
+  @Can("settings", "view") @Get("getting-started")
+  gettingStarted() { return this.company.started(); }
+
   /** CH (cash book) numbering. Without the CH right this route looks like it does not exist (404). */
   @TenantResource() @RequireCh() @Get("ch/numbering") async chNumbering() { return (await this.company.series()).filter((s) => s.book === "ch"); }
 

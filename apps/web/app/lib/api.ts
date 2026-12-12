@@ -1,4 +1,5 @@
-import type { DeleteBlocker, PendingInvite, ProfitLoss, UndoPlan, DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, DayBook, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { Prefs } from "@dhagabook/shared";
+import type { DeleteBlocker, PendingInvite, ProfitLoss, UndoPlan, DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 import type { BooksState, WhatsappUsage, WhatsappLog, WhatsappHealth, WhatsappAudienceEstimate, WhatsappBroadcast, WhatsappBroadcastDetail, AutoEvent, WhatsappAutoRule, WhatsappAutoRun, WhatsappAutoState, WhatsappConversation, WhatsappStatus, WhatsappTemplate, WhatsappThread } from "@dhagabook/shared";
 import type { StockMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferRow } from "@dhagabook/shared";
@@ -91,8 +92,8 @@ export const auth = {
 
 export const teams = {
   list: () => api<TeamSummary[]>("/teams", { auth: true }),
-  async create(name: string) {
-    const r = await api<TokenPair & { team: TeamSummary }>("/teams", { body: { name }, auth: true });
+  async create(b: { name: string; gstin?: string; state?: string; city?: string; phone?: string }) {
+    const r = await api<TokenPair & { team: TeamSummary }>("/teams", { body: b, auth: true });
     tokens.set({ accessToken: r.accessToken, refreshToken: r.refreshToken, expiresIn: r.expiresIn });
     return r.team;
   },
@@ -124,7 +125,10 @@ export const settings = {
   addMaster: (tid: string, kind: MasterKind, body: Record<string, unknown>) => api<MasterItem>(`/teams/${tid}/masters/${kind}`, { body, auth: true }),
   updateMaster: (tid: string, kind: MasterKind, id: string, body: Record<string, unknown>) => api<MasterItem>(`/teams/${tid}/masters/${kind}/${id}`, { method: "PATCH", body, auth: true }),
   deleteMaster: (tid: string, kind: MasterKind, id: string) => api(`/teams/${tid}/masters/${kind}/${id}`, { method: "DELETE", auth: true }),
+  gettingStarted: (tid: string) => api<{ products: number; parties: number; invoices: number }>(`/teams/${tid}/getting-started`, { auth: true }),
   company: (tid: string) => api<Company>(`/teams/${tid}/company`, { auth: true }),
+  /** Company details and the print look in one call; readable by anyone who can see sales. */
+  printProfile: (tid: string) => api<{ company: Company; branding: Prefs["branding"] }>(`/teams/${tid}/print-profile`, { auth: true }),
   saveCompany: (tid: string, body: Company) => api<Company>(`/teams/${tid}/company`, { method: "PUT", body, auth: true }),
   numbering: (tid: string) => api<NumberingSeries[]>(`/teams/${tid}/numbering`, { auth: true }),
   patchNumbering: (tid: string, id: string, body: { pattern?: string; resetFy?: boolean }) => api<NumberingSeries>(`/teams/${tid}/numbering/${id}`, { method: "PATCH", body, auth: true }),
@@ -199,7 +203,7 @@ export interface PartyInput {
   extra?: { label: string; value: string }[]; opening?: { amount: number; type: "receivable" | "payable"; book?: "gst" | "ch" };
 }
 export const parties = {
-  list: (tid: string, f: { q?: string; kind?: string; city?: string; agentId?: string; hasBalance?: string; cursor?: string }, signal?: AbortSignal) => {
+  list: (tid: string, f: { q?: string; kind?: string; city?: string; agentId?: string; hasBalance?: string; archived?: string; cursor?: string }, signal?: AbortSignal) => {
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]); qs.set("limit", "50");
     return api<PartyPage>(`/teams/${tid}/parties?${qs}`, { auth: true, signal });
   },
@@ -260,6 +264,9 @@ export const stock = {
   startCount: (tid: string, godownId: string) => api<CountDetail>(`/teams/${tid}/stock/counts`, { body: { godownId }, auth: true }),
   count: (tid: string, id: string) => api<CountDetail>(`/teams/${tid}/stock/counts/${id}`, { auth: true }),
   countLine: (tid: string, id: string, variantId: string, counted: number | null) => api<CountDetail>(`/teams/${tid}/stock/counts/${id}/line`, { method: "PUT", body: { variantId, counted }, auth: true }),
+  scanCount: (tid: string, id: string, code: string) => api<{ detail: CountDetail; message: string }>(`/teams/${tid}/stock/counts/${id}/scan`, { method: "POST", body: { code }, auth: true }),
+  discardCount: (tid: string, id: string) => api<CountDetail>(`/teams/${tid}/stock/counts/${id}/discard`, { method: "POST", body: {}, auth: true }),
+  refreshCount: (tid: string, id: string) => api<CountDetail>(`/teams/${tid}/stock/counts/${id}/refresh`, { method: "POST", body: {}, auth: true }),
   postCount: (tid: string, id: string) => api<CountDetail>(`/teams/${tid}/stock/counts/${id}/post`, { method: "POST", body: {}, auth: true }),
 };
 
@@ -331,7 +338,7 @@ export const sales = {
   cancel: (tid: string, id: string, reason: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/cancel`, { body: { reason }, auth: true }),
   undoCheck: (tid: string, id: string) => api<UndoPlan>(`/teams/${tid}/sales/docs/${id}/undo-check`, { auth: true }),
   undo: (tid: string, id: string, reason: string) => api<UndoPlan>(`/teams/${tid}/sales/docs/${id}/undo`, { body: { reason }, auth: true }),
-  deleteCheck: (tid: string, id: string) => api<{ blockers: { text: string; href: string }[] }>(`/teams/${tid}/sales/docs/${id}/delete-check`, { auth: true }),
+  deleteCheck: (tid: string, id: string) => api<{ blockers: { text: string; href: string }[]; notes?: string[] }>(`/teams/${tid}/sales/docs/${id}/delete-check`, { auth: true }),
   creditNote: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/credit-note`, { body, auth: true, headers: idem(key) }),
   drafts: {
     list: (tid: string, kind: "invoice" | "bill", q?: string) => api<SalesDocPage>(`/teams/${tid}/${kind === "bill" ? "purchase" : "sales"}/drafts?${qsOf({ q })}`, { auth: true }),
@@ -369,7 +376,6 @@ export const payments = {
   expenses: (tid: string) => api<ExpenseItem[]>(`/teams/${tid}/expenses`, { auth: true }),
   addExpense: (tid: string, body: Record<string, unknown>) => api<ExpenseItem[]>(`/teams/${tid}/expenses`, { body, auth: true }),
   transfer: (tid: string, body: Record<string, unknown>) => api<AccountBalance[]>(`/teams/${tid}/account-transfers`, { body, auth: true }),
-  dayBook: (tid: string, from: string, to: string, book: string) => api<DayBook>(`/teams/${tid}/reports/daybook?from=${from}&to=${to}${book ? `&book=${book}` : ""}`, { auth: true }),
 };
 
 export const reports = {

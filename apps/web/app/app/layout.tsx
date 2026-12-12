@@ -8,6 +8,7 @@ import { useSubmit } from "../components/use-form";
 import { canDo, SessionCtx, type Session } from "./session";
 import { BottomNav, QuietSwitch, Sidebar, Topbar } from "../components/shell";
 import { PrintMeta } from "../components/print";
+import { Setup } from "../components/setup";
 
 type Raw = { userId: string; email: string; emailVerified: boolean; teamId: string | null; list: TeamSummary[] };
 
@@ -39,11 +40,12 @@ export default function Shell({ children }: { children: ReactNode }) {
   const isEmployee = raw?.list.find((t) => t.id === raw.teamId)?.role === "employee";
   useEffect(() => { if (isEmployee && path !== "/app/my-attendance" && !path.startsWith("/app/profile")) r.replace("/app/my-attendance"); }, [isEmployee, path, r]);
 
-  const create = useSubmit(async () => { await teams.create(name); await load(); });
+  const create = useSubmit(async () => { await teams.create({ name }); await load(); });
 
   if (!raw) return <div className="main" aria-busy="true"><Skeleton w={180} h={28} /><div style={{ height: 16 }} /><Skeleton h={120} /></div>;
 
   const team = raw.list.find((t) => t.id === raw.teamId);
+  if (!team && raw.list.length === 0) return <Setup onDone={load} />;
   if (!team) {
     return (
       <AuthLayout title={raw.list.length ? "Choose a team" : "Create your team"} subtitle="Everything you add is shared with your team and hidden from everyone else.">

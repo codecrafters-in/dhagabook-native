@@ -1,4 +1,5 @@
 "use client";
+import { roundQty } from "@dhagabook/shared";
 import { useState } from "react";
 import { sales } from "../lib/api";
 import { Input, Tbl } from "./ds";
@@ -31,7 +32,7 @@ export function ScanCount({ lines, counts, onCount, noun, label, noTable }: { no
       {!noTable && <Tbl min={420} head={[{ label: "Item" }, { label: "Counted", right: true }, { label: "Of", right: true }]}>
         {lines.map((l) => { const c = counts[l.variantId] ?? 0; return (
           <tr key={l.variantId}><td>{l.name}<br /><small className="muted">{l.sub}</small></td>
-            <td className="r"><input aria-label={`Counted ${l.name} ${l.sub}`} type="number" min={0} max={l.max} value={c} style={{ width: 72, minHeight: 40, textAlign: "end" }} onChange={(e) => onCount(l.variantId, Math.min(l.max, Math.max(0, Math.floor(Number(e.target.value) || 0))))} /></td>
+            <td className="r"><input aria-label={`Counted ${l.name} ${l.sub}`} type="number" min={0} step="any" inputMode="decimal" max={l.max} value={c} style={{ width: 72, minHeight: 40, textAlign: "end" }} onChange={(e) => onCount(l.variantId, Math.min(l.max, Math.max(0, roundQty(Number(e.target.value) || 0))))} /></td>
             <td className="r">{l.max}{c >= l.max ? " ✓" : ""}</td></tr>); })}
       </Tbl>}
       {!noTable && done && lines.length > 0 && <p className="muted" role="status" style={{ margin: 0 }}>Everything is counted.</p>}

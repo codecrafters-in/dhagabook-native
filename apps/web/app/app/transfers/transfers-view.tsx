@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import type { MasterItem, TransferRow } from "@dhagabook/shared";
+import { roundQty, type MasterItem, type TransferRow } from "@dhagabook/shared";
 import { ApiError, settings, stock } from "../../lib/api";
 import { Area, Btn, Chip, Empty, PageHead, SearchBox, Sel, TabsBar, Tbl, SkelRows } from "../../components/ds";
 import { Drop, Modal, ModalActions, PERIODS, Pick, RowMenu, dmy, downloadCsv, qty, range, type Period } from "../../components/acct-ui";
@@ -30,7 +30,7 @@ function NewTransfer({ godowns, onClose, onDone }: { godowns: MasterItem[]; onCl
     const ls = lines.filter((l) => Number(l.q) > 0);
     if (!ls.length) return setError("Add at least one product with a quantity");
     setBusy(true); setError(undefined);
-    try { await stock.post(s.team.id, "transfer", { fromGodownId: from, toGodownId: to, note, inTransit: transit, lines: ls.map((l) => ({ variantId: l.hit.variantId, qty: Math.floor(Number(l.q)) })) }); onDone(); }
+    try { await stock.post(s.team.id, "transfer", { fromGodownId: from, toGodownId: to, note, inTransit: transit, lines: ls.map((l) => ({ variantId: l.hit.variantId, qty: roundQty(Number(l.q)) })) }); onDone(); }
     catch (e) { setError(e instanceof ApiError ? e.message : "Could not save. Try again."); setBusy(false); }
   }
   return (
@@ -47,7 +47,7 @@ function NewTransfer({ godowns, onClose, onDone }: { godowns: MasterItem[]; onCl
         <Tbl min={360} head={[{ label: "Product" }, { label: `In godown${un}`, right: true }, { label: `Move${un}`, right: true, w: 120 }, { label: "", w: 56 }]}>
           {lines.map((l, i) => (
             <tr key={l.hit.variantId}><td className="b">{l.hit.label}</td><td className="r">{qty(l.hit.qty)}</td>
-              <td className="r"><input className="cnt-in" type="number" min={1} aria-label={`Quantity of ${l.hit.label}`} value={l.q} onChange={(e) => setLines((x) => x.map((y, j) => (j === i ? { ...y, q: e.target.value } : y)))} /></td>
+              <td className="r"><input className="cnt-in" type="number" min={0} step="any" inputMode="decimal" aria-label={`Quantity of ${l.hit.label}`} value={l.q} onChange={(e) => setLines((x) => x.map((y, j) => (j === i ? { ...y, q: e.target.value } : y)))} /></td>
               <td className="act"><button type="button" className="iconbtn" aria-label={`Remove ${l.hit.label}`} onClick={() => setLines((x) => x.filter((_, j) => j !== i))}>×</button></td></tr>
           ))}
         </Tbl>

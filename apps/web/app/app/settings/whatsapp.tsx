@@ -1,10 +1,11 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { whatsappLink, whatsappNumber, type WhatsappStatus } from "@dhagabook/shared";
 import { Btn, Card, Chip, Input, PageHead, SkelBlock } from "../../components/ds";
 import { API_URL, whatsapp } from "../../lib/api";
 import { useSession } from "../session";
-import { errText, SaveBar, ToggleRow, usePref } from "./ui";
+import { errText, SaveBar, usePref } from "./ui";
 
 /** Connect the team's WhatsApp Business number (Meta Cloud API) so invoices go out as PDFs from the app itself. */
 function Connection({ canEdit }: { canEdit: boolean }) {
@@ -83,12 +84,8 @@ export function WhatsApp() {
         <div className="set-g2"><Input label="Your WhatsApp number" placeholder="+91 98XXX XXXXX" value={v.number} disabled={off} onChange={(e) => p.patch({ number: e.target.value })} hint={whatsappNumber(v.number) ? `Opens chat with +${whatsappNumber(v.number)}` : "Type the number with or without +91"} />
           <div style={{ alignSelf: "end" }}><a className="btn soft" target="_blank" rel="noreferrer" aria-disabled={!whatsappNumber(v.number)} href={whatsappNumber(v.number) ? whatsappLink(v.number, "Test message from Dhagabook. WhatsApp is working.") : undefined}>Open a test chat</a></div></div>
       </Card>
-      <Card title="When to send">
-        <p className="muted" style={{ margin: "0 0 8px" }}>These choices are saved. Messages go out when you press Send on a bill or reminder; sending them on a schedule by themselves is not built yet.</p>
-        <ToggleRow title="Send invoice when confirmed" on={v.sendOnConfirm} disabled={off} onChange={(x) => p.patch({ sendOnConfirm: x })} />
-        <ToggleRow title="Remind before due date" sub={`${v.remindBeforeDays} days before`} on={v.remindBefore} disabled={off} onChange={(x) => p.patch({ remindBefore: x })} />
-        <ToggleRow title="Remind when overdue" sub={`Every ${v.overdueEveryDays} days`} on={v.remindOverdue} disabled={off} onChange={(x) => p.patch({ remindOverdue: x })} />
-        <ToggleRow title="Thank customer after payment" on={v.thankAfterPayment} disabled={off} onChange={(x) => p.patch({ thankAfterPayment: x })} />
+      <Card title="Automatic messages">
+        <p className="sub" style={{ margin: 0 }}>Choose which messages go out by themselves (invoice on confirm, reminders before and after the due date, thank you after payment) on the <Link href="/app/whatsapp/automation">Automatic messages</Link> page.</p>
       </Card>
       {!off && <SaveBar busy={p.busy} saved={p.saved} error={p.error} onSave={() => void p.save()} />}
     </>

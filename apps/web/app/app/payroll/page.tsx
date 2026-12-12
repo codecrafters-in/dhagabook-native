@@ -57,7 +57,7 @@ export default function Payroll() {
       </div>
       {n === 0 ? <Card><Empty>Nobody to pay yet. Add employees with a basic salary and mark attendance: this sheet fills itself.</Empty></Card> : (
         <Tbl cards compact={{ t: "Name", a: "Net pay", s: "Slip", p: "Status" }} min={780} head={[{ label: "Name" }, { label: "Basic", right: true }, { label: "Days paid", right: true }, { label: "Earned", right: true }, { label: "Advance", right: true }, { label: "Net pay", right: true }, { label: "Status" }, { label: "Slip" }]}>
-          {p!.rows.map((r) => <tr key={r.employeeId}><td className="b">{r.name}</td><td className="r">{rs(r.basic)}</td><td className="r">{r.daysPaid}</td><td className="r">{rs(r.earned)}</td><td className="r">{rs(r.advance)}</td><td className="r b">{rs(r.netPay)}</td>
+          {p!.rows.map((r) => <tr key={r.employeeId}><td className="b">{r.name}</td><td className="r">{rs(r.basic)}</td><td className="r">{r.daysPaid} of {r.daysInMonth}</td><td className="r">{rs(r.earned)}</td><td className="r">{rs(r.advance)}</td><td className="r b">{rs(r.netPay)}</td>
             <td>{r.paidOn ? <span className="pill green">Paid {dmy(r.paidOn)}</span> : canPay ? <button type="button" className="xt-act" onClick={() => setPaying([r])}>Pay {rs(r.netPay)}</button> : <span className="pill yellow">Not paid</span>}</td>
             <td><button type="button" className="xt-act" onClick={() => setSlip(r)}>View</button></td></tr>)}
         </Tbl>
@@ -70,7 +70,8 @@ export default function Payroll() {
             <div className="xt-item"><span>Name</span><strong>{slip.name}</strong></div>
             <div className="xt-item"><span>Month</span><strong>{monthName(month)}</strong></div>
             <div className="xt-item"><span>Basic salary</span><strong>{rs(slip.basic)}</strong></div>
-            <div className="xt-item"><span>Days paid</span><strong>{slip.daysPaid} of 26</strong></div>
+            <div className="xt-item"><span>Days paid</span><strong>{slip.daysPaid} of {slip.daysInMonth}</strong></div>
+            {slip.absentDays > 0 && <div className="xt-item"><span>Absent days (not paid)</span><strong>{slip.absentDays}</strong></div>}
             <div className="xt-item"><span>Earned</span><strong>{rs(slip.earned)}</strong></div>
             <div className="xt-item"><span>Advance cut</span><strong>{rs(slip.advance)}</strong></div>
             <div className="xt-item"><span>Net pay</span><strong>{rs(slip.netPay)}</strong></div>

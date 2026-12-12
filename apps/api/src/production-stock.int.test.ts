@@ -151,14 +151,14 @@ describe("payroll advance and paid leave", () => {
   it("an advance bigger than the earned pay stays outstanding after paying", async () => {
     low = (await call("POST", "/employees", { name: "Low Earner", basic: 10000, advance: 9000, joinedOn: "2025-01-01" })).body.id;
     for (let d = 1; d <= 11; d++) await call("PUT", "/attendance", { employeeId: low, date: `${month}-${String(d).padStart(2, "0")}`, mark: "P" });
-    expect(await row("Low Earner")).toMatchObject({ daysPaid: 11, earned: 4230.77, advance: 4230.77, netPay: 0 });
+    expect(await row("Low Earner")).toMatchObject({ daysPaid: 11, earned: 3666.67, advance: 3666.67, netPay: 0 });
     const v = (await call<PayrollView>("GET", `/payroll?month=${month}`)).body;
-    expect(v.total).toBe(4230.77); expect(v.basic).toBe(10000);
+    expect(v.total).toBe(3666.67); expect(v.basic).toBe(10000);
     await call("POST", "/accounts", { name: "Pay Cash", kind: "cash", book: "gst", openingAmount: 50000 });
     acc = (await call<{ id: string; name: string }[]>("GET", "/accounts")).body.find((a) => a.name === "Pay Cash")!.id;
     expect((await call("POST", "/payroll/pay", { month, accountId: acc, date: `${month}-30`, employeeIds: [low] })).status).toBe(200);
-    expect((await call<EmployeeList>("GET", "/employees")).body.rows.find((r) => r.id === low)!.advance).toBe(4769.23);
-    expect(await row("Low Earner")).toMatchObject({ earned: 4230.77, advance: 4230.77, netPay: 0, paidOn: `${month}-30` });
+    expect((await call<EmployeeList>("GET", "/employees")).body.rows.find((r) => r.id === low)!.advance).toBe(5333.33);
+    expect(await row("Low Earner")).toMatchObject({ earned: 3666.67, advance: 3666.67, netPay: 0, paidOn: `${month}-30` });
     expect((await call("POST", "/payroll/unpay", { month, employeeId: low })).status).toBe(200);
     expect((await call<EmployeeList>("GET", "/employees")).body.rows.find((r) => r.id === low)!.advance).toBe(9000);
   });
@@ -168,13 +168,44 @@ describe("payroll advance and paid leave", () => {
     expect((await row("Leave Taker")).daysPaid).toBe(10);
     const apply = async (type: string, from: number, to: number) => { const l = await call("POST", "/leave-requests", { employeeId: paid, type, fromDate: `${month}-${String(from).padStart(2, "0")}`, toDate: `${month}-${String(to).padStart(2, "0")}` }); await call("POST", `/leave-requests/${l.body.id}/decision`, { status: "approved" }); return l.body.id as string; };
     await apply("casual", 11, 12); await apply("sick", 13, 13); await apply("earned", 14, 14);
-    expect(await row("Leave Taker")).toMatchObject({ daysPaid: 14, earned: 14000, netPay: 14000 });
+    expect(await row("Leave Taker")).toMatchObject({ daysPaid: 14, earned: 12133.33, netPay: 12133.33 });
     const un = await apply("unpaid", 15, 17);
-    expect(await row("Leave Taker")).toMatchObject({ daysPaid: 14, netPay: 14000 });
+    expect(await row("Leave Taker")).toMatchObject({ daysPaid: 14, netPay: 12133.33 });
     await call("POST", `/leave-requests/${un}/decision`, { status: "cancelled" });
     // a hand-marked L with no approved leave earns nothing
     await call("PUT", "/attendance", { employeeId: paid, date: `${month}-18`, mark: "L" });
     expect((await row("Leave Taker")).daysPaid).toBe(14);
+  });
+});
+
+describe("payroll pays only for days paid, out of the calendar month", () => {
+  const month = "2026-08"; // 31 days
+  const row = async (m: string, name: string) => (await call<PayrollView>("GET", `/payroll?month=${m}`)).body.rows.find((r) => r.name === name)!;
+  const dd = (m: string, d: number) => `${m}-${String(d).padStart(2, "0")}`;
+  it("four absences in a 31-day month are deducted, and one day present shows one day", async () => {
+    const a = (await call("POST", "/employees", { name: "Absent Four", basic: 31000, joinedOn: "2025-01-01" })).body.id as string;
+    for (let d = 1; d <= 31; d++) await call("PUT", "/attendance", { employeeId: a, date: dd(month, d), mark: d <= 4 ? "A" : d % 7 === 0 ? "W" : "P" });
+    const r = await row(month, "Absent Four");
+    expect(r).toMatchObject({ daysInMonth: 31, absentDays: 4, daysPaid: 27, earned: 27000 }); // not the full 31000
+    const one = (await call("POST", "/employees", { name: "One Day", basic: 31000, joinedOn: "2025-01-01" })).body.id as string;
+    await call("PUT", "/attendance", { employeeId: one, date: dd(month, 3), mark: "P" });
+    expect(await row(month, "One Day")).toMatchObject({ daysPaid: 1, earned: 1000 });
+  });
+  it("approved leave in the future is not paid early, and the current month cannot be paid before it ends", async () => {
+    const now = new Date(Date.now() + 5.5 * 3600_000), cur = now.toISOString().slice(0, 7), today = now.getUTCDate();
+    const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+    if (today >= last - 1) return; // no future days left to test on the last days of a month
+    const e = (await call("POST", "/employees", { name: "Future Leave", basic: 30000, joinedOn: "2025-01-01" })).body.id as string;
+    await call("PUT", "/attendance", { employeeId: e, date: dd(cur, today), mark: "P" });
+    const l = await call("POST", "/leave-requests", { employeeId: e, type: "casual", fromDate: dd(cur, today + 1), toDate: dd(cur, last) });
+    expect((await call("POST", `/leave-requests/${l.body.id}/decision`, { status: "approved" })).status).toBe(200);
+    expect((await row(cur, "Future Leave")).daysPaid).toBe(1); // only today, none of the coming leave
+    const acc = (await call<{ id: string; name: string }[]>("GET", "/accounts")).body.find((x) => x.name === "Pay Cash")!.id;
+    const early = await call("POST", "/payroll/pay", { month: cur, accountId: acc, employeeIds: [e] });
+    expect(early.status).toBe(409);
+    expect(JSON.stringify(early.body)).toMatch(/once the month is over/);
+    expect((await row(cur, "Future Leave")).paidOn).toBeNull();
+    expect((await call("PUT", "/attendance", { employeeId: e, date: dd(cur, today), mark: "P" })).status).toBe(204); // not locked
   });
 });
 

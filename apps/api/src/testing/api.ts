@@ -39,6 +39,9 @@ export class TestApi {
     const u = await this.newUser(tag);
     const t = await this.call<TokenPair & { team: { id: string } }>("POST", "/teams", { token: u.token, body: { name: `${tag} team` } });
     if (t.status !== 201) throw new Error(`create team failed: ${t.status} ${JSON.stringify(t.body)}`);
+    // New companies start with the CH (second book) off; the test harness switches it on so existing scenarios keep working.
+    const on = await this.call("PUT", `/teams/${t.body.team.id}/books`, { token: t.body.accessToken, body: { chEnabled: true } });
+    if (on.status >= 300) throw new Error(`switch CH on failed: ${on.status} ${JSON.stringify(on.body)}`);
     const userId = (await this.call("GET", "/auth/me", { token: u.token })).body.userId as string;
     return { ...u, userId, teamId: t.body.team.id, token: t.body.accessToken, tokens: t.body as TokenPair };
   }

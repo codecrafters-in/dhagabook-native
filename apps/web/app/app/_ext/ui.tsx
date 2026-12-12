@@ -130,8 +130,8 @@ export function useGodowns(tid: string) {
 }
 
 /** Search the catalogue and pick one item (a size and colour of a product). `current` is the label to show for an already chosen id. */
-export function VariantPick({ tid, label, value, current, onChange }: { tid: string; label: string; value: string; current?: string; onChange: (id: string, label: string) => void }) {
-  const [q, setQ] = useState(""), [hits, setHits] = useState<{ variantId: string; label: string }[]>([]);
+export function VariantPick({ tid, label, value, current, onChange }: { tid: string; label: string; value: string; current?: string; onChange: (id: string, label: string, unit?: string) => void }) {
+  const [q, setQ] = useState(""), [hits, setHits] = useState<{ variantId: string; label: string; unit?: string }[]>([]);
   useEffect(() => {
     if (q.trim().length < 2) { setHits([]); return; }
     const ac = new AbortController();
@@ -141,7 +141,7 @@ export function VariantPick({ tid, label, value, current, onChange }: { tid: str
   return (
     <div className="stack" style={{ gap: 6 }}>
       <Input label={`${label} (search)`} value={q} placeholder={value ? `Now: ${current ?? "chosen"}` : "Type a design or size"} onChange={(e) => setQ(e.target.value)} />
-      <Sel label={label} value={value} onChange={(e) => onChange(e.target.value, hits.find((h) => h.variantId === e.target.value)?.label ?? "")}>
+      <Sel label={label} value={value} onChange={(e) => onChange(e.target.value, hits.find((h) => h.variantId === e.target.value)?.label ?? "", hits.find((h) => h.variantId === e.target.value)?.unit)}>
         <option value="">None (not linked to stock)</option>
         {value && !hits.some((h) => h.variantId === value) && <option value={value}>{current || "Chosen item"}</option>}
         {hits.map((h) => <option key={h.variantId} value={h.variantId}>{h.label}</option>)}

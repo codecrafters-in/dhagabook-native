@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { MemberInfo, PendingInvite, TeamSummary, TokenPair } from "@dhagabook/shared";
+import { gstinCheckChar, type MemberInfo, PendingInvite, TeamSummary, TokenPair } from "@dhagabook/shared";
 import { bootApi, type TestApi } from "./testing/api";
 
 let api: TestApi;
@@ -35,6 +35,36 @@ describe("teams", () => {
     for (let i = 0; i < 4; i++) await put({ chEnabled: false, code: "x" });
     expect((await put({ chEnabled: false, code: "9876" })).body.error).toMatch(/Try again in 15 minutes/);  // locked, even with the right code
     expect(await ch()).toBe(true);
+  });
+
+  it("a company made from the setup step keeps its details, gets one Main godown, and starts with the CH book off", async () => {
+    const u = await api.newUser("setup");
+    const bad = (body: object) => api.call("POST", "/teams", { token: u.token, body: { name: "Aura Textiles", ...body } });
+    const first = "27AABCU9603R1Z", good = first + gstinCheckChar(first);
+    expect((await bad({ gstin: first + (gstinCheckChar(first) === "A" ? "B" : "A") })).status).toBe(400);   // wrong check character
+    expect((await bad({ gstin: "27ABC" })).status).toBe(400);
+    expect((await bad({ state: "Nowhere" })).status).toBe(400);
+    const gstin = good;
+    expect((await bad({ gstin, state: "Gujarat" })).status).toBe(400);                    // state disagrees with the GSTIN
+    const t = await api.call<TokenPair & { team: TeamSummary }>("POST", "/teams", { token: u.token, body: { name: "Aura Textiles", gstin, city: "Mumbai", phone: "9820000000" } });
+    expect(t.status).toBe(201);
+    expect(t.body.team).toMatchObject({ role: "owner", ch: false, chManager: false });
+    const tok = t.body.accessToken, id = t.body.team.id;
+    expect((await api.call("GET", `/teams/${id}/company`, { token: tok })).body).toMatchObject({ legalName: "Aura Textiles", gstin, state: "Maharashtra", city: "Mumbai", phone: "9820000000" });
+    expect((await api.call<{ name: string }[]>("GET", `/teams/${id}/masters/godowns`, { token: tok })).body.map((g) => g.name)).toEqual(["Main godown"]);
+    expect((await api.call("GET", `/teams/${id}/books`, { token: tok })).body).toEqual({ chEnabled: false, hasCode: false });
+  });
+
+  it("the company list puts the last used company first, so a fresh login opens the right one", async () => {
+    const u = await api.newUser("switcher");
+    const mk = async (name: string) => (await api.call<TokenPair & { team: TeamSummary }>("POST", "/teams", { token: u.token, body: { name } })).body;
+    const a = await mk("Zeta Traders"), b = await mk("Alpha Traders");
+    const names = async (tok: string) => (await api.call<TeamSummary[]>("GET", "/teams", { token: tok })).body.map((t) => t.name);
+    expect(await names(b.accessToken)).toEqual(["Alpha Traders", "Zeta Traders"]);          // newest first, not by name
+    const back = await api.call<TokenPair>("POST", `/teams/${a.team.id}/switch`, { token: b.accessToken });
+    expect(back.status).toBe(200);
+    expect(await names(back.body.accessToken)).toEqual(["Zeta Traders", "Alpha Traders"]);    // used last, so first
+    expect((await api.call("POST", `/teams/${a.team.id}/switch`, { token: (await api.newUser("stranger")).token })).status).toBe(404);
   });
 
   it("a new user has no team; creating one makes them owner and scopes the token", async () => {

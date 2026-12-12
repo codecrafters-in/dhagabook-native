@@ -23,12 +23,12 @@ export default function Invoices() {
     newLabel: "New invoice", newHref: "/app/invoices/new", canCreate: s.can("sales", "create"), who: "customer", agents: true, allStatus: "All status",
     tabs: [{ id: "all", label: "All" }, { id: "draft", label: "Draft", drafts: true }, { id: "unpaid", label: "Unpaid", f: { pay: "unpaid" } }, { id: "paid", label: "Paid", f: { pay: "paid" } }, { id: "einv", label: "e-Invoice pending", f: { einv: "pending" } }],
     status: [{ id: "due", label: "Due", f: { pay: "unpaid" } }, { id: "part", label: "Part paid", f: { pay: "part" } }, { id: "paid", label: "Paid", f: { pay: "paid" } }, { id: "cancelled", label: "Cancelled", f: { status: "cancelled" } }],
-    head: [{ label: "Invoice" }, { label: "Date" }, { label: "Customer" }, { label: "Amount", right: true }, { label: "Payment" }, { label: "e-Invoice" }, { label: "e-Way bill" }],
-    csv: ["Invoice", "Date", "Customer", "Amount", "Payment"], csvRow: (d) => [d.number, d.date, d.partyName, d.total, d.status === "cancelled" ? "Cancelled" : d.outstanding <= 0 ? "Paid" : d.paid > 0 ? "Part paid" : "Due"],
+    head: [{ label: "Invoice" }, { label: "Date" }, { label: "Customer" }, { label: "Agent" }, { label: "Amount", right: true }, { label: "Payment" }, { label: "e-Invoice" }, { label: "e-Way bill" }],
+    csv: ["Invoice", "Date", "Customer", "Agent", "Amount", "Payment"], csvRow: (d) => [d.number, d.date, d.partyName, d.agentName ?? "Direct", d.total, d.status === "cancelled" ? "Cancelled" : d.outstanding <= 0 ? "Paid" : d.paid > 0 ? "Part paid" : "Due"],
     cells: (d) => (
       <>
         <td><Link className="num" href={d.status === "draft" ? `/app/invoices/new?draft=${d.id}` : `/app/invoices/${d.id}`}>{d.status === "draft" ? "Draft" : d.number}</Link></td>
-        <td>{fmtDay(d.date)}</td><td>{d.partyName}</td><td className="r">{rs(d.total)}</td>
+        <td>{fmtDay(d.date)}</td><td>{d.partyName}</td><td>{d.status === "draft" ? "" : d.agentName ?? "Direct"}</td><td className="r">{rs(d.total)}</td>
         <td>{d.status === "draft" ? <span className="pill grey">Draft</span> : d.status === "cancelled" ? <span className="pill red">Cancelled</span> : <PayChip d={d} />}</td>
         <td>{d.status === "draft" ? null : <EinvChip s={d.einv} />}</td>
         <td>{d.status !== "confirmed" ? null : ew[d.number]

@@ -1,13 +1,15 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
-import type { BomRow, JobWorkRow, PlanRow, PlanSuggestion } from "@dhagabook/shared";
+import { roundQty, type BomRow, type JobWorkRow, type PlanRow, type PlanSuggestion } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { AuditService } from "../audit/audit.service";
 import { StockService } from "../stock/stock.service";
+import { UNIT_SQL } from "../common/unit-sql";
 import { insertRow, nextNumber, updateRow } from "../common/rows";
+import { istToday } from "../today";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
-/** Stock is counted in whole units: a fractional need (12.4 m) is rounded, never below 1 when something is needed. */
-const units = (x: number) => (x > 0 ? Math.max(1, Math.round(x)) : 0);
+/** Stock keeps up to 3 decimals: a need of 12.5 m is issued as 12.5 m and 0.4 m as 0.4 m, never rounded to whole metres. */
+const units = (x: number) => (x > 0 ? roundQty(x) : 0);
 const VARIANT = (col: string) => `(SELECT p.name || ', ' || concat_ws(' ', c.name, s.name) FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN colours c ON c.id = v.colour_id LEFT JOIN sizes s ON s.id = v.size_id WHERE v.id = ${col})`;
 
 @Injectable()
@@ -23,11 +25,23 @@ export class ProductionService {
     return g.id;
   }
 
+  /** Weighted-average the finished item's cost: what is already in stock at its current cost, plus this batch's cost for `addQty` units. Call it before the stock is posted. */
+  private async addCost(variantId: string, addQty: number, addCost: number) {
+    if (addQty <= 0 || addCost <= 0) return;
+    const r = await this.db.one<{ pid: string; cost: number; onHand: number }>("SELECT p.id AS pid, p.cost::float8 AS cost, coalesce((SELECT sum(l.qty) FROM stock_levels l JOIN product_variants x ON x.id = l.variant_id WHERE x.product_id = p.id), 0)::float8 AS \"onHand\" FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = $1", [variantId]);
+    if (!r) return;
+    const have = Math.max(r.onHand, 0), cost = (have * r.cost + addCost) / (have + addQty);
+    await this.db.q("UPDATE products SET cost = $2 WHERE id = $1", [r.pid, Math.round(cost * 100) / 100]);
+  }
+  private async unitCost(variantId: string): Promise<number> {
+    return (await this.db.one<{ c: number }>("SELECT p.cost::float8 AS c FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = $1", [variantId]))?.c ?? 0;
+  }
+
   // ---------- job work ----------
   async jobWorks(): Promise<JobWorkRow[]> {
     const r = await this.db.q<Omit<JobWorkRow, "status"> & { cancelled: boolean }>(`SELECT j.id, j.number, j.party_id AS "partyId", p.name AS party, j.work_type AS "workType", j.sent_m::float8 AS "sentM", j.received_m::float8 AS "receivedM", to_char(j.due_date, 'YYYY-MM-DD') AS "dueDate", j.note, to_char(j.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS date,
-        j.godown_id AS "godownId", j.material_variant_id AS "materialVariantId", j.output_variant_id AS "outputVariantId", coalesce(${VARIANT("j.material_variant_id")}, '') AS "materialLabel", coalesce(${VARIANT("j.output_variant_id")}, '') AS "outputLabel",
-        j.issued_qty AS "issuedQty", j.wastage_m::float8 AS "wastageM", j.job_charge::float8 AS "jobCharge", j.cancel_reason AS "cancelReason", j.cancelled_at IS NOT NULL AS cancelled,
+        j.godown_id AS "godownId", j.material_variant_id AS "materialVariantId", j.output_variant_id AS "outputVariantId", coalesce(${VARIANT("j.material_variant_id")}, '') AS "materialLabel", coalesce((SELECT ${UNIT_SQL} FROM product_variants mv JOIN products mp ON mp.id = mv.product_id LEFT JOIN units u ON u.id = mp.unit_id WHERE mv.id = j.material_variant_id), 'm') AS "materialUnit", coalesce(${VARIANT("j.output_variant_id")}, '') AS "outputLabel",
+        j.issued_qty::float8 AS "issuedQty", j.wastage_m::float8 AS "wastageM", j.job_charge::float8 AS "jobCharge", j.cancel_reason AS "cancelReason", j.cancelled_at IS NOT NULL AS cancelled,
         coalesce((SELECT sum(x.pieces) FROM job_work_receipts x WHERE x.job_work_id = j.id), 0)::int AS "piecesIn"
       FROM job_works j JOIN parties p ON p.id = j.party_id ORDER BY j.created_at DESC, j.id DESC LIMIT 500`);
     return r.map(({ cancelled, ...x }) => ({ ...x, status: cancelled ? "cancelled" : x.receivedM <= 0 ? "with_party" : x.receivedM >= x.sentM ? "received" : "part" }));
@@ -51,7 +65,7 @@ export class ProductionService {
   }
   private async jw(id: string) {
     return (await this.db.one<{ number: string; sent: number; rec: number; issued: number; cancelled: boolean; godown: string | null; material: string | null; output: string | null; issueDoc: string | null; party: string }>(
-      `SELECT number, sent_m::float8 AS sent, received_m::float8 AS rec, issued_qty AS issued, cancelled_at IS NOT NULL AS cancelled, godown_id AS godown, material_variant_id AS material, output_variant_id AS output, issue_doc_id AS "issueDoc", party_id AS party FROM job_works WHERE id = $1 FOR UPDATE`, [id]))!;
+      `SELECT number, sent_m::float8 AS sent, received_m::float8 AS rec, issued_qty::float8 AS issued, cancelled_at IS NOT NULL AS cancelled, godown_id AS godown, material_variant_id AS material, output_variant_id AS output, issue_doc_id AS "issueDoc", party_id AS party FROM job_works WHERE id = $1 FOR UPDATE`, [id]))!;
   }
   async updateJobWork(id: string, b: { partyId?: string; sentM?: number; receivedM?: number; godownId?: string | null; materialVariantId?: string | null; outputVariantId?: string | null } & Record<string, unknown>) {
     const cur = await this.jw(id);
@@ -76,16 +90,25 @@ export class ProductionService {
     let doc: string | null = null;
     if (cur.issued > 0) {
       if (b.pieces > 0 && !cur.output) throw new BadRequestException("This job work has no finished item set, so pieces cannot be added to stock");
-      const back = (await this.db.one<{ n: number }>("SELECT coalesce(sum(returned_qty), 0)::int AS n FROM job_work_receipts WHERE job_work_id = $1", [id]))!.n;
-      if (back + b.returnedQty > cur.issued) throw new BadRequestException("More material returned than was sent");
+      const back = (await this.db.one<{ n: number }>("SELECT coalesce(sum(returned_qty), 0)::float8 AS n FROM job_work_receipts WHERE job_work_id = $1", [id]))!.n;
+      if (roundQty(back + b.returnedQty) > cur.issued) throw new BadRequestException("More material returned than was sent");
+      if (b.pieces > 0) await this.addCost(cur.output!, b.pieces, r2((await this.unitCost(cur.material!)) * Math.min(b.receivedM + b.wastageM, cur.issued) + b.jobCharge)); // finished pieces cost the cloth they used plus the job charge
       const lines = [...(b.pieces > 0 ? [{ variantId: cur.output!, qty: b.pieces }] : []), ...(b.returnedQty > 0 ? [{ variantId: cur.material!, qty: b.returnedQty }] : [])];
       if (lines.length) doc = await this.stock.postMoves("job_work", userId, cur.godown!, lines, `Received from job worker, ${cur.number}`);
     } else if (b.pieces > 0 || b.returnedQty > 0) throw new BadRequestException("This job work is not linked to stock");
-    await insertRow(this.db, "job_work_receipts", teamId, { jobWorkId: id, receivedM: b.receivedM, wastageM: b.wastageM, pieces: b.pieces, returnedQty: b.returnedQty, jobCharge: b.jobCharge, stockDocId: doc, createdBy: userId });
+    // The job charge is money owed to the vendor: it goes on their ledger as a payable (payable ageing, party balance), to be paid like any bill.
+    const bill = b.jobCharge > 0 ? await this.db.one<{ id: string }>("INSERT INTO opening_bills (team_id, party_id, book, type, amount, bill_date, ref) VALUES ($1, $2, 'gst', 'payable', $3, $4::date, $5) RETURNING id", [teamId, cur.party, b.jobCharge, istToday(), `Job work ${cur.number} charge`]) : null;
+    await insertRow(this.db, "job_work_receipts", teamId, { jobWorkId: id, receivedM: b.receivedM, wastageM: b.wastageM, pieces: b.pieces, returnedQty: b.returnedQty, jobCharge: b.jobCharge, stockDocId: doc, openingBillId: bill?.id ?? null, createdBy: userId });
     await this.db.q("UPDATE job_works SET received_m = received_m + $2, wastage_m = wastage_m + $3, job_charge = job_charge + $4 WHERE id = $1", [id, b.receivedM, b.wastageM, b.jobCharge]);
   }
   /** Take back every stock effect of a job work, newest first. */
   private async reverseJobStock(userId: string, id: string, cur: { number: string; issueDoc: string | null }, why: string) {
+    const bills = (await this.db.q<{ b: string }>("SELECT opening_bill_id AS b FROM job_work_receipts WHERE job_work_id = $1 AND opening_bill_id IS NOT NULL", [id])).map((x) => x.b);
+    if (bills.length) {
+      if (await this.db.one("SELECT 1 FROM payment_allocations WHERE opening_id = ANY($1::uuid[]) LIMIT 1", [bills])) throw new ConflictException(`The job charge of ${cur.number} has already been paid to the vendor. Cancel that payment first.`);
+      await this.db.q("DELETE FROM opening_bills WHERE id = ANY($1::uuid[])", [bills]);
+      await this.db.q("UPDATE job_work_receipts SET opening_bill_id = NULL WHERE job_work_id = $1", [id]);
+    }
     const docs = await this.db.q<{ d: string }>("SELECT stock_doc_id AS d FROM job_work_receipts WHERE job_work_id = $1 AND stock_doc_id IS NOT NULL ORDER BY created_at DESC, id DESC", [id]);
     for (const x of docs) await this.stock.reverseDoc(x.d, userId, `${why}, ${cur.number}`);
     if (cur.issueDoc) await this.stock.reverseDoc(cur.issueDoc, userId, `${why}, ${cur.number}`);
@@ -143,23 +166,23 @@ export class ProductionService {
   async suggestions(): Promise<PlanSuggestion[]> {
     const rows = await this.db.q<{ bomId: string; bomName: string; outputQty: number; unit: string; lines: { component: string; qty: number; variantId?: string | null }[]; variantId: string; item: string; onHand: number; alertBelow: number; openQty: number }>(
       `SELECT b.id AS "bomId", b.name AS "bomName", b.output_qty::float8 AS "outputQty", b.unit, b.lines, b.output_variant_id AS "variantId", coalesce(${VARIANT("b.output_variant_id")}, b.name) AS item,
-         coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = b.output_variant_id), 0)::int AS "onHand",
-         coalesce((SELECT a.below FROM stock_alerts a WHERE a.variant_id = b.output_variant_id), 0)::int AS "alertBelow",
+         coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = b.output_variant_id), 0)::float8 AS "onHand",
+         coalesce(nullif((SELECT a.below FROM stock_alerts a WHERE a.variant_id = b.output_variant_id), 0), (SELECT pr.alert_below FROM product_variants pv JOIN products pr ON pr.id = pv.product_id WHERE pv.id = b.output_variant_id), 0)::float8 AS "alertBelow",
          coalesce((SELECT sum(p.qty) FROM production_plans p WHERE p.status IN ('planned','in_progress') AND (p.output_variant_id = b.output_variant_id OR (p.output_variant_id IS NULL AND p.bom_id = b.id))), 0)::float8 AS "openQty"
        FROM boms b WHERE b.active AND b.output_variant_id IS NOT NULL ORDER BY b.created_at DESC, b.id DESC LIMIT 500`);
     const need = rows.filter((r) => r.onHand <= 0 || (r.alertBelow > 0 && r.onHand < r.alertBelow));
     const ids = [...new Set(need.flatMap((r) => r.lines.map((l) => l.variantId).filter((x): x is string => !!x)))];
-    const have = new Map((ids.length ? await this.db.q<{ id: string; n: number }>("SELECT variant_id AS id, sum(qty)::int AS n FROM stock_levels WHERE variant_id = ANY($1::uuid[]) GROUP BY variant_id", [ids]) : []).map((x) => [x.id, x.n]));
+    const have = new Map((ids.length ? await this.db.q<{ id: string; n: number }>("SELECT variant_id AS id, sum(qty)::float8 AS n FROM stock_levels WHERE variant_id = ANY($1::uuid[]) GROUP BY variant_id", [ids]) : []).map((x) => [x.id, x.n]));
     const out: PlanSuggestion[] = [];
     for (const r of need) {
       const batch = r.outputQty > 0 ? r.outputQty : 1;
-      const target = Math.max(r.alertBelow * 2, batch), gap = target - Math.max(r.onHand, 0) - r.openQty;
+      const target = Math.max(r.alertBelow * 2, batch), gap = roundQty(target - Math.max(r.onHand, 0) - r.openQty);
       if (gap <= 0) continue;
-      const suggestQty = Math.ceil(gap / batch) * batch;
+      const suggestQty = roundQty(Math.ceil(roundQty(gap / batch)) * batch);
       const components = r.lines.map((l) => { const n = units((l.qty * suggestQty) / batch), h = l.variantId ? have.get(l.variantId) ?? 0 : -1; return { name: l.component, need: n, have: h, short: h >= 0 && h < n, linked: h >= 0, per: l.qty / batch }; });
       const linked = components.filter((c) => c.linked);
       out.push({ bomId: r.bomId, bomName: r.bomName, variantId: r.variantId, item: r.item, unit: r.unit, onHand: r.onHand, alertBelow: r.alertBelow, openQty: r.openQty, reason: r.onHand <= 0 ? "out" : "low", batchQty: batch, suggestQty,
-        canMake: linked.length ? Math.floor(Math.min(...linked.map((c) => (c.per > 0 ? c.have / c.per : Infinity)))) : null,
+        canMake: linked.length ? Math.floor(roundQty(Math.min(...linked.map((c) => (c.per > 0 ? c.have / c.per : Infinity))))) : null,
         components: components.map(({ name, need: n, have: h, short }) => ({ name, need: n, have: Math.max(h, 0), short })) });
     }
     return out.sort((a, b) => Number(b.reason === "out") - Number(a.reason === "out") || a.item.localeCompare(b.item));
@@ -183,6 +206,7 @@ export class ProductionService {
     if (!lines.length && !out) return; // nothing is linked to stock: the plan is only a record
     if (out) lines.push({ variantId: out, qty: units(p.qty) });
     const godown = p.godown_id ?? await this.defaultGodown(lines.find((l) => l.qty < 0)?.variantId);
+    if (out) { let cost = 0; for (const l of lines) if (l.qty < 0) cost += -l.qty * (await this.unitCost(l.variantId)); await this.addCost(out, units(p.qty), r2(cost)); } // the finished item costs what its components cost
     const doc = await this.stock.postMoves("production", userId, godown, lines, `Production ${p.number}`);
     await this.db.q("UPDATE production_plans SET stock_doc_id = $2, godown_id = $3 WHERE id = $1", [id, doc, godown]);
   }

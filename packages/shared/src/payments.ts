@@ -16,6 +16,8 @@ export const PaymentSchema = z.object({
   date: date.optional(), note: z.string().trim().max(300).default(""),
   /** Paying from one invoice or bill: that document is settled first, the rest goes oldest first. */
   againstId: uuid.optional(),
+  /** With `againstId`: what happens to money beyond that document. "advance" (the default) keeps it as an advance for the party; "oldest" settles the party's older dues with it. */
+  rest: z.enum(["advance", "oldest"]).default("advance"),
   /** Money given back for a credit note (or taken back for a debit note): settles no bill and cannot exceed the credit the party has. */
   refund: z.boolean().default(false),
 }).superRefine((p, ctx) => {
@@ -44,14 +46,12 @@ export interface PaymentItem { id: string; kind: "receipt" | "payment"; book: "g
 export interface PaymentSummary { received: number; receivedCount: number; paid: number; paidCount: number; chequesPending: number; chequesPendingCount: number }
 export interface ExpenseRow { id: string; book: "gst" | "ch"; date: string; category: string; paidTo: string; mode: string; note: string; amount: number; accountName: string }
 export interface ExpenseReport { items: ExpenseRow[]; total: number; count: number; biggest: { category: string; amount: number } | null; categories: string[] }
-export interface DayEntry { time: string; date: string; kind: string; type: string; ref: string; party: string; inAmt: number; outAmt: number; book: "gst" | "ch"; docId: string | null }
+export interface DayEntry { time: string; date: string; kind: string; type: string; ref: string; party: string; account: string; accountId: string; inAmt: number; outAmt: number; book: "gst" | "ch"; docId: string | null }
 export interface DayEntries { rows: DayEntry[]; totalIn: number; totalOut: number }
 export interface BankEntry { id: string; accountId: string; date: string; text: string; amount: number; matched: boolean; matchRef: string; candidates: { kind: "payment" | "expense"; id: string; ref: string }[] }
 export interface OpenBill { target: "invoice" | "opening"; id: string; ref: string; date: string; due: string; outstanding: number }
 export interface LedgerRow { date: string; kind: string; ref: string; debit: number; credit: number; balance: number }
 export interface AccountBalance { id: string; name: string; kind: "cash" | "bank"; book: "gst" | "ch"; balance: number; last4: string; note: string; lastMatchedAt: string | null }
-export interface DayBookRow { date: string; kind: string; ref: string; party: string; account: string; accountId: string; inAmt: number; outAmt: number; book: "gst" | "ch" }
-export interface DayBook { rows: DayBookRow[]; totalIn: number; totalOut: number }
 export interface ExpenseItem { id: string; book: "gst" | "ch"; accountId: string; category: string; amount: number; date: string; note: string }
 
 export interface DashboardData {

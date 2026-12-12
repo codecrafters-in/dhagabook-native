@@ -59,7 +59,7 @@ describe("query budget: no N+1 (S8-AT-02, S8-BC2)", () => {
   const endpoints = (): [string, number][] => [
     ["/products?limit=50", 4], ["/parties?limit=50", 3], ["/parties/search?q=Raj", 3], ["/sales/docs?limit=30", 3], ["/payments?limit=30", 3],
     ["/stock/levels?limit=50", 3], ["/stock/summary", 3], ["/bundles", 3], [`/parties/${partyId}/ledger?book=gst`, 5], [`/parties/${partyId}/open-bills?book=gst`, 4],
-    ["/reports/ageing?type=receivable&book=gst", 4], ["/accounts/balances", 3], ["/reports/daybook", 3],
+    ["/reports/ageing?type=receivable&book=gst", 4], ["/accounts/balances", 3], ["/reports/day-book", 3],
   ];
   it("each endpoint stays inside its query budget", async () => {
     for (const [path, max] of endpoints()) {

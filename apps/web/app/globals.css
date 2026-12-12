@@ -1012,6 +1012,8 @@ button{font-family:inherit}
 .sl-inv .col2{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--ink2)}.sl-inv .col2 strong{color:var(--ink);font-size:15px}
 .sl-inv .col2 .k{font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--mut)}
 .sl-inv .col2.r{text-align:end}
+.sl-inv .inv-logo{max-height:56px;max-width:200px;object-fit:contain;align-self:flex-start;margin-bottom:4px}
+.sl-inv.tpl-modern>.top:first-child{border-bottom:3px solid var(--g);padding-bottom:12px}.sl-inv.tpl-modern .tb thead th{background:var(--g-t)}
 .sl-pos{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start}
 .sl-pos .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
 .sl-pos .tile{display:flex;flex-direction:column;gap:6px;align-items:flex-start;text-align:start;padding:10px;border:1px solid var(--line);border-radius:14px;background:#fff;cursor:pointer;font:inherit;color:var(--ink)}
@@ -1605,3 +1607,7 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .att-face{flex:none;width:44px;height:44px;padding:0;border:2px solid var(--g);border-radius:50%;overflow:hidden;background:var(--g-t2);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-weight:700;color:var(--g)}
 .att-face img{width:100%;height:100%;object-fit:cover;display:block}
 .att-face.none{border-color:var(--line);cursor:default;color:var(--mut)}
+
+/* Day book: amounts as rows on a phone, the table elsewhere */
+.db-cards{display:none}
+@media screen and (max-width:700px){.db-cards{display:block}.db-table{display:none!important}}

@@ -1,7 +1,7 @@
 "use client";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { whatsappLink, type Company, type DeleteBlocker, type PartyDetail, type PurchaseOrder, type SalesDoc } from "@dhagabook/shared";
+import { fmtQty, roundQty, whatsappLink, type Company, type DeleteBlocker, type PartyDetail, type PurchaseOrder, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, api, parties, sales, settings } from "../../../lib/api";
 import { QuickPay } from "../../../components/quick-pay";
 import { purchaseOrders } from "../../../lib/api-purchase";
@@ -55,10 +55,10 @@ export default function PurchaseOrderView() {
     if (!f) return setScanMsg({ ok: false, t: `No product has the barcode ${q}.` });
     const l = po.lines.find((x) => x.variantId === f.variantId);
     if (!l) return setScanMsg({ ok: false, t: `${f.name} ${f.colour} ${f.size} is not on this order.` });
-    const dueQty = l.qty - l.receivedQty, have = recv[l.variantId] ?? 0;
-    if (have >= dueQty) return setScanMsg({ ok: false, t: `${l.label}: all ${dueQty} have already been counted in.` });
-    setRecv((r) => ({ ...r, [l.variantId]: have + 1 }));
-    setScanMsg({ ok: true, t: `${l.label}: ${have + 1} of ${dueQty}` });
+    const dueQty = roundQty(l.qty - l.receivedQty), have = recv[l.variantId] ?? 0;
+    if (have >= dueQty) return setScanMsg({ ok: false, t: `${l.label}: all ${fmtQty(dueQty)} have already been counted in.` });
+    setRecv((r) => ({ ...r, [l.variantId]: roundQty(have + 1) }));
+    setScanMsg({ ok: true, t: `${l.label}: ${fmtQty(have + 1)} of ${fmtQty(dueQty)}` });
   }
   const vendorId = po?.partyId;
   useEffect(() => { void settings.company(s.team.id).then(setCo, () => undefined); }, [s.team.id]);
@@ -99,10 +99,10 @@ export default function PurchaseOrderView() {
           <div className="fgrid c3" style={{ marginTop: 12 }}>
             <Sel label="Goods arrive in" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
             {po.lines.filter((l) => l.receivedQty < l.qty).map((l) => (
-              <Input key={l.variantId} label={`${l.label} (${l.qty - l.receivedQty} due)`} type="number" min={0} max={l.qty - l.receivedQty} value={recv[l.variantId] ?? 0} onChange={(e) => setRecv({ ...recv, [l.variantId]: Math.min(l.qty - l.receivedQty, Math.max(0, Math.floor(Number(e.target.value) || 0))) })} />
+              <Input key={l.variantId} label={`${l.label} (${fmtQty(l.qty - l.receivedQty)} due)`} type="number" min={0} step="any" inputMode="decimal" max={roundQty(l.qty - l.receivedQty)} value={recv[l.variantId] ?? 0} onChange={(e) => setRecv({ ...recv, [l.variantId]: Math.min(roundQty(l.qty - l.receivedQty), Math.max(0, roundQty(Number(e.target.value) || 0))) })} />
             ))}
           </div>
-          <p style={{ margin: "8px 0 0" }}><Btn kind="secondary" onClick={() => setRecv(Object.fromEntries(po.lines.map((l) => [l.variantId, l.qty - l.receivedQty])))}>Everything due has arrived</Btn></p>
+          <p style={{ margin: "8px 0 0" }}><Btn kind="secondary" onClick={() => setRecv(Object.fromEntries(po.lines.map((l) => [l.variantId, roundQty(l.qty - l.receivedQty)])))}>Everything due has arrived</Btn></p>
           {canCreate && !po.billId && <label className="chk" style={{ marginTop: 12 }}><input type="checkbox" checked={makeBill} onChange={() => setMakeBill(!makeBill)} />Make the vendor bill now from what was counted</label>}
           {canCreate && !po.billId && makeBill && <div style={{ maxWidth: 320 }}><Input label="Vendor bill number (optional)" maxLength={60} value={billNo} onChange={(e) => setBillNo(e.target.value)} /></div>}
           <p style={{ margin: "16px 0 0", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>

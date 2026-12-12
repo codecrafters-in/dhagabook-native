@@ -21,6 +21,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
   const [extra, setExtra] = useState<{ label: string; value: string }[]>([{ label: "Market or shop no", value: "" }]);
   const [lists, setLists] = useState<{ id: string; name: string }[]>([]), [agents, setAgents] = useState<PartyRow[]>([]);
   const [error, setError] = useState<string>(), [dup, setDup] = useState<string>(), [note, setNote] = useState<string>(), [busy, setBusy] = useState(false);
+  const [settled, setSettled] = useState(0); // already received (or paid) against the opening balance
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
   useEffect(() => { void catalog.pricelists(s.team.id).then(setLists, () => undefined); void parties.list(s.team.id, { kind: "agent" }).then((p) => setAgents(p.items), () => undefined); }, [s.team.id]);
   useEffect(() => {
@@ -28,6 +29,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
     void parties.get(s.team.id, id).then((p: PartyDetail) => {
       setKinds(p.kinds);
       const open = p.openings.find((o) => o.ref === "Opening balance");
+      setSettled(open?.settled ?? 0);
       setF({ name: p.name, gstin: p.gstin, pan: p.pan, contactPerson: p.contactPerson, phone: p.phone, email: p.email, address: p.address, city: p.city, stateCode: p.stateCode ?? "", pincode: p.pincode, delivery: p.deliveryAddress ? "other" : "same", deliveryAddress: p.deliveryAddress,
         creditDays: String(p.creditDays), creditLimit: p.creditLimit ? String(p.creditLimit) : "", pricelistId: p.pricelistId ?? "", agentId: p.agentId ?? "", opening: open ? String(open.amount) : "", openingType: open?.type ?? "receivable",
         bankAccountName: p.bankAccountName, bankAccountNo: p.bankAccountNo, bankIfsc: p.bankIfsc, commissionRate: p.commissionRate ? String(p.commissionRate) : "", commissionBasis: p.commissionBasis, notes: p.notes });
@@ -107,7 +109,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
             <Input label="Credit limit" inputMode="numeric" value={f.creditLimit} onChange={set("creditLimit")} placeholder="₹5,00,000" />
             <Sel label="Price list" value={f.pricelistId} onChange={set("pricelistId")}><option value="">None</option>{lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Sel>
             <Sel label="Agent" value={f.agentId} onChange={set("agentId")}><option value="">Direct</option>{agents.filter((a) => a.id !== id).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
-            <Input label="Opening balance" inputMode="numeric" value={f.opening} onChange={set("opening")} placeholder="₹1,02,000" />
+            <Input label="Opening balance" inputMode="numeric" value={f.opening} onChange={set("opening")} placeholder="₹1,02,000" hint={settled > 0 ? `₹${settled.toLocaleString("en-IN")} of this is already settled, so it cannot be lowered below that.` : undefined} />
             <Sel label="Balance type" value={f.openingType} onChange={set("openingType")}><option value="receivable">They owe me</option><option value="payable">I owe them</option></Sel>
             {isAgent && <><Input label="Commission rate (%)" inputMode="decimal" value={f.commissionRate} onChange={set("commissionRate")} /><Sel label="Commission is paid" value={f.commissionBasis} onChange={set("commissionBasis")}><option value="payment">On payment received</option><option value="billing">On billing</option></Sel></>}
           </Card>

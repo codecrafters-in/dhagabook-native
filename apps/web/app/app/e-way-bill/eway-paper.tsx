@@ -1,5 +1,5 @@
 "use client";
-import type { Company, EWayBillDetail } from "@dhagabook/shared";
+import type { Company, EWayBillDetail, Prefs } from "@dhagabook/shared";
 import { EWAY_DOC_TYPES, EWAY_SUB_TYPES, GST_STATES } from "@dhagabook/shared";
 import { Barcode, Qr } from "../../components/catalog-codes";
 
@@ -16,12 +16,12 @@ const KV = ({ k, v }: { k: string; v: string }) => <div style={{ flex: "1 1 200p
 const H = ({ children }: { children: string }) => <h3 style={{ margin: "14px 0 6px", fontSize: 14 }}>{children}</h3>;
 
 /** Delivery challan: goods move with this paper in any status; the bill number is filled in once made on the portal. */
-export function EwayPaper({ d, co }: { d: EWayBillDetail; co: Company | null }) {
+export function EwayPaper({ d, co, br = null }: { d: EWayBillDetail; co: Company | null; br?: Prefs["branding"] | null }) {
   const b = d.partA, rate = (i: EWayBillDetail["partA"]["itemList"][number]) => i.cgstRate + i.sgstRate + i.igstRate;
   return (
     <div className="sl-inv">
       <div className="top">
-        <div className="col2"><strong>{b.fromTrdName}</strong><span>{addr(b.fromAddr1, b.fromAddr2, b.fromPlace, b.fromPincode)}</span><span>{[`GSTIN ${b.fromGstin}`, co?.phone && `Phone ${co.phone}`].filter(Boolean).join(" · ")}</span></div>
+        <div className="col2">{br?.logo && <img src={br.logo} alt="" className="inv-logo" />}<strong>{b.fromTrdName}</strong><span>{addr(b.fromAddr1, b.fromAddr2, b.fromPlace, b.fromPincode)}</span><span>{[`GSTIN ${b.fromGstin}`, co?.phone && `Phone ${co.phone}`].filter(Boolean).join(" · ")}</span></div>
         <div className="col2 r"><strong>Delivery challan / e-way bill details</strong><span>Challan no. {b.docNo}</span><span>Date {b.docDate}</span></div>
       </div>
       <div className="two2">
@@ -50,6 +50,7 @@ export function EwayPaper({ d, co }: { d: EWayBillDetail; co: Company | null }) 
         <Field k="Vehicle number" v={d.vehicleNo} /><Field k="Transporter" v={d.transporter ? `${d.transporter}${d.transporterGstin ? ` · ${d.transporterGstin}` : ""}` : ""} />
         <Field k="Distance (km)" v={d.distanceKm ? String(d.distanceKm) : ""} />
       </div>
+      {br?.footerNote?.trim() && <p className="muted" style={{ margin: 0, fontSize: 12, whiteSpace: "pre-line" }}>{br.footerNote.trim()}</p>}
       <div style={{ display: "flex", justifyContent: "space-between", gap: 24, marginTop: 36, fontSize: 13 }}>
         {["Prepared by", "Driver", "Receiver"].map((x) => <span key={x} style={{ flex: 1, borderTop: "1px solid #444", paddingTop: 4, textAlign: "center" }}>{x}</span>)}
       </div>

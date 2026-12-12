@@ -8,7 +8,6 @@ import type { PUNCH_KINDS } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { insertRow, updateRow } from "../common/rows";
 
-const WORKING_DAYS = 26;
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000) + 1;
 
 @Injectable()
@@ -271,23 +270,25 @@ export class HrService {
 
   /** Days paid = present, weekly off, and leave days of an approved paid type (casual, sick, earned). Unpaid leave and plain L marks with no approved paid leave earn nothing. */
   private static readonly LIVE = `SELECT e.id AS "employeeId", e.name, e.id AS emp_id,
-      coalesce(p.basic, e.basic) AS basic, coalesce(p.days_paid, d.n) AS "daysPaid", coalesce(p.net_pay + p.advance, x.earned) AS earned, coalesce(p.advance, LEAST(e.advance, x.earned)) AS advance,
+      coalesce(p.basic, e.basic) AS basic, coalesce(p.days_paid, d.n) AS "daysPaid", m.dim AS "daysInMonth", ab.n AS "absentDays", coalesce(p.net_pay + p.advance, x.earned) AS earned, coalesce(p.advance, LEAST(e.advance, x.earned)) AS advance,
       coalesce(p.net_pay, x.earned - LEAST(e.advance, x.earned)) AS net_pay,
       to_char(p.paid_on, 'YYYY-MM-DD') AS "paidOn", ac.name AS "accountName", p.id AS entry_id
     FROM employees e
     LEFT JOIN payroll_entries p ON p.employee_id = e.id AND p.month = $1 AND p.paid_on IS NOT NULL
     LEFT JOIN accounts ac ON ac.id = p.account_id
-    CROSS JOIN LATERAL (SELECT count(*)::int AS n FROM attendance a WHERE a.employee_id = e.id AND to_char(a.day, 'YYYY-MM') = $1 AND (a.mark IN ('P','W')
+    CROSS JOIN LATERAL (SELECT extract(day FROM (date_trunc('month', ($1 || '-01')::date) + interval '1 month - 1 day'))::int AS dim) m
+    CROSS JOIN LATERAL (SELECT count(*)::int AS n FROM attendance a WHERE a.employee_id = e.id AND to_char(a.day, 'YYYY-MM') = $1 AND a.day <= $2::date AND (a.mark IN ('P','W')
       OR (a.mark = 'L' AND EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND l.type <> 'unpaid' AND a.day BETWEEN l.from_date AND l.to_date)))) d
-    CROSS JOIN LATERAL (SELECT round(e.basic * LEAST(d.n, ${WORKING_DAYS}) / ${WORKING_DAYS}.0, 2) AS earned) x
+    CROSS JOIN LATERAL (SELECT count(*)::int AS n FROM attendance a WHERE a.employee_id = e.id AND to_char(a.day, 'YYYY-MM') = $1 AND a.day <= $2::date AND a.mark = 'A') ab
+    CROSS JOIN LATERAL (SELECT round(e.basic * LEAST(d.n, m.dim) / m.dim::numeric, 2) AS earned) x
     WHERE (e.active AND e.basic > 0) OR p.id IS NOT NULL`;
 
   /**
    * The month's payroll is always worked out from the attendance as it is now: mark a day or approve a leave and it changes by itself.
-   * Once a salary is paid its figures are saved and stay as they were. Days paid = present, weekly off and approved paid leave; earned is basic for those days out of 26, and the advance is recovered only up to what was earned (the rest stays owed).
+   * Once a salary is paid its figures are saved and stay as they were. Days paid = present, weekly off and approved paid leave; earned is basic x days paid / days in that calendar month (so absences are always deducted, and days not yet reached count for nothing), and the advance is recovered only up to what was earned (the rest stays owed).
    */
   async payroll(month: string): Promise<PayrollView> {
-    const rows = await this.db.q<PayrollView["rows"][number] & { entry_id: string | null; net_pay: number }>(`SELECT * FROM (${HrService.LIVE}) t ORDER BY name`, [month]);
+    const rows = await this.db.q<PayrollView["rows"][number] & { entry_id: string | null; net_pay: number }>(`SELECT * FROM (${HrService.LIVE}) t ORDER BY name`, [month, istToday()]);
     const out = rows.map(({ entry_id, net_pay, emp_id, ...r }: any) => ({ ...r, id: entry_id ?? emp_id, basic: Number(r.basic), earned: Number(r.earned), advance: Number(r.advance), netPay: Number(net_pay) })); // eslint-disable-line @typescript-eslint/no-explicit-any
     const r2 = (n: number) => Math.round(n * 100) / 100;
     return { month, rows: out, total: r2(out.reduce((s, r) => s + r.earned, 0)), basic: r2(out.reduce((s, r) => s + r.basic, 0)), advance: r2(out.reduce((s, r) => s + r.advance, 0)), toPay: r2(out.filter((r) => !r.paidOn).reduce((s, r) => s + r.netPay, 0)) };
@@ -301,6 +302,9 @@ export class HrService {
     if (!acc) throw new BadRequestException("Unknown or archived account");
     const when = date ?? istToday();
     if (when < `${month}-01`) throw new BadRequestException("Salary cannot be paid before the month starts");
+    const [y = 0, mo = 0] = month.split("-").map(Number);
+    const lastDay = `${month}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, "0")}`;
+    if (istToday() < lastDay) throw new ConflictException(`Salary for ${month} can be paid only once the month is over (on ${lastDay} or later), so every day is counted. To give money now, record an advance on the employee instead.`);
     const todo = (await this.payroll(month)).rows.filter((r) => !r.paidOn && (!only || only.includes(r.employeeId)));
     if (todo.length === 0) throw new ConflictException("Nobody is left to pay for this month");
     for (const r of todo) {

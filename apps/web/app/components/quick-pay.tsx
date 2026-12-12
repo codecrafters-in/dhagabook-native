@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { AccountInfo, SalesDoc } from "@dhagabook/shared";
+import { r2, type AccountInfo, type OpenBill, type PaymentInfo, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, parties, payments } from "../lib/api";
 import { Btn, Ico, Input, Sel } from "./ds";
 import { rs } from "./sales-bits";
@@ -18,6 +18,12 @@ export function QuickPay({ d, onClose, onDone, refund }: { d: SalesDoc; onClose:
   const [amount, setAmount] = useState(String(back ? refund : d.outstanding || d.total)), [reference, setReference] = useState("");
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const key = useRef(crypto.randomUUID());
+  const [others, setOthers] = useState<OpenBill[]>([]), [rest, setRest] = useState<"advance" | "oldest">("advance"), [okAdvance, setOkAdvance] = useState(false), [done, setDone] = useState<PaymentInfo | null>(null);
+  useEffect(() => { if (!back) void payments.openBills(s.team.id, d.partyId, d.book, bill ? "payment" : "receipt").then((b) => setOthers(b.filter((x) => x.id !== d.id)), () => undefined); }, [s.team.id, d.partyId, d.book, d.id, bill, back]);
+  const n0 = Number(amount) || 0, mine = r2(d.outstanding), over = back ? 0 : r2(Math.max(0, n0 - mine));
+  const otherDues = r2(others.reduce((a, b) => a + b.outstanding, 0));
+  const advance = rest === "oldest" ? r2(Math.max(0, over - otherDues)) : over; // what ends up as an advance
+  const toOthers = r2(over - advance);
   useEffect(() => {
     void parties.accounts(s.team.id).then((a) => {
       const mine = a.filter((x) => !x.archived && x.book === d.book);
@@ -35,12 +41,28 @@ export function QuickPay({ d, onClose, onDone, refund }: { d: SalesDoc; onClose:
     const n = Number(amount);
     if (!(n > 0)) return setError("Enter an amount.");
     if (!accountId) return setError("Choose where the money goes. Add a cash or bank account under Cash and bank first.");
+    if (over > 0 && advance > 0 && !okAdvance) return setError(`Tick the box to keep ${rs(advance)} as an advance, or lower the amount.`);
     setBusy(true); setError(undefined);
     try {
-      await payments.create(s.team.id, { kind: out ? "payment" : "receipt", mode, partyId: d.partyId, accountId, book: d.book, amount: n, reference, ...(back ? { refund: true, note: `Refund against ${d.number}` } : { againstId: d.id }) }, key.current);
-      onDone(); onClose();
+      const r = await payments.create(s.team.id, { kind: out ? "payment" : "receipt", mode, partyId: d.partyId, accountId, book: d.book, amount: n, reference, ...(back ? { refund: true, note: `Refund against ${d.number}` } : { againstId: d.id, rest }) }, key.current);
+      if (back || (r.allocations.length === 1 && r.advanceLeft === 0)) { onDone(); onClose(); } else { setDone(r); onDone(); setBusy(false); }
     } catch (x) { setError(x instanceof ApiError ? x.message : "Could not reach the server. Press the button again: it will not record twice."); setBusy(false); }
   };
+  if (done) return (
+    <div className="mdl-bg" role="presentation">
+      <div className="mdl" role="dialog" aria-modal="true" aria-label="Payment recorded">
+        <div className="mdl-h"><h2>{done.number} recorded</h2></div>
+        <div className="mdl-b">
+          <p style={{ margin: 0 }}><b>{rs(done.amount)}</b> {bill ? "paid" : "received"} from {done.partyName}. Where it went:</p>
+          <ul style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+            {done.allocations.map((a) => <li key={a.id}>{rs(a.amount)} to {a.ref}</li>)}
+            {done.advanceLeft > 0 && <li>{rs(done.advanceLeft)} kept as an advance (not on any bill yet)</li>}
+          </ul>
+        </div>
+        <div className="mdl-f"><Btn onClick={() => { onClose(); }}>Done</Btn></div>
+      </div>
+    </div>
+  );
   return (
     <div className="mdl-bg" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <form className="mdl" role="dialog" aria-modal="true" aria-label={back ? "Refund" : bill ? "Pay vendor" : "Receive payment"} onSubmit={(e) => void submit(e)}>
@@ -54,6 +76,17 @@ export function QuickPay({ d, onClose, onDone, refund }: { d: SalesDoc; onClose:
             <Sel label={out ? "Paid from" : "Into"} value={accountId} onChange={(e) => setAccountId(e.target.value)}>{accounts.length === 0 && <option value="">No account</option>}{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
             {mode !== "cash" && <Input label="Reference (UTR or cheque no)" value={reference} maxLength={60} onChange={(e) => setReference(e.target.value)} />}
           </div>
+          {over > 0 && (
+            <div className="warnbox" role="status">
+              <b>{rs(over)} is more than this {bill ? "bill" : "invoice"} ({rs(mine)})</b>
+              <div className="qp-modes" role="radiogroup" aria-label="What to do with the extra" style={{ marginTop: 8 }}>
+                <button type="button" role="radio" aria-checked={rest === "advance"} className={rest === "advance" ? "on" : ""} onClick={() => { setRest("advance"); setOkAdvance(false); }}>Keep the extra as an advance</button>
+                {otherDues > 0 && <button type="button" role="radio" aria-checked={rest === "oldest"} className={rest === "oldest" ? "on" : ""} onClick={() => { setRest("oldest"); setOkAdvance(false); }}>Use it for {bill ? "other bills" : "their other unpaid invoices"} ({rs(otherDues)} due)</button>}
+              </div>
+              <p style={{ margin: "8px 0 0" }}>{rest === "oldest" && toOthers > 0 ? `${rs(toOthers)} will settle ${others.slice(0, 3).map((o) => o.ref).join(", ")}${others.length > 3 ? " and more" : ""}, oldest first.` : ""}{advance > 0 ? ` ${rs(advance)} will be kept as an advance${otherDues === 0 ? ` (nothing else is due)` : ""}.` : ""}</p>
+              {advance > 0 && <label className="chk"><input type="checkbox" checked={okAdvance} onChange={(e) => setOkAdvance(e.target.checked)} />Yes, keep {rs(advance)} as an advance</label>}
+            </div>
+          )}
           {error && <p className="err" role="alert">{error}</p>}
         </div>
         <div className="mdl-f"><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn type="submit" busy={busy}>{back ? "Refund" : bill ? "Record payment" : "Receive"} {rs(Number(amount) || 0)}</Btn></div>

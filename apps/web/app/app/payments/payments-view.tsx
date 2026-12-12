@@ -15,16 +15,17 @@ const MODES = PAY_MODES.map((m) => ({ id: m, label: MODE_LABEL[m]! }));
 const modeKey = (tid: string, kind: string) => `db.paymode.${tid}.${kind}`;
 const remembered = (tid: string, kind: string) => { try { const m = localStorage.getItem(modeKey(tid, kind)); return PAY_MODES.find((x) => x === m); } catch { return undefined; } };
 
-function PaymentModal({ kind, onClose, onDone }: { kind: "receipt" | "payment"; onClose: () => void; onDone: () => void }) {
+function PaymentModal({ kind, presetParty, onClose, onDone }: { kind: "receipt" | "payment"; presetParty?: string; onClose: () => void; onDone: () => void }) {
   const s = useSession();
   const [party, setParty] = useState<PartyListItem | null>(null), [book, setBook] = useState<"gst" | "ch">("gst");
   const [accounts, setAccounts] = useState<AccountBalance[]>([]), [accountId, setAccount] = useState("");
   const [amount, setAmount] = useState(""), [mode, setMode] = useState<string>(() => remembered(s.team.id, kind) ?? "cash"), [date, setDate] = useState(today()), [ref, setRef] = useState("");
   const [ded, setDed] = useState(false), [deduction, setDeduction] = useState(""), [dkind, setDkind] = useState("kasar");
   const [bills, setBills] = useState<OpenBill[]>([]), [loadingBills, setLoadingBills] = useState(false), typed = useRef(false), modeSet = useRef(!!remembered(s.team.id, kind));
-  const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>(), [busy, setBusy] = useState(false), [okAdvance, setOkAdvance] = useState(false);
   const key = useRef(crypto.randomUUID());
   const receipt = kind === "receipt";
+  useEffect(() => { if (presetParty) void parties.get(s.team.id, presetParty).then((d) => setParty({ id: d.id, name: d.name, kinds: d.kinds, phone: d.phone, city: d.city, gstin: d.gstin, archived: d.archived }), () => undefined); }, [presetParty, s.team.id]);
   useEffect(() => { void payments.balances(s.team.id).then(setAccounts, () => undefined); }, [s.team.id]);
   // With no remembered choice, default to the mode this team uses most (not always Bank transfer).
   useEffect(() => { if (modeSet.current) return; void payments.list(s.team.id, { kind }).then((p) => { if (modeSet.current) return; const n: Record<string, number> = {}; for (const r of p.items) if (r.status === "confirmed") n[r.mode] = (n[r.mode] ?? 0) + 1; const top = Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0]; if (top) setMode(top); }, () => undefined); }, [s.team.id, kind]);
@@ -44,6 +45,7 @@ function PaymentModal({ kind, onClose, onDone }: { kind: "receipt" | "payment"; 
   async function save() {
     if (!party) return setError(`Choose ${receipt ? "a customer" : "a vendor"}`);
     if (settle <= 0) return setError("Enter an amount");
+    if (plan.advance > 0 && owes > 0 && !okAdvance) return setError(`This is ${rs(plan.advance)} more than ${receipt ? "the customer owes" : "you owe"}. Tick the box to keep the extra as an advance, or lower the amount.`);
     setBusy(true); setError(undefined);
     try {
       try { localStorage.setItem(modeKey(s.team.id, kind), mode); } catch { /* private mode: nothing to remember */ }
@@ -55,7 +57,7 @@ function PaymentModal({ kind, onClose, onDone }: { kind: "receipt" | "payment"; 
     <Modal title={receipt ? "Receive payment" : "Pay vendor"} onClose={onClose} wide footer={<ModalActions onCancel={onClose} save="Save payment" busy={busy} disabled={loadingBills} onSave={save} />}>
       {s.team.ch && <Seg label="Book" items={[{ id: "gst", label: "GST" }, { id: "ch", label: "CH" }]} value={book} onChange={(b) => { setBook(b); setParty(null); }} />}
       <div className="fgrid">
-        <Pick key={book} label="Party" value={party?.name ?? ""} placeholder={receipt ? "Search a customer" : "Search a vendor"} load={(q, sig) => parties.search(s.team.id, q.trim() || "a", receipt ? "customer" : "vendor", sig)} text={(p) => <><span>{p.name}</span><span className="muted">{p.city}</span></>} onPick={setParty} hint={party ? (loadingBills ? "Loading bills…" : `${receipt ? "Owes" : "You owe"} ${rs(owes)}`) : undefined} />
+        <Pick key={book} label="Party" value={party?.name ?? ""} placeholder={receipt ? "Search a customer" : "Search a vendor"} load={(q, sig) => parties.search(s.team.id, q.trim(), receipt ? "customer" : "vendor", sig)} text={(p) => <><span>{p.name}</span><span className="muted">{p.city}</span></>} onPick={setParty} hint={party ? (loadingBills ? "Loading bills…" : `${receipt ? "Owes" : "You owe"} ${rs(owes)}`) : undefined} />
         <Input label="Amount" type="number" min={0} step="0.01" value={amount} onChange={(e) => { typed.current = true; setAmount(e.target.value); }} placeholder="₹0" />
         <Sel label="Mode" value={mode} onChange={(e) => { modeSet.current = true; setMode(e.target.value); }} hint={MODES.map((m) => m.label).join(", ")}>{MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</Sel>
         <Input label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -73,6 +75,7 @@ function PaymentModal({ kind, onClose, onDone }: { kind: "receipt" | "payment"; 
             {plan.advance > 0 && <tr><td className="ck" /><td className="b">Advance (kept for later)</td><td className="r" /><td className="r">{rs(plan.advance)}</td></tr>}
           </Tbl>
           <p className="sub" style={{ margin: 0 }}>The money settles the oldest bills first.</p>
+          {plan.advance > 0 && owes > 0 && <label className="chk"><input type="checkbox" checked={okAdvance} onChange={(e) => setOkAdvance(e.target.checked)} />{rs(plan.advance)} is more than {receipt ? "the customer owes" : "you owe"} ({rs(owes)}). Keep the extra as an advance.</label>}
         </>
       )}
       {error && <p className="err" role="alert">{error}</p>}
@@ -80,7 +83,7 @@ function PaymentModal({ kind, onClose, onDone }: { kind: "receipt" | "payment"; 
   );
 }
 
-export function PaymentsView({ openNew }: { openNew?: "receipt" | "payment" }) {
+export function PaymentsView({ openNew, presetParty }: { openNew?: "receipt" | "payment"; presetParty?: string }) {
   const s = useSession();
   const [tab, setTab] = useState<"receipt" | "payment" | "cheques">("receipt");
   const [q, setQ] = useState(""), [period, setPeriod] = useState<Period>("month"), [mode, setMode] = useState(""), [partyId, setPartyId] = useState("");
@@ -145,7 +148,7 @@ export function PaymentsView({ openNew }: { openNew?: "receipt" | "payment" }) {
         ))}
       </Tbl>
       {pg.node}
-      {modal && <PaymentModal kind={modal} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); loadSum(); }} />}
+      {modal && <PaymentModal kind={modal} presetParty={presetParty} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); loadSum(); }} />}
     </>
   );
 }

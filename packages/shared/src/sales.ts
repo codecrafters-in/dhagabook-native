@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { qtyNum } from "./qty";
 
 const uuid = z.string().uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
@@ -6,7 +7,7 @@ export const r2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) 
 
 export const SalesLineSchema = z.object({
   variantId: uuid,
-  qty: z.number().int().min(1).max(1_000_000),
+  qty: qtyNum(0.001),
   rate: z.number().min(0).max(100_000_000),
   taxPct: z.number().min(0).max(100).default(0),
   discPct: z.number().min(0).max(100).default(0),
@@ -23,7 +24,7 @@ export const SalesDocSchema = z.object({
   partyId: uuid, date: date.optional(), note: z.string().trim().max(300).default(""),
   chPercent: z.number().min(0).max(99.99).default(0), validTill: date.nullable().optional(),
   lines: z.array(SalesLineSchema).min(1, "Add at least one item").max(200),
-});
+}).merge(DocExtraSchema);
 export const SalesDocPatchSchema = SalesDocSchema.omit({ kind: true });
 export const InvoiceSchema = z.object({
   partyId: uuid, date: date.optional(), note: z.string().trim().max(300).default(""),
@@ -45,7 +46,7 @@ export const ConvertSchema = z.object({ godownId: uuid.optional(), date: date.op
 export const CancelSchema = z.object({ reason: z.string().trim().min(3, "Say why it is cancelled").max(300) });
 export const CreditNoteSchema = z.object({
   reason: z.string().trim().min(3, "Say why").max(300), godownId: uuid.nullable().optional(),
-  lines: z.array(z.object({ variantId: uuid, qty: z.number().int().min(1).max(1_000_000) })).min(1).max(200),
+  lines: z.array(z.object({ variantId: uuid, qty: qtyNum(0.001) })).min(1).max(200),
 });
 
 export interface Totals { subtotal: number; tax: number; cgst: number; sgst: number; igst: number; roundOff: number; total: number }
@@ -82,12 +83,12 @@ export interface SalesDocItem {
 }
 export interface SalesDocPage { items: SalesDocItem[]; nextCursor: string | null }
 export interface SalesDoc extends SalesDocItem, Totals {
-  placeOfSupply: string | null; chPercent: number | null; parentId: string | null; cancelReason: string; lines: SalesLine[];
+  taxWarning: string | null; placeOfSupply: string | null; chPercent: number | null; parentId: string | null; cancelReason: string; lines: SalesLine[];
   agentId: string | null; agentCommissionPct: number; termsDays: number | null; transporterId: string | null; transporterName: string | null; lrNo: string;
   irn: string; ackNo: string; ackDate: string | null; vendorBillDate: string | null; partyGstin: string; partyAddress: string; partyCity: string; partyPhone: string; godownId: string | null; related: Pick<SalesDocItem, "id" | "kind" | "book" | "number" | "status" | "total">[]; credited: Record<string, number> }
 export interface SalesItem { thumbUrl: string | null; colourImage: boolean; variantId: string; sku: string; label: string; designNo: string; name: string; colour: string; size: string; hex: string | null; rate: number; taxPct: number; stock: number; unit: string }
 /** What the invoice form needs to know about the chosen customer or vendor. */
-export interface PartyContext { id: string; name: string; gstin: string; stateCode: string | null; creditDays: number; creditLimit: number; agentId: string | null; agentName: string | null; agentCommissionPct: number; /** What they owe now, net of advances and credit notes; negative when they have credit with us. */ outstanding: number; /** Credit-note (or debit-note) value above what the documents were worth, not yet refunded. */ refundable: number; phone: string }
+export interface PartyContext { id: string; name: string; gstin: string; stateCode: string | null; creditDays: number; creditLimit: number; agentId: string | null; agentName: string | null; /** Set when the customer's own agent is archived: the sale is Direct until another agent is chosen. */ archivedAgentName?: string | null; agentCommissionPct: number; /** What they owe now, net of advances and credit notes; negative when they have credit with us. */ outstanding: number; /** Credit-note (or debit-note) value above what the documents were worth, not yet refunded. */ refundable: number; phone: string }
 export interface DocSummary { billed: number; billedCount: number; unpaid: number; unpaidParties: number; einvPending: number; paid: number; paidCount: number; dueWeek: number; dueWeekCount: number; inputGst: number }
 export type DraftInput = z.infer<typeof DraftSchema>;
 export interface DraftInfo extends DraftInput { id: string; partyName: string; total: number; updatedAt: string }
@@ -95,4 +96,4 @@ export interface DraftInfo extends DraftInput { id: string; partyName: string; t
 /** What "Undo this sale" will cancel, in the order it is cancelled. */
 /** One thing that has to be dealt with before something can be deleted, with the page where to do it. `step` orders them: lower numbers first. */
 export interface DeleteBlocker { text: string; href: string; step?: number }
-export interface UndoPlan { items: { label: string; number: string; href: string }[] }
+export interface UndoPlan { items: { label: string; number: string; href: string }[]; /** Receipts that also paid other bills (or kept an advance): they are NOT cancelled, only their share of this sale is taken off. */ stays?: { label: string; number: string; href: string; text: string }[] }

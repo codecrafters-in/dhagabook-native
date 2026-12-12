@@ -1,10 +1,11 @@
 "use client";
 import { useMemo, useState } from "react";
-import type { JobWorkRow } from "@dhagabook/shared";
+import { fmtQty, roundQty, type JobWorkRow } from "@dhagabook/shared";
 import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
+import { PartyPicker } from "../../components/party-picker";
 import { production } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, XtBar, Err, ExportPrint, FSel, Modal, ReasonDialog, RowMenu, VariantPick, OpenName, Suggest, openOnClick, dm, errMsg, exportRows, useGodowns, useLoad, usePartyOptions, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, XtBar, Err, ExportPrint, FSel, Modal, ReasonDialog, RowMenu, VariantPick, OpenName, Suggest, openOnClick, dm, errMsg, exportRows, useGodowns, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "with" | "received" | "all";
 const TONE = { with_party: "yellow", part: "blue", received: "green", cancelled: "grey" } as const;
@@ -28,13 +29,13 @@ export default function JobWork() {
         <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search job or party" />
           <FSel label="Party" value={party} onChange={setParty} options={[{ v: "", label: "All parties" }, ...[...new Set(rows.map((r) => r.party))].sort().map((p) => ({ v: p, label: p }))]} />
           <FSel label="Work type" value={work} onChange={setWork} options={[{ v: "", label: "All work types" }, ...[...new Set(rows.map((r) => r.workType))].sort().map((p) => ({ v: p, label: p }))]} /></div>
-        <ExportPrint onExport={() => exportRows("job-work.csv", ["Job", "Party", "Work", "Sent (m)", "Received (m)", "Due", "Status"], shown.map((r) => [r.number, r.party, r.workType, r.sentM, r.receivedM, r.dueDate ?? "", LABEL[r.status]]))} />
+        <ExportPrint onExport={() => exportRows("job-work.csv", ["Job", "Party", "Work", "Sent", "Received", "Unit", "Due", "Status"], shown.map((r) => [r.number, r.party, r.workType, r.sentM, r.receivedM, r.materialUnit || "m", r.dueDate ?? "", LABEL[r.status]]))} />
       </XtBar>
       {shown.length === 0 ? <Card><Empty>No job work here yet.</Empty></Card> : (
-        <Tbl cards min={860} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Job" }, { label: "Party" }, { label: "Work" }, { label: "Sent (m)", right: true }, { label: "Received (m)", right: true }, { label: "Due" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
+        <Tbl cards min={860} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Job" }, { label: "Party" }, { label: "Work" }, { label: "Sent", right: true }, { label: "Received", right: true }, { label: "Due" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={`clk${sel.has(r.id) ? " sel" : ""}`} onClick={openOnClick(s.can("production", "edit") && r.status !== "cancelled" ? () => setEdit(r) : null)}>
-              <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b"><OpenName open={s.can("production", "edit") && r.status !== "cancelled" ? () => setEdit(r) : null}>{r.number}</OpenName></td><td>{r.party}</td><td>{r.workType}</td><td className="r">{r.sentM}</td><td className="r">{r.receivedM}</td><td>{dm(r.dueDate)}</td>
+              <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b"><OpenName open={s.can("production", "edit") && r.status !== "cancelled" ? () => setEdit(r) : null}>{r.number}</OpenName></td><td>{r.party}</td><td>{r.workType}</td><td className="r">{fmtQty(r.sentM)} {r.materialUnit || "m"}</td><td className="r">{fmtQty(r.receivedM)} {r.materialUnit || "m"}</td><td>{dm(r.dueDate)}</td>
               <td><Chip tone={TONE[r.status]}>{LABEL[r.status]}</Chip></td>
               <td className="r"><RowMenu items={[
                 { label: "Print challan", onClick: () => window.open(`/app/job-work/${r.id}/print`, "_blank") },
@@ -54,19 +55,18 @@ export default function JobWork() {
 
 function JobForm({ row, history, onClose, onSaved }: { row?: JobWorkRow; history: JobWorkRow[]; onClose: () => void; onSaved: () => void }) {
   const s = useSession();
-  const vendors = usePartyOptions(s.team.id, "vendor");
+  const [partyName, setPartyName] = useState(row?.party ?? "");
   const godowns = useGodowns(s.team.id);
   const linked = (row?.issuedQty ?? 0) > 0;
-  const [mat, setMat] = useState({ id: row?.materialVariantId ?? "", label: row?.materialLabel ?? "" }), [out, setOut] = useState({ id: row?.outputVariantId ?? "", label: row?.outputLabel ?? "" }), [godown, setGodown] = useState(row?.godownId ?? "");
+  const [mat, setMat] = useState({ id: row?.materialVariantId ?? "", label: row?.materialLabel ?? "", unit: row?.materialUnit || "m" }), [out, setOut] = useState({ id: row?.outputVariantId ?? "", label: row?.outputLabel ?? "" }), [godown, setGodown] = useState(row?.godownId ?? "");
   const [f, setF] = useState({ partyId: row?.partyId ?? "", workType: row?.workType ?? "Dyeing", sentM: String(row?.sentM ?? ""), receivedM: String(row?.receivedM ?? 0), dueDate: row?.dueDate ?? "", note: row?.note ?? "" });
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   /** Jobs sent before with the same material: what it became and who did it. */
   const sameMat = history.filter((h) => !!mat.id && h.materialVariantId === mat.id && h.status !== "cancelled");
-  const pickMat = (id: string, label: string) => {
-    setMat({ id, label });
+  const pickMat = (id: string, label: string, unit?: string) => {
+    setMat({ id, label, unit: unit || "m" });
     const last = history.find((h) => !!id && h.materialVariantId === id && h.status !== "cancelled");
     if (last && !out.id && last.outputVariantId) setOut({ id: last.outputVariantId, label: last.outputLabel ?? "" });
-    if (last && !f.partyId) setF((x) => ({ ...x, partyId: last.partyId, workType: last.workType }));
   };
   const save = async () => {
     if (!f.partyId) { setErr("Choose a party."); return; }
@@ -78,7 +78,7 @@ function JobForm({ row, history, onClose, onSaved }: { row?: JobWorkRow; history
     <Modal title={row ? `Edit ${row.number}` : "Send for job work"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>{row ? "Save" : "Send for job work"}</Btn></>}>
       {!row && (
         <>
-          <p className="sub" style={{ margin: 0 }}>Start with what you send. Pick the material to take it out of stock now (whole metres; it comes back if you cancel). Leave it as None to only keep a record.</p>
+          <p className="sub" style={{ margin: 0 }}>Start with what you send. Pick the material to take it out of stock now (it comes back if you cancel). Leave it as None to only keep a record.</p>
           <div className="fgrid">
             <VariantPick tid={s.team.id} label="Material sent" value={mat.id} current={mat.label} onChange={pickMat} />
             <VariantPick tid={s.team.id} label="Finished item" value={out.id} current={out.label} onChange={(id, label) => setOut({ id, label })} />
@@ -89,11 +89,11 @@ function JobForm({ row, history, onClose, onSaved }: { row?: JobWorkRow; history
         </>
       )}
       <div className="fgrid">
-        <Sel label="Party" value={f.partyId} onChange={(e) => setF({ ...f, partyId: e.target.value })}><option value="">Choose a party</option>{vendors.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Sel>
+        <PartyPicker label="Party" kind="vendor" value={partyName} onPick={(p) => { setPartyName(p.name); setF((x) => ({ ...x, partyId: p.id })); }} />
         <Input label="Work" list="jw-work" value={f.workType} maxLength={60} onChange={(e) => setF({ ...f, workType: e.target.value })} />
         <datalist id="jw-work">{WORK.map((w) => <option key={w} value={w} />)}</datalist>
-        <Input label="Sent (m)" type="number" min={0} step="0.01" value={f.sentM} onChange={(e) => setF({ ...f, sentM: e.target.value })} />
-        {(!row || !linked) && <Input label="Received (m)" type="number" min={0} step="0.01" value={f.receivedM} disabled={!!mat.id} onChange={(e) => setF({ ...f, receivedM: e.target.value })} />}
+        <Input label={`Sent (${mat.unit})`} type="number" min={0} step="any" inputMode="decimal" value={f.sentM} onChange={(e) => setF({ ...f, sentM: e.target.value })} />
+        {(!row || !linked) && <Input label={`Received (${mat.unit})`} type="number" min={0} step="any" inputMode="decimal" value={f.receivedM} disabled={!!mat.id} onChange={(e) => setF({ ...f, receivedM: e.target.value })} />}
         <Input label="Due" type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} />
         <Input label="Note" value={f.note} maxLength={300} onChange={(e) => setF({ ...f, note: e.target.value })} />
       </div>
@@ -107,19 +107,19 @@ function ReceiveForm({ row, onClose, onSaved }: { row: JobWorkRow; onClose: () =
   const s = useSession();
   const [f, setF] = useState({ receivedM: "", wastageM: "", pieces: "", returnedQty: "", jobCharge: "" });
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
-  const linked = row.issuedQty > 0;
+  const linked = row.issuedQty > 0, u = row.materialUnit || "m";
   const save = async () => {
     setBusy(true); setErr(undefined);
-    try { await production.receiveJobWork(s.team.id, row.id, { receivedM: Number(f.receivedM) || 0, wastageM: Number(f.wastageM) || 0, pieces: Math.floor(Number(f.pieces)) || 0, returnedQty: Math.floor(Number(f.returnedQty)) || 0, jobCharge: Number(f.jobCharge) || 0 }); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+    try { await production.receiveJobWork(s.team.id, row.id, { receivedM: Number(f.receivedM) || 0, wastageM: Number(f.wastageM) || 0, pieces: Math.floor(Number(f.pieces)) || 0, returnedQty: roundQty(Number(f.returnedQty)) || 0, jobCharge: Number(f.jobCharge) || 0 }); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
     <Modal title={`Receive goods, ${row.number}`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
-      <p className="sub" style={{ margin: 0 }}>{row.party}: sent {row.sentM} m, received {row.receivedM} m so far{row.wastageM > 0 ? `, wastage ${row.wastageM} m` : ""}{row.jobCharge > 0 ? `, job charge so far ${row.jobCharge}` : ""}.</p>
+      <p className="sub" style={{ margin: 0 }}>{row.party}: sent {fmtQty(row.sentM)} {u}, received {fmtQty(row.receivedM)} {u} so far{row.wastageM > 0 ? `, wastage ${fmtQty(row.wastageM)} ${u}` : ""}{row.jobCharge > 0 ? `, job charge so far ${row.jobCharge}` : ""}.</p>
       <div className="fgrid">
-        <Input label="Received now (m)" type="number" min={0} step="0.01" value={f.receivedM} onChange={(e) => setF({ ...f, receivedM: e.target.value })} />
-        <Input label="Wastage (m)" type="number" min={0} step="0.01" value={f.wastageM} onChange={(e) => setF({ ...f, wastageM: e.target.value })} />
+        <Input label={`Received now (${u})`} type="number" min={0} step="any" inputMode="decimal" value={f.receivedM} onChange={(e) => setF({ ...f, receivedM: e.target.value })} />
+        <Input label={`Wastage (${u})`} type="number" min={0} step="any" inputMode="decimal" value={f.wastageM} onChange={(e) => setF({ ...f, wastageM: e.target.value })} />
         {linked && <Input label={`Finished pieces${row.outputLabel ? ` (${row.outputLabel})` : ""}`} type="number" min={0} step="1" value={f.pieces} disabled={!row.outputVariantId} onChange={(e) => setF({ ...f, pieces: e.target.value })} />}
-        {linked && <Input label="Leftover material returned" type="number" min={0} step="1" value={f.returnedQty} onChange={(e) => setF({ ...f, returnedQty: e.target.value })} />}
+        {linked && <Input label={`Leftover material returned (${u})`} type="number" min={0} step="any" inputMode="decimal" value={f.returnedQty} onChange={(e) => setF({ ...f, returnedQty: e.target.value })} />}
         <Input label="Job charge for this lot" type="number" min={0} step="0.01" value={f.jobCharge} onChange={(e) => setF({ ...f, jobCharge: e.target.value })} />
       </div>
       {linked && <p className="sub" style={{ margin: 0 }}>Pieces and leftover go into the godown the material came from.</p>}

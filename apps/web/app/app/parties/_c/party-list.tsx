@@ -6,7 +6,7 @@ import type { PartyKind, PartyRow, PartySummary } from "@dhagabook/shared";
 import { ApiError, parties } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
 import { useDebounced } from "../../../components/use-debounced";
-import { Btn, Card, Empty, Fab, Ico, Kpi, LinkBtn, PageHead, SearchBox, Sel, Tbl } from "../../../components/ds";
+import { Btn, Card, Chip, Empty, Fab, Ico, Kpi, LinkBtn, PageHead, SearchBox, Sel, Tbl } from "../../../components/ds";
 import { RowMenu, StkBar } from "../../../components/acct-ui";
 import { DeleteParty } from "../../../components/delete-party";
 import { BulkDelete } from "../../../components/delete-flow";
@@ -22,7 +22,7 @@ const CFG: Record<PartyKind, { title: string; sub: string; one: string; head: st
 
 export function PartyList({ kind }: { kind: PartyKind }) {
   const c = CFG[kind], s = useSession();
-  const [q, setQ] = useState(""), [city, setCity] = useState(""), [agent, setAgent] = useState(""), [bal, setBal] = useState("");
+  const [q, setQ] = useState(""), [city, setCity] = useState(""), [agent, setAgent] = useState(""), [bal, setBal] = useState(""), [arch, setArch] = useState("");
   const dq = useDebounced(q, 300);
   const [items, setItems] = useState<PartyRow[] | null>(null), [next, setNext] = useState<string | null>(null);
   const pg = usePager(items ?? [], !!next, () => (next ? run(next) : undefined));
@@ -33,10 +33,10 @@ export function PartyList({ kind }: { kind: PartyKind }) {
   const run = useCallback(async (cursor?: string) => {
     ac.current?.abort(); const a = (ac.current = new AbortController());
     try {
-      const p = await parties.list(s.team.id, { q: dq, kind, city, agentId: agent, hasBalance: bal, cursor }, a.signal);
+      const p = await parties.list(s.team.id, { q: dq, kind, city, agentId: agent, hasBalance: bal, archived: arch === "only" ? "only" : undefined, cursor }, a.signal);
       setItems((cur) => (cursor && cur ? [...cur, ...p.items] : p.items)); setNext(p.nextCursor); setError(undefined);
     } catch (e) { if (!a.signal.aborted) setError(e instanceof ApiError ? e.message : "Could not load."); }
-  }, [s.team.id, dq, kind, city, agent, bal]);
+  }, [s.team.id, dq, kind, city, agent, bal, arch]);
   useEffect(() => { setItems(null); setSel([]); void run(); return () => ac.current?.abort(); }, [run]);
   useEffect(() => { parties.kindSummary(s.team.id, kind).then(setSum, () => setSum(null)); }, [s.team.id, kind]);
   useEffect(() => { if (kind === "customer") parties.list(s.team.id, { kind: "agent" }).then((p) => setAgents(p.items), () => undefined); }, [s.team.id, kind]);
@@ -46,8 +46,10 @@ export function PartyList({ kind }: { kind: PartyKind }) {
     : kind === "agent" ? ["Agent", "City", "Commission", "Customers", "Sales this month", "Commission due"]
     : ["Transporter", "City", "Transporter ID", "Phone", "Trips this month"];
   const rightFrom = kind === "customer" || kind === "vendor" ? 4 : kind === "agent" ? 3 : 4;
-  const cells = (p: PartyRow): string[] => kind === "customer" ? [p.city || "–", maskGstin(p.gstin), p.agentName || "Direct", rupee(p.owes), shortDate(p.lastBill)]
-    : kind === "vendor" ? [p.city || "–", maskGstin(p.gstin), p.creditDays ? `Net ${p.creditDays}` : "Immediate", rupee(p.owe), shortDate(p.lastBill)]
+  /** A party that is both customer and vendor shows one net position: what they owe us against what we owe them. */
+  const dual = (p: PartyRow, mine: number) => (p.kinds.includes("customer") && p.kinds.includes("vendor") && p.owes > 0 && p.owe > 0 ? `${rupee(mine)} (net ${p.owes >= p.owe ? "they owe you" : "you owe"} ${rupee(Math.abs(p.owes - p.owe))})` : rupee(mine));
+  const cells = (p: PartyRow): string[] => kind === "customer" ? [p.city || "–", maskGstin(p.gstin), p.agentName || "Direct", dual(p, p.owes), shortDate(p.lastBill)]
+    : kind === "vendor" ? [p.city || "–", maskGstin(p.gstin), p.creditDays ? `Net ${p.creditDays}` : "Immediate", dual(p, p.owe), shortDate(p.lastBill)]
     : kind === "agent" ? [p.city || "–", `${p.commissionRate}% on ${p.commissionBasis === "billing" ? "billing" : "payment received"}`, String(p.customers), rupee(p.salesMonth), rupee(p.commissionDue)]
     : [p.city || "–", maskGstin(p.gstin), p.phone || "–", "–"];
   const exp = () => downloadCsv(`${c.title.toLowerCase()}.csv`, [head, ...(items ?? []).map((p) => [p.name, ...cells(p)])]);
@@ -60,15 +62,16 @@ export function PartyList({ kind }: { kind: PartyKind }) {
       {s.can("parties", "create") && <Fab href={`/app/parties/new?kind=${kind}`} label={`Add ${c.one}`} />}
       {sum && <div className="kpis">
         <Kpi tone="green" label={c.title} value={sum.count} note={kind === "customer" ? `${sum.business} business, ${sum.retail} retail` : kind === "vendor" ? "active this year" : kind === "agent" ? "active" : "saved"} testId="kpi-count" />
-        {kind === "customer" && <><Kpi tone="blue" label="Owe you" value={rupee(sum.owed)} note={`${sum.owedParties} parties`} /><Kpi tone="red" label="Overdue" value={rupee(sum.overdue)} note={`${sum.overdueParties} parties`} /></>}
-        {kind === "vendor" && <><Kpi tone="blue" label="You owe" value={rupee(sum.owed)} note={`${sum.owedParties} vendors`} /><Kpi tone="orange" label="Due this week" value={rupee(sum.dueWeek)} note={`${sum.dueWeekBills} ${sum.dueWeekBills === 1 ? "bill" : "bills"}`} /></>}
+        {kind === "customer" && <><Kpi tone="blue" label="Owe you" value={rupee(sum.owed)} note={`${sum.owedParties} parties${sum.archivedOwedParties ? `, ${sum.archivedOwedParties} archived (${rupee(sum.archivedOwed ?? 0)})` : ""}`} /><Kpi tone="red" label="Overdue" value={rupee(sum.overdue)} note={`${sum.overdueParties} parties`} /></>}
+        {kind === "vendor" && <><Kpi tone="blue" label="You owe" value={rupee(sum.owed)} note={`${sum.owedParties} vendors${sum.archivedOwedParties ? `, ${sum.archivedOwedParties} archived (${rupee(sum.archivedOwed ?? 0)})` : ""}`} /><Kpi tone="orange" label="Due this week" value={rupee(sum.dueWeek)} note={`${sum.dueWeekBills} ${sum.dueWeekBills === 1 ? "bill" : "bills"}`} /></>}
         {kind === "agent" && <Kpi tone="orange" label="Commission due" value={rupee(sum.commissionDue)} note={`${sum.commissionAgents} agents`} />}
       </div>}
-      <StkBar active={[city, agent, bal].filter(Boolean).length}>
+      <StkBar active={[city, agent, bal, arch].filter(Boolean).length}>
         <div className="pr-filters">
           <SearchBox value={q} onChange={setQ} placeholder="Search name, phone or GSTIN" />
           <Sel aria-label="All cities" value={city} onChange={(e) => setCity(e.target.value)}><option value="">All cities</option>{(sum?.cities ?? []).map((x) => <option key={x}>{x}</option>)}</Sel>
           {kind === "customer" && <Sel aria-label="All agents" value={agent} onChange={(e) => setAgent(e.target.value)}><option value="">All agents</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>}
+          {show && <Sel aria-label="Active or archived" value={arch} onChange={(e) => setArch(e.target.value)}><option value="">Active</option><option value="only">Archived</option></Sel>}
           {show && <Sel aria-label="Has balance" value={bal} onChange={(e) => setBal(e.target.value)}><option value="">Has balance</option><option value="1">Has balance only</option></Sel>}
         </div>
         <div className="flex"><Btn kind="secondary" icon="download" onClick={exp}>Export</Btn><button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" /></button></div>
@@ -79,7 +82,7 @@ export function PartyList({ kind }: { kind: PartyKind }) {
           {pg.view.map((p) => (
             <tr key={p.id}>
               <td><input type="checkbox" aria-label="Select row" checked={sel.includes(p.id)} onChange={(e) => setSel(e.target.checked ? [...sel, p.id] : sel.filter((x) => x !== p.id))} /></td>
-              <td className="b"><Link href={`/app/parties/${p.id}`}>{p.name}</Link></td>
+              <td className="b"><Link href={`/app/parties/${p.id}`}>{p.name}</Link>{p.archived && <> <Chip tone="grey">Archived</Chip></>}</td>
               {cells(p).map((v, i) => <td key={i} className={i + 1 >= rightFrom ? "r" : undefined}>{v}</td>)}
               <td><RowMenu items={[...(s.can("parties", "edit") ? [{ label: "Edit", href: `/app/parties/${p.id}/edit` }] : [{ label: "Open", href: `/app/parties/${p.id}` }]), ...(s.can("parties", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop({ id: p.id, name: p.name }) }] : [])]} /></td>
             </tr>

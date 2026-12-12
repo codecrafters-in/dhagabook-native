@@ -214,3 +214,35 @@ describe("party profile, lists and summaries (UI rebuild)", () => {
     expect((await api.call("GET", `${T(t)}/parties/${d.id}/items-bought`, { token: t.token })).body).toEqual([]);
   });
 });
+
+describe("pickers and the one outstanding figure (link-013, stock-004, people-011, people-051)", () => {
+  it("search with nothing typed lists the first parties of that kind, and not archived ones", async () => {
+    const t = await api.newOwner("picker");
+    for (const n of ["Zed Transport", "Alpha Transport"]) await post("/parties", { name: n, kinds: ["transporter"], phone: nextPhone() }, t);
+    await post("/parties", { name: "Some Vendor", kinds: ["vendor"], phone: nextPhone() }, t);
+    const gone = (await post("/parties", { name: "Old Transport", kinds: ["transporter"], phone: nextPhone() }, t)).body as PartyDetail;
+    await api.call("PATCH", `${T(t)}/parties/${gone.id}`, { token: t.token, body: { archived: true } });
+    const r = (await api.call<{ name: string }[]>("GET", `${T(t)}/parties/search?q=&kind=transporter`, { token: t.token })).body;
+    expect(r.map((x) => x.name)).toEqual(["Alpha Transport", "Zed Transport"]);
+    expect((await api.call<{ name: string }[]>("GET", `${T(t)}/parties/search?kind=vendor`, { token: t.token })).body.map((x) => x.name)).toEqual(["Some Vendor"]);
+    expect((await api.call<{ name: string }[]>("GET", `${T(t)}/parties/search?q=zed&kind=transporter`, { token: t.token })).body.map((x) => x.name)).toEqual(["Zed Transport"]);
+  });
+
+  it("archived parties that still owe are counted everywhere with one definition, and the Customers list can show them", async () => {
+    const t = await api.newOwner("outstanding");
+    const live = (await post("/parties", { name: "Live Co", kinds: ["customer"], phone: nextPhone() }, t)).body as PartyDetail;
+    const old = (await post("/parties", { name: "Old Co", kinds: ["customer"], phone: nextPhone() }, t)).body as PartyDetail;
+    await post(`/parties/${live.id}/openings`, { type: "receivable", amount: 1000, billDate: "2026-01-01" }, t);
+    await post(`/parties/${old.id}/openings`, { type: "receivable", amount: 250, billDate: "2026-01-01" }, t);
+    await api.call("PATCH", `${T(t)}/parties/${old.id}`, { token: t.token, body: { archived: true } });
+    const sum = (await api.call<PartySummary>("GET", `${T(t)}/parties/summary?kind=customer`, { token: t.token })).body;
+    expect(sum).toMatchObject({ owed: 1250, owedParties: 2, overdue: 1250, overdueParties: 2, archivedOwed: 250, archivedOwedParties: 1 });
+    const home = (await api.call<{ receivable: number; receivableParties: number; overdue: { amount: number; parties: number } }>("GET", `${T(t)}/reports/dashboard?book=both`, { token: t.token })).body;
+    expect(home).toMatchObject({ receivable: 1250, receivableParties: 2, overdue: { amount: 1250, parties: 2 } });
+    const age = (await api.call<AgeingRow[]>("GET", `${T(t)}/reports/ageing?type=receivable&book=gst`, { token: t.token })).body;
+    if (Array.isArray(age)) expect(age.reduce((a, r) => a + r.total, 0)).toBe(1250);
+    const arch = (await api.call<PartyPage>("GET", `${T(t)}/parties?kind=customer&archived=only`, { token: t.token })).body.items;
+    expect(arch.map((x) => x.name)).toEqual(["Old Co"]);
+    expect((await api.call<PartyPage>("GET", `${T(t)}/parties?kind=customer`, { token: t.token })).body.items.map((x) => x.name)).toEqual(["Live Co"]);
+  });
+});

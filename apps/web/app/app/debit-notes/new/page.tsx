@@ -1,7 +1,7 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
-import type { SalesDoc, SalesDocItem } from "@dhagabook/shared";
+import { roundQty, type SalesDoc, type SalesDocItem } from "@dhagabook/shared";
 import { ApiError, api } from "../../../lib/api";
 import { debitNotes } from "../../../lib/api-purchase";
 import { Area, Btn, Card, Empty, PageHead, Sel, Tbl, SkelBlock } from "../../../components/ds";
@@ -35,7 +35,7 @@ function Form() {
   const pick = (id: string) => debitNotes.get(s.team.id, id).then((b) => { setBill(b); setBq(b.number); setQty({}); setError(undefined); if (b.godownId) setGodown((g) => g || b.godownId!); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load the bill."));
   useEffect(() => { if (preset) void pick(preset); }, [preset]);
 
-  const left = (l: SalesDoc["lines"][number]) => l.qty - (bill?.credited[l.variantId] ?? 0);
+  const left = (l: SalesDoc["lines"][number]) => roundQty(l.qty - (bill?.credited[l.variantId] ?? 0));
   const lines = bill ? bill.lines.map((l) => ({ l, q: qty[l.variantId] ?? 0 })).filter((x) => x.q > 0) : [];
   const amount = lines.reduce((a, { l, q }) => a + (l.taxable / l.qty) * q * (1 + l.taxPct / 100), 0);
 
@@ -63,7 +63,7 @@ function Form() {
             <Tbl min={560} head={[{ label: "Item" }, { label: `Billed${un(bill)}`, right: true }, { label: `Can return${un(bill)}`, right: true }, { label: `Return${un(bill)}`, right: true }]}>
               {bill.lines.map((l) => (
                 <tr key={l.variantId}><td>{l.label}</td><td className="r">{l.qty}</td><td className="r">{left(l)}</td>
-                  <td className="r po-lines"><input className="q" aria-label={`Return quantity of ${l.sku}`} type="number" min={0} max={left(l)} disabled={left(l) === 0} value={qty[l.variantId] ?? 0} onChange={(e) => setQty({ ...qty, [l.variantId]: Math.min(left(l), Math.max(0, Math.floor(Number(e.target.value) || 0))) })} /></td></tr>))}
+                  <td className="r po-lines"><input className="q" aria-label={`Return quantity of ${l.sku}`} type="number" min={0} step="any" inputMode="decimal" max={left(l)} disabled={left(l) === 0} value={qty[l.variantId] ?? 0} onChange={(e) => setQty({ ...qty, [l.variantId]: Math.min(left(l), Math.max(0, roundQty(Number(e.target.value) || 0))) })} /></td></tr>))}
             </Tbl>
             <dl className="po-sum" style={{ marginTop: 16 }}><dt><strong>Debit note value</strong></dt><dd data-testid="total"><strong>{rupee(Math.round(amount * 100) / 100)}</strong></dd></dl>
           </div>

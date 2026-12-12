@@ -18,3 +18,4 @@ export * from "./settings";
 export * from "./reports";
 export * from "./commission";
 export * from "./whatsapp";
+export * from "./qty";

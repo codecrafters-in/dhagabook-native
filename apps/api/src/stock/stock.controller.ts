@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
-import { AdjustSchema, AlertSchema, BundleMoveSchema, BundleSchema, CountLineSchema, CountSchema, CountStartSchema, RollPatchSchema, RollSchema, StockSettingsSchema, TransferSchema } from "@dhagabook/shared";
+import { AdjustSchema, AlertSchema, BundleMoveSchema, BundleSchema, CountLineSchema, CountSchema, CountScanSchema, CountStartSchema, RollPatchSchema, RollSchema, StockSettingsSchema, TransferSchema } from "@dhagabook/shared";
 import { z } from "zod";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
@@ -35,6 +35,9 @@ export class StockController {
   @TenantResource() @Can("stock", "create") @Post("stock/counts") startCount(@Req() r: AuthedRequest, @Body() b: unknown) { return this.stock.startCount(r.auth.userId, parse(CountStartSchema, b)); }
   @TenantResource() @Can("stock", "view") @Get("stock/counts/:cid") countOne(@Param("cid", uuid) id: string) { return this.stock.count_(id); }
   @TenantResource() @Can("stock", "create") @Put("stock/counts/:cid/line") countLine(@Param("cid", uuid) id: string, @Body() b: unknown) { const l = parse(CountLineSchema, b); return this.stock.countLine(id, l.variantId, l.counted); }
+  @TenantResource() @Can("stock", "create") @Post("stock/counts/:cid/scan") @HttpCode(200) countScan(@Param("cid", uuid) id: string, @Body() b: unknown) { return this.stock.scanCount(id, parse(CountScanSchema, b).code); }
+  @TenantResource() @Can("stock", "create") @Post("stock/counts/:cid/discard") @HttpCode(200) countDiscard(@Param("cid", uuid) id: string) { return this.stock.discardCount(id); }
+  @TenantResource() @Can("stock", "create") @Post("stock/counts/:cid/refresh") @HttpCode(200) countRefresh(@Param("cid", uuid) id: string) { return this.stock.refreshCount(id); }
   @TenantResource() @Can("stock", "create") @Post("stock/counts/:cid/post") @HttpCode(200) postCount(@Req() r: AuthedRequest, @Param("cid", uuid) id: string) { return this.stock.postCount(r.auth.userId, id); }
   @TenantResource() @Can("stock", "view") @Get("rolls") rolls(@Query() q: unknown) { const f = parse(RollQuery, q); return this.stock.rolls({ ...f, free: f.free === "1" }); }
   @TenantResource() @Can("stock", "create") @Post("rolls") addRoll(@Req() r: AuthedRequest, @Body() b: unknown) { return this.stock.addRoll(r.auth.userId, parse(RollSchema, b)); }

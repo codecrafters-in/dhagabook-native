@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { computeTotals, type AccountInfo, type MasterItem, type SalesItem } from "@dhagabook/shared";
+import { computeTotals, roundQty, type AccountInfo, type MasterItem, type SalesItem } from "@dhagabook/shared";
 import { ApiError, imgSrc, parties, payments, sales, settings } from "../../lib/api";
 import { Btn, Card, Empty, Ico, PageHead, SearchBox, Swatch, SkelBlock } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
@@ -9,6 +9,7 @@ import { rs, rs2 } from "../../components/sales-bits";
 import { Modal } from "../../components/acct-ui";
 import { useSession } from "../session";
 import { unitOf } from "../../lib/catalog";
+import { QtyInput } from "../../components/qty-input";
 
 interface Row { item: SalesItem; qty: number }
 /** One card per design: the colours and sizes of Anarkali are options inside it, not separate cards. */
@@ -25,9 +26,8 @@ const group = (l: SalesItem[]): Design[] => {
 };
 const per = (l: SalesItem[]) => { const u = unitOf(l); return u ? ` per ${u}` : ""; };
 type Method = "Cash" | "UPI" | "Card";
-const r4 = (n: number) => Math.round((n + Number.EPSILON) * 10000) / 10000;
 
-/** Counter billing: tap a product to add one, set the quantity, take payment. The price on a tile includes GST. */
+/** Counter billing: tap a product to add one, set the quantity, take payment. Prices are before GST and GST is added on top, exactly as on an invoice. */
 export default function Pos() {
   const s = useSession();
   const r = useRouter();
@@ -62,7 +62,7 @@ export default function Pos() {
   }, [dq, cat, s.team.id]);
 
   const add = (i: SalesItem) => setRows((c) => (c.some((x) => x.item.variantId === i.variantId) ? c.map((x) => (x.item.variantId === i.variantId ? { ...x, qty: x.qty + 1 } : x)) : [...c, { item: i, qty: 1 }]));
-  const lines = rows.map((x) => ({ qty: x.qty, rate: r4(x.item.rate / (1 + x.item.taxPct / 100)), taxPct: x.item.taxPct }));
+  const lines = rows.map((x) => ({ qty: x.qty, rate: x.item.rate, taxPct: x.item.taxPct }));
   const t = useMemo(() => computeTotals(lines, { book: "gst", intra: true }), [rows]);
   const rateTxt = [...new Set(rows.map((x) => x.item.taxPct))];
   const account = accounts.find((a) => (method === "Cash" ? a.kind === "cash" : a.kind === "bank")) ?? accounts[0];
@@ -119,10 +119,10 @@ export default function Pos() {
             <div className="tw"><table className="tb" style={{ minWidth: 0 }}><thead><tr><th>Item</th><th className="r">Qty</th><th className="r">Amount</th><th /></tr></thead><tbody>
               {rows.length === 0 ? <tr><td colSpan={4}><Empty>Tap a product to add it.</Empty></td></tr> : rows.map((x) => (
                 <tr key={x.item.variantId}><td>{x.item.name}<br /><small className="muted">{x.item.colour}</small></td>
-                  <td className="r"><input aria-label={`Quantity of ${x.item.name} ${x.item.colour}`} type="number" min={0.1} step="any" inputMode="decimal" value={x.qty} style={{ width: 64, minHeight: 36, textAlign: "end" }} onChange={(e) => setRows(rows.map((y) => (y === x ? { ...y, qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) } : y)))} /></td>
+                  <td className="r"><QtyInput aria-label={`Quantity of ${x.item.name} ${x.item.colour}`} value={x.qty} style={{ width: 72, minHeight: 36, textAlign: "end" }} onChange={(qty) => setRows((r) => r.map((y) => (y.item.variantId === x.item.variantId ? { ...y, qty } : y)))} /></td>
                   <td className="r">{rs2(x.qty * x.item.rate)}</td><td><button type="button" className="iconbtn" aria-label={`Remove ${x.item.name} ${x.item.colour}`} onClick={() => setRows(rows.filter((y) => y !== x))}><Ico n="close" size={16} /></button></td></tr>))}
             </tbody></table></div>
-            <div className="sl-rows"><div className="tr"><span>GST {rateTxt.length === 1 ? `${rateTxt[0]}% ` : ""}included</span><strong>{rs2(t.tax)}</strong></div><div className="tr"><strong>To pay</strong><strong data-testid="total" style={{ fontSize: 24 }}>{rs(t.total)}</strong></div></div>
+            <div className="sl-rows"><div className="tr"><span>Items (before GST)</span><strong>{rs2(t.subtotal)}</strong></div><div className="tr"><span>GST {rateTxt.length === 1 ? `${rateTxt[0]}% ` : ""}added on top</span><strong>{rs2(t.tax)}</strong></div><div className="tr"><strong>To pay</strong><strong data-testid="total" style={{ fontSize: 24 }}>{rs(t.total)}</strong></div></div>
             <div className="sl-pay" role="group" aria-label="Payment method">{(["Cash", "UPI", "Card"] as Method[]).map((m) => <button type="button" key={m} className={`btn ${method === m ? "primary" : "secondary"}`} aria-pressed={method === m} onClick={() => setMethod(m)}>{m}</button>)}</div>
             {!account && s.can("payments", "create") && <p className="muted" style={{ margin: 0, fontSize: 12 }}>No cash or bank account yet, so the bill is saved without a receipt.</p>}
             <Btn kind="soft" icon="print" block busy={busy} disabled={!rows.length || !walkin || !s.can("sales", "create")} onClick={() => void pay()}>Print receipt</Btn>
@@ -144,7 +144,7 @@ function OptionPicker({ d, have, onClose, onApply }: { d: Design; have: Row[]; o
   // The card list is capped, so ask for every option of this design.
   useEffect(() => { void sales.items(s.team.id, d.designNo || d.name).then((all) => { const mine = all.filter((i) => (i.designNo || i.name) === d.key); if (mine.length > d.items.length) setItems(mine); }, () => undefined); }, [s.team.id, d]);
   const shown = items.filter((i) => !find.trim() || `${i.colour} ${i.size}`.toLowerCase().includes(find.trim().toLowerCase()));
-  const set = (id: string, n: number) => setQty((c) => ({ ...c, [id]: Math.max(0, n) }));
+  const set = (id: string, n: number) => setQty((c) => ({ ...c, [id]: Math.max(0, roundQty(n)) }));
   const total = Object.values(qty).reduce((a, n) => a + (n > 0 ? 1 : 0), 0);
   return (
     <Modal title={d.name} wide onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn disabled={total === 0} onClick={() => onApply(items.filter((i) => (qty[i.variantId] ?? 0) > 0).map((i) => ({ item: i, qty: qty[i.variantId]! })))}>Add {total || ""} {total === 1 ? "option" : "options"} to bill</Btn></>}>
@@ -157,7 +157,7 @@ function OptionPicker({ d, have, onClose, onApply }: { d: Design; have: Row[]; o
             <span className="ol-name"><b>{[i.colour, i.size].filter(Boolean).join(" · ") || i.sku}</b><small>{rs(i.rate)}{per([i])} · {i.stock > 0 ? `${i.stock} in stock` : "Out of stock"}</small></span>
             <span className="stepper">
               <button type="button" aria-label={`Less ${i.colour} ${i.size}`} onClick={() => set(i.variantId, (qty[i.variantId] ?? 0) - 1)} disabled={(qty[i.variantId] ?? 0) === 0}>−</button>
-              <input aria-label={`Metres of ${i.colour} ${i.size}`} type="number" min={0} inputMode="decimal" value={qty[i.variantId] ?? 0} onChange={(e) => set(i.variantId, Number(e.target.value) || 0)} />
+              <input aria-label={`Metres of ${i.colour} ${i.size}`} type="number" min={0} step="any" inputMode="decimal" value={qty[i.variantId] ?? 0} onChange={(e) => set(i.variantId, Number(e.target.value) || 0)} />
               <button type="button" aria-label={`More ${i.colour} ${i.size}`} onClick={() => set(i.variantId, (qty[i.variantId] ?? 0) + 1)}>+</button>
             </span>
           </li>))}

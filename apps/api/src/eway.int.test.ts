@@ -105,6 +105,8 @@ describe("e-way bill per invoice, pending until generated", () => {
     // cancelled invoice
     const d2 = await invoice(buyer, [{ variantId: v1, qty: 1, rate: 100, taxPct: 5 }]); const e2 = await make(d2);
     expect((await call("POST", `/sales/docs/${d2}/cancel`, { reason: "wrong customer" })).status).toBe(200);
+    expect((await get(e2)).body).toMatchObject({ status: "cancelled", cancelRemarks: "Invoice cancelled" });   // the pending bill goes with its invoice
+    expect((await call("POST", `/e-way-bills/${e2}/reset`)).status).toBe(200);                                    // reset to pending: it still cannot be generated
     expect(await texts(e2)).toContain("An e-way bill cannot be generated for a cancelled invoice.");
     // company GSTIN
     expect((await call("PUT", "/company", { legalName: "Aura Textiles", gstin: "", address: "12 Ring Road", city: "Mumbai", state: "Maharashtra", pincode: "400003" })).status).toBe(200);
@@ -214,5 +216,71 @@ describe("Part A JSON (checked against Odoo's payload, see eway-core.test.ts)", 
     const r = await call("GET", `/e-way-bills/part-a?ids=${intra},${e}`);
     expect(r.status).toBe(400);
     expect(r.body.message).toContain("state is required");
+  });
+});
+
+describe("after generating: Part B (vehicle change), extend validity, history, vehicle format, and invoice cancel", () => {
+  let doc: string, id: string;
+  const edit = (b: object) => call("PATCH", `/e-way-bills/${id}`, b);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const plus = (n: number) => new Date(Date.parse(today) + n * 86_400_000).toISOString().slice(0, 10);
+  beforeAll(async () => {
+    const buyer = await party("Part B Buyer", { gstin: gstin("27AAACP1234A1Z"), stateCode: "27", city: "Pune", address: "5 Market Road", pincode: "411001" });
+    doc = await invoice(buyer, [{ variantId: v1, qty: 10, rate: 1000, taxPct: 12 }]);
+    id = await make(doc);
+  });
+  it("a vehicle number must look like GJ05AB1234 (spaces and case are fine)", async () => {
+    for (const bad of ["MH12AB1", "ABC", "1234", "GJ-5-ZZZZZ-12"]) expect((await edit({ vehicleNo: bad })).status).toBe(400);
+    expect((await edit({ vehicleNo: "gj 05-ab 1234", distanceKm: 300 })).status).toBe(200);
+    expect((await get(id)).body.vehicleNo).toBe("GJ05AB1234");
+    expect((await edit({ vehicleNo: "22BH1234AB" })).status).toBe(200);
+    expect((await edit({ vehicleNo: "GJ05AB1234" })).status).toBe(200);
+  });
+  it("valid upto must fit the distance: 300 km is 2 days at most", async () => {
+    const gen = (validTill: string) => call("POST", `/e-way-bills/${id}/number`, { billNo: "291005559999", ewayDate: today, validTill });
+    expect((await gen(plus(5))).status).toBe(400);
+    expect((await call("POST", `/e-way-bills/${id}/number`, { billNo: "291005559999", ewayDate: plus(3), validTill: plus(4) })).status).toBe(400);   // future date
+    expect((await gen(plus(2))).status).toBe(200);
+  });
+  it("Part B can be changed after generating, with a dated history; a pending bill has no Part B action", async () => {
+    expect((await call("POST", `/e-way-bills/${id}/part-b`, { vehicleNo: "bad", reason: 1 })).status).toBe(400);
+    expect((await call("POST", `/e-way-bills/${id}/part-b`, { vehicleNo: "GJ05AB1234", reason: 9 })).status).toBe(400);
+    expect((await call("POST", `/e-way-bills/${id}/part-b`, { vehicleNo: "MH 12 CD 4321", reason: 1, remarks: "Truck broke down" }, staff)).status).toBe(403);
+    expect((await call("POST", `/e-way-bills/${id}/part-b`, { vehicleNo: "MH 12 CD 4321", reason: 1, remarks: "Truck broke down" })).status).toBe(200);
+    const d = (await get(id)).body;
+    expect(d.vehicleNo).toBe("MH12CD4321");
+    expect(d.history).toHaveLength(1);
+    expect(d.history[0]).toMatchObject({ kind: "part_b", vehicleNo: "MH12CD4321", reason: 1, remarks: "Truck broke down" });
+    const fresh = await make(await invoice(await party("Pending Buyer", { gstin: gstin("27AAACQ1234A1Z"), stateCode: "27", city: "Pune", address: "5 Market Road", pincode: "411001" }), [{ variantId: v1, qty: 1, rate: 100, taxPct: 12 }]));
+    expect((await call("POST", `/e-way-bills/${fresh}/part-b`, { vehicleNo: "MH12CD4321", reason: 4 })).status).toBe(400);
+    expect((await call("POST", `/e-way-bills/${fresh}/extend`, { validTill: plus(3), remainingKm: 200, fromPlace: "Surat", reason: 5 })).status).toBe(400);
+    expect((await call("POST", `/e-way-bills/${id}/part-b`, { vehicleNo: "MH12CD4321", reason: 1 }, other)).status).toBe(404);
+  });
+  it("validity can be extended: later than now, not past, within the remaining distance; each change is recorded", async () => {
+    const ext = (b: object) => call("POST", `/e-way-bills/${id}/extend`, { remainingKm: 200, fromPlace: "Vapi", reason: 1, ...b });
+    expect((await ext({ validTill: plus(1) })).status).toBe(400);            // not later than the current valid-upto (today + 2)
+    expect((await ext({ validTill: plus(-1) })).status).toBe(400);
+    expect((await ext({ validTill: plus(6) })).status).toBe(400);            // 200 km allows 1 day from today
+    expect((await ext({ validTill: plus(3), fromPlace: "" })).status).toBe(400);
+    expect((await ext({ validTill: plus(1), remainingKm: 400 })).status).toBe(400);   // still not later than the current valid-upto
+    expect((await ext({ validTill: plus(3), remainingKm: 600 })).status).toBe(200);   // 600 km = 3 days from today
+    const d = (await get(id)).body;
+    expect(d.validTill?.startsWith(plus(3))).toBe(true);
+    expect(d.history.map((h) => h.kind)).toEqual(["part_b", "extend"]);
+    expect(d.history[1]).toMatchObject({ fromPlace: "Vapi", distanceKm: 600, reason: 1 });
+  });
+  it("cancelling the invoice is blocked while its e-way bill is generated, then cancels a pending one automatically", async () => {
+    const chk = (await call("GET", `/sales/docs/${doc}/delete-check`)).body;
+    expect(chk.blockers[0].text).toMatch(/e-Way bill 291005559999 is still generated/);
+    expect(chk.blockers[0].text).toMatch(/24 hours/);
+    expect((await call("POST", `/sales/docs/${doc}/cancel`, { reason: "Wrong party" })).status).toBe(409);
+    expect((await call("POST", `/e-way-bills/${id}/cancel`, { reason: 3, remarks: "Order cancelled" })).status).toBe(200);
+    expect((await call("POST", `/sales/docs/${doc}/cancel`, { reason: "Wrong party" })).status).toBe(200);
+    // a pending bill is cancelled together with its invoice
+    const d2 = await invoice(await party("Pending Buyer 2", { gstin: gstin("27AAACR1234A1Z"), stateCode: "27", city: "Pune", address: "5 Market Road", pincode: "411001" }), [{ variantId: v1, qty: 1, rate: 100, taxPct: 12 }]);
+    const e2 = await make(d2);
+    expect((await call("GET", `/sales/docs/${d2}/delete-check`)).body.notes.join(" ")).toMatch(/pending e-way bill/);
+    expect((await call("POST", `/sales/docs/${d2}/cancel`, { reason: "Duplicate" })).status).toBe(200);
+    expect((await get(e2)).body).toMatchObject({ status: "cancelled", cancelRemarks: "Invoice cancelled" });
   });
 });
