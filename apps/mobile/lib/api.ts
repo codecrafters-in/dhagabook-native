@@ -114,6 +114,8 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
     login: async (email: string, password: string, device = "mobile") => settle(await request<TokenPair>("POST", "/auth/login", { email, password, device }, undefined, false)),
     requestOtp: (email: string) => request<void>("POST", "/auth/otp/request", { email }, undefined, false),
     verifyOtp: async (email: string, code: string, device = "mobile") => settle(await request<TokenPair>("POST", "/auth/otp/verify", { email, code, device }, undefined, false)),
+    forgotPassword: (email: string) => request<void>("POST", "/auth/forgot-password", { email }, undefined, false),
+    resetPassword: (email: string, code: string, newPassword: string) => request<void>("POST", "/auth/reset-password", { email, code, newPassword }, undefined, false),
     async logout() {
       try { await request<void>("POST", "/auth/logout"); } catch { /* already signed out */ }
       teamId = null;
@@ -125,6 +127,8 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
     get: async <T>(path: string, q?: Query) => request<T>("GET", (await team(path)) + queryString(q)),
     post: async <T>(path: string, body?: unknown, idempotencyKey?: string) => request<T>("POST", await team(path), body ?? {}, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined),
     put: async <T>(path: string, body: unknown) => request<T>("PUT", await team(path), body),
+    patch: async <T>(path: string, body: unknown) => request<T>("PATCH", await team(path), body),
+    del: async <T = void>(path: string) => request<T>("DELETE", await team(path)),
     /** Make another company the active one. */
     async switchTeam(id: string): Promise<Me> {
       await adopt(await request<TokenPair>("POST", `/teams/${id}/switch`));

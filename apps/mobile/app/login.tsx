@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { router } from "expo-router";
 import { api } from "../lib/client";
-import { Button, Field, Note, Screen, Txt, t } from "../lib/ui";
+import { loginError } from "../lib/errors";
+import { Button, Field, Note, PasswordField, Screen, Txt, t } from "../lib/ui";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -10,14 +11,16 @@ export default function Login() {
   const [usePassword, setUsePassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const e = email.trim().toLowerCase();
+  const emailOk = /^\S+@\S+\.\S+$/.test(e);
 
   async function submit() {
+    if (!emailOk) return setError("Enter a full email address, like name@shop.com.");
     setBusy(true); setError("");
     try {
-      const e = email.trim().toLowerCase();
       if (usePassword) { await api.login(e, password); router.replace("/home"); }
       else { await api.requestOtp(e); router.push({ pathname: "/otp", params: { email: e } }); }
-    } catch (x) { setError((x as Error).message); } finally { setBusy(false); }
+    } catch (x) { setError(loginError(x)); } finally { setBusy(false); }
   }
 
   return (
@@ -26,15 +29,20 @@ export default function Login() {
         <Txt size={26} weight="700">Welcome to Dhagabook</Txt>
         <Txt tone={t.muted}>Sign in to open your business</Txt>
       </View>
-      <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoComplete="email" />
-      {usePassword ? <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" /> : null}
+      <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoComplete="email" textContentType="emailAddress" autoCorrect={false} returnKeyType={usePassword ? "next" : "go"} onSubmitEditing={usePassword ? undefined : () => void submit()} />
+      {usePassword ? <PasswordField value={password} onChangeText={setPassword} autoComplete="current-password" textContentType="password" returnKeyType="go" onSubmitEditing={() => void submit()} /> : null}
       {error ? <Note bad>{error}</Note> : null}
-      <Button label={usePassword ? "Sign in" : "Get OTP"} onPress={submit} busy={busy} disabled={!email.includes("@") || (usePassword && !password)} />
+      <Button label={usePassword ? "Sign in" : "Get OTP"} onPress={() => void submit()} busy={busy} disabled={!email.includes("@") || (usePassword && !password)} />
+      {usePassword ? (
+        <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/forgot", params: { email: e } })} style={{ alignItems: "center", minHeight: 44, justifyContent: "center" }}>
+          <Txt weight="600" tone={t.primary}>Forgot password?</Txt>
+        </Pressable>
+      ) : null}
       <Txt tone={t.muted} style={{ textAlign: "center" }}>or</Txt>
-      <Pressable onPress={() => setUsePassword(!usePassword)} style={{ alignItems: "center", minHeight: 44, justifyContent: "center" }}>
+      <Pressable onPress={() => { setUsePassword(!usePassword); setError(""); }} style={{ alignItems: "center", minHeight: 44, justifyContent: "center" }}>
         <Txt weight="600" tone={t.primary}>{usePassword ? "Use a code instead" : "Use email and password"}</Txt>
       </Pressable>
-      <Note>Your company opens right after sign in.</Note>
+      <Note>You stay signed in on this phone until you sign out.</Note>
       <Note>Need help? Call your Dhagabook contact.</Note>
     </Screen>
   );

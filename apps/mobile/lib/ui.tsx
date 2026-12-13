@@ -1,5 +1,6 @@
 import { Children, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
+import { useState } from "react";
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, type Href } from "expo-router";
 import { color, radius } from "@dhagabook/ui";
@@ -22,7 +23,7 @@ const s = StyleSheet.create({
   icon: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: radius.lg },
   card: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: radius.xl, padding: 14, gap: 10 },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 60, paddingVertical: 8, borderTopWidth: 1, borderTopColor: t.line },
-  chip: { paddingHorizontal: 14, minHeight: 36, borderRadius: radius.pill, alignItems: "center", justifyContent: "center", borderWidth: 1 },
+  chip: { paddingHorizontal: 14, minHeight: 40, borderRadius: radius.pill, alignItems: "center", justifyContent: "center", borderWidth: 1 },
   btn: { minHeight: 48, borderRadius: radius.lg, alignItems: "center", justifyContent: "center", paddingHorizontal: 18, flexDirection: "row", gap: 8 },
   input: { minHeight: 48, borderRadius: radius.lg, borderWidth: 1, borderColor: t.line, backgroundColor: t.surface, paddingHorizontal: 14, fontSize: 15, color: t.ink },
   nav: { flexDirection: "row", backgroundColor: t.surface, borderTopWidth: 1, borderTopColor: t.line, paddingTop: 6, paddingBottom: 10, paddingHorizontal: 4 },
@@ -40,17 +41,25 @@ export function Txt({ children, size = 14, weight = "400", tone = t.ink, style }
 const NAV = [["Home", "/home", "⌂"], ["Sell", "/invoices", "▤"], ["Stock", "/catalog", "▣"], ["Parties", "/parties", "☺"], ["More", "/menu", "≡"]] as const;
 export type Tab = (typeof NAV)[number][0];
 
-export function Screen({ children, tab, fab, scroll = true, title, back, right, bottom }: {
+export interface SelectState { count: number; total: number; onClose: () => void; onAll: () => void }
+
+export function Screen({ children, tab, fab, scroll = true, title, back, right, bottom, refresh, select }: {
   children: ReactNode; tab?: Tab; fab?: { label: string; href: string }; scroll?: boolean;
   title?: string; back?: string; right?: ReactNode; bottom?: ReactNode;
+  /** Pull down to reload this data. */ refresh?: Loaded<unknown>;
+  /** Set while rows are being selected: replaces the header and hides the tab bar and the add button. */ select?: SelectState;
 }) {
+  const picking = !!select && select.count > 0;
   return (
     <SafeAreaView style={s.screen} edges={["top", "bottom"]}>
-      {title ? <Header title={title} back={back} right={right} /> : null}
-      {scroll ? <ScrollView contentContainerStyle={[s.body, fab ? { paddingBottom: 96 } : null]} keyboardShouldPersistTaps="handled">{children}</ScrollView> : <View style={[s.body, { flex: 1 }]}>{children}</View>}
-      {fab ? <Pressable accessibilityRole="button" style={s.fab} onPress={() => go(fab.href)}><Text style={{ color: t.primaryOnColor, fontWeight: "700", fontSize: 15 }}>+ {fab.label}</Text></Pressable> : null}
+      {picking ? <SelectHeader {...select} /> : title ? <Header title={title} back={back} right={right} /> : null}
+      {scroll ? (
+        <ScrollView contentContainerStyle={[s.body, fab && !picking ? { paddingBottom: 96 } : null]} keyboardShouldPersistTaps="handled"
+          refreshControl={refresh ? <RefreshControl refreshing={refresh.loading && refresh.data !== null} onRefresh={refresh.reload} tintColor={t.primary} /> : undefined}>{children}</ScrollView>
+      ) : <View style={[s.body, { flex: 1 }]}>{children}</View>}
+      {fab && !picking ? <Pressable accessibilityRole="button" style={s.fab} onPress={() => go(fab.href)}><Text style={{ color: t.primaryOnColor, fontWeight: "700", fontSize: 15 }}>+ {fab.label}</Text></Pressable> : null}
       {bottom}
-      {tab ? (
+      {tab && !picking ? (
         <View style={s.nav}>
           {NAV.map(([label, href, glyph]) => (
             <Pressable key={label} accessibilityRole="tab" style={s.navItem} onPress={() => router.replace(href as Href)}>
@@ -64,6 +73,21 @@ export function Screen({ children, tab, fab, scroll = true, title, back, right, 
       ) : null}
     </SafeAreaView>
   );
+}
+
+function SelectHeader({ count, total, onClose, onAll }: SelectState) {
+  return (
+    <View style={s.header}>
+      <Pressable accessibilityLabel="Clear selection" style={s.icon} onPress={onClose}><Text style={{ fontSize: 20, color: t.ink }}>✕</Text></Pressable>
+      <Text style={s.title} numberOfLines={1}>{count} selected</Text>
+      <Pressable accessibilityRole="button" style={[s.icon, { width: "auto", paddingHorizontal: 10 }]} onPress={onAll}><Txt size={14} weight="700" tone={t.primary}>{count >= total ? "Select none" : "Select all"}</Txt></Pressable>
+    </View>
+  );
+}
+
+/** Bottom bar with the actions for the selected rows (sits above the keyboard-free bottom edge). */
+export function ActionBar({ children }: { children: ReactNode }) {
+  return <View style={{ flexDirection: "row", gap: 10, padding: 12, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>{Children.toArray(children).map((c, i) => <View key={i} style={{ flex: 1 }}>{c}</View>)}</View>;
 }
 
 function Header({ title, back, right }: { title: string; back?: string; right?: ReactNode }) {
@@ -87,12 +111,15 @@ export const Card = ({ children, title, action }: { children: ReactNode; title?:
   </View>
 );
 
-export function Row({ title, sub, right, rightSub, href, onPress, lead, first }: {
+export function Row({ title, sub, right, rightSub, href, onPress, lead, first, onLongPress, selecting, selected }: {
   title: string; sub?: string; right?: ReactNode; rightSub?: string; href?: string; onPress?: () => void; lead?: ReactNode; first?: boolean;
+  /** Long press to start selecting; while `selecting`, a tap calls onPress to toggle and a checkbox shows. */ onLongPress?: () => void; selecting?: boolean; selected?: boolean;
 }) {
   const press = onPress ?? (href ? () => go(href) : undefined);
   return (
-    <Pressable disabled={!press} onPress={press} style={[s.row, first ? { borderTopWidth: 0 } : null]}>
+    <Pressable disabled={!press} onPress={press} onLongPress={onLongPress} delayLongPress={350} accessibilityState={selecting ? { selected: !!selected } : undefined}
+      style={[s.row, first ? { borderTopWidth: 0 } : null, selected ? { backgroundColor: t.primaryTint } : null]}>
+      {selecting ? <View style={{ width: 24, height: 24, borderRadius: 7, borderWidth: 2, borderColor: selected ? t.primary : t.muted, backgroundColor: selected ? t.primary : "transparent", alignItems: "center", justifyContent: "center" }}>{selected ? <Text style={{ color: t.primaryOnColor, fontSize: 14, fontWeight: "700" }}>✓</Text> : null}</View> : null}
       {lead}
       <View style={{ flex: 1, gap: 2 }}>
         <Txt size={15} weight="600">{title}</Txt>
@@ -102,7 +129,7 @@ export function Row({ title, sub, right, rightSub, href, onPress, lead, first }:
         {typeof right === "string" ? <Txt size={14} weight="600">{right}</Txt> : right}
         {rightSub ? <Txt size={12} tone={t.muted}>{rightSub}</Txt> : null}
       </View>
-      {href && right === undefined ? <Text style={{ color: t.muted, fontSize: 18 }}>›</Text> : null}
+      {href && right === undefined && !selecting ? <Text style={{ color: t.muted, fontSize: 18 }}>›</Text> : null}
     </Pressable>
   );
 }
@@ -126,13 +153,14 @@ export function Chips<V extends string>({ items, value, onChange }: { items: { v
   );
 }
 
-export function Button({ label, onPress, kind = "primary", busy, disabled }: { label: string; onPress: () => void; kind?: "primary" | "ghost"; busy?: boolean; disabled?: boolean }) {
+export function Button({ label, onPress, kind = "primary", busy, disabled }: { label: string; onPress: () => void; kind?: "primary" | "ghost" | "danger"; busy?: boolean; disabled?: boolean }) {
   const primary = kind === "primary";
+  const danger = kind === "danger";
   return (
     <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={onPress}
-      style={[s.btn, primary ? { backgroundColor: t.primary } : { backgroundColor: t.surface, borderWidth: 1, borderColor: t.line }, disabled ? { opacity: 0.5 } : null]}>
+      style={[s.btn, primary ? { backgroundColor: t.primary } : danger ? { backgroundColor: t.surface, borderWidth: 1, borderColor: t.alert } : { backgroundColor: t.surface, borderWidth: 1, borderColor: t.line }, disabled ? { opacity: 0.5 } : null]}>
       {busy ? <ActivityIndicator color={primary ? t.primaryOnColor : t.primary} /> : null}
-      <Text style={{ fontSize: 15, fontWeight: "700", color: primary ? t.primaryOnColor : t.primary }}>{label}</Text>
+      <Text style={{ fontSize: 15, fontWeight: "700", color: primary ? t.primaryOnColor : danger ? t.alert : t.primary }}>{label}</Text>
     </Pressable>
   );
 }
@@ -142,6 +170,22 @@ export function Field({ label, ...props }: { label?: string } & TextInputProps) 
     <View style={{ gap: 6 }}>
       {label ? <Txt size={13} weight="600" tone={t.muted}>{label}</Txt> : null}
       <TextInput placeholderTextColor={t.muted} autoCapitalize="none" {...props} style={[s.input, props.style]} />
+    </View>
+  );
+}
+
+/** Password box with a Show / Hide toggle. */
+export function PasswordField({ label = "Password", ...props }: { label?: string } & TextInputProps) {
+  const [show, setShow] = useState(false);
+  return (
+    <View style={{ gap: 6 }}>
+      <Txt size={13} weight="600" tone={t.muted}>{label}</Txt>
+      <View>
+        <TextInput placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} {...props} secureTextEntry={!show} style={[s.input, { paddingRight: 70 }, props.style]} />
+        <Pressable accessibilityRole="button" accessibilityLabel={show ? "Hide password" : "Show password"} onPress={() => setShow(!show)} style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 66, alignItems: "center", justifyContent: "center" }}>
+          <Txt size={13} weight="700" tone={t.primary}>{show ? "Hide" : "Show"}</Txt>
+        </Pressable>
+      </View>
     </View>
   );
 }

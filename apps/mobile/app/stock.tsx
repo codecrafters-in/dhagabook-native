@@ -10,7 +10,7 @@ export default function Stock() {
     return { kpis: all.kpis, low: low.items };
   });
   return (
-    <Screen title="Stock summary" back="/menu">
+    <Screen title="Stock summary" back="/menu" refresh={load}>
       <Async load={load}>{({ kpis, low }) => (
         <>
           <Card>

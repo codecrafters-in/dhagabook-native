@@ -26,7 +26,7 @@ export default function Attendance() {
     } catch (x) { setMsg((x as Error).message); } finally { setBusy(false); }
   }
   return (
-    <Screen title="Attendance" back="/menu">
+    <Screen title="Attendance" back="/menu" refresh={load}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <Pressable accessibilityLabel="Previous day" style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }} onPress={() => { setMarks({}); setToday(addDays(today, -1)); }}><Txt size={22}>‹</Txt></Pressable>
         <Txt weight="600">{today === TODAY ? "Today, " : ""}{shortDate(today, true)}</Txt>

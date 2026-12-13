@@ -16,8 +16,8 @@ export default function Purchases() {
   const list = useLoad(() => api.get<SalesDocPage>("/purchase/docs", { q: dq, pay: f === "all" ? undefined : f, limit: 50 }), [f, dq]);
   const fab = { label: "New purchase", href: "/quick-sale?kind=bill" };
   return (
-    <Screen title="Purchases" back="/menu" fab={fab}>
-      <Field value={q} onChangeText={setQ} placeholder="Search vendor or bill no." />
+    <Screen title="Purchases" back="/menu" fab={fab} refresh={list}>
+      <Field value={q} onChangeText={setQ} placeholder="Search vendor or bill no." returnKeyType="search" />
       <Chips value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "unpaid", label: "To pay" }, { value: "paid", label: "Paid" }]} />
       <Async load={list}>{(p) => p.items.length === 0 ? <Empty title={dq || f !== "all" ? "No bills found" : "No purchase bills yet"} hint={dq || f !== "all" ? "Try another search or filter." : "Record what you bought from a vendor."} action={dq || f !== "all" ? undefined : fab} /> : (
         <>{p.items.map((d, i) => {

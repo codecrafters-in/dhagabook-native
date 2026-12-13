@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { api } from "../lib/client";
+import { otpError, loginError } from "../lib/errors";
 import { Button, Note, Screen, Txt, t } from "../lib/ui";
 
 export default function Otp() {
@@ -20,10 +21,10 @@ export default function Otp() {
 
   async function verify() {
     setBusy(true); setError("");
-    try { await api.verifyOtp(email, code); router.replace("/home"); } catch (x) { setError((x as Error).message); } finally { setBusy(false); }
+    try { await api.verifyOtp(email, code); router.replace("/home"); } catch (x) { setError(otpError(x)); } finally { setBusy(false); }
   }
   async function resend() {
-    try { await api.requestOtp(email); setLeft(30); } catch (x) { setError((x as Error).message); }
+    try { await api.requestOtp(email); setLeft(30); } catch (x) { setError(loginError(x)); }
   }
 
   return (

@@ -23,7 +23,26 @@ export function addDays(iso: string, n: number): string {
 }
 
 /** Invoice status word for lists. */
-export const docStatus = (d: { status: string; outstanding: number }): "Draft" | "Unpaid" | "Paid" => (d.status === "draft" ? "Draft" : d.outstanding > 0 ? "Unpaid" : "Paid");
+export const docStatus = (d: { status: string; outstanding: number }): "Draft" | "Unpaid" | "Paid" | "Cancelled" => (d.status === "cancelled" ? "Cancelled" : d.status === "draft" ? "Draft" : d.outstanding > 0 ? "Unpaid" : "Paid");
+
+export type ChipTone = "muted" | "good" | "warn";
+/** Status chip for any sales document: quotes are Open/Won/Expired, orders show where they are, invoices Paid/Unpaid. */
+export function docChip(d: { kind: string; status: string; outstanding: number; fulfil?: string; validTill?: string | null }, today: string): { label: string; tone: ChipTone } {
+  if (d.status === "cancelled") return { label: "Cancelled", tone: "muted" };
+  if (d.kind === "quotation") {
+    if (d.status === "converted") return { label: "Won", tone: "good" };
+    return d.validTill && d.validTill < today ? { label: "Expired", tone: "warn" } : { label: "Open", tone: "muted" };
+  }
+  if (d.kind === "order") {
+    const f = d.fulfil ?? "to_pack";
+    return f === "delivered" ? { label: "Delivered", tone: "good" } : f === "ready" ? { label: "Ready", tone: "muted" } : { label: "To pack", tone: "warn" };
+  }
+  const st = docStatus(d);
+  return { label: st, tone: st === "Paid" ? "good" : st === "Unpaid" ? "warn" : "muted" };
+}
+
+/** WhatsApp / share text for a pending amount, used by single and bulk reminders. */
+export const reminderText = (name: string, amount: number, rupees: (n: number) => string): string => `Hello ${name}, a gentle reminder: ${rupees(amount)} is pending. Thank you.`;
 
 /** The web print page for a document, opened in the phone's browser (the owner is already signed in there). */
 export const printUrl = (webBase: string, id: string): string => `${webBase.replace(/\/$/, "")}/app/invoices/${id}/print`;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addLine, cartTotals, clearCart, getCart, removeLine, setParty, startCart } from "./cart";
+import { addLine, cartTotals, clearCart, getCart, isSalesDoc, removeLine, setKind, setParty, startCart } from "./cart";
 
 describe("cart totals", () => {
   it("adds GST and rounds the total", () => {
@@ -28,6 +28,18 @@ describe("cart kind", () => {
     startCart("bill");
     expect(getCart().party).toBeNull();
     expect(getCart().kind).toBe("bill");
+    clearCart();
+  });
+});
+
+describe("quote and order", () => {
+  it("setKind keeps customer and items", () => {
+    clearCart();
+    setParty({ id: "p", name: "P" });
+    setKind("quotation");
+    expect(getCart().kind).toBe("quotation");
+    expect(getCart().party?.id).toBe("p");
+    expect(isSalesDoc("quotation") && isSalesDoc("order") && !isSalesDoc("invoice") && !isSalesDoc("bill")).toBe(true);
     clearCart();
   });
 });

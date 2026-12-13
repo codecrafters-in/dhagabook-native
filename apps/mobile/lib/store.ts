@@ -19,3 +19,11 @@ export function persistentStore(): TokenStore {
     },
   };
 }
+
+/** Small device-only values (like which alerts were read). SecureStore on phones, localStorage on web. */
+export async function kvGet(key: string): Promise<string | null> {
+  try { return Platform.OS === "web" ? (globalThis.localStorage?.getItem(key) ?? null) : await SecureStore.getItemAsync(key); } catch { return null; }
+}
+export async function kvSet(key: string, value: string): Promise<void> {
+  try { if (Platform.OS === "web") globalThis.localStorage?.setItem(key, value); else await SecureStore.setItemAsync(key, value); } catch { /* not saved */ }
+}

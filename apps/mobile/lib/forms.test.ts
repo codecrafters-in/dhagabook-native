@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isDuplicateMsg, addDays, designNoFrom, digits, docStatus, parseAmount, phoneOk, printUrl } from "./forms";
+import { docChip, isDuplicateMsg, addDays, designNoFrom, digits, docStatus, parseAmount, phoneOk, printUrl } from "./forms";
 
 describe("forms helpers", () => {
   it("parseAmount accepts commas and rupee signs, rejects empty, zero and junk", () => {
@@ -34,4 +34,22 @@ describe("forms helpers", () => {
     expect(isDuplicateMsg("Enter a name")).toBe(false);
   });
   it("printUrl", () => expect(printUrl("https://w.example/", "abc")).toBe("https://w.example/app/invoices/abc/print"));
+});
+
+describe("docChip", () => {
+  const d = { status: "draft", outstanding: 0, validTill: "2026-12-20" };
+  it("quote is Open until validity passes", () => {
+    expect(docChip({ ...d, kind: "quotation" }, "2026-12-13").label).toBe("Open");
+    expect(docChip({ ...d, kind: "quotation" }, "2026-12-21").label).toBe("Expired");
+    expect(docChip({ ...d, kind: "quotation", status: "converted" }, "2026-12-21").label).toBe("Won");
+  });
+  it("order shows its fulfilment", () => {
+    expect(docChip({ kind: "order", status: "confirmed", outstanding: 0, fulfil: "ready" }, "2026-12-13").label).toBe("Ready");
+    expect(docChip({ kind: "order", status: "confirmed", outstanding: 0, fulfil: "delivered" }, "2026-12-13").tone).toBe("good");
+  });
+  it("cancelled wins", () => expect(docChip({ kind: "invoice", status: "cancelled", outstanding: 0 }, "2026-12-13").label).toBe("Cancelled"));
+  it("invoice is Unpaid or Paid", () => {
+    expect(docChip({ kind: "invoice", status: "confirmed", outstanding: 10 }, "2026-12-13").label).toBe("Unpaid");
+    expect(docChip({ kind: "invoice", status: "confirmed", outstanding: 0 }, "2026-12-13").label).toBe("Paid");
+  });
 });
