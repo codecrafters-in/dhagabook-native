@@ -50,13 +50,13 @@ export class GstDocsService {
     return ins.map((x) => einvoiceJson(x.in));
   }
   /** "Mark as generated": the owner uploaded the file on the portal and types back what it gave. Only a confirmed GST invoice, once. */
-  async einvoiceDone(teamId: string, userId: string, docId: string, b: { irn: string; ackNo: string; ackDate: string }) {
+  async einvoiceDone(teamId: string, userId: string, docId: string, b: { irn: string; ackNo: string; ackDate: string; signedQr?: string }) {
     const ok = await this.db.one("SELECT 1 FROM sales_docs d JOIN parties p ON p.id = d.party_id WHERE d.id = $1 AND d.book = 'gst' AND d.kind = 'invoice' AND d.status = 'confirmed' AND p.gstin <> ''", [docId]);
     if (!ok) throw new BadRequestException("Only a confirmed GST invoice of a customer with a GSTIN can have an e-invoice");
     const cur = await this.db.one<{ status: string }>("SELECT status FROM einvoice_requests WHERE doc_id = $1", [docId]);
     if (cur?.status === "done") throw new BadRequestException("This invoice already has an IRN.");
-    await this.db.q(`INSERT INTO einvoice_requests (team_id, doc_id, status, irn, ack_no, ack_date, requested_by) VALUES ($1,$2,'done',$3,$4,$5,$6)
-      ON CONFLICT (team_id, doc_id) DO UPDATE SET status = 'done', irn = EXCLUDED.irn, ack_no = EXCLUDED.ack_no, ack_date = EXCLUDED.ack_date, error = ''`, [teamId, docId, b.irn.toLowerCase(), b.ackNo, b.ackDate, userId]);
+    await this.db.q(`INSERT INTO einvoice_requests (team_id, doc_id, status, irn, ack_no, ack_date, requested_by, signed_qr) VALUES ($1,$2,'done',$3,$4,$5,$6,$7)
+      ON CONFLICT (team_id, doc_id) DO UPDATE SET status = 'done', irn = EXCLUDED.irn, ack_no = EXCLUDED.ack_no, ack_date = EXCLUDED.ack_date, signed_qr = EXCLUDED.signed_qr, error = ''`, [teamId, docId, b.irn.toLowerCase(), b.ackNo, b.ackDate, userId, b.signedQr ?? '']);
   }
   /** The IRN was cancelled on the portal (within 24 hours); record it here. The invoice itself can then be cancelled. */
   async einvoiceCancel(docId: string) {

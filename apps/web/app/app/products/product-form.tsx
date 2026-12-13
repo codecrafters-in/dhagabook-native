@@ -1,7 +1,8 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { roundQty, type CategoryRow, type ImageInfo, type MasterItem, type OptionGroup, type ProductDetail, type VariantInfo } from "@dhagabook/shared";
+import { roundQty, type CategoryRow, type ImageInfo, type MasterItem, type OptionGroup, type ProductDetail, type ProductMoveRow, type VariantInfo } from "@dhagabook/shared";
 import { ApiError, catalog, settings, stock } from "../../lib/api";
 import { digits, qtyDigits, plural, qtyText, rs, unitShort } from "../../lib/catalog";
 import { Btn, Card, Empty, Fld, Ico, Input, LinkBtn, PageHead, Sel, Swatch, TabsBar, Tbl } from "../../components/ds";
@@ -13,7 +14,7 @@ import { StockPill } from "../../components/stock-quick";
 import { ErrorText, Notice, Skeleton } from "../../components/ui";
 import { useSession } from "../session";
 
-const TABS = [["general", "General"], ["colors", "Colors and sizes"], ["pricing", "Pricing"], ["photos", "Photos"], ["extra", "Extra details"], ["codes", "Barcode and QR"]] as const;
+const TABS = [["general", "General"], ["colors", "Colors and sizes"], ["pricing", "Pricing"], ["photos", "Photos"], ["extra", "Extra details"], ["codes", "Barcode and QR"], ["moves", "Movements"]] as const;
 const SLOTS = [["front", "Front"], ["back", "Back"], ["draped", "Draped"], ["label", "Label"]] as const;
 type Tab = (typeof TABS)[number][0];
 type Extra = { name: string; value: string };
@@ -50,6 +51,23 @@ function parseBigger(v: string): { name: string; qty: number } | null | undefine
   if (!v.trim()) return null;
   const m = /^\s*1\s+([^=]+?)\s*=\s*([\d.]+)\s*[A-Za-z]*\s*$/.exec(v);
   return m ? { name: m[1]!.trim(), qty: Number(m[2]) } : undefined;
+}
+
+/** Every stock movement of the product, all colours and sizes together, with the balance after each and a link to the invoice, bill or transfer that caused it. */
+function Movements({ tid, id, unit }: { tid: string; id: string; unit: string }) {
+  const [rows, setRows] = useState<ProductMoveRow[] | null>(null), [godowns, setGodowns] = useState<MasterItem[]>([]), [g, setG] = useState("");
+  useEffect(() => { void settings.masters(tid, "godowns").then(setGodowns, () => undefined); }, [tid]);
+  useEffect(() => { setRows(null); void stock.productMoves(tid, id, g).then(setRows, () => setRows([])); }, [tid, id, g]);
+  return (
+    <Card title="Stock movements" sub="Newest first. Balance is what was left of that colour and size right after the movement." action={<select className="cnt-in" aria-label="Godown" value={g} onChange={(e) => setG(e.target.value)}><option value="">All godowns</option>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}>
+      {!rows ? <p className="muted">Loading...</p> : rows.length === 0 ? <Empty>No movements yet.</Empty> : (
+        <Tbl min={760} head={[{ label: "Date" }, { label: "Item" }, { label: "Godown" }, { label: "What happened" }, { label: `Change${unit ? ` (${unit})` : ""}`, right: true }, { label: "Balance", right: true }, { label: "By" }]}>
+          {rows.map((m) => <tr key={m.id}><td>{new Date(m.at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" })}</td><td>{m.item}</td><td>{m.godown}</td>
+            <td style={{ textTransform: "capitalize" }}>{m.kind.replace("_", " ")}{m.docNo && <> · {m.docHref ? <Link href={m.docHref}>{m.docNo}</Link> : m.docNo}</>}{m.note && <small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>{m.note}</small>}</td>
+            <td className="r">{m.qty > 0 ? "+" : ""}{qtyText(m.qty, "")}</td><td className="r">{qtyText(m.balance, "")}</td><td>{m.by}</td></tr>)}
+        </Tbl>)}
+    </Card>
+  );
 }
 
 export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string | null }) {
@@ -242,6 +260,7 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
       {tab === "pricing" && <><div className="pd-two">{prices}{alerts}</div>{id && <ListPrices tid={tid} id={id} lists={lists} reload={() => catalog.productPricelists(tid, id).then(setLists)} canEdit={canEdit} canCreate={canCreate} />}</>}
       {tab === "photos" && (id ? <PhotoSlots p={p!} canEdit={canEdit} tid={tid} run={run} /> : photos)}
       {tab === "extra" && <div className="pd-two">{extra}{alerts}</div>}
+      {tab === "moves" && (id ? <Movements tid={tid} id={id} unit="" /> : <Card><Empty>Movements appear after the product is saved.</Empty></Card>)}
       {tab === "codes" && (id ? <Codes p={p!} /> : <Card><Empty>Barcodes are made when the product is saved.</Empty></Card>)}
       {modal === "color" && p && <AddColor p={p} m={m} short={short} tid={tid} canStock={s.can("stock", "create")} onClose={() => setModal(null)} onDone={async () => { setModal(null); await load(); setDone("Color added."); }} />}
       {modal === "width" && p && <AddWidth p={p} m={m} tid={tid} onClose={() => setModal(null)} onDone={async () => { setModal(null); await load(); setDone("Width added."); }} />}

@@ -2,7 +2,7 @@ import type { ChallanDoc, ChallanInput, ChallanRow, Prefs } from "@dhagabook/sha
 import type { DeleteBlocker, PendingInvite, ProfitLoss, Register, UndoPlan, DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 import type { BooksState, WhatsappUsage, WhatsappLog, WhatsappHealth, WhatsappAudienceEstimate, WhatsappBroadcast, WhatsappBroadcastDetail, AutoEvent, WhatsappAutoRule, WhatsappAutoRun, WhatsappAutoState, WhatsappConversation, WhatsappStatus, WhatsappTemplate, WhatsappThread } from "@dhagabook/shared";
-import type { Gstr2bResult, Gstr2bRow, TransferItem, StockMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferRow } from "@dhagabook/shared";
+import type { Gstr2bResult, Gstr2bRow, TransferItem, StockMoveRow, ProductMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferRow } from "@dhagabook/shared";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const KEY = "dhagabook.tokens";
@@ -152,7 +152,7 @@ export const settings = {
   gettingStarted: (tid: string) => api<{ products: number; parties: number; invoices: number }>(`/teams/${tid}/getting-started`, { auth: true }),
   company: (tid: string) => api<Company>(`/teams/${tid}/company`, { auth: true }),
   /** Company details and the print look in one call; readable by anyone who can see sales. */
-  printProfile: (tid: string) => api<{ company: Company; branding: Prefs["branding"] }>(`/teams/${tid}/print-profile`, { auth: true }),
+  printProfile: (tid: string) => api<{ company: Company; branding: Prefs["branding"]; eway?: Prefs["eway"] }>(`/teams/${tid}/print-profile`, { auth: true }),
   saveCompany: (tid: string, body: Company) => api<Company>(`/teams/${tid}/company`, { method: "PUT", body, auth: true }),
   numbering: (tid: string) => api<NumberingSeries[]>(`/teams/${tid}/numbering`, { auth: true }),
   patchNumbering: (tid: string, id: string, body: { pattern?: string; resetFy?: boolean; next?: number }) => api<NumberingSeries>(`/teams/${tid}/numbering/${id}`, { method: "PATCH", body, auth: true }),
@@ -280,6 +280,7 @@ export const stock = {
   },
   setAlert: (tid: string, variantId: string, below: number) => api(`/teams/${tid}/stock/alerts/${variantId}`, { method: "PUT", body: { below }, auth: true }),
   variants: (tid: string, q: string, godownId?: string, signal?: AbortSignal, variantId?: string) => api<StockVariantHit[]>(`/teams/${tid}/stock/variants?q=${encodeURIComponent(q)}${godownId ? `&godownId=${godownId}` : ""}${variantId ? `&variantId=${variantId}` : ""}`, { auth: true, signal }),
+  productMoves: (tid: string, productId: string, godownId = "") => api<ProductMoveRow[]>(`/teams/${tid}/stock/product-moves/${productId}${godownId ? `?godownId=${godownId}` : ""}`, { auth: true }),
   ledger: (tid: string, variantId: string) => api<StockMoveRow[]>(`/teams/${tid}/stock/ledger/${variantId}`, { auth: true }),
   transfers: (tid: string, f: { status?: string; from?: string; to?: string; fromDate?: string; toDate?: string; q?: string }) => {
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]);
@@ -334,6 +335,7 @@ export const whatsapp = {
   deleteTemplate: (tid: string, id: string) => api(`/teams/${tid}/whatsapp/templates/${id}`, { method: "DELETE", auth: true }),
   submitTemplate: (tid: string, id: string) => api<WhatsappTemplate & { error?: string }>(`/teams/${tid}/whatsapp/templates/${id}/submit`, { method: "POST", auth: true }),
   syncTemplates: (tid: string) => api<{ templates: WhatsappTemplate[]; found: number; added: number; usable: number; error?: string }>(`/teams/${tid}/whatsapp/templates/sync`, { method: "POST", auth: true }),
+  paymentReminder: (tid: string, body: { partyId: string; amount: number; dueText: string }) => api<{ sent: boolean; error?: string }>(`/teams/${tid}/whatsapp/payment-reminder`, { method: "POST", body, auth: true }),
   sendTemplate: (tid: string, peer: string, body: { templateId: string; vars: string[]; buttonVars?: string[]; file?: { filename: string; mime: string; base64: string } }) => api<WhatsappThread & { error?: string }>(`/teams/${tid}/whatsapp/conversations/${peer}/template`, { body, auth: true }),
   automation: (tid: string) => api<WhatsappAutoState>(`/teams/${tid}/whatsapp/automation`, { auth: true }),
   setRule: (tid: string, e: AutoEvent, body: { enabled: boolean; templateId: string | null; days: number }) => api<WhatsappAutoRule>(`/teams/${tid}/whatsapp/automation/${e}`, { method: "PUT", body, auth: true }),
@@ -367,7 +369,7 @@ export const sales = {
   updateDoc: (tid: string, id: string, body: Record<string, unknown>) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}`, { method: "PUT", body, auth: true }),
   invoice: (tid: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/invoices`, { body, auth: true, headers: idem(key) }),
   bill: (tid: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/purchase/bills`, { body, auth: true, headers: idem(key) }),
-  dispatch: (tid: string, id: string, body: { transporterId: string | null; lrNo: string; vehicleNo: string; dispatchedOn: string | null }) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/dispatch`, { method: "PUT", body, auth: true }),
+  dispatch: (tid: string, id: string, body: { transporterId: string | null; lrNo: string; vehicleNo: string; dispatchedOn: string | null; note?: string }) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/dispatch`, { method: "PUT", body, auth: true }),
   convert: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/convert`, { body, auth: true, headers: idem(key) }),
   fulfil: (tid: string, id: string, status: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/fulfil`, { body: { status }, auth: true }),
   cancel: (tid: string, id: string, reason: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/cancel`, { body: { reason }, auth: true }),

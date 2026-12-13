@@ -26,6 +26,8 @@ export const PREF_SCHEMAS = {
   backup: z.object({ weeklyEmail: bool }),
   /** Optional parts of the menu. Off by default: a trader who never manufactures should not see Production. */
   modules: z.object({ production: bool, staff: bool, crm: bool, eInvoice: bool }),
+  /** Goods value above which an e-way bill is needed: one limit for everyone, and a different one for the seller's own state (some states allow more within the state). */
+  eway: z.object({ limit: z.number().int().min(0).max(1_000_000_000), stateLimits: z.record(z.string().regex(/^\d{2}$/), z.number().int().min(0).max(1_000_000_000)) }),
 } as const;
 export type PrefSection = keyof typeof PREF_SCHEMAS;
 export const PREF_SECTIONS = Object.keys(PREF_SCHEMAS) as PrefSection[];
@@ -47,7 +49,10 @@ export const PREF_DEFAULTS: Prefs = {
   whatsapp: { number: "" },
   backup: { weeklyEmail: false },
   modules: { production: false, staff: false, crm: false, eInvoice: false },
+  eway: { limit: 50000, stateLimits: {} },
 };
+/** The e-way bill limit for a seller in this state (two-digit GST state code): the state's own limit when set, else the general one. */
+export const ewayLimitFor = (e: Prefs["eway"] | undefined, sellerState?: string | null): number => (sellerState ? e?.stateLimits?.[sellerState] : undefined) ?? e?.limit ?? 50000;
 
 /** The paper an owner can pick for printed documents. "3 inch" is the narrow counter receipt. */
 export const PAPER_SIZES = ["A4", "A5", "3 inch"] as const;

@@ -4,7 +4,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { GST_STATES, whatsappLink, type ItemBought, type JobWorkRow, type OpenBill, type LedgerRow, type PartyDetail, type PaymentItem } from "@dhagabook/shared";
 import { crm, production } from "../../../lib/ext-api";
-import { ApiError, catalog, parties, payments, sales } from "../../../lib/api";
+import { ApiError, catalog, parties, payments, sales, settings } from "../../../lib/api";
 import { Area, Btn, Card, Empty, Ico, Kpi, LinkBtn, PageHead, Seg, TabsBar, Tbl } from "../../../components/ds";
 import { useSession } from "../../session";
 import { Attachments } from "../../../components/attachments";
@@ -14,6 +14,7 @@ import { OpeningBills } from "../../../components/opening-bills";
 import { PartyPlaces } from "../../../components/party-places";
 import { MergeParty } from "../../../components/merge-party";
 import { DeleteParty } from "../../../components/delete-party";
+import { Modal } from "../../_ext/ui";
 
 const TABS = [{ id: "ledger", label: "Ledger" }, { id: "invoices", label: "Invoices" }, { id: "payments", label: "Payments" }, { id: "orders", label: "Orders and quotes" }, { id: "items", label: "Items bought" }, { id: "followups", label: "Follow-ups" }, { id: "notes", label: "Notes" }, { id: "shipments", label: "Shipments" }, { id: "places", label: "Addresses and contacts" }];
 const TABS_OTHER = TABS.filter((t) => t.id === "ledger" || t.id === "payments" || t.id === "followups" || t.id === "notes" || t.id === "shipments" || t.id === "places");
@@ -31,6 +32,8 @@ export default function PartyPage() {
   const [notes, setNotes] = useState(""), [msg, setMsg] = useState<string>(), [open, setOpen] = useState<OpenBill[]>([]);
   const load = useCallback(() => parties.get(s.team.id, id).then((x) => { setP(x); setNotes(x.notes); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load.")), [s.team.id, id]);
   useEffect(() => { void load(); }, [load]);
+  const [upi, setUpi] = useState<{ id: string; name: string } | null>(null), [preview, setPreview] = useState<string | null>(null);
+  useEffect(() => { void settings.printProfile(s.team.id).then((x) => setUpi(x.company.upiId ? { id: x.company.upiId, name: x.company.tradeName || x.company.legalName || "" } : null), () => undefined); }, [s.team.id]);
   const asVendor = useSearchParams().get("as") === "vendor";
   const [askMerge, setAskMerge] = useState(false);
   const [ords, setOrds] = useState<{ id: string; kind: string; number: string; date: string; total: number; status: string }[] | null>(null);
@@ -68,18 +71,23 @@ export default function PartyPage() {
   const statement = dual ? `${p.name}: ${net >= 0 ? "balance" : "you owe"} ${rupee(Math.abs(net))} net as on ${longDate(todayIso())}.` : `${p.name}: balance ${rupee(owes)} as on ${longDate(todayIso())}.`;
   const invoices = (led?.rows ?? []).filter((x) => x.kind === "invoice" || x.kind === "bill" || x.kind === "credit_note" || x.kind === "debit_note");
   const list = open.slice(0, 15).map((b) => `${b.ref} (${longDate(b.date)}${b.due ? `, due ${longDate(b.due)}` : ""}): ${rupee(b.outstanding)}`);
-  const full = list.length ? `${statement}\nOpen bills:\n${list.join("\n")}${open.length > list.length ? `\n...and ${open.length - list.length} more` : ""}` : statement;
-  const wa = whatsappLink(p.phone, full);
+  const pay = upi && !vendor && owes > 0 ? `\nPay by UPI to ${upi.id}: upi://pay?pa=${encodeURIComponent(upi.id)}&pn=${encodeURIComponent(upi.name)}&am=${owes.toFixed(2)}&cu=INR` : "";
+  const full = (list.length ? `${statement}\nOpen bills:\n${list.join("\n")}${open.length > list.length ? `\n...and ${open.length - list.length} more` : ""}` : statement) + pay;
+  const wa = whatsappLink(p.phone, preview ?? full);
   return (
     <>
       <PageHead title={p.archived ? `${p.name} (Archived)` : p.name} sub={`${p.kinds.map((k) => KIND[k]).join(" and ")}${isCust ? " · " : ""}${isCust ? (p.gstin ? "Business, with GSTIN" : "Retail") : ""}${place ? ` · ${place}` : ""}`} crumbs={[{ href: vendor ? "/app/vendors" : kind === "Agent" && !isCust ? "/app/agents" : kind === "Transporter" && !isCust ? "/app/transporters" : "/app/customers", label: vendor ? "Vendors" : kind === "Agent" ? "Agents" : kind === "Transporter" ? "Transporters" : "Customers" }, { label: p.name }]}>
-        <a className="btn secondary" href={wa} target="_blank" rel="noreferrer"><Ico n="chat" size={18} />Send statement</a>
+        <Btn kind="secondary" icon="chat" onClick={() => setPreview(full)}>Send statement</Btn>
         {s.can("settings", "view") && <LinkBtn kind="secondary" icon="chat" href={`/app/whatsapp/log?q=${encodeURIComponent(p.name)}`}>Messages sent</LinkBtn>}
         {s.can("payments", "create") && isCust && !p.archived && <LinkBtn kind="secondary" icon="wallet" href={`/app/payments/new?partyId=${id}`}>Receive payment</LinkBtn>}
         {s.can("payments", "create") && isVend && <LinkBtn kind="secondary" icon="wallet" href={`/app/payments/new?kind=payment&partyId=${id}`}>Make payment</LinkBtn>}
         {s.can("sales", "create") && !vendor && isCust && !p.archived && <LinkBtn icon="plus" href={`/app/invoices/new?partyId=${id}`}>New invoice</LinkBtn>}
         {s.can("sales", "create") && isVend && <LinkBtn icon="plus" kind={dual ? "secondary" : undefined} href={`/app/vendor-bills/new?partyId=${id}`}>New vendor bill</LinkBtn>}
       </PageHead>
+      {preview !== null && <Modal title="Statement message" onClose={() => setPreview(null)} footer={<><Btn kind="secondary" onClick={() => setPreview(null)}>Cancel</Btn><a className="btn" href={wa} target="_blank" rel="noreferrer" onClick={() => setPreview(null)}>Open WhatsApp</a></>}>
+        <Area label={`To ${p.name}${p.phone ? ` (${p.phone})` : ""}. You can change the words before sending.`} rows={9} value={preview} onChange={(e) => setPreview(e.target.value)} />
+        {!p.phone && <p className="err" role="status">This party has no phone number. WhatsApp will ask you to choose a contact.</p>}
+      </Modal>}
       {error && <p className="err" role="alert">{error}</p>}
       <div className="kpis">
         {dual ? <>

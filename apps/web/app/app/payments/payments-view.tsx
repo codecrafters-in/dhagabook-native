@@ -16,7 +16,7 @@ const MODES = PAY_MODES.map((m) => ({ id: m, label: MODE_LABEL[m]! }));
 const modeKey = (tid: string, kind: string) => `db.paymode.${tid}.${kind}`;
 const remembered = (tid: string, kind: string) => { try { const m = localStorage.getItem(modeKey(tid, kind)); return PAY_MODES.find((x) => x === m); } catch { return undefined; } };
 
-function PaymentModal({ kind, presetParty, onClose, onDone }: { kind: "receipt" | "payment"; presetParty?: string; onClose: () => void; onDone: () => void }) {
+function PaymentModal({ kind, presetParty, onClose, onDone, onRefresh }: { kind: "receipt" | "payment"; presetParty?: string; onClose: () => void; onDone: () => void; onRefresh?: () => void }) {
   const s = useSession();
   const [party, setParty] = useState<PartyListItem | null>(null), [book, setBook] = useState<"gst" | "ch">("gst");
   const [accounts, setAccounts] = useState<AccountBalance[]>([]), [accountId, setAccount] = useState("");
@@ -24,7 +24,7 @@ function PaymentModal({ kind, presetParty, onClose, onDone }: { kind: "receipt" 
   const [ded, setDed] = useState(false), [deduction, setDeduction] = useState(""), [dkind, setDkind] = useState("kasar");
   const [bills, setBills] = useState<OpenBill[]>([]), [loadingBills, setLoadingBills] = useState(false), typed = useRef(false), modeSet = useRef(!!remembered(s.team.id, kind));
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false), [okAdvance, setOkAdvance] = useState(false);
-  const key = useRef(crypto.randomUUID());
+  const key = useRef(crypto.randomUUID()), [again, setAgain] = useState(0), [saved, setSaved] = useState<string>();
   const receipt = kind === "receipt";
   useEffect(() => { if (presetParty) void parties.get(s.team.id, presetParty).then((d) => setParty({ id: d.id, name: d.name, kinds: d.kinds, phone: d.phone, city: d.city, gstin: d.gstin, archived: d.archived }), () => undefined); }, [presetParty, s.team.id]);
   useEffect(() => { void payments.balances(s.team.id).then(setAccounts, () => undefined); }, [s.team.id]);
@@ -36,14 +36,14 @@ function PaymentModal({ kind, presetParty, onClose, onDone }: { kind: "receipt" 
     if (!party) { setBills([]); return; }
     setLoadingBills(true);
     void payments.openBills(s.team.id, party.id, book, kind).then((b) => { setBills(b); setLoadingBills(false); }, () => { setBills([]); setLoadingBills(false); });
-  }, [party, book, kind, s.team.id]);
+  }, [party, book, kind, s.team.id, again]);
   const owes = r2(bills.reduce((a, b) => a + b.outstanding, 0));
   // The amount starts as what the party owes (the oldest bill is settled first); typing replaces it.
   useEffect(() => { if (party && !loadingBills && !typed.current) setAmount(owes > 0 ? String(owes) : ""); }, [party, loadingBills, owes]);
   const settle = r2((Number(amount) || 0) + (ded ? Number(deduction) || 0 : 0));
   const plan = useMemo(() => { let left = settle; const rows = bills.map((b) => { const a = Math.min(left, b.outstanding); left = r2(left - a); return { ...b, pay: r2(a) }; }); return { rows, advance: left > 0 ? left : 0 }; }, [bills, settle]);
   const acc = (a: AccountBalance) => (a.last4 ? `${a.name} •••• ${a.last4}` : a.name);
-  async function save() {
+  async function save(more = false) {
     if (!party) return setError(`Choose ${receipt ? "a customer" : "a vendor"}`);
     if (settle <= 0) return setError("Enter an amount");
     if (plan.advance > 0 && owes > 0 && !okAdvance) return setError(`This is ${rs(plan.advance)} more than ${receipt ? "the customer owes" : "you owe"}. Tick the box to keep the extra as an advance, or lower the amount.`);
@@ -51,12 +51,14 @@ function PaymentModal({ kind, presetParty, onClose, onDone }: { kind: "receipt" 
     try {
       try { localStorage.setItem(modeKey(s.team.id, kind), mode); } catch { /* private mode: nothing to remember */ }
       await payments.create(s.team.id, { kind, partyId: party.id, accountId, book, mode, reference: ref, amount: Number(amount) || 0, deduction: ded ? Number(deduction) || 0 : 0, deductionKind: ded && Number(deduction) > 0 ? dkind : undefined, date, note: "" }, key.current);
+      if (more) { setSaved(`${rs(Number(amount) || 0)} saved for ${party.name}. Add the next one.`); key.current = crypto.randomUUID(); typed.current = false; setAmount(""); setRef(""); setDeduction(""); setDed(false); setOkAdvance(false); setAgain((n) => n + 1); setBusy(false); onRefresh?.(); return; }
       onDone();
     } catch (x) { setError(x instanceof ApiError ? x.message : "Could not reach the server. Press Save again: it will not record the payment twice."); setBusy(false); }
   }
   return (
-    <Modal title={receipt ? "Receive payment" : "Pay vendor"} onClose={onClose} wide footer={<ModalActions onCancel={onClose} save="Save payment" busy={busy} disabled={loadingBills} onSave={save} />}>
+    <Modal title={receipt ? "Receive payment" : "Pay vendor"} onClose={onClose} wide footer={<ModalActions onCancel={onClose} save="Save payment" busy={busy} disabled={loadingBills} onSave={() => void save()} onSaveAgain={() => void save(true)} />}>
       {error && <p className="err" role="alert">{error}</p>}
+      {saved && !error && <p className="ok" role="status">{saved}</p>}
       {s.team.ch && <Seg label="Book" items={[{ id: "gst", label: "GST" }, { id: "ch", label: "CH" }]} value={book} onChange={(b) => { setBook(b); setParty(null); }} />}
       <div className="fgrid">
         <Pick key={book} label="Party" value={party?.name ?? ""} placeholder={receipt ? "Search a customer" : "Search a vendor"} load={(q, sig) => parties.search(s.team.id, q.trim(), receipt ? "customer" : "vendor", sig)} text={(p) => <><span>{p.name}</span><span className="muted">{p.city}</span></>} onPick={setParty} hint={party ? (loadingBills ? "Loading bills…" : `${receipt ? "Owes" : "You owe"} ${rs(owes)}`) : undefined} />
@@ -142,7 +144,7 @@ export function PaymentsView({ openNew, presetParty }: { openNew?: "receipt" | "
         {!rows ? <SkelRows cols={cols} /> : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{tab === "cheques" ? "No cheques." : "No payments here yet."}</Empty></td></tr> : srt.rows.map((r) => (
           <tr key={r.id} style={r.status === "cancelled" ? { opacity: 0.6 } : undefined} {...open(`/app/payments/${r.id}`)}>
             <td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.number}`} checked={sel.has(r.id)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
-            <td className="b"><Link href={`/app/payments/${r.id}`}>{r.number}</Link>{r.status === "cancelled" && tab !== "cheques" && <> <Chip tone="red">Cancelled</Chip></>}{r.book === "ch" && <> <Chip tone="purple">CH</Chip></>}</td><td>{dmy(r.date)}</td><td><Link href={`/app/parties/${r.partyId}`}>{r.partyName}</Link></td><td>{MODE_LABEL[r.mode] ?? r.mode}</td><td>{r.against || "Advance"}</td>
+            <td className="b"><Link href={`/app/payments/${r.id}`}>{r.number}</Link>{r.status === "cancelled" && tab !== "cheques" && <> <Chip tone="red">Cancelled</Chip></>}{r.book === "ch" && <> <Chip tone="purple">CH</Chip></>}</td><td>{dmy(r.date)}</td><td><Link href={`/app/parties/${r.partyId}`}>{r.partyName}</Link></td><td>{MODE_LABEL[r.mode] ?? r.mode}</td><td>{r.againstDocs?.length ? <>{r.againstDocs.map((d, i) => <span key={d.id}>{i > 0 && ", "}<Link href={`/app/invoices/${d.id}`}>{d.ref}</Link></span>)}{r.against.endsWith("+ Advance") ? " + Advance" : ""}</> : r.against || "Advance"}</td>
             {tab === "cheques" && <td><Chip tone={chequeTone(r.chequeStatus, r.status)}>{r.status === "cancelled" ? "Bounced" : r.chequeStatus === "cleared" ? "Cleared" : "Pending"}</Chip></td>}
             <td className="r" style={r.status === "cancelled" ? { textDecoration: "line-through" } : undefined}>{rs(r.amount)}</td>
             <td className="act"><RowMenu items={[{ label: "View", href: `/app/payments/${r.id}` }, ...(r.status === "confirmed" && edit && r.chequeStatus === null ? [{ label: "Edit details", href: `/app/payments/${r.id}?edit=1` }] : []), { label: "Print", href: `/app/payments/${r.id}?print=1` }, { label: "Share on WhatsApp", href: `/app/payments/${r.id}?share=1` }, ...(r.status === "confirmed" && s.can("payments", "delete") ? [{ label: r.kind === "receipt" ? "Cancel receipt" : "Cancel payment", danger: true, href: `/app/payments/${r.id}?cancel=1` }] : []), ...(r.chequeStatus === "pending" && edit ? [{ label: "Mark cheque cleared", onClick: () => void payments.cheque(s.team.id, r.id, "cleared").then(() => { void load(); loadSum(); }, (e) => setError(e instanceof ApiError ? e.message : "Could not update.")) }, { label: "Mark cheque bounced", danger: true, onClick: () => void payments.cheque(s.team.id, r.id, "bounced").then(() => { void load(); loadSum(); }, (e) => setError(e instanceof ApiError ? e.message : "Could not update.")) }] : [])]} /></td>
@@ -150,7 +152,7 @@ export function PaymentsView({ openNew, presetParty }: { openNew?: "receipt" | "
         ))}
       </Tbl>
       {pg.node}
-      {modal && <PaymentModal kind={modal} presetParty={presetParty} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); loadSum(); }} />}
+      {modal && <PaymentModal kind={modal} presetParty={presetParty} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); loadSum(); }} onRefresh={() => { void load(); loadSum(); }} />}
     </>
   );
 }

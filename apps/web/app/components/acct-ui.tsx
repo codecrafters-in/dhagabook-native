@@ -88,8 +88,8 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
     </div>
   );
 }
-export function ModalActions({ onCancel, save, busy, disabled, onSave }: { onCancel: () => void; save: string; busy?: boolean; disabled?: boolean; onSave: () => void }) {
-  return <><Btn kind="secondary" onClick={onCancel}>Cancel</Btn><Btn busy={busy} disabled={disabled} onClick={onSave}>{save}</Btn></>;
+export function ModalActions({ onCancel, save, busy, disabled, onSave, onSaveAgain }: { onCancel: () => void; save: string; busy?: boolean; disabled?: boolean; onSave: () => void; /** Adds a "Save and add another" button. */ onSaveAgain?: () => void }) {
+  return <><Btn kind="secondary" onClick={onCancel}>Cancel</Btn>{onSaveAgain && <Btn kind="secondary" busy={busy} disabled={disabled} onClick={onSaveAgain}>Save and add another</Btn>}<Btn busy={busy} disabled={disabled} onClick={onSave}>{save}</Btn></>;
 }
 
 /** Type to search, press a result to choose. `load` returns the matches for the typed text. The list floats above the page (never clipped by a dialog), flips up when there is no room below, and works with the arrow keys. */

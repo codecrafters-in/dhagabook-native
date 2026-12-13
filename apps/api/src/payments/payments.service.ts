@@ -194,6 +194,7 @@ export class PaymentsService {
               CASE WHEN p.refund THEN 'Refund' WHEN p.advance_left > 0 AND NOT EXISTS (SELECT 1 FROM payment_allocations a WHERE a.payment_id = p.id) THEN 'Advance'
                    ELSE coalesce((SELECT string_agg(coalesce(d.number, nullif(o.ref, ''), 'Opening'), ', ' ORDER BY d.doc_date NULLS FIRST, a.id) FROM payment_allocations a LEFT JOIN sales_docs d ON d.id = a.invoice_id LEFT JOIN opening_bills o ON o.id = a.opening_id WHERE a.payment_id = p.id), '') ||
                         CASE WHEN p.advance_left > 0 THEN ' + Advance' ELSE '' END END AS against,
+              coalesce((SELECT json_agg(json_build_object('id', d.id, 'ref', d.number) ORDER BY d.doc_date, a.id) FROM payment_allocations a JOIN sales_docs d ON d.id = a.invoice_id WHERE a.payment_id = p.id), '[]'::json) AS "againstDocs",
               to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ts
        FROM payments p JOIN parties pa ON pa.id = p.party_id JOIN accounts ac ON ac.id = p.account_id WHERE ${where.join(" AND ")} ORDER BY p.created_at DESC, p.id DESC LIMIT ${f.limit + 1}`, args);
     const page = rows.slice(0, f.limit), last = page[page.length - 1];

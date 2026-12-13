@@ -9,7 +9,7 @@ import { fmtDay } from "../../components/sales-bits";
 import { todayIso } from "../../lib/dates";
 import { CheckAll, CheckRow, XtBar, Err, ExportPrint, FSel, Modal, ReasonDialog, RowMenu, VariantPick, OpenName, Suggest, openOnClick, rs, errMsg, exportRows, useGodowns, useLoad, useSelection } from "../_ext/ui";
 
-type Tab = "with" | "late" | "received" | "all";
+type Tab = "with" | "late" | "received" | "all" | "itc04";
 const isLate = (r: JobWorkRow) => !!r.dueDate && r.dueDate < todayIso() && (r.status === "with_party" || r.status === "part");
 const TONE = { with_party: "yellow", part: "blue", received: "green", cancelled: "grey" } as const;
 const LABEL = { with_party: "With party", part: "Part received", received: "Received", cancelled: "Cancelled" } as const;
@@ -27,7 +27,8 @@ export default function JobWork() {
     <>
       <PageHead title="Job work" sub="Fabric sent out for dyeing, printing or embroidery">{s.can("production", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>Send for job work</Btn>}</PageHead>
       <Err>{error}</Err>
-      <TabsBar items={[{ id: "with", label: "With party" }, { id: "late", label: `Overdue${rows.filter(isLate).length ? ` (${rows.filter(isLate).length})` : ""}` }, { id: "received", label: "Received" }, { id: "all", label: "All" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
+      <TabsBar items={[{ id: "with", label: "With party" }, { id: "late", label: `Overdue${rows.filter(isLate).length ? ` (${rows.filter(isLate).length})` : ""}` }, { id: "received", label: "Received" }, { id: "all", label: "All" }, { id: "itc04", label: "ITC-04 report" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
+      {tab === "itc04" ? <Itc04Report /> : <>
       <XtBar active={(party ? 1 : 0) + (work ? 1 : 0)}>
         <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search job or party" />
           <FSel label="Party" value={party} onChange={setParty} options={[{ v: "", label: "All parties" }, ...[...new Set(rows.map((r) => r.party))].sort().map((p) => ({ v: p, label: p }))]} />
@@ -48,6 +49,7 @@ export default function JobWork() {
           ))}
         </Tbl>
       )}
+      </>}
       {recv && <ReceiveForm row={recv} onClose={() => setRecv(null)} onSaved={() => { setRecv(null); void reload(); }} />}
       {drop && <ReasonDialog title={`${drop.mode === "cancel" ? "Cancel" : "Delete"} ${drop.row.number}`} action={drop.mode === "cancel" ? "Cancel job work" : "Delete"} text={`${drop.mode === "cancel" ? "The job work stays in the list as Cancelled." : "The job work is removed from the list."}${drop.row.issuedQty > 0 ? " The material sent and anything received go back to the godown ledger." : ""}`} onClose={() => setDrop(null)}
         onConfirm={async (reason) => { await (drop.mode === "cancel" ? production.cancelJobWork(s.team.id, drop.row.id, reason) : production.deleteJobWork(s.team.id, drop.row.id, reason)); setDrop(null); void reload(); }} />}
@@ -107,16 +109,41 @@ function JobForm({ row, history, onClose, onSaved }: { row?: JobWorkRow; history
   );
 }
 
+/** Goods sent to job workers, what came back and what is still with them, with the job charge, GST and TDS: the figures for the quarterly ITC-04 return. */
+function Itc04Report() {
+  const s = useSession();
+  const now = new Date(), q0 = new Date(now.getFullYear(), Math.floor(now.getMonth() / 3) * 3, 1);
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const [from, setFrom] = useState(iso(q0)), [to, setTo] = useState(iso(now));
+  const { data, error } = useLoad(() => production.itc04(s.team.id, from, to), [s.team.id, from, to]);
+  const rows = data ?? [];
+  const tot = (k: "charge" | "gst" | "tds") => rows.reduce((a, r) => a + r[k], 0);
+  return (
+    <>
+      <Err>{error}</Err>
+      <div className="fgrid"><Input label="Sent from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /><Input label="Sent to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+      {rows.length === 0 ? <Card><Empty>No goods sent to job workers in this period.</Empty></Card> : (
+        <Card title="Goods with job workers" sub="Inputs sent out must come back within 1 year, or the sender owes tax on them." action={<ExportPrint onExport={() => exportRows("itc-04.csv", ["Job", "Date", "Job worker", "GSTIN", "Work", "HSN", "Unit", "Sent", "Received", "Returned", "Wastage", "Still with party", "Job charge", "GST", "TDS"], rows.map((r) => [r.number, r.date, r.party, r.gstin, r.workType, r.hsn, r.unit, r.sent, r.received, r.returned, r.wastage, r.balance, r.charge, r.gst, r.tds]))} />}>
+          <Tbl min={980} head={[{ label: "Job" }, { label: "Job worker" }, { label: "HSN" }, { label: "Sent", right: true }, { label: "Received", right: true }, { label: "Returned", right: true }, { label: "Wastage", right: true }, { label: "Still with party", right: true }, { label: "Job charge", right: true }, { label: "GST", right: true }, { label: "TDS", right: true }]}>
+            {rows.map((r) => <tr key={r.id}><td className="b">{r.number}<small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>{r.date}</small></td><td>{r.party}<small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>{r.gstin || "No GSTIN"}</small></td><td>{r.hsn || "-"}</td>
+              <td className="r">{fmtQty(r.sent)} {r.unit}</td><td className="r">{fmtQty(r.received)}</td><td className="r">{fmtQty(r.returned)}</td><td className="r">{fmtQty(r.wastage)}</td><td className="r">{fmtQty(r.balance)}{r.overYear ? " (over 1 year)" : ""}</td><td className="r">{rs(r.charge)}</td><td className="r">{rs(r.gst)}</td><td className="r">{rs(r.tds)}</td></tr>)}
+            <tr><td className="b" colSpan={8}>Total</td><td className="r b">{rs(tot("charge"))}</td><td className="r b">{rs(tot("gst"))}</td><td className="r b">{rs(tot("tds"))}</td></tr>
+          </Tbl>
+        </Card>)}
+    </>
+  );
+}
+
 function ReceiveForm({ row, onClose, onSaved }: { row: JobWorkRow; onClose: () => void; onSaved: () => void }) {
   const s = useSession();
-  const [f, setF] = useState({ receivedM: "", wastageM: "", pieces: "", returnedQty: "", jobCharge: "" });
+  const [f, setF] = useState({ receivedM: "", wastageM: "", pieces: "", returnedQty: "", jobCharge: "", sac: "9988", gstPct: "5", tdsPct: "0" });
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const linked = row.issuedQty > 0, u = row.materialUnit || "m", ou = row.outputUnit || "pcs";
   /** Dyeing and printing: the same cloth comes back in the same unit, so one number is both what arrived and what goes into stock. */
   const sameUnit = linked && !!row.outputVariantId && ou === u;
   const save = async () => {
     setBusy(true); setErr(undefined);
-    try { await production.receiveJobWork(s.team.id, row.id, { receivedM: Number(f.receivedM) || 0, wastageM: Number(f.wastageM) || 0, pieces: sameUnit ? roundQty(Number(f.receivedM)) || 0 : roundQty(Number(f.pieces)) || 0, returnedQty: roundQty(Number(f.returnedQty)) || 0, jobCharge: Number(f.jobCharge) || 0 }); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+    try { await production.receiveJobWork(s.team.id, row.id, { receivedM: Number(f.receivedM) || 0, wastageM: Number(f.wastageM) || 0, pieces: sameUnit ? roundQty(Number(f.receivedM)) || 0 : roundQty(Number(f.pieces)) || 0, returnedQty: roundQty(Number(f.returnedQty)) || 0, jobCharge: Number(f.jobCharge) || 0, sac: f.sac.trim() || "9988", gstPct: Number(f.gstPct) || 0, tdsPct: Number(f.tdsPct) || 0 }); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
     <Modal title={`Receive goods, ${row.number}`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
@@ -126,8 +153,12 @@ function ReceiveForm({ row, onClose, onSaved }: { row: JobWorkRow; onClose: () =
         <Input label={`Wastage (${u})`} type="number" min={0} step="any" inputMode="decimal" value={f.wastageM} onChange={(e) => setF({ ...f, wastageM: e.target.value })} />
         {linked && !sameUnit && <Input label={`Finished quantity (${ou})${row.outputLabel ? `, ${row.outputLabel}` : ""}`} type="number" min={0} step="any" inputMode="decimal" value={f.pieces} disabled={!row.outputVariantId} onChange={(e) => setF({ ...f, pieces: e.target.value })} />}
         {linked && <Input label={`Leftover material returned (${u})`} type="number" min={0} step="any" inputMode="decimal" value={f.returnedQty} onChange={(e) => setF({ ...f, returnedQty: e.target.value })} />}
-        <Input label="Job charge for this lot" type="number" min={0} step="0.01" value={f.jobCharge} onChange={(e) => setF({ ...f, jobCharge: e.target.value })} />
+        <Input label="Job charge for this lot (before GST)" type="number" min={0} step="0.01" value={f.jobCharge} onChange={(e) => setF({ ...f, jobCharge: e.target.value })} />
+        <Input label="SAC" inputMode="numeric" maxLength={8} value={f.sac} onChange={(e) => setF({ ...f, sac: e.target.value.replace(/\D/g, "") })} hint="9988 for job work on others' goods" />
+        <Sel label="GST on the charge" value={f.gstPct} onChange={(e) => setF({ ...f, gstPct: e.target.value })}><option value="0">No GST</option><option value="5">5% (textile job work)</option><option value="12">12%</option><option value="18">18%</option></Sel>
+        <Sel label="TDS (194C)" value={f.tdsPct} onChange={(e) => setF({ ...f, tdsPct: e.target.value })}><option value="0">None</option><option value="1">1% (individual)</option><option value="2">2% (company)</option></Sel>
       </div>
+      {Number(f.jobCharge) > 0 && <p className="sub" style={{ margin: 0 }}>You will owe the vendor {rs((Number(f.jobCharge) || 0) * (1 + (Number(f.gstPct) || 0) / 100 - (Number(f.tdsPct) || 0) / 100))}: charge + GST - TDS.</p>}
       {linked && <p className="sub" style={{ margin: 0 }}>{sameUnit ? `What you receive goes into stock as ${row.outputLabel}. ` : ""}Finished goods and leftover go into the godown the material came from.</p>}
       <Err>{err}</Err>
     </Modal>

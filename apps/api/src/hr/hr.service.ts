@@ -21,9 +21,9 @@ export class HrService {
   }
 
   async employees(today: string): Promise<EmployeeList> {
-    const rows = await this.db.q<EmployeeRow>(`SELECT (SELECT u.email FROM users u WHERE u.id = e.user_id) AS "loginEmail", e.pin_hash IS NOT NULL AS "hasPin", e.id, e.name, e.role, e.place, e.phone, to_char(e.joined_on, 'YYYY-MM-DD') AS "joinedOn", e.basic::float8 AS basic, e.advance::float8 AS advance, e.break_min AS "breakMin", e.shift_hours::float8 AS "shiftHours", e.active,
+    const rows = await this.db.q<EmployeeRow>(`SELECT (SELECT u.email FROM users u WHERE u.id = e.user_id) AS "loginEmail", e.pin_hash IS NOT NULL AS "hasPin", e.id, e.name, e.role, e.place, e.phone, to_char(e.joined_on, 'YYYY-MM-DD') AS "joinedOn", e.basic::float8 AS basic, e.advance::float8 AS advance, e.break_min AS "breakMin", e.shift_hours::float8 AS "shiftHours", e.weekly_off AS "weeklyOff", e.active,
         CASE WHEN NOT e.active THEN 'unmarked' WHEN EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND $1::date BETWEEN l.from_date AND l.to_date) THEN 'leave'
-          ELSE coalesce((SELECT CASE a.mark WHEN 'P' THEN 'present' WHEN 'L' THEN 'leave' WHEN 'W' THEN 'off' ELSE 'absent' END FROM attendance a WHERE a.employee_id = e.id AND a.day = $1::date), 'unmarked') END AS today
+          ELSE coalesce((SELECT CASE a.mark WHEN 'P' THEN 'present' WHEN 'L' THEN 'leave' WHEN 'W' THEN 'off' WHEN 'H' THEN 'present' ELSE 'absent' END FROM attendance a WHERE a.employee_id = e.id AND a.day = $1::date), CASE WHEN e.weekly_off = extract(dow FROM $1::date) THEN 'off' ELSE 'unmarked' END) END AS today
       FROM employees e ORDER BY e.active DESC, e.name LIMIT 1000`, [today]);
     const act = rows.filter((r) => r.active);
     return { rows, total: act.length, presentToday: act.filter((r) => r.today === "present").length, onLeaveToday: act.filter((r) => r.today === "leave").length };
@@ -201,12 +201,17 @@ export class HrService {
   async attendance(month: string): Promise<AttendanceGrid> {
     const [y, m] = month.split("-").map(Number) as [number, number];
     const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    const emps = await this.db.q<{ id: string; name: string }>("SELECT id, name FROM employees WHERE active ORDER BY name LIMIT 1000");
+    const emps = await this.db.q<{ id: string; name: string; weekly_off: number | null }>("SELECT id, name, weekly_off FROM employees WHERE active ORDER BY name LIMIT 1000");
     const marks = await this.db.q<{ employee_id: string; d: number; mark: string }>(
       "SELECT employee_id, extract(day FROM day)::int AS d, mark FROM attendance WHERE day >= ($1 || '-01')::date AND day < (($1 || '-01')::date + interval '1 month')", [month]);
     const by = new Map<string, Record<string, string>>();
     for (const x of marks) { const o = by.get(x.employee_id) ?? {}; o[String(x.d)] = x.mark; by.set(x.employee_id, o); }
-    return { month, days, employees: emps.map((e) => { const mk = by.get(e.id) ?? {}; return { id: e.id, name: e.name, marks: mk, total: Object.values(mk).filter((v) => v === "P" || v === "W").length }; }) };
+    return { month, days, employees: emps.map((e) => {
+      const mk = { ...(by.get(e.id) ?? {}) };
+      // The weekly-off weekday is a paid day off unless someone marked that day.
+      if (e.weekly_off !== null) for (let d = 1; d <= days; d++) if (!(String(d) in mk) && new Date(Date.UTC(y, m - 1, d)).getUTCDay() === e.weekly_off && `${month}-${String(d).padStart(2, "0")}` <= istToday()) mk[String(d)] = "W";
+      return { id: e.id, name: e.name, marks: mk, total: Object.values(mk).reduce((t, v) => t + (v === "P" || v === "W" ? 1 : v === "H" ? 0.5 : 0), 0) };
+    }) };
   }
   async mark(employeeId: string, teamId: string, date: string, mark: string | null) {
     if (!(await this.db.one("SELECT 1 FROM employees WHERE id = $1", [employeeId]))) throw new BadRequestException("Unknown employee");
@@ -276,15 +281,17 @@ export class HrService {
 
   /** Days paid = present, weekly off, and leave days of an approved paid type (casual, sick, earned). Unpaid leave and plain L marks with no approved paid leave earn nothing. */
   private static readonly LIVE = `SELECT e.id AS "employeeId", e.name, e.id AS emp_id,
-      coalesce(p.basic, e.basic) AS basic, coalesce(p.days_paid, d.n) AS "daysPaid", m.dim AS "daysInMonth", ab.n AS "absentDays", coalesce(p.net_pay + p.advance, x.earned) AS earned, coalesce(p.advance, LEAST(e.advance, x.earned)) AS advance,
+      coalesce(p.basic, e.basic) AS basic, coalesce(p.days_paid, d.n)::float8 AS "daysPaid", m.dim AS "daysInMonth", ab.n AS "absentDays", coalesce(p.net_pay + p.advance, x.earned) AS earned, coalesce(p.advance, LEAST(e.advance, x.earned)) AS advance,
       coalesce(p.net_pay, x.earned - LEAST(e.advance, x.earned)) AS net_pay,
       to_char(p.paid_on, 'YYYY-MM-DD') AS "paidOn", ac.name AS "accountName", p.id AS entry_id
     FROM employees e
     LEFT JOIN payroll_entries p ON p.employee_id = e.id AND p.month = $1 AND p.paid_on IS NOT NULL
     LEFT JOIN accounts ac ON ac.id = p.account_id
     CROSS JOIN LATERAL (SELECT extract(day FROM (date_trunc('month', ($1 || '-01')::date) + interval '1 month - 1 day'))::int AS dim) m
-    CROSS JOIN LATERAL (SELECT count(*)::int AS n FROM attendance a WHERE a.employee_id = e.id AND to_char(a.day, 'YYYY-MM') = $1 AND a.day <= $2::date AND (a.mark IN ('P','W')
-      OR (a.mark = 'L' AND EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND l.type <> 'unpaid' AND a.day BETWEEN l.from_date AND l.to_date)))) d
+    CROSS JOIN LATERAL (SELECT (count(*) FILTER (WHERE a.mark IN ('P','W') OR (a.mark = 'L' AND EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND l.type <> 'unpaid' AND a.day BETWEEN l.from_date AND l.to_date))) + 0.5 * count(*) FILTER (WHERE a.mark = 'H'))::numeric
+      + (SELECT count(*) FROM generate_series(($1 || '-01')::date, LEAST($2::date, (date_trunc('month', ($1 || '-01')::date) + interval '1 month - 1 day')::date), interval '1 day') g
+         WHERE e.weekly_off IS NOT NULL AND extract(dow FROM g) = e.weekly_off AND NOT EXISTS (SELECT 1 FROM attendance a2 WHERE a2.employee_id = e.id AND a2.day = g::date)) AS n
+      FROM attendance a WHERE a.employee_id = e.id AND to_char(a.day, 'YYYY-MM') = $1 AND a.day <= $2::date) d
     CROSS JOIN LATERAL (SELECT count(*)::int AS n FROM attendance a WHERE a.employee_id = e.id AND to_char(a.day, 'YYYY-MM') = $1 AND a.day <= $2::date AND a.mark = 'A') ab
     CROSS JOIN LATERAL (SELECT round(e.basic * LEAST(d.n, m.dim) / m.dim::numeric, 2) AS earned) x
     WHERE (e.active AND e.basic > 0) OR p.id IS NOT NULL`;

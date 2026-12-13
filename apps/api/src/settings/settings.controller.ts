@@ -54,7 +54,7 @@ export class SettingsController {
 
   /** What a printed document needs: company details and the print look (logo, UPI QR, footer note, paper). Anyone who can see sales may read it, so a salesman's prints carry the company too. */
   @Can("sales", "view") @Get("print-profile")
-  async printProfile() { return { company: await this.company.get(), branding: await this.company.pref("branding") }; }
+  async printProfile() { return { company: await this.company.forPrint(), branding: await this.company.pref("branding"), eway: await this.company.pref("eway") }; }
 
   /** How far the owner is with the first steps: whether anything exists yet, for the checklist on Home. */
   @Can("settings", "view") @Get("getting-started")

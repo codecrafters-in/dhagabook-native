@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
-import { roundQty, type BomRow, type JobWorkRow, type PlanRow, type PlanSuggestion } from "@dhagabook/shared";
+import { roundQty, type Itc04Row, type BomRow, type JobWorkRow, type PlanRow, type PlanSuggestion } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { AuditService } from "../audit/audit.service";
 import { StockService } from "../stock/stock.service";
@@ -89,8 +89,24 @@ export class ProductionService {
     }
     await updateRow(this.db, "job_works", id, b);
   }
+  /** ITC-04 style report: for each job (sent in the period), what went out, what came back, what is still with the job worker, and the job charge with its GST and TDS. */
+  async itc04(from: string, to: string): Promise<Itc04Row[]> {
+    return this.db.q<Itc04Row>(
+      `SELECT j.id, j.number, to_char(j.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS date, p.name AS party, p.gstin, j.work_type AS "workType",
+              coalesce((SELECT mp.hsn FROM product_variants mv JOIN products mp ON mp.id = mv.product_id WHERE mv.id = j.material_variant_id), '') AS hsn,
+              coalesce((SELECT ${UNIT_SQL} FROM product_variants mv JOIN products mp ON mp.id = mv.product_id LEFT JOIN units u ON u.id = mp.unit_id WHERE mv.id = j.material_variant_id), 'm') AS unit,
+              j.sent_m::float8 AS sent, j.received_m::float8 AS received, coalesce(r.ret, 0)::float8 AS returned, j.wastage_m::float8 AS wastage,
+              (j.sent_m - j.received_m - j.wastage_m - coalesce(r.ret, 0))::float8 AS balance,
+              (j.cancelled_at IS NULL AND j.sent_m - j.received_m - j.wastage_m - coalesce(r.ret, 0) > 0 AND j.created_at < now() - interval '1 year') AS "overYear",
+              coalesce(r.charge, 0)::float8 AS charge, coalesce(r.gst, 0)::float8 AS gst, coalesce(r.tds, 0)::float8 AS tds
+         FROM job_works j JOIN parties p ON p.id = j.party_id
+         LEFT JOIN LATERAL (SELECT sum(returned_qty) AS ret, sum(job_charge) AS charge, sum(gst_amount) AS gst, sum(tds_amount) AS tds FROM job_work_receipts x WHERE x.job_work_id = j.id) r ON true
+        WHERE j.cancelled_at IS NULL AND (j.created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND $2::date
+        ORDER BY p.name, j.created_at`, [from, to]);
+  }
+
   /** One delivery back: metres, wastage, finished pieces into the godown and leftover material returned; the job charge builds up across deliveries. */
-  async receiveJobWork(teamId: string, userId: string, id: string, b: { receivedM: number; wastageM: number; pieces: number; returnedQty: number; jobCharge: number }) {
+  async receiveJobWork(teamId: string, userId: string, id: string, b: { receivedM: number; wastageM: number; pieces: number; returnedQty: number; jobCharge: number; sac?: string; gstPct?: number; tdsPct?: number }) {
     const cur = await this.jw(id);
     if (cur.cancelled) throw new ConflictException("A cancelled job work cannot receive goods");
     const gone = (await this.db.one<{ w: number; r: number }>("SELECT wastage_m::float8 AS w, coalesce((SELECT sum(returned_qty) FROM job_work_receipts WHERE job_work_id = $1), 0)::float8 AS r FROM job_works WHERE id = $1", [id]))!;
@@ -106,8 +122,10 @@ export class ProductionService {
       if (lines.length) doc = await this.stock.postMoves("job_work", userId, cur.godown!, lines, `Received from job worker, ${cur.number}`);
     } else if (b.pieces > 0 || b.returnedQty > 0) throw new BadRequestException("This job work is not linked to stock");
     // The job charge is money owed to the vendor: it goes on their ledger as a payable (payable ageing, party balance), to be paid like any bill.
-    const bill = b.jobCharge > 0 ? await this.db.one<{ id: string }>("INSERT INTO opening_bills (team_id, party_id, book, type, amount, bill_date, ref) VALUES ($1, $2, 'gst', 'payable', $3, $4::date, $5) RETURNING id", [teamId, cur.party, b.jobCharge, istToday(), `Job work ${cur.number} charge`]) : null;
-    await insertRow(this.db, "job_work_receipts", teamId, { jobWorkId: id, receivedM: b.receivedM, wastageM: b.wastageM, pieces: b.pieces, returnedQty: b.returnedQty, jobCharge: b.jobCharge, stockDocId: doc, openingBillId: bill?.id ?? null, createdBy: userId });
+    // GST is charged on the job charge (5% textile job work, 12% others) and TDS (194C) is held back on the value before GST; the vendor is owed charge + GST - TDS.
+    const gstPct = b.gstPct ?? 0, tdsPct = b.tdsPct ?? 0, gstAmt = r2(b.jobCharge * gstPct / 100), tdsAmt = r2(b.jobCharge * tdsPct / 100);
+    const bill = b.jobCharge > 0 ? await this.db.one<{ id: string }>("INSERT INTO opening_bills (team_id, party_id, book, type, amount, bill_date, ref) VALUES ($1, $2, 'gst', 'payable', $3, $4::date, $5) RETURNING id", [teamId, cur.party, r2(b.jobCharge + gstAmt - tdsAmt), istToday(), `Job work ${cur.number} charge${gstAmt ? ` + GST ${gstPct}%` : ""}${tdsAmt ? ` - TDS ${tdsPct}%` : ""}`]) : null;
+    await insertRow(this.db, "job_work_receipts", teamId, { jobWorkId: id, receivedM: b.receivedM, wastageM: b.wastageM, pieces: b.pieces, returnedQty: b.returnedQty, jobCharge: b.jobCharge, sac: b.sac ?? "9988", gstPct, gstAmount: gstAmt, tdsPct, tdsAmount: tdsAmt, stockDocId: doc, openingBillId: bill?.id ?? null, createdBy: userId });
     await this.db.q("UPDATE job_works SET received_m = received_m + $2, wastage_m = wastage_m + $3, job_charge = job_charge + $4 WHERE id = $1", [id, b.receivedM, b.wastageM, b.jobCharge]);
   }
   /** Take back every stock effect of a job work, newest first. */

@@ -53,7 +53,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
   useEffect(() => { if (!id && firstKind === "vendor") setF((x) => ({ ...x, openingType: "payable" })); }, [id, firstKind]);
   const again = useRef(false);
   async function save(force = false) {
-    if (f.opening.trim().startsWith("-")) return setError("The opening balance cannot be negative. Choose \"They owe me\" or \"I owe them\" instead.");
+    if (f.opening.trim().startsWith("-")) return setError("The opening balance cannot be negative. Choose \"You will receive\" or \"You will pay\" instead.");
     const ph = f.phone.replace(/\D/g, "");
     if (ph && ph.length < 10) return setError("The phone number should have at least 10 digits");
     setBusy(true); setError(undefined); setDup(undefined);
@@ -79,31 +79,40 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
   const isAgent = kinds.includes("agent");
   return (
     <form onSubmit={(e) => { e.preventDefault(); void save(); }} style={{ display: "contents" }}>
-      <PageHead title={id ? "Edit party" : "Add party"} sub="One form for customers, vendors, agents and transporters" crumbs={[{ href: "/app/customers", label: "Parties" }, { label: id ? "Edit" : "New" }]}>
+      <PageHead title={id ? "Edit party" : "Add party"} sub="Name and phone are enough to start" crumbs={[{ href: "/app/customers", label: "Parties" }, { label: id ? "Edit" : "New" }]}>
         <LinkBtn kind="secondary" href={back}>Cancel</LinkBtn>{!id && <Btn type="submit" kind="secondary" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = true; }}>Save and add another</Btn>}<Btn type="submit" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = false; }}>Save party</Btn>
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}
       {dup && <Card><p style={{ margin: 0 }} role="alert">{dup}</p><div><Btn kind="secondary" onClick={() => void save(true)}>Save anyway</Btn></div></Card>}
+      <Card title="This party is a">
+        <div className="pills" role="group" aria-label="This party is a">{PARTY_KINDS.map((k) => <button type="button" key={k} aria-pressed={kinds.includes(k)} onClick={() => setKinds(kinds.includes(k) ? kinds.filter((x) => x !== k) : [...kinds, k])}>{LABEL[k]}</button>)}</div>
+        <p className="sub" style={{ margin: 0 }}>One party can be more than one. A customer can also be your agent.</p>
+      </Card>
+      <Card title="Business details">
+        <div className="fgrid">
+          <Input label="Business name" required value={f.name} onChange={set("name")} maxLength={120} />
+          <Input label="Phone" icon="phone" inputMode="tel" value={f.phone} onChange={set("phone")} maxLength={30} />
+          <Input label="City" value={f.city} onChange={set("city")} maxLength={80} />
+        </div>
+        <div className="fgrid" role="group" aria-label="Opening balance">
+          <Input label="Opening balance" inputMode="numeric" value={f.opening} onChange={set("opening")} placeholder="₹0" hint={settled > 0 ? `₹${settled.toLocaleString("en-IN")} of this is already settled, so it cannot be lowered below that.` : undefined} />
+          <Sel label="Direction" value={f.openingType} onChange={set("openingType")}><option value="receivable">You will receive</option><option value="payable">You will pay</option></Sel>
+        </div>
+      </Card>
+      <details open={!!id}><summary style={{ cursor: "pointer", fontWeight: 600, padding: "6px 0 10px" }}>More details (GSTIN, address, terms, bank, extra)</summary>
       <div className="pr-split">
         <div className="stack" style={{ gap: 16 }}>
-          <Card title="This party is a">
-            <div className="pills" role="group" aria-label="This party is a">{PARTY_KINDS.map((k) => <button type="button" key={k} aria-pressed={kinds.includes(k)} onClick={() => setKinds(kinds.includes(k) ? kinds.filter((x) => x !== k) : [...kinds, k])}>{LABEL[k]}</button>)}</div>
-            <p className="sub" style={{ margin: 0 }}>One party can be more than one. A customer can also be your agent.</p>
-          </Card>
-          <Card title="Business details" >
+          <Card title="Tax and contact">
             <div className="fgrid">
-              <Input label="Business name" required value={f.name} onChange={set("name")} maxLength={120} />
               <Input label="GSTIN" value={f.gstin} onChange={set("gstin")} maxLength={15} error={gErr || undefined} hint="State and PAN are filled from the GSTIN" />
               <Input label="PAN" value={f.pan} onChange={set("pan")} maxLength={10} />
               <Input label="Contact person" value={f.contactPerson} onChange={set("contactPerson")} maxLength={80} />
-              <Input label="Phone" icon="phone" inputMode="tel" value={f.phone} onChange={set("phone")} maxLength={30} />
               <Input label="Email" type="email" value={f.email} onChange={set("email")} maxLength={254} />
             </div>
           </Card>
           <Card title="Address">
             <div className="fgrid">
               <div className="span2"><Input label="Address line" value={f.address} onChange={set("address")} maxLength={300} /></div>
-              <Input label="City" value={f.city} onChange={set("city")} maxLength={80} />
               <Sel label="State" value={f.stateCode} onChange={set("stateCode")}><option value="">Choose state</option>{Object.entries(GST_STATES).sort((a, b) => a[1].localeCompare(b[1])).map(([c, n]) => <option key={c} value={c}>{n}</option>)}</Sel>
               <Input label="Pincode" value={f.pincode} onChange={set("pincode")} maxLength={10} inputMode="numeric" />
               <Sel label="Delivery address" value={f.delivery} onChange={set("delivery")}><option value="same">Same as above</option><option value="other">A different address</option></Sel>
@@ -121,8 +130,6 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
               <Sel label="Usual godown" value={f.godownId} onChange={set("godownId")} hint="Chosen for new invoices"><option value="">None</option>{gdns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
               <Sel label="Usual transporter" value={f.transporterId} onChange={set("transporterId")} hint="Filled in on new invoices"><option value="">None</option>{trans.filter((a) => a.id !== id).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
             </>}
-            <Input label="Opening balance" inputMode="numeric" value={f.opening} onChange={set("opening")} placeholder="₹1,02,000" hint={settled > 0 ? `₹${settled.toLocaleString("en-IN")} of this is already settled, so it cannot be lowered below that.` : undefined} />
-            <Sel label="Balance type" value={f.openingType} onChange={set("openingType")}><option value="receivable">They owe me</option><option value="payable">I owe them</option></Sel>
             {isAgent && <><Input label="Commission rate (%)" inputMode="decimal" value={f.commissionRate} onChange={set("commissionRate")} /><p className="sub" style={{ margin: 0 }}>Commission is earned as the customer pays, on the amount before GST.</p></>}
           </Card>
           {(kinds.includes("vendor") || kinds.includes("agent")) && <Card title="Bank (for vendors and agents)">
@@ -141,6 +148,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
           </Card>
         </div>
       </div>
+      </details>
       {isAgent && <Card title="Commission rules"><p className="sub" style={{ margin: 0 }}>The default rate above applies to every sale. Add a rule to pay a different rate for one customer, category or product. The most specific rule wins: product, then category, then customer.</p><RuleBuilder rules={rules} onChange={setRules} /></Card>}
       <div className="sticky-save" style={{ position: "sticky", bottom: 0, zIndex: 5, display: "flex", gap: 8, justifyContent: "flex-end", padding: "10px 0", background: "var(--surface, #fff)", borderTop: "1px solid var(--line, #e5e7eb)" }}>
         <LinkBtn kind="secondary" href={back}>Cancel</LinkBtn>{!id && <Btn type="submit" kind="secondary" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = true; }}>Save and add another</Btn>}<Btn type="submit" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = false; }}>Save party</Btn>

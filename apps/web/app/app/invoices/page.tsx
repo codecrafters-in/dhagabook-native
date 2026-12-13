@@ -1,4 +1,5 @@
 "use client";
+import { useEwayLimit } from "../../components/eway-limit";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { DocSummary, EWayBillRow, SalesDocItem } from "@dhagabook/shared";
@@ -14,6 +15,7 @@ import { useSession } from "../session";
 
 export default function Invoices() {
   const s = useSession();
+  const ewayLimit = useEwayLimit();
   const [sum, setSum] = useState<DocSummary | null>(null);
   const [cancel, setCancel] = useState<SalesDocItem | null>(null);
   const [tick, setTick] = useState(0), [ew, setEw] = useState<Record<string, EWayBillRow>>({});
@@ -34,12 +36,12 @@ export default function Invoices() {
         <td>{d.status === "draft" ? null : <EinvChip s={d.einv} />}</td>
         <td>{d.status !== "confirmed" ? null : ew[d.number]
           ? <Link href={`/app/e-way-bill/${ew[d.number]!.id}`} className={`pill ${ew[d.number]!.status === "cancelled" ? "grey" : ew[d.number]!.status === "draft" ? "yellow" : "green"}`}>{ew[d.number]!.status === "cancelled" ? "Cancelled" : ew[d.number]!.status === "draft" ? "Pending" : ew[d.number]!.billNo || "Made"}</Link>
-          : d.total >= 50000 ? <Link href={`/app/e-way-bill/new?doc=${d.id}`} className="pill yellow">Needed</Link> : <span className="muted">-</span>}</td>
+          : d.total > ewayLimit ? <Link href={`/app/e-way-bill/new?doc=${d.id}`} className="pill yellow">Needed</Link> : <span className="muted">-</span>}</td>
       </>),
     kpis: (
       <div className="kpis">
         <Kpi tone="green" label="Billed this month" value={rs(sum?.billed ?? 0)} note={`${sum?.billedCount ?? 0} invoices, before returns`} />
-        <Kpi tone="blue" label="Unpaid" value={rs(sum?.unpaid ?? 0)} note={`${sum?.unpaidParties ?? 0} parties · invoices only, no opening balances`} />
+        <Kpi tone="blue" label="To receive" value={rs(sum?.owed ?? 0)} note={`${sum?.owedParties ?? 0} parties · ${rs(sum?.unpaid ?? 0)} on invoices, rest old bills. Same as Home`} />
         <Kpi tone="yellow" label="e-Invoice pending" value={sum?.einvPending ?? 0} note="Not made by this app yet" />
         <Kpi tone="purple" label="Fully paid this month" value={rs(sum?.paid ?? 0)} note={`worth of ${sum?.paidCount ?? 0} invoices, not cash received`} />
       </div>),

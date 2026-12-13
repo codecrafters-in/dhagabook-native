@@ -1,5 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, StreamableFile } from "@nestjs/common";
 import { WhatsappChatSendSchema, WhatsappLimitsSchema, WhatsappLogQuerySchema, WhatsappTemplateEditSchema, WhatsappConnectSchema, WhatsappAutoRuleSchema, AUTO_EVENTS, type AutoEvent, WhatsappAudienceSchema, WhatsappBroadcastSchema, WhatsappBroadcastSendSchema, WhatsappOptOutSchema, WhatsappShareSchema, WhatsappTemplateSchema, WhatsappTemplateSendSchema, WhatsappSecretSchema, WhatsappSendSchema, WhatsappTestSchema } from "@dhagabook/shared";
+import { z } from "zod";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
@@ -63,6 +64,9 @@ export class WhatsappController {
     const r = await this.tpl.sendTo(p, body.templateId, body.vars, { buttonVars: body.buttonVars, file: body.file });
     return { ...(await this.inbox.thread(p)), ...(r.error ? { error: r.error } : {}) };
   }
+
+  @TenantResource() @Can("crm", "create") @Post("payment-reminder") @HttpCode(200)
+  paymentReminder(@Body() b: unknown) { const x = parse(z.object({ partyId: z.string().uuid(), amount: z.number().positive().max(1e10), dueText: z.string().trim().min(1).max(40) }), b); return this.tpl.sendPaymentReminder(x.partyId, x.amount, x.dueText); }
 
   // ---- Automatic messages ----
   private event(e: string): AutoEvent { if (!(AUTO_EVENTS as readonly string[]).includes(e)) throw new BadRequestException("Unknown event"); return e as AutoEvent; }

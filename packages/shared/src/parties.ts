@@ -91,6 +91,12 @@ export const AccountPatchSchema = z.object({
   openingAmount: z.number().min(-100_000_000_000).max(100_000_000_000).optional(),
   openingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   archived: z.boolean().optional(),
+  /** Bank details printed on invoices when this is the default bank account. */
+  bankName: z.string().trim().max(80).optional(),
+  accountNo: z.string().trim().regex(/^(\d{6,30})?$/, "Account number is digits only").optional(),
+  ifsc: z.string().trim().toUpperCase().regex(/^([A-Z]{4}0[A-Z0-9]{6})?$/, "IFSC looks like SBIN0001234").optional(),
+  upiId: z.string().trim().max(80).optional(),
+  isDefaultBank: z.boolean().optional(),
 });
 
 export const PartyImportRowSchema = z.object({
@@ -111,8 +117,8 @@ export const PartyImportRowSchema = z.object({
 export const PartyImportSchema = z.object({ rows: z.array(z.unknown()).min(1).max(500) });
 
 export interface OpeningBill { id: string; book: Book; type: "receivable" | "payable"; amount: number; billDate: string; dueDate: string | null; ref: string; /** Received (or paid) against it so far: it cannot be lowered below this. */ settled?: number }
-export interface AgeingRow { partyId: string; name: string; notDue: number; d1_30: number; d31_60: number; d61_90: number; d90: number; total: number }
-export interface AccountInfo { id: string; name: string; kind: "cash" | "bank"; book: Book; openingAmount: number; openingDate: string; archived: boolean }
+export interface AgeingRow { partyId: string; name: string; notDue: number; d1_30: number; d31_60: number; d61_90: number; d90: number; total: number; /** The party is archived (hidden from the Customers list); chasing lists leave it out. */ archived?: boolean }
+export interface AccountInfo { id: string; name: string; kind: "cash" | "bank"; book: Book; openingAmount: number; openingDate: string; archived: boolean; bankName: string; accountNo: string; ifsc: string; upiId: string; isDefaultBank: boolean }
 
 export interface PartyListItem { id: string; name: string; kinds: PartyKind[]; phone: string; city: string; gstin: string; archived: boolean }
 /** One row of a Customers / Vendors / Agents / Transporters list. `owes` = they owe us (open bills), `owe` = we owe them. */

@@ -10,7 +10,7 @@ export interface SalesByDesignColour { designId: string; label: string; colour: 
 export interface StockByCategory { category: string; onHand: number; value: number; sold30: number; days: number | null; unit?: string; unitCode?: string }
 export interface LedgerGroupRow { label: string; href?: string; vals: number[]; /** a balancing line, not a party */ adj?: boolean }
 export interface LedgerGroup { head: string[]; rows: LedgerGroupRow[] }
-export interface LedgerTotals { debtors: number; creditors: number; cash: number; bank: number; sales: number; purchases: number; expenses: number; gst: number }
+export interface LedgerTotals { debtors: number; creditors: number; cash: number; bank: number; sales: number; purchases: number; expenses: number; /** All-time GST collected less input credit less paid. */ gst: number; /** The month the GSTR-3B figure is for (YYYY-MM), and its net tax to pay: the same number the return shows. */ gstMonth: string; gstMonthPayable: number }
 
 /** One bill of the sales or purchase register, with its tax split, for the accountant. Credit and debit notes are negative. */
 export interface RegisterRow { id: string; kind: "invoice" | "credit_note" | "bill" | "debit_note"; number: string; date: string; party: string; gstin: string; place: string; taxable: number; cgst: number; sgst: number; igst: number; total: number; vendorBillNo: string; due: number }

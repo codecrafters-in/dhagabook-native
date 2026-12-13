@@ -11,7 +11,7 @@ import { unitOf } from "../../lib/catalog";
 
 type Hit = { variantId: string; sku: string; label: string; qty: number; unit?: string };
 
-function NewTransfer({ godowns, onClose, onDone }: { godowns: MasterItem[]; onClose: () => void; onDone: () => void }) {
+function NewTransfer({ godowns, onClose, onDone, onRefresh }: { godowns: MasterItem[]; onClose: () => void; onDone: () => void; onRefresh?: () => void }) {
   const s = useSession();
   const [from, setFrom] = useState(godowns[0]?.id ?? ""), [to, setTo] = useState(godowns[1]?.id ?? "");
   const [lines, setLines] = useState<{ hit: Hit; q: string }[]>([]);
@@ -25,12 +25,13 @@ function NewTransfer({ godowns, onClose, onDone }: { godowns: MasterItem[]; onCl
     if (hit) setLines((l) => (l.some((x) => x.hit.variantId === hit.variantId) ? l : [...l, { hit, q: String(n) }]));
   }
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
-  async function save() {
+  const [saved, setSaved] = useState<string>();
+  async function save(more = false) {
     if (from === to) return setError("Choose two different godowns");
     const ls = lines.filter((l) => Number(l.q) > 0);
     if (!ls.length) return setError("Add at least one product with a quantity");
     setBusy(true); setError(undefined);
-    try { await stock.post(s.team.id, "transfer", { fromGodownId: from, toGodownId: to, note, inTransit: transit, lines: ls.map((l) => ({ variantId: l.hit.variantId, qty: roundQty(Number(l.q)) })) }); onDone(); }
+    try { await stock.post(s.team.id, "transfer", { fromGodownId: from, toGodownId: to, note, inTransit: transit, lines: ls.map((l) => ({ variantId: l.hit.variantId, qty: roundQty(Number(l.q)) })) }); if (more) { setSaved(`Transfer saved (${ls.length} product${ls.length === 1 ? "" : "s"}). Add the next one.`); setLines([]); setNote(""); setBusy(false); onRefresh?.(); } else onDone(); }
     catch (e) { setError(e instanceof ApiError ? e.message : "Could not save. Try again."); setBusy(false); }
   }
   if (godowns.length < 2) return (
@@ -39,7 +40,8 @@ function NewTransfer({ godowns, onClose, onDone }: { godowns: MasterItem[]; onCl
     </Modal>
   );
   return (
-    <Modal title="New transfer" onClose={onClose} wide footer={<ModalActions onCancel={onClose} save="Save transfer" busy={busy} onSave={save} />}>
+    <Modal title="New transfer" onClose={onClose} wide footer={<ModalActions onCancel={onClose} save="Save transfer" busy={busy} onSave={() => void save()} onSaveAgain={() => void save(true)} />}>
+      {saved && <p className="ok" role="status">{saved}</p>}
       <div className="fgrid">
         <Sel label="From godown" value={from} onChange={(e) => setFrom(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
         <Sel label="To godown" value={to} onChange={(e) => setTo(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
@@ -102,7 +104,7 @@ export function TransfersView({ openNew }: { openNew?: boolean }) {
               {r.status === "received" && create ? <Btn kind="secondary" onClick={() => { if (window.confirm(`Send ${r.number} back? A new transfer from ${r.to} to ${r.from} is made with the same items.`)) void stock.reverseTransfer(s.team.id, r.docId).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not reverse.")); }}>Reverse</Btn> : null}</td></tr>
         ))}
       </Tbl>
-      {adding && godowns.length > 0 && <NewTransfer godowns={godowns} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
+      {adding && godowns.length > 0 && <NewTransfer godowns={godowns} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} onRefresh={() => load()} />}
     </>
   );
 }

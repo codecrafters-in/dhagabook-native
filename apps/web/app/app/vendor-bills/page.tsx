@@ -40,7 +40,7 @@ export default function VendorBills() {
     tabs: undefined,
     kpis: (
       <div className="kpis">
-        <Kpi tone="orange" label="Unpaid bills" value={rs(sum?.unpaid ?? 0)} note={`${sum?.unpaidParties ?? 0} vendor${sum?.unpaidParties === 1 ? "" : "s"} · bills only. Opening balances are on the Vendors page`} />
+        <Kpi tone="orange" label="You owe" value={rs(sum?.owed ?? 0)} note={`${sum?.owedParties ?? 0} vendor${sum?.owedParties === 1 ? "" : "s"} · ${rs(sum?.unpaid ?? 0)} on bills, rest old bills. Same as Vendors`} />
         <Kpi tone="yellow" label="Due this week" value={rs(sum?.dueWeek ?? 0)} note={`${sum?.dueWeekCount ?? 0} bill${sum?.dueWeekCount === 1 ? "" : "s"}`} />
         <Kpi tone="green" label="Input GST this month" value={rs(sum?.inputGst ?? 0)} note="Ready for GSTR-3B" />
       </div>),

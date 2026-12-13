@@ -66,14 +66,14 @@ export function EInvoiceList() {
   );
 }
 
-function MarkDone({ r, onClose, onSave }: { r: EInvoiceRow; onClose: () => void; onSave: (b: { irn: string; ackNo: string; ackDate: string }) => Promise<void> }) {
-  const [f, setF] = useState({ irn: "", ackNo: "", ackDate: todayIso() }), [e, setE] = useState<string>(), [busy, setBusy] = useState(false);
+function MarkDone({ r, onClose, onSave }: { r: EInvoiceRow; onClose: () => void; onSave: (b: { irn: string; ackNo: string; ackDate: string; signedQr?: string }) => Promise<void> }) {
+  const [f, setF] = useState({ irn: "", ackNo: "", ackDate: todayIso(), signedQr: "" }), [e, setE] = useState<string>(), [busy, setBusy] = useState(false);
   const go = async () => {
     if (!/^[0-9a-fA-F]{64}$/.test(f.irn.trim())) return setE("The IRN has 64 letters and digits. Copy it from the portal.");
     if (!/^\d{1,20}$/.test(f.ackNo.trim())) return setE("Enter the acknowledgement number (digits only).");
     if (!f.ackDate) return setE("Enter the acknowledgement date.");
     setE(undefined); setBusy(true);
-    try { await onSave({ irn: f.irn.trim(), ackNo: f.ackNo.trim(), ackDate: f.ackDate }); } catch (x) { setE(errMsg(x)); setBusy(false); }
+    try { await onSave({ irn: f.irn.trim(), ackNo: f.ackNo.trim(), ackDate: f.ackDate, ...(f.signedQr.trim() ? { signedQr: f.signedQr.trim() } : {}) }); } catch (x) { setE(errMsg(x)); setBusy(false); }
   };
   return (
     <Modal title={`Mark ${r.number} as generated`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void go()}>Save</Btn></>}>
@@ -81,6 +81,7 @@ function MarkDone({ r, onClose, onSave }: { r: EInvoiceRow; onClose: () => void;
       <div className="fgrid">
         <Input label="IRN" value={f.irn} maxLength={64} placeholder="64 letters and digits" onChange={(x) => setF({ ...f, irn: x.target.value.replace(/\s/g, "") })} />
         <Input label="Acknowledgement number" inputMode="numeric" value={f.ackNo} onChange={(x) => setF({ ...f, ackNo: x.target.value.replace(/\D/g, "") })} />
+        <Input label="Signed QR code text (optional)" value={f.signedQr} maxLength={5000} hint="The SignedQRCode value in the portal file. It prints as the QR on the invoice." onChange={(x) => setF({ ...f, signedQr: x.target.value.replace(/\s/g, "") })} />
         <Input label="Acknowledgement date" type="date" value={f.ackDate} onChange={(x) => setF({ ...f, ackDate: x.target.value })} />
       </div>
       <Err>{e}</Err>

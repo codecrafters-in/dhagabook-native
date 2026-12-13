@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { DOC_TEMPLATE, fillTemplate, GST_STATES, paperOf, r2, splitAmount, templateVarCount, whatsappLink, whatsappNumber, type WhatsappTemplate, type Company, type DocKind, type EWayBillRow, type Prefs, type SalesDoc } from "@dhagabook/shared";
+import { DOC_TEMPLATE, fillDocTemplateVars, fillTemplate, templateVarProblems, GST_STATES, paperOf, r2, splitAmount, whatsappLink, whatsappNumber, type WhatsappTemplate, type Company, type DocKind, type EWayBillRow, type Prefs, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, audit, sales, settings, whatsapp } from "../lib/api";
 import { Btn, Card, Chip, LinkBtn, PageHead, Sel, Input, Area, Ico, SkelBlock } from "./ds";
 import { CancelDialog } from "./cancel-dialog";
@@ -62,7 +62,8 @@ function Paper({ d, co, br }: { d: SalesDoc; co: Company | null; br: Prefs["bran
   const multi = byRate.length > 1;
   const due = d.kind === "invoice" && d.status !== "cancelled" ? d.outstanding : 0;
   const upi = d.kind === "invoice" && br?.showUpiQr !== false && co?.upiId && due > 0 ? `upi://pay?pa=${encodeURIComponent(co.upiId)}&pn=${encodeURIComponent(co.legalName || team)}&am=${due.toFixed(2)}&cu=INR&tn=${encodeURIComponent(d.number)}` : "";
-  const [qr, setQr] = useState("");
+  const [qr, setQr] = useState(""), [irnImg, setIrnImg] = useState("");
+  useEffect(() => { if (!d.irn) { setIrnImg(""); return; } void QRCode.toDataURL(d.irnQr || d.irn, { margin: 1, width: 150, errorCorrectionLevel: "L" }).then(setIrnImg, () => setIrnImg("")); }, [d.irn, d.irnQr]);
   useEffect(() => { if (!upi) { setQr(""); return; } void QRCode.toDataURL(upi, { margin: 1, width: 160 }).then(setQr, () => setQr("")); }, [upi]);
   const bank = d.kind === "invoice" && br?.showTerms !== false && co && due > 0 && (co.bankAccount || co.upiId);
   return (
@@ -74,6 +75,7 @@ function Paper({ d, co, br }: { d: SalesDoc; co: Company | null; br: Prefs["bran
       </div>
       <div className="two2">
         <div className="col2"><span className="k">{d.kind === "bill" || d.kind === "debit_note" ? "VENDOR" : "BILL TO"}</span><strong>{d.partyName}</strong><span>{[d.partyAddress, d.partyCity].filter(Boolean).join(", ")}</span>{d.partyGstin && <span>GSTIN {d.partyGstin}</span>}</div>
+        {d.partyDelivery && d.kind !== "bill" && d.kind !== "debit_note" && <div className="col2"><span className="k">SHIP TO</span><strong>{d.partyName}</strong><span>{d.partyDelivery}</span></div>}
         {(d.kind === "bill" ? !!(d.vendorBillNo || d.vendorBillDate) : !!(place || d.transporterName || d.lrNo || d.vehicleNo)) && <div className="col2"><span className="k">{d.kind === "bill" ? "BILL" : "SUPPLY"}</span>
           {d.kind === "bill" ? <>{d.vendorBillNo && <span>Vendor bill no: {d.vendorBillNo}</span>}{d.vendorBillDate && <span>Vendor bill date: {fmtDay(d.vendorBillDate, true)}</span>}</> : <>{place && <span>Place of supply: {place}</span>}{(d.transporterName || d.lrNo) && <span>Transport: {d.transporterName ?? ""}{d.lrNo ? `${d.transporterName ? ", " : ""}LR ${d.lrNo}` : ""}</span>}{d.vehicleNo && <span>Vehicle: {d.vehicleNo}</span>}</>}</div>}
       </div>
@@ -89,7 +91,7 @@ function Paper({ d, co, br }: { d: SalesDoc; co: Company | null; br: Prefs["bran
         return <div className="tw hsn-sum"><table className="tb" style={{ minWidth: 0, fontSize: 12 }}><thead><tr><th>HSN</th><th className="r">Taxable value</th><th className="r">GST rate</th><th className="r">GST amount</th></tr></thead><tbody>{[...m.values()].map((x) => <tr key={x.hsn + x.pct}><td>{x.hsn || "-"}</td><td className="r">{n2(x.taxable)}</td><td className="r">{x.pct}%</td><td className="r">{n2(x.tax)}</td></tr>)}</tbody></table></div>;
       })()}
       <div className="top" style={{ alignItems: "flex-end" }}>
-        <div className="col2">{d.irn ? <><strong>e-Invoice</strong><span>IRN {d.irn}</span><span>Ack no {d.ackNo}{d.ackDate ? ` · ${fmtDay(d.ackDate, true)}` : ""}</span></> : d.kind === "invoice" && d.einv === "pending" ? <><strong>e-Invoice</strong><span>IRN pending</span></> : null}</div>
+        <div className="col2">{d.irn ? <><strong>e-Invoice</strong><span>IRN {d.irn}</span><span>Ack no {d.ackNo}{d.ackDate ? ` · ${fmtDay(d.ackDate, true)}` : ""}</span>{irnImg && <img src={irnImg} alt={d.irnQr ? "e-Invoice QR code" : "IRN QR code"} width={96} height={96} />}</> : d.kind === "invoice" && d.einv === "pending" ? <><strong>e-Invoice</strong><span>IRN pending</span></> : null}</div>
         <div className="sl-tot">
           <div className="tr"><span>Taxable value</span><span>{n2(d.subtotal)}</span></div>
           {d.cgst > 0 && (multi ? halves.map((g) => <div className="tr" key={`c${g.pct}`}><span>CGST {g.pct / 2}%</span><span>{n2(g.c)}</span></div>) : <div className="tr"><span>CGST{rt(2)}</span><span>{n2(d.cgst)}</span></div>)}
@@ -138,13 +140,14 @@ function Share({ d, onClose }: { d: SalesDoc; onClose: () => void }) {
   const urlBtn = (tpl?.buttons ?? []).find((b) => b.type === "URL" && /\{\{\d\}\}$/.test(b.url ?? ""));
   useEffect(() => {
     if (!tpl) return;
-    const pool = [d.partyName, d.number, rs(d.total), d.dueDate ? fmtDay(d.dueDate, true) : fmtDay(d.date, true), s.team.name];
-    setVars(Array.from({ length: templateVarCount(tpl.body) }, (_, i) => pool[i] ?? tpl.examples[i] ?? ""));
+    setVars(fillDocTemplateVars(tpl.body, tpl.examples, { name: d.partyName, number: d.number, total: rs(d.total), date: d.dueDate ? fmtDay(d.dueDate, true) : fmtDay(d.date, true), company: s.team.name }));
     setBtn(d.id);
   }, [tpl?.id]);
   /** Sends the approved template with the PDF attached (WhatsApp allows nothing else to a customer who did not message first). */
   const sendAuto = async () => {
     if (!tpl) return;
+    const bad = templateVarProblems(tpl.body, vars);
+    if (bad.length) { setDone(`Not sent. ${bad[0]}. Fix the value above.`); return; }
     setWorking(true); setDone(undefined);
     try {
       const needPdf = tpl.headerFormat === "DOCUMENT";
@@ -286,7 +289,11 @@ function Inner({ kind }: { kind: DocKind }) {
         {(d.kind === "invoice" || d.kind === "quotation") && s.can("sales", "create") && <LinkBtn kind="secondary" href={`${base}/new?from=${d.id}`}>Duplicate</LinkBtn>}
         <Btn kind="secondary" busy={pdfBusy} onClick={() => void downloadPdf()}>Download PDF</Btn>
         {live && <Btn onClick={() => setShare(true)}>Share</Btn>}
+        {live && !(d.kind === "order" && invId) && s.can(bill || d.kind === "debit_note" ? "purchase" : "sales", "delete") && <details className="dv-more dv-phone-only"><summary className="btn secondary" aria-label="More actions">More</summary><div className="dv-more-pop"><button type="button" className="sl-danger" onClick={() => setCancel(true)}>Cancel {one.toLowerCase()}</button></div></details>}
       </PageHead>
+      {live && s.can("sales", "create") && ((d.kind === "quotation" && d.status === "draft") || (d.kind === "order" && d.status === "confirmed")) && <div className="dv-sticky">
+        {d.kind === "quotation" ? <Btn block busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and invoice</Btn> : <Btn block busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Invoice and deliver</Btn>}
+      </div>}
       <div className="sl-form dv">
         <Paper d={d} co={co} br={br} />
         <div className="sl-side">
@@ -304,9 +311,9 @@ function Inner({ kind }: { kind: DocKind }) {
               {d.kind === "invoice" && live && s.can("sales", "create") && <EwayAction row={ewayBy[d.number]} busy={ewayBusy} onCreate={() => void createEway(d.id)} />}
               {d.kind === "invoice" && live && s.can("sales", "create") && <LinkBtn kind="secondary" href={`/app/credit-notes/new?invoice=${d.id}`}>Make credit note</LinkBtn>}
               {d.kind === "bill" && live && s.can("purchase", "create") && <LinkBtn kind="secondary" href={`/app/debit-notes/new?bill=${d.id}`}>Make debit note</LinkBtn>}
-              {d.kind === "quotation" && d.status === "draft" && s.can("sales", "create") && <><Btn busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and invoice</Btn><Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.convert(s.team.id, d.id, {}, key.current), true)}>Convert to order only</Btn></>}
+              {d.kind === "quotation" && d.status === "draft" && s.can("sales", "create") && <><Btn className="dv-hide-phone" busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and invoice</Btn><Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.convert(s.team.id, d.id, {}, key.current), true)}>Convert to order only</Btn></>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && godowns.length > 1 && <Sel label="Goods leave from" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}
-              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && <Btn busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Invoice and deliver{d.chPercent ? " (GST invoice and CH bill)" : ""}</Btn>}
+              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && <Btn className="dv-hide-phone" busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Invoice and deliver{d.chPercent ? " (GST invoice and CH bill)" : ""}</Btn>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "edit") && (d.fulfil === "ready" && !d.related.some((x) => x.kind === "invoice" && x.status !== "cancelled") ? <p className="hint" style={{ margin: 0 }}>Make the invoice before marking this order delivered.</p> : <Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.fulfil(s.team.id, d.id, d.fulfil === "delivered" ? "to_pack" : d.fulfil === "ready" ? "delivered" : "ready"))}>{d.fulfil === "delivered" ? "Undo delivered" : d.fulfil === "ready" ? "Mark delivered" : "Mark packed, ready to ship"}</Btn>)}
               {d.kind === "order" && linked && <>
                 {linked.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(linked)}>Receive payment {rs(linked.outstanding)}</Btn>}
@@ -314,7 +321,7 @@ function Inner({ kind }: { kind: DocKind }) {
                 <LinkBtn kind="secondary" href={`/app/invoices/${linked.id}/print`}>Print invoice {linked.number}</LinkBtn>
                 <Link className="btn ghost" href={`/app/invoices/${linked.id}`}>Open invoice</Link>
               </>}
-              {live && !(d.kind === "order" && invId) && s.can(bill || d.kind === "debit_note" ? "purchase" : "sales", "delete") && <Btn kind="danger" onClick={() => setCancel(true)}>Cancel {one.toLowerCase()}</Btn>}
+              {live && !(d.kind === "order" && invId) && s.can(bill || d.kind === "debit_note" ? "purchase" : "sales", "delete") && <Btn kind="danger" className="dv-hide-phone" onClick={() => setCancel(true)}>Cancel {one.toLowerCase()}</Btn>}
               {pair && <>
                 {pair.status === "confirmed" && pair.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(pair)}>Receive payment on CH bill {rs(pair.outstanding)}</Btn>}
                 <Link className="btn ghost" href={`/app/invoices/${pair.id}`}>Open the CH bill {pair.number}</Link>

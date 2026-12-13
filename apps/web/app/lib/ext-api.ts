@@ -1,4 +1,4 @@
-import type { PunchPhoto, AttendanceGrid, EmployeeLog, MyDay, TodayRow, BomRow, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow, PlanSuggestion } from "@dhagabook/shared";
+import type { PunchPhoto, AttendanceGrid, EmployeeLog, MyDay, TodayRow, BomRow, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, Itc04Row, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow, PlanSuggestion } from "@dhagabook/shared";
 import { api } from "./api";
 
 /** Client for the GST, production, HR and CRM modules. Every call is for the active team. */
@@ -14,7 +14,7 @@ export const gst = {
   hsn: (tid: string, month: string) => get<HsnSummary>(tid, `/reports/hsn-summary?month=${month}`),
   einvoices: (tid: string, month: string) => get<EInvoiceList>(tid, `/e-invoices?month=${month}`),
   einvoiceFile: (tid: string, docIds: string[]) => get<unknown[]>(tid, `/e-invoices/json?ids=${docIds.join(",")}`),
-  einvoiceDone: (tid: string, docId: string, b: { irn: string; ackNo: string; ackDate: string }) => send(tid, `/e-invoices/${docId}/done`, b),
+  einvoiceDone: (tid: string, docId: string, b: { irn: string; ackNo: string; ackDate: string; signedQr?: string }) => send(tid, `/e-invoices/${docId}/done`, b),
   einvoiceCancel: (tid: string, docId: string) => send(tid, `/e-invoices/${docId}/cancel`, {}),
   eways: (tid: string) => get<EWayBillList>(tid, "/e-way-bills"),
   ewayOne: (tid: string, id: string) => get<EWayBillDetail>(tid, `/e-way-bills/${id}`),
@@ -30,6 +30,7 @@ export const gst = {
 };
 export const production = {
   jobWorks: (tid: string) => get<JobWorkRow[]>(tid, "/job-works"),
+  itc04: (tid: string, from: string, to: string) => get<Itc04Row[]>(tid, `/job-works/itc04?from=${from}&to=${to}`),
   addJobWork: (tid: string, b: object) => send(tid, "/job-works", b),
   setJobWork: (tid: string, id: string, b: object) => send(tid, `/job-works/${id}`, b, "PATCH"),
   receiveJobWork: (tid: string, id: string, b: object) => send(tid, `/job-works/${id}/receive`, b),

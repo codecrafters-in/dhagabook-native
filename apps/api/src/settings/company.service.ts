@@ -18,6 +18,14 @@ export class CompanyService {
     return r ?? CompanySchema.parse({});
   }
 
+  /** The company as it prints on paper: the bank details come from the default Bank and cash account when one is set, else from the company form. */
+  async forPrint(): Promise<Company> {
+    const c = await this.get();
+    const b = await this.db.one<{ bank_name: string; account_no: string; ifsc: string; upi_id: string; name: string }>("SELECT bank_name, account_no, ifsc, upi_id, name FROM accounts WHERE is_default_bank AND NOT archived AND kind = 'bank' LIMIT 1");
+    if (!b || !(b.account_no || b.upi_id)) return c;
+    return { ...c, bankName: b.bank_name || b.name, bankAccount: b.account_no, bankIfsc: b.ifsc, upiId: b.upi_id || c.upiId };
+  }
+
   async put(teamId: string, c: Company): Promise<Company> {
     await this.db.q(
       `INSERT INTO team_company (team_id, legal_name, gstin, address, city, state, pincode, phone, email, fy_start_month, trade_name, pan, bank_name, bank_holder, bank_account, bank_ifsc, upi_id, books_locked_till)

@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { SalesDocItem } from "@dhagabook/shared";
-import { ApiError, sales } from "../../lib/api";
+import { ApiError, sales, settings } from "../../lib/api";
 
 import { DocList, type ListCfg } from "../../components/doc-list";
 import { CancelDialog } from "../../components/cancel-dialog";
@@ -17,6 +17,15 @@ export default function SalesOrders() {
   const [tick, setTick] = useState(0);
   const [err, setErr] = useState<string>();
   const bump = () => setTick((t) => t + 1);
+  const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { void settings.masters(s.team.id, "godowns").then(setGodowns, () => undefined); }, [s.team.id]);
+  /** Invoice and deliver from the first godown, without opening the order. */
+  const invoiceNow = (d: SalesDocItem) => {
+    const g = godowns[0];
+    if (!g) return setErr("Add a godown first (Settings), then invoice from here.");
+    if (!window.confirm(`Make the invoice for ${d.number} and deliver it from ${g.name}?`)) return;
+    void sales.convert(s.team.id, d.id, { godownId: g.id }, crypto.randomUUID()).then(bump, fail);
+  };
   const cfg: ListCfg = {
     kind: "order", title: "Sales orders", sub: "Confirmed orders waiting to be packed and billed", searchPh: "Search order or customer", empty: "No sales orders yet. Use New order to add one.",
     newLabel: "New order", newHref: "/app/sales-orders/new", canCreate: s.can("sales", "create"), who: "customer", agents: true,
@@ -34,7 +43,7 @@ export default function SalesOrders() {
         return <RowMenu items={[{ label: "View order", href: `/app/sales-orders/${d.id}` }, s.can("sales", "create") && { label: "Duplicate", href: `/app/sales-orders/new?from=${d.id}` }, live && s.can("sales", "edit") && { label: "Edit", href: `/app/sales-orders/new?edit=${d.id}` },
           live && d.fulfil === "to_pack" && s.can("sales", "edit") && { label: "Mark ready to ship", onClick: () => void sales.fulfil(s.team.id, d.id, "ready").then(bump, fail) },
           live && d.fulfil === "ready" && s.can("sales", "edit") && { label: "Back to pack", onClick: () => void sales.fulfil(s.team.id, d.id, "to_pack").then(bump, fail) },
-          live && s.can("sales", "create") && { label: "Open and invoice", href: `/app/sales-orders/${d.id}` }, "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Delete order", danger: true, onClick: () => setCancel(d) }]} />;
+          live && s.can("sales", "create") && { label: "Invoice and deliver", onClick: () => invoiceNow(d) }, live && s.can("sales", "create") && { label: "Open order", href: `/app/sales-orders/${d.id}` }, "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Delete order", danger: true, onClick: () => setCancel(d) }]} />;
       }} />
       {cancel && <CancelDialog doc={cancel} label="order" onClose={() => setCancel(null)} onDone={bump} />}
     </>

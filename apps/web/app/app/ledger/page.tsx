@@ -51,7 +51,7 @@ export default function Ledger() {
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}
       <div className="pr-split2 rs-hide">
-        <Card title="Accounts"><div className="pr-acc">{ACC.map((a) => <button key={a.id} type="button" aria-pressed={sel === a.id} onClick={() => setSel(a.id)}><span>{a.label}</span><span>{tot ? rupee(tot[a.key]) : "…"}</span></button>)}</div></Card>
+        <Card title="Accounts"><div className="pr-acc">{ACC.map((a) => <button key={a.id} type="button" aria-pressed={sel === a.id} onClick={() => setSel(a.id)}><span>{a.id === "gst" && tot ? `GST to pay for ${new Date(`${tot.gstMonth}-01T00:00:00`).toLocaleDateString("en-IN", { month: "short", year: "numeric" })} (GSTR-3B)` : a.label}</span><span>{tot ? rupee(a.id === "gst" ? tot.gstMonthPayable : tot[a.key] as number) : "…"}</span></button>)}</div></Card>
         <Card title={title}>
           {party && grp && (grp.rows.length > 0 || asOf) && <div style={{ marginBottom: 10, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end" }}><SearchBox value={find} onChange={setFind} placeholder="Search by name" /><Input label="Balance as on" type="date" value={asOf} max={isoLocal(new Date())} onChange={(e) => setAsOf(e.target.value)} />{asOf && <Btn kind="secondary" onClick={() => setAsOf("")}>Today</Btn>}</div>}
           {!grp ? <div className="skel" style={{ height: 120 }} aria-busy="true" /> : grp.rows.length === 0 ? <Empty>No entries yet.</Empty> : shownRows.length === 0 ? <Empty>Nothing matches that search.</Empty> : (
@@ -61,6 +61,7 @@ export default function Ledger() {
           )}
         </Card>
       </div>
+      {sel === "gst" && tot && <p className="hint" style={{ margin: "0 0 8px" }}>The card shows this month's net tax from <Link href={`/app/gstr-3b?month=${tot.gstMonth}`}>GSTR-3B</Link>. Over all months, GST collected less input credit less what you paid is {rupee(tot.gst)}.</p>}
       {sel === "gst" && s.can("payments", "create") && (
         <Card title="GST paid to the government" sub="Record each challan so the amount still to pay comes down">
           <form onSubmit={(e) => void payGst(e)} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
@@ -73,7 +74,7 @@ export default function Ledger() {
           {gp.length > 0 && <Tbl head={[{ label: "Date" }, { label: "Challan" }, { label: "Amount", right: true }, { label: "" }]} min={420}>{gp.map((x) => <tr key={x.id}><td>{x.date}</td><td>{x.challan || "-"}</td><td className="r">{rupee(x.amount)}</td><td className="r">{s.can("payments", "delete") && <Btn kind="ghost" className="sm" onClick={() => void reports.removeGstPayment(s.team.id, x.id).then((l) => { setGp(l); reloadGst(); }, () => undefined)}>Remove</Btn>}</td></tr>)}</Tbl>}
         </Card>)}
       {grp && grp.rows.length > 0 && (
-        <RSheet company={s.team.name} title={`Ledger: ${title}`} period={`As on ${longDate(isoLocal(new Date()))}${s.team.ch ? ` · Book: ${book === "both" ? "GST and CH" : book.toUpperCase()}` : ""} · Account total ${tot ? rupee(tot[ACC.find((a) => a.id === sel)!.key]) : ""}`}
+        <RSheet company={s.team.name} title={`Ledger: ${title}`} period={`As on ${longDate(isoLocal(new Date()))}${s.team.ch ? ` · Book: ${book === "both" ? "GST and CH" : book.toUpperCase()}` : ""} · Account total ${tot ? rupee(sel === "gst" ? tot.gstMonthPayable : (tot[ACC.find((a) => a.id === sel)!.key] as number)) : ""}`}
           head={grp.head.map((h, i) => ({ label: h, right: i > 0 }))} rows={grp.rows.map((r) => [r.label, ...r.vals.map((v, i) => money(v, i, r))])} foot={addUp && grp.rows.length > 1 ? ["Total", ...sums.map((_, i) => total(i))] : undefined} />
       )}
     </>

@@ -60,7 +60,7 @@ export const GSP_NOTE = "Manual upload: this app is not connected to the GST por
 /** The ids of invoices to put in one e-invoice JSON file. */
 export const EInvoiceRequestSchema = z.object({ docIds: z.array(z.string().uuid()).min(1).max(100) });
 /** "Mark as generated": what the portal gave back. The IRN is 64 hex characters. */
-export const EInvoiceDoneSchema = z.object({ irn: z.string().trim().regex(/^[0-9a-fA-F]{64}$/, "The IRN has 64 letters and digits"), ackNo: z.string().trim().regex(/^\d{1,20}$/, "The acknowledgement number is digits only"), ackDate: date })
+export const EInvoiceDoneSchema = z.object({ irn: z.string().trim().regex(/^[0-9a-fA-F]{64}$/, "The IRN has 64 letters and digits"), ackNo: z.string().trim().regex(/^\d{1,20}$/, "The acknowledgement number is digits only"), ackDate: date, /** The signed QR text from the portal file (the SignedQRCode value); printed as the QR on the invoice. */ signedQr: z.string().trim().max(5000).optional() })
   .refine((v) => v.ackDate <= new Date(Date.now() + 86_400_000).toISOString().slice(0, 10), { message: "The acknowledgement date cannot be in the future", path: ["ackDate"] });
 export const EInvoiceCancelSchema = z.object({ reason: text(100).default("") });
 export interface EInvoiceRow { docId: string; number: string; date: string; party: string; gstin: string; total: number; status: "pending" | "done" | "cancelled"; irn: string; ackNo: string; ackDate: string | null }
@@ -129,10 +129,13 @@ export interface EWayBillDetail {
   cancelReason: number | null; cancelRemarks: string; issues: EWayIssue[]; partA: EWayPartABill; history: EWayEvent[]; fromPlace: string;
 }
 
+/** One row of the ITC-04 style report: goods sent to a job worker, what came back, what is still with them. */
+export interface Itc04Row { id: string; number: string; date: string; party: string; gstin: string; workType: string; hsn: string; unit: string; sent: number; received: number; returned: number; wastage: number; balance: number; overYear: boolean; charge: number; gst: number; tds: number }
+
 // ---- Production ----
 export const JobWorkSchema = z.object({ partyId: z.string().uuid(), workType: name.max(60), sentM: qty.positive(), receivedM: qty.default(0), dueDate: date.nullable().optional(), note: text(300).default(""), godownId: z.string().uuid().nullable().optional(), materialVariantId: z.string().uuid().nullable().optional(), outputVariantId: z.string().uuid().nullable().optional(), vehicleNo: text(20).default("") });
 /** One delivery back from the job worker: metres received now, wastage, finished pieces, leftover material returned and the job charge for this lot. */
-export const JobWorkReceiveSchema = z.object({ receivedM: qty.default(0), wastageM: qty.default(0), pieces: qtyNum(0).default(0), returnedQty: qtyNum(0).default(0), jobCharge: qty.default(0) })
+export const JobWorkReceiveSchema = z.object({ receivedM: qty.default(0), wastageM: qty.default(0), pieces: qtyNum(0).default(0), returnedQty: qtyNum(0).default(0), jobCharge: qty.default(0), /** SAC of the service (9988 is manufacturing services on goods owned by others), GST on the charge (5% for textile job work, 12% others) and TDS under 194C (1% individual, 2% company). */ sac: z.string().trim().regex(/^\d{4,8}$/, "SAC is 4 to 8 digits").default("9988"), gstPct: z.number().min(0).max(40).default(0), tdsPct: z.number().min(0).max(30).default(0) })
   .refine((v) => v.receivedM > 0 || v.wastageM > 0 || v.pieces > 0 || v.returnedQty > 0 || v.jobCharge > 0, { message: "Enter what was received" });
 export const ProductionCancelSchema = z.object({ reason: z.string().trim().min(3, "Say why it is cancelled").max(300) });
 export const JobWorkUpdateSchema = patchOf(JobWorkSchema);
@@ -149,11 +152,12 @@ export interface PlanSuggestion { bomId: string; bomName: string; variantId: str
 export interface PlanRow { id: string; number: string; item: string; bomId: string | null; bom: string; qty: number; startDate: string | null; dueDate: string | null; status: (typeof PLAN_STATUSES)[number]; note: string; godownId: string | null; outputVariantId: string | null; stockPosted: boolean; cancelReason: string }
 
 // ---- HR ----
-export const EmployeeSchema = z.object({ name, role: text(60).default(""), place: text(80).default(""), phone: text(20).regex(/^(|[0-9+\- ()]{6,20})$/, "Enter a phone number with digits only").default(""), joinedOn: date.nullable().optional(), basic: qty.default(0), advance: qty.default(0), breakMin: z.number().int().min(0).max(480).default(0), shiftHours: z.number().min(0).max(24).default(0), active: z.boolean().default(true) });
+export const EmployeeSchema = z.object({ name, role: text(60).default(""), place: text(80).default(""), phone: text(20).regex(/^(|[0-9+\- ()]{6,20})$/, "Enter a phone number with digits only").default(""), joinedOn: date.nullable().optional(), basic: qty.default(0), advance: qty.default(0), breakMin: z.number().int().min(0).max(480).default(0), shiftHours: z.number().min(0).max(24).default(0), /** Weekday that is a paid day off for this person: 0 Sunday to 6 Saturday. */ weeklyOff: z.number().int().min(0).max(6).nullable().optional(), active: z.boolean().default(true) });
 export const EmployeeUpdateSchema = patchOf(EmployeeSchema);
-export interface EmployeeRow { loginEmail: string | null; hasPin: boolean; id: string; name: string; role: string; place: string; phone: string; joinedOn: string | null; basic: number; advance: number; breakMin: number; shiftHours: number; active: boolean; today: "present" | "leave" | "absent" | "off" | "unmarked" }
+export interface EmployeeRow { loginEmail: string | null; hasPin: boolean; id: string; name: string; role: string; place: string; phone: string; joinedOn: string | null; basic: number; advance: number; breakMin: number; shiftHours: number; weeklyOff?: number | null; active: boolean; today: "present" | "leave" | "absent" | "off" | "unmarked" }
 export interface EmployeeList { rows: EmployeeRow[]; total: number; presentToday: number; onLeaveToday: number }
-export const MARKS = ["P", "L", "W", "A"] as const;
+/** P present, L leave, W weekly off, A absent, H half day (half a paid day). */
+export const MARKS = ["P", "L", "W", "A", "H"] as const;
 export const AttendanceMarkSchema = z.object({ employeeId: z.string().uuid(), date, mark: z.enum(MARKS).nullable() });
 export interface AttendanceGrid { month: string; days: number; employees: { id: string; name: string; marks: Record<string, string>; total: number }[] }
 export const PUNCH_KINDS = ["in", "break_start", "break_end", "out"] as const;

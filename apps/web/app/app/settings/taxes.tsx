@@ -1,10 +1,32 @@
 "use client";
 import { useState } from "react";
+import { GST_STATES } from "@dhagabook/shared";
 import { Btn, Card, Chip, Input, PageHead, Sel, Tbl } from "../../components/ds";
-import { Modal, useMasters, RenameBtn } from "./ui";
+import { Modal, useMasters, RenameBtn, usePref } from "./ui";
 
 const split = (r: number) => (r === 0 ? "Nil rated" : `CGST ${r / 2}% + SGST ${r / 2}%`);
 const empty = { name: "", rate: "", hsnDefault: "", appliesTo: "Sales and purchase" };
+
+function EwayLimit() {
+  const p = usePref("eway");
+  const [code, setCode] = useState(""), [amt, setAmt] = useState(""), [gen, setGen] = useState<string>();
+  if (!p.v) return null;
+  const v = p.v;
+  return (
+    <Card title="e-Way bill limit" sub="An e-way bill is needed when the goods are worth more than this. Some states allow a higher limit inside the state.">
+      <div className="set-mb">
+        <Input label="General limit (Rs)" inputMode="numeric" value={gen ?? String(v.limit)} disabled={!p.canEdit} onChange={(e) => setGen(e.target.value.replace(/\D/g, ""))} />
+        {p.canEdit && gen !== undefined && gen !== String(v.limit) && <Btn onClick={() => void p.save({ ...v, limit: Number(gen) || 0 }).then(() => setGen(undefined))}>Save limit</Btn>}
+      </div>
+      {Object.entries(v.stateLimits).map(([c, n]) => <p key={c} style={{ margin: "6px 0" }}>{GST_STATES[c] ?? c}: Rs {n.toLocaleString("en-IN")} {p.canEdit && <Btn kind="secondary" className="sm" onClick={() => { const rest = Object.fromEntries(Object.entries(v.stateLimits).filter(([k]) => k !== c)); void p.save({ ...v, stateLimits: rest }); }}>Remove</Btn>}</p>)}
+      {p.canEdit && <div className="set-mb">
+        <Sel label="Seller state" value={code} onChange={(e) => setCode(e.target.value)}><option value="">Choose state</option>{Object.entries(GST_STATES).map(([c, n]) => <option key={c} value={c}>{n}</option>)}</Sel>
+        <Input label="Limit for this state (Rs)" inputMode="numeric" value={amt} onChange={(e) => setAmt(e.target.value.replace(/\D/g, ""))} />
+        <Btn disabled={!code || amt === ""} onClick={() => void p.save({ ...v, stateLimits: { ...v.stateLimits, [code]: Number(amt) } }).then(() => { setCode(""); setAmt(""); })}>Add state limit</Btn>
+      </div>}
+    </Card>
+  );
+}
 
 export function Taxes() {
   const m = useMasters("taxes", true);
@@ -30,6 +52,7 @@ export function Taxes() {
       <Card title="How tax is worked out">
         <p className="muted" style={{ margin: 0 }}>Prices on invoices, quotations and the counter are before GST, and the tax is added on top, using the rate set on each product. Another state is charged IGST; your own state is charged CGST and SGST. Tax is always shown separately: taxable value, then CGST and SGST (or IGST). If one fabric needs 5% below ₹1,000 and 12% above, give the products different rates.</p>
       </Card>
+      <EwayLimit />
       {open && (
         <Modal title="Add tax rate" onClose={close} footer={<><Btn kind="secondary" onClick={close}>Cancel</Btn>
           <Btn disabled={!f.name.trim() || f.rate === "" || !(rate >= 0 && rate <= 100)} onClick={() => void m.add({ name: f.name, rate, hsnDefault: f.hsnDefault, appliesTo: f.appliesTo }).then((ok) => ok && close())}>Save</Btn></>}>

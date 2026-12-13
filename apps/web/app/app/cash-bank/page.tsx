@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import type { AccountBalance, BankEntry, PartyListItem, TransferItem } from "@dhagabook/shared";
+import type { AccountBalance, AccountInfo, BankEntry, PartyListItem, TransferItem } from "@dhagabook/shared";
 import { ApiError, parties, payments } from "../../lib/api";
 import { parseCsv } from "../../lib/csv";
 import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl } from "../../components/ds";
@@ -48,6 +48,25 @@ function Rename({ a, onClose, onDone }: { a: AccountBalance; onClose: () => void
   return (
     <Modal title={`Rename ${a.name}`} onClose={onClose} footer={<ModalActions onCancel={onClose} save="Save" busy={busy} onSave={save} />}>
       <Input label="Name" value={v} maxLength={80} onChange={(e) => setV(e.target.value)} />
+      {error && <p className="err" role="alert">{error}</p>}
+    </Modal>
+  );
+}
+
+function BankDetails({ a, onClose, onDone }: { a: AccountBalance; onClose: () => void; onDone: () => void }) {
+  const s = useSession();
+  const [f, setF] = useState({ bankName: "", accountNo: "", ifsc: "", upiId: "", isDefaultBank: false }), [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
+  useEffect(() => { void parties.accounts(s.team.id).then((l) => { const x = l.find((y: AccountInfo) => y.id === a.id); if (x) setF({ bankName: x.bankName, accountNo: x.accountNo, ifsc: x.ifsc, upiId: x.upiId, isDefaultBank: x.isDefaultBank }); }, () => undefined); }, [s.team.id, a.id]);
+  async function save() { setBusy(true); setError(undefined); try { await parties.updateAccount(s.team.id, a.id, { ...f, ifsc: f.ifsc.toUpperCase() }); onDone(); } catch (e) { setError(fail(e, "Could not save.")); setBusy(false); } }
+  return (
+    <Modal title={`Bank details, ${a.name}`} onClose={onClose} footer={<ModalActions onCancel={onClose} save="Save" busy={busy} onSave={save} />}>
+      <div className="fgrid">
+        <Input label="Bank name" value={f.bankName} maxLength={80} onChange={(e) => setF({ ...f, bankName: e.target.value })} />
+        <Input label="Account number" value={f.accountNo} maxLength={30} inputMode="numeric" onChange={(e) => setF({ ...f, accountNo: e.target.value.replace(/\D/g, "") })} />
+        <Input label="IFSC" value={f.ifsc} maxLength={11} onChange={(e) => setF({ ...f, ifsc: e.target.value.toUpperCase() })} />
+        <Input label="UPI id" value={f.upiId} maxLength={80} onChange={(e) => setF({ ...f, upiId: e.target.value })} />
+      </div>
+      {a.kind === "bank" && <label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={f.isDefaultBank} onChange={(e) => setF({ ...f, isDefaultBank: e.target.checked })} /> Print these details on invoices (default bank)</label>}
       {error && <p className="err" role="alert">{error}</p>}
     </Modal>
   );
@@ -131,10 +150,11 @@ export default function CashBank() {
   const s = useSession();
   const [accs, setAccs] = useState<AccountBalance[] | null>(null), [entries, setEntries] = useState<BankEntry[]>([]), [error, setError] = useState<string>();
   const [modal, setModal] = useState<"add" | "transfer" | "import" | null>(null), [pick, setPick] = useState<BankEntry | null>(null);
-  const [rename, setRename] = useState<AccountBalance | null>(null), [drop, setDrop] = useState<AccountBalance | null>(null);
+  const [bankOf, setBankOf] = useState<AccountBalance | null>(null), [defaultId, setDefaultId] = useState<string>(), [rename, setRename] = useState<AccountBalance | null>(null), [drop, setDrop] = useState<AccountBalance | null>(null);
   const [trs, setTrs] = useState<TransferItem[]>([]), [editTr, setEditTr] = useState<TransferItem | null>(null);
   const load = useCallback(() => {
     payments.balances(s.team.id).then(setAccs, (e) => setError(fail(e, "Could not load accounts.")));
+    parties.accounts(s.team.id).then((l) => setDefaultId(l.find((x) => x.isDefaultBank)?.id), () => undefined);
     payments.bankEntries(s.team.id).then(setEntries, () => undefined);
     payments.transfersList(s.team.id).then(setTrs, () => undefined);
   }, [s.team.id]);
@@ -167,8 +187,8 @@ export default function CashBank() {
         <Card title="Manage accounts">
           <Tbl cards min={520} head={[{ label: "Account" }, { label: "Type" }, { label: "Balance", right: true }, { label: <span className="sr">Actions</span>, w: 56 }]}>
             {sorted.map((a) => (
-              <tr key={a.id}><td className="b">{name(a)}</td><td>{a.kind === "cash" ? "Cash" : "Bank"}</td><td className="r">{rs(a.balance)}</td>
-                <td className="r"><RowMenu items={[...(edit ? [{ label: "Rename", onClick: () => setRename(a) }, { label: "Archive", onClick: () => { if (window.confirm(`Archive ${a.name}? It holds ${rs(a.balance)}. It will stop showing in lists and dropdowns, and its history stays.`)) void parties.updateAccount(s.team.id, a.id, { archived: true }).then(load, (e) => setError(fail(e))); } }] : []), ...(s.can("payments", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop(a) }] : [])]} /></td></tr>
+              <tr key={a.id}><td className="b">{name(a)}{a.id === defaultId ? " (on invoices)" : ""}</td><td>{a.kind === "cash" ? "Cash" : "Bank"}</td><td className="r">{rs(a.balance)}</td>
+                <td className="r"><RowMenu items={[...(edit ? [{ label: "Rename", onClick: () => setRename(a) }, { label: "Bank details", onClick: () => setBankOf(a) }, { label: "Archive", onClick: () => { if (window.confirm(`Archive ${a.name}? It holds ${rs(a.balance)}. It will stop showing in lists and dropdowns, and its history stays.`)) void parties.updateAccount(s.team.id, a.id, { archived: true }).then(load, (e) => setError(fail(e))); } }] : []), ...(s.can("payments", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop(a) }] : [])]} /></td></tr>
             ))}
           </Tbl>
         </Card>
@@ -192,6 +212,7 @@ export default function CashBank() {
           ))}
         </Tbl>
       </Card>
+      {bankOf && <BankDetails a={bankOf} onClose={() => setBankOf(null)} onDone={() => { setBankOf(null); load(); }} />}
       {rename && <Rename a={rename} onClose={() => setRename(null)} onDone={() => { setRename(null); load(); }} />}
       {drop && <DeleteAccount a={drop} onClose={() => setDrop(null)} onDone={() => { setDrop(null); load(); }} />}
       {modal === "add" && <AddAccount onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />}

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { roundQty, type CountDetail, type CountLine, type MasterItem } from "@dhagabook/shared";
+import { roundQty, type CountDetail, type CountLine, type CountSummary, type MasterItem } from "@dhagabook/shared";
 import { ApiError, settings, stock } from "../../lib/api";
 import { Btn, Card, Chip, Empty, Kpi, PageHead, Sel, Tbl, Ico, SkelBlock } from "../../components/ds";
 import { Modal, qty } from "../../components/acct-ui";
@@ -16,9 +16,13 @@ export default function StockCount() {
   const [scan, setScan] = useState(""), [error, setError] = useState<string>(), [busy, setBusy] = useState(false), [msg, setMsg] = useState<string>();
   const [draft, setDraft] = useState<Record<string, string>>({}), [review, setReview] = useState(false), [discard, setDiscard] = useState(false);
   useEffect(() => { settings.masters(s.team.id, "godowns").then((r) => { setGodowns(r); setG((x) => x || r[0]?.id || ""); }, () => undefined); }, [s.team.id]);
+  const [list, setList] = useState<CountSummary[]>([]);
+  const loadList = () => stock.counts(s.team.id).then(setList, () => undefined);
   useEffect(() => {
-    stock.counts(s.team.id).then(async (list) => { const open = list.find((c) => c.status === "open"); setCnt(open ? await stock.count(s.team.id, open.id) : null); }, () => setCnt(null));
+    stock.counts(s.team.id).then(async (l) => { setList(l); const open = l.filter((c) => c.status === "open"); setCnt(open.length === 1 ? await stock.count(s.team.id, open[0]!.id) : null); }, () => setCnt(null));
   }, [s.team.id]);
+  const openCount = async (id: string) => { setError(undefined); setMsg(undefined); try { setCnt(await stock.count(s.team.id, id)); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not open."); } };
+  const leave = () => { setCnt(null); void loadList(); };
   const edit = s.can("stock", "create");
   const lines = cnt?.lines ?? [], un = unitOf(lines) ? ` (${unitOf(lines)})` : "";
   const stat = useMemo(() => {
@@ -32,19 +36,19 @@ export default function StockCount() {
   }, [lines]);
   const shown = lines.filter((l) => { const t = scan.trim().toLowerCase(); return !t || `${label(l)} ${l.sku} ${l.rolls.join(" ")}`.toLowerCase().includes(t); });
 
-  async function start() { setBusy(true); setError(undefined); setMsg(undefined); try { setCnt(await stock.startCount(s.team.id, g)); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not start."); } setBusy(false); }
+  async function start() { setBusy(true); setError(undefined); setMsg(undefined); try { setCnt(await stock.startCount(s.team.id, g)); void loadList(); } catch (e) { const have = list.find((c) => c.status === "open" && c.godownId === g); if (have) await openCount(have.id); else setError(e instanceof ApiError ? e.message : "Could not start."); } setBusy(false); }
   async function put(l: CountLine, v: number | null) {
     setError(undefined);
     try { setCnt(await stock.countLine(s.team.id, cnt!.id, l.variantId, v)); setDraft((d) => { const n = { ...d }; delete n[l.variantId]; return n; }); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not save."); }
   }
   async function apply() {
     setBusy(true); setError(undefined);
-    try { await stock.postCount(s.team.id, cnt!.id); setMsg(`Applied ${stat.diff} difference${stat.diff === 1 ? "" : "s"} to the stock.`); setCnt(null); setReview(false); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not apply."); }
+    try { await stock.postCount(s.team.id, cnt!.id); setMsg(`Applied ${stat.diff} difference${stat.diff === 1 ? "" : "s"} to the stock.`); leave(); setReview(false); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not apply."); }
     setBusy(false);
   }
   async function doDiscard() {
     setBusy(true); setError(undefined);
-    try { await stock.discardCount(s.team.id, cnt!.id); setMsg("Count discarded. The stock was not changed."); setCnt(null); setDiscard(false); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not discard."); }
+    try { await stock.discardCount(s.team.id, cnt!.id); setMsg("Count discarded. The stock was not changed."); leave(); setDiscard(false); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not discard."); }
     setBusy(false);
   }
   async function refresh() {
@@ -62,16 +66,24 @@ export default function StockCount() {
   return (
     <>
       <PageHead title="Stock count" sub="Count in the godown with a phone or a scanner">
-        {cnt && edit && <Btn kind="secondary" onClick={() => void refresh()}>Add new stock</Btn>}
-        {cnt && edit && <Btn kind="secondary" onClick={() => setDiscard(true)}>Discard count</Btn>}
-        {cnt && edit && <Btn icon="check" busy={busy} disabled={stat.done === 0} onClick={() => setReview(true)}>Review {stat.diff} difference{stat.diff === 1 ? "" : "s"}</Btn>}
+        {cnt && <Btn kind="secondary" onClick={leave}>All counts</Btn>}
+        {cnt && edit && cnt.status === "open" && <Btn kind="secondary" onClick={() => void refresh()}>Add new stock</Btn>}
+        {cnt && edit && cnt.status === "open" && <Btn kind="secondary" onClick={() => setDiscard(true)}>Discard count</Btn>}
+        {cnt && edit && cnt.status === "open" && <Btn icon="check" busy={busy} disabled={stat.done === 0} onClick={() => setReview(true)}>Review {stat.diff} difference{stat.diff === 1 ? "" : "s"}</Btn>}
       </PageHead>
       {msg && <p className="ok" role="status">{msg}</p>}
       {error && <p className="err" role="alert">{error}</p>}
       {cnt === undefined ? <SkelBlock /> : !cnt ? (
-        <Card title="Start a count" sub="Pick the godown. The system stock is frozen as the starting point.">
-          {edit ? <div className="flex"><Sel label="Godown" value={g} onChange={(e) => setG(e.target.value)}>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel><Btn busy={busy} disabled={!g} onClick={start}>Start count</Btn></div> : <Empty>You can view counts but not start one.</Empty>}
+        <>
+        <Card title="Start a count" sub="Pick the godown. Each godown can have its own count open at the same time. The system stock is frozen as the starting point.">
+          {edit ? <div className="flex"><Sel label="Godown" value={g} onChange={(e) => setG(e.target.value)}>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}{list.some((c) => c.status === "open" && c.godownId === x.id) ? " (count open)" : ""}</option>)}</Sel><Btn busy={busy} disabled={!g} onClick={start}>{list.some((c) => c.status === "open" && c.godownId === g) ? "Continue count" : "Start count"}</Btn></div> : <Empty>You can view counts but not start one.</Empty>}
         </Card>
+        <Card title="Counts">
+          {list.length === 0 ? <Empty>No counts yet.</Empty> : <Tbl min={520} head={[{ label: "Count" }, { label: "Godown" }, { label: "Started" }, { label: "Counted", right: true }, { label: "Status" }, { label: "" }]}>
+            {list.map((c) => <tr key={c.id}><td className="b">{c.number}</td><td>{c.godown}</td><td>{c.createdAt.slice(0, 10).split("-").reverse().join("/")}</td><td className="r">{c.counted} of {c.total}</td><td><Chip tone={c.status === "open" ? "yellow" : c.status === "posted" ? "green" : "grey"}>{c.status === "open" ? "Open" : c.status === "posted" ? "Applied" : "Discarded"}</Chip></td><td className="r"><Btn kind="secondary" onClick={() => void openCount(c.id)}>{c.status === "open" ? "Continue" : "View"}</Btn></td></tr>)}
+          </Tbl>}
+        </Card>
+        </>
       ) : (
         <>
           <div className="kpis">
@@ -91,7 +103,7 @@ export default function StockCount() {
                   const d = diffOf(l);
                   return (
                     <tr key={l.variantId}><td className="b">{label(l)}</td><td>{l.rolls.length ? l.rolls.join(", ") : "Lot"}</td><td className="r">{qty(l.system)}</td>
-                      <td className="r"><input className="cnt-in" type="number" min={0} step="any" inputMode="decimal" aria-label={`Counted for ${label(l)}`} disabled={!edit} value={draft[l.variantId] ?? (l.counted ?? "")}
+                      <td className="r"><input className="cnt-in" type="number" min={0} step="any" inputMode="decimal" aria-label={`Counted for ${label(l)}`} disabled={!edit || cnt.status !== "open"} value={draft[l.variantId] ?? (l.counted ?? "")}
                         onChange={(e) => setDraft((x) => ({ ...x, [l.variantId]: e.target.value }))} onBlur={(e) => { if (draft[l.variantId] !== undefined) void put(l, e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value) * 1000) / 1000)); }} /></td>
                       <td className={`r ${d ? (d > 0 ? "cnt-diff-up" : "cnt-diff-dn") : ""}`}>{d === null ? "" : d === 0 ? "0" : `${d > 0 ? "+" : ""}${qty(d)}${l.unit ? ` ${l.unit}` : ""}`}</td></tr>
                   );

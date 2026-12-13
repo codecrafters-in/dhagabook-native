@@ -13,6 +13,7 @@ import { useLeaveGuard } from "../lib/leave-guard";
 import { ItemBrowser, ItemSearch, Thumb, itemSub } from "./variant-picker";
 import { addDays, fmtDay, rs, rs2, useParties, ymd } from "./sales-bits";
 import { useSession } from "../app/session";
+import { useEwayLimit } from "./eway-limit";
 
 export type FormKind = "invoice" | "bill" | "quotation" | "order";
 interface Line { slabLimit?: number | null; slabPct?: number | null; committed?: number; unit?: string; variantId: string; name: string; designNo: string; colour: string; size: string; hex: string | null; sku: string; qty: number; rate: number; disc: number; taxPct: number; stock: number | null; service?: boolean; thumbUrl?: string | null }
@@ -34,6 +35,7 @@ function Modal({ title, onClose, children, foot }: { title: string; onClose: () 
 
 /** One form for invoice, vendor bill, quotation and order. Lines change instantly on screen; the server is asked once, on Save or Confirm. */
 export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; draftId?: string | null; fromId?: string | null; editId?: string | null }) {
+  const ewayLimit = useEwayLimit();
   const s = useSession();
   const r = useRouter();
   const isBill = kind === "bill", stockMove = kind === "invoice" || isBill, chKind = kind === "invoice" || kind === "quotation" || kind === "order";
@@ -233,13 +235,13 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
       else if (editId) d = await sales.updateDoc(s.team.id, editId, body());
       else d = await sales.createDoc(s.team.id, { ...body(), kind });
       try { sessionStorage.removeItem(stash); } catch { /* ignore */ }
-      const got = kind === "invoice" ? Math.min(Number(recv) || 0, d.total) : 0;
+      const got = kind === "invoice" || kind === "bill" ? Math.min(Number(recv) || 0, d.total) : 0;
       if (got > 0 && s.can("payments", "create")) {
         const accts = await parties.accounts(s.team.id).catch(() => []);
         const acc = accts.find((a) => a.book === d.book && (recvMode === "cash" ? a.kind === "cash" : a.kind === "bank")) ?? accts.find((a) => a.book === d.book);
         if (acc) {
-          try { await payments.create(s.team.id, { kind: "receipt", mode: recvMode, partyId: d.partyId, accountId: acc.id, amount: got, book: d.book, againstId: d.id, note: `${d.number} (received at billing)` }, crypto.randomUUID()); }
-          catch (x) { r.push(`/app/invoices/${d.id}?error=${encodeURIComponent(`${d.number} is saved, but the payment of ${rs(got)} was not recorded (${x instanceof ApiError ? x.message : "could not reach the server"}). Use Receive payment here.`)}`); return; }
+          try { await payments.create(s.team.id, { kind: kind === "bill" ? "payment" : "receipt", mode: recvMode, partyId: d.partyId, accountId: acc.id, amount: got, book: d.book, againstId: d.id, note: `${d.number} (${kind === "bill" ? "paid" : "received"} at billing)` }, crypto.randomUUID()); }
+          catch (x) { r.push(`${kind === "bill" ? "/app/vendor-bills" : "/app/invoices"}/${d.id}?error=${encodeURIComponent(`${d.number} is saved, but the payment of ${rs(got)} was not recorded (${x instanceof ApiError ? x.message : "could not reach the server"}). Use ${kind === "bill" ? "Pay vendor" : "Receive payment"} here.`)}`); return; }
         }
       }
       r.push(`${kind === "bill" ? "/app/vendor-bills" : kind === "invoice" ? "/app/invoices" : kind === "order" ? "/app/sales-orders" : "/app/quotations"}/${d.id}${after ? `?${after}=1` : ""}`);
@@ -362,7 +364,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           {kind === "invoice" && (
             <Card title="Tax papers">
               <div className="sl-paper"><div className="hd"><strong>e-Invoice</strong><Chip tone={hasGstin ? "yellow" : "grey"}>{hasGstin ? "Make on portal" : "Not needed"}</Chip></div><span>{hasGstin ? "This app does not make the IRN yet. Make it on the GST portal after you confirm." : "This customer has no GSTIN, so no IRN is needed."}</span></div>
-              <div className="sl-paper"><div className="hd"><strong>e-Way bill</strong><Chip tone={t.total >= 50000 ? "yellow" : "grey"}>{t.total >= 50000 ? "Needed" : "Not needed"}</Chip></div><span>{t.total >= 50000 ? "Goods value is ₹50,000 or more. Make an e-way bill after you confirm." : "Goods value is under ₹50,000. You can still add a vehicle and make one."}</span></div>
+              <div className="sl-paper"><div className="hd"><strong>e-Way bill</strong><Chip tone={t.total > ewayLimit ? "yellow" : "grey"}>{t.total > ewayLimit ? "Needed" : "Not needed"}</Chip></div><span>{t.total > ewayLimit ? `Goods value is above ₹${ewayLimit.toLocaleString("en-IN")}. Make an e-way bill after you confirm.` : `Goods value is within ₹${ewayLimit.toLocaleString("en-IN")}. You can still add a vehicle and make one.`}</span></div>
               {agentId && <div className="sl-paper"><div className="hd"><strong>Agent commission</strong><Chip tone="purple">{rs(commission)}</Chip></div><span>{agentPct ? `${agentPct}% of ${rs(t.subtotal)} for ${agent?.name ?? "the agent"}, counted when ${party?.name ?? "the customer"} pays.` : "No commission rate is set for this agent."}</span></div>}
             </Card>)}
           {isBill && (
@@ -386,7 +388,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
             <div className="tr" style={{ background: "#DDF0E6", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Stock rises" : "Stock reduces"}</strong><span>{uq(calc.qty)} across {lines.length} product{lines.length === 1 ? "" : "s"}</span></div>
             {kind === "invoice" && <div className="tr" style={{ background: "#FBF0C9", padding: "12px 14px", borderRadius: 10 }}><strong>e-Invoice (IRN and QR)</strong><span>{hasGstin ? "Not made by this app yet: use the GST portal" : "Not needed for this customer"}</span></div>}
             {ctx && <div className="tr" style={{ background: "#E1EFF8", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Vendor balance" : "Customer balance"}</strong><span>{rs(ctx.outstanding)} becomes {rs(after)}{ctx.outstanding < 0 ? " (negative is credit in their favour)" : ""}</span></div>}
-            {kind === "invoice" && s.can("payments", "create") && <div className="tr" style={{ padding: "4px 2px", gap: 10, alignItems: "center" }}><strong>Received now</strong><span style={{ display: "flex", gap: 8 }}><input type="number" inputMode="decimal" min={0} step="any" value={recv} placeholder="0" aria-label="Amount received now" onChange={(e) => setRecv(e.target.value)} style={{ width: 110 }} /><select value={recvMode} aria-label="Received by" onChange={(e) => setRecvMode(e.target.value)}><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option></select></span></div>}
+            {(kind === "invoice" || kind === "bill") && s.can("payments", "create") && <div className="tr" style={{ padding: "4px 2px", gap: 10, alignItems: "center" }}><strong>{kind === "bill" ? "Paid now" : "Received now"}</strong><span style={{ display: "flex", gap: 8 }}><input type="number" inputMode="decimal" min={0} step="any" value={recv} placeholder="0" aria-label={kind === "bill" ? "Amount paid now" : "Amount received now"} onChange={(e) => setRecv(e.target.value)} style={{ width: 110 }} /><select value={recvMode} aria-label="Received by" onChange={(e) => setRecvMode(e.target.value)}><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option></select></span></div>}
             {overCredit > 0 && <label className="tr" style={{ background: "#F9DDDD", padding: "12px 14px", borderRadius: 10, gap: 10, alignItems: "flex-start" }}><input type="checkbox" checked={overOk} onChange={(e) => setOverOk(e.target.checked)} style={{ marginTop: 3 }} /><span><strong>Over the credit limit by {rs(overCredit)}.</strong> Tick to confirm anyway.</span></label>}
           </div>
         </Modal>)}

@@ -15,12 +15,15 @@ export class CommissionService {
 
   /** Blended rate of an invoice: each line takes the most specific rule (product, then category, then customer), else the agent's default; weighted by line value. */
   private async invoiceRate(agentId: string, invoiceId: string, customerId: string): Promise<number> {
-    const def = (await this.db.one<{ rate: number }>("SELECT commission_rate::float8 AS rate FROM parties WHERE id = $1", [agentId]))?.rate ?? 0;
+    const agentDef = (await this.db.one<{ rate: number }>("SELECT commission_rate::float8 AS rate FROM parties WHERE id = $1", [agentId]))?.rate ?? 0;
+    // The percentage frozen on the bill (what the form showed and the owner could edit) is the bill's base rate; only 0 (old bills) falls back to the agent's default.
+    const stored = (await this.db.one<{ pct: number }>("SELECT agent_commission_pct::float8 AS pct FROM sales_docs WHERE id = $1", [invoiceId]))?.pct ?? 0;
+    const def = stored > 0 ? stored : agentDef;
     const rules = await this.db.q<Rule>("SELECT scope, customer_id, category_id, product_id, rate::float8 AS rate FROM commission_rules WHERE agent_id = $1", [agentId]);
     if (!rules.length) return def;
     const lines = await this.db.q<{ lt: number; product_id: string; category_id: string | null }>(
       `SELECT l.taxable::float8 AS lt, p.id AS product_id, p.category_id FROM sales_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id WHERE l.doc_id = $1`, [invoiceId]);
-    const cust = rules.find((r) => r.scope === "customer" && r.customer_id === customerId)?.rate;
+    const cust = stored > 0 ? stored : rules.find((r) => r.scope === "customer" && r.customer_id === customerId)?.rate;
     let sum = 0, weight = 0;
     for (const l of lines) {
       const rate = rules.find((r) => r.scope === "product" && r.product_id === l.product_id)?.rate

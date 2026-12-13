@@ -4,7 +4,7 @@ import Link from "next/link";
 import { whatsappLink, type AgeingRow, type FollowupRow } from "@dhagabook/shared";
 import { Pick } from "../../components/acct-ui";
 import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, SkelBlock, TabsBar, Tbl } from "../../components/ds";
-import { parties } from "../../lib/api";
+import { parties, whatsapp } from "../../lib/api";
 import { receivableAgeing } from "../../lib/alerts";
 import { crm } from "../../lib/ext-api";
 import { useSession } from "../session";
@@ -99,10 +99,13 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
   const s = useSession();
   const today = day(new Date());
   const dues = useLoad(() => receivableAgeing(s.team.id, today).then((r) => r.filter((x) => x.d1_30 + x.d31_60 + x.d61_90 + x.d90 > 0)), [s.team.id]);
+  const archivedOwing = (dues.data ?? []).filter((x) => x.archived);
   const [phones, setPhones] = useState<Record<string, string>>({});
+  const [connected, setConnected] = useState(false);
+  useEffect(() => { void whatsapp.status(s.team.id).then((x) => setConnected(!!x.connected), () => setConnected(false)); }, [s.team.id]);
   useEffect(() => { void (async () => { const m: Record<string, string> = {}; let cur: string | undefined; for (let n = 0; n < 6; n++) { const r = await parties.list(s.team.id, { kind: "customer", hasBalance: "1", cursor: cur }).catch(() => null); if (!r) break; r.items.forEach((p) => { m[p.id] = p.phone; }); if (!r.nextCursor) break; cur = r.nextCursor; } setPhones(m); })(); }, [s.team.id]);
   const [q, setQ] = useState(""), [lvl, setLvl] = useState(""), [call, setCall] = useState<(AgeingRow & { lv: number }) | null>(null), [err, setErr] = useState<string>(), [picked, setPicked] = useState<Set<string>>(new Set()), [queue, setQueue] = useState<string[] | null>(null);
-  const rows = useMemo(() => (dues.data ?? []).map((r) => {
+  const rows = useMemo(() => (dues.data ?? []).filter((x) => !x.archived).map((r) => {
     const mine = all.filter((f) => (f.partyId ? f.partyId === r.partyId : f.partyName === r.name));
     const broken = !mine.some((f) => !f.done && f.kind === "reminder" && f.about.startsWith("Promised to pay") && f.dueAt.slice(0, 10) >= today) && mine.find((f) => !f.done && f.kind === "reminder" && f.about.startsWith("Promised to pay") && f.dueAt.slice(0, 10) < today);
     const open = mine.filter((f) => !f.done && f.kind === "reminder" && f.about.startsWith("Promised to pay") && f.dueAt.slice(0, 10) >= today).sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
@@ -124,7 +127,7 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
     <>
       <Err>{dues.error ?? err}</Err>
       <div className="kpis">
-        <Kpi tone="red" label="Overdue in total" value={rs(total)} note="Past due, including opening balances" />
+        <Kpi tone="red" label="Overdue in total" value={rs(total)} note={archivedOwing.length ? `Past due, including opening balances. ${archivedOwing.length} archived customer${archivedOwing.length === 1 ? "" : "s"} owing ${rs(archivedOwing.reduce((a, x) => a + x.d1_30 + x.d31_60 + x.d61_90 + x.d90, 0))} are not listed` : "Past due, including opening balances"} />
         <Kpi tone="orange" label="Customers to chase" value={toChase} note="no promise date yet" />
         <Kpi tone="green" label="Promised to pay" value={promised} note="waiting for their date" />
       </div>
@@ -147,7 +150,9 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
               <td className="r fu-acts">
                 {phones[r.partyId] ? <>
                   <a className="btn secondary" href={`tel:${phones[r.partyId]}`} aria-label={`Call ${r.name}`}>Call</a>
-                  <a className="btn secondary" target="_blank" rel="noreferrer" aria-label={`WhatsApp reminder to ${r.name}`} href={whatsappLink(phones[r.partyId], `Dear ${r.name}, a gentle reminder: ${rs(r.over)} is overdue (oldest ${oldest(r)}). Please arrange the payment. Thank you.`)} onClick={() => { if (s.can("crm", "create")) void log(r, "reminder", "Opened WhatsApp to remind them (not confirmed as sent)"); }}>WhatsApp</a>
+                  {connected
+                    ? <Btn kind="secondary" onClick={() => { if (!window.confirm(`Send a payment reminder for ${rs(r.over)} to ${r.name} from your WhatsApp Business number?`)) return; setErr(undefined); void whatsapp.paymentReminder(s.team.id, { partyId: r.partyId, amount: r.over, dueText: new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) }).then((x) => { if (x.sent) { if (s.can("crm", "create")) void log(r, "reminder", "WhatsApp reminder sent from the business number"); } else setErr(x.error ?? "Could not send the reminder."); }, (e) => setErr(errMsg(e))); }}>WhatsApp</Btn>
+                    : <a className="btn secondary" target="_blank" rel="noreferrer" aria-label={`WhatsApp reminder to ${r.name}`} href={whatsappLink(phones[r.partyId], `Dear ${r.name}, a gentle reminder: ${rs(r.over)} is overdue (oldest ${oldest(r)}). Please arrange the payment. Thank you.`)} onClick={() => { if (s.can("crm", "create")) void log(r, "reminder", "Opened WhatsApp to remind them (not confirmed as sent)"); }}>WhatsApp</a>}
                 </> : null}
                 {s.can("crm", "create") && <Btn kind="secondary" onClick={() => setCall(r)}>Log call</Btn>}
               </td>

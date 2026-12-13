@@ -24,6 +24,7 @@ export class StockController {
   @TenantResource() @Can("stock", "view") @Get("stock/summary") summary() { return this.stock.summary(); }
   @TenantResource() @Can("stock", "view") @Get("stock/docs") docs(@Query("cursor") c?: string) { return this.stock.docs(c); }
   @TenantResource() @Can("stock", "view") @Get("stock/docs/:docId") doc(@Param("docId", uuid) id: string) { return this.stock.doc(id); }
+  @TenantResource() @Can("stock", "view") @Get("stock/product-moves/:pid") productMoves(@Param("pid", uuid) id: string, @Query("godownId") g?: string) { return this.stock.productMoves(id, g && /^[0-9a-f-]{36}$/i.test(g) ? g : undefined); }
   @TenantResource() @Can("stock", "view") @Get("stock/ledger/:vid") ledger(@Param("vid", uuid) id: string) { return this.stock.ledger(id); }
 
   @TenantResource() @Can("stock", "view") @Get("stock/overview") overview(@Query() q: unknown) { const f = parse(OverviewQuery, q); return this.stock.overview({ ...f, below: f.below === "1", slow: f.slow === "1" }); }

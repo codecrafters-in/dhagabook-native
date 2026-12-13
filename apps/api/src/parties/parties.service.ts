@@ -320,14 +320,14 @@ export class PartiesService {
          SELECT d.party_id, d.total - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind IN ('credit_note','debit_note') AND c.status <> 'cancelled' AND c.doc_date <= $3::date), 0)
                   - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.invoice_id = d.id AND pm.status = 'confirmed' AND pm.pay_date <= $3::date), 0), ($3::date - coalesce(d.due_date, d.doc_date))
            FROM sales_docs d WHERE d.kind = CASE WHEN $1 = 'receivable' THEN 'invoice' ELSE 'bill' END AND d.status <> 'cancelled' AND d.book = $2 AND d.doc_date <= $3::date)
-       SELECT p.id AS "partyId", p.name,
+       SELECT p.id AS "partyId", p.name, p.archived,
          coalesce(sum(b.amount) FILTER (WHERE b.amount > 0 AND b.late <= 0), 0)::float AS "notDue", coalesce(sum(b.amount) FILTER (WHERE b.amount > 0 AND b.late BETWEEN 1 AND 30), 0)::float AS "d1_30",
          coalesce(sum(b.amount) FILTER (WHERE b.amount > 0 AND b.late BETWEEN 31 AND 60), 0)::float AS "d31_60", coalesce(sum(b.amount) FILTER (WHERE b.amount > 0 AND b.late BETWEEN 61 AND 90), 0)::float AS "d61_90",
          coalesce(sum(b.amount) FILTER (WHERE b.amount > 0 AND b.late > 90), 0)::float AS d90, coalesce(sum(b.amount) FILTER (WHERE b.amount > 0), 0)::float AS total,
          (coalesce(-sum(b.amount) FILTER (WHERE b.amount < 0), 0)
           + coalesce((SELECT sum(greatest(pm.amount + pm.deduction - coalesce((SELECT sum(a.amount) FROM payment_allocations a WHERE a.payment_id = pm.id), 0), 0)) FROM payments pm
                        WHERE pm.party_id = p.id AND pm.status = 'confirmed' AND NOT pm.refund AND pm.book = $2 AND pm.kind = CASE WHEN $1 = 'receivable' THEN 'receipt' ELSE 'payment' END AND pm.pay_date <= $3::date), 0))::float AS adv
-       FROM b JOIN parties p ON p.id = b.party_id WHERE ($4::uuid IS NULL OR p.id = $4) AND ($5::uuid IS NULL OR p.agent_id = $5) GROUP BY p.id, p.name`, [type, book, asOf, f.partyId ?? null, f.agentId ?? null]);
+       FROM b JOIN parties p ON p.id = b.party_id WHERE ($4::uuid IS NULL OR p.id = $4) AND ($5::uuid IS NULL OR p.agent_id = $5) GROUP BY p.id, p.name, p.archived`, [type, book, asOf, f.partyId ?? null, f.agentId ?? null]);
     // Same rule as everywhere else: a party's own advances (and bills settled for more than they were worth) come off what it owes, oldest buckets first.
     const out: AgeingRow[] = [];
     for (const r of rows as (AgeingRow & { adv: number })[]) {
@@ -342,7 +342,7 @@ export class PartiesService {
   }
 
   async accounts(includeArchived = false): Promise<AccountInfo[]> {
-    const rows = await this.db.q<AccountInfo>(`SELECT id, name, kind, book, opening_amount::float AS "openingAmount", opening_date AS "openingDate", archived FROM accounts ${includeArchived ? "" : "WHERE NOT archived"} ORDER BY kind, lower(name)`);
+    const rows = await this.db.q<AccountInfo>(`SELECT id, name, kind, book, opening_amount::float AS "openingAmount", opening_date AS "openingDate", archived, bank_name AS "bankName", account_no AS "accountNo", ifsc, upi_id AS "upiId", is_default_bank AS "isDefaultBank" FROM accounts ${includeArchived ? "" : "WHERE NOT archived"} ORDER BY kind, lower(name)`);
     return rows.map((r) => ({ ...r, openingDate: iso(r.openingDate) }));
   }
   async createAccount(teamId: string, b: { name: string; kind: string; book: Book; openingAmount: number; openingDate?: string }, ch: boolean) {
@@ -351,9 +351,14 @@ export class PartiesService {
     catch (e) { if ((e as { code?: string }).code === "23505") throw new ConflictException("An account with that name exists"); throw e; }
     return this.accounts();
   }
-  async updateAccount(id: string, b: { name?: string; openingAmount?: number; openingDate?: string; archived?: boolean }) {
+  async updateAccount(id: string, b: { name?: string; openingAmount?: number; openingDate?: string; archived?: boolean; bankName?: string; accountNo?: string; ifsc?: string; upiId?: string; isDefaultBank?: boolean }) {
     try {
-      if (!(await this.db.one("UPDATE accounts SET name = coalesce($2, name), opening_amount = coalesce($3, opening_amount), opening_date = coalesce($4::date, opening_date), archived = coalesce($5, archived) WHERE id = $1 RETURNING id", [id, b.name ?? null, b.openingAmount ?? null, b.openingDate ?? null, b.archived ?? null]))) throw new NotFoundException("Account not found");
+      if (b.isDefaultBank) {
+        const k = await this.db.one<{ kind: string; archived: boolean }>("SELECT kind, archived FROM accounts WHERE id = $1", [id]);
+        if (k && (k.kind !== "bank" || k.archived)) throw new BadRequestException("Only a live bank account can be the default for invoices");
+        await this.db.q("UPDATE accounts SET is_default_bank = false WHERE is_default_bank AND id <> $1", [id]);
+      }
+      if (!(await this.db.one("UPDATE accounts SET name = coalesce($2, name), opening_amount = coalesce($3, opening_amount), opening_date = coalesce($4::date, opening_date), archived = coalesce($5, archived), bank_name = coalesce($6, bank_name), account_no = coalesce($7, account_no), ifsc = coalesce($8, ifsc), upi_id = coalesce($9, upi_id), is_default_bank = coalesce($10, is_default_bank AND coalesce($5, archived) IS NOT TRUE) WHERE id = $1 RETURNING id", [id, b.name ?? null, b.openingAmount ?? null, b.openingDate ?? null, b.archived ?? null, b.bankName ?? null, b.accountNo ?? null, b.ifsc ?? null, b.upiId ?? null, b.isDefaultBank ?? null]))) throw new NotFoundException("Account not found");
     } catch (e) { if ((e as { code?: string }).code === "23505") throw new ConflictException("An account with that name exists"); throw e; }
     return this.accounts(true);
   }

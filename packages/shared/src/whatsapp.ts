@@ -166,3 +166,35 @@ export const STARTER_EQUIV: Record<string, string[]> = {
 };
 /** The template a document is sent with, by exact name. */
 export const DOC_TEMPLATE: Partial<Record<string, string[]>> = { invoice: ["invoice", "invoice_ready"], quotation: ["quotation_ready"], order: ["sale", "order_confirmed"] };
+
+/** What a {{n}} stands for, judged by the few words right before it in the template. */
+export type VarRole = "amount" | "date" | "number" | "name" | "company" | "other";
+export function templateVarRoles(body: string): VarRole[] {
+  const n = templateVarCount(body);
+  return Array.from({ length: n }, (_, i) => {
+    const at = body.indexOf(`{{${i + 1}}}`);
+    const before = (at < 0 ? "" : body.slice(Math.max(0, at - 28), at)).toLowerCase().replace(/[*_~]/g, "").split(/[.!?\n]/).pop() ?? "";
+    if (/(total|amount|rs\.?|inr|₹|worth|value|balance)\s*:?\s*$/.test(before) && !/(date|on|by)\s*:?\s*$/.test(before)) return "amount";
+    if (/(date|on|by|before|until|till)\s*:?\s*$/.test(before)) return "date";
+    if (/(order|invoice|quotation|bill|number|no\.?|ref|receipt)\s*:?\s*$/.test(before)) return "number";
+    if (/(hi|hello|dear|hey|name)\s*,?\s*$/.test(before)) return "name";
+    if (/(from|at|team|regards|thanks|thank you)\s*,?\s*$/.test(before)) return "company";
+    return "other";
+  });
+}
+/** Fills the values of a document template by what each variable stands for; a variable we cannot place takes the value at its own position. */
+export function fillDocTemplateVars(body: string, examples: string[], v: { name: string; number: string; total: string; date: string; company: string }): string[] {
+  const pool = [v.name, v.number, v.total, v.date, v.company];
+  return templateVarRoles(body).map((r, i) => (r === "amount" ? v.total : r === "date" ? v.date : r === "number" ? v.number : r === "name" ? v.name : r === "company" ? v.company : pool[i] ?? examples[i] ?? ""));
+}
+/** Checks the filled values against the words around them (an amount that is really a date, a date that is a company name). Empty means the values fit. */
+export function templateVarProblems(body: string, vars: string[]): string[] {
+  const out: string[] = [];
+  templateVarRoles(body).forEach((r, i) => {
+    const v = (vars[i] ?? "").trim();
+    if (!v) return;
+    if (r === "amount" && (!/\d/.test(v) || /[a-z]{3,}/i.test(v.replace(/rs|inr/gi, "")))) out.push(`Variable {{${i + 1}}} stands for an amount, but you have "${v}"`);
+    if (r === "date" && !/\d/.test(v)) out.push(`Variable {{${i + 1}}} stands for a date, but you have "${v}"`);
+  });
+  return out;
+}

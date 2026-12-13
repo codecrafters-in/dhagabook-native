@@ -46,6 +46,8 @@ export const CountStartSchema = z.object({ godownId: uuid, note });
 export const CountScanSchema = z.object({ code: z.string().trim().min(1).max(60) });
 export const CountLineSchema = z.object({ variantId: uuid, counted: qtyNum(0).nullable() });
 
+/** One stock movement of a product (any colour and size) with the balance of that item right after it and the document that caused it. */
+export interface ProductMoveRow { id: string; at: string; item: string; godown: string; kind: string; qty: number; balance: number; docNo: string | null; docHref: string | null; by: string; note: string }
 export interface StockOverviewRow { variantId: string; productId: string; designNo: string; name: string; categoryId: string | null; size: string; colour: string | null; colourHex: string | null; onHand: number; promised: number; free: number; alertBelow: number; low: boolean; unit: string }
 export interface StockOverview { kpis: { /** Goods on the way between godowns: out of the source, not yet at the destination. */ inTransit?: { unit: string; qty: number }[]; stockValue: number; totalOnHand: number; /** On hand per unit (m, pcs): pieces and metres are never added together. */ totals: { unit: string; qty: number }[]; designs: number; belowAlert: number; slowMoving: number }; items: StockOverviewRow[]; nextOffset: number | null }
 export interface StockVariantHit { variantId: string; sku: string; label: string; qty: number; unit: string }

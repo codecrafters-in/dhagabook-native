@@ -18,6 +18,7 @@ export class ProductionController {
   constructor(private readonly s: ProductionService, private readonly db: Db) {}
 
   @TenantResource() @Can("production", "view") @Get("job-works") jobWorks() { return this.s.jobWorks(); }
+  @TenantResource() @Can("production", "view") @Get("job-works/itc04") itc04(@Query("from") from?: string, @Query("to") to?: string) { const ok = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined); return this.s.itc04(ok(from) ?? "2000-01-01", ok(to) ?? "2100-01-01"); }
   @TenantResource() @Can("production", "create") @Post("job-works") async addJw(@Req() r: AuthedRequest, @Body() b: unknown) { return { id: await this.s.createJobWork(...who(r), parse(JobWorkSchema, b)) }; }
   @TenantResource() @Can("production", "edit") @Patch("job-works/:jwId") async setJw(@Param("jwId", uuid) id: string, @Body() b: unknown) { await must(this.db, "job_works", id); await this.s.updateJobWork(id, parse(JobWorkUpdateSchema, b)); return { id }; }
   @TenantResource() @Can("production", "edit") @Post("job-works/:jwId/receive") @HttpCode(200) async receiveJw(@Req() r: AuthedRequest, @Param("jwId", uuid) id: string, @Body() b: unknown) { await must(this.db, "job_works", id); await this.s.receiveJobWork(...who(r), id, parse(JobWorkReceiveSchema, b)); return { id }; }

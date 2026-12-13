@@ -2,6 +2,7 @@ import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nest
 import { r2, matchGstr2b, type Gstr2bBill, type Gstr2bResult, type Gstr2bRow, type DashboardData, type DashboardExtra, type LedgerGroup, type LedgerTotals, type ProfitLoss, type Register, type RegisterRow, type SalesByDesignColour, type SalesByRow, type StockByCategory, type StockSummaryDesign } from "@dhagabook/shared";
 import { signImage } from "../catalog/images";
 import { CONFIG, type AppConfig } from "../config";
+import { ReportsGstService } from "../gst/reports-gst.service";
 import { Db } from "../db/db.service";
 import { PaymentsService } from "../payments/payments.service";
 import { istToday } from "../today";
@@ -12,7 +13,7 @@ const SIGN = `CASE WHEN d.kind = 'invoice' THEN 1 ELSE -1 END`;
 
 @Injectable()
 export class ReportsService {
-  constructor(private readonly db: Db, private readonly pay: PaymentsService, @Inject(CONFIG) private readonly cfg: AppConfig) {}
+  constructor(private readonly db: Db, private readonly pay: PaymentsService, private readonly gstr: ReportsGstService, @Inject(CONFIG) private readonly cfg: AppConfig) {}
   private imageUrl = (id: string) => `/img/${id}/thumb?s=${signImage(this.cfg.jwtSecret, id)}`;
 
   /** CH needs the CH right. "Both" for a member without it simply means GST (the database hides CH rows). */
@@ -128,6 +129,12 @@ export class ReportsService {
     return rows.map((r) => ({ ...r, value: r2(r.value), days: r.sold30 > 0 ? Math.round((r.onHand / r.sold30) * 30) : null }));
   }
 
+  /** This month's GST to pay, from the same GSTR-3B computation the return uses (input credit set off, nothing else added), so the Ledger card and the return can never differ. */
+  private async gstThisMonth(bk: string | null): Promise<{ gstMonth: string; gstMonthPayable: number }> {
+    const month = istToday().slice(0, 7);
+    return { gstMonth: month, gstMonthPayable: bk === "ch" ? 0 : (await this.gstr.gstr3b(month)).payable.total };
+  }
+
   /** The totals on the Ledger screen: what each kind of account stands at today. */
   async ledgerTotals(book: BookSel, ch: boolean): Promise<LedgerTotals> {
     const bk = this.book(book, ch);
@@ -140,7 +147,7 @@ export class ReportsService {
     const tax = (kinds: string, plus: string) => q(`SELECT coalesce(sum(CASE WHEN d.kind = '${plus}' THEN d.cgst + d.sgst + d.igst ELSE -(d.cgst + d.sgst + d.igst) END), 0)::float8 AS v FROM sales_docs d WHERE d.kind IN (${kinds}) AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1)`);
     const paidToGovt = bk === "ch" ? 0 : (await this.db.one<{ v: number }>("SELECT coalesce(sum(amount), 0)::float8 AS v FROM gst_payments"))!.v;
     const gst = r2((await tax("'invoice','credit_note'", "invoice")) - (await tax("'bill','debit_note'", "bill")) - paidToGovt);
-    return { debtors: dash.receivable, creditors: dash.payable, cash: r2(bal.filter((b) => b.kind === "cash").reduce((a, b) => a + b.balance, 0)), bank: r2(bal.filter((b) => b.kind === "bank").reduce((a, b) => a + b.balance, 0)), sales: r2(sales), purchases: r2(purchases), expenses: r2(expenses), gst };
+    return { debtors: dash.receivable, creditors: dash.payable, cash: r2(bal.filter((b) => b.kind === "cash").reduce((a, b) => a + b.balance, 0)), bank: r2(bal.filter((b) => b.kind === "bank").reduce((a, b) => a + b.balance, 0)), sales: r2(sales), purchases: r2(purchases), expenses: r2(expenses), gst, ...(await this.gstThisMonth(bk)) };
   }
 
   gstPayments() { return this.db.q<{ id: string; date: string; amount: number; challan: string; note: string }>("SELECT id, to_char(pay_date, 'YYYY-MM-DD') AS date, amount::float8 AS amount, challan, note FROM gst_payments ORDER BY pay_date DESC, created_at DESC LIMIT 100"); }

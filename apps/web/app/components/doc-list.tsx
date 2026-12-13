@@ -10,6 +10,7 @@ import { useDebounced } from "./use-debounced";
 import { FilterMenu, PERIODS_CUSTOM, periodRange, useParties, type Period } from "./sales-bits";
 import { useSession } from "../app/session";
 import { BulkDelete } from "./delete-flow";
+import { BulkPay } from "./bulk-pay";
 
 export interface ListCfg {
   kind: "invoice" | "quotation" | "order" | "credit_note" | "bill";
@@ -104,6 +105,8 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
   const keeps = cfg.kind === "invoice" || cfg.kind === "bill";
   const verb = keeps && !draftsTab ? "Cancel" : "Delete";
   const router = useRouter();
+  const [paying, setPaying] = useState(false);
+  const payable = keeps && !draftsTab && s.can("payments", "create") ? pickedDocs.filter((r) => r.outstanding > 0) : [];
   return (
     <>
       <PageHead title={cfg.title} sub={cfg.sub}>
@@ -128,6 +131,7 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
         </div>
         <div className="grp">
           {pickedDocs.length > 0 && !draftsTab && cfg.newHref && <Btn kind="secondary" onClick={() => router.push(`${cfg.newHref!.replace(/\/new$/, "")}/${pickedDocs[0]!.id}/print?ids=${pickedDocs.map((x) => x.id).join(",")}`)}>Print or PDF of {pickedDocs.length}</Btn>}
+          {payable.length > 0 && <Btn kind="secondary" onClick={() => setPaying(true)}>{cfg.kind === "bill" ? "Pay" : "Receive payment on"} {payable.length}</Btn>}
           {canBulk && <Btn kind="secondary" className="bulk" onClick={() => setBulk(true)}>{verb} {pickedDocs.length} selected</Btn>}
           <Btn kind="secondary" icon="download" onClick={() => void exportCsv()} disabled={rows.length === 0}>Export</Btn>
           <button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button>
@@ -145,6 +149,7 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
             </tr>))}
       </Tbl>
       {pg.node}
+      {paying && <BulkPay docs={payable} bill={cfg.kind === "bill"} onClose={() => setPaying(false)} onDone={() => { setPaying(false); setSel(new Set()); void load(); }} />}
       {bulk && <BulkDelete title={`${verb} ${pickedDocs.length} ${pickedDocs.length === 1 ? "document" : "documents"}?`} noun="document" needReason={!draftsTab}
         hint={keeps && !draftsTab ? `A cancelled number stays in your records as Cancelled. Stock and balances are corrected.${cfg.kind === "invoice" ? " Receipts and other papers linked to an invoice are cancelled with it." : ""}` : undefined}
         items={pickedDocs.map((d) => ({ id: d.id, name: d.number === "Draft" || draftsTab ? `Draft for ${d.partyName}` : d.number }))}

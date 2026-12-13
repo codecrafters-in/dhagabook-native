@@ -1,14 +1,44 @@
 "use client";
 import { useState } from "react";
 import type { TodayRow } from "@dhagabook/shared";
-import { Btn, Card, Empty, PageHead } from "../../components/ds";
+import { Btn, Card, Empty, PageHead, Sel, Input } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { useSession } from "../session";
 import { Err, MonthPick, Modal, errMsg, hrs, monthName, thisMonth, useLoad } from "../_ext/ui";
 import { todayIso } from "../../lib/dates";
 
-const CYCLE = ["P", "L", "W", "A", ""] as const;
-const NAME: Record<string, string> = { P: "Present", L: "Leave", W: "Weekly off", A: "Absent", "": "Not marked" };
+const NAME: Record<string, string> = { P: "Present", L: "Leave", W: "Weekly off", A: "Absent", H: "Half day", "": "Not marked" };
+const LEAVE_KINDS = [["casual", "Casual leave (paid)"], ["sick", "Sick leave (paid)"], ["earned", "Earned leave (paid)"], ["unpaid", "Unpaid leave"]] as const;
+
+/** Leave for one day is a real approved leave request, so payroll knows whether it is paid. */
+function LeaveDay({ who, date, onClose, onDone }: { who: { id: string; name: string }; date: string; onClose: () => void; onDone: () => void }) {
+  const s = useSession(), [type, setType] = useState("casual"), [reason, setReason] = useState(""), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true); setErr(undefined);
+    let made: { id?: string } | undefined;
+    try { made = (await hr.addLeave(s.team.id, { employeeId: who.id, fromDate: date, toDate: date, type, reason })) as { id?: string } | undefined; await hr.decide(s.team.id, made!.id!, "approved"); onDone(); }
+    catch (e) { if (made?.id) await hr.decide(s.team.id, made.id, "rejected").catch(() => undefined); setErr(errMsg(e)); setBusy(false); }
+  };
+  return (
+    <Modal title={`Leave for ${who.name}, ${date.split("-").reverse().join("/")}`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void go()}>Give leave</Btn></>}>
+      <Sel label="Kind of leave" value={type} onChange={(e) => setType(e.target.value)}>{LEAVE_KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Sel>
+      <Input label="Reason (optional)" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
+      <p className="sub" style={{ margin: 0 }}>{type === "unpaid" ? "This day is not paid." : "This day is paid."} It is saved as an approved leave.</p>
+      <Err>{err}</Err>
+    </Modal>
+  );
+}
+
+/** Tap a day: choose what it was. */
+function DayPicker({ who, date, cur, onClose, onPick }: { who: { id: string; name: string }; date: string; cur: string; onClose: () => void; onPick: (m: string) => void }) {
+  return (
+    <Modal title={`${who.name}, ${date.split("-").reverse().join("/")}`} onClose={onClose} footer={<Btn kind="secondary" onClick={onClose}>Cancel</Btn>}>
+      <div className="att-btns" role="group" aria-label="Choose the day's mark" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {(["P", "H", "L", "W", "A", ""] as const).map((k) => <button key={k || "x"} type="button" className={`att-b ${k}${cur === k ? " on" : ""}`} aria-pressed={cur === k} onClick={() => onPick(k)}>{k === "" ? "Clear" : NAME[k]}</button>)}
+      </div>
+    </Modal>
+  );
+}
 
 /** The shop link employees open on any phone: name, PIN, selfie. Only an owner or manager sees this. */
 function LinkCard() {
@@ -51,13 +81,12 @@ export default function Attendance() {
   const { data: g, error, reload } = useLoad(() => hr.attendance(s.team.id, month), [s.team.id, month]);
   const board = useLoad(() => hr.board(s.team.id), [s.team.id]);
   const can = s.can("hr", "edit");
-  const click = async (id: string, d: number, cur: string) => {
-    const next = CYCLE[(CYCLE.indexOf((cur || "") as (typeof CYCLE)[number]) + 1) % CYCLE.length]!;
-    try { await hr.mark(s.team.id, { employeeId: id, date: `${month}-${String(d).padStart(2, "0")}`, mark: next || null }); await reload(); } catch (e) { setErr(errMsg(e)); }
-  };
+  const [pick, setPick] = useState<{ who: { id: string; name: string }; date: string; cur: string } | null>(null), [leaveFor, setLeaveFor] = useState<{ who: { id: string; name: string }; date: string } | null>(null);
+  const setMark = async (id: string, date: string, mark: string) => { try { await hr.mark(s.team.id, { employeeId: id, date, mark: mark || null }); await reload(); await board.reload(); } catch (e) { setErr(errMsg(e)); } };
+  const click = (e: { id: string; name: string }, d: number, cur: string) => setPick({ who: e, date: `${month}-${String(d).padStart(2, "0")}`, cur });
   const markToday = async () => { const un = (board.data ?? []).filter((e) => !e.mark && e.status !== "leave"); if (un.length && !window.confirm(`Mark ${un.length} ${un.length === 1 ? "person" : "people"} present for today?\n\n${un.map((e) => e.name).join(", ")}\n\nYou can change any of them afterwards.`)) return; try { const r = await hr.markToday(s.team.id); setInfo(r.marked === 0 ? "Everyone is already marked for today. Tap a name below to change one." : `${r.marked} marked present.`); setMonth(thisMonth()); await reload(); } catch (e) { setErr(errMsg(e)); } };
   const today = todayIso(), dayNo = month === today.slice(0, 7) ? +today.slice(8, 10) : month > today.slice(0, 7) ? 0 : 99;
-  const setToday = async (id: string, mark: string) => { try { await hr.mark(s.team.id, { employeeId: id, date: today, mark }); await reload(); await board.reload(); } catch (e) { setErr(errMsg(e)); } };
+  const setToday = async (id: string, mark: string) => { await setMark(id, today, mark); };
   const days = Array.from({ length: g?.days ?? 0 }, (_, i) => i + 1);
   return (
     <>
@@ -72,13 +101,15 @@ export default function Attendance() {
             {[...(board.data ?? [])].sort((a, b) => Number(!!a.mark) - Number(!!b.mark)).map((e) => { const m = e.mark; return (
               <li key={e.id}>
                 <span className="att-who">{e.inPhoto ? <button type="button" className="att-face" aria-label={`See ${e.name}'s photo`} onClick={() => setFaces(e)}><img src={e.inPhoto} alt="" /></button> : <span className="att-face none" aria-hidden="true">{e.name.slice(0, 1)}</span>}<span><b>{e.name}</b>
-                  <span className="sub" style={{ display: "block" }}>{e.status === "working" ? `In since ${e.inAt}` : e.status === "on_break" ? `On a break (in ${e.inAt})` : e.status === "out" ? `${e.inAt} to ${e.outAt} · break ${hrs(e.breakMin)} · worked ${hrs(e.workedMin)}` : e.status === "leave" ? "On leave" : m === "L" ? "Leave marked by you: unpaid unless an approved leave request covers it" : m ? `${NAME[m]} (marked by you)` : e.hasLogin ? "Has not punched in" : "Not marked yet"}{e.shiftMin > 0 && (e.status === "working" || e.status === "out") ? ` · shift ${hrs(e.shiftMin)}` : ""}{e.fixedBreakMin > 0 && e.status === "working" ? ` · break ${hrs(e.fixedBreakMin)} fixed` : ""}</span></span></span>
+                  <span className="sub" style={{ display: "block" }}>{e.status === "working" ? `In since ${e.inAt}` : e.status === "on_break" ? `On a break (in ${e.inAt})` : e.status === "out" ? `${e.inAt} to ${e.outAt} · break ${hrs(e.breakMin)} · worked ${hrs(e.workedMin)}` : e.status === "leave" ? "On leave" : m === "L" ? "Leave marked without a leave request: unpaid" : m ? `${NAME[m]} (marked by you)` : e.hasLogin ? "Has not punched in" : "Not marked yet"}{e.shiftMin > 0 && (e.status === "working" || e.status === "out") ? ` · shift ${hrs(e.shiftMin)}` : ""}{e.fixedBreakMin > 0 && e.status === "working" ? ` · break ${hrs(e.fixedBreakMin)} fixed` : ""}</span></span></span>
                 <span className="att-btns" role="group" aria-label={`${e.name} today`}>
-                  {(["P", "A", "L"] as const).map((k) => <button key={k} type="button" className={`att-b ${k}${m === k ? " on" : ""}`} aria-pressed={m === k} disabled={!can} onClick={() => void setToday(e.id, m === k ? "" : k)}>{k === "P" ? "Present" : k === "A" ? "Absent" : "Leave"}</button>)}
+                  {(["P", "A", "L"] as const).map((k) => <button key={k} type="button" className={`att-b ${k}${m === k ? " on" : ""}`} aria-pressed={m === k} disabled={!can} onClick={() => (k === "L" && m !== "L" ? setLeaveFor({ who: { id: e.id, name: e.name }, date: today }) : void setToday(e.id, m === k ? "" : k))}>{k === "P" ? "Present" : k === "A" ? "Absent" : "Leave"}</button>)}
                 </span></li>); })}
           </ul>
         </Card>
       )}
+      {pick && <DayPicker {...pick} onClose={() => setPick(null)} onPick={(k) => { const p = pick; setPick(null); if (k === "L") setLeaveFor({ who: p.who, date: p.date }); else void setMark(p.who.id, p.date, k); }} />}
+      {leaveFor && <LeaveDay {...leaveFor} onClose={() => setLeaveFor(null)} onDone={() => { setLeaveFor(null); void reload(); void board.reload(); }} />}
       {faces && <Faces e={faces} onClose={() => setFaces(null)} />}
       <Card>
         {g && g.employees.length === 0 ? <Empty>No working employees yet. Add them under Employees.</Empty> : g && (
@@ -87,13 +118,13 @@ export default function Attendance() {
               <thead><tr><th style={{ position: "sticky", left: 0, background: "var(--surface, #fff)", zIndex: 1 }}>Name</th>{days.map((d) => <th key={d}>{d}</th>)}<th className="r" style={{ position: "sticky", right: 0, background: "var(--surface, #fff)" }} title="Present days plus weekly offs: the days that are paid">Paid days</th></tr></thead>
               <tbody>{g.employees.map((e) => (
                 <tr key={e.id}><td className="b" style={{ position: "sticky", left: 0, background: "var(--surface, #fff)", zIndex: 1 }}>{e.name}</td>
-                  {days.map((d) => { const m = e.marks[String(d)] ?? ""; return <td key={d}><button type="button" className={`xt-mk ${m}`} disabled={!can || d > dayNo} aria-label={`${e.name}, ${d} ${monthName(month)}: ${NAME[m]}`} onClick={() => void click(e.id, d, m)}>{m || "·"}</button></td>; })}
+                  {days.map((d) => { const m = e.marks[String(d)] ?? ""; return <td key={d}><button type="button" className={`xt-mk ${m}`} disabled={!can || d > dayNo} aria-label={`${e.name}, ${d} ${monthName(month)}: ${NAME[m]}`} onClick={() => click(e, d, m)}>{m || "·"}</button></td>; })}
                   <td className="r b" style={{ position: "sticky", right: 0, background: "var(--surface, #fff)" }}>{e.total}</td></tr>
               ))}</tbody>
             </table>
           </div>
         )}
-        <div className="xt-legend"><span><span className="xt-mk P">P</span>Present</span><span><span className="xt-mk L">L</span>Leave</span><span><span className="xt-mk W">W</span>Weekly off</span><span><span className="xt-mk A">A</span>Absent</span><span>Tap a day to change it.</span></div>
+        <div className="xt-legend"><span><span className="xt-mk P">P</span>Present</span><span><span className="xt-mk L">L</span>Leave</span><span><span className="xt-mk H">H</span>Half day</span><span><span className="xt-mk W">W</span>Weekly off</span><span><span className="xt-mk A">A</span>Absent</span><span>Tap a day to choose what it was.</span></div>
       </Card>
       {s.can("team", "create") && <LinkCard />}
     </>

@@ -50,7 +50,7 @@ export function Company() {
           {f("pincode", "Pincode", { maxLength: 6, inputMode: "numeric" })}
         </div>
       </Card>
-      <Card title="Bank for invoices" sub="Printed on the invoice with a UPI QR. Type the bank name if it is not in the list.">
+      <Card title="Bank for invoices" sub="Printed on the invoice with a UPI QR. If a bank account under Cash and bank is marked as the invoice bank, that one prints instead. Type the bank name if it is not in the list.">
         <div className="set-g3">
           <><Input label="Bank" list="bank-names" value={c.bankName} disabled={!canEdit} onChange={(e) => set({ bankName: e.target.value })} /><datalist id="bank-names">{BANKS.filter((b) => b !== "Other").map((b) => <option key={b} value={b} />)}</datalist></>
           {f("bankHolder", "Account holder")}{f("bankAccount", "Account number", { inputMode: "numeric" })}{f("bankIfsc", "IFSC", { maxLength: 11 })}{f("upiId", "UPI ID")}

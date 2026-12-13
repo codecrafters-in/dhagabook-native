@@ -21,7 +21,7 @@ export default function ChallanView() {
       </PageHead>
       <Err>{error ?? err}</Err>
       <Card>
-        <p style={{ marginTop: 0 }}><strong>Deliver to</strong><br /><Link href={`/app/parties/${c.partyId}`}>{c.partyName}</Link>{c.partyAddress && <><br />{c.partyAddress}</>}{c.partyGstin && <><br />GSTIN {c.partyGstin}</>}</p>
+        <p style={{ marginTop: 0 }}><strong>Deliver to</strong><br /><Link href={`/app/parties/${c.partyId}`}>{c.partyName}</Link>{(c.partyDelivery || c.partyAddress) && <><br />{c.partyDelivery || c.partyAddress}</>}{c.partyDelivery && <><br /><small className="muted">Ship-to address from the party. Billing: {c.partyAddress}</small></>}{c.partyGstin && <><br />GSTIN {c.partyGstin}</>}</p>
         <p className="muted">Reason: {c.reason}{c.docId && <> · Against <Link href={`/app/sales-orders/${c.docId}`}>{c.docNumber}</Link></>}{c.status === "cancelled" && <> <Chip tone="red">Cancelled</Chip></>}</p>
         <table className="tbl" style={{ width: "100%" }}>
           <thead><tr><th style={{ textAlign: "left" }}>Item</th><th style={{ textAlign: "right" }}>Quantity</th><th style={{ textAlign: "left" }}>Thaan numbers</th></tr></thead>

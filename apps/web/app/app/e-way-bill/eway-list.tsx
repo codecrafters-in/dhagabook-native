@@ -6,6 +6,7 @@ import { EWAY_NOTE, EWAY_STAGES } from "@dhagabook/shared";
 import { Btn, Card, Chip, Empty, Kpi, LinkBtn, PageHead, SearchBox, TabsBar, Tbl } from "../../components/ds";
 import { gst } from "../../lib/ext-api";
 import { useSession } from "../session";
+import { useEwayLimit } from "../../components/eway-limit";
 import { CheckAll, CheckRow, Err, ExportPrint, RowMenu, downloadJson, errMsg, exportRows, useLoad, useSelection } from "../_ext/ui";
 import { todayIso } from "../../lib/dates";
 
@@ -15,7 +16,7 @@ const stamp = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5,
 
 /** The index of e-way bills. A bill is made from its invoice (one per invoice) and finished on its own page. */
 export function EWayList() {
-  const s = useSession(), router = useRouter();
+  const s = useSession(), router = useRouter(), ewayLimit = useEwayLimit();
   const { data, error } = useLoad(() => gst.eways(s.team.id), [s.team.id]);
   const [tab, setTab] = useState<Tab>("all"), [q, setQ] = useState(""), { sel, toggle, all } = useSelection(), [fail, setFail] = useState<string>();
   const rows = data?.rows ?? [], today = todayIso();
@@ -24,7 +25,7 @@ export function EWayList() {
   const bulk = async () => { try { setFail(undefined); downloadJson(picked.length === 1 ? `EWB-${picked[0]!.invoice}.json` : `EWB-bulk-${picked.length}.json`, await gst.ewayPartA(s.team.id, picked.map((r) => r.id))); } catch (e) { setFail(errMsg(e)); } };
   return (
     <>
-      <PageHead title="e-Way bill" sub="Make an e-way bill from a GST invoice, move goods worth more than ₹50,000 with a valid bill">{picked.length > 0 ? <Btn kind="secondary" icon="download" onClick={() => void bulk()}>Download content JSON ({picked.length})</Btn> : <></>}<LinkBtn icon="plus" href="/app/invoices?need=eway">New e-way bill</LinkBtn></PageHead>
+      <PageHead title="e-Way bill" sub="Make an e-way bill from a GST invoice, move goods worth more than the limit in Settings (normally ₹50,000) with a valid bill">{picked.length > 0 ? <Btn kind="secondary" icon="download" onClick={() => void bulk()}>Download content JSON ({picked.length})</Btn> : <></>}<LinkBtn icon="plus" href="/app/invoices?need=eway">New e-way bill</LinkBtn></PageHead>
       <p className="xt-note" role="note">{EWAY_NOTE} To make one, open the invoice and choose Create e-way bill, or press New e-way bill.</p>
       <Err>{error ?? fail}</Err>
       <div className="kpis">
@@ -44,7 +45,7 @@ export function EWayList() {
             return (
               <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
                 <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td>
-                <td className="b"><Link href={`/app/e-way-bill/${r.id}`}>{r.billNo || "Not made yet"}</Link></td><td><Link href={`/app/invoices/${r.docId}`}>{r.invoice}</Link></td><td><Link href={`/app/parties/${r.partyId}`}>{r.party}</Link></td><td className="r">{`₹${r.total.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`}{r.total < 50000 && r.status === "draft" && <small className="sub" style={{ display: "block" }}>Under ₹50,000: not required</small>}</td>
+                <td className="b"><Link href={`/app/e-way-bill/${r.id}`}>{r.billNo || "Not made yet"}</Link></td><td><Link href={`/app/invoices/${r.docId}`}>{r.invoice}</Link></td><td><Link href={`/app/parties/${r.partyId}`}>{r.party}</Link></td><td className="r">{`₹${r.total.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`}{r.total <= ewayLimit && r.status === "draft" && <small className="sub" style={{ display: "block" }}>Within ₹{ewayLimit.toLocaleString("en-IN")}: not required</small>}</td>
                 <td><Chip tone={TONE[st]}>{r.status === "active" && r.validTill?.startsWith(today) ? "Ends today" : st}</Chip></td>
                 <td>{stamp(r.validTill) || "-"}</td><td>{r.vehicleNo || "-"}</td>
                 <td className="r"><RowMenu items={[

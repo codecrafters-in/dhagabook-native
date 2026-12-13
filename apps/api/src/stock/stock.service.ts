@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
 import { roundQty, fmtQty } from "@dhagabook/shared";
-import type { BundleInfo, CountDetail, CountLine, CountSummary, RollRow, StockDoc, StockDocItem, StockLevelPage, StockLevelRow, StockMoveRow, StockOverview, StockOverviewRow, StockSummaryRow, StockVariantHit, TransferRow } from "@dhagabook/shared";
+import type { BundleInfo, CountDetail, CountLine, CountSummary, RollRow, StockDoc, StockDocItem, StockLevelPage, StockLevelRow, StockMoveRow, ProductMoveRow, StockOverview, StockOverviewRow, StockSummaryRow, StockVariantHit, TransferRow } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { UNIT_SQL } from "../common/unit-sql";
 import { AuditService } from "../audit/audit.service";
@@ -208,6 +208,23 @@ export class StockService {
       });
   }
 
+  /** Every movement of a product, all its colours and sizes together, newest first: running balance per item (in the chosen godown, or all godowns), the document number with its page, and who did it. */
+  async productMoves(productId: string, godownId?: string): Promise<ProductMoveRow[]> {
+    const rows = await this.db.q<{ id: string; at: string; item: string; godown: string; kind: string; qty: number; balance: number; docNo: string | null; sdId: string | null; sdKind: string | null; trId: string | null; trNo: string | null; by: string | null; note: string }>(
+      `WITH m AS (
+         SELECT m.id, m.doc_id, m.variant_id, m.godown_id, m.qty, m.created_at,
+                sum(m.qty) OVER (PARTITION BY m.variant_id, CASE WHEN $2::uuid IS NULL THEN NULL ELSE m.godown_id END ORDER BY m.created_at, m.id) AS bal
+           FROM stock_moves m JOIN product_variants v ON v.id = m.variant_id WHERE v.product_id = $1)
+       SELECT m.id, to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at, concat_ws(' ', nullif(c.name, ''), s.name) AS item, g.name AS godown, d.kind, m.qty::float8 AS qty, m.bal::float8 AS balance,
+              coalesce(sd.number, t.number) AS "docNo", sd.id AS "sdId", sd.kind AS "sdKind", t.id AS "trId", t.number AS "trNo", u.name AS by, d.note
+         FROM m JOIN stock_docs d ON d.id = m.doc_id JOIN product_variants v ON v.id = m.variant_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id JOIN godowns g ON g.id = m.godown_id
+         LEFT JOIN LATERAL (SELECT x.id, x.number, x.kind FROM sales_docs x WHERE x.stock_doc_id = d.id ORDER BY x.created_at LIMIT 1) sd ON true
+         LEFT JOIN stock_transfers t ON t.doc_id = d.id LEFT JOIN users u ON u.id = d.created_by
+        WHERE ($2::uuid IS NULL OR m.godown_id = $2) ORDER BY m.created_at DESC, m.id DESC LIMIT 500`, [productId, godownId ?? null]);
+    const route = (k: string) => (k === "bill" ? "vendor-bills" : k === "credit_note" ? "credit-notes" : k === "debit_note" ? "debit-notes" : "invoices");
+    return rows.map((r) => ({ id: r.id, at: r.at, item: r.item, godown: r.godown, kind: r.kind, qty: r.qty, balance: Math.round(r.balance * 1000) / 1000, docNo: r.docNo, docHref: r.sdId ? `/app/${route(r.sdKind ?? "invoice")}/${r.sdId}` : r.trId ? "/app/transfers" : null, by: r.by ?? "", note: r.note }));
+  }
+
   /** TR-0044 style running number per team. Serialised by an advisory lock so two requests cannot take the same one. */
   private async nextNumber(table: "stock_transfers" | "stock_counts", prefix: string, lock: string): Promise<string> {
     await this.db.q("SELECT pg_advisory_xact_lock(hashtext(app_tid()::text || $1))", [`:${lock}`]);
@@ -230,6 +247,11 @@ export class StockService {
   async overview(f: { godownId?: string; q?: string; categoryId?: string; below?: boolean; slow?: boolean; offset: number; limit: number }): Promise<StockOverview> {
     const g = f.godownId ?? null;
     const all = await this.db.q<StockOverviewRow & { cost: number; slow: boolean }>(`${this.overviewSql} ORDER BY p.name, c.name NULLS LAST, s.sort`, [g]);
+    // Metres promised on confirmed sales orders and not invoiced yet count as promised too, so two orders cannot both be promised the last roll.
+    const orders = await this.db.q<{ v: string; q: number }>(`SELECT l.variant_id AS v, sum(l.qty - coalesce((SELECT sum(il.qty) FROM sales_lines il JOIN sales_docs i ON i.id = il.doc_id WHERE i.parent_id = o.id AND i.kind = 'invoice' AND i.status <> 'cancelled' AND il.variant_id = l.variant_id), 0))::float8 AS q
+      FROM sales_lines l JOIN sales_docs o ON o.id = l.doc_id WHERE o.kind = 'order' AND o.status = 'confirmed' GROUP BY l.variant_id`);
+    const onOrders = new Map(orders.map((o) => [o.v, Math.max(0, o.q)]));
+    for (const r of all) r.promised = Math.round((r.promised + (onOrders.get(r.variantId) ?? 0)) * 1000) / 1000;
     const q = f.q?.trim().toLowerCase();
     const rows = all.filter((r) => (!q || `${r.designNo} ${r.name} ${r.colour ?? ""} ${r.size}`.toLowerCase().includes(q)) && (!f.categoryId || r.categoryId === f.categoryId));
     const low = (r: { onHand: number; alertBelow: number }) => r.alertBelow > 0 && r.onHand < r.alertBelow;
