@@ -257,9 +257,9 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
         </>
       )}
       {tab === "colors" && <>{matrix}{id && <VariantList p={p!} canEdit={canEdit} canDelete={canDelete} tid={tid} run={run} />}</>}
-      {tab === "pricing" && <><div className="pd-two">{prices}{alerts}</div>{id && <ListPrices tid={tid} id={id} lists={lists} reload={() => catalog.productPricelists(tid, id).then(setLists)} canEdit={canEdit} canCreate={canCreate} />}</>}
+      {tab === "pricing" && <><div className="pd-two">{prices}</div>{id && <ListPrices tid={tid} id={id} lists={lists} reload={() => catalog.productPricelists(tid, id).then(setLists)} canEdit={canEdit} canCreate={canCreate} />}</>}
       {tab === "photos" && (id ? <PhotoSlots p={p!} canEdit={canEdit} tid={tid} run={run} /> : photos)}
-      {tab === "extra" && <div className="pd-two">{extra}{alerts}</div>}
+      {tab === "extra" && <div className="pd-two">{extra}</div>}
       {tab === "moves" && (id ? <Movements tid={tid} id={id} unit="" /> : <Card><Empty>Movements appear after the product is saved.</Empty></Card>)}
       {tab === "codes" && (id ? <Codes p={p!} /> : <Card><Empty>Barcodes are made when the product is saved.</Empty></Card>)}
       {modal === "color" && p && <AddColor p={p} m={m} short={short} tid={tid} canStock={s.can("stock", "create")} onClose={() => setModal(null)} onDone={async () => { setModal(null); await load(); setDone("Color added."); }} />}
@@ -348,7 +348,14 @@ function PhotoBlock({ p, sel, setSel, canEdit, tid, run }: { p: ProductDetail; s
     <>
       <div className="pd-main">{main ? <Photo src={main.url} lqip={main.lqip} alt={`${p.name} photo`} ratio="3 / 2" /> : <div className="pd-nophoto"><Ico n="image" size={32} /><span>No photo yet</span></div>}</div>
       <div className="pd-thumbs">
-        {SLOTS.map(([k, label]) => { const i = slotOf(k); return (
+        {SLOTS.map(([k, label]) => { const i = slotOf(k);
+          // An empty slot is a tile that takes a photo for exactly that slot.
+          if (!i && canEdit) return (
+            <label key={k} className="pd-th" style={{ cursor: "pointer" }} title={`Add ${label} photo`}>
+              <input type="file" accept="image/*" hidden aria-label={`Add ${label} photo`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void run(async () => { await catalog.uploadImage(tid, p.id, f, k); }); }} />
+              <span className="pd-empty" /><span>{label}</span>
+            </label>);
+          return (
           <button type="button" key={k} className="pd-th" aria-pressed={!!i && main?.id === i.id} disabled={!i} onClick={() => i && setSel(i.id)} aria-label={i ? `Show ${label} photo` : `${label}: no photo`}>
             {i ? <Photo src={i.thumbUrl} lqip={i.lqip} alt="" ratio="3 / 2" /> : <span className="pd-empty" />}<span>{label}</span>
           </button>); })}

@@ -131,6 +131,6 @@ describe("report pages that were dead tiles", () => {
     expect(p.grossProfit).toBeCloseTo(p.sales - p.cogs, 2);
     expect(p.net).toBeCloseTo(p.grossProfit - p.expensesTotal, 2);
     expect(p.sales).toBeGreaterThan(0);
-    expect((await get(`/reports/profit-loss?from=nope`)).status).toBe(404);
+    expect((await get(`/reports/profit-loss?from=nope`)).status).toBe(400);
   });
 });

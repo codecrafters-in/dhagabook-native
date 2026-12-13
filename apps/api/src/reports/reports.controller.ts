@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req } from "@nestjs/common";
 import { z } from "zod";
 import { Gstr2bMatchSchema } from "@dhagabook/shared";
 import { parse } from "../common/zod";
@@ -11,6 +11,10 @@ import { istToday } from "../today";
 const dateRe = /^\d{4}-\d{2}-\d{2}$/;
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const today = () => istToday();
+const checkRange = (f: string, t: string) => {
+  if (!dateRe.test(f) || !dateRe.test(t) || Number.isNaN(Date.parse(f)) || Number.isNaN(Date.parse(t))) throw new BadRequestException("Pick dates like 2026-12-01");
+  if (f > t) throw new BadRequestException("From must be before To");
+};
 const sel = (b?: string): BookSel => { if (b === undefined) return "both"; if (b === "gst" || b === "ch" || b === "both") return b; throw new NotFoundException(); };
 
 @Controller("teams/:tid")
@@ -28,14 +32,14 @@ export class ReportsController {
   salesBy(@Req() r: AuthedRequest, @Query("dim") dim?: string, @Query("from") from?: string, @Query("to") to?: string, @Query("book") b?: string) {
     if (dim !== "design" && dim !== "colour" && dim !== "size" && dim !== "customer" && dim !== "agent") throw new NotFoundException();
     const t = to ?? today(), f = from ?? `${t.slice(0, 7)}-01`;
-    if (!dateRe.test(f) || !dateRe.test(t)) throw new NotFoundException();
+    checkRange(f, t);
     return this.reports.salesBy(dim, f, t, sel(b), !!r.auth.ch);
   }
 
   @TenantResource() @Can("reports", "view") @Get("reports/purchase-by-vendor")
   purchaseByVendor(@Req() r: AuthedRequest, @Query("from") from?: string, @Query("to") to?: string, @Query("book") b?: string) {
     const t = to ?? today(), f = from ?? `${t.slice(0, 7)}-01`;
-    if (!dateRe.test(f) || !dateRe.test(t)) throw new NotFoundException();
+    checkRange(f, t);
     return this.reports.purchaseByVendor(f, t, sel(b), !!r.auth.ch);
   }
 
@@ -43,14 +47,14 @@ export class ReportsController {
   register(@Req() r: AuthedRequest, @Query("side") side?: string, @Query("from") from?: string, @Query("to") to?: string, @Query("book") b?: string) {
     if (side !== "sales" && side !== "purchase") throw new NotFoundException();
     const t = to ?? today(), f = from ?? `${t.slice(0, 7)}-01`;
-    if (!dateRe.test(f) || !dateRe.test(t)) throw new NotFoundException();
+    checkRange(f, t);
     return this.reports.register(side, f, t, sel(b === undefined ? "gst" : b), !!r.auth.ch);
   }
 
   @TenantResource() @Can("reports", "view") @Get("reports/profit-loss")
   profitLoss(@Req() r: AuthedRequest, @Query("from") from?: string, @Query("to") to?: string, @Query("book") b?: string) {
     const t = to ?? today(), f = from ?? `${t.slice(0, 7)}-01`;
-    if (!dateRe.test(f) || !dateRe.test(t)) throw new NotFoundException();
+    checkRange(f, t);
     return this.reports.profitLoss(f, t, sel(b), !!r.auth.ch);
   }
 

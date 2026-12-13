@@ -16,7 +16,8 @@ const MARK: Record<string, string> = { P: "Present", L: "Leave", W: "Weekly off"
 export default function MyAttendance() {
   const s = useSession();
   const [month, setMonth] = useState(thisMonth()), [view, setView] = useState<"list" | "calendar">("calendar");
-  const { data: d, error, reload } = useLoad(() => hr.myDay(s.team.id, month), [s.team.id, month]);
+  const { data: res, error, reload } = useLoad(() => hr.myDay(s.team.id, month), [s.team.id, month]);
+  const d = res && "linked" in res ? undefined : res, unlinked = !!res && "linked" in res;
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false), [now, setNow] = useState(() => new Date());
   useEffect(() => { const i = setInterval(() => { setNow(new Date()); void reload(); }, 60_000); return () => clearInterval(i); }, [reload]);
   const go = async (kind: string) => { setBusy(true); setErr(undefined); try { await hr.punch(s.team.id, kind); await reload(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
@@ -26,6 +27,7 @@ export default function MyAttendance() {
     <>
       <PageHead title="My attendance" sub={d ? `${d.employee.name} · ${dmy(d.date)}` : ""} />
       <Err>{error ?? err}</Err>
+      {unlinked && <Card><Empty>No employee profile is linked to this login. This page is for staff who punch in; add yourself under Staff if you need it.</Empty></Card>}
       {d && (
         <>
           <Card>
@@ -62,7 +64,7 @@ export default function MyAttendance() {
           )}
         </>
       )}
-      <MyLeave />
+      {!unlinked && <MyLeave />}
     </>
   );
 }

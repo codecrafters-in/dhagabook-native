@@ -11,7 +11,7 @@ import { ReportsGstService } from "./reports-gst.service";
 import { istToday } from "../today";
 
 const isUUID = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
-const month = (m?: string) => { const v = m ?? istToday().slice(0, 7); if (!MonthSchema.safeParse(v).success) throw new NotFoundException(); return v; };
+const month = (m?: string) => { const v = m ?? istToday().slice(0, 7); if (!MonthSchema.safeParse(v).success) throw new BadRequestException("Pick a month like 2026-12"); return v; };
 
 @Controller("teams/:tid")
 @TeamScoped()

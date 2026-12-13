@@ -22,6 +22,7 @@ export function Company() {
   const set = (p: Partial<CompanyT>) => { setSt({ busy: false, saved: false }); setC({ ...c, ...p }); };
   const f = (k: keyof CompanyT, label: string, extra: object = {}) => <Input label={label} value={String(c[k])} disabled={!canEdit} onChange={(e) => set({ [k]: e.target.value })} {...extra} />;
   const save = async () => {
+    if (!c.legalName.trim()) return setSt({ busy: false, saved: false, error: "Enter the business name: it is printed on every invoice." });
     const ok = CompanySchema.safeParse(c);
     if (!ok.success) return setSt({ busy: false, saved: false, error: ok.error.issues[0]?.message ?? "Check the details" });
     setSt({ busy: true, saved: false });

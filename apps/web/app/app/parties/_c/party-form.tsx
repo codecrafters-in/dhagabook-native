@@ -56,6 +56,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
     if (f.opening.trim().startsWith("-")) return setError("The opening balance cannot be negative. Choose \"You will receive\" or \"You will pay\" instead.");
     const ph = f.phone.replace(/\D/g, "");
     if (ph && ph.length < 10) return setError("The phone number should have at least 10 digits");
+    if (f.delivery === "other" && !f.deliveryAddress.trim()) return setError("Type the delivery address, or choose \"Same as above\".");
     setBusy(true); setError(undefined); setDup(undefined);
     const body = {
       name: f.name.trim(), kinds, phone: f.phone, email: f.email, gstin: g, pan: f.pan.toUpperCase(), contactPerson: f.contactPerson, address: f.address, city: f.city, stateCode: f.stateCode || null, pincode: f.pincode,

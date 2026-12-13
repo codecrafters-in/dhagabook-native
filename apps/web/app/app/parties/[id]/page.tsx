@@ -100,7 +100,7 @@ export default function PartyPage() {
         {!p.phone && <p className="err" role="status">This party has no phone number. WhatsApp will ask you to choose a contact.</p>}
       </Modal>}
       {error && <p className="err" role="alert">{error}</p>}
-      <div className="kpis">
+      {!(p.kinds.length === 1 && p.kinds[0] === "transporter" && !owes && !advance) && <div className="kpis">
         {dual ? <>
           <Kpi tone="blue" label="They owe you" value={rupee(p.owes)} note="Open invoices" testId="owes" />
           <Kpi tone="orange" label="You owe them" value={rupee(p.owe)} note="Open vendor bills" testId="owe" />
@@ -111,7 +111,7 @@ export default function PartyPage() {
           ? <Kpi tone="red" label="Over credit limit" value={rupee(-left)} note={`Limit is ${rupee(p.creditLimit)}`} />
           : <Kpi tone="green" label="Credit left" value={left === null ? "No limit" : rupee(left)} note={p.creditLimit ? `Limit is ${rupee(p.creditLimit)}` : "No credit limit set"} />)}
         <Kpi tone="purple" label="Last payment" value={p.lastPayment ? rupee(p.lastPayment.amount) : "–"} note={p.lastPayment ? `${vendor ? "Paid" : "Received"} on ${longDate(p.lastPayment.date)}` : "No payments yet"} />
-      </div>
+      </div>}
       <div className="pr-split2">
         <Card title="Details" action={edit && <Link className="btn text sm" href={`/app/parties/${id}/edit`}><Ico n="edit" size={16} />Edit</Link>}>
           <dl className="pr-dl">

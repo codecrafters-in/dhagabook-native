@@ -57,9 +57,11 @@ describe("production plan stock effect", () => {
     // stock is posted: quantity cannot change quietly
     expect((await call("PATCH", `/production-plans/${pl}`, { qty: 5 })).status).toBe(409);
     expect((await call("PATCH", `/production-plans/${pl}`, { status: "in_progress" })).status).toBe(200);
-    expect(await level(fabric)).toBe(100);
+    expect(await level(fabric)).toBe(50); // an In progress plan has its material out; only the finished goods go back
     expect(await level(kurta)).toBe(0);
     expect((await plan(pl)).stockPosted).toBe(false);
+    expect((await call("PATCH", `/production-plans/${pl}`, { status: "planned" })).status).toBe(200);
+    expect(await level(fabric)).toBe(100);
   });
   it("refuses Done when raw material is short and leaves stock untouched", async () => {
     const big = (await call("POST", "/production-plans", { item: "Kurta big", bomId: bom, qty: 100 })).body.id; // needs 250 m, have 100

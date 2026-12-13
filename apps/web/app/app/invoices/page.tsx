@@ -33,7 +33,7 @@ export default function Invoices() {
         <td><Link className="num" href={d.status === "draft" ? `/app/invoices/new?draft=${d.id}` : `/app/invoices/${d.id}`}>{d.status === "draft" ? "Draft" : d.number}</Link></td>
         <td>{fmtDay(d.date)}</td><td><Link href={`/app/parties/${d.partyId}`}>{d.partyName}</Link></td><td>{d.status === "draft" ? "" : d.agentName ?? "Direct"}</td><td>{d.status === "draft" || d.status === "cancelled" || d.outstanding <= 0 ? "" : <span className={d.dueDate && d.dueDate < todayIso() ? "red" : undefined}>{fmtDay(d.dueDate)}</span>}</td><td className="r">{rs(d.total)}</td>
         <td>{d.status === "draft" ? <span className="pill grey">Draft</span> : d.status === "cancelled" ? <span className="pill red">Cancelled</span> : <PayChip d={d} />}</td>
-        <td>{d.status === "draft" ? null : <EinvChip s={d.einv} />}</td>
+        <td>{d.status === "draft" || d.status === "cancelled" ? null : <EinvChip s={d.einv} />}</td>
         <td>{d.status !== "confirmed" ? null : ew[d.number]
           ? <Link href={`/app/e-way-bill/${ew[d.number]!.id}`} className={`pill ${ew[d.number]!.status === "cancelled" ? "grey" : ew[d.number]!.status === "draft" ? "yellow" : "green"}`}>{ew[d.number]!.status === "cancelled" ? "Cancelled" : ew[d.number]!.status === "draft" ? "Pending" : ew[d.number]!.billNo || "Made"}</Link>
           : d.total > ewayLimit ? <Link href={`/app/e-way-bill/new?doc=${d.id}`} className="pill yellow">Needed</Link> : <span className="muted">-</span>}</td>

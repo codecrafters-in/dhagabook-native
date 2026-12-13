@@ -20,7 +20,7 @@ describe("sales totals (S6-AT-01)", () => {
       for (const intra of [true, false]) {
         const t = computeTotals(lines, { book: "gst", intra });
         expect(t.subtotal).toBe(r2(lines.reduce((a, l) => a + lineTaxable(l), 0)));
-        expect(t.tax).toBe(r2(lines.reduce((a, l) => a + lineTax(l), 0)));
+        expect(t.tax).toBe(r2(lines.reduce((a, l) => a + lineTax(l, intra), 0)));
         expect(r2(t.cgst + t.sgst + t.igst)).toBe(t.tax);
         expect(Math.abs(t.roundOff)).toBeLessThanOrEqual(0.5);
         expect(Number.isInteger(t.total)).toBe(true);

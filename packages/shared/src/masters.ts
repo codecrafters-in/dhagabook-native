@@ -37,7 +37,7 @@ export const CompanySchema = z.object({
   fyStartMonth: z.number().int().min(1).max(12).default(4),
   tradeName: z.string().trim().max(120).default(""),
   pan: z.string().trim().toUpperCase().regex(/^([A-Z]{5}[0-9]{4}[A-Z])?$/, "PAN looks like ABCDE1234F").default(""),
-  bankName: z.string().trim().max(80).default(""), bankHolder: z.string().trim().max(120).default(""), bankAccount: z.string().trim().max(30).regex(/^(\d{6,30})?$/, "Account number is digits only").default(""),
+  bankName: z.string().trim().max(80).default(""), bankHolder: z.string().trim().max(120).default(""), bankAccount: z.string().trim().max(30).regex(/^(\d{9,18})?$/, "Account number is 9 to 18 digits").default(""),
   bankIfsc: z.string().trim().toUpperCase().regex(/^([A-Z]{4}0[A-Z0-9]{6})?$/, "IFSC looks like SBIN0001234").default(""),
   upiId: z.string().trim().max(80).default(""),
   booksLockedTill: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/).default(""),

@@ -35,7 +35,7 @@ export class PurchaseOrdersService {
   }
   private async writeLines(ctx: Ctx, id: string, lines: InLine[]) {
     let i = 0;
-    for (const l of lines) await this.db.q(`INSERT INTO purchase_order_lines (team_id, po_id, variant_id, qty, rate, tax_pct, taxable, tax, sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [ctx.teamId, id, l.variantId, l.qty, l.rate, l.taxPct, lineTaxable(l), lineTax(l), i++]);
+    for (const l of lines) await this.db.q(`INSERT INTO purchase_order_lines (team_id, po_id, variant_id, qty, rate, tax_pct, taxable, tax, sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [ctx.teamId, id, l.variantId, l.qty, l.rate, l.taxPct, lineTaxable(l), lineTax(l, true), i++]);
   }
   private today = () => istToday();
 

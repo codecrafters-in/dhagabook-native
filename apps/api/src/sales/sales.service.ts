@@ -103,7 +103,7 @@ export class SalesService {
     let i = 0;
     for (const l of d.lines) {
       await this.db.q(`INSERT INTO sales_lines (team_id, doc_id, book, variant_id, qty, rate, tax_pct, taxable, tax, sort, disc_pct, cess_pct, cess) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-        [ctx.teamId, id, d.book, l.variantId, l.qty, l.rate, d.book === "ch" ? 0 : l.taxPct, lineTaxable(l), d.book === "ch" ? 0 : lineTax(l), i++, l.discPct ?? 0, d.book === "ch" ? 0 : (l.cessPct ?? 0), d.book === "ch" ? 0 : lineCess(l)]);
+        [ctx.teamId, id, d.book, l.variantId, l.qty, l.rate, d.book === "ch" ? 0 : l.taxPct, lineTaxable(l), d.book === "ch" ? 0 : lineTax(l, d.intra), i++, l.discPct ?? 0, d.book === "ch" ? 0 : (l.cessPct ?? 0), d.book === "ch" ? 0 : lineCess(l)]);
     }
     if (charges.length || tcsPct || t.cess) await this.db.q("UPDATE sales_docs SET cess = $2, tcs_pct = $3, tcs = $4, charges = $5::jsonb WHERE id = $1", [id, t.cess, tcsPct, t.tcs, JSON.stringify(charges)]);
     return id;
@@ -136,7 +136,7 @@ export class SalesService {
       [id, b.partyId, b.date ?? null, b.note, b.chPercent, place, t.subtotal, t.cgst, t.sgst, t.igst, t.roundOff, t.total, ppl.agentId, ppl.commission, b.termsDays ?? null, ppl.transporterId, b.lrNo ?? "", b.validTill ?? null]);
     await this.db.q("DELETE FROM sales_lines WHERE doc_id = $1", [id]);
     let i = 0;
-    for (const l of b.lines) await this.db.q(`INSERT INTO sales_lines (team_id, doc_id, book, variant_id, qty, rate, tax_pct, taxable, tax, sort, disc_pct, cess_pct, cess) VALUES ($1,$2,'gst',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [ctx.teamId, id, l.variantId, l.qty, l.rate, l.taxPct, lineTaxable(l), lineTax(l), i++, l.discPct ?? 0, l.cessPct ?? 0, lineCess(l)]);
+    for (const l of b.lines) await this.db.q(`INSERT INTO sales_lines (team_id, doc_id, book, variant_id, qty, rate, tax_pct, taxable, tax, sort, disc_pct, cess_pct, cess) VALUES ($1,$2,'gst',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [ctx.teamId, id, l.variantId, l.qty, l.rate, l.taxPct, lineTaxable(l), lineTax(l, intra), i++, l.discPct ?? 0, l.cessPct ?? 0, lineCess(l)]);
     return this.get(id, ctx);
   }
 

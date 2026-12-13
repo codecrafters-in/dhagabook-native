@@ -25,6 +25,8 @@ function Inner() {
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const key = useRef(crypto.randomUUID());
   useEffect(() => { void settings.masters(s.team.id, "godowns").then((g) => { setGodowns(g); setGodown(g[0]?.id ?? ""); }, () => undefined); }, [s.team.id]);
+  // The goods go back to the godown they left from.
+  useEffect(() => { if (inv?.godownId && godowns.some((g) => g.id === inv.godownId)) setGodown(inv.godownId); }, [inv, godowns]);
   useEffect(() => { if (pre) void sales.get(s.team.id, pre).then(setInv, () => setErr("Could not open that invoice.")); }, [pre, s.team.id]);
   useEffect(() => { if (!dq.trim() || inv) { setFound([]); return; } void sales.list(s.team.id, { kind: "invoice", q: dq.trim(), book: "gst" }).then((p) => setFound(p.items.filter((x) => x.status !== "cancelled")), () => undefined); }, [dq, inv, s.team.id]);
 

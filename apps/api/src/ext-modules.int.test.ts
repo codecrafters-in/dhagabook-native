@@ -69,9 +69,9 @@ describe("GSTR-1, GSTR-3B and HSN summary from the GST book", () => {
     expect(bj).toMatchObject({ ret_period: month.slice(5) + month.slice(0, 4), sup_details: { osup_det: { txval: b.s31.a.taxable } }, itc_elg: { itc_net: { camt: b.s4.net.cgst } } });
     expect(bj.itc_elg.itc_avl.map((r: { ty: string }) => r.ty)).toEqual(["IMPG", "IMPS", "ISRC", "ISD", "OTH"]);
   });
-  it("another month is empty, a bad month is 404, and a team only sees its own books", async () => {
+  it("another month is empty, a bad month is 400, and a team only sees its own books", async () => {
     expect((await call<Gstr1>("GET", "/reports/gstr1?month=2020-01")).body.invoiceCount).toBe(0);
-    expect((await call("GET", "/reports/gstr1?month=2020-13")).status).toBe(404);
+    expect((await call("GET", "/reports/gstr1?month=2020-13")).status).toBe(400);
     expect((await call<Gstr1>("GET", `/reports/gstr1?month=${month}`, undefined, other)).body.invoiceCount).toBe(0);
   });
   it("staff cannot read GST reports", async () => { expect((await call("GET", `/reports/gstr1?month=${month}`, undefined, staff)).status).toBe(403); });

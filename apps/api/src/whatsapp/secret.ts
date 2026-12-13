@@ -12,8 +12,11 @@ export function seal(plain: string, secret: string): string {
   return [iv, c.getAuthTag(), enc].map((b) => b.toString("base64")).join(".");
 }
 
-export function open(sealed: string, secret: string): string {
+/** `also` are older secrets to try after `secret` (the JWT secret, for tokens sealed before WHATSAPP_TOKEN_SECRET was set). */
+export function open(sealed: string, secret: string, ...also: string[]): string {
   const [iv, tag, enc] = sealed.split(".").map((x) => Buffer.from(x, "base64"));
   const run = (k: Buffer) => { const d = createDecipheriv("aes-256-gcm", k, iv!); d.setAuthTag(tag!); return Buffer.concat([d.update(enc!), d.final()]).toString("utf8"); };
-  try { return run(key(secret)); } catch { return run(legacyKey(secret)); }
+  let last: unknown;
+  for (const s of [secret, ...also]) for (const k of [key(s), legacyKey(s)]) { try { return run(k); } catch (e) { last = e; } }
+  throw last;
 }

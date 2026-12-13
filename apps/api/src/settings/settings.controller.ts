@@ -55,7 +55,11 @@ export class SettingsController {
 
   @TenantResource() @Can("settings", "view") @Get("company") getCompany() { return this.company.get(); }
   @TenantResource() @Can("settings", "edit") @Put("company")
-  putCompany(@Req() r: AuthedRequest, @Body() b: unknown) { return this.company.put(r.auth.teamId!, parse(CompanySchema, b)); }
+  putCompany(@Req() r: AuthedRequest, @Body() b: unknown) {
+    const c = parse(CompanySchema, b);
+    if (!c.legalName) throw new BadRequestException("Enter the business name: it is printed on every invoice");
+    return this.company.put(r.auth.teamId!, c);
+  }
 
   /** What a printed document needs: company details and the print look (logo, UPI QR, footer note, paper). Anyone who can see sales may read it, so a salesman's prints carry the company too. */
   @Can("sales", "view") @Get("print-profile")

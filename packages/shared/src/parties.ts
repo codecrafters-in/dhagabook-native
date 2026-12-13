@@ -83,6 +83,9 @@ export const AccountSchema = z.object({
   openingAmount: z.number().min(-100_000_000_000).max(100_000_000_000).default(0),
   openingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   archived: z.boolean().optional(),
+  /** Saved with the account in the same call. */
+  last4: z.string().trim().regex(/^[0-9]{0,4}$/, "Four digits").default(""),
+  note: z.string().trim().max(60).default(""),
 });
 
 /** A change to an account names only what it changes. Not `AccountSchema.partial()`: zod 4 still fills the defaults (opening 0, book GST) into a partial, so a rename wiped the opening balance. */
@@ -125,6 +128,8 @@ export interface PartyListItem { id: string; name: string; kinds: PartyKind[]; p
 export interface PartyRow extends PartyListItem {
   agentName: string; creditDays: number; owes: number; owe: number; /** Money received from (advIn) or paid to (advOut) this party that is not set against any bill, beyond what they owe. */ advIn?: number; advOut?: number; lastBill: string | null;
   commissionRate: number; commissionBasis: "payment" | "billing"; customers: number; salesMonth: number; commissionDue: number;
+  /** Transporters only: e-way bills made with them this month, the last date a bill was sent through them, and the places they usually deliver to. */
+  ewayMonth?: number; lastUsed?: string | null; destinations?: string;
 }
 export interface PartyPage { items: PartyRow[]; nextCursor: string | null }
 export interface PartyDetail extends PartyListItem {

@@ -3,11 +3,13 @@ import { istToday } from "../today";
 import { hashPassword, randomToken, verifyPassword } from "../auth/crypto";
 import { PaymentsService } from "../payments/payments.service";
 import type { Ctx } from "../sales/sales.service";
-import type { AttendanceGrid, DayLog, DayStatus, EmployeeList, EmployeeLog, EmployeeRow, LeaveRow, MyDay, PayrollView, PublicPunchPage, PunchFound, PunchLinkInfo, PunchPhoto, TodayRow } from "@dhagabook/shared";
+import type { AttendanceGrid, DayLog, DayStatus, EmployeeList, EmployeeLog, EmployeeRow, LeaveRow, MyDay, NoEmployee, PayrollView, PublicPunchPage, PunchFound, PunchLinkInfo, PunchPhoto, TodayRow } from "@dhagabook/shared";
 import type { PUNCH_KINDS } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { insertRow, updateRow } from "../common/rows";
 
+/** Daily ceilings on selfie punches through the shop link (a real day needs a handful per person). */
+const LINK_PUNCHES_PER_PERSON_DAY = 20, LINK_PUNCHES_PER_LINK_DAY = 1000;
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000) + 1;
 
 @Injectable()
@@ -121,7 +123,11 @@ export class HrService {
     if (!e) throw new NotFoundException("No employee profile is linked to this login");
     return e;
   }
-  async myDay(userId: string, month?: string): Promise<MyDay> { return this.dayFor(await this.myEmployee(userId), month); }
+  /** A login with no employee record (the owner) gets a plain "not linked" answer, not a 404. */
+  async myDay(userId: string, month?: string): Promise<MyDay | NoEmployee> {
+    const e = await this.db.one<{ id: string; name: string }>("SELECT id, name FROM employees WHERE user_id = $1 AND active", [userId]);
+    return e ? this.dayFor(e, month) : { linked: false };
+  }
   async dayFor(e: { id: string; name: string }, month?: string): Promise<MyDay> {
     const day = istToday();
     const ev = await this.db.q<{ kind: string; at: Date }>("SELECT kind, at FROM attendance_events WHERE employee_id = $1 AND day = $2::date ORDER BY at", [e.id, day]);
@@ -133,7 +139,7 @@ export class HrService {
   async punch(userId: string, teamId: string, kind: (typeof PUNCH_KINDS)[number]): Promise<MyDay> {
     return this.punchAs(await this.myEmployee(userId), teamId, kind, "login", null);
   }
-  async punchAs(e: { id: string; name: string }, teamId: string, kind: (typeof PUNCH_KINDS)[number], source: "login" | "link", photo: Buffer | null): Promise<MyDay> {
+  async punchAs(e: { id: string; name: string }, teamId: string, kind: (typeof PUNCH_KINDS)[number], source: "login" | "link", photo: Buffer | null, origin: { ip?: string; device?: string } = {}): Promise<MyDay> {
     const day = istToday();
     await this.dropOldPhotos();
     await this.db.q("SELECT 1 FROM employees WHERE id = $1 FOR UPDATE", [e.id]); // two taps at once cannot both pass the checks
@@ -144,7 +150,12 @@ export class HrService {
     const fixed = (await this.shift(e.id)).breakMin;
     if (fixed > 0 && (kind === "break_start" || kind === "break_end")) throw new ConflictException(`Your break is fixed at ${fixed} minutes and is taken off automatically. Just punch out when you finish.`);
     await this.assertOpen(e.id, day, day);
-    await this.db.q("INSERT INTO attendance_events (team_id, employee_id, day, kind, source, photo) VALUES ($1, $2, $3::date, $4, $5, $6)", [teamId, e.id, day, kind, source, photo]);
+    if (source === "link") {
+      // A leaked link must not be able to fill the database: a cap per person and one for the whole link, per day.
+      const n = await this.db.one<{ p: number; t: number }>("SELECT count(*) FILTER (WHERE employee_id = $1)::int AS p, count(*)::int AS t FROM attendance_events WHERE day = $2::date AND source = 'link'", [e.id, day]);
+      if ((n?.p ?? 0) >= LINK_PUNCHES_PER_PERSON_DAY || (n?.t ?? 0) >= LINK_PUNCHES_PER_LINK_DAY) throw new ConflictException("Too many punches today. Ask your manager.");
+    }
+    await this.db.q("INSERT INTO attendance_events (team_id, employee_id, day, kind, source, photo, ip, device) VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8)", [teamId, e.id, day, kind, source, photo, origin.ip?.slice(0, 64) ?? null, origin.device?.slice(0, 200) ?? null]);
     if (kind === "in") await this.db.q("INSERT INTO attendance (team_id, employee_id, day, mark) VALUES ($1, $2, $3::date, 'P') ON CONFLICT (team_id, employee_id, day) DO UPDATE SET mark = 'P' WHERE attendance.mark = 'A'", [teamId, e.id, day]);
     return this.dayFor(e);
   }
@@ -240,7 +251,8 @@ export class HrService {
   }
   /** Everyone active who has no mark for the day is marked present. */
   async markToday(teamId: string, date: string): Promise<number> {
-    const r = await this.db.q("INSERT INTO attendance (team_id, employee_id, day, mark) SELECT $1, e.id, $2::date, 'P' FROM employees e WHERE e.active ON CONFLICT (team_id, employee_id, day) DO NOTHING RETURNING id", [teamId, date]);
+    // Same rule as marking one person: a month whose salary is already paid stays as it is.
+    const r = await this.db.q("INSERT INTO attendance (team_id, employee_id, day, mark) SELECT $1, e.id, $2::date, 'P' FROM employees e WHERE e.active AND NOT EXISTS (SELECT 1 FROM payroll_entries p WHERE p.employee_id = e.id AND p.paid_on IS NOT NULL AND p.month = left($2::date::text, 7)) ON CONFLICT (team_id, employee_id, day) DO NOTHING RETURNING id", [teamId, date]);
     return r.length;
   }
 
@@ -250,7 +262,8 @@ export class HrService {
   }
   /** Self-service: an employee asks for leave for themselves; the owner approves it as usual. */
   async myLeaves(userId: string): Promise<LeaveRow[]> {
-    const e = await this.myEmployee(userId);
+    const e = await this.db.one<{ id: string }>("SELECT id FROM employees WHERE user_id = $1 AND active", [userId]);
+    if (!e) return [];
     return (await this.leaves()).filter((l) => l.employeeId === e.id);
   }
   async applyLeave(teamId: string, userId: string, b: { fromDate: string; toDate: string; type: string; reason: string }) {

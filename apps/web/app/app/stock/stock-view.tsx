@@ -30,6 +30,7 @@ function AdjustModal({ godowns, godownId, variant, onClose, onDone }: { godowns:
     stock.variants(s.team.id, "", g, undefined, vid).then((r) => { const h = r.find((x) => x.variantId === vid); if (live && h) { setHit((cur) => (cur && cur.variantId === vid ? { ...cur, qty: h.qty } : cur)); setCounted(String(h.qty)); } }, () => undefined);
     return () => { live = false; };
   }, [vid, g, s.team.id]);
+  useEffect(() => { setError(undefined); }, [hit?.variantId, counted, reason, g, note]);
   async function save() {
     if (!hit) return setError("Choose a product");
     if (counted === "" || Number(counted) < 0) return setError("Enter the counted stock");

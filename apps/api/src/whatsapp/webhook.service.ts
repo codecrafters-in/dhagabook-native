@@ -32,7 +32,7 @@ export class WhatsappWebhookService {
   async receive(teamId: string, raw: Buffer | undefined, signature: string | undefined, body: Hook): Promise<void> {
     const c = await this.scope(teamId, () => this.db.one<{ app_secret_enc: string; phone_number_id: string }>("SELECT app_secret_enc, phone_number_id FROM whatsapp_connections"));
     if (!c || !c.app_secret_enc || !raw || !signature) throw new ForbiddenException();
-    const want = Buffer.from(`sha256=${createHmac("sha256", open(c.app_secret_enc, this.cfg.jwtSecret)).update(raw).digest("hex")}`);
+    const want = Buffer.from(`sha256=${createHmac("sha256", open(c.app_secret_enc, this.cfg.whatsappSecret ?? this.cfg.jwtSecret, this.cfg.jwtSecret)).update(raw).digest("hex")}`);
     const got = Buffer.from(signature);
     if (want.length !== got.length || !timingSafeEqual(want, got)) throw new ForbiddenException();
     await this.scope(teamId, async () => {

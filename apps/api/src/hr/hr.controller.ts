@@ -86,7 +86,7 @@ export class PublicPunchController {
   }
 
   /** With no `kind` this only checks the PIN and returns today's state; with one it punches and keeps the selfie. */
-  @Post() @HttpCode(200) async punch(@Param("key") key: string, @Body() b: unknown) {
+  @Post() @HttpCode(200) async punch(@Param("key") key: string, @Body() b: unknown, @Req() r: { ip: string; headers: Record<string, unknown> }) {
     const x = parse(LinkPunchSchema, b);
     const out = await this.inTeam(key, async () => {
       const who = await this.s.checkPin(x.employeeId, x.pin);
@@ -94,7 +94,7 @@ export class PublicPunchController {
       const teamId = (await this.db.one<{ t: string }>("SELECT app_tid()::text AS t"))!.t;
       if (!x.kind) return { day: await this.s.dayFor(who) };
       if (!x.photo) throw new BadRequestException("Take a selfie first");
-      return { day: await this.s.punchAs(who, teamId, x.kind, "link", Buffer.from(x.photo.split(",")[1]!, "base64")) };
+      return { day: await this.s.punchAs(who, teamId, x.kind, "link", Buffer.from(x.photo.split(",")[1]!, "base64"), { ip: r.ip, device: String(r.headers["user-agent"] ?? "") }) };
     });
     if ("error" in out) throw new BadRequestException(out.error);
     return out.day;

@@ -45,20 +45,20 @@ export function PartyList({ kind }: { kind: PartyKind }) {
   const head = kind === "customer" ? ["Customer", "City", "GSTIN", "Agent", "Owes you", "Last bill"]
     : kind === "vendor" ? ["Vendor", "City", "GSTIN", "Terms", "You owe", "Last bill"]
     : kind === "agent" ? ["Agent", "City", "Commission", "Customers", "Sales this month", "Commission due"]
-    : ["Transporter", "City", "Transporter ID", "Phone", "Trips this month"];
+    : ["Transporter", "City", "GSTIN", "Phone", "Usually delivers to", "Last used", "E-way bills this month"];
   const srt = useSort(pg.view, { name: (p) => p.name, city: (p) => p.city ?? "", owed: (p) => (kind === "vendor" ? p.owe : p.owes) });
-  const rightFrom = kind === "customer" || kind === "vendor" ? 4 : kind === "agent" ? 3 : 4;
+  const rightFrom = kind === "customer" || kind === "vendor" ? 4 : kind === "agent" ? 3 : 6;
   /** A party that is both customer and vendor shows one net position: what they owe us against what we owe them. */
   const dual = (p: PartyRow, mine: number) => (p.kinds.includes("customer") && p.kinds.includes("vendor") && p.owes > 0 && p.owe > 0 ? `${rupee(mine)} (net ${p.owes >= p.owe ? "they owe you" : "you owe"} ${rupee(Math.abs(p.owes - p.owe))})` : rupee(mine));
   const cells = (p: PartyRow): string[] => kind === "customer" ? [p.city || "–", maskGstin(p.gstin), p.agentName || "Direct", dual(p, p.owes), shortDate(p.lastBill)]
     : kind === "vendor" ? [p.city || "–", maskGstin(p.gstin), p.creditDays ? `Net ${p.creditDays}` : "Immediate", dual(p, p.owe), shortDate(p.lastBill)]
     : kind === "agent" ? [p.city || "–", `${p.commissionRate}% on ${p.commissionBasis === "billing" ? "billing" : "payment received"}`, String(p.customers), rupee(p.salesMonth), rupee(p.commissionDue)]
-    : [p.city || "–", maskGstin(p.gstin), p.phone || "–", "–"];
+    : [p.city || "–", maskGstin(p.gstin), p.phone || "–", p.destinations || "–", shortDate(p.lastUsed ?? null), String(p.ewayMonth ?? 0)];
   // A spreadsheet export carries plain numbers, the full GSTIN and empty cells, not display text.
   const csvCells = (p: PartyRow): (string | number)[] => kind === "customer" ? [p.city, p.gstin, p.agentName || "Direct", p.owes, p.lastBill ?? ""]
     : kind === "vendor" ? [p.city, p.gstin, p.creditDays, p.owe, p.lastBill ?? ""]
     : kind === "agent" ? [p.city, p.commissionRate, p.customers, p.salesMonth, p.commissionDue]
-    : [p.city, p.gstin, p.phone, ""];
+    : [p.city, p.gstin, p.phone, p.destinations ?? "", p.lastUsed ?? "", p.ewayMonth ?? 0];
   const exp = () => downloadCsv(`${c.title.toLowerCase()}.csv`, [head, ...(items ?? []).map((p) => [p.name, ...csvCells(p)])]);
   const pick = sel.length ? (items ?? []).filter((p) => sel.includes(p.id)) : [];
   const exportPicked = () => downloadCsv(`${c.title.toLowerCase()}-selected.csv`, [head, ...pick.map((p) => [p.name, ...csvCells(p)])]);
@@ -112,7 +112,7 @@ export function PartyList({ kind }: { kind: PartyKind }) {
       </div>}
       {error && <p className="err" role="alert">{error}</p>}
       {!items ? <ListSkel cols={[4,26,16,12,14,14,10]} /> : items.length === 0 ? <Card><Empty>No {c.title.toLowerCase()} found.</Empty></Card> : (
-        <Tbl cards sort={srt.sort} onSort={srt.onSort} compact={{ t: head[0]!, a: "Owes you|You owe|Commission due|Trips this month", s: "City", d: "Last bill|Customers", p: "Agent|Terms|Commission|Phone" }} min={760} head={[{ label: <input type="checkbox" aria-label="Select all" checked={sel.length === items.length} onChange={(e) => (e.target.checked ? pg.selectAll((all) => setSel(all.map((p) => p.id))) : setSel([]))} />, w: 44 }, ...head.map((h, i) => ({ label: h, right: i >= rightFrom, sortKey: i === 0 ? "name" : i === 1 && kind !== "transporter" ? "city" : h === c.owed && c.owed ? "owed" : undefined })), { label: "", w: 44 }]}>
+        <Tbl cards sort={srt.sort} onSort={srt.onSort} compact={{ t: head[0]!, a: "Owes you|You owe|Commission due|E-way bills this month", s: "City", d: "Last bill|Customers", p: "Agent|Terms|Commission|Phone" }} min={760} head={[{ label: <input type="checkbox" aria-label="Select all" checked={sel.length === items.length} onChange={(e) => (e.target.checked ? pg.selectAll((all) => setSel(all.map((p) => p.id))) : setSel([]))} />, w: 44 }, ...head.map((h, i) => ({ label: h, right: i >= rightFrom, sortKey: i === 0 ? "name" : i === 1 && kind !== "transporter" ? "city" : h === c.owed && c.owed ? "owed" : undefined })), { label: "", w: 44 }]}>
           {srt.rows.map((p) => (
             <tr key={p.id}>
               <td><input type="checkbox" aria-label="Select row" checked={sel.includes(p.id)} onChange={(e) => setSel(e.target.checked ? [...sel, p.id] : sel.filter((x) => x !== p.id))} /></td>

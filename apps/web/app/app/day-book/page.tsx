@@ -42,7 +42,7 @@ export default function DayBook() {
       {d && rows.length > 0 && <div className="db-cards rs-hide">{rows.map((r, i) => { const href = LINK[r.type] && r.docId ? `${LINK[r.type]}/${r.docId}` : null;
         return <div key={i} className="mrow" {...open(href)}><div className="two"><b>{href ? <Link href={href}>{r.ref}</Link> : r.ref}</b><small>{r.party || r.account}{range ? ` · ${longDate(r.date)}` : ""}</small></div><div className="two" style={{ textAlign: "right" }}><b style={{ color: r.inAmt ? "var(--green, #15803d)" : "var(--red, #b91c1c)" }}>{r.inAmt ? `+ ${rs(r.inAmt)}` : `- ${rs(r.outAmt)}`}</b><small>{r.type}</small></div></div>; })}</div>}
       <div className="rs-hide db-table"><Tbl min={720} head={[{ label: range ? "Date and time" : "Time" }, { label: "Entry" }, { label: "Party" }, { label: "Type" }, { label: "Account" }, { label: "In", right: true }, { label: "Out", right: true }, { label: "", w: 56 }]}
-        foot={rows.length ? <tfoot><tr><td /><td className="b">Totals</td><td /><td /><td /><td className="r">{rs(tin)}</td><td className="r">{rs(tout)}</td><td /></tr></tfoot> : undefined}>
+        foot={rows.length ? <tfoot><tr><td /><td className="b">{`Total of all ${real.length} ${real.length === 1 ? "entry" : "entries"}`}</td><td /><td /><td /><td className="r">{rs(tin)}</td><td className="r">{rs(tout)}</td><td /></tr></tfoot> : undefined}>
         {!d ? <SkelRows cols={8} /> : rows.length === 0 ? <tr><td colSpan={8}><Empty>{range ? "No entries in this period." : "No entries for this day."}</Empty></td></tr> : pg.view.map((r, i) => {
           const href = LINK[r.type] && r.docId ? `${LINK[r.type]}/${r.docId}` : null;
           return <tr key={i} {...open(href)}><td>{nm(r)}</td><td className="b">{href ? <Link href={href}>{r.ref}</Link> : r.ref}</td><td>{r.party}</td><td>{r.type}</td><td>{r.account}</td><td className="r">{r.inAmt ? rs(r.inAmt) : ""}</td><td className="r">{r.outAmt ? rs(r.outAmt) : ""}</td><td className="act">{href && <RowMenu items={[{ label: "Open", href }]} />}</td></tr>;
@@ -50,7 +50,7 @@ export default function DayBook() {
       </Tbl>
       {pg.node}</div>
       {rows.length > 0 && <RSheet company={s.team.name} title="Day book" period={`${range ? `${longDate(from)} to ${longDate(to)}` : longDate(from)}${type ? ` · ${type}` : ""}${q.trim() ? ` · Search: ${q.trim()}` : ""} · ${rows.length} ${rows.length === 1 ? "entry" : "entries"}`} head={[{ label: range ? "Date and time" : "Time" }, { label: "Entry" }, { label: "Party" }, { label: "Type" }, { label: "Account" }, { label: "In", right: true }, { label: "Out", right: true }]}
-        rows={rows.map((r) => [nm(r), r.ref, r.party, r.type, r.account, r.inAmt ? rs(r.inAmt) : "", r.outAmt ? rs(r.outAmt) : ""])} foot={["Totals", "", "", "", "", rs(tin), rs(tout)]} />}
+        rows={rows.map((r) => [nm(r), r.ref, r.party, r.type, r.account, r.inAmt ? rs(r.inAmt) : "", r.outAmt ? rs(r.outAmt) : ""])} foot={[`Total of all ${real.length} ${real.length === 1 ? "entry" : "entries"}`, "", "", "", "", rs(tin), rs(tout)]} />}
     </>
   );
 }

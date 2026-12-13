@@ -16,6 +16,13 @@ type Tab = "dues" | "today" | "week" | "overdue" | "done";
 const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 const when = (iso: string) => { const d = new Date(iso); return day(d) === day(new Date()) ? `Today ${hm(d)}` : `${dm(day(d))} ${hm(d)}`; };
+/** Each open call is in exactly one tab: Overdue (its time has passed), Today (later today), This week (tomorrow to 7 days). */
+function inTab(r: FollowupRow, tab: Tab, now: Date): boolean {
+  const due = new Date(r.dueAt), d = day(due), t0 = day(now), wk = day(new Date(now.getTime() + 7 * 86400_000));
+  if (tab === "overdue") return due.getTime() < now.getTime();
+  if (tab === "today") return d === t0 && due.getTime() >= now.getTime();
+  return d > t0 && d <= wk;
+}
 const local = (iso?: string) => { const d = iso ? new Date(iso) : new Date(Date.now() + 3600_000); return `${day(d)}T${hm(d)}`; };
 
 type View = "collections" | "enquiries" | "tasks";
@@ -33,10 +40,11 @@ function FollowupsView() {
   const [edit, setEdit] = useState<FollowupRow | "new" | null>(null), [err, setErr] = useState<string>(), [del, setDel] = useState<FollowupRow | null>(null);
   const rows = (data ?? []).filter((r) => !r.done);
   const shown = useMemo(() => {
-    const now = new Date(), t0 = day(now), wk = day(new Date(now.getTime() + 7 * 86400_000));
+    const now = new Date();
     if (tab === "done") return (data ?? []).filter((r) => r.done && (!owner || r.ownerName === owner) && (!q || `${r.partyName} ${r.about}`.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => b.dueAt.localeCompare(a.dueAt)).slice(0, 200);
-    return rows.filter((r) => { const d = day(new Date(r.dueAt)); return (tab === "today" ? d === t0 : tab === "week" ? d >= t0 && d <= wk : d < t0) && (!owner || r.ownerName === owner) && (!q || `${r.partyName} ${r.about}`.toLowerCase().includes(q.toLowerCase())); });
+    return rows.filter((r) => inTab(r, tab, now) && (!owner || r.ownerName === owner) && (!q || `${r.partyName} ${r.about}`.toLowerCase().includes(q.toLowerCase())));
   }, [rows, data, tab, owner, q]);
+  const count = (t: Tab) => { const now = new Date(); return rows.filter((r) => inTab(r, t, now)).length; };
   const [undo, setUndo] = useState<FollowupRow | null>(null);
   const done = async (r: FollowupRow) => { try { await crm.setFollowup(s.team.id, r.id, { done: true }); setUndo(r); setTimeout(() => setUndo((u) => (u?.id === r.id ? null : u)), 8000); await reload(); } catch (e) { setErr(errMsg(e)); } };
   return (
@@ -45,7 +53,7 @@ function FollowupsView() {
       <Err>{error ?? err}</Err>
       <TabsBar items={[{ id: "collections", label: "Collections" }, { id: "enquiries", label: "Enquiries" }, { id: "tasks", label: "Tasks" }]} value={view} onChange={(v) => { setView(v as View); setTab(v === "collections" ? "dues" : tab === "dues" ? "today" : tab); }} />
       {view === "enquiries" ? <EnquiriesPanel /> : view === "collections" ? <PaymentDues all={data ?? []} reload={reload} /> : <>
-      <TabsBar items={[{ id: "today", label: "Today" }, { id: "week", label: "This week" }, { id: "overdue", label: "Overdue" }, { id: "done", label: "Done" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
+      <TabsBar items={[{ id: "today", label: `Today ${count("today")}` }, { id: "week", label: `This week ${count("week")}` }, { id: "overdue", label: `Overdue ${count("overdue")}` }, { id: "done", label: "Done" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
       <div className="xt-bar">
         <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search party or lead" />
           <FSel label="Owner" value={owner} onChange={setOwner} options={[{ v: "", label: "All people" }, ...[...new Set(rows.map((r) => r.ownerName).filter(Boolean))].sort().map((p) => ({ v: p, label: p }))]} /></div>

@@ -82,15 +82,16 @@ export interface CalcLine { qty: number; rate: number; taxPct: number; discPct?:
 
 /** Value of one line, to the paisa, after the line discount. `taxable` overrides it (used for the GST share of a split). */
 export const lineTaxable = (l: CalcLine): number => r2(l.taxable ?? l.qty * l.rate * (1 - (l.discPct ?? 0) / 100));
-export const lineTax = (l: CalcLine): number => r2(lineTaxable(l) * l.taxPct / 100);
+/** Tax of one line. Within a state it is two equal halves, each rounded to the paisa (CGST = SGST on every line, as the portal expects), so it can differ from rate x value by a paisa. */
+export const lineTax = (l: CalcLine, intra = false): number => intra ? r2(2 * r2(lineTaxable(l) * l.taxPct / 200)) : r2(lineTaxable(l) * l.taxPct / 100);
 export const lineCess = (l: CalcLine): number => r2(lineTaxable(l) * (l.cessPct ?? 0) / 100);
 
 /** Document totals. CH bills have no tax and no rounding. Intra-state tax is split evenly into CGST and SGST. */
 export function computeTotals(lines: CalcLine[], opts: { book: "gst" | "ch"; intra: boolean; tcsPct?: number }): Totals {
   const subtotal = r2(lines.reduce((a, l) => a + lineTaxable(l), 0));
   if (opts.book === "ch") return { subtotal, tax: 0, cgst: 0, sgst: 0, igst: 0, cess: 0, tcs: 0, roundOff: 0, total: subtotal };
-  const tax = r2(lines.reduce((a, l) => a + lineTax(l), 0)), cess = r2(lines.reduce((a, l) => a + lineCess(l), 0));
-  const cgst = opts.intra ? r2(tax / 2) : 0, sgst = opts.intra ? r2(tax - cgst) : 0, igst = opts.intra ? 0 : tax;
+  const tax = r2(lines.reduce((a, l) => a + lineTax(l, opts.intra), 0)), cess = r2(lines.reduce((a, l) => a + lineCess(l), 0));
+  const cgst = opts.intra ? r2(tax / 2) : 0, sgst = cgst, igst = opts.intra ? 0 : tax;
   const tcs = r2((subtotal + tax + cess) * (opts.tcsPct ?? 0) / 100);
   const raw = r2(subtotal + tax + cess + tcs), total = Math.round(raw);
   return { subtotal, tax, cgst, sgst, igst, cess, tcs, roundOff: r2(total - raw), total };

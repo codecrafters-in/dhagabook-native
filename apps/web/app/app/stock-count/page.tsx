@@ -6,6 +6,7 @@ import { Btn, Card, Chip, Empty, Kpi, PageHead, Sel, Tbl, Ico, SkelBlock } from 
 import { Modal, qty } from "../../components/acct-ui";
 import { useSession } from "../session";
 import { unitOf } from "../../lib/catalog";
+import { CameraScan, cameraScanSupported } from "../../components/camera-scan";
 
 const label = (l: CountLine) => `${l.name}${l.colour ? `, ${l.colour}` : ""} ${l.size}`;
 
@@ -13,7 +14,7 @@ export default function StockCount() {
   const s = useSession();
   const [godowns, setGodowns] = useState<MasterItem[]>([]), [g, setG] = useState("");
   const [cnt, setCnt] = useState<CountDetail | null | undefined>(undefined);
-  const [scan, setScan] = useState(""), [error, setError] = useState<string>(), [busy, setBusy] = useState(false), [msg, setMsg] = useState<string>();
+  const [cam, setCam] = useState(false), [scan, setScan] = useState(""), [error, setError] = useState<string>(), [busy, setBusy] = useState(false), [msg, setMsg] = useState<string>();
   const [draft, setDraft] = useState<Record<string, string>>({}), [review, setReview] = useState(false), [discard, setDiscard] = useState(false);
   useEffect(() => { settings.masters(s.team.id, "godowns").then((r) => { setGodowns(r); setG((x) => x || r[0]?.id || ""); }, () => undefined); }, [s.team.id]);
   const [list, setList] = useState<CountSummary[]>([]);
@@ -96,7 +97,7 @@ export default function StockCount() {
               <div className="flex">
                 <label className="searchbox"><Ico n="scan" size={18} /><input aria-label="Scan or type" placeholder="Scan or type a roll number or item" value={scan} onChange={(e) => setScan(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter" && scan.trim() && edit) { e.preventDefault(); void scanCode(scan.trim()); setScan(""); } }} /></label>
-                <Btn kind="secondary" icon="phone" onClick={() => document.querySelector<HTMLInputElement>("input[aria-label='Scan or type']")?.focus()}><span className="hide-sm">Open scanner on phone</span><span className="show-sm">Scan a roll</span></Btn>
+                {edit && cnt.status === "open" && cameraScanSupported() && <Btn kind="secondary" icon="scan" onClick={() => setCam(true)}>Scan with camera</Btn>}
               </div>
               <Tbl cards min={640} head={[{ label: "Item" }, { label: "Roll or lot" }, { label: `System${un}`, right: true }, { label: `Counted${un}`, right: true }, { label: "Difference", right: true }]}>
                 {shown.length === 0 ? <tr><td colSpan={5}><Empty>{lines.length ? "Nothing matches." : "No stock in this godown to count."}</Empty></td></tr> : shown.map((l) => {
@@ -116,6 +117,7 @@ export default function StockCount() {
           </div>
         </>
       )}
+      {cam && cnt && <CameraScan onClose={() => setCam(false)} onCode={(c) => void scanCode(c)} />}
       {cnt && review && (
         <Modal title="Review before applying" wide onClose={() => setReview(false)} footer={<><Btn kind="secondary" onClick={() => setReview(false)}>Back to counting</Btn><Btn icon="check" busy={busy} disabled={stat.diff === 0} onClick={apply}>Confirm and change the stock</Btn></>}>
           <p className="sub" style={{ margin: 0 }}>These items will be changed in {cnt.godown}. Items you did not count are left as they are.</p>

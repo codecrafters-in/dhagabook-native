@@ -190,6 +190,8 @@ export interface PunchFound { id: string; name: string }
 export type DayStatus = "not_in" | "working" | "on_break" | "out" | "leave";
 /** One day of an employee's punches: first in, last out, total break and the time actually worked (minutes). */
 export interface DayLog { date: string; mark: string; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number }
+/** What /me/attendance returns for a login with no employee record (the owner): a plain answer, not an error. */
+export interface NoEmployee { linked: false }
 export interface MyDay { employee: { id: string; name: string }; date: string; status: DayStatus; since: string | null; events: { kind: string; t: string }[]; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; shiftMin: number; fixedBreakMin: number; month: { daysPresent: number; workedMin: number; rows: DayLog[] } }
 export interface TodayRow { id: string; name: string; mark: string; status: DayStatus; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; hasLogin: boolean; shiftMin: number; fixedBreakMin: number; /** Ids of the punch selfies; fetch the bytes from /teams/:tid/attendance/punch/:id/photo (kept out of the JSON). */ inPhotoId: string | null; outPhotoId: string | null }
 export interface PunchPhoto { kind: string; t: string; photoId: string | null }

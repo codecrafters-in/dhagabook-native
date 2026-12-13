@@ -38,7 +38,13 @@ export class PartiesService {
     throw e;
   }
 
-  private async checkLinks(agentId?: string | null) {
+  private async checkLinks(agentId?: string | null, selfId?: string) {
+    if (agentId && selfId) {
+      // Nobody is their own agent, and agents cannot be chained back to themselves (A -> B -> A).
+      if (agentId === selfId) throw new BadRequestException("A party cannot be their own agent");
+      const loop = await this.db.one("WITH RECURSIVE up(id, n) AS (SELECT agent_id, 1 FROM parties WHERE id = $1 UNION ALL SELECT p.agent_id, up.n + 1 FROM parties p JOIN up ON p.id = up.id WHERE up.n < 20) SELECT 1 FROM up WHERE id = $2", [agentId, selfId]);
+      if (loop) throw new BadRequestException("That agent is already assigned to this party, which would make a loop");
+    }
     if (agentId && !(await this.db.one("SELECT 1 FROM parties WHERE id = $1 AND is_agent", [agentId]))) throw new BadRequestException("The agent must be a party marked as an agent");
   }
 
@@ -64,6 +70,9 @@ export class PartiesService {
          CASE WHEN p.is_agent THEN (SELECT count(*) FROM parties c WHERE c.agent_id = p.id AND NOT c.archived) ELSE 0 END::int AS customers,
          ${AGENT_SALES} AS "salesMonth",
          ${AGENT_COMMISSION} AS "commissionDue",
+         CASE WHEN p.is_transporter THEN (SELECT count(*) FROM eway_bills w WHERE w.transporter_id = p.id AND w.status <> 'cancelled' AND w.created_at >= ${MONTH}) ELSE 0 END::int AS "ewayMonth",
+         CASE WHEN p.is_transporter THEN to_char((SELECT max(d.doc_date) FROM sales_docs d WHERE d.transporter_id = p.id AND d.status <> 'cancelled'), 'YYYY-MM-DD') END AS "lastUsed",
+         CASE WHEN p.is_transporter THEN coalesce((SELECT string_agg(city, ', ') FROM (SELECT c.city FROM sales_docs d JOIN parties c ON c.id = d.party_id WHERE d.transporter_id = p.id AND d.status <> 'cancelled' AND c.city <> '' GROUP BY c.city ORDER BY max(d.doc_date) DESC LIMIT 3) x), '') ELSE '' END AS "destinations",
          to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt"
        FROM parties p LEFT JOIN bal ON bal.party_id = p.id LEFT JOIN parties ag ON ag.id = p.agent_id WHERE ${where.join(" AND ")} ORDER BY p.created_at DESC, p.id DESC LIMIT ${f.limit + 1}`, args);
     const page = rows.slice(0, f.limit), last = page[page.length - 1];
@@ -181,7 +190,7 @@ export class PartiesService {
   }
 
   async update(id: string, b: Partial<Party> & { archived?: boolean }, teamId = "", ch = false): Promise<PartyDetail> {
-    await this.checkLinks(b.agentId);
+    await this.checkLinks(b.agentId, id);
     if (b.archived === true || b.kinds) {
       const me = await this.db.one<{ name: string; is_agent: boolean; archived: boolean }>("SELECT name, is_agent, archived FROM parties WHERE id = $1", [id]);
       if (me?.is_agent && (b.archived === true ? !me.archived : !b.kinds!.includes("agent"))) {
@@ -345,9 +354,13 @@ export class PartiesService {
     const rows = await this.db.q<AccountInfo>(`SELECT id, name, kind, book, opening_amount::float AS "openingAmount", opening_date AS "openingDate", archived, bank_name AS "bankName", account_no AS "accountNo", ifsc, upi_id AS "upiId", is_default_bank AS "isDefaultBank" FROM accounts ${includeArchived ? "" : "WHERE NOT archived"} ORDER BY kind, lower(name)`);
     return rows.map((r) => ({ ...r, openingDate: iso(r.openingDate) }));
   }
-  async createAccount(teamId: string, b: { name: string; kind: string; book: Book; openingAmount: number; openingDate?: string }, ch: boolean) {
+  async createAccount(teamId: string, b: { name: string; kind: string; book: Book; openingAmount: number; openingDate?: string; last4?: string; note?: string }, ch: boolean) {
     this.requireBook(b.book, ch);
-    try { await this.db.q("INSERT INTO accounts (team_id, name, kind, book, opening_amount, opening_date) VALUES ($1,$2,$3,$4,$5,coalesce($6::date, current_date))", [teamId, b.name, b.kind, b.book, b.openingAmount, b.openingDate ?? null]); }
+    try {
+      const a = await this.db.one<{ id: string }>("INSERT INTO accounts (team_id, name, kind, book, opening_amount, opening_date) VALUES ($1,$2,$3,$4,$5,coalesce($6::date, current_date)) RETURNING id", [teamId, b.name, b.kind, b.book, b.openingAmount, b.openingDate ?? null]);
+      // Last four digits and the note are saved in the same call, so they cannot go missing on their own.
+      if (b.last4 || b.note) await this.db.q("INSERT INTO account_meta (team_id, account_id, book, last4, note) VALUES ($1,$2,$3,$4,$5)", [teamId, a!.id, b.book, b.last4 ?? "", b.note ?? ""]);
+    }
     catch (e) { if ((e as { code?: string }).code === "23505") throw new ConflictException("An account with that name exists"); throw e; }
     return this.accounts();
   }

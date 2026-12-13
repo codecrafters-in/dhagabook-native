@@ -20,9 +20,7 @@ function AddAccount({ onClose, onDone }: { onClose: () => void; onDone: () => vo
     if (!f.name.trim()) return setError("Enter a name");
     setBusy(true); setError(undefined);
     try {
-      const list = await parties.createAccount(s.team.id, { name: f.name.trim(), kind: f.kind, book: f.book, openingAmount: Number(f.opening) || 0 });
-      const made = list.find((a) => a.name.toLowerCase() === f.name.trim().toLowerCase());
-      if (made && (f.last4 || f.note)) await payments.setMeta(s.team.id, made.id, { last4: f.last4, note: f.note });
+      await parties.createAccount(s.team.id, { name: f.name.trim(), kind: f.kind, book: f.book, openingAmount: Number(f.opening) || 0, last4: f.last4, note: f.note });
       onDone();
     } catch (e) { setError(fail(e, "Could not save.")); setBusy(false); }
   }

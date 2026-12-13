@@ -20,8 +20,8 @@ export function einvoiceJson(i: EinvIn) {
   const pos = (i.doc.place && /^\d\d/.test(i.doc.place) ? i.doc.place.slice(0, 2) : i.buyer.state) || i.buyer.gstin.slice(0, 2);
   const inter = i.seller.state !== pos;
   const items = i.lines.map((l, n) => {
-    const gross = r2(l.qty * l.rate), ass = r2(l.taxable), tax = r2((ass * l.taxPct) / 100), half = r2(tax / 2);
-    const cg = inter ? 0 : half, sg = inter ? 0 : r2(tax - half), ig = inter ? tax : 0;
+    const gross = r2(l.qty * l.rate), ass = r2(l.taxable), half = r2((ass * l.taxPct) / 200), tax = inter ? r2((ass * l.taxPct) / 100) : r2(2 * half); // CGST = SGST on every line
+    const cg = inter ? 0 : half, sg = cg, ig = inter ? tax : 0;
     return {
       SlNo: String(n + 1), PrdDesc: l.name.slice(0, 300), IsServc: digits(l.hsn).startsWith("99") ? "Y" : "N", HsnCd: digits(l.hsn), Qty: l.qty, Unit: l.unit, UnitPrice: r2(l.rate), TotAmt: gross, Discount: Math.max(0, r2(gross - ass)),
       AssAmt: ass, GstRt: l.taxPct, IgstAmt: ig, CgstAmt: cg, SgstAmt: sg, CesRt: 0, CesAmt: 0, CesNonAdvlAmt: 0, StateCesRt: 0, StateCesAmt: 0, StateCesNonAdvlAmt: 0, OthChrg: 0, TotItemVal: r2(ass + ig + cg + sg),

@@ -228,33 +228,72 @@ export class ProductionService {
     await this.bom(b.bomId); await this.variant(b.outputVariantId); await this.godown(b.godownId); this.dates(b.startDate, b.dueDate);
     const id = await insertRow(this.db, "production_plans", teamId, { ...b, status: b.status === "done" ? "planned" : b.status, number: await nextNumber(this.db, "production_plans", "PP", teamId), createdBy: userId });
     if (b.status === "done") await this.setStatus(teamId, userId, id, "done");
+    else if (b.status === "in_progress") await this.issueStock(userId, id);
     return id;
   }
-  /** Marking a plan Done uses up the BOM components and adds the finished goods in one stock document; reopening or cancelling puts everything back. */
-  private async makeStock(userId: string, id: string) {
-    const p = (await this.db.one<{ number: string; qty: number; bom_id: string | null; godown_id: string | null; out: string | null; doc: string | null }>("SELECT number, qty::float8 AS qty, bom_id, godown_id, output_variant_id AS out, stock_doc_id AS doc FROM production_plans WHERE id = $1", [id]))!;
-    if (p.doc) return;
-    const bom = p.bom_id ? await this.db.one<{ output_qty: number; lines: { qty: number; variantId?: string | null }[]; out: string | null }>("SELECT output_qty::float8 AS output_qty, lines, output_variant_id AS out FROM boms WHERE id = $1", [p.bom_id]) : null;
-    const out = p.out ?? bom?.out ?? null;
+  /** Starting a plan (In progress) takes the BOM components out of stock at once, so material that is being cut cannot be sold twice. Marking it Done then only adds the finished goods; reopening, cancelling or deleting puts everything back. */
+  private async plan(id: string) {
+    return (await this.db.one<{ number: string; qty: number; bom_id: string | null; godown_id: string | null; out: string | null; doc: string | null; issue: string | null }>("SELECT number, qty::float8 AS qty, bom_id, godown_id, output_variant_id AS out, stock_doc_id AS doc, issue_doc_id AS issue FROM production_plans WHERE id = $1", [id]))!;
+  }
+  private async bomOf(bomId: string | null): Promise<{ output_qty: number; lines: { qty: number; variantId?: string | null }[]; out: string | null } | null> {
+    return bomId ? (await this.db.one<{ output_qty: number; lines: { qty: number; variantId?: string | null }[]; out: string | null }>("SELECT output_qty::float8 AS output_qty, lines, output_variant_id AS out FROM boms WHERE id = $1", [bomId])) ?? null : null;
+  }
+  private materialLines(p: { qty: number }, bom: { output_qty: number; lines: { qty: number; variantId?: string | null }[] } | null | undefined) {
     const lines: { variantId: string; qty: number }[] = [];
     for (const l of bom?.lines ?? []) if (l.variantId) lines.push({ variantId: l.variantId, qty: -units((l.qty * p.qty) / bom!.output_qty) });
-    if (!lines.length && !out) return; // nothing is linked to stock: the plan is only a record
+    return lines;
+  }
+  private async cost(lines: { variantId: string; qty: number }[], out: string | null, qty: number) {
+    if (!out) return;
+    let cost = 0; for (const l of lines) if (l.qty < 0) cost += -l.qty * (await this.unitCost(l.variantId));
+    await this.addCost(out, units(qty), r2(cost)); // the finished item costs what its components cost
+  }
+  /** Idempotent: a plan whose material is already out does nothing. */
+  private async issueStock(userId: string, id: string) {
+    const p = await this.plan(id);
+    if (p.issue || p.doc) return;
+    const lines = this.materialLines(p, await this.bomOf(p.bom_id));
+    if (!lines.length) return;
+    const godown = p.godown_id ?? await this.defaultGodown(lines[0]!.variantId);
+    const doc = await this.stock.postMoves("production", userId, godown, lines, `Material for production ${p.number}`);
+    await this.db.q("UPDATE production_plans SET issue_doc_id = $2, godown_id = $3 WHERE id = $1", [id, doc, godown]);
+  }
+  private async returnIssue(userId: string, id: string, why: string) {
+    const p = await this.plan(id);
+    if (!p.issue) return;
+    await this.stock.reverseDoc(p.issue, userId, `${why}, ${p.number}`);
+    await this.db.q("UPDATE production_plans SET issue_doc_id = NULL WHERE id = $1", [id]);
+  }
+  /** Marking a plan Done adds the finished goods; the components go out now unless starting the plan already took them. */
+  private async makeStock(userId: string, id: string) {
+    const p = await this.plan(id);
+    if (p.doc) return;
+    const bom = await this.bomOf(p.bom_id);
+    const out = p.out ?? bom?.out ?? null;
+    const mat = this.materialLines(p, bom);
+    const lines = p.issue ? [] : [...mat];
+    if (!mat.length && !out) return; // nothing is linked to stock: the plan is only a record
     if (out) lines.push({ variantId: out, qty: units(p.qty) });
-    const godown = p.godown_id ?? await this.defaultGodown(lines.find((l) => l.qty < 0)?.variantId);
-    if (out) { let cost = 0; for (const l of lines) if (l.qty < 0) cost += -l.qty * (await this.unitCost(l.variantId)); await this.addCost(out, units(p.qty), r2(cost)); } // the finished item costs what its components cost
+    if (!lines.length) return;
+    const godown = p.godown_id ?? await this.defaultGodown(mat[0]?.variantId);
+    await this.cost(mat, out, p.qty);
     const doc = await this.stock.postMoves("production", userId, godown, lines, `Production ${p.number}`);
     await this.db.q("UPDATE production_plans SET stock_doc_id = $2, godown_id = $3 WHERE id = $1", [id, doc, godown]);
   }
   private async unmakeStock(userId: string, id: string, why: string) {
-    const p = (await this.db.one<{ number: string; doc: string | null }>("SELECT number, stock_doc_id AS doc FROM production_plans WHERE id = $1", [id]))!;
+    const p = await this.plan(id);
     if (!p.doc) return;
     await this.stock.reverseDoc(p.doc, userId, `${why}, ${p.number}`);
     await this.db.q("UPDATE production_plans SET stock_doc_id = NULL WHERE id = $1", [id]);
   }
   private async setStatus(_teamId: string, userId: string, id: string, status: string, patch: object = {}) {
     const cur = (await this.db.one<{ status: string }>("SELECT status FROM production_plans WHERE id = $1 FOR UPDATE", [id]))!;
-    if (cur.status === "done" && status !== "done") await this.unmakeStock(userId, id, status === "cancelled" ? "Plan cancelled" : "Plan reopened");
+    const why = status === "cancelled" ? "Plan cancelled" : "Plan reopened";
+    if (cur.status === "done" && status !== "done") await this.unmakeStock(userId, id, why);
+    // Material stays out only while the plan is in progress or done.
+    if (status === "planned" || status === "cancelled") await this.returnIssue(userId, id, why);
     await updateRow(this.db, "production_plans", id, { ...patch, status });
+    if (status === "in_progress" && cur.status !== "in_progress") await this.issueStock(userId, id);
     if (status === "done" && cur.status !== "done") await this.makeStock(userId, id);
   }
   async updatePlan(teamId: string, userId: string, id: string, b: { bomId?: string | null; status?: string; startDate?: string | null; dueDate?: string | null; godownId?: string | null; outputVariantId?: string | null; qty?: number }) {
@@ -262,8 +301,8 @@ export class ProductionService {
     await this.bom(b.bomId); await this.variant(b.outputVariantId); await this.godown(b.godownId);
     this.dates(b.startDate !== undefined ? b.startDate : cur.s, b.dueDate !== undefined ? b.dueDate : cur.d);
     const next = b.status ?? cur.status;
-    if (cur.status === "done" && next === "done" && ((b.qty !== undefined && b.qty !== cur.qty) || (b.bomId !== undefined && b.bomId !== cur.bom) || (b.godownId !== undefined && b.godownId !== cur.godown) || (b.outputVariantId !== undefined && b.outputVariantId !== cur.out)))
-      throw new ConflictException("This plan is done and its stock is posted. Reopen it before changing the quantity, BOM or godown.");
+    if ((cur.status === "done" || cur.status === "in_progress") && next === cur.status && ((b.qty !== undefined && b.qty !== cur.qty) || (b.bomId !== undefined && b.bomId !== cur.bom) || (b.godownId !== undefined && b.godownId !== cur.godown) || (b.outputVariantId !== undefined && b.outputVariantId !== cur.out)))
+      throw new ConflictException(cur.status === "done" ? "This plan is done and its stock is posted. Reopen it before changing the quantity, BOM or godown." : "The material for this plan is already out of stock. Move it back to Planned before changing the quantity, BOM or godown.");
     const rest: Record<string, unknown> = { ...b };
     delete rest.status;
     await this.setStatus(teamId, userId, id, next, rest);
@@ -277,6 +316,7 @@ export class ProductionService {
   async deletePlan(teamId: string, userId: string, id: string, reason: string) {
     const cur = (await this.db.one<{ number: string; status: string }>("SELECT number, status FROM production_plans WHERE id = $1 FOR UPDATE", [id]))!;
     await this.unmakeStock(userId, id, "Plan deleted");
+    await this.returnIssue(userId, id, "Plan deleted");
     await this.db.q("DELETE FROM production_plans WHERE id = $1", [id]);
     await this.audit.log(teamId, userId, "delete", "production_plan", id, `${cur.number}: ${reason}`);
   }

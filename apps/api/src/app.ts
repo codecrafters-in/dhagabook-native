@@ -1,6 +1,6 @@
 import { Readable } from "node:stream";
 import rateLimit from "@fastify/rate-limit";
-import { HttpException, HttpStatus } from "@nestjs/common";
+import { BadRequestException, HttpException, HttpStatus } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fastify";
 import { AppModule } from "./app.module";
@@ -53,7 +53,14 @@ export async function configureApp(app: NestFastifyApplication): Promise<void> {
     (req as unknown as { rawBody?: Buffer }).rawBody = raw;
     return Readable.from(raw);
   });
-  app.getHttpAdapter().getInstance().addContentTypeParser(/^image\/(jpeg|png|webp)$/, { parseAs: "buffer", bodyLimit: MAX_IMAGE_BYTES }, (_req, body, done) => done(null, body));
+  // A JSON content type with no body (a button press from a client that always sends the header) is an empty object, not an error.
+  const fx = app.getHttpAdapter().getInstance();
+  app.useBodyParser("application/json", { bodyLimit: 4 * 1024 * 1024 }, (_req, body, done) => {
+    const text = body.toString();
+    if (!text.trim()) return done(null, {});
+    try { done(null, JSON.parse(text, (k, v) => (k === "__proto__" ? undefined : v))); } catch { done(new BadRequestException("Body is not valid JSON"), undefined); }
+  });
+  fx.addContentTypeParser(/^image\/(jpeg|png|webp)$/, { parseAs: "buffer", bodyLimit: MAX_IMAGE_BYTES }, (_req, body, done) => done(null, body));
 }
 
 /** Product photos arrive as a raw image body (the browser shrinks them first; Vercel caps request bodies at 4.5 MB). */

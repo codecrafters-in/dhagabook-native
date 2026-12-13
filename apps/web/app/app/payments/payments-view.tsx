@@ -42,6 +42,8 @@ function PaymentModal({ kind, presetParty, onClose, onDone, onRefresh }: { kind:
   useEffect(() => { if (party && !loadingBills && !typed.current) setAmount(owes > 0 ? String(owes) : ""); }, [party, loadingBills, owes]);
   const settle = r2((Number(amount) || 0) + (ded ? Number(deduction) || 0 : 0));
   const plan = useMemo(() => { let left = settle; const rows = bills.map((b) => { const a = Math.min(left, b.outstanding); left = r2(left - a); return { ...b, pay: r2(a) }; }); return { rows, advance: left > 0 ? left : 0 }; }, [bills, settle]);
+  // A message about the last Save goes away as soon as the person changes what it was about.
+  useEffect(() => { setError(undefined); }, [party, amount, date, deduction, okAdvance, accountId]);
   const acc = (a: AccountBalance) => (a.last4 ? `${a.name} •••• ${a.last4}` : a.name);
   async function save(more = false) {
     if (!party) return setError(`Choose ${receipt ? "a customer" : "a vendor"}`);

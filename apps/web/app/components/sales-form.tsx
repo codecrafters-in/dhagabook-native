@@ -70,7 +70,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   useEffect(() => { if (!focusQty) return; const el = document.querySelector<HTMLInputElement>(`[data-q="${focusQty}"]`); el?.focus(); el?.select(); setFocusQty(null); }, [focusQty, lines]);
   const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]);
   const [termList, setTermList] = useState<{ id: string; name: string; days: number }[]>([]);
-  const [seriesNo, setSeriesNo] = useState("");
+  const [seriesNo, setSeriesNo] = useState(""); const [ownNo, setOwnNo] = useState("");
   const [companyState, setCompanyState] = useState<string | null>(null);
   const agents = useParties("agent"), transporters = useParties("transporter");
   const [pos, setPos] = useState<PurchaseOrderItem[]>([]);
@@ -108,7 +108,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
         } else if (fromId || editId) {
           const d = await (kind === "bill" ? sales.getBill : sales.get)(s.team.id, (fromId ?? editId)!);
           setNote(d.note); setLines(d.lines.map(fromDoc)); setAgentId(d.agentId ?? ""); setTerms(String(d.termsDays ?? 0)); setPlace(d.placeOfSupply ?? ""); setTransporter(d.transporterId ?? ""); setLr(d.lrNo);
-          if (editId) { setDate(d.date); if (d.validTill) setValidTill(d.validTill); setCh(d.chPercent ?? 0); }
+          if (editId) { setOwnNo(d.number); setDate(d.date); if (d.validTill) setValidTill(d.validTill); setCh(d.chPercent ?? 0); }
           await pickParty({ id: d.partyId, name: d.partyName }, true);
         }
       } catch (e) { setError(e instanceof ApiError ? e.message : "Could not open that document."); }
@@ -338,7 +338,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           <Card>
             <div className="fgrid c3">
               <PartyPicker label={isBill ? "Vendor" : "Customer"} kind={isBill ? "vendor" : "customer"} value={party?.name} hint={ctx ? (ctx.gstin ? "Business customer · GSTIN checked" : isBill ? "Vendor" : "Retail customer · no GSTIN") : undefined} onPick={(p) => void pickParty(p)} />
-              {isBill ? <Input label="Vendor bill no" value={vendorBillNo} maxLength={60} onChange={(e) => setVbn(e.target.value)} /> : <Input label={kind === "invoice" ? "Invoice no" : kind === "order" ? "Order no" : "Quote no"} readOnly value={seriesNo} hint="Set when you confirm" />}
+              {isBill ? <Input label="Vendor bill no" value={vendorBillNo} maxLength={60} onChange={(e) => setVbn(e.target.value)} /> : <Input label={kind === "invoice" ? "Invoice no" : kind === "order" ? "Order no" : "Quote no"} readOnly value={ownNo || seriesNo} hint={ownNo ? undefined : "Set when you confirm"} />}
               {dateFld}
               <div className={`sl-extra${more ? " open" : ""}`}>
               {isBill ? <>
