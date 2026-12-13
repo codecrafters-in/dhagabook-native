@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { fmtQty, roundQty, type JobWorkRow } from "@dhagabook/shared";
-import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
+import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, Sel, TabsBar, Tbl, ListSkel } from "../../components/ds";
 import { PartyPicker } from "../../components/party-picker";
 import { production } from "../../lib/ext-api";
 import { useSession } from "../session";
@@ -35,7 +35,7 @@ export default function JobWork() {
           <FSel label="Work type" value={work} onChange={setWork} options={[{ v: "", label: "All work types" }, ...[...new Set(rows.map((r) => r.workType))].sort().map((p) => ({ v: p, label: p }))]} /></div>
         <ExportPrint onExport={() => exportRows("job-work.csv", ["Job", "Party", "Work", "Sent", "Received", "Wastage", "With party now", "Job charge", "Unit", "Due", "Status"], shown.map((r) => [r.number, r.party, r.workType, r.sentM, r.receivedM, r.wastageM, r.balanceM, r.jobCharge, r.materialUnit || "m", r.dueDate ?? "", LABEL[r.status]]))} />
       </XtBar>
-      {shown.length === 0 ? <Card><Empty>No job work here yet.</Empty></Card> : (
+      {!data && !error ? <ListSkel cols={[4,12,20,14,10,10,12,12]} /> : shown.length === 0 ? <Card><Empty>No job work here yet.</Empty></Card> : (
         <Tbl cards min={1040} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Job" }, { label: "Party" }, { label: "Work" }, { label: "Sent", right: true }, { label: "Received", right: true }, { label: "With party now", right: true }, { label: "Job charge", right: true }, { label: "Due" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={`clk${sel.has(r.id) ? " sel" : ""}`} onClick={openOnClick(s.can("production", "edit") && r.status !== "cancelled" ? () => setEdit(r) : null)}>

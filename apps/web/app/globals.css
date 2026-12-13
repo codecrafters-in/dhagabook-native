@@ -1528,8 +1528,7 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
  .tb.cards.cmp tbody td:has(input[type=checkbox]),.tb.cards.cmp tbody td:has([aria-label="Row actions"]){width:auto}
  .tb.cards thead tr{padding-bottom:0}
 }
-.tb.cards.cmp tbody td{padding:0!important}
-@media screen and (max-width:700px){.tb.cards.cmp tbody tr.skelrow td:nth-child(n+4){display:none}}
+@media screen and (max-width:700px){.tb.cards.cmp tbody td{padding:0!important}.tb.cards.cmp tbody tr.skelrow td:nth-child(n+4){display:none}}
 .lnk{background:none;border:0;padding:0;font:inherit;font-weight:600;color:var(--g);cursor:pointer;text-align:start;text-decoration:underline;text-underline-offset:2px}
 .tb tr.clk{cursor:pointer}.tb tr.clk:hover td{background:var(--th)}
 .suggest{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:0}
@@ -1674,3 +1673,21 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 @media screen and (max-width:700px){.roles-desk{display:none}.roles-phone{display:block}}
 .roles-list{list-style:none;margin:12px 0 0;padding:0}
 .roles-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+
+/* table-shaped loading skeleton */
+.tb.skeltb{width:100%}
+.tb.skeltb th{padding:14px 12px}
+.tb.skeltb td{padding:14px 12px;border-bottom:1px solid var(--line)}
+.tb.skeltb.compact td{padding:9px 12px}
+@media screen and (max-width:700px){.tb.skeltb th:nth-child(n+4),.tb.skeltb td:nth-child(n+4){display:none}}
+
+/* phone: the title block is a column item, so its 160px flex-basis became a 160px height (blank gap under the subtitle) */
+@media screen and (max-width:700px){
+ .ph>.ph-t{flex:0 0 auto}
+ /* status tabs scroll sideways; the fade on the right edge says there are more */
+ .tabsbar{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);padding-inline-end:24px}
+}
+/* sort arrow hangs beside the heading text so sorting never moves the heading or its column */
+.th-sort{position:relative}
+.th-sort>span{position:absolute;inset-inline-start:100%;top:50%;transform:translateY(-50%);white-space:pre}
+@media screen and (min-width:701px){.tb td[data-nw],.tb td a.num{white-space:nowrap}.tb td:has(>a:not(.num)){min-width:170px}}

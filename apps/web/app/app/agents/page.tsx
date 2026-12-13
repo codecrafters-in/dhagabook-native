@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Avatar, Btn, Card, Empty, Kpi, LinkBtn, PageHead, SearchBox, Tbl } from "../../components/ds";
+import { Avatar, Btn, Card, Empty, Kpi, LinkBtn, PageHead, SearchBox, Tbl, ListSkel } from "../../components/ds";
 import { downloadCsv } from "../../lib/csv";
 import { commission } from "../../lib/commission-api";
 import { rupee } from "../parties/_c/fmt";
@@ -31,7 +31,7 @@ export default function Agents() {
         <Kpi tone="orange" label="Commission due" value={rupee(data?.due ?? 0)} note={`${rupee(data?.paid ?? 0)} paid so far`} testId="kpi-due" />
       </div>
       <div className="flex sb"><SearchBox value={q} onChange={setQ} placeholder="Search name, city or phone" /></div>
-      {!data ? <Card><div className="skel" style={{ height: 160 }} aria-busy="true" /></Card> : rows.length === 0 ? <Card><Empty>No agents found. Add an agent to start tracking commission.</Empty></Card> : (
+      {!data ? <ListSkel cols={[26,14,24,12,16,16]} /> : rows.length === 0 ? <Card><Empty>No agents found. Add an agent to start tracking commission.</Empty></Card> : (
         <Tbl cards sort={sort} onSort={onSort} min={900} head={[{ label: "Agent", sortKey: "agent" }, { label: "City", sortKey: "city" }, { label: "Commission" }, { label: "Customers", right: true, sortKey: "customers" }, { label: "Sales this month (before GST)", right: true, sortKey: "sales" }, { label: "Net earned", right: true, sortKey: "earned" }, { label: "Paid", right: true, sortKey: "paid" }, { label: "Commission due", right: true, sortKey: "due" }, { label: "", w: 160 }]}>
           {rows.map((a) => (
             <tr key={a.id} className="rowlink" onClick={() => r.push(`/app/agents/${a.id}`)}>

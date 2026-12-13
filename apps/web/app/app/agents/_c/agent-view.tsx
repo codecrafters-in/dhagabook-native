@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { AccountBalance } from "@dhagabook/shared";
 import Link from "next/link";
 import { parties, payments, sales } from "../../../lib/api";
-import { Btn, Card, Chip, Empty, Input, Kpi, LinkBtn, PageHead, Sel, TabsBar, Tbl } from "../../../components/ds";
+import { Btn, Card, Chip, Empty, Input, Kpi, LinkBtn, PageHead, Sel, TabsBar, Tbl, ListSkel } from "../../../components/ds";
 import { RuleTable } from "./rule-builder";
 import { commission } from "../../../lib/commission-api";
 import { rupee, longDate } from "../../parties/_c/fmt";
@@ -58,7 +58,7 @@ function Statement({ id, onChanged }: { id: string; onChanged: () => Promise<voi
         <Kpi tone="green" label="Opening due" value={rupee(data.opening)} /><Kpi tone="purple" label="Earned" value={rupee(data.earned)} /><Kpi tone="red" label="Reversed" value={rupee(data.reversed)} />
         <Kpi tone="blue" label="Paid" value={rupee(data.paid)} /><Kpi tone="orange" label="Closing due" value={rupee(data.due)} />
       </div>}
-      {!data || data.rows.length === 0 ? <Card><Empty>Nothing earned or paid in this period.</Empty></Card> : (
+      {!data && !error ? <ListSkel cols={[12,12,16,24,14,10,12]} /> : !data || data.rows.length === 0 ? <Card><Empty>Nothing earned or paid in this period.</Empty></Card> : (
         <Tbl min={640} head={[{ label: "Date" }, { label: "Type" }, { label: "Reference" }, { label: "Customer" }, { label: "Cash applied", right: true }, { label: "Rate", right: true }, { label: "Commission", right: true }, { label: "", w: 90 }]}>
           {data.rows.map((r) => (
             <tr key={`${r.kind}${r.id}`}><td>{longDate(r.date)}</td><td><Chip tone={r.kind === "earned" ? "green" : r.kind === "reversed" ? "red" : "blue"}>{r.kind === "earned" ? "Earned" : r.kind === "reversed" ? "Reversed" : "Paid"}</Chip></td>
@@ -103,7 +103,7 @@ function AgentLists({ id, bills }: { id: string; bills: boolean }) {
   const s = useSession();
   const { data, error } = useLoad(async () => bills ? { docs: (await sales.list(s.team.id, { kind: "invoice", agentId: id })).items, people: [] } : { docs: [], people: (await parties.list(s.team.id, { kind: "customer", agentId: id })).items }, [s.team.id, id, bills]);
   if (error) return <Err>{error}</Err>;
-  if (!data) return <div className="skel" style={{ height: 80 }} aria-busy="true" />;
+  if (!data) return <ListSkel cols={4} rows={4} compact />;
   if (bills) return data.docs.length === 0 ? <Empty>No invoices carry this agent yet.</Empty> : (
     <Tbl cards min={420} head={[{ label: "Invoice" }, { label: "Date" }, { label: "Customer" }, { label: "Amount", right: true }]}>
       {data.docs.map((d) => <tr key={d.id}><td className="b"><Link href={`/app/invoices/${d.id}`}>{d.number}</Link></td><td>{longDate(d.date)}</td><td><Link href={`/app/parties/${d.partyId}`}>{d.partyName}</Link></td><td className="r">{rupee(d.total)}</td></tr>)}

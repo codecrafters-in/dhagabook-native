@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { LedgerGroup, LedgerTotals } from "@dhagabook/shared";
 import { ApiError, reports } from "../../lib/api";
 import { downloadCsv } from "../../lib/csv";
-import { Btn, Card, Empty, Input, PageHead, SearchBox, Seg, Tbl, type SortState } from "../../components/ds";
+import { Btn, Card, Empty, Input, PageHead, SearchBox, Seg, Tbl, type SortState, ListSkel } from "../../components/ds";
 import { RSheet } from "../../components/rsheet";
 import { longDate, rupee } from "../parties/_c/fmt";
 import { useSession } from "../session";
@@ -54,7 +54,7 @@ export default function Ledger() {
         <Card title="Accounts"><div className="pr-acc">{ACC.map((a) => <button key={a.id} type="button" aria-pressed={sel === a.id} onClick={() => setSel(a.id)}><span>{a.id === "gst" && tot ? `GST to pay for ${new Date(`${tot.gstMonth}-01T00:00:00`).toLocaleDateString("en-IN", { month: "short", year: "numeric" })} (GSTR-3B)` : a.label}</span><span>{tot ? rupee(a.id === "gst" ? tot.gstMonthPayable : tot[a.key] as number) : "…"}</span></button>)}</div></Card>
         <Card title={title}>
           {party && grp && (grp.rows.length > 0 || asOf) && <div style={{ marginBottom: 10, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end" }}><SearchBox value={find} onChange={setFind} placeholder="Search by name" /><Input label="Balance as on" type="date" value={asOf} max={isoLocal(new Date())} onChange={(e) => setAsOf(e.target.value)} />{asOf && <Btn kind="secondary" onClick={() => setAsOf("")}>Today</Btn>}</div>}
-          {!grp ? <div className="skel" style={{ height: 120 }} aria-busy="true" /> : grp.rows.length === 0 ? <Empty>No entries yet.</Empty> : shownRows.length === 0 ? <Empty>Nothing matches that search.</Empty> : (
+          {!grp ? <ListSkel cols={[14,40,16,16]} rows={6} bare /> : grp.rows.length === 0 ? <Empty>No entries yet.</Empty> : shownRows.length === 0 ? <Empty>Nothing matches that search.</Empty> : (
             <Tbl cards compact={{ t: grp.head[0]!, a: grp.head[grp.head.length - 1]!, s: grp.head.length > 2 ? grp.head[1] : undefined, d: grp.head.length > 3 ? grp.head[2] : undefined }} min={460} sort={sort} onSort={(k) => setSort((c) => (c?.key === k ? (c.dir === "asc" ? { key: k, dir: "desc" } : null) : { key: k, dir: "asc" }))} head={grp.head.map((h, i) => ({ label: h, right: i > 0, sortKey: String(i - 1) }))} foot={addUp && grp.rows.length > 1 ? <tfoot><tr><td>Total</td>{sums.map((_, i) => <td key={i} className="r">{total(i)}</td>)}</tr></tfoot> : undefined}>
               {shownRows.map((r) => <tr key={r.label}><td>{r.href ? <Link href={r.href}>{r.label}</Link> : r.label}</td>{r.vals.map((v, i) => <td key={i} className="r">{money(v, i, r)}</td>)}</tr>)}
             </Tbl>

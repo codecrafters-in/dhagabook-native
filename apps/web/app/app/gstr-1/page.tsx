@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { r2 } from "@dhagabook/shared";
-import { Btn, Card, Empty, Kpi, PageHead, TabsBar, Tbl } from "../../components/ds";
+import { Btn, Card, Empty, Kpi, PageHead, TabsBar, Tbl, ListSkel } from "../../components/ds";
 import { gst } from "../../lib/ext-api";
 import { useSession } from "../session";
 import { Err, MonthPick, dmy, downloadJson, errMsg, exportRows, monthName, rs, thisMonth, useLoad } from "../_ext/ui";
@@ -61,6 +61,7 @@ export default function Gstr1() {
       )}
       <div className="fs-hide"><TabsBar items={[{ id: "b2b", label: "B2B" }, { id: "b2cl", label: "B2C large" }, { id: "b2c", label: "B2C" }, { id: "cn", label: "Credit notes" }, { id: "hsn", label: "HSN summary" }, { id: "docs", label: "Documents" }, { id: "adv", label: `Advances${g?.advances?.length ? ` (${g.advances.length})` : ""}` }]} value={tab} onChange={(v) => { picked.current = true; setTab(v as Tab); }} /></div>
       <div className="fs-hide">
+      {!g && !error && <ListSkel cols={[18,12,16,14,14,14,14]} />}
       {g && tab === "b2b" && (g.b2b.length === 0 ? <Card><Empty>No B2B invoices in this month.</Empty></Card> : <Tbl cards min={720} head={hdr("Customer GSTIN")} foot={foot(t(g.b2b))}>
         {g.b2b.map((r) => <tr key={r.gstin}><td className="b">{mask(r.gstin)} · {r.name}</td><td className="r">{r.invoices}</td><td className="r">{rs(r.taxable)}</td><td className="r">{rs(r.igst)}</td><td className="r">{rs(r.cgst)}</td><td className="r">{rs(r.sgst)}</td></tr>)}</Tbl>)}
       {g && tab === "b2cl" && (g.b2cl.length === 0 ? <Card><Empty>No large B2C invoices in this month. A sale to someone without a GSTIN, to another state, above ₹2,50,000 is listed here one by one.</Empty></Card> : <><p className="hint">Sales to someone without a GSTIN, to another state, above ₹2,50,000 move here by themselves and are filed invoice by invoice.</p><Tbl cards min={720} head={[{ label: "Invoice" }, { label: "Date" }, { label: "Customer" }, { label: "Place of supply" }, { label: "Taxable value", right: true }, { label: "IGST", right: true }, { label: "Invoice value", right: true }]}>

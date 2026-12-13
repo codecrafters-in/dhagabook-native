@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { SalesByDesignColour } from "@dhagabook/shared";
 import { ApiError, api, reports } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
-import { Btn, Card, Empty, PageHead, Sel, Swatch, Tbl } from "../../../components/ds";
+import { Btn, Card, Empty, PageHead, Sel, Swatch, Tbl, ListSkel } from "../../../components/ds";
 import { rupee } from "../../parties/_c/fmt";
 import { useSession } from "../../session";
 import { qtyText, unitShort } from "../../../lib/catalog";
@@ -29,7 +29,7 @@ export default function ReportDesign() {
         <span className="pill grey">Group by design then color</span>
       </div>
       {error && <p className="err" role="alert">{error}</p>}
-      {!rows ? <Card><div className="skel" style={{ height: 140 }} aria-busy="true" /></Card> : rows.length === 0 ? <Card><Empty>No sales in this period.</Empty></Card> : (
+      {!rows ? <ListSkel cols={[50,16,18,12]} /> : rows.length === 0 ? <Card><Empty>No sales in this period.</Empty></Card> : (
         <Tbl min={560} head={[{ label: "Design and color" }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Share", right: true }]}>
           {rows.map((r) => <tr key={r.designId + r.colour}><td><span className="cellp">{r.hex ? <Swatch hex={r.hex} size={20} /> : null}{label(r)}</span></td><td className="r">{qtyText(r.qty, unitShort(r.unit, r.unitCode))}</td><td className="r">{rupee(r.amount)}</td><td className="r">{r.share}%</td></tr>)}
         </Tbl>

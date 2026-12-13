@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { type CategoryRow, type ProductListItem } from "@dhagabook/shared";
 import { ApiError, catalog } from "../../lib/api";
 import { plural, qtyText, rs, unitShort } from "../../lib/catalog";
-import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, Seg, Tbl, usePop } from "../../components/ds";
+import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, Seg, Tbl, ListSkel, usePop } from "../../components/ds";
 import { Modal, RowMenu } from "../../components/acct-ui";
 import { Photo } from "../../components/photo";
 import { useDebounced } from "../../components/use-debounced";
@@ -124,7 +124,7 @@ export default function Products() {
       </div>
       <ErrorText>{error}</ErrorText>
       {(selecting || (view === "list" && picked.length > 0)) && canDelete && !!items?.length && <div className="selbar" role="status"><span><b>{picked.length}</b> selected</span><button type="button" className="lnk" onClick={() => setPicked(picked.length === items.length ? [] : items.map((p) => p.id))}>{picked.length === items.length ? "Clear selection" : "Select all"}</button><span className="sp" /><Btn kind="danger" disabled={!picked.length} onClick={() => setGone({ ids: picked, names: `${picked.length} product${picked.length === 1 ? "" : "s"}`, forever: drafts })}>{drafts ? "Delete for good" : "Delete"}{picked.length ? ` (${picked.length})` : ""}</Btn></div>}
-      {!items ? (
+      {!items ? (view === "list" ? <ListSkel cols={[4,30,14,14,12,12]} /> :
         <div className="pcg" aria-busy="true">{Array.from({ length: 8 }, (_, i) => <div key={i} className="pcd"><Skeleton h={176} /><div className="pb"><Skeleton w="70%" h={16} /><Skeleton w="40%" h={12} /></div></div>)}</div>
       ) : items.length === 0 ? (
         <div className="card"><Empty>No products found.</Empty></div>

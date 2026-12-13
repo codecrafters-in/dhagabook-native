@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
-import { Card, Empty, Input, PageHead, SkelBlock, Tbl } from "../../components/ds";
+import { Card, Empty, Input, PageHead, Tbl, ListSkel } from "../../components/ds";
 import { useSession } from "../session";
 
 interface Row { id: string; action: string; entity: string; detail: string; at: string; who: string | null }
@@ -27,7 +27,7 @@ export function Activity() {
           <Input label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
           <Input label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </div>
-        {rows === null ? <SkelBlock /> : rows.length === 0 ? <Empty>Nothing logged for these filters.</Empty> : (
+        {rows === null ? <ListSkel cols={[16,16,44,20]} /> : rows.length === 0 ? <Empty>Nothing logged for these filters.</Empty> : (
           <Tbl head={[{ label: "When" }, { label: "Who" }, { label: "What" }, { label: "Where" }]} min={640}>
             {rows.map((r) => <tr key={r.id}><td>{when(r.at)}</td><td>{r.who ?? "-"}</td><td>{r.action}</td><td>{r.entity}{r.detail ? <small className="sub" style={{ display: "block" }}>{r.detail}</small> : null}</td></tr>)}
           </Tbl>)}

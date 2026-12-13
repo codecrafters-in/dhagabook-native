@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { StockByCategory } from "@dhagabook/shared";
 import { ApiError, api, reports } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
-import { Btn, Card, Empty, Ico, PageHead, Sel, Tbl } from "../../../components/ds";
+import { Btn, Card, Empty, Ico, PageHead, Sel, Tbl, ListSkel } from "../../../components/ds";
 import { longDate, rupee } from "../../parties/_c/fmt";
 import { useSession } from "../../session";
 import { todayIso } from "../../../lib/dates";
@@ -35,7 +35,7 @@ export default function ReportStock() {
         <span className="pill grey">Group by category</span>
       </div>
       {error && <p className="err" role="alert">{error}</p>}
-      {!rows ? <Card><div className="skel" style={{ height: 140 }} aria-busy="true" /></Card> : rows.length === 0 ? <Card><Empty>No stock yet.</Empty></Card> : (
+      {!rows ? <ListSkel cols={[28,14,16,16,14]} /> : rows.length === 0 ? <Card><Empty>No stock yet.</Empty></Card> : (
         <Tbl min={640} head={[{ label: "Category" }, { label: `On hand${suf}`, right: true }, { label: "Value", right: true }, { label: `Sold last 30 days${suf}`, right: true }, { label: "Days of stock", right: true }]}
           foot={<tfoot><tr><td>All categories</td><td className="r">{tot("onHand")}</td><td className="r">{rupee(sum("value"))}</td><td className="r">{tot("sold30")}</td><td className="r">{days ?? "–"}</td></tr></tfoot>}>
           {rows.map((r) => <tr key={r.category}><td className="b">{r.category}</td><td className="r">{q(r.onHand, r)}</td><td className="r">{rupee(r.value)}</td><td className="r">{q(r.sold30, r)}</td><td className="r">{r.days ?? "–"}</td></tr>)}

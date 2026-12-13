@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { AccountBalance, Company, PayrollRow } from "@dhagabook/shared";
-import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl } from "../../components/ds";
+import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl, ListSkel } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { payments, settings } from "../../lib/api";
 import { useSession } from "../session";
@@ -59,7 +59,7 @@ export default function Payroll() {
         <Kpi tone="blue" label="To pay" value={rs(p?.toPay ?? 0)} note={`${open.length} not paid yet`} testId="pay-topay" />
         <Kpi tone="purple" label="Paid" value={paidN} note={`of ${n}`} />
       </div>
-      {n === 0 ? <Card><Empty>Nobody to pay yet. Add employees with a basic salary and mark attendance: this sheet fills itself.</Empty></Card> : (
+      {!p && !error ? <ListSkel cols={[22,10,10,10,10,10,12,12]} /> : n === 0 ? <Card><Empty>Nobody to pay yet. Add employees with a basic salary and mark attendance: this sheet fills itself.</Empty></Card> : (
         <Tbl cards compact={{ t: "Name", a: "Net pay", s: "Slip", p: "Status" }} min={780} head={[{ label: "Name" }, { label: "Basic", right: true }, { label: "Days paid", right: true }, { label: "Earned", right: true }, { label: "Advance", right: true }, { label: "Net pay", right: true }, { label: "Status" }, { label: "Slip" }]}>
           {p!.rows.map((r) => <tr key={r.employeeId}><td className="b">{r.name}</td><td className="r">{rs(r.basic)}</td><td className="r">{r.daysPaid} of {r.daysInMonth}</td><td className="r">{rs(r.earned)}</td><td className="r">{rs(r.advance)}</td><td className="r b">{rs(r.netPay)}</td>
             <td>{r.paidOn ? <span className="pill green">Paid {dmy(r.paidOn)}</span> : canPay && ended ? <button type="button" className="xt-act" onClick={() => setPaying([r])}>Pay {rs(r.netPay)}</button> : <span className="pill yellow">Not paid</span>}</td>

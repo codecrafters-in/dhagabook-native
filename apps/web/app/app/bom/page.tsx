@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import type { BomRow } from "@dhagabook/shared";
-import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, TabsBar, Tbl } from "../../components/ds";
+import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, TabsBar, Tbl, ListSkel } from "../../components/ds";
 import { production } from "../../lib/ext-api";
 import { useSession } from "../session";
 import { CheckAll, CheckRow, XtBar, Err, ExportPrint, Modal, ReasonDialog, RowMenu, VariantPick, OpenName, Suggest, openOnClick, errMsg, exportRows, rs, useLoad, useSelection } from "../_ext/ui";
@@ -23,7 +23,7 @@ export default function Bom() {
       <TabsBar items={[{ id: "active", label: "Active" }, { id: "inactive", label: "Inactive" }, { id: "all", label: "All" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
       <XtBar active={0}><div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search item" /></div>
         <ExportPrint onExport={() => exportRows("bom.csv", ["Item", "Makes", "Unit", "Components", "Cost per batch"], shown.map((r) => [r.name, r.outputQty, r.unit, r.lines.length, r.cost]))} /></XtBar>
-      {shown.length === 0 ? <Card><Empty>No bill of materials here yet.</Empty></Card> : (
+      {!data && !error ? <ListSkel cols={[4,24,10,24,14,10]} /> : shown.length === 0 ? <Card><Empty>No bill of materials here yet.</Empty></Card> : (
         <Tbl cards min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Item" }, { label: "Makes", right: true }, { label: "Components" }, { label: "Cost per batch", right: true }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={`clk${sel.has(r.id) ? " sel" : ""}`} onClick={openOnClick(s.can("production", "edit") ? () => setEdit(r) : null)}>

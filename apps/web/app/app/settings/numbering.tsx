@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { NumberingSeries } from "@dhagabook/shared";
-import { Card, Chip, PageHead, Tbl, SkelBlock } from "../../components/ds";
+import { Card, Chip, PageHead, Tbl, ListSkel } from "../../components/ds";
 import { settings } from "../../lib/api";
 import { useSession } from "../session";
 import { sx } from "./api";
@@ -49,7 +49,7 @@ export function Numbering() {
       {error && <p className="set-err" role="alert">{error}</p>}
       {saved && !error && <p className="sub" role="status" style={{ margin: "0 0 8px" }}>{saved}</p>}
       <Card>
-        {!list ? <SkelBlock /> : (
+        {!list ? <ListSkel cols={[24,12,12,20,16]} rows={6} /> : (
           <Tbl head={[{ label: "Document" }, { label: "Prefix" }, { label: "Next number" }, { label: "Looks like" }, { label: "Restart each year" }]} min={620}>
             {rows.map((n) => <Row key={`${n.id}:${gen}`} n={n} canEdit={canEdit} onSave={(id, b) => void save(id, b)} />)}
           </Tbl>

@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { ApiError, stock } from "../../lib/api";
 import { useSession } from "../session";
-import { Btn, Card, Input, PageHead, Tbl } from "../../components/ds";
+import { Btn, Card, Input, PageHead, Tbl, SkelRows } from "../../components/ds";
 import { Modal, useMasters, RenameBtn } from "./ui";
 
 /** Whether a sale may take stock below zero (selling before the purchase is entered). */
@@ -35,6 +35,7 @@ export function Units() {
       <NegativeStock />
       <Card>
         <Tbl head={[{ label: "Unit" }, { label: "Short" }, { label: "Used for" }, { label: "Converts to" }, { label: "" }]} min={560}>
+          {!m.items && !m.error && <SkelRows cols={5} rows={6} />}
           {(m.items ?? []).map((u) => (
             <tr key={u.id}><td className="b">{u.name}</td><td>{String(u.code)}</td><td>{String(u.usedFor || "-")}</td><td>{String(u.convertsTo || "-")}</td>
               <td className="r">{m.canEdit && <RenameBtn name={u.name} onSave={(n) => m.update(u.id, { name: n })} />}{m.canDelete && <Btn kind="danger" className="sm" aria-label={`Delete ${u.name}`} onClick={() => void m.remove(u.id)}>Delete</Btn>}</td></tr>

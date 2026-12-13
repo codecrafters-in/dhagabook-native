@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { EmployeeRow } from "@dhagabook/shared";
-import { Avatar, Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, Tbl } from "../../components/ds";
+import { Avatar, Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, Tbl, ListSkel } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { useSession } from "../session";
 import { CheckAll, CheckRow, XtBar, ConfirmDelete, Err, ExportPrint, FSel, Modal, RowMenu, errMsg, exportRows, monthName, rs, useLoad, useSelection } from "../_ext/ui";
@@ -34,7 +34,7 @@ export default function Employees() {
           <FSel label="Place" value={place} onChange={setPlace} options={[{ v: "", label: "All godowns" }, ...uniq("place").map((p) => ({ v: p, label: p }))]} /></div>
         <ExportPrint onExport={() => exportRows("employees.csv", ["Name", "Role", "Place", "Phone", "Joined", "Basic"], shown.map((r) => [r.name, r.role, r.place, r.phone, r.joinedOn ?? "", r.basic]))} />
       </XtBar>
-      {shown.length === 0 ? <Card><Empty>No employees yet. Add the people who work with you.</Empty></Card> : (
+      {!data && !error ? <ListSkel cols={[4,22,14,14,14,12,10]} /> : shown.length === 0 ? <Card><Empty>No employees yet. Add the people who work with you.</Empty></Card> : (
         <Tbl cards min={820} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Role" }, { label: "Place" }, { label: "Phone" }, { label: "Joined" }, { label: "Today" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>

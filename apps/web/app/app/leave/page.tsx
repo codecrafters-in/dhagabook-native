@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { LEAVE_TYPES, type LeaveRow } from "@dhagabook/shared";
-import { Btn, Card, Empty, Input, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
+import { Btn, Card, Empty, Input, PageHead, SearchBox, Sel, TabsBar, Tbl, ListSkel } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { useSession } from "../session";
 import { CheckAll, CheckRow, XtBar, Err, ExportPrint, FSel, Modal, RowMenu, dm, errMsg, exportRows, todayIso, useLoad, useSelection } from "../_ext/ui";
@@ -32,7 +32,7 @@ export default function Leave() {
         <ExportPrint onExport={() => exportRows("leave.csv", ["Name", "Type", "From", "To", "Days", "Reason", "Status"], shown.map((r) => [r.name, cap(r.type), r.fromDate, r.toDate, r.days, r.reason, r.status]))} />
       </XtBar>
       {who && <p className="sub" role="status" style={{ margin: "0 0 10px" }}>{who}, {year}: {used.length ? used.map(([t, n]) => `${cap(t)} ${n} day${n === 1 ? "" : "s"}`).join(", ") + " used." : "no approved leave yet."}</p>}
-      {shown.length === 0 ? <Card><Empty>No leave requests here.</Empty></Card> : (
+      {!data && !error ? <ListSkel cols={[4,22,12,12,12,8,24]} /> : shown.length === 0 ? <Card><Empty>No leave requests here.</Empty></Card> : (
         <Tbl cards min={860} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Type" }, { label: "From" }, { label: "To" }, { label: "Days", right: true }, { label: "Reason" }, { label: <span className="sr">Approve</span> }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>

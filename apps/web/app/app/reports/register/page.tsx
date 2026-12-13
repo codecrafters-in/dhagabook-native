@@ -5,7 +5,7 @@ import type { Register } from "@dhagabook/shared";
 import { GST_STATES, r2 } from "@dhagabook/shared";
 import { ApiError, reports } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
-import { Btn, Card, Kpi, PageHead, Sel, SkelBlock, Tbl } from "../../../components/ds";
+import { Btn, Card, Kpi, PageHead, Sel, Tbl, ListSkel } from "../../../components/ds";
 import { useReportPeriod } from "../../../components/report-period";
 import { fmtDay, rs, rs2 } from "../../../components/sales-bits";
 import { useSession } from "../../session";
@@ -41,7 +41,7 @@ function Inner() {
         {s.team.ch && <Sel aria-label="Book" value={book} onChange={(e) => setBook(e.target.value)}><option value="gst">GST</option><option value="ch">CH</option><option value="both">Both</option></Sel>}
       </div>
       {error && <p className="err" role="alert">{error}</p>}
-      {!r && !error && <SkelBlock lines={6} />}
+      {!r && !error && <ListSkel cols={[12,12,28,14,14,14]} />}
       {r && (
         <>
           <div className="kpis">

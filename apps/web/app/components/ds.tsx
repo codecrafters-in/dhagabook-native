@@ -108,6 +108,8 @@ export function Tbl({ head, children, min = 640, foot, cards, compact, sort, onS
   const ref = useRef<HTMLTableElement>(null);
   // On a phone a "cards" table shows each row as a card: every cell gets its column name as a small label.
   useEffect(() => {
+    // Short cells (dates, numbers, status pills) never wrap onto two lines; long text such as names still can.
+    ref.current?.querySelectorAll("tbody td").forEach((td) => { const el = td as HTMLElement; if ((td as HTMLTableCellElement).colSpan <= 1 && !el.querySelector("a:not(.num),button,input,select,textarea") && (el.textContent ?? "").trim().length <= 18) el.dataset.nw = "1"; else delete el.dataset.nw; });
     if (!cards || !ref.current) return;
     const names = [...ref.current.querySelectorAll("thead th")].map((th) => (th.textContent ?? "").replace(/\s*[▲▼]$/, "").trim());
     const slot = (n: string) => (compact ? (Object.entries(compact).find(([, v]) => v && new RegExp(`^(${v})$`, "i").test(n))?.[0] ?? "x") : undefined);
@@ -166,6 +168,18 @@ export function usePop() {
 /** Grey shimmering rows while a table loads, in place of the word "Loading". */
 export function SkelRows({ cols, rows = 6 }: { cols: number; rows?: number }) {
   return <>{Array.from({ length: rows }, (_, r) => <tr key={r} aria-busy="true" className="skelrow">{Array.from({ length: cols }, (_, c) => <td key={c}><div className="skel" style={{ height: 16, width: c === 0 ? 24 : c === 1 ? "70%" : `${45 + ((r * 7 + c * 13) % 40)}%` }} /></td>)}</tr>)}</>;
+}
+/** A table-shaped skeleton: grey header bars, then shimmering rows. `cols` is a number or a list of widths (%), a negative-free list where 0 = narrow. */
+export function ListSkel({ cols = 6, rows = 8, head = true, compact = false, bare = false }: { cols?: number | number[]; rows?: number; head?: boolean; compact?: boolean; bare?: boolean }) {
+  const n = typeof cols === "number" ? cols : cols.length;
+  const w = (c: number, r: number) => (Array.isArray(cols) ? cols[c]! : c === 0 ? 70 : 40 + ((r * 7 + c * 13) % 40));
+  const table = (
+    <table className={compact ? "tb skeltb compact" : "tb skeltb"} aria-hidden="true" style={{ minWidth: 0 }}>
+      {head && <thead><tr>{Array.from({ length: n }, (_, c) => <th key={c}><div className="skel" style={{ height: 10, width: `${Math.min(70, w(c, 1))}%` }} /></th>)}</tr></thead>}
+      <tbody>{Array.from({ length: rows }, (_, r) => <tr key={r} className="skelrow">{Array.from({ length: n }, (_, c) => <td key={c}><div className="skel" style={{ height: 14, width: `${w(c, r)}%` }} /></td>)}</tr>)}</tbody>
+    </table>
+  );
+  return bare ? <div aria-busy="true" aria-label="Loading">{table}</div> : <div className="tw" aria-busy="true" aria-label="Loading">{table}</div>;
 }
 /** A few shimmering lines for a card or a page. */
 export function SkelBlock({ lines = 4, h = 18 }: { lines?: number; h?: number }) {

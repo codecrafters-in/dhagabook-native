@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ROLES, whatsappLink, type MasterItem, type MemberInfo, type TeamUser } from "@dhagabook/shared";
 import { teams } from "../../lib/api";
-import { Btn, Card, Chip, Input, PageHead, Sel, Tbl } from "../../components/ds";
+import { Btn, Card, Chip, Input, PageHead, Sel, Tbl, SkelRows } from "../../components/ds";
 import { useSession } from "../session";
 import { sx } from "./api";
 import { errText, Modal } from "./ui";
@@ -48,6 +48,7 @@ export function Users() {
       {error && !open && <p className="set-err" role="alert">{error}</p>}
       <Card>
         <Tbl head={[{ label: "Name" }, { label: "Phone" }, { label: "Role" }, { label: "Godown" }, { label: "Last seen" }, { label: "Status" }, { label: "" }]} min={760}>
+          {list === null && !error && <SkelRows cols={7} rows={6} />}
           {(list ?? []).map((u) => (
             <tr key={`${u.kind}${u.id}`}>
               <td className="b">{u.name}{u.id === s.userId ? " (you)" : ""}<div className="sub" style={{ fontWeight: 400 }}>{u.email}</div></td>

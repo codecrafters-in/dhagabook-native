@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { GST_STATES } from "@dhagabook/shared";
-import { Btn, Card, Chip, Input, PageHead, Sel, Tbl } from "../../components/ds";
+import { Btn, Card, Chip, Input, PageHead, Sel, Tbl, SkelRows } from "../../components/ds";
 import { Modal, useMasters, RenameBtn, usePref } from "./ui";
 
 const split = (r: number) => (r === 0 ? "Nil rated" : `CGST ${r / 2}% + SGST ${r / 2}%`);
@@ -42,6 +42,7 @@ export function Taxes() {
       {m.error && <p className="set-err" role="alert">{m.error}</p>}
       <Card>
         <Tbl head={[{ label: "Name" }, { label: "Rate" }, { label: "Split" }, { label: "Used on" }, { label: "Status" }, { label: "" }]} min={620}>
+          {!m.items && !m.error && <SkelRows cols={6} rows={6} />}
           {(m.items ?? []).map((t) => (
             <tr key={t.id}><td className="b">{t.name}</td><td>{Number(t.rate)}%</td><td>{split(Number(t.rate))}</td><td>{m.usage[t.id] ?? 0} products</td><td><Chip tone="green">Active</Chip></td>
               <td className="r">{m.canEdit && <RenameBtn name={t.name} onSave={(n) => m.update(t.id, { name: n })} />}{m.canDelete && <Btn kind="danger" className="sm" aria-label={`Delete ${t.name}`} onClick={() => void m.remove(t.id)}>Delete</Btn>}</td></tr>

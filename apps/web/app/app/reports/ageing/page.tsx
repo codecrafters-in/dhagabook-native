@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import type { AgeingRow, PartyRow } from "@dhagabook/shared";
 import { ApiError, parties } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
-import { Btn, Card, Empty, Fld, Ico, PageHead, Sel, Tbl, usePop } from "../../../components/ds";
+import { Btn, Card, Empty, Fld, Ico, PageHead, Sel, Tbl, usePop, ListSkel } from "../../../components/ds";
 import { longDate, rupee } from "../../parties/_c/fmt";
 import { RSheet } from "../../../components/rsheet";
 import { useSession } from "../../session";
@@ -60,7 +60,7 @@ function Inner() {
           foot={["All parties", dash(sum((r) => r.notDue)), dash(sum((r) => r.d1_30)), dash(sum((r) => r.d31_60)), dash(sum((r) => r.d61_90)), dash(sum((r) => r.d90)), rupee(sum((r) => r.total)), ...(cmp ? [rupee(sum((r) => r.total, prev))] : [])]} />
       )}
       <div className="rs-hide">
-      {!rows ? <Card><div className="skel" style={{ height: 140 }} aria-busy="true" /></Card> : rows.length === 0 ? <Card><Empty>Nothing outstanding.</Empty></Card> : (
+      {!rows ? <ListSkel cols={[30,14,14,14,14,14]} /> : rows.length === 0 ? <Card><Empty>Nothing outstanding.</Empty></Card> : (
         <Tbl cards min={640} head={[{ label: "Party" }, { label: "0 to 30 days", right: true }, { label: "31 to 60", right: true }, { label: "61 to 90", right: true }, { label: "Over 90", right: true }, { label: "Total", right: true }, ...(cmp ? [{ label: "Last month", right: true }] : [])]}
           foot={<tfoot><tr><td>All parties</td><td className="r">{dash(sum(b030))}</td><td className="r">{dash(sum((r) => r.d31_60))}</td><td className="r">{dash(sum((r) => r.d61_90))}</td><td className="r">{dash(sum((r) => r.d90))}</td><td className="r" data-testid="ageing-total">{rupee(sum((r) => r.total))}</td>{cmp && <td className="r">{rupee(sum((r) => r.total, prev))}</td>}</tr></tfoot>}>
           {rows.map((r) => <tr key={r.partyId}><td className="b">{r.name}</td><td className="r">{dash(b030(r))}</td><td className="r">{dash(r.d31_60)}</td><td className="r">{dash(r.d61_90)}</td><td className="r">{dash(r.d90)}</td><td className="r b">{rupee(r.total)}</td>{cmp && <td className="r">{rupee(prevTotal(r.partyId))}</td>}</tr>)}

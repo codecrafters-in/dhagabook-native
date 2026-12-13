@@ -7,7 +7,7 @@ import { whatsappLink, type PartyKind, type PartyRow, type PartySummary } from "
 import { ApiError, parties } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
 import { useDebounced } from "../../../components/use-debounced";
-import { Btn, Card, Chip, Empty, Fab, Ico, Kpi, LinkBtn, PageHead, SearchBox, Sel, Tbl } from "../../../components/ds";
+import { Btn, Card, Chip, Empty, Fab, Ico, Kpi, LinkBtn, PageHead, SearchBox, Sel, Tbl, ListSkel } from "../../../components/ds";
 import { RowMenu, StkBar } from "../../../components/acct-ui";
 import { DeleteParty } from "../../../components/delete-party";
 import { BulkDelete } from "../../../components/delete-flow";
@@ -84,7 +84,7 @@ export function PartyList({ kind }: { kind: PartyKind }) {
         <div className="flex"><Btn kind="secondary" icon="download" onClick={exp}>Export</Btn><button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" /></button></div>
       </StkBar>
       {error && <p className="err" role="alert">{error}</p>}
-      {!items ? <Card><div className="skel" style={{ height: 160 }} aria-busy="true" /></Card> : items.length === 0 ? <Card><Empty>No {c.title.toLowerCase()} found.</Empty></Card> : (
+      {!items ? <ListSkel cols={[4,26,16,12,14,14,10]} /> : items.length === 0 ? <Card><Empty>No {c.title.toLowerCase()} found.</Empty></Card> : (
         <Tbl cards sort={srt.sort} onSort={srt.onSort} compact={{ t: head[0]!, a: "Owes you|You owe|Commission due|Trips this month", s: "City", d: "Last bill|Customers", p: "Agent|Terms|Commission|Phone" }} min={760} head={[{ label: <input type="checkbox" aria-label="Select all" checked={sel.length === items.length} onChange={(e) => (e.target.checked ? pg.selectAll((all) => setSel(all.map((p) => p.id))) : setSel([]))} />, w: 44 }, ...head.map((h, i) => ({ label: h, right: i >= rightFrom, sortKey: i === 0 ? "name" : i === 1 && kind !== "transporter" ? "city" : h === c.owed && c.owed ? "owed" : undefined })), { label: "", w: 44 }]}>
           {srt.rows.map((p) => (
             <tr key={p.id}>

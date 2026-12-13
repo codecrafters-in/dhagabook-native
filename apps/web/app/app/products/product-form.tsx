@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { roundQty, type CategoryRow, type ImageInfo, type MasterItem, type OptionGroup, type ProductDetail, type ProductMoveRow, type VariantInfo } from "@dhagabook/shared";
 import { ApiError, catalog, settings, stock } from "../../lib/api";
 import { digits, qtyDigits, plural, qtyText, rs, unitShort } from "../../lib/catalog";
-import { Btn, Card, Empty, Fld, Ico, Input, LinkBtn, PageHead, Sel, Swatch, TabsBar, Tbl } from "../../components/ds";
+import { Btn, Card, Empty, Fld, Ico, Input, LinkBtn, PageHead, Sel, Swatch, TabsBar, Tbl, ListSkel } from "../../components/ds";
 import { Barcode, Qr } from "../../components/catalog-codes";
 import { Modal } from "../../components/catalog-ui";
 import { colourHex } from "../../lib/colours";
@@ -60,7 +60,7 @@ function Movements({ tid, id, unit }: { tid: string; id: string; unit: string })
   useEffect(() => { setRows(null); void stock.productMoves(tid, id, g).then(setRows, () => setRows([])); }, [tid, id, g]);
   return (
     <Card title="Stock movements" sub="Newest first. Balance is what was left of that colour and size right after the movement." action={<select className="cnt-in" aria-label="Godown" value={g} onChange={(e) => setG(e.target.value)}><option value="">All godowns</option>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}>
-      {!rows ? <p className="muted">Loading...</p> : rows.length === 0 ? <Empty>No movements yet.</Empty> : (
+      {!rows ? <ListSkel cols={[12,24,14,22,10,10]} /> : rows.length === 0 ? <Empty>No movements yet.</Empty> : (
         <Tbl min={760} head={[{ label: "Date" }, { label: "Item" }, { label: "Godown" }, { label: "What happened" }, { label: `Change${unit ? ` (${unit})` : ""}`, right: true }, { label: "Balance", right: true }, { label: "By" }]}>
           {rows.map((m) => <tr key={m.id}><td>{new Date(m.at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" })}</td><td>{m.item}</td><td>{m.godown}</td>
             <td style={{ textTransform: "capitalize" }}>{m.kind.replace("_", " ")}{m.docNo && <> · {m.docHref ? <Link href={m.docHref}>{m.docNo}</Link> : m.docNo}</>}{m.note && <small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>{m.note}</small>}</td>

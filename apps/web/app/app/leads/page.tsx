@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { LEAD_STAGES, type LeadRow } from "@dhagabook/shared";
-import { Avatar, Btn, Fab, Card, Chip, Empty, Input, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
+import { Avatar, Btn, Fab, Card, Chip, Empty, Input, SearchBox, Sel, TabsBar, Tbl, ListSkel } from "../../components/ds";
 import { crm } from "../../lib/ext-api";
 import { parties } from "../../lib/api";
 import { useSession } from "../session";
@@ -44,7 +44,7 @@ export function EnquiriesPanel() {
         <ExportPrint onExport={() => exportRows("leads.csv", ["Name", "Phone", "Source", "Interest", "Stage", "Owner", "Added"], shown.map((r) => [r.name, r.phone, r.source, r.interest, LABEL[r.stage], r.ownerName, r.createdAt]))} />
       </XtBar>
       {msg && <p className="muted" role="status">{msg}</p>}
-      {shown.length === 0 ? <Card><Empty>No leads here yet.{s.can("crm", "create") && <> <Btn kind="secondary" onClick={() => setEdit("new")}>Add a lead</Btn></>}</Empty></Card> : (
+      {!data && !error ? <ListSkel cols={[4,22,14,14,14,12,10]} /> : shown.length === 0 ? <Card><Empty>No leads here yet.{s.can("crm", "create") && <> <Btn kind="secondary" onClick={() => setEdit("new")}>Add a lead</Btn></>}</Empty></Card> : (
         <Tbl cards compact={{ t: "Name", a: "Stage", s: "Phone", d: "Added" }} min={860} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Phone" }, { label: "Source" }, { label: "Interested in" }, { label: "Owner" }, { label: "Added" }, { label: "Stage" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>

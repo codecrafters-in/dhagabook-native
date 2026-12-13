@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { Card, Chip, Empty, PageHead, Tbl } from "../../components/ds";
+import { Card, Chip, Empty, PageHead, Tbl, ListSkel } from "../../components/ds";
 import { challans } from "../../lib/api";
 import { useSession } from "../session";
 import { Err, dmy, rs, useLoad } from "../_ext/ui";
@@ -13,7 +13,7 @@ export default function Challans() {
     <>
       <PageHead title="Delivery challans" sub="Goods sent with a challan, before or without an invoice">{null}</PageHead>
       <Err>{error}</Err>
-      {rows.length === 0 ? <Card><Empty>No challans yet. Open a sales order or invoice and choose Make delivery challan.</Empty></Card> : (
+      {!data && !error ? <ListSkel cols={[14,12,26,16,10,12,10]} /> : rows.length === 0 ? <Card><Empty>No challans yet. Open a sales order or invoice and choose Make delivery challan.</Empty></Card> : (
         <Card>
           <Tbl cards min={640} head={[{ label: "Challan" }, { label: "Date" }, { label: "Party" }, { label: "Against" }, { label: "Quantity", right: true }, { label: "LR no" }, { label: "Status" }]}>
             {rows.map((r) => (

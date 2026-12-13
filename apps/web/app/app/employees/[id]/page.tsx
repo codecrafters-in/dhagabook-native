@@ -6,7 +6,7 @@ import type { AccountBalance } from "@dhagabook/shared";
 import { Attachments } from "../../../components/attachments";
 import { PunchImg } from "../../../components/punch-photo";
 import { payments } from "../../../lib/api";
-import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl } from "../../../components/ds";
+import { Btn, Card, Empty, Input, Kpi, ListSkel, PageHead, Sel, Tbl } from "../../../components/ds";
 import { hr } from "../../../lib/ext-api";
 import { useSession } from "../../session";
 import { AttendanceCalendar } from "../../_ext/calendar";
@@ -70,7 +70,7 @@ function AdvanceCard({ id, outstanding, canEdit }: { id: string; outstanding: nu
   };
   return (
     <Card title="Salary advances" sub={`Still to be cut from salary: ${rs(outstanding)}. Payroll cuts it automatically.`} action={canEdit ? <Btn kind="secondary" onClick={start}>Give advance</Btn> : undefined}>
-      {!data || data.length === 0 ? <Empty>No advances given yet.</Empty> : (
+      {!data ? <ListSkel cols={4} rows={3} compact bare /> : data.length === 0 ? <Empty>No advances given yet.</Empty> : (
         <Tbl cards min={420} head={[{ label: "Date" }, { label: "Amount", right: true }, { label: "Note" }, { label: <span className="sr">Actions</span>, w: 80 }]}>
           {data.map((a) => <tr key={a.id}><td className="b">{dmy(a.date)}</td><td className="r">{rs(a.amount)}</td><td>{a.note}</td>
             <td className="r">{canEdit && <Btn kind="secondary" onClick={() => { if (window.confirm(`Undo the ${rs(a.amount)} advance? The money goes back into the account.`)) void hr.undoAdvance(s.team.id, a.id).then(() => reload(), (e) => setErr(errMsg(e))); }}>Undo</Btn>}</td></tr>)}

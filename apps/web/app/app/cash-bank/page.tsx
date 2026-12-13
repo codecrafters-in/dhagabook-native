@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { AccountBalance, AccountInfo, BankEntry, PartyListItem, TransferItem } from "@dhagabook/shared";
 import { ApiError, parties, payments } from "../../lib/api";
 import { parseCsv } from "../../lib/csv";
-import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, TabsBar, Tbl } from "../../components/ds";
+import { Btn, Card, Empty, Input, Kpi, ListSkel, PageHead, Sel, TabsBar, Tbl } from "../../components/ds";
 import { Modal, ModalActions, Pick, RowMenu, dmy, rs, today } from "../../components/acct-ui";
 import { useSession } from "../session";
 
@@ -208,10 +208,11 @@ export default function CashBank() {
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}
       <div className="kpis">
-        {!accs ? <Kpi tone="green" label="Loading" value="…" /> : sorted.length === 0 ? <Empty>No accounts yet. Add your cash and bank accounts.</Empty> : sorted.map((a, i) => (
+        {!accs ? [0, 1, 2].map((i) => <div key={i} className="skel" aria-busy="true" style={{ height: 92, borderRadius: 14 }} />) : sorted.length === 0 ? <Empty>No accounts yet. Add your cash and bank accounts.</Empty> : sorted.map((a, i) => (
           <Kpi key={a.id} tone={TONES[i % TONES.length]!} label={name(a)} value={rs(a.balance)} note={a.kind === "cash" ? (a.note || "Cash in hand") : a.lastMatchedAt ? `Last matched ${dmy(a.lastMatchedAt)}` : "Not matched yet"} />
         ))}
       </div>
+      {!accs && <Card title="Accounts"><ListSkel cols={4} rows={4} compact bare /></Card>}
       {accs && accs.length > 0 && (edit || s.can("payments", "delete")) && (
         <Card title="Manage accounts" action={<Btn kind="secondary" onClick={() => setShowArchived((v) => !v)}>{showArchived ? "Hide archived" : "Show archived"}</Btn>}>
           <Tbl cards min={520} head={[{ label: "Account" }, { label: "Type" }, { label: "Balance", right: true }, { label: <span className="sr">Actions</span>, w: 56 }]}>

@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Area, Btn, Card, Chip, Input, PageHead, Sel, Tbl } from "../../components/ds";
+import { Area, Btn, Card, Chip, Input, PageHead, Sel, Tbl, SkelRows } from "../../components/ds";
 import { inr } from "../../lib/money";
 import { Modal, useMasters, RenameBtn } from "./ui";
 
@@ -21,6 +21,7 @@ export function Godowns() {
       {m.error && <p className="set-err" role="alert">{m.error}</p>}
       <Card>
         <Tbl head={[{ label: "Name" }, { label: "Type" }, { label: "City" }, { label: "In charge" }, { label: "Stock value" }, { label: "Status" }, { label: "" }]} min={720}>
+          {!m.items && !m.error && <SkelRows cols={7} rows={6} />}
           {(m.items ?? []).map((g) => (
             <tr key={g.id}><td className="b">{g.name}</td><td>{KINDS[g.kind as keyof typeof KINDS] ?? String(g.kind)}</td><td>{String(g.city || "-")}</td><td>{String(g.inCharge || "-")}</td><td>{rupees(m.usage[g.id] ?? 0)}</td><td><Chip tone="green">Active</Chip></td>
               <td className="r">{m.canEdit && <RenameBtn name={g.name} onSave={(n) => m.update(g.id, { name: n })} />}{m.canDelete && <Btn kind="danger" className="sm" aria-label={`Delete ${g.name}`} disabled={(m.usage[g.id] ?? 0) > 0} title={(m.usage[g.id] ?? 0) > 0 ? "Move the stock out of this godown first" : undefined} onClick={() => void m.remove(g.id)}>Delete</Btn>}</td></tr>
