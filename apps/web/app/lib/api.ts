@@ -82,6 +82,7 @@ export async function api<T = void>(path: string, opts: { method?: string; body?
   const init: RequestInit = { method: opts.method ?? (opts.body ? "POST" : "GET"), body: opts.body ? JSON.stringify(opts.body) : undefined, signal: opts.signal };
   if (!opts.auth) return parse<T>(await raw(path, init, undefined, opts.headers));
   let t = tokens.get();
+  if (t && !t.accessToken) t = await refresh();   // after a reload there is no token in memory yet: get one first instead of sending a request that is sure to be refused
   if (!t) throw new ApiError(401, "Please sign in");
   let r = await raw(path, init, t.accessToken, opts.headers);
   if (r.status === 401 && (t = await refresh())) r = await raw(path, init, t.accessToken, opts.headers);
@@ -91,6 +92,7 @@ export async function api<T = void>(path: string, opts: { method?: string; body?
 /** Load a photo that needs the bearer token (an img tag cannot send it) and return a local object URL. */
 export async function imageUrl(path: string): Promise<string> {
   let t = tokens.get();
+  if (t && !t.accessToken) t = await refresh();
   if (!t) throw new ApiError(401, "Please sign in");
   let r = await raw(path, { method: "GET" }, t.accessToken);
   if (r.status === 401 && (t = await refresh())) r = await raw(path, { method: "GET" }, t.accessToken);
