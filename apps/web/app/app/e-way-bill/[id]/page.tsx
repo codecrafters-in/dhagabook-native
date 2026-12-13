@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EWayAddr, EWayBillDetail, EWayParty, PartyListItem } from "@dhagabook/shared";
-import { EWAY_CANCEL_REASONS, EWAY_DOC_LABEL, EWAY_DOC_TYPES, EWAY_EXTEND_REASONS, EWAY_MODES, EWAY_NOTE, EWAY_PARTB_REASONS, EWAY_STAGES, EWAY_SUB_TYPES, GST_STATES, ewayMaxDays, vehicleNoProblem } from "@dhagabook/shared";
+import { EWAY_CANCEL_REASONS, EWAY_DOC_LABEL, EWAY_DOC_TYPES, EWAY_EXTEND_REASONS, EWAY_MODES, EWAY_NOTE, EWAY_PARTB_REASONS, EWAY_STAGES, EWAY_SUB_TYPES, GST_STATES, GSTIN_MESSAGES, ewayMaxDays, gstinProblem, vehicleNoProblem } from "@dhagabook/shared";
 import { Btn, Card, Input, LinkBtn, PageHead, Sel, SkelBlock } from "../../../components/ds";
 import { parties, settings } from "../../../lib/api";
 import { gst } from "../../../lib/ext-api";
@@ -20,7 +20,7 @@ const line = (...p: string[]) => p.filter(Boolean).join(", ");
 export default function EwayForm() {
   const { id } = useParams<{ id: string }>(), s = useSession(), router = useRouter(), tid = s.team.id;
   const [d, setD] = useState<EWayBillDetail | null>(null), [err, setErr] = useState<string>(), [note, setNote] = useState<string>(), [trs, setTrs] = useState<PartyListItem[]>([]);
-  const [dlg, setDlg] = useState<"gen" | "cancel" | "reset" | "delete" | "partb" | "extend" | null>(null), [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false);
+  const [dlg, setDlg] = useState<"gen" | "cancel" | "reset" | "delete" | "partb" | "extend" | null>(null), [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false), [gstinDraft, setGstinDraft] = useState<string | null>(null);
   const load = useCallback(() => gst.ewayOne(tid, id).then(setD, (e) => setErr(errMsg(e))), [tid, id]);
   useEffect(() => { void load(); void parties.search(tid, "", "transporter").then(setTrs).catch(() => undefined); }, [load, tid]);
   const edit = d?.status === "draft" && s.can("sales", "edit");
@@ -40,6 +40,12 @@ export default function EwayForm() {
   }, [dirty]);
   const set = (patch: Record<string, unknown>, local: Partial<EWayBillDetail> = patch as Partial<EWayBillDetail>, reload = false) => {
     setD((p) => p && { ...p, ...local }); Object.assign(pend.current, patch); full.current ||= reload; setDirty(true); setNote(undefined);
+  };
+  const saveGstin = async () => {
+    if (!d?.transporterId || gstinDraft === null) return;
+    const p = gstinDraft.trim() && gstinProblem(gstinDraft.trim()); if (p) { setErr(GSTIN_MESSAGES[p]); return; }
+    setBusy(true); setErr(undefined);
+    try { await parties.update(tid, d.transporterId, { gstin: gstinDraft.trim() }); const r = await gst.ewayOne(tid, id); setD((x) => x && { ...x, issues: r.issues, partA: r.partA, transporterGstin: r.transporterGstin }); setGstinDraft(null); setNote("Transporter GSTIN saved."); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   if (!d) return err ? <Err>{err}</Err> : <SkelBlock />;
   const stage = EWAY_STAGES[d.status], ro = !edit, road = d.mode === "road" || d.mode === "ship", blocked = d.issues.length > 0;
@@ -99,7 +105,10 @@ export default function EwayForm() {
         <div className="fgrid">
           <Sel label="Transporter" value={d.transporterId ?? ""} disabled={ro} onChange={(e) => set({ transporterId: e.target.value || null }, {}, true)}>
             <option value="">None</option>{d.transporterId && !trs.some((t) => t.id === d.transporterId) && <option value={d.transporterId}>{d.transporter}</option>}{trs.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel>
-          <Input label="Transporter GSTIN" readOnly value={d.transporterGstin} />
+          <div>
+            <Input label="Transporter GSTIN" value={gstinDraft ?? d.transporterGstin} readOnly={!d.transporterId || !s.can("parties", "edit")} maxLength={15} placeholder={d.transporterId ? "Leave blank if unregistered" : "Choose a transporter first"} hint="Saved on the transporter, so it is filled in next time. Not needed when a vehicle number is entered." onChange={(e) => setGstinDraft(e.target.value.toUpperCase())} />
+            {gstinDraft !== null && gstinDraft !== d.transporterGstin && d.transporterId && <p style={{ margin: "6px 0 0" }}><Btn kind="secondary" busy={busy} onClick={() => void saveGstin()}>Save GSTIN</Btn></p>}
+          </div>
         </div>
       </Card>
       <Card title="Transportation details (Part B)">

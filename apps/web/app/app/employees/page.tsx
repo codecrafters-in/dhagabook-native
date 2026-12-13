@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { EmployeeRow } from "@dhagabook/shared";
 import { Avatar, Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, Tbl, ListSkel } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
@@ -18,6 +18,8 @@ export default function Employees() {
   const { sel, toggle, all } = useSelection();
   const [edit, setEdit] = useState<EmployeeRow | "new" | null>(null), [del, setDel] = useState<EmployeeRow | null>(null);
   const rows = data?.rows ?? [];
+  // The employee page links here with ?edit=<id> to open the edit form.
+  useEffect(() => { const e = new URLSearchParams(window.location.search).get("edit"); const r = e ? data?.rows.find((x) => x.id === e) : undefined; if (r && s.can("hr", "edit")) { setEdit(r); window.history.replaceState(null, "", "/app/employees"); } }, [data]);
   const shown = useMemo(() => rows.filter((r) => (!role || r.role === role) && (!place || r.place === place) && (!q || `${r.name} ${r.phone}`.toLowerCase().includes(q.toLowerCase()))), [rows, role, place, q]);
   const uniq = (k: "role" | "place") => [...new Set(rows.map((r) => r[k]).filter(Boolean))].sort();
   return (

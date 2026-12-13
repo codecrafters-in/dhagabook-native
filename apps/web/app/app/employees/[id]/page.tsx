@@ -97,17 +97,32 @@ export default function EmployeeDetail() {
   const s = useSession();
   const [month, setMonth] = useState(thisMonth()), [login, setLogin] = useState(false), [pinOpen, setPinOpen] = useState(false), [photoDay, setPhotoDay] = useState<string>(), [view, setView] = useState<"list" | "calendar">("calendar"), [err, setErr] = useState<string>();
   const { data: d, error, reload } = useLoad(() => hr.employeeLog(s.team.id, id, month), [s.team.id, id, month]);
+  const emps = useLoad(() => hr.employees(s.team.id), [s.team.id]);
+  const prof = emps.data?.rows.find((r) => r.id === id);
   const canLogin = s.can("team", "create");
   const remove = async () => { setErr(undefined); try { await hr.removeLogin(s.team.id, id); await reload(); } catch (e) { setErr(errMsg(e)); } };
   return (
     <>
       <PageHead title={d?.employee.name ?? "Employee"} sub={`Attendance for ${monthName(month)}`}>
+        {s.can("hr", "edit") && <Link href={`/app/employees?edit=${id}`} className="btn secondary">Edit details</Link>}
         <Link href="/app/employees" className="btn secondary">All employees</Link>
         <MonthPick value={month} onChange={setMonth} />
       </PageHead>
       <Err>{error ?? err}</Err>
       {d && (
         <>
+          {prof && <Card title="Profile and salary">
+            <div className="sl-rows">
+              <div className="tr"><span>Role</span><strong>{prof.role || "-"}</strong></div>
+              <div className="tr"><span>Place</span><strong>{prof.place || "-"}</strong></div>
+              <div className="tr"><span>Phone</span><strong>{prof.phone || "-"}</strong></div>
+              <div className="tr"><span>Joined</span><strong>{prof.joinedOn ? dmy(prof.joinedOn) : "-"}</strong></div>
+              <div className="tr"><span>Basic salary (per month)</span><strong>{rs(prof.basic)}</strong></div>
+              <div className="tr"><span>Advance to be cut</span><strong>{rs(prof.advance)}</strong></div>
+              <div className="tr"><span>Daily hours</span><strong>{prof.shiftHours} h, break {prof.breakMin} min</strong></div>
+              <div className="tr"><span>Status</span><strong>{prof.active ? "Working" : "Left"}</strong></div>
+            </div>
+          </Card>}
           <Card title="App login" sub="Lets this person punch in, take breaks and punch out from their own phone.">
             {d.employee.loginEmail ? <p style={{ margin: "0 0 12px" }}>Signs in as <b>{d.employee.loginEmail}</b></p> : <p style={{ margin: "0 0 12px" }}>No login yet. Without one, you mark their attendance yourself.</p>}
             {canLogin ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><Btn kind="secondary" onClick={() => setLogin(true)}>{d.employee.loginEmail ? "Reset password" : "Give a login"}</Btn>{d.employee.loginEmail && <Btn kind="secondary" onClick={() => void remove()}>Remove login</Btn>}</div> : <p className="sub" style={{ margin: 0 }}>Only the owner or a manager can set logins.</p>}

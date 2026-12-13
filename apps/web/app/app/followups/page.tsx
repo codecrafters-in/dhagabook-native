@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { whatsappLink, type AgeingRow, type FollowupRow } from "@dhagabook/shared";
 import { Pick } from "../../components/acct-ui";
-import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, SkelBlock, TabsBar, Tbl, ListSkel } from "../../components/ds";
+import { Btn, Card, Chip, Empty, Ico, Input, Kpi, PageHead, SearchBox, Sel, SkelBlock, TabsBar, Tbl, ListSkel } from "../../components/ds";
 import { EnquiriesPanel } from "../leads/page";
 import { parties, whatsapp } from "../../lib/api";
 import { receivableAgeing } from "../../lib/alerts";
@@ -153,7 +153,7 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
               <td>{r.open ? <Chip tone="green">Promised {dm(r.open.dueAt.slice(0, 10))}</Chip> : r.said ? <Chip tone="green">Promised, no date</Chip> : r.broken ? <Chip tone="red">Promise broken ({dm(r.broken)})</Chip> : <Chip tone="yellow">Needs action</Chip>}</td>
               <td className="r fu-acts">
                 {phones[r.partyId] ? <>
-                  <a className="btn secondary" href={`tel:${phones[r.partyId]}`} aria-label={`Call ${r.name}`}>Call</a>
+                  <a className="tbtn icon" href={`tel:${phones[r.partyId]}`} aria-label={`Call ${r.name}`} title={`Call ${r.name}`}><Ico n="phone" /></a>
                   {connected
                     ? <Btn kind="secondary" onClick={() => { if (!window.confirm(`Send a payment reminder for ${rs(r.over)} to ${r.name} from your WhatsApp Business number?`)) return; setErr(undefined); void whatsapp.paymentReminder(s.team.id, { partyId: r.partyId, amount: r.over, dueText: new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) }).then((x) => { if (x.sent) { if (s.can("crm", "create")) void log(r, "reminder", "WhatsApp reminder sent from the business number"); } else setErr(x.error ?? "Could not send the reminder."); }, (e) => setErr(errMsg(e))); }}>WhatsApp</Btn>
                     : <a className="btn secondary" target="_blank" rel="noreferrer" aria-label={`WhatsApp reminder to ${r.name}`} href={whatsappLink(phones[r.partyId], `Dear ${r.name}, a gentle reminder: ${rs(r.over)} is overdue (oldest ${oldest(r)}). Please arrange the payment. Thank you.`)} onClick={() => { if (s.can("crm", "create")) void log(r, "reminder", "Opened WhatsApp to remind them (not confirmed as sent)"); }}>WhatsApp</a>}

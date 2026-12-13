@@ -219,7 +219,8 @@ function Share({ d, onClose }: { d: SalesDoc; onClose: () => void }) {
 
 const ewayText = (w?: EWayBillRow) => (!w ? undefined : w.status === "cancelled" ? "Cancelled" : w.status === "draft" ? "Pending" : `${w.billNo}${w.validTill ? ` · valid upto ${w.validTill.slice(8, 10)}/${w.validTill.slice(5, 7)}/${w.validTill.slice(0, 4)}` : ""}`);
 /** One e-way bill per invoice: Create e-way bill, or its number with Open e-way bill once made. */
-function EwayAction({ row, busy, onCreate }: { row?: EWayBillRow; busy: boolean; onCreate: () => void }) {
+function EwayAction({ row, busy, onCreate, canCreate = true }: { row?: EWayBillRow; busy: boolean; onCreate: () => void; canCreate?: boolean }) {
+  if (!row && !canCreate) return null;
   if (!row) return <Btn kind="secondary" busy={busy} onClick={onCreate}>Create e-way bill</Btn>;
   return <div className="ewb-chip"><Chip tone={row.status === "cancelled" ? "red" : row.status === "draft" ? "yellow" : "green"}>e-Way bill: {ewayText(row)}</Chip><Link className="btn secondary" href={`/app/e-way-bill/${row.id}`}>Open e-way bill</Link></div>;
 }
@@ -311,7 +312,7 @@ function Inner({ kind }: { kind: DocKind }) {
               {d.kind === "invoice" && live && d.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(d)}>Receive payment</Btn>}
               {d.kind === "bill" && live && d.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(d)}>Pay vendor</Btn>}
               {noteKind && live && refundable > 0 && s.can("payments", "create") && <Btn onClick={() => setRefunding(true)}>{noteKind === "credit_note" ? "Refund the customer" : "Record refund from vendor"} {rs(refundable)}</Btn>}
-              {d.kind === "invoice" && live && s.can("sales", "create") && <EwayAction row={ewayBy[d.number]} busy={ewayBusy} onCreate={() => void createEway(d.id)} />}
+              {d.kind === "invoice" && live && <EwayAction canCreate={s.can("sales", "create")} row={ewayBy[d.number]} busy={ewayBusy} onCreate={() => void createEway(d.id)} />}
               {d.kind === "invoice" && live && s.can("sales", "create") && <LinkBtn kind="secondary" href={`/app/credit-notes/new?invoice=${d.id}`}>Make credit note</LinkBtn>}
               {d.kind === "bill" && live && s.can("purchase", "create") && <LinkBtn kind="secondary" href={`/app/debit-notes/new?bill=${d.id}`}>Make debit note</LinkBtn>}
               {d.kind === "quotation" && d.status === "draft" && s.can("sales", "create") && <><Btn className="dv-hide-phone" busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and invoice</Btn><Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.convert(s.team.id, d.id, {}, key.current), true)}>Convert to order only</Btn></>}
@@ -320,7 +321,7 @@ function Inner({ kind }: { kind: DocKind }) {
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "edit") && (d.fulfil === "ready" && !d.related.some((x) => x.kind === "invoice" && x.status !== "cancelled") ? <p className="hint" style={{ margin: 0 }}>Make the invoice before marking this order delivered.</p> : <Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.fulfil(s.team.id, d.id, d.fulfil === "delivered" ? "to_pack" : d.fulfil === "ready" ? "delivered" : "ready"))}>{d.fulfil === "delivered" ? "Undo delivered" : d.fulfil === "ready" ? "Mark delivered" : "Mark packed, ready to ship"}</Btn>)}
               {d.kind === "order" && linked && <>
                 {linked.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(linked)}>Receive payment {rs(linked.outstanding)}</Btn>}
-                {s.can("sales", "create") && <EwayAction row={ewayBy[linked.number]} busy={ewayBusy} onCreate={() => void createEway(linked.id)} />}
+                <EwayAction canCreate={s.can("sales", "create")} row={ewayBy[linked.number]} busy={ewayBusy} onCreate={() => void createEway(linked.id)} />
                 <LinkBtn kind="secondary" href={`/app/invoices/${linked.id}/print`}>Print invoice {linked.number}</LinkBtn>
                 <Link className="btn ghost" href={`/app/invoices/${linked.id}`}>Open invoice</Link>
               </>}

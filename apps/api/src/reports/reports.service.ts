@@ -5,6 +5,7 @@ import { CONFIG, type AppConfig } from "../config";
 import { ReportsGstService } from "../gst/reports-gst.service";
 import { Db } from "../db/db.service";
 import { PaymentsService } from "../payments/payments.service";
+import { HrService } from "../hr/hr.service";
 import { istToday } from "../today";
 import { outstanding, outstandingByParty } from "../parties/outstanding";
 
@@ -13,7 +14,7 @@ const SIGN = `CASE WHEN d.kind = 'invoice' THEN 1 ELSE -1 END`;
 
 @Injectable()
 export class ReportsService {
-  constructor(private readonly db: Db, private readonly pay: PaymentsService, private readonly gstr: ReportsGstService, @Inject(CONFIG) private readonly cfg: AppConfig) {}
+  constructor(private readonly db: Db, private readonly pay: PaymentsService, private readonly hr: HrService, private readonly gstr: ReportsGstService, @Inject(CONFIG) private readonly cfg: AppConfig) {}
   private imageUrl = (id: string) => `/img/${id}/thumb?s=${signImage(this.cfg.jwtSecret, id)}`;
 
   /** CH needs the CH right. "Both" for a member without it simply means GST (the database hides CH rows). */
@@ -258,8 +259,25 @@ export class ReportsService {
        WHERE d.kind IN ('invoice','credit_note') AND d.status <> 'cancelled' AND d.doc_date BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR d.book = $3)`, [from, to, bk]);
     const expenses = await this.db.q<{ category: string; amount: number }>(
       `SELECT category, sum(amount)::float8 AS amount FROM expenses WHERE exp_date BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR book = $3) GROUP BY category ORDER BY amount DESC, category`, [from, to, bk]);
-    const sales = r2(t?.sales ?? 0), cogs = r2(t?.cogs ?? 0), expensesTotal = r2(expenses.reduce((a, e) => a + e.amount, 0));
-    return { from, to, sales, cogs, grossProfit: r2(sales - cogs), expenses: expenses.map((e) => ({ category: e.category, amount: r2(e.amount) })), expensesTotal, net: r2(sales - cogs - expensesTotal) };
+    // Costs that are owed but not paid yet. Paid salary and paid commission are already in the expenses above, so only the unpaid part is added.
+    const accrued: { category: string; amount: number }[] = [];
+    const today = istToday();
+    let salary = 0;
+    for (let m = from.slice(0, 7), n = 0; m <= to.slice(0, 7) && n < 24; n++) {
+      const [y = 0, mo = 0] = m.split("-").map(Number);
+      const last = `${m}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, "0")}`;
+      if (last < today && last >= from && `${m}-01` <= to) salary += (await this.hr.payroll(m)).toPay;
+      m = mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, "0")}`;
+    }
+    if (salary > 0.005) accrued.push({ category: "Salaries owed, not paid yet", amount: r2(salary) });
+    const com = await this.db.one<{ earned: number; paid: number }>(
+      `SELECT coalesce((SELECT sum(amount) FROM commission_entries WHERE entry_date BETWEEN $1::date AND $2::date), 0)::float8 AS earned,
+              coalesce((SELECT sum(amount) FROM commission_payouts WHERE status = 'confirmed' AND expense_id IS NOT NULL AND pay_date BETWEEN $1::date AND $2::date), 0)::float8 AS paid`, [from, to]);
+    const comOwed = r2((com?.earned ?? 0) - (com?.paid ?? 0));
+    if (comOwed > 0.005) accrued.push({ category: "Agent commission earned, not paid yet", amount: comOwed });
+    const all = [...expenses.map((e) => ({ category: e.category, amount: r2(e.amount) })), ...accrued];
+    const sales = r2(t?.sales ?? 0), cogs = r2(t?.cogs ?? 0), expensesTotal = r2(all.reduce((a, e) => a + e.amount, 0));
+    return { from, to, sales, cogs, grossProfit: r2(sales - cogs), expenses: all, expensesTotal, net: r2(sales - cogs - expensesTotal) };
   }
 
   /**

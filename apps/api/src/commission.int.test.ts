@@ -151,6 +151,16 @@ describe("payouts and statement", () => {
     expect((await call("POST", `/commission/payouts/${p.body.id}/cancel`)).status).toBe(409);
   });
 
+  it("profit and loss counts commission earned but not paid yet as an expense", async () => {
+    const a = await agent(5), c = await party("PL", { agentId: a });
+    await invoice(c, [{ i: 1, qty: 10, rate: 1000 }]);
+    await receive(c, 10000, { date: "2026-02-10" });
+    const feb = (await call("GET", "/reports/profit-loss?book=both&from=2026-02-01&to=2026-02-28")).body;
+    const row = feb.expenses.find((e: { category: string }) => e.category === "Agent commission earned, not paid yet");
+    expect(row.amount).toBeGreaterThanOrEqual(500);
+    expect(feb.expensesTotal).toBeGreaterThanOrEqual(500);
+  });
+
   it("the list totals and permissions", async () => {
     const list = (await call("GET", "/commission/agents")).body;
     expect(list.rows.length).toBe(list.agents);

@@ -107,7 +107,7 @@ export function PartyList({ kind }: { kind: PartyKind }) {
         {kind === "customer" && remindable.length > 0 && <Btn kind="secondary" onClick={() => setRemind({ i: 0 })}>Send reminder ({remindable.length})</Btn>}
         {kind === "customer" && s.can("parties", "edit") && <Btn kind="secondary" onClick={() => { setAgentPick(""); setAssign(true); }}>Assign agent</Btn>}
         {show && s.can("parties", "edit") && <Btn kind="secondary" busy={bulkBusy} onClick={() => void archivePicked()}>{arch === "only" ? "Restore" : "Archive"}</Btn>}
-        {s.can("parties", "delete") && <Btn kind="secondary" onClick={() => setBulk(true)}>Delete {pick.length} selected</Btn>}
+        {s.can("parties", "delete") && <RowMenu label="More actions" items={[{ label: `Delete ${pick.length} selected`, danger: true, onClick: () => setBulk(true) }]} />}
         <span className="sp" /><button type="button" className="lnk" onClick={() => setSel([])}>Clear</button>
       </div>}
       {error && <p className="err" role="alert">{error}</p>}

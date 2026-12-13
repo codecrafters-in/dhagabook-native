@@ -182,6 +182,9 @@ export class PurchaseOrdersService {
     const lines = await this.db.q<PurchaseOrder["lines"][number]>(
       `SELECT l.id, l.variant_id AS "variantId", v.sku, pr.design_no || ' · ' || s.name || coalesce(' · ' || c.name, '') AS label, l.qty::float8 AS qty, l.received_qty::float8 AS "receivedQty", l.billed_qty::float8 AS "billedQty", l.rate::float8 AS rate, l.tax_pct::float8 AS "taxPct", l.taxable::float8 AS taxable, l.tax::float8 AS tax, coalesce(${UNIT_SQL}, '') AS unit, pr.hsn AS hsn
        FROM purchase_order_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products pr ON pr.id = v.product_id LEFT JOIN units u ON u.id = pr.unit_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id WHERE l.po_id = $1 ORDER BY l.sort`, [id]);
-    return { ...d, lines };
+    // Every vendor bill made from this order (a part receipt makes one bill each time), not just the last.
+    const bills = await this.db.q<{ id: string; number: string; total: number }>(
+      `SELECT id, number, total::float8 AS total FROM sales_docs WHERE note = $1 AND kind = 'bill' AND status <> 'cancelled' UNION SELECT id, number, total::float8 FROM sales_docs WHERE id = $2 AND status <> 'cancelled' ORDER BY number`, [`From ${d.number}`, d.billId]);
+    return { ...d, lines, bills };
   }
 }

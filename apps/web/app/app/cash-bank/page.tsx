@@ -209,7 +209,7 @@ export default function CashBank() {
       {error && <p className="err" role="alert">{error}</p>}
       <div className="kpis">
         {!accs ? [0, 1, 2].map((i) => <div key={i} className="skel" aria-busy="true" style={{ height: 92, borderRadius: 14 }} />) : sorted.length === 0 ? <Empty>No accounts yet. Add your cash and bank accounts.</Empty> : sorted.map((a, i) => (
-          <Kpi key={a.id} tone={TONES[i % TONES.length]!} label={name(a)} value={rs(a.balance)} note={a.kind === "cash" ? (a.note || "Cash in hand") : a.lastMatchedAt ? `Last matched ${dmy(a.lastMatchedAt)}` : "Not matched yet"} />
+          <Kpi key={a.id} tone={TONES[i % TONES.length]!} label={name(a)} value={rs(a.balance)} note={a.kind === "cash" ? (a.note && a.note.trim().toLowerCase() !== "cash in hand" && a.note.trim().toLowerCase() !== name(a).toLowerCase() ? a.note : "Cash") : a.lastMatchedAt ? `Last matched ${dmy(a.lastMatchedAt)}` : "Not matched yet"} />
         ))}
       </div>
       {!accs && <Card title="Accounts"><ListSkel cols={4} rows={4} compact bare /></Card>}

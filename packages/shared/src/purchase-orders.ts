@@ -38,4 +38,6 @@ export interface PurchaseOrderPage { items: PurchaseOrderItem[]; nextCursor: str
 export interface PurchaseOrderLine { id: string; variantId: string; sku: string; label: string; qty: number; receivedQty: number; billedQty: number; rate: number; taxPct: number; taxable: number; tax: number; unit: string; hsn: string }
 export interface PurchaseOrder extends PurchaseOrderItem {
   godownId: string | null; billId: string | null; billNumber: string | null; note: string; cancelReason: string; subtotal: number; tax: number; lines: PurchaseOrderLine[];
+  /** Every live vendor bill made from this order. */
+  bills: { id: string; number: string; total: number }[];
 }

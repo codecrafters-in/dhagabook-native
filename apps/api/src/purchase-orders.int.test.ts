@@ -66,6 +66,15 @@ describe("purchase orders", () => {
     expect((await post(`/purchase/orders/${p.id}/cancel`, { reason: "too late" })).status).toBe(409);
   });
 
+  it("the order lists every bill made from it and ends up received", async () => {
+    const p = (await order({ lines: [{ variantId: vS, qty: 10, rate: 100, taxPct: 0 }] })).body;
+    await post(`/purchase/orders/${p.id}/bill`, { godownId: godown, vendorBillNo: "L-1", lines: [{ variantId: vS, qty: 4 }] });
+    await post(`/purchase/orders/${p.id}/bill`, { godownId: godown, vendorBillNo: "L-2" });
+    const g = (await get<PurchaseOrder>(`/purchase/orders/${p.id}`)).body;
+    expect(g.status).toBe("received");
+    expect(g.bills).toHaveLength(2);
+    expect(g.bills.reduce((a, b) => a + b.total, 0)).toBe(1000);
+  });
   it("delete-check names what is in the way: goods already received", async () => {
     const p = (await order()).body;
     expect((await get<{ blockers: unknown[] }>(`/purchase/orders/${p.id}/delete-check`)).body.blockers).toEqual([]);
