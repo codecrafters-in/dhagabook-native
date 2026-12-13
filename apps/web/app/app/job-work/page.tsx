@@ -66,6 +66,9 @@ function JobForm({ row, history, onClose, onSaved }: { row?: JobWorkRow; history
   const [mat, setMat] = useState({ id: row?.materialVariantId ?? "", label: row?.materialLabel ?? "", unit: row?.materialUnit || "m" }), [out, setOut] = useState({ id: row?.outputVariantId ?? "", label: row?.outputLabel ?? "" }), [godown, setGodown] = useState(row?.godownId ?? "");
   const [f, setF] = useState({ partyId: row?.partyId ?? "", workType: row?.workType ?? "Dyeing", sentM: String(row?.sentM ?? ""), receivedM: String(row?.receivedM ?? 0), dueDate: row?.dueDate ?? "", note: row?.note ?? "", vehicleNo: row?.vehicleNo ?? "" });
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  /** Other items on the same challan (each has its own HSN, quantity and rate). */
+  const [extra, setExtra] = useState<{ item: string; hsn: string; qty: string; unit: string; rate: string }[]>((row?.extraItems ?? []).map((x) => ({ item: x.item, hsn: x.hsn, qty: String(x.qty), unit: x.unit, rate: String(x.rate) })));
+  const setX = (i: number, k: keyof (typeof extra)[number], v: string) => setExtra((xs) => xs.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   /** Jobs sent before with the same material: what it became and who did it. */
   const sameMat = history.filter((h) => !!mat.id && h.materialVariantId === mat.id && h.status !== "cancelled");
   const pickMat = (id: string, label: string, unit?: string) => {
@@ -76,7 +79,8 @@ function JobForm({ row, history, onClose, onSaved }: { row?: JobWorkRow; history
   const save = async () => {
     if (!f.partyId) { setErr("Choose a party."); return; }
     setBusy(true); setErr(undefined);
-    const b = { partyId: f.partyId, workType: f.workType, sentM: Number(f.sentM), receivedM: Number(f.receivedM) || 0, dueDate: f.dueDate || null, note: f.note, vehicleNo: f.vehicleNo.trim().toUpperCase(), ...(!row ? { materialVariantId: mat.id || null, outputVariantId: out.id || null, godownId: mat.id ? godown || null : null } : {}) };
+    const extraItems = extra.filter((x) => x.item.trim() && Number(x.qty) > 0).map((x) => ({ item: x.item.trim(), hsn: x.hsn.trim(), qty: Number(x.qty), unit: x.unit.trim() || "pcs", rate: Number(x.rate) || 0 }));
+    const b = { partyId: f.partyId, workType: f.workType, sentM: Number(f.sentM), receivedM: Number(f.receivedM) || 0, dueDate: f.dueDate || null, note: f.note, vehicleNo: f.vehicleNo.trim().toUpperCase(), extraItems, ...(!row ? { materialVariantId: mat.id || null, outputVariantId: out.id || null, godownId: mat.id ? godown || null : null } : {}) };
     try { if (row) await production.setJobWork(s.team.id, row.id, b); else await production.addJobWork(s.team.id, b); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
@@ -103,6 +107,20 @@ function JobForm({ row, history, onClose, onSaved }: { row?: JobWorkRow; history
         <Input label="Due" type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} />
         <Input label="Vehicle number (for the challan)" value={f.vehicleNo} maxLength={20} placeholder="GJ05AB1234" onChange={(e) => setF({ ...f, vehicleNo: e.target.value })} />
         <Input label="Note" value={f.note} maxLength={300} onChange={(e) => setF({ ...f, note: e.target.value })} />
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <p className="sub" style={{ margin: "0 0 6px" }}>More items on this challan (optional). Each one is printed with its own HSN, quantity and rate.</p>
+        {extra.map((x, i) => (
+          <div key={i} className="fgrid" style={{ marginBottom: 8 }}>
+            <Input label={`Item ${i + 1}`} value={x.item} maxLength={80} onChange={(e) => setX(i, "item", e.target.value)} />
+            <Input label="HSN" value={x.hsn} maxLength={8} inputMode="numeric" onChange={(e) => setX(i, "hsn", e.target.value.replace(/\D/g, ""))} />
+            <Input label="Qty" type="number" min={0} step="any" inputMode="decimal" value={x.qty} onChange={(e) => setX(i, "qty", e.target.value)} />
+            <Input label="Unit" value={x.unit} maxLength={12} onChange={(e) => setX(i, "unit", e.target.value)} />
+            <Input label="Rate (₹)" type="number" min={0} step="any" inputMode="decimal" value={x.rate} onChange={(e) => setX(i, "rate", e.target.value)} />
+            <p style={{ margin: 0 }}><Btn kind="secondary" onClick={() => setExtra((xs) => xs.filter((_, j) => j !== i))}>Remove item {i + 1}</Btn></p>
+          </div>
+        ))}
+        {extra.length < 30 && <Btn kind="secondary" onClick={() => setExtra((xs) => [...xs, { item: "", hsn: "", qty: "", unit: "pcs", rate: "" }])}>Add an item</Btn>}
       </div>
       <Err>{err}</Err>
     </Modal>

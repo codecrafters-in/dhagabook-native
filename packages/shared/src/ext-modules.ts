@@ -20,7 +20,7 @@ export interface Gstr1B2clRow { number: string; date: string; party: string; pla
 /** `head` says whether the row is inter-state (IGST) or same-state (CGST + SGST): the two are never mixed in one row. */
 export interface Gstr1B2cRow { place: string; head: "inter" | "intra"; rate: number; invoices: number; taxable: number; igst: number; cgst: number; sgst: number }
 export interface Gstr1NoteRow { number: string; date: string; party: string; gstin: string; against: string; taxable: number; igst: number; cgst: number; sgst: number; total: number }
-export interface HsnRow { hsn: string; description: string; uqc: string; qty: number; taxable: number; rate: number; igst: number; cgst: number; sgst: number }
+export interface HsnRow { hsn: string; description: string; uqc: string; qty: number; taxable: number; rate: number; igst: number; cgst: number; sgst: number; /** GST cess. */ cess: number }
 /** One row per number series: `from` and `to` are the lowest and highest NUMBER used (not date order). */
 export interface Gstr1Docs { type: string; series: string; from: string; to: string; total: number; cancelled: number }
 export interface Gstr1 {
@@ -33,8 +33,17 @@ export interface Tax3 { igst: number; cgst: number; sgst: number }
 export interface Gstr3bAmt extends Tax3 { taxable: number }
 /** One ITC line of table 4: igst/cgst/sgst, zero when it does not apply. */
 export interface Gstr3bItcRow extends Tax3 { ref: string; label: string }
+/** Input tax credit reversed (rule 42/43 or section 17(5)), entered by hand and shown in 4B of GSTR-3B. */
+export const ItcReversalSchema = z.object({
+  revDate: date, rule: z.enum(["17_5", "42", "43", "other"]), reason: z.string().trim().max(200).default(""),
+  igst: qtyNum(0).default(0), cgst: qtyNum(0).default(0), sgst: qtyNum(0).default(0),
+}).refine((v) => v.igst + v.cgst + v.sgst > 0, { message: "Enter the tax reversed" });
+export interface ItcReversal { id: string; revDate: string; rule: "17_5" | "42" | "43" | "other"; reason: string; igst: number; cgst: number; sgst: number }
+
 export interface Gstr3b {
   month: string; due: string;
+  /** ITC reversed this month (listed so each can be removed). */
+  reversals: ItcReversal[];
   outward: Gstr3bAmt;
   /** Input credit you can take: bills and debit notes of vendors who have a GSTIN. */
   itc: Gstr3bAmt;
@@ -122,6 +131,8 @@ export interface EWayParty { name: string; gstin: string; address: string; place
 /** A problem that blocks Generate and Download (Odoo's _check_configuration); href points to where it is fixed. */
 export interface EWayIssue { t: string; href?: string }
 export interface EWayBillDetail {
+  /** LR number and the bales count and freight terms typed on the invoice dispatch details. */
+  lrNo: string; bales: number; freightTerms: string;
   id: string; status: EWayBillRow["status"]; billNo: string; ewayDate: string | null; validTill: string | null;
   docId: string; invoice: string; invoiceDate: string; total: number; partyId: string; party: string;
   docType: "INV" | "BIL"; subType: 1 | 3 | 9; billFrom: EWayParty; billTo: EWayParty; shipFrom: EWayAddr; shipTo: EWayAddr; shipFromSet: boolean; shipToSet: boolean;
@@ -133,13 +144,16 @@ export interface EWayBillDetail {
 export interface Itc04Row { id: string; number: string; date: string; party: string; gstin: string; workType: string; hsn: string; unit: string; sent: number; received: number; returned: number; wastage: number; balance: number; overYear: boolean; charge: number; gst: number; tds: number }
 
 // ---- Production ----
-export const JobWorkSchema = z.object({ partyId: z.string().uuid(), workType: name.max(60), sentM: qty.positive(), receivedM: qty.default(0), dueDate: date.nullable().optional(), note: text(300).default(""), godownId: z.string().uuid().nullable().optional(), materialVariantId: z.string().uuid().nullable().optional(), outputVariantId: z.string().uuid().nullable().optional(), vehicleNo: text(20).default("") });
+/** Another item sent on the same job work challan (the main item is the job itself). */
+export const JobExtraItemSchema = z.object({ item: text(80), hsn: z.string().trim().max(8).default(""), qty: qty.positive(), unit: text(12).default("pcs"), rate: z.number().min(0).max(10_000_000).default(0) });
+export interface JobExtraItem { item: string; hsn: string; qty: number; unit: string; rate: number }
+export const JobWorkSchema = z.object({ partyId: z.string().uuid(), workType: name.max(60), extraItems: z.array(JobExtraItemSchema).max(30).optional(), sentM: qty.positive(), receivedM: qty.default(0), dueDate: date.nullable().optional(), note: text(300).default(""), godownId: z.string().uuid().nullable().optional(), materialVariantId: z.string().uuid().nullable().optional(), outputVariantId: z.string().uuid().nullable().optional(), vehicleNo: text(20).default("") });
 /** One delivery back from the job worker: metres received now, wastage, finished pieces, leftover material returned and the job charge for this lot. */
 export const JobWorkReceiveSchema = z.object({ receivedM: qty.default(0), wastageM: qty.default(0), pieces: qtyNum(0).default(0), returnedQty: qtyNum(0).default(0), jobCharge: qty.default(0), /** SAC of the service (9988 is manufacturing services on goods owned by others), GST on the charge (5% for textile job work, 12% others) and TDS under 194C (1% individual, 2% company). */ sac: z.string().trim().regex(/^\d{4,8}$/, "SAC is 4 to 8 digits").default("9988"), gstPct: z.number().min(0).max(40).default(0), tdsPct: z.number().min(0).max(30).default(0) })
   .refine((v) => v.receivedM > 0 || v.wastageM > 0 || v.pieces > 0 || v.returnedQty > 0 || v.jobCharge > 0, { message: "Enter what was received" });
 export const ProductionCancelSchema = z.object({ reason: z.string().trim().min(3, "Say why it is cancelled").max(300) });
 export const JobWorkUpdateSchema = patchOf(JobWorkSchema);
-export interface JobWorkRow { id: string; number: string; partyId: string; party: string; workType: string; sentM: number; receivedM: number; dueDate: string | null; note: string; status: "with_party" | "part" | "received" | "cancelled"; godownId: string | null; materialVariantId: string | null; outputVariantId: string | null; materialLabel: string; /** Short unit of the material sent ("m", "kg", "pcs"). */ materialUnit: string; outputLabel: string; issuedQty: number; wastageM: number; jobCharge: number; cancelReason: string; piecesIn: number; date: string; /** Short unit of the finished item. */ outputUnit: string; /** Leftover material already given back. */ returnedQty: number; /** Still with the worker: sent less received, wastage and returned. Negative when more came back than went out. */ balanceM: number; vehicleNo: string; hsn: string; /** Approximate value of the material sent, at cost. */ value: number }
+export interface JobWorkRow { id: string; number: string; partyId: string; party: string; workType: string; sentM: number; receivedM: number; dueDate: string | null; note: string; status: "with_party" | "part" | "received" | "cancelled"; godownId: string | null; materialVariantId: string | null; outputVariantId: string | null; materialLabel: string; /** Short unit of the material sent ("m", "kg", "pcs"). */ materialUnit: string; outputLabel: string; issuedQty: number; wastageM: number; jobCharge: number; cancelReason: string; piecesIn: number; date: string; /** Short unit of the finished item. */ outputUnit: string; /** Leftover material already given back. */ returnedQty: number; /** Still with the worker: sent less received, wastage and returned. Negative when more came back than went out. */ balanceM: number; vehicleNo: string; hsn: string; /** Approximate value of the material sent, at cost. */ value: number; /** The job work challan number from the Challan series (CH-). */ challanNo: string; /** Further items on the same challan. */ extraItems: JobExtraItem[] }
 export const BomLineSchema = z.object({ component: name, qty: qty.positive(), unit: text(12).default("m"), rate: qty.default(0), variantId: z.string().uuid().nullable().optional() });
 export const BomSchema = z.object({ name, outputQty: qty.positive().default(1), unit: text(12).default("pcs"), lines: z.array(BomLineSchema).max(60).default([]), note: text(300).default(""), active: z.boolean().default(true), outputVariantId: z.string().uuid().nullable().optional() });
 export const BomUpdateSchema = patchOf(BomSchema);
@@ -166,14 +180,19 @@ export const EmployeeLoginSchema = z.object({ email: EmailSchema, password: Pass
 export const PinSchema = z.object({ pin: z.string().regex(/^\d{4,6}$/, "PIN is 4 to 6 digits") });
 /** The public attendance link: picks a name, PIN, a small selfie (data URL) and what they are doing. */
 export const LinkPunchSchema = z.object({ employeeId: z.string().uuid(), pin: z.string().regex(/^\d{4,6}$/, "PIN is 4 to 6 digits").optional(), kind: z.enum(PUNCH_KINDS).optional(), photo: z.string().regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/, "Take a selfie first").max(150_000, "Photo is too large").optional() });
-export interface PunchLinkInfo { key: string | null }
-export interface PublicPunchPage { team: string; employees: { id: string; name: string; needsPin: boolean }[] }
+/** The shop link can end on a day: `days` from now, or never (null). */
+export const PunchLinkSchema = z.object({ days: z.number().int().min(1).max(365).nullable().default(null) });
+/** The public page first asks for a phone number; only then is the name shown, and the PIN is asked for that person. */
+export const PunchFindSchema = z.object({ phone: z.string().trim().max(20) });
+export interface PunchLinkInfo { key: string | null; expiresAt: string | null }
+export interface PublicPunchPage { team: string }
+export interface PunchFound { id: string; name: string }
 export type DayStatus = "not_in" | "working" | "on_break" | "out" | "leave";
 /** One day of an employee's punches: first in, last out, total break and the time actually worked (minutes). */
 export interface DayLog { date: string; mark: string; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number }
 export interface MyDay { employee: { id: string; name: string }; date: string; status: DayStatus; since: string | null; events: { kind: string; t: string }[]; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; shiftMin: number; fixedBreakMin: number; month: { daysPresent: number; workedMin: number; rows: DayLog[] } }
-export interface TodayRow { id: string; name: string; mark: string; status: DayStatus; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; hasLogin: boolean; shiftMin: number; fixedBreakMin: number; inPhoto: string | null; outPhoto: string | null }
-export interface PunchPhoto { kind: string; t: string; photo: string | null }
+export interface TodayRow { id: string; name: string; mark: string; status: DayStatus; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; hasLogin: boolean; shiftMin: number; fixedBreakMin: number; /** Ids of the punch selfies; fetch the bytes from /teams/:tid/attendance/punch/:id/photo (kept out of the JSON). */ inPhotoId: string | null; outPhotoId: string | null }
+export interface PunchPhoto { kind: string; t: string; photoId: string | null }
 export interface EmployeeLog { employee: { id: string; name: string; loginEmail: string | null; hasPin: boolean; advance: number }; month: string; daysPresent: number; workedMin: number; rows: DayLog[] }
 export const LEAVE_TYPES = ["casual", "sick", "earned", "unpaid"] as const;
 export const MyLeaveSchema = z.object({ type: z.enum(LEAVE_TYPES).default("casual"), fromDate: date, toDate: date, reason: text(200).default("") }).refine((v) => v.toDate >= v.fromDate, { message: "End date is before the start date", path: ["toDate"] });

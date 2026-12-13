@@ -1,4 +1,4 @@
-import type { PunchPhoto, AttendanceGrid, EmployeeLog, MyDay, TodayRow, BomRow, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, Itc04Row, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow, PlanSuggestion } from "@dhagabook/shared";
+import type { PunchLinkInfo, PunchPhoto, AttendanceGrid, EmployeeLog, MyDay, TodayRow, BomRow, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, Itc04Row, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow, PlanSuggestion } from "@dhagabook/shared";
 import { api } from "./api";
 
 /** Client for the GST, production, HR and CRM modules. Every call is for the active team. */
@@ -11,6 +11,8 @@ export const gst = {
   gstr1Json: (tid: string, month: string) => get<unknown>(tid, `/reports/gstr1/json?month=${month}`),
   gstr3b: (tid: string, month: string) => get<Gstr3b>(tid, `/reports/gstr3b?month=${month}`),
   gstr3bJson: (tid: string, month: string) => get<unknown>(tid, `/reports/gstr3b/json?month=${month}`),
+  addItcReversal: (tid: string, body: { revDate: string; rule: string; reason: string; igst: number; cgst: number; sgst: number }) => send<{ id: string }>(tid, "/gst/itc-reversals", body),
+  deleteItcReversal: (tid: string, id: string) => send<void>(tid, `/gst/itc-reversals/${id}`, undefined, "DELETE"),
   hsn: (tid: string, month: string) => get<HsnSummary>(tid, `/reports/hsn-summary?month=${month}`),
   einvoices: (tid: string, month: string) => get<EInvoiceList>(tid, `/e-invoices?month=${month}`),
   einvoiceFile: (tid: string, docIds: string[]) => get<unknown[]>(tid, `/e-invoices/json?ids=${docIds.join(",")}`),
@@ -58,8 +60,8 @@ export const hr = {
   giveAdvance: (tid: string, id: string, b: object) => send<{ id: string; date: string; amount: number; mode: string; note: string }[]>(tid, `/employees/${id}/advances`, b),
   undoAdvance: (tid: string, id: string) => api(t(tid, `/advances/${id}`), { auth: true, method: "DELETE" }),
   setPin: (tid: string, id: string, pin: string) => send(tid, `/employees/${id}/pin`, { pin }, "PUT"),
-  link: (tid: string) => get<{ key: string | null }>(tid, "/punch-link"),
-  newLink: (tid: string) => send<{ key: string }>(tid, "/punch-link", {}),
+  link: (tid: string) => get<PunchLinkInfo>(tid, "/punch-link"),
+  newLink: (tid: string, days: number | null = null) => send<{ key: string }>(tid, "/punch-link", days ? { days } : {}),
   stopLink: (tid: string) => api(t(tid, "/punch-link"), { auth: true, method: "DELETE" }),
   photos: (tid: string, id: string, day: string) => get<PunchPhoto[]>(tid, `/employees/${id}/punch-photos?day=${day}`),
   employeeLog: (tid: string, id: string, month: string) => get<EmployeeLog>(tid, `/employees/${id}/attendance-log?month=${month}`),

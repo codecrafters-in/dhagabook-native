@@ -1520,7 +1520,8 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
  .ph{flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:0}
  .ph h1{font-size:22px}
  .ph-t{flex:1 1 160px;gap:2px}
- .ph-a{flex:0 1 auto;max-width:100%}
+ .ph{flex-direction:column;align-items:stretch}
+ .ph-a{flex:0 0 auto;width:100%;max-width:100%}
  .ph-a:not(:has(>:not(.hide-sm))){display:none}
  .kpis:has(>:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
  .kpi .k-l{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.2;font-size:12px}
@@ -1664,3 +1665,12 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 
 .dv-sticky,.dv-phone-only{display:none}.dv-more{position:relative}.dv-more summary{list-style:none;cursor:pointer}.dv-more-pop{position:absolute;right:0;top:100%;z-index:40;background:#fff;border:1px solid var(--line,#e5e7eb);border-radius:12px;padding:6px;min-width:180px}.dv-more-pop button{display:block;width:100%;text-align:left;padding:10px 12px;border:0;background:none;font:inherit;cursor:pointer}
 @media(max-width:700px){.dv-hide-phone{display:none!important}.dv-phone-only{display:block}.dv-sticky{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line,#e5e7eb)}.dv-sticky .btn{flex:1}.sl-form.dv{padding-bottom:76px}}
+
+/* mnc-004: on phones the tab strip scrolls sideways with a fade at the edge, and the ledger sits above the details card. */
+@media(max-width:700px){.tabsbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent)}.tabsbar::-webkit-scrollbar{display:none}.tabsbar button,.tabsbar a{flex:0 0 auto}}
+@media(max-width:1000px){.pr-split2>:first-child{order:2}}
+/* Roles: the full matrix on desktop, one role at a time on phones. */
+.roles-phone{display:none}
+@media screen and (max-width:700px){.roles-desk{display:none}.roles-phone{display:block}}
+.roles-list{list-style:none;margin:12px 0 0;padding:0}
+.roles-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}

@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
-import { AdjustSchema, AlertSchema, BundleMoveSchema, BundleSchema, CountLineSchema, CountSchema, CountScanSchema, CountStartSchema, RollPatchSchema, RollSchema, StockSettingsSchema, TransferSchema } from "@dhagabook/shared";
+import { AdjustSchema, AlertSchema, BundleMoveSchema, BundleSchema, CountLineSchema, CountSchema, CountScanSchema, CountStartSchema, RollPatchSchema, RollSchema, StockSettingsSchema, TransferReceiveSchema, TransferSchema } from "@dhagabook/shared";
 import { z } from "zod";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
@@ -31,7 +31,11 @@ export class StockController {
   @TenantResource() @Can("stock", "edit") @Put("stock/alerts/:vid") alert(@Param("vid", uuid) id: string, @Body() b: unknown) { return this.stock.setAlert(id, parse(AlertSchema, b).below); }
   @TenantResource() @Can("stock", "view") @Get("stock/variants") variants(@Query("q") q?: string, @Query("godownId") g?: string, @Query("variantId") v?: string) { const id = (x?: string) => (x && /^[0-9a-f-]{36}$/i.test(x) ? x : undefined); return this.stock.variants((q ?? "").slice(0, 60), id(g), id(v)); }
   @TenantResource() @Can("stock", "view") @Get("stock/transfers") transfers(@Query() q: unknown) { return this.stock.transfers(parse(TransferQuery, q)); }
-  @TenantResource() @Can("stock", "create") @Post("stock/transfers/:docId/receive") @HttpCode(200) receive(@Req() r: AuthedRequest, @Param("docId", uuid) id: string) { return this.stock.receiveTransfer(r.auth.userId, id); }
+  @TenantResource() @Can("stock", "view") @Get("stock/transfers/:docId") transferDetail(@Param("docId", uuid) id: string) { return this.stock.transferDetail(id); }
+  @TenantResource() @Can("stock", "create") @Post("stock/transfers/:docId/receive") @HttpCode(200) receive(@Req() r: AuthedRequest, @Param("docId", uuid) id: string, @Body() b: unknown) {
+    const lines = b && typeof b === "object" && "lines" in b ? parse(TransferReceiveSchema, b).lines : undefined;
+    return this.stock.receiveTransfer(r.auth.userId, id, lines);
+  }
   @TenantResource() @Can("stock", "edit") @Post("stock/transfers/:docId/cancel") @HttpCode(200) cancelTr(@Req() r: AuthedRequest, @Param("docId", uuid) id: string) { return this.stock.cancelTransfer(r.auth.userId, id); }
   @TenantResource() @Can("stock", "create") @Post("stock/transfers/:docId/reverse") @HttpCode(200) reverseTr(@Req() r: AuthedRequest, @Param("docId", uuid) id: string) { return this.stock.reverseTransfer(r.auth.userId, id); }
   @TenantResource() @Can("stock", "view") @Get("stock/counts") counts() { return this.stock.counts(); }

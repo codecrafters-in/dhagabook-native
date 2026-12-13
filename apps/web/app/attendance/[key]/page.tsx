@@ -1,7 +1,7 @@
 "use client";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MyDay, PublicPunchPage } from "@dhagabook/shared";
+import type { MyDay, PublicPunchPage, PunchFound } from "@dhagabook/shared";
 import { api } from "../../lib/api";
 import { Btn, Chip } from "../../components/ds";
 
@@ -9,12 +9,15 @@ type Tone = "green" | "yellow" | "grey" | "blue";
 const STATUS: Record<string, [string, Tone]> = { not_in: ["Not punched in", "grey"], working: ["Working", "green"], on_break: ["On a break", "yellow"], out: ["Done for today", "blue"], leave: ["On leave today", "yellow"] };
 const msg = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 
-/** Public shop attendance page: choose your name, enter your PIN, take a selfie, tap what you are doing. No account. */
+/**
+ * Public shop attendance page. Step 1: type your phone number (the staff list is never shown). Step 2: your name appears and you enter
+ * your PIN. Step 3: take a selfie and tap what you are doing. No account.
+ */
 export default function PunchPage() {
   const { key } = useParams<{ key: string }>();
   const base = `/public/punch/${key}`;
   const [page, setPage] = useState<PublicPunchPage | null>(null), [bad, setBad] = useState(false);
-  const [who, setWho] = useState(""), [pin, setPin] = useState(""), [day, setDay] = useState<MyDay | null>(null);
+  const [phone, setPhone] = useState(""), [who, setWho] = useState<PunchFound | null>(null), [pin, setPin] = useState(""), [day, setDay] = useState<MyDay | null>(null);
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false), [done, setDone] = useState<string>();
   const [camErr, setCamErr] = useState<string>();
   const video = useRef<HTMLVideoElement>(null), stream = useRef<MediaStream | null>(null);
@@ -31,7 +34,15 @@ export default function PunchPage() {
     return stopCam;
   }, [day === null, stopCam]);
 
-  const check = async (e: React.FormEvent) => { e.preventDefault(); setBusy(true); setErr(undefined); setDone(undefined); try { setDay(await api<MyDay>(base, { body: { employeeId: who, ...(pin ? { pin } : {}) } })); } catch (x) { setErr(msg(x)); } finally { setBusy(false); } };
+  const reset = () => { stopCam(); setDay(null); setWho(null); setPin(""); setPhone(""); setErr(undefined); };
+  const find = async (e: React.FormEvent) => {
+    e.preventDefault(); setBusy(true); setErr(undefined); setDone(undefined);
+    try { setWho(await api<PunchFound>(`${base}/find`, { body: { phone } })); } catch (x) { setErr(msg(x)); } finally { setBusy(false); }
+  };
+  const check = async (e: React.FormEvent) => {
+    e.preventDefault(); if (!who) return; setBusy(true); setErr(undefined); setDone(undefined);
+    try { setDay(await api<MyDay>(base, { body: { employeeId: who.id, pin } })); } catch (x) { setErr(msg(x)); } finally { setBusy(false); }
+  };
   const snap = () => {
     const v = video.current; if (!v || !v.videoWidth) return null;
     const c = document.createElement("canvas"), s = 240; c.width = s; c.height = Math.round((v.videoHeight / v.videoWidth) * s);
@@ -40,34 +51,42 @@ export default function PunchPage() {
   };
   const go = async (kind: string) => {
     const photo = snap();
-    if (!photo) { setErr("The camera is not ready. Allow it and try again."); return; }
+    if (!photo || !who) { setErr("The camera is not ready. Allow it and try again."); return; }
     setBusy(true); setErr(undefined);
     try {
-      const r = await api<MyDay>(base, { body: { employeeId: who, ...(pin ? { pin } : {}), kind, photo } });
-      stopCam(); setDay(null); setPin(""); setWho("");
+      const r = await api<MyDay>(base, { body: { employeeId: who.id, pin, kind, photo } });
       setDone(`${r.employee.name}: ${kind === "in" ? "punched in" : kind === "out" ? "punched out" : kind === "break_start" ? "break started" : "break ended"} at ${r.events.at(-1)?.t ?? ""}.`);
+      reset();
     } catch (x) { setErr(msg(x)); } finally { setBusy(false); }
   };
 
   if (bad) return <main className="punch-pub"><h1>Attendance</h1><p role="alert">This attendance link is not active. Ask your manager for the new link.</p></main>;
   if (!page) return <main className="punch-pub" aria-busy="true"><h1>Attendance</h1></main>;
   const st = day ? STATUS[day.status]! : null;
-  const needsPin = !!who; // everyone punches with a PIN
   return (
     <main className="punch-pub">
       <h1>{page.team}</h1>
       <p className="sub">Attendance</p>
       {done && <p className="ok" role="status">{done}</p>}
-      {!day ? (
-        <form onSubmit={check} className="stack" style={{ gap: 12 }}>
-          <label className="pfld"><span>Your name</span>
-            <select value={who} onChange={(e) => { setWho(e.target.value); setPin(""); }} required><option value="">Choose your name</option>{page.employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
-          {needsPin && <label className="pfld"><span>Your PIN</span>
-            <input type="password" inputMode="numeric" autoComplete="off" pattern="\d{4,6}" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} required /></label>}
+      {!day && !who && (
+        <form onSubmit={find} className="stack" style={{ gap: 12 }}>
+          <label className="pfld"><span>Your phone number</span>
+            <input type="tel" inputMode="tel" autoComplete="tel" maxLength={20} value={phone} onChange={(e) => setPhone(e.target.value)} required /></label>
           {err && <p className="err" role="alert">{err}</p>}
-          <Btn type="submit" busy={busy} disabled={!who || (needsPin && pin.length < 4)}>Continue</Btn>
+          <Btn type="submit" busy={busy} disabled={phone.replace(/\D/g, "").length < 6}>Continue</Btn>
         </form>
-      ) : (
+      )}
+      {!day && who && (
+        <form onSubmit={check} className="stack" style={{ gap: 12 }}>
+          <p style={{ margin: 0 }}>Hello <b>{who.name}</b>. Enter your PIN.</p>
+          <label className="pfld"><span>Your PIN</span>
+            <input type="password" inputMode="numeric" autoComplete="off" pattern="\d{4,6}" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} required /></label>
+          {err && <p className="err" role="alert">{err}</p>}
+          <Btn type="submit" busy={busy} disabled={pin.length < 4}>Continue</Btn>
+          <Btn kind="secondary" onClick={reset}>Not me</Btn>
+        </form>
+      )}
+      {day && (
         <div className="stack" style={{ gap: 12 }}>
           <p style={{ margin: 0 }}><b>{day.employee.name}</b> <Chip tone={st![1]}>{st![0]}</Chip></p>
           {day.inAt && <p className="sub" style={{ margin: 0 }}>In {day.inAt}{day.outAt ? ` · Out ${day.outAt}` : ""}</p>}
@@ -81,7 +100,7 @@ export default function PunchPage() {
             {(day.status === "out" || day.status === "leave") && <p className="sub" style={{ margin: 0 }}>{day.status === "out" ? "You are done for today." : "You are on approved leave today."}</p>}
           </div>
           {day.status === "working" && day.fixedBreakMin > 0 && <p className="sub" style={{ margin: 0 }}>Your {day.fixedBreakMin} minute break is fixed and taken off automatically. Just punch out when you finish.</p>}
-          <Btn kind="secondary" onClick={() => { stopCam(); setDay(null); setPin(""); setErr(undefined); }}>Not me</Btn>
+          <Btn kind="secondary" onClick={reset}>Not me</Btn>
         </div>
       )}
     </main>

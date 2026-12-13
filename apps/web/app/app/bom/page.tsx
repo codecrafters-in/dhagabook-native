@@ -65,14 +65,19 @@ function BomForm({ row, others, onSwitch, onClose, onSaved }: { row?: BomRow; ot
       </div>
       <strong style={{ fontSize: 14 }}>Components</strong>
       <p className="sub" style={{ margin: 0 }}>Link each component to a stock item: it is then used up from stock when a plan using this bill is marked Done. {lines.filter((l) => l.component.trim()).length > 0 && `${lines.filter((l) => l.component.trim() && l.variantId).length} of ${lines.filter((l) => l.component.trim()).length} linked.`}</p>
+      {/* Each component is a card: the name takes the full width, qty, unit and rate sit beneath it (no side-by-side squeeze on a phone). */}
       {lines.map((l, i) => (
-        <div key={i} className="fgrid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", alignItems: "end" }}>
-          <Input label="Component" value={l.component} onChange={(e) => set(i, "component", e.target.value)} />
-          <Input label="Qty" type="number" min={0} step="0.01" value={l.qty} onChange={(e) => set(i, "qty", e.target.value)} />
-          <Input label="Unit" value={l.unit} onChange={(e) => set(i, "unit", e.target.value)} />
-          <Input label="Rate" type="number" min={0} step="0.01" value={l.rate} onChange={(e) => set(i, "rate", e.target.value)} />
-          <button type="button" className="iconbtn" aria-label={`Remove component ${i + 1}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>×</button>
-          <div style={{ gridColumn: "1 / -1" }}><VariantPick tid={s.team.id} label="Stock item" value={l.variantId} current={l.label || l.component} onChange={(id, label) => link(i, id, label)} /></div>
+        <div key={i} className="bom-line" style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 10, display: "grid", gap: 10 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+            <div style={{ flex: 1, minWidth: 0 }}><Input label="Component" value={l.component} onChange={(e) => set(i, "component", e.target.value)} /></div>
+            <button type="button" className="iconbtn" aria-label={`Remove component ${i + 1}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>×</button>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(96px, 1fr))", gap: 8 }}>
+            <Input label="Qty" type="number" min={0} step="0.01" inputMode="decimal" value={l.qty} onChange={(e) => set(i, "qty", e.target.value)} />
+            <Input label="Unit" value={l.unit} onChange={(e) => set(i, "unit", e.target.value)} />
+            <Input label="Rate" type="number" min={0} step="0.01" inputMode="decimal" value={l.rate} onChange={(e) => set(i, "rate", e.target.value)} />
+          </div>
+          <VariantPick tid={s.team.id} label="Stock item" value={l.variantId} current={l.label || l.component} onChange={(id, label) => link(i, id, label)} />
         </div>
       ))}
       <div><Btn kind="soft" icon="plus" onClick={() => setLines([...lines, { component: "", qty: "", unit: "m", rate: "", variantId: "", label: "" }])}>Add component</Btn></div>

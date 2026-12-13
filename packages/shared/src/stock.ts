@@ -15,6 +15,10 @@ export const TransferSchema = z.object({
   fromGodownId: uuid, toGodownId: uuid, note, inTransit: z.boolean().default(false),
   lines: lines(z.object({ variantId: uuid, qty })),
 }).refine((t) => t.fromGodownId !== t.toGodownId, { message: "Choose two different godowns", path: ["toGodownId"] });
+/** Counted arrivals for a transfer on the way, per product. Sending no lines receives everything still due. */
+export const TransferReceiveSchema = z.object({ lines: z.array(z.object({ variantId: uuid, qty })).max(300).default([]) });
+export interface TransferLine { variantId: string; label: string; sent: number; received: number; due: number }
+export interface TransferDetail extends TransferRow { lines: TransferLine[] }
 export const CountSchema = z.object({
   godownId: uuid, note,
   lines: lines(z.object({ variantId: uuid, counted: qtyNum(0) })),

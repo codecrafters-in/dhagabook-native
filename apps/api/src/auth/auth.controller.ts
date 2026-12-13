@@ -9,7 +9,7 @@ export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Post("signup") signUp(@Body() b: unknown) { const x = parse(SignUpSchema, b); return this.auth.signUp(x.email, x.password, x.name); }
-  @Post("login") @HttpCode(200) login(@Body() b: unknown) { const x = parse(LoginSchema, b); return this.auth.login(x.email, x.password, x.device); }
+  @Post("login") @HttpCode(200) login(@Req() r: { ip: string }, @Body() b: unknown) { const x = parse(LoginSchema, b); return this.auth.login(x.email, x.password, x.device, r.ip); }
 
   @Post("otp/request") @HttpCode(204) async otpRequest(@Body() b: unknown) { await this.auth.requestOtp(parse(OtpRequestSchema, b).email, "login"); }
   @Post("otp/verify") @HttpCode(200) otpVerify(@Body() b: unknown) { const x = parse(OtpVerifySchema, b); return this.auth.verifyOtpLogin(x.email, x.code, x.device); }

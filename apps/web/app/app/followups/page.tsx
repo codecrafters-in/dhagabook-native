@@ -1,9 +1,11 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { whatsappLink, type AgeingRow, type FollowupRow } from "@dhagabook/shared";
 import { Pick } from "../../components/acct-ui";
 import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, SkelBlock, TabsBar, Tbl } from "../../components/ds";
+import { EnquiriesPanel } from "../leads/page";
 import { parties, whatsapp } from "../../lib/api";
 import { receivableAgeing } from "../../lib/alerts";
 import { crm } from "../../lib/ext-api";
@@ -16,10 +18,17 @@ const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.get
 const when = (iso: string) => { const d = new Date(iso); return day(d) === day(new Date()) ? `Today ${hm(d)}` : `${dm(day(d))} ${hm(d)}`; };
 const local = (iso?: string) => { const d = iso ? new Date(iso) : new Date(Date.now() + 3600_000); return `${day(d)}T${hm(d)}`; };
 
-export default function Followups() {
+type View = "collections" | "enquiries" | "tasks";
+
+/** One place for who to call: Collections (customers who owe), Enquiries (leads) and Tasks (calls and reminders you set yourself). */
+export default function Followups() { return <Suspense><FollowupsView /></Suspense>; }
+
+function FollowupsView() {
   const s = useSession();
   const { data, error, reload } = useLoad(() => crm.followups(s.team.id), [s.team.id]);
-  const [tab, setTab] = useState<Tab>("dues"), [q, setQ] = useState(""), [owner, setOwner] = useState("");
+  const start = useSearchParams().get("tab");
+  const [view, setView] = useState<View>(start === "enquiries" ? "enquiries" : start === "tasks" ? "tasks" : "collections");
+  const [tab, setTab] = useState<Tab>(view === "tasks" ? "today" : "dues"), [q, setQ] = useState(""), [owner, setOwner] = useState("");
   const { sel, toggle, all } = useSelection();
   const [edit, setEdit] = useState<FollowupRow | "new" | null>(null), [err, setErr] = useState<string>(), [del, setDel] = useState<FollowupRow | null>(null);
   const rows = (data ?? []).filter((r) => !r.done);
@@ -32,11 +41,11 @@ export default function Followups() {
   const done = async (r: FollowupRow) => { try { await crm.setFollowup(s.team.id, r.id, { done: true }); setUndo(r); setTimeout(() => setUndo((u) => (u?.id === r.id ? null : u)), 8000); await reload(); } catch (e) { setErr(errMsg(e)); } };
   return (
     <>
-      <PageHead title="Follow-ups" sub="Calls and payment reminders due">{s.can("crm", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>Add follow-up</Btn>}</PageHead>
-      <div className="flex" role="tablist" aria-label="Enquiries and follow-ups" style={{ gap: 8, marginBottom: 8 }}><Link className="btn secondary sm" href="/app/leads">Leads</Link><Link className="btn sm" href="/app/followups">Follow-ups</Link></div>
+      <PageHead title="Follow-ups" sub="Who to call today: customers who owe, enquiries and your tasks">{view === "tasks" && s.can("crm", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>Add follow-up</Btn>}</PageHead>
       <Err>{error ?? err}</Err>
-      <TabsBar items={[{ id: "dues", label: "Payment dues" }, { id: "today", label: "Today" }, { id: "week", label: "This week" }, { id: "overdue", label: "Overdue" }, { id: "done", label: "Done" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      {tab === "dues" ? <PaymentDues all={data ?? []} reload={reload} /> : <>
+      <TabsBar items={[{ id: "collections", label: "Collections" }, { id: "enquiries", label: "Enquiries" }, { id: "tasks", label: "Tasks" }]} value={view} onChange={(v) => { setView(v as View); setTab(v === "collections" ? "dues" : tab === "dues" ? "today" : tab); }} />
+      {view === "enquiries" ? <EnquiriesPanel /> : view === "collections" ? <PaymentDues all={data ?? []} reload={reload} /> : <>
+      <TabsBar items={[{ id: "today", label: "Today" }, { id: "week", label: "This week" }, { id: "overdue", label: "Overdue" }, { id: "done", label: "Done" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
       <div className="xt-bar">
         <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search party or lead" />
           <FSel label="Owner" value={owner} onChange={setOwner} options={[{ v: "", label: "All people" }, ...[...new Set(rows.map((r) => r.ownerName).filter(Boolean))].sort().map((p) => ({ v: p, label: p }))]} /></div>
@@ -126,11 +135,6 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
   return (
     <>
       <Err>{dues.error ?? err}</Err>
-      <div className="kpis">
-        <Kpi tone="red" label="Overdue in total" value={rs(total)} note={archivedOwing.length ? `Past due, including opening balances. ${archivedOwing.length} archived customer${archivedOwing.length === 1 ? "" : "s"} owing ${rs(archivedOwing.reduce((a, x) => a + x.d1_30 + x.d31_60 + x.d61_90 + x.d90, 0))} are not listed` : "Past due, including opening balances"} />
-        <Kpi tone="orange" label="Customers to chase" value={toChase} note="no promise date yet" />
-        <Kpi tone="green" label="Promised to pay" value={promised} note="waiting for their date" />
-      </div>
       <div className="xt-bar">
         <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search customer" />
           <FSel label="Level" value={lvl} onChange={setLvl} options={[{ v: "", label: "All levels" }, { v: "1", label: "Level 1, 1 to 30 days" }, { v: "2", label: "Level 2, 31 to 60 days" }, { v: "3", label: "Level 3, over 60 days" }]} /></div>
@@ -160,6 +164,11 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
           ))}
         </Tbl>
       )}
+      <div className="kpis">
+        <Kpi tone="red" label="Overdue in total" value={rs(total)} note={archivedOwing.length ? `Past due, including opening balances. ${archivedOwing.length} archived customer${archivedOwing.length === 1 ? "" : "s"} owing ${rs(archivedOwing.reduce((a, x) => a + x.d1_30 + x.d31_60 + x.d61_90 + x.d90, 0))} are not listed` : "Past due, including opening balances"} />
+        <Kpi tone="orange" label="Customers to chase" value={toChase} note="no promise date yet" />
+        <Kpi tone="green" label="Promised to pay" value={promised} note="waiting for their date" />
+      </div>
       {queue && <ReminderQueue ids={queue} rows={rows} phones={phones} onDone={() => { setQueue(null); setPicked(new Set()); }} onSent={(r) => { if (s.can("crm", "create")) void log(r, "reminder", "Opened WhatsApp to remind them (not confirmed as sent)"); }} />}
       {call && <CallLog row={call} onClose={() => setCall(null)} onSave={async (note, promise) => { await log({ name: call.name, partyId: call.partyId, over: call.d1_30 + call.d31_60 + call.d61_90 + call.d90, lv: call.lv }, "call", note, promise); setCall(null); }} />}
     </>

@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
 import { roundQty, fmtQty } from "@dhagabook/shared";
-import type { BundleInfo, CountDetail, CountLine, CountSummary, RollRow, StockDoc, StockDocItem, StockLevelPage, StockLevelRow, StockMoveRow, ProductMoveRow, StockOverview, StockOverviewRow, StockSummaryRow, StockVariantHit, TransferRow } from "@dhagabook/shared";
+import type { BundleInfo, CountDetail, CountLine, CountSummary, RollRow, StockDoc, StockDocItem, StockLevelPage, StockLevelRow, StockMoveRow, ProductMoveRow, StockOverview, StockOverviewRow, StockSummaryRow, StockVariantHit, TransferDetail, TransferRow } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { UNIT_SQL } from "../common/unit-sql";
 import { AuditService } from "../audit/audit.service";
@@ -286,9 +286,10 @@ export class StockService {
   }
 
   // ---- transfers ----
-  async transfers(f: { status?: string; from?: string; to?: string; fromDate?: string; toDate?: string; q?: string }): Promise<TransferRow[]> {
+  async transfers(f: { status?: string; from?: string; to?: string; fromDate?: string; toDate?: string; q?: string; docId?: string }): Promise<TransferRow[]> {
     const where = ["d.kind = 'transfer'", "d.from_godown_id IS NOT NULL"]; const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
+    if (f.docId) where.push(`d.id = ${arg(f.docId)}::uuid`);
     if (f.status) where.push(`coalesce(t.status, 'received') = ${arg(f.status)}`);
     if (f.from) where.push(`d.from_godown_id = ${arg(f.from)}::uuid`);
     if (f.to) where.push(`d.to_godown_id = ${arg(f.to)}::uuid`);
@@ -304,31 +305,66 @@ export class StockService {
        WHERE ${where.join(" AND ")} ORDER BY d.created_at DESC, d.id DESC LIMIT 300`, args);
   }
 
-  /** The stock arrives: the lines that left the source are added to the destination, in one new document. */
-  async receiveTransfer(userId: string, docId: string) {
-    const t = await this.db.one<{ id: string; status: string; to: string }>(
-      "SELECT t.id, t.status, d.to_godown_id AS \"to\" FROM stock_transfers t JOIN stock_docs d ON d.id = t.doc_id WHERE t.doc_id = $1 FOR UPDATE OF t", [docId]);
-    if (!t) throw new NotFoundException();
-    if (t.status !== "transit") throw new BadRequestException("This transfer was already received");
-    const lines = await this.db.q<{ variantId: string; qty: number }>("SELECT variant_id AS \"variantId\", -qty::float8 AS qty FROM stock_moves WHERE doc_id = $1 AND qty < 0 ORDER BY variant_id", [docId]);
-    const doc = await this.newDoc("transfer", userId, null, t.to, "Received");
-    for (const l of lines) await this.move(doc, { variantId: l.variantId }, t.to, l.qty, true);
-    await this.db.q("UPDATE stock_transfers SET status = 'received', receive_doc_id = $2, received_at = now() WHERE id = $1", [t.id, doc]);
-    return this.transfers({}).then((r) => r.find((x) => x.docId === docId)!);
+  /** Per line of a transfer: sent, received so far and still to come. Lines are the ones that left the source. */
+  private async transferLines(docId: string): Promise<{ variantId: string; label: string; sent: number; received: number; due: number }[]> {
+    const sent = await this.db.q<{ variantId: string; sent: number }>('SELECT variant_id AS "variantId", (-qty)::float8 AS sent FROM stock_moves WHERE doc_id = $1 AND qty < 0 ORDER BY variant_id', [docId]);
+    const got = await this.db.q<{ variantId: string; qty: number }>('SELECT variant_id AS "variantId", coalesce(sum(qty), 0)::float8 AS qty FROM stock_transfer_receipts WHERE transfer_doc_id = $1 GROUP BY variant_id', [docId]);
+    const lab = await this.labels(sent.map((l) => l.variantId));
+    return sent.map((l) => {
+      const received = roundQty(got.find((g) => g.variantId === l.variantId)?.qty ?? 0);
+      return { variantId: l.variantId, label: lab.get(l.variantId) ?? "", sent: l.sent, received, due: roundQty(Math.max(0, l.sent - received)) };
+    });
   }
 
-  /** A transfer still on the way is called off: what left the sending godown goes back to it. */
+  /** One transfer with its lines (for the detail page). */
+  async transferDetail(docId: string): Promise<TransferDetail> {
+    const row = (await this.transfers({ docId }))[0];
+    if (!row) throw new NotFoundException();
+    return { ...row, lines: await this.transferLines(docId) };
+  }
+
+  /**
+   * Stock arrives at the destination. With no `lines` everything still due arrives; with `lines` only those counts do, so a
+   * transfer can come in parts. Each part is its own document and a receipt row per line; the transfer is received when nothing is due.
+   */
+  async receiveTransfer(userId: string, docId: string, lines?: { variantId: string; qty: number }[]) {
+    const t = await this.db.one<{ id: string; status: string; to: string }>(
+      'SELECT t.id, t.status, d.to_godown_id AS "to" FROM stock_transfers t JOIN stock_docs d ON d.id = t.doc_id WHERE t.doc_id = $1 FOR UPDATE OF t', [docId]);
+    if (!t) throw new NotFoundException();
+    if (t.status === "cancelled") throw new BadRequestException("This transfer was cancelled");
+    if (t.status !== "transit") throw new BadRequestException("This transfer was already received");
+    const due = await this.transferLines(docId);
+    const pick = lines === undefined
+      ? due.filter((l) => l.due > 0).map((l) => ({ variantId: l.variantId, qty: l.due }))
+      : this.merge(lines, (x, y) => ({ ...x, qty: roundQty(x.qty + y.qty) })).filter((l) => l.qty > 0).map((l) => {
+          const row = due.find((d) => d.variantId === l.variantId);
+          if (!row) throw new BadRequestException("That product is not on this transfer");
+          if (l.qty > row.due) throw new BadRequestException(`Only ${row.due} of ${row.label} is still to come`);
+          return l;
+        });
+    if (pick.length === 0) throw new BadRequestException("Enter the quantity received");
+    const doc = await this.newDoc("transfer", userId, null, t.to, "Received");
+    for (const l of pick) {
+      await this.move(doc, { variantId: l.variantId }, t.to, l.qty, true);
+      await this.db.q("INSERT INTO stock_transfer_receipts (team_id, transfer_doc_id, receive_doc_id, variant_id, qty, created_by) VALUES (app_tid(), $1, $2, $3, $4, $5)", [docId, doc, l.variantId, l.qty, userId]);
+    }
+    const left = (await this.transferLines(docId)).reduce((a, l) => a + l.due, 0);
+    if (left <= 0) await this.db.q("UPDATE stock_transfers SET status = 'received', receive_doc_id = $2, received_at = now() WHERE id = $1", [t.id, doc]);
+    return this.transferDetail(docId);
+  }
+
+  /** A transfer still on the way is called off: what has not arrived yet goes back to the sending godown. What already arrived stays. */
   async cancelTransfer(userId: string, docId: string) {
     const t = await this.db.one<{ id: string; status: string; from: string }>(
-      "SELECT t.id, t.status, d.from_godown_id AS \"from\" FROM stock_transfers t JOIN stock_docs d ON d.id = t.doc_id WHERE t.doc_id = $1 FOR UPDATE OF t", [docId]);
+      'SELECT t.id, t.status, d.from_godown_id AS "from" FROM stock_transfers t JOIN stock_docs d ON d.id = t.doc_id WHERE t.doc_id = $1 FOR UPDATE OF t', [docId]);
     if (!t) throw new NotFoundException();
     if (t.status === "cancelled") throw new BadRequestException("This transfer is already cancelled");
     if (t.status !== "transit") throw new BadRequestException("This stock has already arrived. Use Reverse to send it back.");
-    const lines = await this.db.q<{ variantId: string; qty: number }>("SELECT variant_id AS \"variantId\", -qty::float8 AS qty FROM stock_moves WHERE doc_id = $1 AND qty < 0 ORDER BY variant_id", [docId]);
+    const back = (await this.transferLines(docId)).filter((l) => l.due > 0);
     const doc = await this.newDoc("transfer", userId, null, t.from, "Transfer cancelled");
-    for (const l of lines) await this.move(doc, { variantId: l.variantId }, t.from, l.qty, true);
+    for (const l of back) await this.move(doc, { variantId: l.variantId }, t.from, l.due, true);
     await this.db.q("UPDATE stock_transfers SET status = 'cancelled', receive_doc_id = $2 WHERE id = $1", [t.id, doc]);
-    return this.transfers({}).then((r) => r.find((x) => x.docId === docId)!);
+    return this.transferDetail(docId);
   }
 
   /** A transfer that already arrived is sent back: a new transfer in the opposite direction with the same items. */

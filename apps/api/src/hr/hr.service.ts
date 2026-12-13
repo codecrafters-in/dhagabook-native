@@ -3,7 +3,7 @@ import { istToday } from "../today";
 import { hashPassword, randomToken, verifyPassword } from "../auth/crypto";
 import { PaymentsService } from "../payments/payments.service";
 import type { Ctx } from "../sales/sales.service";
-import type { AttendanceGrid, DayLog, DayStatus, EmployeeList, EmployeeLog, EmployeeRow, LeaveRow, MyDay, PayrollView, PublicPunchPage, PunchPhoto, TodayRow } from "@dhagabook/shared";
+import type { AttendanceGrid, DayLog, DayStatus, EmployeeList, EmployeeLog, EmployeeRow, LeaveRow, MyDay, PayrollView, PublicPunchPage, PunchFound, PunchLinkInfo, PunchPhoto, TodayRow } from "@dhagabook/shared";
 import type { PUNCH_KINDS } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { insertRow, updateRow } from "../common/rows";
@@ -107,12 +107,12 @@ export class HrService {
               EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND $1::date BETWEEN l.from_date AND l.to_date) AS leave
        FROM employees e WHERE e.active ORDER BY e.name`, [day]);
     const ev = await this.db.q<{ employee_id: string; kind: string; at: Date }>("SELECT employee_id, kind, at FROM attendance_events WHERE day = $1::date ORDER BY at", [day]);
-    const ph = await this.db.q<{ employee_id: string; kind: string; photo: Buffer }>("SELECT employee_id, kind, photo FROM attendance_events WHERE day = $1::date AND kind IN ('in','out') AND photo IS NOT NULL ORDER BY at", [day]);
-    const face = (id: string, kind: string) => { const p = ph.filter((v) => v.employee_id === id && v.kind === kind).at(-1); return p ? `data:image/jpeg;base64,${p.photo.toString("base64")}` : null; };
+    const ph = await this.db.q<{ id: string; employee_id: string; kind: string }>("SELECT id, employee_id, kind FROM attendance_events WHERE day = $1::date AND kind IN ('in','out') AND photo IS NOT NULL ORDER BY at", [day]);
+    const face = (id: string, kind: string) => ph.filter((v) => v.employee_id === id && v.kind === kind).at(-1)?.id ?? null;
     const now = new Date();
     return emps.map((e) => {
       const x = this.summarize(ev.filter((v) => v.employee_id === e.id), now, e.fb);
-      return { id: e.id, name: e.name, mark: e.mark ?? "", status: e.leave || e.mark === "L" ? "leave" : x.status, inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin, hasLogin: e.has_login, shiftMin: e.sm, fixedBreakMin: e.fb, inPhoto: face(e.id, "in"), outPhoto: face(e.id, "out") };
+      return { id: e.id, name: e.name, mark: e.mark ?? "", status: e.leave || e.mark === "L" ? "leave" : x.status, inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin, hasLogin: e.has_login, shiftMin: e.sm, fixedBreakMin: e.fb, inPhotoId: face(e.id, "in"), outPhotoId: face(e.id, "out") };
     });
   }
 
@@ -155,19 +155,31 @@ export class HrService {
   }
 
   // ---------- the shop attendance link (PIN + selfie, no account) ----------
-  async getLink(): Promise<{ key: string | null }> { return { key: (await this.db.one<{ key: string }>("SELECT key FROM punch_links"))?.key ?? null }; }
-  /** Create the link, or replace it: the old link stops working at once. */
-  async newLink(teamId: string): Promise<{ key: string }> {
+  async getLink(): Promise<PunchLinkInfo> {
+    const r = await this.db.one<{ key: string; expiresAt: string | null }>("SELECT key, to_char(expires_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS \"expiresAt\" FROM punch_links");
+    return { key: r?.key ?? null, expiresAt: r?.expiresAt ?? null };
+  }
+  /** Create the link, or replace it: the old link stops working at once. `days` makes it end that many days from now (null = never). */
+  async newLink(teamId: string, days: number | null = null): Promise<{ key: string }> {
     const key = randomToken(24);
-    await this.db.q("INSERT INTO punch_links (team_id, key) VALUES ($1, $2) ON CONFLICT (team_id) DO UPDATE SET key = EXCLUDED.key, created_at = now()", [teamId, key]);
+    await this.db.q("INSERT INTO punch_links (team_id, key, expires_at) VALUES ($1, $2, CASE WHEN $3::int IS NULL THEN NULL ELSE now() + make_interval(days => $3::int) END) ON CONFLICT (team_id) DO UPDATE SET key = EXCLUDED.key, created_at = now(), expires_at = EXCLUDED.expires_at", [teamId, key, days]);
     return { key };
   }
   async stopLink() { await this.db.q("DELETE FROM punch_links"); }
   async setPin(id: string, pin: string) { await this.db.q("UPDATE employees SET pin_hash = $2, pin_failed = 0, pin_locked_until = NULL WHERE id = $1", [id, await hashPassword(pin)]); }
-  /** The page people open from the link: only names, nothing private. */
+  /** The page people open from the link: only the shop's name. The staff list is not shown to anyone who has the link. */
   async publicPage(): Promise<PublicPunchPage> {
     const t = await this.db.one<{ name: string }>("SELECT name FROM teams WHERE id = app_tid()");
-    return { team: t?.name ?? "", employees: await this.db.q<{ id: string; name: string; needsPin: boolean }>("SELECT id, name, pin_hash IS NOT NULL AS \"needsPin\" FROM employees WHERE active ORDER BY name") };
+    return { team: t?.name ?? "" };
+  }
+  /** Find the person by their phone number (the only thing the page asks before the PIN). Exactly one active person must have it. */
+  async findByPhone(phone: string): Promise<PunchFound | { error: string }> {
+    const digits = phone.replace(/\D/g, "");
+    if (digits.length < 6) return { error: "Enter the phone number you gave the shop" };
+    const rows = await this.db.q<{ id: string; name: string }>("SELECT id, name FROM employees WHERE active AND right(regexp_replace(phone, '\\D', '', 'g'), 10) = right($1, 10) AND regexp_replace(phone, '\\D', '', 'g') <> ''", [digits]);
+    if (rows.length === 0) return { error: "No one has that phone number. Check it, or ask your manager." };
+    if (rows.length > 1) return { error: "More than one person has that number. Ask your manager." };
+    return rows[0]!;
   }
   /** Check the PIN (five wrong tries lock that person for 15 minutes). Returns the reason instead of throwing, so the failed-try count is committed. */
   async checkPin(employeeId: string, pin: string | undefined): Promise<{ id: string; name: string } | { error: string }> {
@@ -184,8 +196,14 @@ export class HrService {
   }
   /** Selfies taken at a day's punches, for the owner to look at. */
   async photos(employeeId: string, day: string): Promise<PunchPhoto[]> {
-    const r = await this.db.q<{ kind: string; at: Date; photo: Buffer | null }>("SELECT kind, at, photo FROM attendance_events WHERE employee_id = $1 AND day = $2::date ORDER BY at", [employeeId, day]);
-    return r.map((x) => ({ kind: x.kind, t: HrService.hm(x.at)!, photo: x.photo ? `data:image/jpeg;base64,${x.photo.toString("base64")}` : null }));
+    const r = await this.db.q<{ id: string; kind: string; at: Date; has: boolean }>("SELECT id, kind, at, photo IS NOT NULL AS has FROM attendance_events WHERE employee_id = $1 AND day = $2::date ORDER BY at", [employeeId, day]);
+    return r.map((x) => ({ kind: x.kind, t: HrService.hm(x.at)!, photoId: x.has ? x.id : null }));
+  }
+  /** The selfie bytes for one punch (served as a JPEG to people who can view HR). */
+  async punchPhoto(eventId: string): Promise<Buffer> {
+    const r = await this.db.one<{ photo: Buffer | null }>("SELECT photo FROM attendance_events WHERE id = $1", [eventId]);
+    if (!r?.photo) throw new NotFoundException("No photo for this punch");
+    return r.photo;
   }
 
   /** Removing someone also removes their attendance and leave; a person who was ever paid salary stays in the books (mark them as left). */

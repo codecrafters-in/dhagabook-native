@@ -40,7 +40,7 @@ export default function PurchaseOrderView() {
 
   const open = (m: Mode) => {
     setError(undefined); key.current = crypto.randomUUID(); setMode(m === mode ? "" : m);
-    if (m === "receive") { setRecv({}); setScanMsg(undefined); setCode(""); }
+    if (m === "receive") { setRecv(Object.fromEntries(po!.lines.map((l) => [l.variantId, roundQty(l.qty - l.receivedQty)]))); setScanMsg(undefined); setCode(""); }
     window.scrollTo({ top: 0, behavior: "smooth" }); // the form opens at the top of the page; take the person there
   };
   async function run(f: () => Promise<unknown>) {
@@ -128,15 +128,8 @@ export default function PurchaseOrderView() {
           <Card title="Next steps">
             <div className="stack" style={{ gap: 10 }}>
               {po.status === "draft" && canEdit && <Btn busy={busy} onClick={() => void placeOrder()}>Place order</Btn>}
-              {canCreate && open_ && due && (
-                <>
-                  {godowns.length > 1 && <Sel label="Goods arrive in" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}
-                  <Input label="Vendor bill number (optional)" maxLength={60} value={billNo} onChange={(e) => setBillNo(e.target.value)} />
-                  {!po.billId && <Btn busy={busy} disabled={!godownId} onClick={() => run(async () => { await purchaseOrders.toBill(s.team.id, po.id, { godownId, vendorBillNo: billNo }, key.current); })}>Receive and make bill</Btn>}
-                  {canEdit && <Btn kind="secondary" busy={busy} disabled={!godownId} onClick={() => run(() => purchaseOrders.receive(s.team.id, po.id, { godownId, lines: po.lines.filter((l) => l.receivedQty < l.qty).map((l) => ({ variantId: l.variantId, qty: l.qty - l.receivedQty })) }, key.current))}>Receive all, bill later</Btn>}
-                </>)}
               {canCreate && (open_ || po.status === "received") && !due && unbilled && <Btn busy={busy} disabled={!godownId} onClick={() => run(async () => { await purchaseOrders.toBill(s.team.id, po.id, { godownId, vendorBillNo: billNo, lines: [] }, key.current); })}>Bill the goods received</Btn>}
-              {canEdit && open_ && <Btn kind="secondary" onClick={() => open("receive")}>Receive goods</Btn>}
+              {canEdit && open_ && due && <Btn onClick={() => open("receive")}>Receive goods</Btn>}
               {bill && bill.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(true)}>Pay vendor {rupee(bill.outstanding)}</Btn>}
               {bill && <LinkBtn kind="secondary" href={`/app/vendor-bills/${bill.id}`}>Open bill {bill.number}</LinkBtn>}
               {s.can("purchase", "delete") && po.status === "draft" && <Btn kind="danger" busy={busy} onClick={() => { if (window.confirm("Delete this draft? It was never sent, so nothing is kept.")) { setBusy(true); setError(undefined); purchaseOrders.removeDraft(s.team.id, po.id).then(() => router.push("/app/purchase-orders"), (e) => { fail(e); setBusy(false); }); } }}>Delete draft</Btn>}

@@ -377,14 +377,18 @@ export class PaymentsService {
   }
 
   // ---- bank statement matching ----
-  async bankEntries(accountId: string | undefined, open: boolean): Promise<BankEntry[]> {
+  async bankEntries(accountId: string | undefined, status: "open" | "matched" | "ignored" = "open"): Promise<BankEntry[]> {
     const rows = await this.db.q<BankEntry & { matchKind: string | null }>(
       `SELECT b.id, b.account_id AS "accountId", to_char(b.entry_date, 'YYYY-MM-DD') AS date, b.text, b.amount::float8 AS amount, b.match_kind IS NOT NULL AS matched, b.match_kind AS "matchKind",
               coalesce((SELECT p.number FROM payments p WHERE b.match_kind = 'payment' AND p.id = b.match_id), (SELECT e.category FROM expenses e WHERE b.match_kind = 'expense' AND e.id = b.match_id), '') AS "matchRef"
-       FROM bank_entries b WHERE ($1::uuid IS NULL OR b.account_id = $1) AND (NOT $2 OR b.match_kind IS NULL) ORDER BY b.entry_date DESC, b.created_at DESC LIMIT 200`, [accountId ?? null, open]);
+       FROM bank_entries b WHERE ($1::uuid IS NULL OR b.account_id = $1) AND (CASE $2::text
+              WHEN 'matched' THEN b.match_kind IS NOT NULL
+              WHEN 'ignored' THEN b.ignored_at IS NOT NULL
+              ELSE b.match_kind IS NULL AND b.ignored_at IS NULL END)
+       ORDER BY b.entry_date DESC, b.created_at DESC LIMIT 200`, [accountId ?? null, status]);
     for (const r of rows) {
       r.candidates = [];
-      if (r.matched) continue;
+      if (r.matched || status !== "open") continue;
       const pays = await this.db.q<{ id: string; ref: string }>(
         `SELECT p.id, p.number AS ref FROM payments p WHERE p.account_id = $1 AND p.status = 'confirmed' AND p.amount = abs($2::numeric) AND (p.kind = 'receipt') = ($2::numeric > 0)
            AND NOT EXISTS (SELECT 1 FROM bank_entries x WHERE x.match_kind = 'payment' AND x.match_id = p.id) AND abs(p.pay_date - $3::date) <= 7 ORDER BY abs(p.pay_date - $3::date) LIMIT 3`, [r.accountId, r.amount, r.date]);
@@ -406,15 +410,16 @@ export class PaymentsService {
       if (await this.db.one("SELECT 1 FROM bank_entries WHERE account_id = $1 AND entry_date = $2::date AND text = $3 AND amount = $4", [b.accountId, r.date, r.text, r.amount])) continue;
       await this.db.q("INSERT INTO bank_entries (team_id, book, account_id, entry_date, text, amount, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)", [ctx.teamId, acc.book, b.accountId, r.date, r.text, r.amount, ctx.userId]);
     }
-    return this.bankEntries(b.accountId, true);
+    return this.bankEntries(b.accountId, "open");
   }
 
   /** Match a statement line to a payment or expense already recorded, or record it now from a party or as an expense. */
   async matchBank(ctx: Ctx, id: string, m: { to: "payment" | "expense" | "party"; id?: string; partyId?: string; category?: string }): Promise<BankEntry[]> {
-    const e = await this.db.one<{ accountId: string; book: Book; date: string; text: string; amount: number; matched: boolean }>(
-      `SELECT account_id AS "accountId", book, to_char(entry_date, 'YYYY-MM-DD') AS date, text, amount::float8 AS amount, match_kind IS NOT NULL AS matched FROM bank_entries WHERE id = $1 FOR UPDATE`, [id]);
+    const e = await this.db.one<{ accountId: string; book: Book; date: string; text: string; amount: number; matched: boolean; ignored: boolean }>(
+      `SELECT account_id AS "accountId", book, to_char(entry_date, 'YYYY-MM-DD') AS date, text, amount::float8 AS amount, match_kind IS NOT NULL AS matched, ignored_at IS NOT NULL AS ignored FROM bank_entries WHERE id = $1 FOR UPDATE`, [id]);
     if (!e) throw new NotFoundException();
     if (e.matched) throw new ConflictException("Already matched");
+    if (e.ignored) throw new ConflictException("This line is ignored. Restore it first");
     let kind: "payment" | "expense", target: string;
     if (m.to === "party") {
       target = await this.make(ctx, undefined, { kind: e.amount > 0 ? "receipt" : "payment", mode: "bank", reference: e.text.slice(0, 60), partyId: m.partyId!, accountId: e.accountId, book: e.book, amount: Math.abs(e.amount), deduction: 0, date: e.date, note: "From bank statement" });
@@ -429,8 +434,29 @@ export class PaymentsService {
       if (!ok) throw new BadRequestException("That payment is not in this account");
       target = m.id!; kind = "payment";
     }
-    await this.db.q("UPDATE bank_entries SET match_kind = $2, match_id = $3, matched_at = now() WHERE id = $1", [id, kind, target]);
+    await this.db.q("UPDATE bank_entries SET match_kind = $2, match_id = $3, matched_at = now(), created_match = $4 WHERE id = $1", [id, kind, target, m.to !== "payment"]);
     await this.db.q(`INSERT INTO account_meta (team_id, account_id, book, last_matched_at) VALUES ($1,$2,$3,now()) ON CONFLICT (team_id, account_id) DO UPDATE SET last_matched_at = now()`, [ctx.teamId, e.accountId, e.book]);
-    return this.bankEntries(e.accountId, true);
+    return this.bankEntries(e.accountId, "open");
+  }
+
+  /** A line that is not a real bank entry (or is already dealt with elsewhere) is ignored; Restore puts it back in the open list. */
+  async ignoreBank(id: string, ignore: boolean): Promise<BankEntry[]> {
+    const e = await this.db.one<{ accountId: string; matched: boolean }>("SELECT account_id AS \"accountId\", match_kind IS NOT NULL AS matched FROM bank_entries WHERE id = $1 FOR UPDATE", [id]);
+    if (!e) throw new NotFoundException();
+    if (ignore && e.matched) throw new ConflictException("This line is matched. Undo the match first");
+    await this.db.q("UPDATE bank_entries SET ignored_at = CASE WHEN $2 THEN now() ELSE NULL END WHERE id = $1", [id, ignore]);
+    return this.bankEntries(e.accountId, "open");
+  }
+
+  /** Undo a match. A payment or expense that the match itself created is removed again (a payment is cancelled, with the reason kept); one that was only linked is left as it was. */
+  async unmatchBank(ctx: Ctx, id: string): Promise<BankEntry[]> {
+    const e = await this.db.one<{ accountId: string; kind: string | null; target: string | null; created: boolean }>(
+      'SELECT account_id AS "accountId", match_kind AS kind, match_id AS target, created_match AS created FROM bank_entries WHERE id = $1 FOR UPDATE', [id]);
+    if (!e) throw new NotFoundException();
+    if (!e.kind || !e.target) throw new ConflictException("This line is not matched");
+    await this.db.q("UPDATE bank_entries SET match_kind = NULL, match_id = NULL, matched_at = NULL, created_match = false WHERE id = $1", [id]);
+    if (e.created && e.kind === "expense") await this.deleteExpense(ctx, e.target);
+    if (e.created && e.kind === "payment") await this.cancel(ctx, e.target, "Bank match undone");
+    return this.bankEntries(e.accountId, "open");
   }
 }

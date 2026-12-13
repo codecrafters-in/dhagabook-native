@@ -76,7 +76,8 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLElement>("input,select,textarea,button:not([aria-label=Close])")?.focus();
+    // On a phone the first field would open the keyboard over the form, so focus only where there is room for a keyboard beside it.
+    if (window.matchMedia?.("(min-width: 701px)").matches) ref.current?.querySelector<HTMLElement>("input,select,textarea,button:not([aria-label=Close])")?.focus();
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("keydown", esc); prev?.focus(); };

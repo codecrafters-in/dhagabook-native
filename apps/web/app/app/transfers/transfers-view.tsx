@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { roundQty, type MasterItem, type TransferRow } from "@dhagabook/shared";
 import { ApiError, settings, stock } from "../../lib/api";
@@ -97,7 +98,7 @@ export function TransfersView({ openNew }: { openNew?: boolean }) {
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl min={760} head={[{ label: "Transfer" }, { label: "Date" }, { label: "From" }, { label: "To" }, { label: "Items", right: true }, { label: "Qty", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
         {!rows ? <SkelRows cols={8} /> : rows.length === 0 ? <tr><td colSpan={8}><Empty>No transfers here yet.</Empty></td></tr> : rows.map((r) => (
-          <tr key={r.id}><td className="b">{r.number}</td><td>{dmy(r.date)}</td><td>{r.from}</td><td>{r.to}</td><td className="r">{r.items}</td><td className="r">{qty(r.qty)}</td>
+          <tr key={r.id}><td className="b"><Link href={`/app/transfers/${r.docId}`}>{r.number}</Link></td><td>{dmy(r.date)}</td><td>{r.from}</td><td>{r.to}</td><td className="r">{r.items}</td><td className="r">{qty(r.qty)}</td>
             <td><Chip tone={r.status === "transit" ? "yellow" : r.status === "cancelled" ? "grey" : "green"}>{r.status === "transit" ? "On the way" : r.status === "cancelled" ? "Cancelled" : "Received"}</Chip></td>
             <td className="r">{r.status === "transit" && create ? <Btn kind="secondary" onClick={() => void stock.receiveTransfer(s.team.id, r.docId).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not receive."))}>Receive</Btn> : null}
               {r.status === "transit" && s.can("stock", "edit") ? <Btn kind="secondary" onClick={() => { if (window.confirm(`Cancel ${r.number}? The stock goes back to ${r.from}.`)) void stock.cancelTransfer(s.team.id, r.docId).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not cancel.")); }}>Cancel</Btn> : null}

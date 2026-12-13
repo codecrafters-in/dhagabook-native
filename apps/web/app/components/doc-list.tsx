@@ -25,7 +25,7 @@ export interface ListCfg {
 
 /** The list screen every sales and purchase document shares: tiles, tabs, search, filters, table, row menu. */
 /** The sales stages, one tap apart on every sales list (and on a phone, where the menu is three taps deep). */
-const SALES_NAV = [{ kind: "quotation", label: "Quotes", href: "/app/quotations" }, { kind: "order", label: "Orders", href: "/app/sales-orders" }, { kind: "invoice", label: "Invoices", href: "/app/invoices" }, { kind: "credit_note", label: "Returns", href: "/app/credit-notes" }, { kind: "pos", label: "POS", href: "/app/pos" }] as const;
+const SALES_NAV = [{ kind: "quotation", label: "Quotes", href: "/app/sales-docs?type=quote" }, { kind: "order", label: "Orders", href: "/app/sales-docs?type=order" }, { kind: "invoice", label: "Invoices", href: "/app/sales-docs?type=invoice" }, { kind: "credit_note", label: "Returns", href: "/app/credit-notes" }, { kind: "pos", label: "POS", href: "/app/pos" }] as const;
 export function DocList(props: { cfg: ListCfg; renderMenu: (d: SalesDocItem, reload: () => void) => ReactNode }) { return <Suspense><DocListInner {...props} /></Suspense>; }
 
 /** What each heading sorts by, picked from the heading's own name. Only the rows already loaded are re-ordered. */

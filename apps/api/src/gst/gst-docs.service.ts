@@ -8,7 +8,7 @@ import { uqc } from "./reports-gst.service";
 import { istToday } from "../today";
 
 const stateOf = (gstin: string, code: string | null, name = "") => { if (/^\d\d/.test(gstin)) return gstin.slice(0, 2); if (code && /^\d\d/.test(code)) return code.slice(0, 2); const k = Object.entries(GST_STATES).find(([, n]) => n.toLowerCase() === name.trim().toLowerCase()); return k ? k[0] : ""; };
-interface W { id: string; doc_id: string; status: EWayBillRow["status"]; bill_no: string; eway_date: string | null; valid_till: string | null; doc_type: "INV" | "BIL"; sub_type: 1 | 3 | 9; ship_from: EWayAddr | null; ship_to: EWayAddr | null; transporter_id: string | null; mode: EWayBillDetail["mode"]; vehicle_type: "R" | "O"; vehicle_no: string; distance_km: number; trans_doc_no: string; trans_doc_date: string | null; cancel_reason: number | null; cancel_remarks: string;
+interface W { lr_no: string; bales: number; freight_terms: string; id: string; doc_id: string; status: EWayBillRow["status"]; bill_no: string; eway_date: string | null; valid_till: string | null; doc_type: "INV" | "BIL"; sub_type: 1 | 3 | 9; ship_from: EWayAddr | null; ship_to: EWayAddr | null; transporter_id: string | null; mode: EWayBillDetail["mode"]; vehicle_type: "R" | "O"; vehicle_no: string; distance_km: number; trans_doc_no: string; trans_doc_date: string | null; cancel_reason: number | null; cancel_remarks: string;
   number: string; date: string; dstatus: string; total: number; cgst: number; sgst: number; igst: number; round_off: number; place: string | null; pid: string; pname: string; pgstin: string; pstate: string | null; paddr: string; pcity: string; ppin: string; pdeliv: string; tname: string; tgstin: string }
 interface L { doc_id: string; name: string; design: string; hsn: string; unit: string; ucode: string; qty: number; taxable: number; tax_pct: number }
 const PENDING = "Only a pending e-way bill can be changed.";
@@ -156,7 +156,7 @@ export class GstDocsService {
   }
 
   private async ctxs(ids: string[]) {
-    const ws = await this.db.q<W>(`SELECT w.id, w.doc_id, w.status, w.bill_no, to_char(w.eway_date, 'YYYY-MM-DD') AS eway_date, to_char(w.valid_till AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS valid_till, w.doc_type, w.sub_type, w.ship_from, w.ship_to, w.transporter_id, w.mode, w.vehicle_type, w.vehicle_no, w.distance_km,
+    const ws = await this.db.q<W>(`SELECT d.lr_no, d.bales::int AS bales, d.freight_terms, w.id, w.doc_id, w.status, w.bill_no, to_char(w.eway_date, 'YYYY-MM-DD') AS eway_date, to_char(w.valid_till AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS valid_till, w.doc_type, w.sub_type, w.ship_from, w.ship_to, w.transporter_id, w.mode, w.vehicle_type, w.vehicle_no, w.distance_km,
         w.trans_doc_no, to_char(w.trans_doc_date, 'YYYY-MM-DD') AS trans_doc_date, w.cancel_reason, w.cancel_remarks,
         d.number, to_char(d.doc_date, 'YYYY-MM-DD') AS date, d.status AS dstatus, d.total::float8 AS total, d.cgst::float8 AS cgst, d.sgst::float8 AS sgst, d.igst::float8 AS igst, d.round_off::float8 AS round_off, d.place_of_supply AS place,
         p.id AS pid, p.name AS pname, p.gstin AS pgstin, p.state_code AS pstate, p.address AS paddr, p.city AS pcity, p.pincode AS ppin, p.delivery_address AS pdeliv, coalesce(t.name, '') AS tname, coalesce(t.gstin, '') AS tgstin
@@ -190,7 +190,7 @@ export class GstDocsService {
     const history = await this.db.q<EWayEvent>(`SELECT id, kind, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at, vehicle_no AS "vehicleNo", reason, remarks, from_place AS "fromPlace", distance_km AS "distanceKm",
         to_char(valid_till AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "validTill" FROM eway_bill_events WHERE eway_id = $1 ORDER BY created_at, id`, [id]);
     return {
-      history, fromPlace: i.shipFrom.place, id: w.id, status: w.status, billNo: w.bill_no, ewayDate: w.eway_date, validTill: w.valid_till, docId: w.doc_id, invoice: w.number, invoiceDate: w.date, total: w.total, partyId: w.pid, party: w.pname,
+      history, fromPlace: i.shipFrom.place, lrNo: w.lr_no, bales: w.bales, freightTerms: w.freight_terms, id: w.id, status: w.status, billNo: w.bill_no, ewayDate: w.eway_date, validTill: w.valid_till, docId: w.doc_id, invoice: w.number, invoiceDate: w.date, total: w.total, partyId: w.pid, party: w.pname,
       docType: w.doc_type, subType: w.sub_type, billFrom: i.billFrom, billTo: i.billTo, shipFrom: i.shipFrom, shipTo: i.shipTo, shipFromSet: i.shipFromSet, shipToSet: i.shipToSet,
       transporterId: w.transporter_id, transporter: w.tname, transporterGstin: w.tgstin, mode: w.mode, vehicleType: w.vehicle_type, vehicleNo: w.vehicle_no, distanceKm: w.distance_km, transDocNo: w.trans_doc_no, transDocDate: w.trans_doc_date,
       cancelReason: w.cancel_reason, cancelRemarks: w.cancel_remarks, issues: w.status === "draft" ? ewayChecks(i) : [], partA: ewayPartA(i),

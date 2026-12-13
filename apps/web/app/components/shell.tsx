@@ -20,7 +20,7 @@ const MENU: Group[] = [
   { id: "me", label: "My attendance", icon: "staff", href: "/app/my-attendance" },
   { id: "home", label: "Home", icon: "home", href: "/app" },
   { id: "sales", label: "Sales", icon: "receipt", mod: "sales", items: [
-    { href: "/app/quotations", label: "Quotations" }, { href: "/app/sales-orders", label: "Sales orders" }, { href: "/app/invoices", label: "Invoices" },
+    { href: "/app/sales-docs?type=quote", label: "Quotations" }, { href: "/app/sales-docs?type=order", label: "Sales orders" }, { href: "/app/sales-docs?type=invoice", label: "Invoices" },
     { href: "/app/challans", label: "Delivery challans" }, { href: "/app/credit-notes", label: "Credit notes" }, { href: "/app/pos", label: "Point of sale" }] },
   { id: "purchase", label: "Purchase", icon: "cart", mod: "purchase", items: [
     { href: "/app/purchase-orders", label: "Purchase orders" }, { href: "/app/vendor-bills", label: "Vendor bills" }, { href: "/app/debit-notes", label: "Debit notes" }] },
@@ -40,7 +40,7 @@ const MENU: Group[] = [
     { href: "/app/production-plan", label: "Production plan" }, { href: "/app/bom", label: "Bill of materials" }, { href: "/app/job-work", label: "Job work" }] },
   { id: "hr", label: "Staff and payroll", icon: "staff", opt: "staff", items: [
     { href: "/app/employees", label: "Employees" }, { href: "/app/attendance", label: "Attendance" }, { href: "/app/leave", label: "Leave" }, { href: "/app/payroll", label: "Payroll" }] },
-  { id: "crm", label: "Leads", icon: "target", opt: "crm", items: [{ href: "/app/leads", label: "Leads" }] },
+  { id: "crm", label: "Enquiries", icon: "target", opt: "crm", items: [{ href: "/app/followups?tab=enquiries", label: "Enquiries" }] },
   { id: "wa", label: "WhatsApp", icon: "chat", items: [{ href: "/app/whatsapp/chats", label: "Chats" }, { href: "/app/whatsapp/share", label: "Send designs" }, { href: "/app/whatsapp/broadcast", label: "Broadcasts" }, { href: "/app/whatsapp/automation", label: "Automatic messages" }, { href: "/app/whatsapp/log", label: "Message log" }, { href: "/app/whatsapp/templates", label: "Templates" }, { href: "/app/whatsapp/connection", label: "Number and limits" }] },
   { id: "reports", label: "Reports", icon: "chart", mod: "reports", href: "/app/reports" },
   { id: "settings", label: "Settings", icon: "settings", href: "/app/settings" },
@@ -103,7 +103,7 @@ export function BottomNav({ path, session, onMore, moreOpen }: { path: string; s
   if (session.team.role === "employee") return null;
   const tabs: { href: string; label: string; icon: IconName; also?: string[]; mod?: Module }[] = [
     { href: "/app", label: "Home", icon: "home" },
-    { href: "/app/invoices", label: "Sales", icon: "receipt", mod: "sales", also: ["/app/quotations", "/app/sales-orders", "/app/challans", "/app/credit-notes", "/app/pos"] },
+    { href: "/app/sales-docs?type=invoice", label: "Sales", icon: "receipt", mod: "sales", also: ["/app/sales-docs", "/app/quotations", "/app/sales-orders", "/app/invoices", "/app/challans", "/app/credit-notes", "/app/pos"] },
     { href: "/app/customers", label: "Parties", icon: "users", mod: "parties", also: ["/app/vendors", "/app/parties", "/app/agents"] },
     { href: "/app/products", label: "Items", icon: "box", mod: "products", also: ["/app/stock", "/app/transfers", "/app/stock-count"] },
   ];

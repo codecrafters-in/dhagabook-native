@@ -2,10 +2,10 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { GST_STATES, whatsappLink, type ItemBought, type JobWorkRow, type OpenBill, type LedgerRow, type PartyDetail, type PaymentItem } from "@dhagabook/shared";
+import { GST_STATES, whatsappLink, type ItemBought, type JobWorkRow, type OpenBill, type LedgerRow, type PartyDetail, type PaymentItem, type SalesDocItem } from "@dhagabook/shared";
 import { crm, production } from "../../../lib/ext-api";
 import { ApiError, catalog, parties, payments, sales, settings } from "../../../lib/api";
-import { Area, Btn, Card, Empty, Ico, Kpi, LinkBtn, PageHead, Seg, TabsBar, Tbl } from "../../../components/ds";
+import { Area, Btn, Card, Chip, Empty, Ico, Kpi, LinkBtn, PageHead, Seg, TabsBar, Tbl } from "../../../components/ds";
 import { useSession } from "../../session";
 import { Attachments } from "../../../components/attachments";
 import { longDate, rupee } from "../_c/fmt";
@@ -29,6 +29,7 @@ export default function PartyPage() {
   const [p, setP] = useState<PartyDetail | null>(null), [error, setError] = useState<string>(), [askDel, setAskDel] = useState(false);
   const [tab, setTab] = useState("ledger"), [book, setBook] = useState<"gst" | "ch">("gst");
   const [led, setLed] = useState<{ rows: LedgerRow[]; closing: number } | null>(null), [pays, setPays] = useState<PaymentItem[] | null>(null), [items, setItems] = useState<ItemBought[] | null>(null);
+  const [invs, setInvs] = useState<SalesDocItem[] | null>(null);
   const [notes, setNotes] = useState(""), [msg, setMsg] = useState<string>(), [open, setOpen] = useState<OpenBill[]>([]);
   const load = useCallback(() => parties.get(s.team.id, id).then((x) => { setP(x); setNotes(x.notes); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load.")), [s.team.id, id]);
   useEffect(() => { void load(); }, [load]);
@@ -53,6 +54,17 @@ export default function PartyPage() {
   useEffect(() => { if (s.can("payments", "view")) void payments.openBills(s.team.id, id, "gst", p?.kinds.includes("customer") || !p?.kinds.includes("vendor") ? "receipt" : "payment").then(setOpen, () => setOpen([])); }, [s.team.id, id, p?.kinds, s]);
   const loadLedger = useCallback(() => { if (canPay) payments.ledger(s.team.id, id, book).then(setLed, () => setLed({ rows: [], closing: 0 })); }, [s.team.id, id, book, canPay]);
   useEffect(() => { loadLedger(); }, [loadLedger]);
+  // Sales invoices of this party with paid, balance and due date (the ledger only shows the entries).
+  useEffect(() => {
+    if (tab !== "invoices") return;
+    let cursor: string | null = null, all: SalesDocItem[] = [], pages = 0;
+    const go = async (): Promise<void> => {
+      const page = await sales.list(s.team.id, { kind: "invoice", partyId: id, cursor: cursor ?? undefined });
+      all = all.concat(page.items); cursor = page.nextCursor; pages += 1;
+      if (cursor && pages < 20) return go();
+    };
+    void go().then(() => setInvs(all), () => setInvs([]));
+  }, [tab, s.team.id, id]);
   useEffect(() => { if (tab === "payments" && canPay) payments.list(s.team.id, { partyId: id }).then((x) => setPays(x.items), () => setPays([])); if (tab === "items") parties.itemsBought(s.team.id, id).then(setItems, () => setItems([])); }, [tab, s.team.id, id, canPay]);
   if (!p) return <Card><p className="err" role="alert">{error}</p><div className="skel" style={{ height: 120 }} aria-busy="true" /></Card>;
   const isVend = p.kinds.includes("vendor"), vendor = isVend && (!p.kinds.includes("customer") || asVendor), dual = isVend && p.kinds.includes("customer") && !asVendor;
@@ -69,7 +81,6 @@ export default function PartyPage() {
   const used = isCust ? Math.max(0, closing !== null && book === "gst" ? closing : p.owes) : 0;
   const left = p.creditLimit > 0 ? p.creditLimit - used : null;
   const statement = dual ? `${p.name}: ${net >= 0 ? "balance" : "you owe"} ${rupee(Math.abs(net))} net as on ${longDate(todayIso())}.` : `${p.name}: balance ${rupee(owes)} as on ${longDate(todayIso())}.`;
-  const invoices = (led?.rows ?? []).filter((x) => x.kind === "invoice" || x.kind === "bill" || x.kind === "credit_note" || x.kind === "debit_note");
   const list = open.slice(0, 15).map((b) => `${b.ref} (${longDate(b.date)}${b.due ? `, due ${longDate(b.due)}` : ""}): ${rupee(b.outstanding)}`);
   const pay = upi && !vendor && owes > 0 ? `\nPay by UPI to ${upi.id}: upi://pay?pa=${encodeURIComponent(upi.id)}&pn=${encodeURIComponent(upi.name)}&am=${owes.toFixed(2)}&cu=INR` : "";
   const full = (list.length ? `${statement}\nOpen bills:\n${list.join("\n")}${open.length > list.length ? `\n...and ${open.length - list.length} more` : ""}` : statement) + pay;
@@ -123,8 +134,8 @@ export default function PartyPage() {
               {msg && <p className="ok" role="status">{msg}</p>}
             </>
           ))}
-          {tab === "invoices" && (invoices.length === 0 ? <Empty>No invoices yet.</Empty> : <Tbl cards min={420} head={[{ label: "Date" }, { label: "Number" }, { label: "Amount", right: true }]}>{invoices.map((x, i) => <tr key={i}><td>{longDate(x.date)}</td><td><RowLink r={x}>{x.ref}</RowLink></td><td className="r">{rupee(x.debit || x.credit)}</td></tr>)}</Tbl>)}
-          {tab === "payments" && (!pays ? <div className="skel" style={{ height: 80 }} aria-busy="true" /> : pays.length === 0 ? <Empty>No payments yet.</Empty> : <Tbl cards min={420} head={[{ label: "Date" }, { label: "Number" }, { label: "Amount", right: true }]}>{pays.map((x) => <tr key={x.id}><td>{longDate(x.date)}</td><td><Link href={`/app/payments/${x.id}`}>{x.number}</Link></td><td className="r">{rupee(x.amount)}</td></tr>)}</Tbl>)}
+          {tab === "invoices" && (!invs ? <div className="skel" style={{ height: 80 }} aria-busy="true" /> : invs.length === 0 ? <Empty>No invoices yet.</Empty> : <Tbl cards min={560} head={[{ label: "Date" }, { label: "Number" }, { label: "Due" }, { label: "Amount", right: true }, { label: "Balance", right: true }, { label: "Status" }]}>{invs.map((x) => { const st = invStatus(x); return <tr key={x.id}><td>{longDate(x.date)}</td><td><Link className="num" href={`/app/invoices/${x.id}`}>{x.number}</Link></td><td>{x.dueDate ? longDate(x.dueDate) : ""}</td><td className="r">{rupee(x.total)}</td><td className="r">{rupee(Math.max(0, x.outstanding))}</td><td><Chip tone={st.tone}>{st.label}</Chip></td></tr>; })}</Tbl>)}
+          {tab === "payments" && (!pays ? <div className="skel" style={{ height: 80 }} aria-busy="true" /> : pays.length === 0 ? <Empty>No payments yet.</Empty> : <Tbl cards min={560} head={[{ label: "Date" }, { label: "Number" }, { label: "Mode" }, { label: "Against" }, { label: "Amount", right: true }, { label: "Status" }]}>{pays.map((x) => <tr key={x.id}><td>{longDate(x.date)}</td><td><Link className="num" href={`/app/payments/${x.id}`}>{x.number}</Link></td><td>{x.mode}</td><td>{x.againstDocs && x.againstDocs.length ? x.againstDocs.map((d, i) => <span key={d.id}>{i > 0 ? ", " : ""}<Link href={`/app/invoices/${d.id}`}>{d.ref}</Link></span>) : (x.against || "On account")}</td><td className="r">{rupee(x.amount)}</td><td>{x.status === "confirmed" ? "Done" : x.chequeStatus ?? x.status}</td></tr>)}</Tbl>)}
           {tab === "orders" && (!ords ? <div className="skel" style={{ height: 80 }} aria-busy="true" /> : ords.length === 0 ? <Empty>No orders or quotations yet.</Empty> : <Tbl cards min={420} head={[{ label: "Date" }, { label: "Document" }, { label: "Status" }, { label: "Amount", right: true }]}>{ords.map((x) => <tr key={x.id}><td>{longDate(x.date)}</td><td><Link className="num" href={`/app/${x.kind === "order" ? "sales-orders" : "quotations"}/${x.id}`}>{x.kind === "order" ? "Order" : "Quote"} {x.number}</Link></td><td>{x.status === "converted" ? "Order made" : x.status === "invoiced" ? "Invoiced" : x.status === "confirmed" ? "Open" : x.status}</td><td className="r">{rupee(x.total)}</td></tr>)}</Tbl>)}
           {tab === "shipments" && (!ships ? <div className="skel" style={{ height: 80 }} aria-busy="true" /> : ships.length === 0 ? <Empty>No goods sent with this transporter yet.</Empty> : <Tbl cards min={420} head={[{ label: "Date" }, { label: "Invoice" }, { label: "Customer" }, { label: "LR no" }]}>{ships.map((x) => <tr key={x.id}><td>{longDate(x.date)}</td><td><Link className="num" href={`/app/invoices/${x.id}`}>{x.number}</Link></td><td>{x.partyName}</td><td>{x.lrNo}</td></tr>)}</Tbl>)}
           {tab === "places" && <PartyPlaces partyId={id} canEdit={edit} />}
@@ -142,3 +153,10 @@ export default function PartyPage() {
   );
 }
 const stateNameOf = (c: string | null) => (c ? GST_STATES[c] ?? "" : "");
+/** Paid, part paid, overdue or unpaid, for an invoice row. */
+const invStatus = (x: SalesDocItem): { label: string; tone: "green" | "yellow" | "red" | "grey" } => {
+  if (x.status === "cancelled") return { label: "Cancelled", tone: "grey" };
+  if (x.outstanding <= 0) return { label: "Paid", tone: "green" };
+  if (x.dueDate && x.dueDate < todayIso()) return { label: "Overdue", tone: "red" };
+  return x.paid > 0 ? { label: "Part paid", tone: "yellow" } : { label: "Unpaid", tone: "yellow" };
+};

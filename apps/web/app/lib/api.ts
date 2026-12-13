@@ -2,7 +2,7 @@ import type { ChallanDoc, ChallanInput, ChallanRow, Prefs } from "@dhagabook/sha
 import type { DeleteBlocker, PendingInvite, ProfitLoss, Register, UndoPlan, DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 import type { BooksState, WhatsappUsage, WhatsappLog, WhatsappHealth, WhatsappAudienceEstimate, WhatsappBroadcast, WhatsappBroadcastDetail, AutoEvent, WhatsappAutoRule, WhatsappAutoRun, WhatsappAutoState, WhatsappConversation, WhatsappStatus, WhatsappTemplate, WhatsappThread } from "@dhagabook/shared";
-import type { Gstr2bResult, Gstr2bRow, TransferItem, StockMoveRow, ProductMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferRow } from "@dhagabook/shared";
+import type { Gstr2bResult, Gstr2bRow, TransferItem, StockMoveRow, ProductMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferDetail, TransferRow } from "@dhagabook/shared";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const KEY = "dhagabook.tokens";
@@ -85,6 +85,16 @@ export async function api<T = void>(path: string, opts: { method?: string; body?
   let r = await raw(path, init, t.accessToken, opts.headers);
   if (r.status === 401 && (t = await refresh())) r = await raw(path, init, t.accessToken, opts.headers);
   return parse<T>(r);
+}
+
+/** Load a photo that needs the bearer token (an img tag cannot send it) and return a local object URL. */
+export async function imageUrl(path: string): Promise<string> {
+  let t = tokens.get();
+  if (!t) throw new ApiError(401, "Please sign in");
+  let r = await raw(path, { method: "GET" }, t.accessToken);
+  if (r.status === 401 && (t = await refresh())) r = await raw(path, { method: "GET" }, t.accessToken);
+  if (!r.ok) throw new ApiError(r.status, "Could not load the photo");
+  return URL.createObjectURL(await r.blob());
 }
 
 export const auth = {
@@ -252,7 +262,7 @@ export const parties = {
   ageing: (tid: string, type: string, book: string, asOf: string, f: { partyId?: string; agentId?: string } = {}) => api<AgeingRow[]>(`/teams/${tid}/reports/ageing?type=${type}&book=${book}&asOf=${asOf}${f.partyId ? `&partyId=${f.partyId}` : ""}${f.agentId ? `&agentId=${f.agentId}` : ""}`, { auth: true }),
   kindSummary: (tid: string, kind: string) => api<PartySummary>(`/teams/${tid}/parties/summary?kind=${kind}`, { auth: true }),
   itemsBought: (tid: string, id: string) => api<ItemBought[]>(`/teams/${tid}/parties/${id}/items-bought`, { auth: true }),
-  accounts: (tid: string) => api<AccountInfo[]>(`/teams/${tid}/accounts`, { auth: true }),
+  accounts: (tid: string, archived = false) => api<AccountInfo[]>(`/teams/${tid}/accounts${archived ? "?archived=1" : ""}`, { auth: true }),
   createAccount: (tid: string, body: Record<string, unknown>) => api<AccountInfo[]>(`/teams/${tid}/accounts`, { body, auth: true }),
   updateAccount: (tid: string, id: string, body: Record<string, unknown>) => api<AccountInfo[]>(`/teams/${tid}/accounts/${id}`, { method: "PATCH", body, auth: true }),
   removeAccount: (tid: string, id: string) => api(`/teams/${tid}/accounts/${id}`, { method: "DELETE", auth: true }),
@@ -289,6 +299,8 @@ export const stock = {
   cancelTransfer: (tid: string, docId: string) => api<TransferRow>(`/teams/${tid}/stock/transfers/${docId}/cancel`, { method: "POST", body: {}, auth: true }),
   reverseTransfer: (tid: string, docId: string) => api<unknown>(`/teams/${tid}/stock/transfers/${docId}/reverse`, { method: "POST", body: {}, auth: true }),
   receiveTransfer: (tid: string, docId: string) => api<TransferRow>(`/teams/${tid}/stock/transfers/${docId}/receive`, { method: "POST", body: {}, auth: true }),
+  transferDetail: (tid: string, docId: string) => api<TransferDetail>(`/teams/${tid}/stock/transfers/${docId}`, { auth: true }),
+  receiveTransferLines: (tid: string, docId: string, lines: { variantId: string; qty: number }[]) => api<TransferDetail>(`/teams/${tid}/stock/transfers/${docId}/receive`, { method: "POST", body: { lines }, auth: true }),
   rolls: (tid: string, f: { kind?: string; godownId?: string; productId?: string; free?: boolean; q?: string }) => {
     const qs = new URLSearchParams(Object.entries({ ...f, free: f.free ? "1" : "" }).filter(([, v]) => v) as [string, string][]);
     return api<RollRow[]>(`/teams/${tid}/rolls?${qs}`, { auth: true });
@@ -369,7 +381,7 @@ export const sales = {
   updateDoc: (tid: string, id: string, body: Record<string, unknown>) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}`, { method: "PUT", body, auth: true }),
   invoice: (tid: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/invoices`, { body, auth: true, headers: idem(key) }),
   bill: (tid: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/purchase/bills`, { body, auth: true, headers: idem(key) }),
-  dispatch: (tid: string, id: string, body: { transporterId: string | null; lrNo: string; vehicleNo: string; dispatchedOn: string | null; note?: string }) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/dispatch`, { method: "PUT", body, auth: true }),
+  dispatch: (tid: string, id: string, body: { transporterId: string | null; lrNo: string; vehicleNo: string; dispatchedOn: string | null; note?: string; bales?: number; freightTerms?: string }) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/dispatch`, { method: "PUT", body, auth: true }),
   convert: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/convert`, { body, auth: true, headers: idem(key) }),
   fulfil: (tid: string, id: string, status: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/fulfil`, { body: { status }, auth: true }),
   cancel: (tid: string, id: string, reason: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/cancel`, { body: { reason }, auth: true }),
@@ -404,7 +416,9 @@ export const payments = {
   deleteTransfer: (tid: string, id: string) => api<AccountBalance[]>(`/teams/${tid}/account-transfers/${id}`, { method: "DELETE", auth: true }),
   deleteExpense: (tid: string, id: string) => api(`/teams/${tid}/expenses/${id}`, { method: "DELETE", auth: true }),
   setMeta: (tid: string, id: string, body: { last4: string; note: string }) => api<AccountBalance[]>(`/teams/${tid}/accounts/${id}/meta`, { method: "PUT", body, auth: true }),
-  bankEntries: (tid: string, accountId?: string) => api<BankEntry[]>(`/teams/${tid}/bank-entries${accountId ? `?accountId=${accountId}` : ""}`, { auth: true }),
+  bankEntries: (tid: string, accountId?: string, status: "open" | "matched" | "ignored" = "open") => api<BankEntry[]>(`/teams/${tid}/bank-entries?${new URLSearchParams({ ...(accountId ? { accountId } : {}), status }).toString()}`, { auth: true }),
+  ignoreBank: (tid: string, id: string, ignored: boolean) => api<BankEntry[]>(`/teams/${tid}/bank-entries/${id}/ignore`, { body: { ignored }, auth: true }),
+  unmatchBank: (tid: string, id: string) => api<BankEntry[]>(`/teams/${tid}/bank-entries/${id}/unmatch`, { body: {}, auth: true }),
   importBank: (tid: string, body: { accountId: string; rows: { date: string; text: string; amount: number }[] }) => api<BankEntry[]>(`/teams/${tid}/bank-entries/import`, { body, auth: true }),
   matchBank: (tid: string, id: string, body: Record<string, unknown>) => api<BankEntry[]>(`/teams/${tid}/bank-entries/${id}/match`, { body, auth: true }),
   dayEntries: (tid: string, from: string, to: string, book: string) => api<DayEntries>(`/teams/${tid}/reports/day-book?from=${from}&to=${to}${book ? `&book=${book}` : ""}`, { auth: true }),

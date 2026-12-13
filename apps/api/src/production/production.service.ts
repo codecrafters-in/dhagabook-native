@@ -6,6 +6,7 @@ import { StockService } from "../stock/stock.service";
 import { UNIT_SQL } from "../common/unit-sql";
 import { insertRow, nextNumber, updateRow } from "../common/rows";
 import { istToday } from "../today";
+import { CompanyService } from "../settings/company.service";
 
 /** A job may come back up to 2% over what went out (measuring tolerance); more than that is a typing slip. */
 const OVER = 1.02;
@@ -16,7 +17,7 @@ const VARIANT = (col: string) => `(SELECT p.name || ', ' || concat_ws(' ', c.nam
 
 @Injectable()
 export class ProductionService {
-  constructor(private readonly db: Db, private readonly stock: StockService, private readonly audit: AuditService) {}
+  constructor(private readonly db: Db, private readonly stock: StockService, private readonly audit: AuditService, private readonly company: CompanyService) {}
 
   private async variant(id: string | null | undefined) { if (id && !(await this.db.one("SELECT 1 FROM product_variants WHERE id = $1", [id]))) throw new BadRequestException("Unknown product variant"); }
   private async godown(id: string | null | undefined) { if (id && !(await this.db.one("SELECT 1 FROM godowns WHERE id = $1 AND NOT archived", [id]))) throw new BadRequestException("Unknown or archived godown"); }
@@ -44,7 +45,7 @@ export class ProductionService {
     const r = await this.db.q<Omit<JobWorkRow, "status" | "balanceM"> & { cancelled: boolean }>(`SELECT j.id, j.number, j.party_id AS "partyId", p.name AS party, j.work_type AS "workType", j.sent_m::float8 AS "sentM", j.received_m::float8 AS "receivedM", to_char(j.due_date, 'YYYY-MM-DD') AS "dueDate", j.note, to_char(j.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS date,
         j.godown_id AS "godownId", j.material_variant_id AS "materialVariantId", j.output_variant_id AS "outputVariantId", coalesce(${VARIANT("j.material_variant_id")}, '') AS "materialLabel", coalesce((SELECT ${UNIT_SQL} FROM product_variants mv JOIN products mp ON mp.id = mv.product_id LEFT JOIN units u ON u.id = mp.unit_id WHERE mv.id = j.material_variant_id), 'm') AS "materialUnit", coalesce(${VARIANT("j.output_variant_id")}, '') AS "outputLabel",
         coalesce((SELECT ${UNIT_SQL} FROM product_variants ov JOIN products op ON op.id = ov.product_id LEFT JOIN units u ON u.id = op.unit_id WHERE ov.id = j.output_variant_id), 'pcs') AS "outputUnit",
-        coalesce((SELECT sum(x.returned_qty) FROM job_work_receipts x WHERE x.job_work_id = j.id), 0)::float8 AS "returnedQty", j.vehicle_no AS "vehicleNo",
+        coalesce((SELECT sum(x.returned_qty) FROM job_work_receipts x WHERE x.job_work_id = j.id), 0)::float8 AS "returnedQty", j.vehicle_no AS "vehicleNo", coalesce(j.challan_no, '') AS "challanNo", j.extra_items AS "extraItems",
         coalesce((SELECT mp.hsn FROM product_variants mv JOIN products mp ON mp.id = mv.product_id WHERE mv.id = j.material_variant_id), '') AS hsn,
         coalesce((SELECT mp.cost * j.issued_qty FROM product_variants mv JOIN products mp ON mp.id = mv.product_id WHERE mv.id = j.material_variant_id), 0)::float8 AS value,
         j.issued_qty::float8 AS "issuedQty", j.wastage_m::float8 AS "wastageM", j.job_charge::float8 AS "jobCharge", j.cancel_reason AS "cancelReason", j.cancelled_at IS NOT NULL AS cancelled,
@@ -62,8 +63,10 @@ export class ProductionService {
     const linked = !!b.materialVariantId;
     if (linked && b.receivedM > 0) throw new BadRequestException("Send first, then record what comes back with Receive");
     const number = await nextNumber(this.db, "job_works", "JW", teamId);
+    // The challan that goes with the goods takes the next number of the Challan series (Rule 55), not the job number.
+    const challanNo = await this.company.next("challan", "gst");
     const issued = linked ? units(b.sentM) : 0, godown = linked ? b.godownId ?? await this.defaultGodown(b.materialVariantId) : b.godownId ?? null;
-    const id = await insertRow(this.db, "job_works", teamId, { ...b, godownId: godown, number, createdBy: userId, issuedQty: issued });
+    const id = await insertRow(this.db, "job_works", teamId, { ...b, godownId: godown, number, challanNo, createdBy: userId, issuedQty: issued });
     if (linked) {
       const doc = await this.stock.postMoves("job_work", userId, godown!, [{ variantId: b.materialVariantId!, qty: -issued }], `Sent to job worker, ${number}`);
       await this.db.q("UPDATE job_works SET issue_doc_id = $2 WHERE id = $1", [id, doc]);

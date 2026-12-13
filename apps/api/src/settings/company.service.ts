@@ -9,6 +9,9 @@ const DEFAULT_SERIES: Record<string, { pattern: string; resetFy: boolean }> = Ob
 const COMPANY_SELECT = `legal_name AS "legalName", gstin, address, city, state, pincode, phone, email, fy_start_month AS "fyStartMonth", trade_name AS "tradeName", pan,
   bank_name AS "bankName", bank_holder AS "bankHolder", bank_account AS "bankAccount", bank_ifsc AS "bankIfsc", upi_id AS "upiId", coalesce(to_char(books_locked_till, 'YYYY-MM-DD'), '') AS "booksLockedTill"`;
 
+/** The three sales documents that share one numbering setting. */
+const SALES_SERIES = ["quotation", "order", "invoice"];
+
 @Injectable()
 export class CompanyService {
   constructor(private readonly db: Db) {}
@@ -81,6 +84,10 @@ export class CompanyService {
       await this.db.q("UPDATE numbering_series SET counter = $2, fy = $3 WHERE id = $1", [id, p.next - 1, fy]);
     }
     await this.db.q("UPDATE numbering_series SET pattern = coalesce($2, pattern), reset_fy = coalesce($3, reset_fy) WHERE id = $1", [id, p.pattern ?? null, p.resetFy ?? null]);
+    // Quotes, orders and invoices are one setting: the prefix and the yearly restart are shared, while each keeps its own count.
+    const me = await this.db.one<{ docType: string; book: string }>('SELECT doc_type AS "docType", book FROM numbering_series WHERE id = $1', [id]);
+    if (me && me.book === "gst" && SALES_SERIES.includes(me.docType) && (p.pattern !== undefined || p.resetFy !== undefined))
+      await this.db.q("UPDATE numbering_series SET pattern = coalesce($2, pattern), reset_fy = coalesce($3, reset_fy) WHERE doc_type = ANY($1::text[]) AND book = 'gst' AND id <> $4", [SALES_SERIES, p.pattern ?? null, p.resetFy ?? null, id]);
     return (await this.series()).find((s) => s.id === id);
   }
 

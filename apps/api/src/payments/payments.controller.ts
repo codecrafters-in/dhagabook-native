@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, ForbiddenException, Get, Headers, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, Req } from "@nestjs/common";
-import { AccountMetaSchema, AccountTransferSchema, BankImportSchema, BankMatchSchema, CancelPaymentSchema, ChequeSchema, PaymentEditSchema, ExpenseSchema, PAY_MODES, PaymentSchema } from "@dhagabook/shared";
+import { AccountMetaSchema, AccountTransferSchema, BankIgnoreSchema, BankImportSchema, BankMatchSchema, CancelPaymentSchema, ChequeSchema, PaymentEditSchema, ExpenseSchema, PAY_MODES, PaymentSchema } from "@dhagabook/shared";
 import { z } from "zod";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
@@ -45,7 +45,9 @@ export class PaymentsController {
   @TenantResource() @Can("payments", "delete") @Delete("account-transfers/:trId") deleteTransfer(@Req() r: AuthedRequest, @Param("trId", uuid) id: string) { return this.pay.deleteTransfer(ctx(r), id); }
   @TenantResource() @Can("payments", "delete") @Delete("expenses/:expId") @HttpCode(204) async delExpense(@Req() r: AuthedRequest, @Param("expId", uuid) id: string) { await this.pay.deleteExpense(ctx(r), id); }
   @TenantResource() @Can("payments", "edit") @Put("accounts/:accId/meta") meta(@Req() r: AuthedRequest, @Param("accId", uuid) id: string, @Body() b: unknown) { return this.pay.setMeta(ctx(r), id, parse(AccountMetaSchema, b)); }
-  @TenantResource() @Can("payments", "view") @Get("bank-entries") bankEntries(@Query("accountId") a?: string) { return this.pay.bankEntries(a && /^[0-9a-f-]{36}$/i.test(a) ? a : undefined, true); }
+  @TenantResource() @Can("payments", "view") @Get("bank-entries") bankEntries(@Query("accountId") a?: string, @Query("status") st?: string) { return this.pay.bankEntries(a && /^[0-9a-f-]{36}$/i.test(a) ? a : undefined, st === "matched" || st === "ignored" ? st : "open"); }
+  @TenantResource() @Can("payments", "create") @Post("bank-entries/:entryId/ignore") @HttpCode(200) ignoreBank(@Param("entryId", uuid) id: string, @Body() b: unknown) { return this.pay.ignoreBank(id, parse(BankIgnoreSchema, b).ignored); }
+  @TenantResource() @Can("payments", "create") @Post("bank-entries/:entryId/unmatch") @HttpCode(200) unmatchBank(@Req() r: AuthedRequest, @Param("entryId", uuid) id: string) { return this.pay.unmatchBank(ctx(r), id); }
   @TenantResource() @Can("payments", "create") @Post("bank-entries/import") importBank(@Req() r: AuthedRequest, @Body() b: unknown) { return this.pay.importBank(ctx(r), parse(BankImportSchema, b)); }
   @TenantResource() @Can("payments", "create") @Post("bank-entries/:entryId/match") @HttpCode(200) matchBank(@Req() r: AuthedRequest, @Param("entryId", uuid) id: string, @Body() b: unknown) { return this.pay.matchBank(ctx(r), id, parse(BankMatchSchema, b)); }
   @TenantResource() @Can("reports", "view") @Get("reports/day-book") dayEntries(@Query("from") from?: string, @Query("to") to?: string, @Query("book") b?: string) {

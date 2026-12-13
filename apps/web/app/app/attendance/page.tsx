@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { TodayRow } from "@dhagabook/shared";
 import { Btn, Card, Empty, PageHead, Sel, Input } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
+import { PunchImg } from "../../components/punch-photo";
 import { useSession } from "../session";
 import { Err, MonthPick, Modal, errMsg, hrs, monthName, thisMonth, useLoad } from "../_ext/ui";
 import { todayIso } from "../../lib/dates";
@@ -44,17 +45,19 @@ function DayPicker({ who, date, cur, onClose, onPick }: { who: { id: string; nam
 function LinkCard() {
   const s = useSession();
   const { data, reload, error } = useLoad(() => hr.link(s.team.id), [s.team.id]);
-  const [err, setErr] = useState<string>(), [copied, setCopied] = useState(false);
+  const [err, setErr] = useState<string>(), [copied, setCopied] = useState(false), [ends, setEnds] = useState<string>("never");
   const url = data?.key ? `${window.location.origin}/attendance/${data.key}` : "";
-  const make = async () => { setErr(undefined); try { await hr.newLink(s.team.id); await reload(); } catch (e) { setErr(errMsg(e)); } };
+  const make = async () => { setErr(undefined); try { await hr.newLink(s.team.id, ends === "never" ? null : Number(ends)); await reload(); } catch (e) { setErr(errMsg(e)); } };
   const stop = async () => { setErr(undefined); try { await hr.stopLink(s.team.id); await reload(); } catch (e) { setErr(errMsg(e)); } };
   const copy = async () => { try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setErr("Copy failed. Select the link and copy it by hand."); } };
   return (
     <Card title="Attendance link" sub="Send this link to your team. They choose their name, enter their PIN and take a selfie. Set each PIN on the employee page.">
       <Err>{error ?? err}</Err>
       {url ? <p style={{ margin: "0 0 12px", wordBreak: "break-all" }}><code>{url}</code></p> : <p style={{ margin: "0 0 12px" }}>No link yet.</p>}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      {data?.expiresAt && <p className="sub" style={{ margin: "0 0 12px" }}>{data.expiresAt < todayIso() ? "This link has ended. Make a new one." : `This link ends on ${data.expiresAt}.`}</p>}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
         {url && <Btn kind="secondary" onClick={() => void copy()}>{copied ? "Copied" : "Copy link"}</Btn>}
+        <Sel label="Link ends" value={ends} onChange={(e) => setEnds(e.target.value)}><option value="never">Never</option><option value="7">In 7 days</option><option value="30">In 30 days</option><option value="90">In 90 days</option></Sel>
         <Btn kind="secondary" onClick={() => void make()}>{url ? "Make a new link" : "Make a link"}</Btn>
         {url && <Btn kind="secondary" onClick={() => void stop()}>Stop the link</Btn>}
       </div>
@@ -64,12 +67,12 @@ function LinkCard() {
 }
 
 /** The faces taken when this person punched in and out today. */
-function Faces({ e, onClose }: { e: TodayRow; onClose: () => void }) {
+function Faces({ tid, e, onClose }: { tid: string; e: TodayRow; onClose: () => void }) {
   return (
     <Modal title={`${e.name}, today`} onClose={onClose} footer={<Btn onClick={onClose}>Close</Btn>}>
       <div className="photo-grid">
-        <figure>{e.inPhoto ? <img src={e.inPhoto} alt={`${e.name} punched in at ${e.inAt}`} /> : <div className="nophoto">No photo</div>}<figcaption>Punched in {e.inAt ?? "-"}</figcaption></figure>
-        {(e.outAt || e.outPhoto) && <figure>{e.outPhoto ? <img src={e.outPhoto} alt={`${e.name} punched out at ${e.outAt}`} /> : <div className="nophoto">No photo</div>}<figcaption>Punched out {e.outAt ?? "-"}</figcaption></figure>}
+        <figure>{e.inPhotoId ? <PunchImg tid={tid} id={e.inPhotoId} alt={`${e.name} punched in at ${e.inAt}`} /> : <div className="nophoto">No photo</div>}<figcaption>Punched in {e.inAt ?? "-"}</figcaption></figure>
+        {(e.outAt || e.outPhotoId) && <figure>{e.outPhotoId ? <PunchImg tid={tid} id={e.outPhotoId} alt={`${e.name} punched out at ${e.outAt}`} /> : <div className="nophoto">No photo</div>}<figcaption>Punched out {e.outAt ?? "-"}</figcaption></figure>}
       </div>
     </Modal>
   );
@@ -100,7 +103,7 @@ export default function Attendance() {
           <ul className="att-today" aria-label="Today">
             {[...(board.data ?? [])].sort((a, b) => Number(!!a.mark) - Number(!!b.mark)).map((e) => { const m = e.mark; return (
               <li key={e.id}>
-                <span className="att-who">{e.inPhoto ? <button type="button" className="att-face" aria-label={`See ${e.name}'s photo`} onClick={() => setFaces(e)}><img src={e.inPhoto} alt="" /></button> : <span className="att-face none" aria-hidden="true">{e.name.slice(0, 1)}</span>}<span><b>{e.name}</b>
+                <span className="att-who">{e.inPhotoId ? <button type="button" className="att-face" aria-label={`See ${e.name}'s photo`} onClick={() => setFaces(e)}><PunchImg tid={s.team.id} id={e.inPhotoId} alt="" /></button> : <span className="att-face none" aria-hidden="true">{e.name.slice(0, 1)}</span>}<span><b>{e.name}</b>
                   <span className="sub" style={{ display: "block" }}>{e.status === "working" ? `In since ${e.inAt}` : e.status === "on_break" ? `On a break (in ${e.inAt})` : e.status === "out" ? `${e.inAt} to ${e.outAt} · break ${hrs(e.breakMin)} · worked ${hrs(e.workedMin)}` : e.status === "leave" ? "On leave" : m === "L" ? "Leave marked without a leave request: unpaid" : m ? `${NAME[m]} (marked by you)` : e.hasLogin ? "Has not punched in" : "Not marked yet"}{e.shiftMin > 0 && (e.status === "working" || e.status === "out") ? ` · shift ${hrs(e.shiftMin)}` : ""}{e.fixedBreakMin > 0 && e.status === "working" ? ` · break ${hrs(e.fixedBreakMin)} fixed` : ""}</span></span></span>
                 <span className="att-btns" role="group" aria-label={`${e.name} today`}>
                   {(["P", "A", "L"] as const).map((k) => <button key={k} type="button" className={`att-b ${k}${m === k ? " on" : ""}`} aria-pressed={m === k} disabled={!can} onClick={() => (k === "L" && m !== "L" ? setLeaveFor({ who: { id: e.id, name: e.name }, date: today }) : void setToday(e.id, m === k ? "" : k))}>{k === "P" ? "Present" : k === "A" ? "Absent" : "Leave"}</button>)}
@@ -110,7 +113,7 @@ export default function Attendance() {
       )}
       {pick && <DayPicker {...pick} onClose={() => setPick(null)} onPick={(k) => { const p = pick; setPick(null); if (k === "L") setLeaveFor({ who: p.who, date: p.date }); else void setMark(p.who.id, p.date, k); }} />}
       {leaveFor && <LeaveDay {...leaveFor} onClose={() => setLeaveFor(null)} onDone={() => { setLeaveFor(null); void reload(); void board.reload(); }} />}
-      {faces && <Faces e={faces} onClose={() => setFaces(null)} />}
+      {faces && <Faces tid={s.team.id} e={faces} onClose={() => setFaces(null)} />}
       <Card>
         {g && g.employees.length === 0 ? <Empty>No working employees yet. Add them under Employees.</Empty> : g && (
           <div className="tw" tabIndex={0} ref={(el) => { if (el && month === thisMonth() && el.dataset.scrolled !== month) { el.dataset.scrolled = month; const th = el.querySelector<HTMLElement>(`thead th:nth-child(${dayNo + 1})`); if (th) el.scrollLeft = Math.max(0, th.offsetLeft - el.clientWidth / 2); } }}>

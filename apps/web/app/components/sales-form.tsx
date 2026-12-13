@@ -16,8 +16,8 @@ import { useSession } from "../app/session";
 import { useEwayLimit } from "./eway-limit";
 
 export type FormKind = "invoice" | "bill" | "quotation" | "order";
-interface Line { slabLimit?: number | null; slabPct?: number | null; committed?: number; unit?: string; variantId: string; name: string; designNo: string; colour: string; size: string; hex: string | null; sku: string; qty: number; rate: number; disc: number; taxPct: number; stock: number | null; service?: boolean; thumbUrl?: string | null }
-const fromItem = (i: SalesItem): Line => ({ slabLimit: i.slabLimit, slabPct: i.slabPct, unit: i.unit, variantId: i.variantId, name: i.name, designNo: i.designNo, colour: i.colour, size: i.size, hex: i.hex, sku: i.sku, qty: 1, rate: i.rate, disc: 0, taxPct: i.taxPct, stock: i.service ? null : i.stock, committed: i.committed, service: i.service, thumbUrl: i.thumbUrl });
+interface Line { cessPct?: number; slabLimit?: number | null; slabPct?: number | null; committed?: number; unit?: string; variantId: string; name: string; designNo: string; colour: string; size: string; hex: string | null; sku: string; qty: number; rate: number; disc: number; taxPct: number; stock: number | null; service?: boolean; thumbUrl?: string | null; priceSource?: string }
+const fromItem = (i: SalesItem): Line => ({ slabLimit: i.slabLimit, slabPct: i.slabPct, unit: i.unit, variantId: i.variantId, name: i.name, designNo: i.designNo, colour: i.colour, size: i.size, hex: i.hex, sku: i.sku, qty: 1, rate: i.rate, disc: 0, taxPct: i.taxPct, stock: i.service ? null : i.stock, committed: i.committed, service: i.service, thumbUrl: i.thumbUrl, priceSource: i.priceSource });
 const fromDoc = (l: SalesDoc["lines"][number]): Line => ({ unit: l.unit, variantId: l.variantId, name: l.name, designNo: l.designNo, colour: l.colour, size: l.size, hex: l.hex, sku: l.sku, qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, stock: null });
 const TITLE: Record<FormKind, string> = { invoice: "New sales invoice", bill: "New vendor bill", quotation: "New quotation", order: "New order" };
 const LIST: Record<FormKind, [string, string]> = { invoice: ["Invoices", "/app/invoices"], bill: ["Vendor bills", "/app/vendor-bills"], quotation: ["Quotations", "/app/quotations"], order: ["Sales orders", "/app/sales-orders"] };
@@ -58,6 +58,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const tp = (l: Line) => (l.slabLimit != null && l.slabPct != null && l.rate * (1 - eff(l.disc) / 100) > l.slabLimit ? l.slabPct : l.taxPct); // the server applies the same price slab
+  const [charges, setCharges] = useState<{ label: string; sac: string; amount: number; taxPct: number }[]>([]), [tcsPct, setTcsPct] = useState(0);
   const [billDisc, setBillDisc] = useState(0), [supplyType, setSupplyType] = useState("regular"), [rcm, setRcm] = useState(false);
   const eff = (d: number) => (billDisc > 0 ? Math.round((100 - (100 - d) * (100 - billDisc) / 100) * 100) / 100 : d); // a bill discount is spread over every line, so tax, HSN and the returns stay consistent
   const [recv, setRecv] = useState(""), [recvMode, setRecvMode] = useState("cash");
@@ -191,10 +192,11 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const dateWarn = kind === "quotation" || kind === "order" ? "" : dayDiff > 7 ? `This date is ${dayDiff} days in the future (${fmtDay(date, true)}). Check the year: the bill will be counted in that month's GST return.` : dayDiff < -400 ? "This date is more than a year ago. Check the year." : "";
   const split = book === "gst" && s.team.ch && chPercent > 0 && chKind;
   const calc = useMemo(() => {
-    const gstLines = lines.map((l) => { const full = { qty: l.qty, rate: l.rate, taxPct: book === "ch" ? 0 : tp(l), discPct: eff(l.disc) }; const v = computeTotals([full], { book: "ch", intra }).subtotal; return split ? { ...full, discPct: 0, taxable: splitAmount(v, chPercent).gst } : full; });
+    const gstLines = lines.map((l) => { const full = { qty: l.qty, rate: l.rate, taxPct: book === "ch" ? 0 : tp(l), discPct: eff(l.disc), cessPct: book === "ch" ? 0 : (l.cessPct ?? 0) }; const v = computeTotals([full], { book: "ch", intra }).subtotal; return split ? { ...full, discPct: 0, taxable: splitAmount(v, chPercent).gst } : full; });
+    const chargeRows = book === "gst" ? charges.filter((c) => c.label.trim() && c.amount > 0).map((c) => ({ qty: 1, rate: c.amount, taxPct: c.taxPct, discPct: 0 })) : [];
     const chLines = lines.map((l) => ({ qty: l.qty, rate: l.rate, taxPct: 0, discPct: eff(l.disc), taxable: splitAmount(computeTotals([{ qty: l.qty, rate: l.rate, taxPct: 0, discPct: eff(l.disc) }], { book: "ch", intra }).subtotal, chPercent).ch }));
-    return { t: computeTotals(gstLines, { book, intra }), ch: split ? computeTotals(chLines, { book: "ch", intra }) : null, qty: lines.reduce((a, l) => a + l.qty, 0) };
-  }, [lines, book, intra, split, chPercent]);
+    return { t: computeTotals([...gstLines, ...chargeRows], { book, intra, tcsPct: book === "gst" ? tcsPct : 0 }), ch: split ? computeTotals(chLines, { book: "ch", intra }) : null, qty: lines.reduce((a, l) => a + l.qty, 0) };
+  }, [lines, book, intra, split, chPercent, charges, tcsPct]);
   const t = calc.t;
   const unit = unitOf(lines), uq = (n: number) => `${n.toLocaleString("en-IN")}${unit ? ` ${unit}` : ""}`;
   const rates = [...new Set(lines.map((l) => tp(l)))];
@@ -211,7 +213,8 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const overStock = lines.filter((l) => !isBill && l.stock != null && l.qty > l.stock).length;
 
   const body = () => ({
-    partyId: party!.id, date, note, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, rate: l.rate, taxPct: book === "ch" ? 0 : tp(l), discPct: eff(l.disc) })),
+    partyId: party!.id, date, note, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, rate: l.rate, taxPct: book === "ch" ? 0 : tp(l), discPct: eff(l.disc), cessPct: book === "ch" ? 0 : (l.cessPct ?? 0) })),
+    ...(kind === "invoice" || isBill ? { charges: book === "gst" ? charges.filter((c) => c.label.trim() && c.amount > 0).map((c) => ({ label: c.label.trim(), sac: c.sac.trim(), amount: c.amount, taxPct: c.taxPct })) : [], tcsPct: book === "gst" ? tcsPct : 0 } : {}),
     ...(kind === "quotation" || kind === "order" ? { chPercent: s.team.ch ? chPercent : 0 } : { book, chPercent: book === "gst" ? chPercent : 0, godownId: godownId || undefined }),
     agentId: agentId || null, ...(agentId && agentPct != null ? { agentCommissionPct: agentPct } : {}), termsDays: isBill ? Math.max(0, Math.round((Date.parse(dueDate) - Date.parse(date)) / 86400000)) : termsDays, placeOfSupply: place || null,
     transporterId: transporterId || null, lrNo, ...(kind === "invoice" && supplyType !== "regular" ? { supplyType } : {}), ...(isBill && rcm ? { reverseCharge: true } : {}),
@@ -251,8 +254,8 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const canSave = kind === "bill" ? s.can("purchase", "create") : s.can("sales", "create");
   const confirmLabel = kind === "invoice" ? "Confirm invoice" : kind === "bill" ? "Confirm bill" : editId ? "Save changes" : kind === "order" ? "Save order" : "Save quotation";
   const head = isBill
-    ? [{ label: "Product" }, { label: unit ? `Qty (${unit})` : "Qty", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]
-    : [{ label: "Product" }, { label: unit ? `Qty (${unit})` : "Qty", right: true }, { label: "Rate", right: true }, { label: "Disc", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }];
+    ? [{ label: "Product" }, { label: unit ? `Qty (${unit})` : "Qty", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Cess %", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]
+    : [{ label: "Product" }, { label: unit ? `Qty (${unit})` : "Qty", right: true }, { label: "Rate", right: true }, { label: "Disc", right: true }, { label: "GST", right: true }, { label: "Cess %", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }];
   const itemsBlock = (
     <Card title="Items" className="sl-items">
       <ItemSearch partyId={party?.id} purchase={isBill} inputRef={searchRef} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onPick={(i, byKey) => { add(i); if (byKey) setFocusQty(i.variantId); }} />
@@ -261,9 +264,10 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           <tr key={l.variantId}>
             <td><span className="cellp"><Thumb src={l.thumbUrl ?? null} hex={l.hex} name={l.colour} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l)}</small>{!isBill && l.stock != null && l.qty > l.stock && <small className="err">Only {l.stock} in stock</small>}{!isBill && !!l.committed && <small className="muted">{l.committed} promised to open orders</small>}{l.stock != null && !isBill && <StockPill variantId={l.variantId} label={`${l.name} ${l.colour} ${l.size}`} stock={l.stock} onChange={(n) => patch(l.variantId, { stock: n })} />}</span></span></td>
             <td className="r"><QtyInput className="q" data-q={l.variantId} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} aria-label={`Quantity of ${l.name} ${l.colour}`} value={l.qty} onChange={(qty) => patch(l.variantId, { qty })} /></td>
-            <td className="r"><input className="r" aria-label={`${isBill ? "Cost" : "Rate"} of ${l.name} ${l.colour}`} type="number" inputMode="decimal" min={0} step="any" value={l.rate} onChange={(e) => patch(l.variantId, { rate: Math.max(0, Number(e.target.value) || 0) })} /></td>
+            <td className="r"><input className="r" aria-label={`${isBill ? "Cost" : "Rate"} of ${l.name} ${l.colour}`} type="number" inputMode="decimal" min={0} step="any" value={l.rate} onChange={(e) => patch(l.variantId, { rate: Math.max(0, Number(e.target.value) || 0) })} />{!isBill && l.priceSource && <small className="hint" title="The price this rate came from">{l.priceSource} price</small>}</td>
             {!isBill && <td className="r"><input className="d" aria-label={`Discount % of ${l.name} ${l.colour}`} type="number" inputMode="decimal" min={0} max={100} step="any" value={l.disc} onChange={(e) => patch(l.variantId, { disc: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} /></td>}
             <td className="r">{book === "ch" ? 0 : tp(l)}%</td>
+            <td className="r">{book === "ch" ? "–" : <input className="r" aria-label={`Cess percent of ${l.name} ${l.colour}`} type="number" inputMode="decimal" min={0} max={100} step="any" value={l.cessPct ?? 0} onChange={(e) => patch(l.variantId, { cessPct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} style={{ width: 64 }} />}</td>
             <td className="r">{rs2(computeTotals([{ qty: l.qty, rate: l.rate, taxPct: 0, discPct: l.disc }], { book: "ch", intra }).subtotal)}</td>
             <td><button type="button" className="xbtn" aria-label={`Remove ${l.name} ${l.colour}`} onClick={() => setLines(lines.filter((x) => x.variantId !== l.variantId))}><Ico n="close" size={16} /></button></td>
           </tr>))}
@@ -275,11 +279,25 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
         {isBill && <Link className="btn ghost" href="/app/barcode-labels">Print labels for these rolls</Link>}
       </div>
       {overStock > 0 && <p className="err" role="status">Some quantities are more than the stock on hand.</p>}
+      {book === "gst" && (kind === "invoice" || isBill) && <div className="charges" style={{ margin: "8px 0", display: "grid", gap: 6 }}>
+          <strong style={{ fontSize: 13 }}>Other charges (freight, packing, insurance)</strong>
+          {charges.map((c, i) => <div key={i} className="grid" style={{ gap: 6, gridTemplateColumns: "minmax(0,2fr) 90px minmax(0,1fr) 90px auto" }}>
+            <Input label="Charge" maxLength={80} value={c.label} onChange={(e) => setCharges(charges.map((x, k) => (k === i ? { ...x, label: e.target.value } : x)))} />
+            <Input label="SAC" inputMode="numeric" maxLength={8} value={c.sac} onChange={(e) => setCharges(charges.map((x, k) => (k === i ? { ...x, sac: e.target.value.replace(/\D/g, "") } : x)))} />
+            <Input label="Amount" type="number" min={0} step="any" inputMode="decimal" value={c.amount || ""} onChange={(e) => setCharges(charges.map((x, k) => (k === i ? { ...x, amount: Math.max(0, Number(e.target.value) || 0) } : x)))} />
+            <Sel label="GST %" value={String(c.taxPct)} onChange={(e) => setCharges(charges.map((x, k) => (k === i ? { ...x, taxPct: Number(e.target.value) } : x)))}>{[0, 5, 12, 18, 28].map((r) => <option key={r} value={r}>{r}%</option>)}</Sel>
+            <Btn kind="ghost" onClick={() => setCharges(charges.filter((_, k) => k !== i))}>Remove</Btn>
+          </div>)}
+          <div><Btn kind="secondary" onClick={() => setCharges([...charges, { label: "", sac: "", amount: 0, taxPct: 18 }])}>Add a charge</Btn></div>
+          <Input label="TCS % collected from the buyer (leave 0 unless you collect it)" type="number" min={0} max={10} step="any" inputMode="decimal" value={tcsPct || ""} onChange={(e) => setTcsPct(Math.min(10, Math.max(0, Number(e.target.value) || 0)))} />
+        </div>}
       {!isBill && (
         <div className="sl-tot" data-testid="totals">
           {kind !== "quotation" && <div className="tr"><span>Discount on the whole bill</span><span><input type="number" inputMode="decimal" min={0} max={100} step="any" aria-label="Discount on the whole bill, percent" value={billDisc || ""} placeholder="0" onChange={(e) => setBillDisc(Math.min(100, Math.max(0, Number(e.target.value) || 0)))} style={{ width: 70 }} /> %</span></div>}
           <div className="tr"><span>{split ? "GST share" : "Taxable value"} ({uq(calc.qty)})</span><span>{rs2(t.subtotal)}</span></div>
           {book === "gst" && (intra ? <><div className="tr"><span>CGST{half}</span><span>{rs2(t.cgst)}</span></div><div className="tr"><span>SGST{half}</span><span>{rs2(t.sgst)}</span></div></> : <div className="tr"><span>IGST{rateTxt}</span><span>{rs2(t.igst)}</span></div>)}
+          {book === "gst" && t.cess > 0 && <div className="tr"><span>Cess</span><span>{rs2(t.cess)}</span></div>}
+          {book === "gst" && t.tcs > 0 && <div className="tr"><span>TCS collected from the buyer</span><span>{rs2(t.tcs)}</span></div>}
           {book === "gst" && <div className="tr"><span>Round off</span><span>{rs2(t.roundOff)}</span></div>}
           <div className="grand"><strong>{split ? "GST bill total" : "Total"}</strong><strong data-testid="total">{rs2(t.total)}</strong></div>
           {calc.ch && <div className="tr"><span>CH bill (no tax)</span><span data-testid="ch-total">{rs2(calc.ch.total)}</span></div>}

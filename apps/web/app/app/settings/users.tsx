@@ -89,7 +89,7 @@ export function Users() {
         <Modal title="Add user" onClose={close} footer={<><Btn kind="secondary" onClick={close}>Cancel</Btn><Btn busy={busy} disabled={!f.name.trim() || !f.email.trim()} onClick={() => void send()}>Send invite</Btn></>}>
           <div className="set-mb">
             <Input label="Name" placeholder="Meena Joshi" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-            <Input label="Mobile number" placeholder="+91 98XXX XXXXX" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+            <Input label="Mobile number" type="tel" inputMode="tel" autoComplete="tel" placeholder="+91 98XXX XXXXX" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
             <Input label="Email" type="email" placeholder="meena@example.com" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
             <Sel label="Role" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{["salesperson", "accountant", "staff", "manager"].map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</Sel>
             <Sel label="Godown access" value={f.godownId} onChange={(e) => setF({ ...f, godownId: e.target.value })}><option value="">All</option>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>

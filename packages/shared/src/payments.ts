@@ -32,6 +32,7 @@ export const AccountTransferSchema = z.object({ fromAccountId: uuid, toAccountId
 export const ChequeSchema = z.object({ status: z.enum(["cleared", "bounced"]) });
 export const AccountMetaSchema = z.object({ last4: z.string().trim().regex(/^[0-9]{0,4}$/, "Four digits").default(""), note: z.string().trim().max(60).default("") });
 export const BankImportSchema = z.object({ accountId: uuid, rows: z.array(z.object({ date, text: z.string().trim().max(200), amount: z.number().min(-100_000_000_000).max(100_000_000_000).refine((n) => n !== 0, "Amount cannot be zero") })).min(1).max(1000) });
+export const BankIgnoreSchema = z.object({ ignored: z.boolean() });
 export const BankMatchSchema = z.object({
   to: z.enum(["payment", "expense", "party"]), id: uuid.optional(), partyId: uuid.optional(), category: z.string().trim().max(60).optional(),
 }).superRefine((m, c) => {

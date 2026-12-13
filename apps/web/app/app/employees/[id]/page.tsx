@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import type { AccountBalance } from "@dhagabook/shared";
 import { Attachments } from "../../../components/attachments";
+import { PunchImg } from "../../../components/punch-photo";
 import { payments } from "../../../lib/api";
 import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl } from "../../../components/ds";
 import { hr } from "../../../lib/ext-api";
@@ -50,7 +51,7 @@ function Photos({ id, day, onClose }: { id: string; day: string; onClose: () => 
     <Modal title={`Selfies, ${dmy(day)}`} onClose={onClose} footer={<Btn onClick={onClose}>Close</Btn>}>
       <Err>{error}</Err>
       {data && data.length === 0 && <Empty>No punches this day.</Empty>}
-      <div className="photo-grid">{(data ?? []).map((p, i) => <figure key={i}>{p.photo ? <img src={p.photo} alt={`${KIND[p.kind]} at ${p.t}`} /> : <div className="nophoto">No photo</div>}<figcaption>{KIND[p.kind]} {p.t}</figcaption></figure>)}</div>
+      <div className="photo-grid">{(data ?? []).map((p, i) => <figure key={i}>{p.photoId ? <PunchImg tid={s.team.id} id={p.photoId} alt={`${KIND[p.kind]} at ${p.t}`} /> : <div className="nophoto">No photo</div>}<figcaption>{KIND[p.kind]} {p.t}</figcaption></figure>)}</div>
     </Modal>
   );
 }

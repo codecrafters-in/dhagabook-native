@@ -2,17 +2,26 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { Gstr3b } from "@dhagabook/shared";
-import { Btn, Card, Kpi, PageHead, Tbl } from "../../components/ds";
+import { Btn, Card, Input, Kpi, PageHead, Sel, Tbl } from "../../components/ds";
 import { gst } from "../../lib/ext-api";
 import { useSession } from "../session";
 import { Err, MonthPick, dmy, downloadJson, errMsg, exportRows, monthName, rs, thisMonth, useLoad } from "../_ext/ui";
 
 const z = { taxable: 0, igst: 0, cgst: 0, sgst: 0 };
+const REV_RULE: Record<string, string> = { "17_5": "Section 17(5), blocked credit (4B(1))", "42": "Rule 42, inputs for exempt supply (4B(1))", "43": "Rule 43, capital goods for exempt supply (4B(1))", other: "Other reversal (4B(2))" };
 const NIL = { label: "", inter: 0, intra: 0 };
 export default function Gstr3bPage() {
   const s = useSession();
   const [month, setMonth] = useState(thisMonth()), [err, setErr] = useState<string>();
-  const { data: g, error } = useLoad(() => gst.gstr3b(s.team.id, month), [s.team.id, month]);
+  const { data: g, error, reload } = useLoad(() => gst.gstr3b(s.team.id, month), [s.team.id, month]);
+  const [rv, setRv] = useState({ revDate: "", rule: "42", reason: "", igst: "", cgst: "", sgst: "" }), [rvErr, setRvErr] = useState<string>(), [rvBusy, setRvBusy] = useState(false);
+  const addRev = async () => {
+    const amt = (x: string) => Math.max(0, Number(x) || 0);
+    setRvBusy(true); setRvErr(undefined);
+    try { await gst.addItcReversal(s.team.id, { revDate: rv.revDate || `${month}-01`, rule: rv.rule, reason: rv.reason, igst: amt(rv.igst), cgst: amt(rv.cgst), sgst: amt(rv.sgst) }); setRv({ ...rv, reason: "", igst: "", cgst: "", sgst: "" }); await reload(); }
+    catch (e) { setRvErr(errMsg(e)); } finally { setRvBusy(false); }
+  };
+  const delRev = async (id: string) => { setRvErr(undefined); try { await gst.deleteItcReversal(s.team.id, id); await reload(); } catch (e) { setRvErr(errMsg(e)); } };
   const head = (first: string) => [{ label: first }, { label: "Taxable value", right: true }, { label: "IGST", right: true }, { label: "CGST", right: true }, { label: "SGST", right: true }];
   const tax = (first: string) => [{ label: first }, { label: "IGST", right: true }, { label: "CGST", right: true }, { label: "SGST", right: true }];
   const json = async () => { try { downloadJson(`GSTR3B-${month}.json`, await gst.gstr3bJson(s.team.id, month)); } catch (e) { setErr(errMsg(e)); } };
@@ -51,9 +60,28 @@ export default function Gstr3bPage() {
       <Card title="3.2 Supplies to unregistered buyers in other states" sub="By place of supply. Supplies to composition dealers and UIN holders are not tracked.">
         {s32.length === 0 ? <p className="hint">No inter-state supplies to unregistered buyers in this month.</p> : <Tbl cards min={480} head={[{ label: "Place of supply" }, { label: "Taxable value", right: true }, { label: "IGST", right: true }]}>{s32.map((r) => <tr key={r.code || r.place}><td className="b">{r.place}</td><td className="r">{rs(r.taxable)}</td><td className="r">{rs(r.igst)}</td></tr>)}</Tbl>}
       </Card>
-      <Card title="4. Eligible input tax credit" sub="From vendor bills in the GST book, less debit notes. Imports, ISD and reversals are not tracked and show as zero. Reverse charge comes from vendor bills marked so.">
+      <Card title="4. Eligible input tax credit" sub="From vendor bills in the GST book, less debit notes and reversals below. Imports and ISD are not tracked and show as zero. Reverse charge comes from vendor bills marked so.">
         <p className="hint" style={{ margin: "0 0 8px" }}><Link href="/app/reports/register?side=purchase">See the vendor bills behind this credit</Link> · <Link href="/app/reports/gstr2b">Match with the GSTR-2B file from the portal</Link></p>
         <Tbl cards min={640} head={tax("Details")}>{itcRows.map((r) => <tr key={r.ref}><td className="b">{r.ref} {r.label}</td><td className="r">{rs(r.igst)}</td><td className="r">{rs(r.cgst)}</td><td className="r">{rs(r.sgst)}</td></tr>)}</Tbl>
+      </Card>
+      <Card title="ITC reversed this month (4B)" sub="Rule 42 and 43 reversals and section 17(5) blocked credit. The reversed credit is added to cash tax in 6.1.">
+        {(g?.reversals ?? []).length > 0 && <Tbl cards min={560} head={[{ label: "Date" }, { label: "Rule" }, { label: "Reason" }, { label: "IGST", right: true }, { label: "CGST", right: true }, { label: "SGST", right: true }, { label: "" }]}>
+          {(g?.reversals ?? []).map((x) => <tr key={x.id}><td>{dmy(x.revDate)}</td><td>{REV_RULE[x.rule]}</td><td>{x.reason}</td><td className="r">{rs(x.igst)}</td><td className="r">{rs(x.cgst)}</td><td className="r">{rs(x.sgst)}</td><td><Btn kind="ghost" className="sm" onClick={() => void delRev(x.id)}>Remove</Btn></td></tr>)}
+        </Tbl>}
+        {s.can("reports", "edit") && <div className="stack" style={{ gap: 8, marginTop: 12 }}>
+          <div className="grid" style={{ gap: 8, gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" }}>
+            <Input label="Date" type="date" value={rv.revDate} min={`${month}-01`} max={`${month}-31`} onChange={(e) => setRv({ ...rv, revDate: e.target.value })} />
+            <Sel label="Reason" value={rv.rule} onChange={(e) => setRv({ ...rv, rule: e.target.value })}>{Object.entries(REV_RULE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Sel>
+            <Input label="Note" maxLength={200} value={rv.reason} onChange={(e) => setRv({ ...rv, reason: e.target.value })} />
+          </div>
+          <div className="grid" style={{ gap: 8, gridTemplateColumns: "repeat(auto-fit,minmax(120px,1fr))" }}>
+            <Input label="IGST" type="number" min={0} step="0.01" inputMode="decimal" value={rv.igst} onChange={(e) => setRv({ ...rv, igst: e.target.value })} />
+            <Input label="CGST" type="number" min={0} step="0.01" inputMode="decimal" value={rv.cgst} onChange={(e) => setRv({ ...rv, cgst: e.target.value })} />
+            <Input label="SGST" type="number" min={0} step="0.01" inputMode="decimal" value={rv.sgst} onChange={(e) => setRv({ ...rv, sgst: e.target.value })} />
+          </div>
+          <div><Btn busy={rvBusy} onClick={() => void addRev()} disabled={!(Number(rv.igst) + Number(rv.cgst) + Number(rv.sgst) > 0)}>Add reversal</Btn></div>
+          {rvErr && <p className="err" role="alert">{rvErr}</p>}
+        </div>}
       </Card>
       <Card title="5. Exempt, nil rated and non-GST inward supplies" sub="Not tracked, so these are zero.">
         <Tbl cards min={480} head={[{ label: "Nature of supply" }, { label: "Inter-state", right: true }, { label: "Intra-state", right: true }]}>{(s5.length ? s5 : [{ ...NIL, label: "From a supplier under composition scheme, exempt and nil rated supply" }, { ...NIL, label: "Non-GST supply" }]).map((r) => <tr key={r.label}><td className="b">{r.label}</td><td className="r">{rs(r.inter)}</td><td className="r">{rs(r.intra)}</td></tr>)}</Tbl>

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { AccountBalance, AccountInfo, BankEntry, PartyListItem, TransferItem } from "@dhagabook/shared";
 import { ApiError, parties, payments } from "../../lib/api";
 import { parseCsv } from "../../lib/csv";
-import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl } from "../../components/ds";
+import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, TabsBar, Tbl } from "../../components/ds";
 import { Modal, ModalActions, Pick, RowMenu, dmy, rs, today } from "../../components/acct-ui";
 import { useSession } from "../session";
 
@@ -146,31 +146,60 @@ function Import({ accounts, onClose, onDone }: { accounts: AccountBalance[]; onC
   );
 }
 
+const EXPENSE_CATS = ["Bank charges", "Rent", "Transport", "Electricity", "Salary", "Interest", "Commission", "Other"];
+
+/** Money out from a statement line recorded as an expense: the category is chosen here, never guessed. */
+function ExpenseMatch({ entry, onClose, onDone }: { entry: BankEntry; onClose: () => void; onDone: (r: BankEntry[]) => void }) {
+  const s = useSession();
+  const [cat, setCat] = useState("Bank charges"), [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
+  async function save() {
+    const c = cat.trim();
+    if (!c) return setError("Choose a category");
+    setBusy(true);
+    try { onDone(await payments.matchBank(s.team.id, entry.id, { to: "expense", category: c })); } catch (e) { setError(fail(e, "Could not save.")); setBusy(false); }
+  }
+  return (
+    <Modal title="Record as an expense" onClose={onClose} footer={<ModalActions onCancel={onClose} save={`Record ${rs(Math.abs(entry.amount))} as expense`} busy={busy} onSave={save} />}>
+      <p className="sub" style={{ margin: 0 }}>{entry.text}: {rs(entry.amount)} on {dmy(entry.date)}</p>
+      <div className="fgrid">
+        <Input label="Category" value={cat} maxLength={60} list="expense-cats" onChange={(e) => setCat(e.target.value)} hint="Pick one or type your own." />
+        <datalist id="expense-cats">{EXPENSE_CATS.map((c) => <option key={c} value={c} />)}</datalist>
+      </div>
+      {error && <p className="err" role="alert">{error}</p>}
+    </Modal>
+  );
+}
+
 export default function CashBank() {
   const s = useSession();
   const [accs, setAccs] = useState<AccountBalance[] | null>(null), [entries, setEntries] = useState<BankEntry[]>([]), [error, setError] = useState<string>();
   const [modal, setModal] = useState<"add" | "transfer" | "import" | null>(null), [pick, setPick] = useState<BankEntry | null>(null);
   const [bankOf, setBankOf] = useState<AccountBalance | null>(null), [defaultId, setDefaultId] = useState<string>(), [rename, setRename] = useState<AccountBalance | null>(null), [drop, setDrop] = useState<AccountBalance | null>(null);
   const [trs, setTrs] = useState<TransferItem[]>([]), [editTr, setEditTr] = useState<TransferItem | null>(null);
+  const [status, setStatus] = useState<"open" | "matched" | "ignored">("open"), [expOf, setExpOf] = useState<BankEntry | null>(null);
+  const [showArchived, setShowArchived] = useState(false), [archived, setArchived] = useState<AccountInfo[]>([]);
   const load = useCallback(() => {
     payments.balances(s.team.id).then(setAccs, (e) => setError(fail(e, "Could not load accounts.")));
     parties.accounts(s.team.id).then((l) => setDefaultId(l.find((x) => x.isDefaultBank)?.id), () => undefined);
-    payments.bankEntries(s.team.id).then(setEntries, () => undefined);
+    parties.accounts(s.team.id, true).then((l) => setArchived(l.filter((x) => x.archived)), () => undefined);
+    payments.bankEntries(s.team.id, undefined, status).then(setEntries, () => undefined);
     payments.transfersList(s.team.id).then(setTrs, () => undefined);
-  }, [s.team.id]);
+  }, [s.team.id, status]);
   useEffect(load, [load]);
   const create = s.can("payments", "create"), edit = s.can("payments", "edit");
   const banks = (accs ?? []).filter((a) => a.kind === "bank");
   const sorted = [...(accs ?? [])].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "cash" ? -1 : 1));
+  const done = (r: BankEntry[]) => { setEntries(r); load(); };
+  const bad = (x: unknown) => setError(fail(x, "Could not match."));
   const match = (e: BankEntry, v: string) => {
-    const done = (r: BankEntry[]) => { setEntries(r); load(); };
-    const bad = (x: unknown) => setError(fail(x, "Could not match."));
     if (v === "party") return setPick(e);
-    if (v === "expense") { const cat = window.prompt(`What was this ${rs(Math.abs(e.amount))} spent on? For example Bank charges, Rent, Transport.`, "Bank charges")?.trim(); if (!cat) return; return void payments.matchBank(s.team.id, e.id, { to: "expense", category: cat }).then(done, bad); }
+    if (v === "expense") return setExpOf(e);
+    if (v === "ignore") { if (window.confirm(`Ignore "${e.text}"? It will not be matched. You can restore it from Ignored.`)) void payments.ignoreBank(s.team.id, e.id, true).then(done, bad); return; }
     const c = e.candidates.find((x) => x.id === v);
-    if (c && !window.confirm(`Match "${e.text}" with ${c.ref}? This cannot be undone here.`)) return;
+    if (c && !window.confirm(`Match "${e.text}" with ${c.ref}? You can undo the match from Matched.`)) return;
     if (c) void payments.matchBank(s.team.id, e.id, { to: "payment", id: c.id }).then(done, bad);
   };
+  const undo = (e: BankEntry) => { if (window.confirm(`Undo the match for "${e.text}"? Any payment or expense this line created is cancelled or removed.`)) void payments.unmatchBank(s.team.id, e.id).then(done, bad); };
   return (
     <>
       <PageHead title="Cash and bank" sub="Balances and reconciliation">
@@ -184,13 +213,24 @@ export default function CashBank() {
         ))}
       </div>
       {accs && accs.length > 0 && (edit || s.can("payments", "delete")) && (
-        <Card title="Manage accounts">
+        <Card title="Manage accounts" action={<Btn kind="secondary" onClick={() => setShowArchived((v) => !v)}>{showArchived ? "Hide archived" : "Show archived"}</Btn>}>
           <Tbl cards min={520} head={[{ label: "Account" }, { label: "Type" }, { label: "Balance", right: true }, { label: <span className="sr">Actions</span>, w: 56 }]}>
             {sorted.map((a) => (
               <tr key={a.id}><td className="b">{name(a)}{a.id === defaultId ? " (on invoices)" : ""}</td><td>{a.kind === "cash" ? "Cash" : "Bank"}</td><td className="r">{rs(a.balance)}</td>
                 <td className="r"><RowMenu items={[...(edit ? [{ label: "Rename", onClick: () => setRename(a) }, { label: "Bank details", onClick: () => setBankOf(a) }, { label: "Archive", onClick: () => { if (window.confirm(`Archive ${a.name}? It holds ${rs(a.balance)}. It will stop showing in lists and dropdowns, and its history stays.`)) void parties.updateAccount(s.team.id, a.id, { archived: true }).then(load, (e) => setError(fail(e))); } }] : []), ...(s.can("payments", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop(a) }] : [])]} /></td></tr>
             ))}
           </Tbl>
+          {showArchived && (
+            <div style={{ marginTop: 16 }}>
+              <p className="sub" style={{ margin: "0 0 8px" }}>Archived accounts keep their history. Restore one to use it again.</p>
+              <Tbl cards min={420} head={[{ label: "Account" }, { label: "Type" }, { label: <span className="sr">Actions</span>, w: 110 }]}>
+                {archived.length === 0 ? <tr><td colSpan={3}><Empty>No archived accounts.</Empty></td></tr> : archived.map((a) => (
+                  <tr key={a.id}><td className="b">{a.accountNo ? `${a.name} •••• ${a.accountNo.slice(-4)}` : a.name}</td><td>{a.kind === "cash" ? "Cash" : "Bank"}</td>
+                    <td className="r">{edit && <Btn kind="secondary" onClick={() => void parties.updateAccount(s.team.id, a.id, { archived: false }).then(load, (e) => setError(fail(e)))}>Restore</Btn>}</td></tr>
+                ))}
+              </Tbl>
+            </div>
+          )}
         </Card>
       )}
       {trs.length > 0 && (
@@ -203,12 +243,15 @@ export default function CashBank() {
           </Tbl>
         </Card>
       )}
-      <Card title="Bank entries to match" action={create && banks.length > 0 ? <Btn kind="secondary" icon="upload" onClick={() => setModal("import")}>Import statement</Btn> : undefined}>
-        <Tbl min={640} head={[{ label: "Date" }, { label: "Bank text" }, { label: "Amount", right: true }, { label: "Match with" }]}>
-          {entries.length === 0 ? <tr><td colSpan={4}><Empty>Nothing to match. Import a bank statement to start.</Empty></td></tr> : entries.map((e) => (
+      <Card title="Bank entries" sub={status === "open" ? "Match each line to a payment, a party or an expense, or ignore it." : undefined} action={create && banks.length > 0 ? <Btn kind="secondary" icon="upload" onClick={() => setModal("import")}>Import statement</Btn> : undefined}>
+        <TabsBar items={[{ id: "open", label: "To match" }, { id: "matched", label: "Matched" }, { id: "ignored", label: "Ignored" }]} value={status} onChange={(v) => setStatus(v as typeof status)} />
+        <Tbl cards min={640} head={[{ label: "Date" }, { label: "Bank text" }, { label: "Amount", right: true }, { label: status === "open" ? "Match with" : status === "matched" ? "Matched to" : "" }]}>
+          {entries.length === 0 ? <tr><td colSpan={4}><Empty>{status === "open" ? "Nothing to match. Import a bank statement to start." : status === "matched" ? "No matched lines yet." : "No ignored lines."}</Empty></td></tr> : entries.map((e) => (
             <tr key={e.id}><td className="b">{dmy(e.date)}</td><td>{e.text}</td><td className="r">{rs(e.amount)}</td>
-              <td>{create ? <select className="cnt-in" style={{ width: 190, textAlign: "start" }} aria-label={`Match ${e.text}`} value="" onChange={(ev) => match(e, ev.target.value)}>
-                <option value="">Choose…</option>{e.candidates.map((c) => <option key={c.id} value={c.id}>{c.ref}</option>)}<option value="party">Pick a party</option>{e.amount < 0 && <option value="expense">Expense</option>}</select> : null}</td></tr>
+              <td>{status === "open" ? (create ? <select className="cnt-in" style={{ width: 190, textAlign: "start" }} aria-label={`Match ${e.text}`} value="" onChange={(ev) => match(e, ev.target.value)}>
+                <option value="">Choose…</option>{e.candidates.map((c) => <option key={c.id} value={c.id}>{c.ref}</option>)}<option value="party">Pick a party</option>{e.amount < 0 && <option value="expense">Expense</option>}<option value="ignore">Ignore this line</option></select> : null)
+                : status === "matched" ? <span>{e.matchRef || "Matched"}{create && <> <Btn kind="secondary" onClick={() => undo(e)}>Undo match</Btn></>}</span>
+                : create && <Btn kind="secondary" onClick={() => void payments.ignoreBank(s.team.id, e.id, false).then(done, bad)}>Restore</Btn>}</td></tr>
           ))}
         </Tbl>
       </Card>
@@ -220,6 +263,7 @@ export default function CashBank() {
       {modal === "transfer" && accs && <Transfer accounts={accs} onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />}
       {modal === "import" && <Import accounts={banks} onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />}
       {pick && <PartyMatch entry={pick} onClose={() => setPick(null)} onDone={(r) => { setPick(null); setEntries(r); load(); }} />}
+      {expOf && <ExpenseMatch entry={expOf} onClose={() => setExpOf(null)} onDone={(r) => { setExpOf(null); setEntries(r); load(); }} />}
     </>
   );
 }

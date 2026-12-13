@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Patch, Param, ParseUUIDPipe, Post, Query, Req } from "@nestjs/common";
-import { EInvoiceCancelSchema, EInvoiceDoneSchema, EWayBillSchema, EWayCancelSchema, EWayExtendSchema, EWayPartBSchema, EWaySaveSchema, EWayUpdateSchema, MonthSchema } from "@dhagabook/shared";
+import { EInvoiceCancelSchema, EInvoiceDoneSchema, EWayBillSchema, EWayCancelSchema, EWayExtendSchema, EWayPartBSchema, EWaySaveSchema, EWayUpdateSchema, ItcReversalSchema, MonthSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { must } from "../common/rows";
@@ -25,6 +25,8 @@ export class GstController {
     return this.rep.gstr1Json(month(m), c.gstin);
   }
   @TenantResource() @Can("reports", "view") @Get("reports/gstr3b") gstr3b(@Query("month") m?: string) { return this.rep.gstr3b(month(m)); }
+  @TenantResource() @Can("reports", "edit") @Post("gst/itc-reversals") addReversal(@Req() r: AuthedRequest, @Body() b: unknown) { return this.rep.addReversal(r.auth.teamId!, parse(ItcReversalSchema, b)); }
+  @TenantResource() @Can("reports", "edit") @Delete("gst/itc-reversals/:id") @HttpCode(204) async deleteReversal(@Param("id", new ParseUUIDPipe()) id: string) { await this.rep.deleteReversal(id); }
   @TenantResource() @Can("reports", "view") @Get("reports/gstr3b/json") async gstr3bJson(@Query("month") m?: string) {
     const c = await this.db.one<{ gstin: string }>("SELECT gstin FROM team_company LIMIT 1");
     if (!c?.gstin) throw new BadRequestException("Set your company GSTIN in Settings > Company before downloading the GSTR-3B file.");

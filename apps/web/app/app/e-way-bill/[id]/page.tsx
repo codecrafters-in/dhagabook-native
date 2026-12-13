@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { EWayAddr, EWayBillDetail, EWayParty, PartyListItem } from "@dhagabook/shared";
 import { EWAY_CANCEL_REASONS, EWAY_DOC_LABEL, EWAY_DOC_TYPES, EWAY_EXTEND_REASONS, EWAY_MODES, EWAY_NOTE, EWAY_PARTB_REASONS, EWAY_STAGES, EWAY_SUB_TYPES, GST_STATES, ewayMaxDays, vehicleNoProblem } from "@dhagabook/shared";
 import { Btn, Card, Input, LinkBtn, PageHead, Sel, SkelBlock } from "../../../components/ds";
-import { parties } from "../../../lib/api";
+import { parties, settings } from "../../../lib/api";
 import { gst } from "../../../lib/ext-api";
 import { todayIso } from "../../../lib/dates";
 import { ConfirmDelete, Err, Modal, downloadJson, errMsg } from "../../_ext/ui";
@@ -74,7 +74,7 @@ export default function EwayForm() {
       {d.status === "draft" && <p className="xt-note" role="note">{EWAY_NOTE}</p>}
       {d.status === "draft" && blocked && (
         <div className="ewb-issues" role="alert"><strong>Fix these before you download or generate the e-way bill</strong>
-          <ul>{d.issues.map((i) => <li key={i.t}>{i.t}{i.href && <> <Link href={i.href}>Fix it</Link></>}</li>)}</ul></div>
+          <ul>{d.issues.map((i) => <li key={i.t}>{i.t}{i.href && (/pincode/.test(i.t) ? <PinFix tid={s.team.id} href={i.href} onSaved={() => void load()} /> : <> <Link href={i.href}>Fix it</Link></>)}</li>)}</ul></div>
       )}
       <Card title="Document details">
         <div className="fgrid">
@@ -137,6 +137,28 @@ export default function EwayForm() {
       )}
       {dlg === "delete" && <ConfirmDelete title="Delete e-way bill" text="This pending e-way bill is removed. You can make a new one from the invoice." onClose={() => setDlg(null)} onConfirm={async () => { await gst.deleteEway(tid, id); router.push("/app/e-way-bill"); }} />}
     </>
+  );
+}
+
+/** A missing pincode fixed in place: saved on the party or the company record, then the e-way bill is re-checked. */
+function PinFix({ tid, href, onSaved }: { tid: string; href: string; onSaved: () => void }) {
+  const [v, setV] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
+  const pid = /^\/app\/parties\/([0-9a-f-]{36})\/edit$/.exec(href)?.[1];
+  const save = async () => {
+    if (!/^\d{6}$/.test(v)) { setErr("Enter the 6-digit pincode"); return; }
+    setBusy(true); setErr(undefined);
+    try {
+      if (pid) await parties.update(tid, pid, { pincode: v });
+      else { const c = await settings.company(tid); await settings.saveCompany(tid, { ...c, pincode: v }); }
+      setV(""); onSaved();
+    } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <span className="ewb-pin" style={{ display: "inline-flex", gap: 6, alignItems: "center", marginLeft: 8 }}>
+      <input aria-label="Pincode" inputMode="numeric" maxLength={6} placeholder="Pincode" value={v} onChange={(e) => setV(e.target.value.replace(/\D/g, ""))} style={{ width: 90 }} />
+      <Btn kind="secondary" busy={busy} disabled={v.length !== 6} onClick={() => void save()}>Save pincode</Btn>
+      {err && <span role="alert">{err}</span>}
+    </span>
   );
 }
 

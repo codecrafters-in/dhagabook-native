@@ -366,7 +366,7 @@ describe("Employee login: punch in, breaks, punch out", () => {
 describe("Shop attendance link: name + PIN + selfie, no account", () => {
   const selfie = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==";
   it("the owner makes a link and PINs; staff punch from it with a selfie; wrong PINs lock; a new link kills the old one", async () => {
-    const id = (await call("POST", "/employees", { name: "Link Lakhan", basic: 9000, joinedOn: "2026-01-01" })).body.id as string;
+    const id = (await call("POST", "/employees", { name: "Link Lakhan", phone: "9123400077", basic: 9000, joinedOn: "2026-01-01" })).body.id as string;
     expect((await call("PUT", `/employees/${id}/pin`, { pin: "12" })).status).toBe(400);
     expect((await call("PUT", `/employees/${id}/pin`, { pin: "4821" }, sales)).status).toBe(403);
     expect((await call("PUT", `/employees/${id}/pin`, { pin: "4821" })).status).toBe(204);
@@ -375,9 +375,11 @@ describe("Shop attendance link: name + PIN + selfie, no account", () => {
     expect((await call("GET", "/punch-link")).body.key).toBe(key);
 
     const page = (await api.call("GET", `/public/punch/${key}`)).body;
-    expect(page.employees.map((e: { name: string }) => e.name)).toContain("Link Lakhan");
-    expect(JSON.stringify(page)).not.toMatch(/basic|phone|hash/i);
-    expect(page.employees.find((e: { name: string }) => e.name === "Link Lakhan").needsPin).toBe(true);
+    // The page lists no staff: the person is found by phone number, and only then is the name shown.
+    expect(page).toEqual({ team: expect.any(String) });
+    expect(JSON.stringify(page)).not.toMatch(/Link Lakhan|basic|hash/i);
+    expect((await api.call("POST", `/public/punch/${key}/find`, { body: { phone: "9123400077" } })).body).toEqual({ id, name: "Link Lakhan" });
+    expect((await api.call("POST", `/public/punch/${key}/find`, { body: { phone: "9000000000" } })).status).toBe(400);
     expect((await api.call("GET", "/public/punch/not-a-real-key")).status).toBe(404);
 
     const go = (kind: string | undefined, pin = "4821", photo: string | null = selfie) => api.call("POST", `/public/punch/${key}`, { body: { employeeId: id, pin, kind, photo } });
@@ -392,9 +394,15 @@ describe("Shop attendance link: name + PIN + selfie, no account", () => {
     // owner sees it as a punch from the link, with the selfie, and payroll counts the day
     expect((await call<{ id: string; status: string; mark: string }[]>("GET", "/attendance/today")).body.find((r) => r.id === id)).toMatchObject({ status: "out", mark: "P" });
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-    const ph = (await call("GET", `/employees/${id}/punch-photos?day=${today}`)).body as { kind: string; photo: string | null }[];
+    const ph = (await call("GET", `/employees/${id}/punch-photos?day=${today}`)).body as { kind: string; photoId: string | null }[];
     expect(ph.map((p) => p.kind)).toEqual(["in", "break_start", "break_end", "out"]);
-    expect(ph.every((p) => p.photo?.startsWith("data:image/jpeg"))).toBe(true);
+    // photos are served by id as JPEG bytes, not inlined in the JSON
+    expect(ph.every((p) => !!p.photoId)).toBe(true);
+    const img = await api.app.inject({ method: "GET", url: `/teams/${o.teamId}/attendance/punch/${ph[0]!.photoId}/photo`, headers: { authorization: `Bearer ${o.token}` } });
+    expect(img.statusCode).toBe(200);
+    expect(img.headers["content-type"]).toMatch(/image\/jpeg/);
+    const board = JSON.stringify((await call("GET", "/attendance/today")).body);
+    expect(board).not.toMatch(/data:image/);
     expect((await call("GET", `/employees/${id}/punch-photos?day=${today}`, undefined, other)).status).toBeGreaterThanOrEqual(400);
 
     // five wrong PINs lock the person, even for the right PIN
@@ -406,8 +414,8 @@ describe("Shop attendance link: name + PIN + selfie, no account", () => {
     expect(JSON.stringify(locked.body)).toMatch(/Too many wrong PINs/);
 
     // a PIN is required: with none set, the link refuses the punch until the owner sets one
-    const id3 = (await call("POST", "/employees", { name: "Link NoPin", basic: 9000 })).body.id as string;
-    expect((await api.call("GET", `/public/punch/${key}`)).body.employees.find((e: { name: string }) => e.name === "Link NoPin").needsPin).toBe(false);
+    const id3 = (await call("POST", "/employees", { name: "Link NoPin", phone: "9123400078", basic: 9000 })).body.id as string;
+    expect((await api.call("POST", `/public/punch/${key}/find`, { body: { phone: "9123400078" } })).body).toEqual({ id: id3, name: "Link NoPin" });
     expect((await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id3, kind: "in" } })).status).toBe(400);
     const noPin = await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id3, kind: "in", photo: selfie } });
     expect(noPin.status).toBe(400); expect(JSON.stringify(noPin.body)).toMatch(/No PIN is set/);

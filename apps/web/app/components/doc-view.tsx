@@ -39,7 +39,8 @@ function Receipt({ d, co }: { d: SalesDoc; co: Company | null }) {
       <div style={{ textAlign: "center" }}><strong style={{ fontSize: 14 }}>{co?.legalName || ""}</strong>{co?.address ? <div>{co.address}{co.city ? `, ${co.city}` : ""}</div> : null}{co?.gstin ? <div>GSTIN {co.gstin}</div> : null}</div>
       <div style={{ borderTop: "1px dashed #000", borderBottom: "1px dashed #000", padding: "4px 0" }}>{row(d.number, fmtDay(d.date, true))}{d.partyName && !/^walk-in/i.test(d.partyName) ? <div>{d.partyName}</div> : null}</div>
       {d.lines.map((l) => <div key={l.id}><div>{[l.name, l.colour, l.size].filter(Boolean).join(" ")}</div>{row(`${l.qty}${l.unit ? ` ${l.unit}` : ""} x ${rs2(l.rate)}`, rs2(r2(l.taxable)))}</div>)}
-      <div style={{ borderTop: "1px dashed #000", paddingTop: 4 }}>{row("Items", rs2(d.subtotal))}{d.tax > 0 && row("GST", rs2(d.tax))}{d.roundOff !== 0 && row("Round off", rs2(d.roundOff))}{row("TOTAL", rs2(d.total), true)}</div>
+      {(d.charges ?? []).map((c, i) => <div key={`c${i}`}>{row(`${c.label}${c.sac ? ` (SAC ${c.sac})` : ""}`, rs2(c.amount))}</div>)}
+      <div style={{ borderTop: "1px dashed #000", paddingTop: 4 }}>{row("Items", rs2(d.subtotal))}{d.tax > 0 && row("GST", rs2(d.tax))}{d.cess > 0 && row("Cess", rs2(d.cess))}{d.tcs > 0 && row("TCS", rs2(d.tcs))}{d.roundOff !== 0 && row("Round off", rs2(d.roundOff))}{row("TOTAL", rs2(d.total), true)}</div>
       {d.outstanding <= 0 ? <div>Paid in full{modes ? ` (${modes})` : ""}</div> : <div>{d.paid > 0 && row("Received", rs2(d.paid))}{row("Balance due", rs2(d.outstanding), true)}</div>}
       <div style={{ textAlign: "center" }}>Thank you. Visit again.</div>
     </div>
@@ -97,6 +98,8 @@ function Paper({ d, co, br }: { d: SalesDoc; co: Company | null; br: Prefs["bran
           {d.cgst > 0 && (multi ? halves.map((g) => <div className="tr" key={`c${g.pct}`}><span>CGST {g.pct / 2}%</span><span>{n2(g.c)}</span></div>) : <div className="tr"><span>CGST{rt(2)}</span><span>{n2(d.cgst)}</span></div>)}
           {d.cgst > 0 && (multi ? halves.map((g, i) => <div className="tr" key={`s${g.pct}`}><span>SGST {g.pct / 2}%</span><span>{n2(i === halves.length - 1 ? r2(d.sgst - halves.slice(0, -1).reduce((a, h) => a + r2(h.tax - h.c), 0)) : r2(g.tax - g.c))}</span></div>) : <div className="tr"><span>SGST{rt(2)}</span><span>{n2(d.sgst)}</span></div>)}
           {d.igst > 0 && (multi ? byRate.map((g) => <div className="tr" key={`i${g.pct}`}><span>IGST {g.pct}%</span><span>{n2(g.tax)}</span></div>) : <div className="tr"><span>IGST{rt(1)}</span><span>{n2(d.igst)}</span></div>)}
+          {d.cess > 0 && <div className="tr"><span>Cess</span><span>{n2(d.cess)}</span></div>}
+          {d.tcs > 0 && <div className="tr"><span>TCS collected from the buyer</span><span>{n2(d.tcs)}</span></div>}
           {d.roundOff !== 0 && <div className="tr"><span>Round off</span><span>{n2(d.roundOff)}</span></div>}
           <div className="grand"><strong>Total</strong><strong data-testid="total">{rs2(d.total)}</strong></div>
           {d.kind === "invoice" && d.status !== "cancelled" && d.paid > 0 && <div className="tr"><span>Received</span><span>{n2(d.paid)}</span></div>}

@@ -1,8 +1,8 @@
 "use client";
-import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
 import { LEAD_STAGES, type LeadRow } from "@dhagabook/shared";
-import { Avatar, Btn, Fab, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
+import { Avatar, Btn, Fab, Card, Chip, Empty, Input, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
 import { crm } from "../../lib/ext-api";
 import { parties } from "../../lib/api";
 import { useSession } from "../session";
@@ -12,7 +12,15 @@ type Tab = "open" | "won" | "lost" | "all";
 const TONE = { new: "blue", contacted: "yellow", quote: "purple", won: "green", lost: "grey" } as const;
 const LABEL = { new: "New", contacted: "Contacted", quote: "Quote sent", won: "Won", lost: "Lost" } as const;
 
-export default function Leads() {
+/** Old address: enquiries now live on the Follow-ups page, under Enquiries. */
+export default function LeadsRedirect() {
+  const r = useRouter();
+  useEffect(() => { r.replace("/app/followups?tab=enquiries"); }, [r]);
+  return null;
+}
+
+/** Enquiries (leads): one list with filters, shown inside Follow-ups. */
+export function EnquiriesPanel() {
   const s = useSession();
   const { data, error, reload } = useLoad(() => crm.leads(s.team.id), [s.team.id]);
   const [tab, setTab] = useState<Tab>("open"), [q, setQ] = useState(""), [owner, setOwner] = useState(""), [src, setSrc] = useState("");
@@ -22,19 +30,12 @@ export default function Leads() {
   const [msg, setMsg] = useState<string>();
   const makeCustomer = async (r: LeadRow) => { setMsg(undefined); try { await parties.create(s.team.id, { name: r.name, kinds: ["customer"], phone: r.phone } as never); await crm.setLead(s.team.id, r.id, { stage: "won" }); setMsg(`${r.name} is now a customer.`); await reload(); } catch (e) { setMsg(errMsg(e)); } };
   const shown = useMemo(() => rows.filter((r) => (tab === "all" || (tab === "open" ? !["won", "lost"].includes(r.stage) : r.stage === tab)) && (!owner || r.ownerName === owner) && (!src || r.source === src) && (!q || `${r.name} ${r.phone}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, owner, src, q]);
-  const n = (st: string) => rows.filter((r) => r.stage === st).length;
   const uniq = (k: "ownerName" | "source") => [...new Set(rows.map((r) => r[k]).filter(Boolean))].sort();
   return (
     <>
-      <PageHead title="Leads" sub="People who may buy from you">{s.can("crm", "create") && <Btn icon="plus" className="hide-sm" onClick={() => setEdit("new")}>Add lead</Btn>}</PageHead>
       {s.can("crm", "create") && <Fab label="Add lead" onClick={() => setEdit("new")} />}
       <Err>{error}</Err>
-      <div className="kpis">
-        <Kpi tone="blue" label="New" value={n("new")} note="not called yet" testId="lead-new" />
-        <Kpi tone="yellow" label="In talks" value={n("contacted") + n("quote")} note="contacted or quoted" />
-        <Kpi tone="green" label="Won" value={n("won")} note="became customers" />
-      </div>
-      <div className="flex" role="tablist" aria-label="Enquiries and follow-ups" style={{ gap: 8, marginBottom: 8 }}><Link className="btn sm" href="/app/leads">Leads</Link><Link className="btn secondary sm" href="/app/followups">Follow-ups</Link></div>
+      {s.can("crm", "create") && <div className="flex" style={{ justifyContent: "flex-end", marginBottom: 8 }}><Btn icon="plus" onClick={() => setEdit("new")}>Add lead</Btn></div>}
       <TabsBar items={[{ id: "open", label: "Open" }, { id: "won", label: "Won" }, { id: "lost", label: "Lost" }, { id: "all", label: "All" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
       <XtBar active={(owner ? 1 : 0) + (src ? 1 : 0)}>
         <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search name or phone" />

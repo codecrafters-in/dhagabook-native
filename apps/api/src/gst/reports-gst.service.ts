@@ -1,9 +1,9 @@
-import { Injectable } from "@nestjs/common";
-import { GST_STATES, r2, type Gstr1, type Gstr1B2bRow, type Gstr1B2cRow, type Gstr1B2clRow, type Gstr1Docs, type Gstr1NoteRow, type Gstr3b, type Gstr3bAmt, type Gstr3bItcRow, type HsnRow, type Tax3, type HsnSummary } from "@dhagabook/shared";
+import { Injectable, NotFoundException } from "@nestjs/common";
+import { GST_STATES, r2, type Gstr1, type Gstr1B2bRow, type Gstr1B2cRow, type Gstr1B2clRow, type Gstr1Docs, type Gstr1NoteRow, type Gstr3b, type Gstr3bAmt, type Gstr3bItcRow, type HsnRow, type ItcReversal, type Tax3, type HsnSummary } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 
 interface DocRow { id: string; kind: string; number: string; date: string; status: string; total: number; subtotal: number; cgst: number; sgst: number; igst: number; place: string | null; against: string | null; party: string; gstin: string; state: string | null; supply_type: string; reverse_charge: boolean; note_type: string }
-interface LineRow { doc_id: string; kind: string; hsn: string; name: string; unit: string; ucode: string; qty: number; taxable: number; tax: number; tax_pct: number; inter: boolean; tax_kind: string }
+interface LineRow { doc_id: string; kind: string; hsn: string; name: string; unit: string; ucode: string; qty: number; taxable: number; tax: number; cess: number; tax_pct: number; inter: boolean; tax_kind: string }
 
 const due0 = (month: string) => { const [y, m] = month.split("-").map(Number) as [number, number]; return new Date(Date.UTC(m === 12 ? y + 1 : y, m % 12, 11)).toISOString().slice(0, 10); };
 /** The portal's unit quantity codes (UQC) for the units a textile shop uses; anything else is OTH. */
@@ -44,7 +44,7 @@ export class ReportsGstService {
       WHERE d.book = 'gst' AND d.kind = ANY($2) AND ${ITC_DATE} >= ($1 || '-01')::date AND ${ITC_DATE} < (($1 || '-01')::date + interval '1 month') ORDER BY d.doc_date, d.number`, [month, kinds]);
   }
   private lines(month: string, kinds: string[]) {
-    return this.db.q<LineRow>(`SELECT l.doc_id, d.kind, coalesce(pr.hsn, '') AS hsn, coalesce(pr.name, '') AS name, coalesce(u.name, '') AS unit, coalesce(u.code, '') AS ucode, l.qty::float8 AS qty, l.taxable::float8 AS taxable, l.tax::float8 AS tax, l.tax_pct::float8 AS tax_pct, (d.igst <> 0) AS inter, pr.tax_kind
+    return this.db.q<LineRow>(`SELECT l.doc_id, d.kind, coalesce(pr.hsn, '') AS hsn, coalesce(pr.name, '') AS name, coalesce(u.name, '') AS unit, coalesce(u.code, '') AS ucode, l.qty::float8 AS qty, l.taxable::float8 AS taxable, l.tax::float8 AS tax, l.cess::float8 AS cess, l.tax_pct::float8 AS tax_pct, (d.igst <> 0) AS inter, pr.tax_kind
       FROM sales_lines l JOIN sales_docs d ON d.id = l.doc_id JOIN product_variants v ON v.id = l.variant_id JOIN products pr ON pr.id = v.product_id LEFT JOIN units u ON u.id = pr.unit_id
       WHERE d.book = 'gst' AND d.status <> 'cancelled' AND d.status <> 'draft' AND d.kind = ANY($2) AND d.doc_date >= ($1 || '-01')::date AND d.doc_date < (($1 || '-01')::date + interval '1 month')`, [month, kinds]);
   }
@@ -54,10 +54,10 @@ export class ReportsGstService {
     for (const l of lines) {
       const sg = l.kind === "credit_note" ? -1 : 1; // a credit note takes its goods and tax back out of the summary
       const q = uqc(l.unit, l.ucode), k = `${l.hsn}|${l.tax_pct}|${q}`; const s = this.split(l);
-      const r = m.get(k) ?? { hsn: l.hsn, description: l.name, uqc: q, qty: 0, taxable: 0, rate: l.tax_pct, igst: 0, cgst: 0, sgst: 0 };
-      r.qty = r2(r.qty + sg * l.qty); r.taxable = r2(r.taxable + sg * l.taxable); r.igst = r2(r.igst + sg * s.igst); r.cgst = r2(r.cgst + sg * s.cgst); r.sgst = r2(r.sgst + sg * s.sgst); m.set(k, r);
+      const r = m.get(k) ?? { hsn: l.hsn, description: l.name, uqc: q, qty: 0, taxable: 0, rate: l.tax_pct, igst: 0, cgst: 0, sgst: 0, cess: 0 };
+      r.qty = r2(r.qty + sg * l.qty); r.taxable = r2(r.taxable + sg * l.taxable); r.igst = r2(r.igst + sg * s.igst); r.cgst = r2(r.cgst + sg * s.cgst); r.sgst = r2(r.sgst + sg * s.sgst); r.cess = r2(r.cess + sg * l.cess); m.set(k, r);
     }
-    return [...m.values()].filter((r) => r.qty !== 0 || r.taxable !== 0 || r.igst !== 0 || r.cgst !== 0 || r.sgst !== 0).sort((a, b) => a.hsn.localeCompare(b.hsn) || a.rate - b.rate || a.uqc.localeCompare(b.uqc));
+    return [...m.values()].filter((r) => r.qty !== 0 || r.taxable !== 0 || r.igst !== 0 || r.cgst !== 0 || r.sgst !== 0 || r.cess !== 0).sort((a, b) => a.hsn.localeCompare(b.hsn) || a.rate - b.rate || a.uqc.localeCompare(b.uqc));
   }
 
   private async sellerState(): Promise<string> {
@@ -124,6 +124,19 @@ export class ReportsGstService {
     return { month, rows, totals: { qty: t("qty"), taxable: t("taxable"), igst: t("igst"), cgst: t("cgst"), sgst: t("sgst") } };
   }
 
+  /** ITC reversed in a month (entered by hand: rule 42/43 and section 17(5), or other). */
+  async reversals(month: string): Promise<ItcReversal[]> {
+    return this.db.q<ItcReversal>(`SELECT id, to_char(rev_date, 'YYYY-MM-DD') AS "revDate", rule, reason, igst::float8, cgst::float8, sgst::float8 FROM itc_reversals WHERE to_char(rev_date, 'YYYY-MM') = $1 ORDER BY rev_date, created_at`, [month]);
+  }
+  async addReversal(teamId: string, b: { revDate: string; rule: ItcReversal["rule"]; reason: string; igst: number; cgst: number; sgst: number }): Promise<{ id: string }> {
+    const r = await this.db.one<{ id: string }>("INSERT INTO itc_reversals (team_id, rev_date, rule, reason, igst, cgst, sgst) VALUES ($1, $2::date, $3, $4, $5, $6, $7) RETURNING id", [teamId, b.revDate, b.rule, b.reason, b.igst, b.cgst, b.sgst]);
+    return { id: r!.id };
+  }
+  async deleteReversal(id: string): Promise<void> {
+    const r = await this.db.one<{ id: string }>("DELETE FROM itc_reversals WHERE id = $1 RETURNING id", [id]);
+    if (!r) throw new NotFoundException("That reversal is already gone");
+  }
+
   async gstr3b(month: string): Promise<Gstr3b> {
     const live = (await this.docs(month, ["invoice", "credit_note", "bill", "debit_note"])).filter((x) => x.status !== "cancelled" && x.status !== "draft");
     const net = (plus: string, minus: string, pick = (_d: DocRow) => true): Gstr3bAmt => {
@@ -133,6 +146,10 @@ export class ReportsGstService {
     };
     // Input credit needs a supplier with a GSTIN: an unregistered vendor cannot charge GST, so tax on their bills is not claimable.
     const outward = net("invoice", "credit_note"), itc = net("bill", "debit_note", (d) => !!d.gstin && !d.reverse_charge), blocked = net("bill", "debit_note", (d) => !d.gstin && !d.reverse_charge), rcm = net("bill", "debit_note", (d) => d.reverse_charge);
+    // 4B: credit reversed this month. It leaves the credit that can be used, is shown in 4B, and is paid in cash (6.1).
+    const revs = await this.reversals(month);
+    const sumRev = (rules: ItcReversal["rule"][]): Tax3 => ({ igst: r2(revs.filter((x) => rules.includes(x.rule)).reduce((s, x) => s + x.igst, 0)), cgst: r2(revs.filter((x) => rules.includes(x.rule)).reduce((s, x) => s + x.cgst, 0)), sgst: r2(revs.filter((x) => rules.includes(x.rule)).reduce((s, x) => s + x.sgst, 0)) });
+    const rev175 = sumRev(["17_5", "42", "43"]), revOther = sumRev(["other"]), revAll = sumRev(["17_5", "42", "43", "other"]);
     const itcBlocked = { igst: blocked.igst, cgst: blocked.cgst, sgst: blocked.sgst, bills: live.filter((x) => x.kind === "bill" && !x.gstin && x.igst + x.cgst + x.sgst > 0).length, numbers: live.filter((x) => x.kind === "bill" && !x.gstin && x.igst + x.cgst + x.sgst > 0).map((x) => x.number) };
     const zero: Gstr3bAmt = { taxable: 0, igst: 0, cgst: 0, sgst: 0 };
     // 3.1(c): lines taxed at 0% are the nil-rated / exempt supplies; (a) is everything else.
@@ -149,20 +166,20 @@ export class ReportsGstService {
     const none = { igst: 0, cgst: 0, sgst: 0 };
     // 6.1: pay each head with input credit in the order the law allows, the rest in cash
     const due = { igst: Math.max(outward.igst, 0), cgst: Math.max(outward.cgst, 0), sgst: Math.max(outward.sgst, 0) };
-    const cr = { igst: Math.max(itc.igst, 0), cgst: Math.max(itc.cgst, 0), sgst: Math.max(itc.sgst, 0) }, used = { ...none };
+    const cr = { igst: Math.max(itc.igst - revAll.igst, 0), cgst: Math.max(itc.cgst - revAll.cgst, 0), sgst: Math.max(itc.sgst - revAll.sgst, 0) }, used = { ...none };
     const take = (head: keyof Tax3, from: (keyof Tax3)[]) => { for (const c of from) { const u = Math.min(due[head], cr[c]); due[head] = r2(due[head] - u); cr[c] = r2(cr[c] - u); used[c] = r2(used[c] + u); } };
     take("igst", ["igst", "cgst", "sgst"]); take("cgst", ["cgst", "igst"]); take("sgst", ["sgst", "igst"]);
     // Tax on reverse-charge purchases is paid in cash (3.1(d)) and earns the same amount as input credit (4A(3)).
-    const cash = { igst: r2(due.igst + Math.max(rcm.igst, 0)), cgst: r2(due.cgst + Math.max(rcm.cgst, 0)), sgst: r2(due.sgst + Math.max(rcm.sgst, 0)) };
+    const cash = { igst: r2(due.igst + Math.max(rcm.igst, 0) + revAll.igst), cgst: r2(due.cgst + Math.max(rcm.cgst, 0) + revAll.cgst), sgst: r2(due.sgst + Math.max(rcm.sgst, 0) + revAll.sgst) };
     const payable = { ...cash, total: r2(cash.igst + cash.cgst + cash.sgst) };
-    const itcAll = { igst: r2(itc.igst + rcm.igst), cgst: r2(itc.cgst + rcm.cgst), sgst: r2(itc.sgst + rcm.sgst) };
+    const itcAll = { igst: r2(itc.igst + rcm.igst - revAll.igst), cgst: r2(itc.cgst + rcm.cgst - revAll.cgst), sgst: r2(itc.sgst + rcm.sgst - revAll.sgst) };
     return {
-      month, due: due0(month).slice(0, 8) + "20", outward, itc, itcBlocked, payable,
+      month, due: due0(month).slice(0, 8) + "20", outward, itc, itcBlocked, payable, reversals: revs,
       s31: { a, b: zero, c: { ...zero, taxable: nil }, d: { ...rcm }, e: { ...zero, taxable: nonGst } },
       s32: [...inter.values()].filter((r) => r.taxable !== 0 || r.igst !== 0).sort((x, y) => x.code.localeCompare(y.code)),
       s4: {
         available: [row("4A(1)", "Import of goods"), row("4A(2)", "Import of services"), row("4A(3)", "Inward supplies liable to reverse charge", rcm), row("4A(4)", "Inward supplies from ISD"), row("4A(5)", "All other ITC", itc)],
-        reversed: [row("4B(1)", "As per rules 38, 42 and 43 of the CGST Rules and section 17(5)"), row("4B(2)", "Others")],
+        reversed: [row("4B(1)", "As per rules 38, 42 and 43 of the CGST Rules and section 17(5)", rev175), row("4B(2)", "Others", revOther)],
         net: row("4C", "Net ITC available (A - B)", itcAll),
         ineligible: [row("4D(1)", "As per section 16(4) ITC restriction"), row("4D(2)", "Others (vendor has no GSTIN)", itcBlocked)],
       },
@@ -211,12 +228,12 @@ export class ReportsGstService {
     const isExport = (d: DocRow) => d.supply_type === "export_with_tax" || d.supply_type === "export_without_tax";
     const pos = (d: DocRow) => posCode(d) || seller;
     const byRate = (docId: string) => {
-      const m = new Map<number, { txval: number; iamt: number; camt: number; samt: number }>();
+      const m = new Map<number, { txval: number; iamt: number; camt: number; samt: number; csamt: number }>();
       for (const l of lines.filter((x) => x.doc_id === docId && x.tax_pct > 0)) {   // 0% lines are reported in the nil table, not by rate
-        const sp = this.split(l), r = m.get(l.tax_pct) ?? { txval: 0, iamt: 0, camt: 0, samt: 0 };
-        r.txval = r2(r.txval + l.taxable); r.iamt = r2(r.iamt + sp.igst); r.camt = r2(r.camt + sp.cgst); r.samt = r2(r.samt + sp.sgst); m.set(l.tax_pct, r);
+        const sp = this.split(l), r = m.get(l.tax_pct) ?? { txval: 0, iamt: 0, camt: 0, samt: 0, csamt: 0 };
+        r.txval = r2(r.txval + l.taxable); r.iamt = r2(r.iamt + sp.igst); r.camt = r2(r.camt + sp.cgst); r.samt = r2(r.samt + sp.sgst); r.csamt = r2(r.csamt + l.cess); m.set(l.tax_pct, r);
       }
-      return [...m].sort((a, b) => a[0] - b[0]).map(([rt, v], n) => ({ num: n + 1, itm_det: { ...v, rt, csamt: 0 } }));
+      return [...m].sort((a, b) => a[0] - b[0]).map(([rt, v], n) => ({ num: n + 1, itm_det: { ...v, rt } }));
     };
     // Table 8: nil rated, exempt and non-GST supplies, by inter/intra state and registered/unregistered buyer.
     const docById = new Map(live.map((d) => [d.id, d] as const)), nilM = new Map<string, { sply_ty: string; expt_amt: number; nil_amt: number; ngsup_amt: number }>();
@@ -240,7 +257,7 @@ export class ReportsGstService {
       const sign = d.kind === "invoice" ? 1 : -1, pc = pos(d), inter = d.igst !== 0;
       for (const it of byRate(d.id)) {
         const k = `${pc}|${it.itm_det.rt}|${inter ? "inter" : "intra"}`, r = cs.get(k) ?? { sply_ty: inter ? "INTER" : "INTRA", pos: pc, typ: "OE", rt: it.itm_det.rt, txval: 0, iamt: 0, camt: 0, samt: 0, csamt: 0 };
-        r.txval = r2(r.txval + sign * it.itm_det.txval); r.iamt = r2(r.iamt + sign * it.itm_det.iamt); r.camt = r2(r.camt + sign * it.itm_det.camt); r.samt = r2(r.samt + sign * it.itm_det.samt); cs.set(k, r);
+        r.txval = r2(r.txval + sign * it.itm_det.txval); r.iamt = r2(r.iamt + sign * it.itm_det.iamt); r.camt = r2(r.camt + sign * it.itm_det.camt); r.samt = r2(r.samt + sign * it.itm_det.samt); r.csamt = r2(r.csamt + sign * it.itm_det.csamt); cs.set(k, r);
       }
     }
     const issued = (kind: string, doc_num: number) => { const rows = g.documents.filter((x) => x.type === (kind === "invoice" ? "Invoices for outward supply" : "Credit notes") && x.total > 0); return rows.length ? { doc_num, docs: rows.map((a, i) => ({ num: i + 1, from: a.from, to: a.to, totnum: a.total, cancel: a.cancelled, net_issue: a.total - a.cancelled })) } : null; };
@@ -253,7 +270,7 @@ export class ReportsGstService {
       b2cs: [...cs.values()].filter((r) => r.txval !== 0).sort((a, b) => a.pos.localeCompare(b.pos) || a.rt - b.rt),
       cdnr: group([...notes, ...debits].filter((d) => d.gstin && byRate(d.id).length)).map(([ctin, list]) => ({ ctin, nt: list.map((d) => ({ ntty: d.kind === "invoice" ? "D" : "C", nt_num: d.number, nt_dt: dmy(d.date), val: d.total, pos: pos(d), rchrg: "N", inv_typ: "R", itms: byRate(d.id) })) })),
       nil: { inv: [...nilM.values()].filter((x) => x.expt_amt || x.nil_amt || x.ngsup_amt).sort((a, b) => a.sply_ty.localeCompare(b.sply_ty)) },
-      hsn: { data: g.hsn.map((h, i) => ({ num: i + 1, hsn_sc: h.hsn, desc: h.description, uqc: h.uqc, qty: h.qty, txval: h.taxable, rt: h.rate, iamt: h.igst, camt: h.cgst, samt: h.sgst, csamt: 0 })) },
+      hsn: { data: g.hsn.map((h, i) => ({ num: i + 1, hsn_sc: h.hsn, desc: h.description, uqc: h.uqc, qty: h.qty, txval: h.taxable, rt: h.rate, iamt: h.igst, camt: h.cgst, samt: h.sgst, csamt: h.cess })) },
       doc_issue: { doc_det: [issued("invoice", 1), issued("credit_note", 5)].filter(Boolean) },
     };
   }

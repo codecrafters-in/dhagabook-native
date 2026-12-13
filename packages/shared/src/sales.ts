@@ -15,7 +15,18 @@ export const SalesLineSchema = z.object({
   rate: z.number().min(0).max(100_000_000),
   taxPct: gstSlab.default(0),
   discPct: z.number().min(0).max(100).default(0),
+  /** GST cess on this line (tobacco, aerated drinks and similar goods); 0 for most textile goods. */
+  cessPct: z.number().min(0).max(100).default(0),
 });
+/** A free-text charge on an invoice or bill (freight, packing, insurance). It is taxed like a service, has no stock and no item. */
+export const ChargeSchema = z.object({
+  label: z.string().trim().min(1, "Name the charge").max(80),
+  sac: z.string().trim().regex(/^(\d{4}|\d{6}|\d{8})?$/, "SAC is 4, 6 or 8 digits").default(""),
+  amount: z.number().positive("Enter the amount").max(10_000_000),
+  taxPct: gstSlab.default(18),
+  cessPct: z.number().min(0).max(100).default(0),
+});
+export type Charge = z.infer<typeof ChargeSchema>;
 const stateCode = z.string().regex(/^\d{2}$/, "Use the 2-digit GST state code");
 /** Optional header fields of an invoice or vendor bill (design: agent, payment terms, place of supply, transporter, LR number). */
 export const DocExtraSchema = z.object({
@@ -38,6 +49,9 @@ export const InvoiceSchema = z.object({
   chPercent: z.number().min(0).max(99.99).default(0),
   godownId: uuid,
   lines: z.array(SalesLineSchema).min(1, "Add at least one item").max(200),
+  charges: z.array(ChargeSchema).max(20).default([]),
+  /** TCS under section 206C(1H), collected from the buyer on the value of the bill (0 unless you collect it). */
+  tcsPct: z.number().min(0).max(10).default(0),
 }).merge(DocExtraSchema);
 export const BillSchema = InvoiceSchema.extend({ vendorBillNo: z.string().trim().max(60).default(""), vendorBillDate: date.nullable().optional(), /** The purchase order this bill is made from: its received goods are billed and not taken into stock again. */ purchaseOrderId: uuid.nullable().optional() });
 /** A saved, unnumbered invoice or bill: the same fields, but nothing is required except a party, so half-finished work can be kept. */
@@ -46,9 +60,13 @@ export const DraftSchema = z.object({
   book: z.enum(["gst", "ch"]).default("gst"), chPercent: z.number().min(0).max(99.99).default(0), godownId: uuid.nullable().optional(),
   vendorBillNo: z.string().trim().max(60).default(""), vendorBillDate: date.nullable().optional(),
   lines: z.array(SalesLineSchema).max(200).default([]),
+  charges: z.array(ChargeSchema).max(20).default([]),
+  tcsPct: z.number().min(0).max(10).default(0),
 }).merge(DocExtraSchema);
 export const FulfilSchema = z.object({ status: z.enum(["to_pack", "ready", "delivered"]) });
-export const DispatchSchema = z.object({ transporterId: uuid.nullable().optional(), lrNo: z.string().trim().max(40).default(""), vehicleNo: z.string().trim().max(20).default(""), dispatchedOn: date.nullable().optional(), /** The customer note printed on the document; left out = unchanged. */ note: z.string().trim().max(300).optional() });
+export const FREIGHT_TERMS = ["", "paid", "to_pay", "included"] as const;
+export const FREIGHT_LABEL: Record<string, string> = { "": "Not set", paid: "Paid", to_pay: "To pay", included: "Included in the bill" };
+export const DispatchSchema = z.object({ transporterId: uuid.nullable().optional(), lrNo: z.string().trim().max(40).default(""), vehicleNo: z.string().trim().max(20).default(""), dispatchedOn: date.nullable().optional(), /** The customer note printed on the document; left out = unchanged. */ note: z.string().trim().max(300).optional(), /** Bales or thaan count on the challan; left out = unchanged. */ bales: z.number().int().min(0).max(100000).optional(), freightTerms: z.enum(FREIGHT_TERMS).optional() });
 export const ConvertSchema = z.object({ godownId: uuid.optional(), date: date.optional(), /** Invoice only these quantities now; the rest stays open on the order. Leave out to invoice everything still pending. */ lines: z.array(z.object({ variantId: uuid, qty: z.number().positive().max(99999999) })).max(200).optional() });
 /** The reason is optional for a quotation or order (a price offer); the service asks for one on invoices, bills and notes. */
 export const CancelSchema = z.object({ reason: z.string().trim().max(300).default("") });
@@ -59,21 +77,23 @@ export const CreditNoteSchema = z.object({
 
 /** A credit note for a price only: a rate difference or a discount after billing. `amount` is the value before tax. */
 export const ValueNoteSchema = z.object({ type: z.enum(["rate_difference", "discount", "debit"]), amount: z.number().positive().max(100_000_000), reason: z.string().trim().min(3, "Say why").max(300) });
-export interface Totals { subtotal: number; tax: number; cgst: number; sgst: number; igst: number; roundOff: number; total: number }
-export interface CalcLine { qty: number; rate: number; taxPct: number; discPct?: number; taxable?: number }
+export interface Totals { subtotal: number; tax: number; cgst: number; sgst: number; igst: number; /** GST cess on the lines. */ cess: number; /** TCS collected from the buyer, added to the total. */ tcs: number; roundOff: number; total: number }
+export interface CalcLine { qty: number; rate: number; taxPct: number; discPct?: number; taxable?: number; cessPct?: number }
 
 /** Value of one line, to the paisa, after the line discount. `taxable` overrides it (used for the GST share of a split). */
 export const lineTaxable = (l: CalcLine): number => r2(l.taxable ?? l.qty * l.rate * (1 - (l.discPct ?? 0) / 100));
 export const lineTax = (l: CalcLine): number => r2(lineTaxable(l) * l.taxPct / 100);
+export const lineCess = (l: CalcLine): number => r2(lineTaxable(l) * (l.cessPct ?? 0) / 100);
 
 /** Document totals. CH bills have no tax and no rounding. Intra-state tax is split evenly into CGST and SGST. */
-export function computeTotals(lines: CalcLine[], opts: { book: "gst" | "ch"; intra: boolean }): Totals {
+export function computeTotals(lines: CalcLine[], opts: { book: "gst" | "ch"; intra: boolean; tcsPct?: number }): Totals {
   const subtotal = r2(lines.reduce((a, l) => a + lineTaxable(l), 0));
-  if (opts.book === "ch") return { subtotal, tax: 0, cgst: 0, sgst: 0, igst: 0, roundOff: 0, total: subtotal };
-  const tax = r2(lines.reduce((a, l) => a + lineTax(l), 0));
+  if (opts.book === "ch") return { subtotal, tax: 0, cgst: 0, sgst: 0, igst: 0, cess: 0, tcs: 0, roundOff: 0, total: subtotal };
+  const tax = r2(lines.reduce((a, l) => a + lineTax(l), 0)), cess = r2(lines.reduce((a, l) => a + lineCess(l), 0));
   const cgst = opts.intra ? r2(tax / 2) : 0, sgst = opts.intra ? r2(tax - cgst) : 0, igst = opts.intra ? 0 : tax;
-  const raw = r2(subtotal + tax), total = Math.round(raw);
-  return { subtotal, tax, cgst, sgst, igst, roundOff: r2(total - raw), total };
+  const tcs = r2((subtotal + tax + cess) * (opts.tcsPct ?? 0) / 100);
+  const raw = r2(subtotal + tax + cess + tcs), total = Math.round(raw);
+  return { subtotal, tax, cgst, sgst, igst, cess, tcs, roundOff: r2(total - raw), total };
 }
 
 /** Split of a line value between GST and CH. The two parts always add back to the original, to the paisa. */
@@ -83,7 +103,7 @@ export function splitAmount(amount: number, chPercent: number): { gst: number; c
 }
 
 export type DocKind = "quotation" | "order" | "invoice" | "credit_note" | "bill" | "debit_note";
-export interface SalesLine { id: string; variantId: string; sku: string; label: string; qty: number; rate: number; discPct: number; taxPct: number; taxable: number; tax: number; hsn: string; designNo: string; name: string; colour: string; size: string; hex: string | null; unit: string; /** On an order: already invoiced. */ dispatchedQty?: number; /** On an order: stock free to send now (on hand less other orders). */ availableQty?: number }
+export interface SalesLine { id: string; variantId: string; sku: string; label: string; qty: number; rate: number; discPct: number; taxPct: number; taxable: number; tax: number; cessPct?: number; cess?: number; hsn: string; designNo: string; name: string; colour: string; size: string; hex: string | null; unit: string; /** On an order: already invoiced. */ dispatchedQty?: number; /** On an order: stock free to send now (on hand less other orders). */ availableQty?: number }
 export type EinvStatus = "not_needed" | "pending" | "done";
 export interface SalesDocItem {
   id: string; kind: DocKind; book: "gst" | "ch"; number: string; status: string; partyId: string; partyName: string; date: string; total: number; pairId: string | null;
@@ -94,10 +114,12 @@ export interface SalesDocItem {
 export interface SalesDocPage { items: SalesDocItem[]; nextCursor: string | null }
 export const SUPPLY_TYPES: Record<string, string> = { regular: "Regular sale", sez_with_tax: "SEZ, with tax", sez_without_tax: "SEZ, without tax", export_with_tax: "Export, with tax", export_without_tax: "Export, without tax (under bond)", deemed_export: "Deemed export" };
 export interface SalesDoc extends SalesDocItem, Totals {
+  /** Free-text charges on the bill (freight, packing), and the TCS rate that produced the TCS in the totals. */
+  charges: Charge[]; tcsPct: number;
   taxWarning: string | null; placeOfSupply: string | null; chPercent: number | null; parentId: string | null; cancelReason: string; lines: SalesLine[];
-  supplyType?: string; reverseCharge?: boolean; agentId: string | null; agentCommissionPct: number; termsDays: number | null; transporterId: string | null; transporterName: string | null; lrNo: string; vehicleNo?: string; dispatchedOn?: string | null;
+  supplyType?: string; reverseCharge?: boolean; agentId: string | null; agentCommissionPct: number; termsDays: number | null; transporterId: string | null; transporterName: string | null; lrNo: string; vehicleNo?: string; dispatchedOn?: string | null; bales?: number; freightTerms?: string;
   irn: string; /** Signed QR text from the portal, when it was entered. */ irnQr?: string; ackNo: string; ackDate: string | null; vendorBillDate: string | null; partyGstin: string; partyAddress: string; partyCity: string; /** The customer's delivery address when it differs from the billing address (printed as SHIP TO). */ partyDelivery?: string; partyPhone: string; godownId: string | null; related: Pick<SalesDocItem, "id" | "kind" | "book" | "number" | "status" | "total">[]; credited: Record<string, number>; /** Receipts (or payments, for a bill) that settled part of this document. */ payments: { id: string; number: string; amount: number; date: string; mode: string }[] }
-export interface SalesItem { thumbUrl: string | null; colourImage: boolean; variantId: string; sku: string; label: string; designNo: string; name: string; colour: string; size: string; hex: string | null; rate: number; taxPct: number; stock: number; /** Promised on open sales orders and not yet invoiced. */ committed?: number; unit: string; /** A service or charge: no stock, never out of stock. */ service?: boolean; /** Price slab: above this net unit price the tax rate is slabPct. */ slabLimit?: number | null; slabPct?: number | null }
+export interface SalesItem { thumbUrl: string | null; colourImage: boolean; /** Which price was used for the rate: the customer's price list name, or MRP. */ priceSource?: string; variantId: string; sku: string; label: string; designNo: string; name: string; colour: string; size: string; hex: string | null; rate: number; taxPct: number; stock: number; /** Promised on open sales orders and not yet invoiced. */ committed?: number; unit: string; /** A service or charge: no stock, never out of stock. */ service?: boolean; /** Price slab: above this net unit price the tax rate is slabPct. */ slabLimit?: number | null; slabPct?: number | null }
 /** What the invoice form needs to know about the chosen customer or vendor. */
 export interface PartyContext { id: string; name: string; gstin: string; stateCode: string | null; creditDays: number; creditLimit: number; agentId: string | null; agentName: string | null; /** The transporter this customer usually ships with. */ transporterId?: string | null; /** The godown the customer's goods usually leave from. */ godownId?: string | null; /** Set when the customer's own agent is archived: the sale is Direct until another agent is chosen. */ archivedAgentName?: string | null; agentCommissionPct: number; /** What they owe now, net of advances and credit notes; negative when they have credit with us. */ outstanding: number; /** Credit-note (or debit-note) value above what the documents were worth, not yet refunded. */ refundable: number; phone: string }
 export interface DocSummary { billed: number; billedCount: number; unpaid: number; unpaidParties: number; /** Everything owed, old bills included: the one figure Home, Customers and Vendors show. */ owed: number; owedParties: number; einvPending: number; paid: number; paidCount: number; dueWeek: number; dueWeekCount: number; inputGst: number }

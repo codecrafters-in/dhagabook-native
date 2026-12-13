@@ -119,22 +119,23 @@ export class AuthService {
     });
   }
 
-  async login(email: string, password: string, device?: string): Promise<TokenPair> {
-    // Failure counters must persist even though we then throw, so the check and the update commit separately.
+  /**
+   * Failed sign-ins are counted per (email, IP) in the shared rate_hits table, so a person who guesses another
+   * user's email from a different network cannot lock the real owner out, and the counter holds across server instances.
+   */
+  async login(email: string, password: string, device?: string, ip = ""): Promise<TokenPair> {
     const user = await this.db.system(() => this.db.one<UserRow>("SELECT * FROM users WHERE lower(email) = $1", [email]));
     const hash = user?.password_hash ?? (await DUMMY_HASH_PROMISE);
-    if (user?.locked_until && user.locked_until > new Date()) throw new HttpException("Account locked. Try again later.", HttpStatus.TOO_MANY_REQUESTS);
+    const key = `login:${email.toLowerCase()}|${ip}`;
+    const bucket = Math.floor(Date.now() / (LOCK_MINUTES * 60_000));
+    const fails = async () => (await this.db.pool.query<{ n: number }>("SELECT coalesce(sum(n), 0)::int AS n FROM rate_hits WHERE key = $1 AND bucket = $2", [key, bucket])).rows[0]?.n ?? 0;
+    if ((await fails()) >= MAX_FAILED_LOGINS) throw new HttpException("Too many failed sign-ins from this network. Try again later.", HttpStatus.TOO_MANY_REQUESTS);
     const ok = await verifyPassword(hash, password);
     if (!user || !ok) {
-      if (user) {
-        await this.db.system(() => this.db.q(
-          `UPDATE users SET
-             locked_until = CASE WHEN failed_logins + 1 >= $2 THEN now() + make_interval(mins => $3) ELSE locked_until END,
-             failed_logins = CASE WHEN failed_logins + 1 >= $2 THEN 0 ELSE failed_logins + 1 END
-           WHERE id = $1`, [user.id, MAX_FAILED_LOGINS, LOCK_MINUTES]));
-      }
+      await this.db.pool.query("INSERT INTO rate_hits (key, bucket, n) VALUES ($1, $2, 1) ON CONFLICT (key, bucket) DO UPDATE SET n = rate_hits.n + 1", [key, bucket]);
       throw new UnauthorizedException("Wrong email or password");
     }
+    await this.db.pool.query("DELETE FROM rate_hits WHERE key = $1", [key]);
     return this.db.system(async () => {
       await this.db.q("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1", [user.id]);
       return this.issue(user.id, { device });
