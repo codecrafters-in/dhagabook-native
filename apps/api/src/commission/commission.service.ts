@@ -133,11 +133,11 @@ export class CommissionService {
   async statement(agentId: string, from: string, to: string): Promise<CommissionStatement> {
     await this.agent(agentId);
     const rows = await this.db.q<CommissionStatementRow>(
-      `SELECT to_char(e.entry_date, 'YYYY-MM-DD') AS date, e.kind, coalesce(pm.number, cn.number, d.number) AS ref, c.name AS party, e.base::float8 AS base, e.rate::float8 AS rate, e.amount::float8 AS amount, e.id::text AS id, e.created_at AS ts
+      `SELECT to_char(e.entry_date, 'YYYY-MM-DD') AS date, e.kind, coalesce(pm.number, cn.number, d.number) AS ref, c.name AS party, e.base::float8 AS base, e.rate::float8 AS rate, e.amount::float8 AS amount, e.id::text AS id, d.id::text AS "invoiceId", e.created_at AS ts
          FROM commission_entries e JOIN sales_docs d ON d.id = e.invoice_id JOIN parties c ON c.id = d.party_id LEFT JOIN payments pm ON pm.id = e.payment_id LEFT JOIN sales_docs cn ON cn.id = e.credit_note_id
         WHERE e.agent_id = $1 AND e.entry_date BETWEEN $2::date AND $3::date
        UNION ALL
-       SELECT to_char(x.pay_date, 'YYYY-MM-DD'), 'paid', initcap(x.mode) || CASE WHEN x.reference <> '' THEN ' ' || x.reference ELSE '' END, '', 0, 0, -x.amount::float8, x.id::text, x.created_at
+       SELECT to_char(x.pay_date, 'YYYY-MM-DD'), 'paid', initcap(x.mode) || CASE WHEN x.reference <> '' THEN ' ' || x.reference ELSE '' END, '', 0, 0, -x.amount::float8, x.id::text, NULL::text, x.created_at
          FROM commission_payouts x WHERE x.agent_id = $1 AND x.status = 'confirmed' AND x.pay_date BETWEEN $2::date AND $3::date
        ORDER BY 1, ts LIMIT 2000`, [agentId, from, to]);
     const o = await this.db.one<{ opening: number }>(

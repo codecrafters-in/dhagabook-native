@@ -4,7 +4,7 @@ import { z } from "zod";
 const rupee = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 import { Db } from "../db/db.service";
 import { istToday } from "../today";
-import { outstanding } from "./outstanding";
+import { outstanding, openAmountsCte, partyNetCte } from "./outstanding";
 
 type Row = Record<string, unknown>;
 interface Party { pan?: string; contactPerson?: string; deliveryAddress?: string; creditLimit?: number; bankAccountName?: string; bankAccountNo?: string; bankIfsc?: string; commissionRate?: number; commissionBasis?: string; extra?: { label: string; value: string }[]; opening?: { amount: number; type: "receivable" | "payable"; book: Book; billDate?: string }; name: string; kinds: PartyKind[]; phone: string; email: string; gstin: string; stateCode?: string | null; address: string; city: string; pincode: string; pricelistId?: string | null; agentId?: string | null; creditDays: number; notes: string; force?: boolean }
@@ -12,19 +12,13 @@ const like = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const KIND_COL: Record<PartyKind, string> = { customer: "is_customer", vendor: "is_vendor", agent: "is_agent", transporter: "is_transporter" };
 const SELECT = `p.id, p.name, p.phone, p.city, p.gstin, p.archived,
   array_remove(ARRAY[CASE WHEN p.is_customer THEN 'customer' END, CASE WHEN p.is_vendor THEN 'vendor' END, CASE WHEN p.is_agent THEN 'agent' END, CASE WHEN p.is_transporter THEN 'transporter' END], NULL) AS kinds`;
-/** Every open bill (old dues and invoices/bills) with what is still unpaid and how many days past due it is today. */
-const BILLS = `b AS (
-  SELECT o.party_id, o.type, o.amount - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.opening_id = o.id AND pm.status = 'confirmed'), 0) AS amount, (current_date - coalesce(o.due_date, o.bill_date)) AS late
-    FROM opening_bills o
-  UNION ALL
-  SELECT d.party_id, CASE WHEN d.kind = 'invoice' THEN 'receivable' ELSE 'payable' END, d.total - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind IN ('credit_note','debit_note') AND c.status <> 'cancelled'), 0)
-           - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.invoice_id = d.id AND pm.status = 'confirmed'), 0), (current_date - coalesce(d.due_date, d.doc_date))
-    FROM sales_docs d WHERE d.kind IN ('invoice','bill') AND d.status <> 'cancelled')`;
-const BAL = `${BILLS}, bal AS (
-  SELECT party_id, coalesce(sum(amount) FILTER (WHERE type = 'receivable'), 0)::float8 AS owes, coalesce(sum(amount) FILTER (WHERE type = 'payable'), 0)::float8 AS owe,
-         coalesce(sum(amount) FILTER (WHERE type = 'receivable' AND late > 0), 0)::float8 AS owes_late, coalesce(sum(amount) FILTER (WHERE type = 'payable' AND late BETWEEN -7 AND 0), 0)::float8 AS owe_week,
-         count(*) FILTER (WHERE type = 'payable' AND late BETWEEN -7 AND 0)::int AS owe_week_n
-  FROM b WHERE amount > 0 GROUP BY party_id)`;
+/** What each party owes and is owed, from the one shared definition (netted against the party's own advances, so it matches the ledger's closing balance). */
+const BAL = `${openAmountsCte("current_date", null)}, ${partyNetCte}, bal AS (
+  SELECT party_id, coalesce(sum(amt) FILTER (WHERE type = 'receivable'), 0)::float8 AS owes, coalesce(sum(amt) FILTER (WHERE type = 'payable'), 0)::float8 AS owe,
+         coalesce(sum(late_amt) FILTER (WHERE type = 'receivable'), 0)::float8 AS owes_late, coalesce(sum(week_amt) FILTER (WHERE type = 'payable'), 0)::float8 AS owe_week,
+         coalesce(sum(week_n) FILTER (WHERE type = 'payable'), 0)::int AS owe_week_n,
+         coalesce(sum(adv) FILTER (WHERE type = 'receivable'), 0)::float8 AS adv_in, coalesce(sum(adv) FILTER (WHERE type = 'payable'), 0)::float8 AS adv_out
+  FROM net GROUP BY party_id)`;
 const MONTH = `date_trunc('month', current_date)`;
 /** What an agent's customers were billed this month. */
 const AGENT_SALES = `CASE WHEN p.is_agent THEN coalesce((SELECT sum(d.total) FROM sales_docs d WHERE d.agent_id = p.id AND d.kind = 'invoice' AND d.status <> 'cancelled' AND d.doc_date >= ${MONTH}), 0) ELSE 0 END::float8`;
@@ -64,7 +58,7 @@ export class PartiesService {
     if (f.hasBalance === "1") where.push("(coalesce(bal.owes, 0) + coalesce(bal.owe, 0)) > 0");
     const rows = await this.db.q<PartyRow & { createdAt: string }>(
       `WITH ${BAL}
-       SELECT ${SELECT}, coalesce(ag.name, '') AS "agentName", p.credit_days AS "creditDays", coalesce(bal.owes, 0) AS owes, coalesce(bal.owe, 0) AS owe,
+       SELECT ${SELECT}, coalesce(ag.name, '') AS "agentName", p.credit_days AS "creditDays", coalesce(bal.owes, 0) AS owes, coalesce(bal.owe, 0) AS owe, coalesce(bal.adv_in, 0) AS "advIn", coalesce(bal.adv_out, 0) AS "advOut",
          to_char((SELECT max(d.doc_date) FROM sales_docs d WHERE d.party_id = p.id AND d.kind IN ('invoice','bill') AND d.status <> 'cancelled'), 'YYYY-MM-DD') AS "lastBill",
          p.commission_rate::float8 AS "commissionRate", p.commission_basis AS "commissionBasis",
          CASE WHEN p.is_agent THEN (SELECT count(*) FROM parties c WHERE c.agent_id = p.id AND NOT c.archived) ELSE 0 END::int AS customers,
@@ -113,7 +107,7 @@ export class PartiesService {
          p.pan, p.contact_person AS "contactPerson", p.delivery_address AS "deliveryAddress", p.credit_limit::float8 AS "creditLimit", p.bank_account_name AS "bankAccountName", p.bank_account_no AS "bankAccountNo", p.bank_ifsc AS "bankIfsc",
          p.commission_rate::float8 AS "commissionRate", p.commission_basis AS "commissionBasis", p.extra,
          coalesce((SELECT pl.name FROM pricelists pl WHERE pl.id = p.pricelist_id), '') AS "pricelistName", coalesce(ag.name, '') AS "agentName",
-         coalesce(bal.owes, 0) AS owes, coalesce(bal.owe, 0) AS owe,
+         coalesce(bal.owes, 0) AS owes, coalesce(bal.owe, 0) AS owe, coalesce(bal.adv_in, 0) AS "advIn", coalesce(bal.adv_out, 0) AS "advOut",
          to_char((SELECT max(d.doc_date) FROM sales_docs d WHERE d.party_id = p.id AND d.kind IN ('invoice','bill') AND d.status <> 'cancelled'), 'YYYY-MM-DD') AS "lastBill",
          (SELECT jsonb_build_object('amount', pm.amount::float8, 'date', to_char(pm.pay_date, 'YYYY-MM-DD')) FROM payments pm WHERE pm.party_id = p.id AND pm.status = 'confirmed' AND pm.amount > 0 AND pm.kind = CASE WHEN p.is_customer OR NOT p.is_vendor THEN 'receipt' ELSE 'payment' END ORDER BY pm.pay_date DESC, pm.created_at DESC LIMIT 1) AS "lastPayment"
        FROM parties p LEFT JOIN bal ON bal.party_id = p.id LEFT JOIN parties ag ON ag.id = p.agent_id WHERE p.id = $1`, [id]);
@@ -327,11 +321,24 @@ export class PartiesService {
                   - coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.invoice_id = d.id AND pm.status = 'confirmed' AND pm.pay_date <= $3::date), 0), ($3::date - coalesce(d.due_date, d.doc_date))
            FROM sales_docs d WHERE d.kind = CASE WHEN $1 = 'receivable' THEN 'invoice' ELSE 'bill' END AND d.status <> 'cancelled' AND d.book = $2 AND d.doc_date <= $3::date)
        SELECT p.id AS "partyId", p.name,
-         coalesce(sum(b.amount) FILTER (WHERE b.late <= 0), 0)::float AS "notDue", coalesce(sum(b.amount) FILTER (WHERE b.late BETWEEN 1 AND 30), 0)::float AS "d1_30",
-         coalesce(sum(b.amount) FILTER (WHERE b.late BETWEEN 31 AND 60), 0)::float AS "d31_60", coalesce(sum(b.amount) FILTER (WHERE b.late BETWEEN 61 AND 90), 0)::float AS "d61_90",
-         coalesce(sum(b.amount) FILTER (WHERE b.late > 90), 0)::float AS d90, sum(b.amount)::float AS total
-       FROM b JOIN parties p ON p.id = b.party_id WHERE b.amount > 0 AND ($4::uuid IS NULL OR p.id = $4) AND ($5::uuid IS NULL OR p.agent_id = $5) GROUP BY p.id, p.name ORDER BY sum(b.amount) DESC, lower(p.name)`, [type, book, asOf, f.partyId ?? null, f.agentId ?? null]);
-    return rows;
+         coalesce(sum(b.amount) FILTER (WHERE b.amount > 0 AND b.late <= 0), 0)::float AS "notDue", coalesce(sum(b.amount) FILTER (WHERE b.amount > 0 AND b.late BETWEEN 1 AND 30), 0)::float AS "d1_30",
+         coalesce(sum(b.amount) FILTER (WHERE b.amount > 0 AND b.late BETWEEN 31 AND 60), 0)::float AS "d31_60", coalesce(sum(b.amount) FILTER (WHERE b.amount > 0 AND b.late BETWEEN 61 AND 90), 0)::float AS "d61_90",
+         coalesce(sum(b.amount) FILTER (WHERE b.amount > 0 AND b.late > 90), 0)::float AS d90, coalesce(sum(b.amount) FILTER (WHERE b.amount > 0), 0)::float AS total,
+         (coalesce(-sum(b.amount) FILTER (WHERE b.amount < 0), 0)
+          + coalesce((SELECT sum(greatest(pm.amount + pm.deduction - coalesce((SELECT sum(a.amount) FROM payment_allocations a WHERE a.payment_id = pm.id), 0), 0)) FROM payments pm
+                       WHERE pm.party_id = p.id AND pm.status = 'confirmed' AND NOT pm.refund AND pm.book = $2 AND pm.kind = CASE WHEN $1 = 'receivable' THEN 'receipt' ELSE 'payment' END AND pm.pay_date <= $3::date), 0))::float AS adv
+       FROM b JOIN parties p ON p.id = b.party_id WHERE ($4::uuid IS NULL OR p.id = $4) AND ($5::uuid IS NULL OR p.agent_id = $5) GROUP BY p.id, p.name`, [type, book, asOf, f.partyId ?? null, f.agentId ?? null]);
+    // Same rule as everywhere else: a party's own advances (and bills settled for more than they were worth) come off what it owes, oldest buckets first.
+    const out: AgeingRow[] = [];
+    for (const r of rows as (AgeingRow & { adv: number })[]) {
+      const { adv, ...row } = r;
+      const keys = ["d90", "d61_90", "d31_60", "d1_30", "notDue"] as const;
+      let left = adv;
+      for (const k of keys) { const take = Math.min(Math.max(row[k], 0), left); row[k] = Math.round((row[k] - take) * 100) / 100; left -= take; }
+      row.total = Math.round(keys.reduce((a, k) => a + row[k], 0) * 100) / 100;
+      if (row.total > 0) out.push(row);
+    }
+    return out.sort((a, b) => b.total - a.total || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
   }
 
   async accounts(includeArchived = false): Promise<AccountInfo[]> {

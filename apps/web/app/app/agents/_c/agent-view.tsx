@@ -62,7 +62,7 @@ function Statement({ id, onChanged }: { id: string; onChanged: () => Promise<voi
         <Tbl min={640} head={[{ label: "Date" }, { label: "Type" }, { label: "Reference" }, { label: "Customer" }, { label: "Cash applied", right: true }, { label: "Rate", right: true }, { label: "Commission", right: true }, { label: "", w: 90 }]}>
           {data.rows.map((r) => (
             <tr key={`${r.kind}${r.id}`}><td>{longDate(r.date)}</td><td><Chip tone={r.kind === "earned" ? "green" : r.kind === "reversed" ? "red" : "blue"}>{r.kind === "earned" ? "Earned" : r.kind === "reversed" ? "Reversed" : "Paid"}</Chip></td>
-              <td>{r.ref}</td><td>{r.party || "–"}</td><td className="r">{r.kind === "paid" ? "" : rupee(Math.abs(r.base))}</td><td className="r">{r.kind === "paid" ? "" : `${Number(r.rate.toFixed(2))}%`}</td><td className="r b">{rupee(r.amount)}</td>
+              <td>{r.invoiceId ? <Link href={`/app/invoices/${r.invoiceId}`} title="Open the invoice">{r.ref}</Link> : r.ref}</td><td>{r.party || "–"}</td><td className="r">{r.kind === "paid" ? "" : rupee(Math.abs(r.base))}</td><td className="r">{r.kind === "paid" ? "" : `${Number(r.rate.toFixed(2))}%`}</td><td className="r b">{rupee(r.amount)}</td>
               <td className="r">{r.kind === "paid" && s.can("payments", "edit") && <Btn kind="secondary" aria-label={`Cancel payout ${r.ref}`} onClick={() => void cancel(r.id)}>Cancel</Btn>}</td></tr>
           ))}
         </Tbl>

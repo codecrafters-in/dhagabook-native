@@ -5,6 +5,7 @@ import { whatsappLink, type AgeingRow, type FollowupRow } from "@dhagabook/share
 import { Pick } from "../../components/acct-ui";
 import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, SkelBlock, TabsBar, Tbl } from "../../components/ds";
 import { parties } from "../../lib/api";
+import { receivableAgeing } from "../../lib/alerts";
 import { crm } from "../../lib/ext-api";
 import { useSession } from "../session";
 import { CheckAll, CheckRow, ConfirmDelete, Err, ExportPrint, FSel, Modal, RowMenu, dm, errMsg, exportRows, rs, useLoad, useSelection } from "../_ext/ui";
@@ -93,11 +94,11 @@ const TONE = ["grey", "yellow", "yellow", "red"] as const;
 const levelOf = (r: AgeingRow) => (r.d61_90 + r.d90 > 0 ? 3 : r.d31_60 > 0 ? 2 : 1);
 const oldest = (r: AgeingRow) => (r.d90 > 0 ? "Over 90 days" : r.d61_90 > 0 ? "61 to 90 days" : r.d31_60 > 0 ? "31 to 60 days" : "1 to 30 days");
 
-/** Payment follow-ups, the way the books chase dues: customers with overdue GST invoices, a level by how late, last contact, and the date they promised. CH dues are never chased here. */
+/** Payment follow-ups, the way the books chase dues: customers with overdue GST invoices, a level by how late, last contact, and the date they promised. CH dues are included only for people who may see the second book. */
 function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promise<unknown> | void }) {
   const s = useSession();
   const today = day(new Date());
-  const dues = useLoad(() => parties.ageing(s.team.id, "receivable", "gst", today).then((r) => r.filter((x) => x.d1_30 + x.d31_60 + x.d61_90 + x.d90 > 0)), [s.team.id]);
+  const dues = useLoad(() => receivableAgeing(s.team.id, today).then((r) => r.filter((x) => x.d1_30 + x.d31_60 + x.d61_90 + x.d90 > 0)), [s.team.id]);
   const [phones, setPhones] = useState<Record<string, string>>({});
   useEffect(() => { void (async () => { const m: Record<string, string> = {}; let cur: string | undefined; for (let n = 0; n < 6; n++) { const r = await parties.list(s.team.id, { kind: "customer", hasBalance: "1", cursor: cur }).catch(() => null); if (!r) break; r.items.forEach((p) => { m[p.id] = p.phone; }); if (!r.nextCursor) break; cur = r.nextCursor; } setPhones(m); })(); }, [s.team.id]);
   const [q, setQ] = useState(""), [lvl, setLvl] = useState(""), [call, setCall] = useState<(AgeingRow & { lv: number }) | null>(null), [err, setErr] = useState<string>(), [picked, setPicked] = useState<Set<string>>(new Set()), [queue, setQueue] = useState<string[] | null>(null);

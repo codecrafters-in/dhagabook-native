@@ -5,7 +5,7 @@ import { CONFIG, type AppConfig } from "../config";
 import { Db } from "../db/db.service";
 import { PaymentsService } from "../payments/payments.service";
 import { istToday } from "../today";
-import { outstanding } from "../parties/outstanding";
+import { outstanding, outstandingByParty } from "../parties/outstanding";
 
 export type BookSel = "gst" | "ch" | "both";
 const SIGN = `CASE WHEN d.kind = 'invoice' THEN 1 ELSE -1 END`;
@@ -165,8 +165,13 @@ export class ReportsService {
          FROM parties pa WHERE ${cust ? "pa.is_customer" : "pa.is_vendor"}) x WHERE x.billed <> 0 OR x.paid <> 0 ORDER BY lower(x.name) LIMIT 1000`, [bk, cust ? "receivable" : "payable", cust ? "receipt" : "payment", asOf ?? null]);
       // Every party with a balance is listed (archived ones too, marked), so the rows add up to the figure on the left. That figure counts
       // only open bills; money received in advance or over-paid is netted per party above, so the difference gets its own line.
-      const out: LedgerGroup["rows"] = rows.map((r) => ({ label: r.archived ? `${r.name} (archived)` : r.name, href: `/app/parties/${r.id}`, vals: [r2(r.billed), r2(r.paid), r2(r.billed - r.paid)] }));
-      const head = (await this.dashboard(book, ch, istToday()))[cust ? "receivable" : "payable"], diff = r2(head - rows.reduce((a, r) => a + r2(r.billed - r.paid), 0));
+      // Today's balance of every party comes from the one shared function (the same figure as the Customers and Vendors cards and Ageing); an advance is shown on the row.
+      const mine = asOf ? null : await outstandingByParty(this.db, cust ? "receivable" : "payable", istToday(), bk);
+      const out: LedgerGroup["rows"] = rows.map((r) => {
+        const o = mine?.get(r.id), adv = o?.advance ?? 0;
+        return { label: `${r.archived ? `${r.name} (archived)` : r.name}${adv > 0 ? ` (advance ${r2(adv)})` : ""}`, href: `/app/parties/${r.id}`, vals: [r2(r.billed), r2(r.paid), o ? o.owed : r2(r.billed - r.paid)] };
+      });
+      const head = (await this.dashboard(book, ch, istToday()))[cust ? "receivable" : "payable"], diff = r2(head - out.reduce((a, r) => a + (r.vals[2] ?? 0), 0));
       if (diff !== 0 && !asOf) out.push({ label: "Advances and over-payments not set against a bill", vals: [0, 0, diff], adj: true });
       return { head: ["Party", cust ? "Billed" : "Billed to you", cust ? "Received" : "Paid", "Balance"], rows: out };
     }

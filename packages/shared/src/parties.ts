@@ -117,14 +117,14 @@ export interface AccountInfo { id: string; name: string; kind: "cash" | "bank"; 
 export interface PartyListItem { id: string; name: string; kinds: PartyKind[]; phone: string; city: string; gstin: string; archived: boolean }
 /** One row of a Customers / Vendors / Agents / Transporters list. `owes` = they owe us (open bills), `owe` = we owe them. */
 export interface PartyRow extends PartyListItem {
-  agentName: string; creditDays: number; owes: number; owe: number; lastBill: string | null;
+  agentName: string; creditDays: number; owes: number; owe: number; /** Money received from (advIn) or paid to (advOut) this party that is not set against any bill, beyond what they owe. */ advIn?: number; advOut?: number; lastBill: string | null;
   commissionRate: number; commissionBasis: "payment" | "billing"; customers: number; salesMonth: number; commissionDue: number;
 }
 export interface PartyPage { items: PartyRow[]; nextCursor: string | null }
 export interface PartyDetail extends PartyListItem {
   email: string; stateCode: string | null; address: string; pincode: string; pricelistId: string | null; agentId: string | null; transporterId: string | null; godownId: string | null; creditDays: number; notes: string; openings: OpeningBill[]; receivable: number; payable: number;
   pan: string; contactPerson: string; deliveryAddress: string; creditLimit: number; bankAccountName: string; bankAccountNo: string; bankIfsc: string; commissionRate: number; commissionBasis: "payment" | "billing"; extra: { label: string; value: string }[];
-  pricelistName: string; agentName: string; owes: number; owe: number; lastBill: string | null; lastPayment: { amount: number; date: string } | null;
+  pricelistName: string; agentName: string; owes: number; owe: number; /** Money received from (advIn) or paid to (advOut) this party that is not set against any bill, beyond what they owe. */ advIn?: number; advOut?: number; lastBill: string | null; lastPayment: { amount: number; date: string } | null;
 }
 export interface PartySummary { count: number; business: number; retail: number; owed: number; owedParties: number; overdue: number; overdueParties: number; dueWeek: number; dueWeekBills: number; commissionDue: number; commissionAgents: number; cities: string[]; /** Part of `owed` that belongs to archived parties (still owing), and how many. */ archivedOwed?: number; archivedOwedParties?: number; /** Received or paid in advance, not yet set against a bill. */ advances?: number }
 export interface ItemBought { label: string; qty: number; amount: number; last: string }

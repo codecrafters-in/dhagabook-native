@@ -41,6 +41,15 @@ describe("commission is earned as the customer pays", () => {
     expect((await detail(a)).agent.earned).toBe(200); // 2% of 10,000, not of 10,500
   });
 
+  it("every statement row of an earning carries the invoice it came from (link-002)", async () => {
+    const a = await agent(10), c = await party("Linked", { agentId: a });
+    const inv = await invoice(c, [{ i: 1, qty: 1, rate: 1000 }]);
+    await receive(c, 500);
+    const rows = (await stmt(a)).rows.filter((r) => r.kind === "earned");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.invoiceId).toBe(inv.id);
+  });
+
   it("partial payments earn on the cash applied, nothing before any payment", async () => {
     const a = await agent(5), c = await party("Cust", { agentId: a });
     await invoice(c, [{ i: 1, qty: 10, rate: 1000 }]); // 10,000

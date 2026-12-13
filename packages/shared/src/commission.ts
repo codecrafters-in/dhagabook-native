@@ -20,7 +20,7 @@ export interface CommissionAgentList { rows: CommissionAgentRow[]; agents: numbe
 export interface CommissionRuleRow { id: string; scope: CommissionScope; targetId: string; targetName: string; rate: number }
 export interface CommissionAgentDetail { agent: CommissionAgentRow; rules: CommissionRuleRow[] }
 export interface CommissionStatementRow {
-  date: string; kind: "earned" | "reversed" | "paid"; ref: string; party: string; base: number; rate: number; amount: number; id: string;
+  date: string; kind: "earned" | "reversed" | "paid"; ref: string; party: string; base: number; rate: number; amount: number; id: string; /** The invoice this row came from (null for payouts), so the statement can link to it. */ invoiceId?: string | null;
 }
 export interface CommissionStatement {
   from: string; to: string; opening: number; earned: number; reversed: number; paid: number; due: number; rows: CommissionStatementRow[];

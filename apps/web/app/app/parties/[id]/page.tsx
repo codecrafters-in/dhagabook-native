@@ -61,7 +61,7 @@ export default function PartyPage() {
   const edit = s.can("parties", "edit");
   // The ledger closing is the real position: below zero the customer has paid us more than he owes (an advance or credit note).
   const closing = led?.closing ?? null;
-  const advance = closing === null ? 0 : vendor ? Math.max(0, closing) : Math.max(0, -(closing));
+  const advance = closing === null ? (vendor ? p.advOut : p.advIn) ?? 0 : vendor ? Math.max(0, closing) : Math.max(0, -(closing));
   const isCust = p.kinds.includes("customer");
   const used = isCust ? Math.max(0, closing !== null && book === "gst" ? closing : p.owes) : 0;
   const left = p.creditLimit > 0 ? p.creditLimit - used : null;
