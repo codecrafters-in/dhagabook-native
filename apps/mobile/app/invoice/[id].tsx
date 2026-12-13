@@ -1,24 +1,31 @@
-import { useState } from "react";
-import { Linking, Share } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
-import { whatsappLink, type SalesDoc, type StockSummaryRow } from "@dhagabook/shared";
+import { useCallback, useState } from "react";
+import { Pressable, Share, View } from "react-native";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { GST_STATES, type EWayBillList, type SalesDoc, type StockSummaryRow } from "@dhagabook/shared";
 import { api } from "../../lib/client";
 import { useLoad } from "../../lib/hooks";
-import { docChip, printUrl } from "../../lib/forms";
+import { docChip } from "../../lib/forms";
 import { friendlyError } from "../../lib/errors";
 import { inr, rupees, shortDate, todayIso } from "../../lib/format";
 import { ActionSheet, ConfirmSheet, InfoSheet } from "../../lib/sheets";
-import { Actions, Async, Badge, Button, Card, IconButton, Row, Screen, Txt, go, t } from "../../lib/ui";
-
-const WEB = process.env.EXPO_PUBLIC_WEB_URL ?? "https://dhagabook-web.vercel.app";
+import { ShareSheet } from "../../lib/sales-share";
+import { downloadPdf } from "../../lib/sales-pdf";
+import { shareText } from "../../lib/sales-send";
+import { taxByRate } from "../../lib/sales-calc";
+import { CopyNumber, TotalLine } from "../../lib/ui-sales";
+import { Actions, Async, Badge, Button, Card, Ico, Note, Row, Screen, Txt, go, t } from "../../lib/ui";
 const TITLE: Record<string, string> = { invoice: "Invoice", bill: "Purchase bill", quotation: "Quote", order: "Order" };
 
 /** One invoice, purchase bill, quote or order: what it holds, what is due, and ways to share, settle or cancel it. */
 export default function InvoiceDetail() {
-  const { id, kind } = useLocalSearchParams<{ id: string; kind?: string }>();
+  const { id, kind, notice, fresh } = useLocalSearchParams<{ id: string; kind?: string; notice?: string; fresh?: string }>();
   const bill = kind === "bill";
   const load = useLoad(() => api.get<SalesDoc>(bill ? `/purchase/docs/${id}` : `/sales/docs/${id}`), [id, bill]);
   const [menu, setMenu] = useState(false);
+  const [wa, setWa] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState("");
+  useFocusEffect(useCallback(() => { load.reload(); }, [id]));
   const [cancel, setCancel] = useState(false);
   const [blocked, setBlocked] = useState("");
   const [convertError, setConvertError] = useState("");
@@ -47,46 +54,101 @@ export default function InvoiceDetail() {
     } catch (x) { setConvertError(friendlyError(x)); }
   }
 
+  const eways = useLoad(() => (d0?.kind === "invoice" && d0.status === "confirmed" ? api.get<EWayBillList>("/e-way-bills").catch(() => null) : Promise.resolve(null)), [d0?.id, d0?.status]);
+  const eway = eways.data?.rows.filter((r) => r.docId === id).sort((a, b) => Number(a.status === "cancelled") - Number(b.status === "cancelled"))[0];
+  async function makeEway(d: SalesDoc) {
+    try { const r = await api.post<{ id: string }>("/e-way-bills", { docId: d.id }); go(`/sales/eway/${r.id}`); } catch (x) { setPdfError(friendlyError(x)); }
+  }
+
+  async function pdf(d: SalesDoc) {
+    setPdfBusy(true); setPdfError("");
+    try { await downloadPdf(d.id, bill || d.kind === "bill", d.number); } catch (x) { setPdfError(`Could not make the PDF. ${friendlyError(x)}`); } finally { setPdfBusy(false); }
+  }
+
   return (
     <Screen title={title} back={bill ? "/purchase" : "/invoices"} refresh={load}
-      right={d0 && d0.status !== "cancelled" ? <IconButton glyph="⋯" label="More" onPress={() => setMenu(true)} /> : undefined}>
-      <ActionSheet visible={menu} onClose={() => setMenu(false)} title={d0?.number || title} actions={[{ label: `Cancel ${title.toLowerCase()}`, danger: true, onPress: () => void startCancel() }]} />
+      right={d0 && d0.status !== "cancelled" ? <Pressable accessibilityLabel="More" accessibilityRole="button" onPress={() => setMenu(true)} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Ico n="more" color={t.ink} /></Pressable> : undefined}>
+      <ActionSheet visible={menu} onClose={() => setMenu(false)} title={d0?.number || title} actions={[
+        ...(d0 && d0.kind === "invoice" && d0.status === "confirmed" ? [{ label: "Credit note", onPress: () => go(`/credit-notes/new?invoice=${d0.id}`) }] : []),
+        ...(d0 && (d0.kind === "quotation" || d0.kind === "order") && d0.status !== "cancelled" && d0.status !== "converted" ? [{ label: `Edit ${title.toLowerCase()}`, onPress: () => go(`/quick-sale?edit=${d0.id}`) }] : []),
+        ...(d0 && d0.status !== "draft" ? [{ label: "Duplicate", onPress: () => go(`/quick-sale?from=${d0.id}${d0.kind === "bill" ? "&kind=bill" : ""}`) }] : []),
+        ...(d0 && d0.status !== "draft" ? [{ label: "Share as text", onPress: () => void Share.share({ message: shareText(d0, title) }) }] : []), { label: `Cancel ${title.toLowerCase()}`, danger: true, onPress: () => void startCancel() }]} />
       <ConfirmSheet visible={cancel} onClose={() => setCancel(false)} title={`Cancel ${title.toLowerCase()} ${d0?.number ?? ""}?`}
         message={d0?.kind === "invoice" || d0?.kind === "bill" ? "Stock goes back and the amounts leave your books. This cannot be undone." : "It stays in the list as Cancelled."}
         confirmLabel={`Cancel ${title.toLowerCase()}`} reason={{ label: "Why are you cancelling?", required: d0?.kind === "invoice" || d0?.kind === "bill" }}
         onConfirm={async (reason) => { await api.post(`/sales/docs/${id}/cancel`, { reason: reason || "Cancelled" }); load.reload(); }} />
       <InfoSheet visible={!!blocked} title="Cannot cancel yet" message={blocked} onClose={() => setBlocked("")} />
+      {d0 ? <ShareSheet d={d0} bill={bill || d0.kind === "bill"} label={title} visible={wa} onClose={() => setWa(false)} /> : null}
       <Async load={load}>{(d) => {
         const chip = docChip(d, todayIso());
         const isBill = bill || d.kind === "bill";
-        const unpaid = chip.label === "Unpaid";
-        const msg = `${isBill ? "Bill" : title} ${d.number} from us: ${rupees(d.total)}${d.outstanding > 0 ? `, ${rupees(d.outstanding)} due` : ""}. Thank you.`;
+        const unpaid = chip.label === "Unpaid" && d.status !== "cancelled";
+        const sendable = d.status !== "draft" && d.status !== "cancelled";
+        const rows = taxByRate(d.lines);
+        const details: [string, string][] = ([
+          ["Date", shortDate(d.date, true)],
+          d.dueDate && d.kind !== "quotation" ? ["Due", `${shortDate(d.dueDate, true)}${d.termsDays ? ` (${d.termsDays} days)` : ""}`] : null,
+          d.kind === "quotation" && d.validTill ? ["Valid till", shortDate(d.validTill, true)] : null,
+          d.placeOfSupply ? ["Place of supply", `${GST_STATES[d.placeOfSupply] ?? ""} (${d.placeOfSupply})`] : null,
+          d.agentName ? ["Agent", `${d.agentName}${d.agentCommissionPct ? ` (${d.agentCommissionPct}%)` : ""}`] : null,
+          d.transporterName ? ["Transporter", d.transporterName] : null,
+          d.lrNo ? ["LR no.", d.lrNo] : null,
+          d.vehicleNo ? ["Vehicle", d.vehicleNo] : null,
+          d.bales ? ["Bales", String(d.bales)] : null,
+          d.freightTerms ? ["Freight", { paid: "Paid", to_pay: "To pay", included: "Included" }[d.freightTerms] ?? d.freightTerms] : null,
+          isBill && d.vendorBillNo ? ["Vendor bill no.", d.vendorBillNo] : null,
+          d.partyGstin ? ["GSTIN", d.partyGstin] : null,
+          d.partyDelivery ? ["Ship to", d.partyDelivery] : null,
+          d.note ? ["Note", d.note] : null,
+        ] as ([string, string] | null)[]).filter((x): x is [string, string] => x !== null);
         return (
           <>
+            {notice ? <Note bad>{notice}</Note> : fresh ? <View style={{ backgroundColor: t.receive.bg, borderRadius: 14, padding: 12 }}><Txt size={14} weight="600" tone={t.receive.text}>{`${title} saved. Send it or record the payment below.`}</Txt></View> : null}
             <Card>
-              <Txt size={13} tone={t.muted}>{d.partyName} · {shortDate(d.date, true)}</Txt>
-              <Txt size={28} weight="700">{rupees(d.total)}</Txt>
-              <Txt size={13} tone={t.muted}>{d.number || "Draft"}</Txt>
-              <Badge label={unpaid && isBill ? "To pay" : chip.label} tone={chip.tone} />
-              {unpaid ? <Txt size={13} tone={t.pay.text}>{rupees(d.outstanding)} {isBill ? "to pay" : "due"}{d.dueDate ? ` by ${shortDate(d.dueDate)}` : ""}</Txt> : null}
-              {d.kind === "quotation" && d.validTill ? <Txt size={13} tone={t.muted}>Valid till {shortDate(d.validTill, true)}</Txt> : null}
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <CopyNumber text={d.number || "Draft"} size={24} />
+                <Badge label={unpaid && isBill ? "To pay" : chip.label} tone={chip.tone} />
+              </View>
+              <Pressable accessibilityRole="button" onPress={() => go(`/party/${d.partyId}`)} style={{ minHeight: 36, justifyContent: "center" }}><Txt size={15} weight="600">{d.partyName}</Txt></Pressable>
+              <Txt size={32} weight="700">{rupees(d.total)}</Txt>
+              {unpaid ? <Txt size={14} weight="600" tone={t.pay.text}>{`${rupees(d.outstanding)} ${isBill ? "to pay" : "due"}${d.dueDate ? ` by ${shortDate(d.dueDate)}` : ""}`}{d.paid > 0 ? `  ·  ${rupees(d.paid)} ${isBill ? "paid" : "received"}` : ""}</Txt> : null}
+              {chip.label === "Paid" && d.kind !== "quotation" && d.kind !== "order" ? <Txt size={14} weight="600" tone={t.receive.text}>{isBill ? "Fully paid" : "Fully received"}</Txt> : null}
               {d.status === "cancelled" && d.cancelReason && d.cancelReason !== "Cancelled" ? <Txt size={13} tone={t.alert}>Cancelled: {d.cancelReason}</Txt> : null}
             </Card>
             {unpaid ? <Button label={isBill ? "Pay vendor" : "Record payment"} onPress={() => go(`/payment?${isBill ? "kind=payment&" : ""}partyId=${d.partyId}&againstId=${d.id}&amount=${d.outstanding}`)} /> : null}
             {d.status !== "cancelled" && (d.kind === "quotation" || d.kind === "order") ? <Button label={d.kind === "quotation" ? "Make order" : "Make invoice"} onPress={() => void convert(d)} /> : null}
             {convertError ? <Txt size={13} tone={t.alert}>{convertError}</Txt> : null}
-            <Card title="Items">
-              {d.lines.map((l, i) => <Row key={`${l.variantId}-${i}`} first={i === 0} title={l.label} sub={`${inr(l.qty)} × ${rupees(l.rate)}${l.taxPct ? ` · GST ${l.taxPct}%` : ""}`} right={rupees(l.taxable)} />)}
-              <Row title="GST" right={rupees(d.tax)} />
-            </Card>
-            {d.payments.length > 0 ? <Card title="Payments">{d.payments.map((p, i) => <Row key={p.id} first={i === 0} href={`/payment/${p.id}`} title={p.number || "Payment"} sub={`${shortDate(p.date)} · ${p.mode}`} right={rupees(p.amount)} />)}</Card> : null}
-            {d.status !== "draft" && d.status !== "cancelled" ? (
+            {sendable ? (
               <Actions>
-                <Button kind="ghost" label="WhatsApp" disabled={!d.partyPhone} onPress={() => void Linking.openURL(whatsappLink(d.partyPhone, msg))} />
-                <Button kind="ghost" label="Share" onPress={() => void Share.share({ message: msg })} />
-                {d.kind === "invoice" ? <Button kind="ghost" label="Print" onPress={() => void Linking.openURL(printUrl(WEB, d.id))} /> : null}
+                {isBill ? null : <Button kind="ghost" label="WhatsApp" onPress={() => setWa(true)} />}
+                <Button kind="ghost" label="Download PDF" onPress={() => void pdf(d)} busy={pdfBusy} />
               </Actions>
             ) : null}
+            {pdfError ? <Note bad>{pdfError}</Note> : null}
+            <Card title={`Items (${d.lines.length})`}>
+              {d.lines.map((l, i) => <Row key={`${l.variantId}-${i}`} first={i === 0} title={l.name || l.label} sub={`${[l.colour, l.size].filter(Boolean).join(" · ")}${l.colour || l.size ? "\n" : ""}${inr(l.qty)}${l.unit ? ` ${l.unit}` : ""} × ${rupees(l.rate)}${l.discPct ? ` · ${l.discPct}% off` : ""} · GST ${l.taxPct}%`} right={rupees(l.taxable)} rightSub={l.tax ? `+ ${rupees(l.tax)} GST` : undefined} />)}
+            </Card>
+            <Card title="Amount">
+              <TotalLine label="Taxable value" value={rupees(d.subtotal)} />
+              {rows.filter((r) => r.rate > 0).map((r) => <TotalLine key={r.rate} sub label={`GST ${r.rate}% on ${rupees(r.taxable)}`} value={rupees(r.tax)} />)}
+              {d.cgst ? <TotalLine label="CGST" value={rupees(d.cgst)} /> : null}
+              {d.sgst ? <TotalLine label="SGST" value={rupees(d.sgst)} /> : null}
+              {d.igst ? <TotalLine label="IGST" value={rupees(d.igst)} /> : null}
+              {d.cess ? <TotalLine label="Cess" value={rupees(d.cess)} /> : null}
+              {d.tcs ? <TotalLine label="TCS" value={rupees(d.tcs)} /> : null}
+              {d.roundOff ? <TotalLine label="Round off" value={rupees(d.roundOff)} /> : null}
+              <TotalLine label="Total" value={rupees(d.total)} big />
+              {d.kind === "invoice" || d.kind === "bill" ? <TotalLine label={isBill ? "Paid" : "Received"} value={rupees(d.paid)} tone={t.receive.text} /> : null}
+              {unpaid ? <TotalLine label="Balance" value={rupees(d.outstanding)} tone={t.pay.text} /> : null}
+            </Card>
+            {d.kind === "invoice" && d.status === "confirmed" ? (
+              <Card title="e-Way bill">
+                {eway ? <Row first title={eway.billNo || "Pending"} sub={`${eway.status === "draft" ? "Pending" : eway.status === "cancelled" ? "Cancelled" : "Generated"}${eway.vehicleNo ? ` · ${eway.vehicleNo}` : ""}`} href={`/sales/eway/${eway.id}`} />
+                  : <Button kind="ghost" label="Create e-way bill" onPress={() => void makeEway(d)} />}
+              </Card>
+            ) : null}
+            {details.length ? <Card title="Details">{details.map(([k, v]) => <View key={k} style={{ flexDirection: "row", justifyContent: "space-between", gap: 16 }}><Txt size={13} tone={t.muted}>{k}</Txt><Txt size={14} weight="600" style={{ flexShrink: 1, textAlign: "right" }}>{v}</Txt></View>)}</Card> : null}
+            {d.payments.length > 0 ? <Card title={isBill ? "Payments made" : "Payments received"}>{d.payments.map((p, i) => <Row key={p.id} first={i === 0} href={`/payment/${p.id}`} title={p.number || "Payment"} sub={`${shortDate(p.date)} · ${p.mode}`} right={rupees(p.amount)} />)}</Card> : null}
           </>
         );
       }}</Async>

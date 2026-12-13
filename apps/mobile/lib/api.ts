@@ -82,7 +82,7 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
     if (!me.teamId) {
       const teams = await request<TeamSummary[]>("GET", "/teams");
       const first = teams[0];
-      if (!first) throw new ApiError(403, "This account has no company yet. Create one on the web app.");
+      if (!first) throw new ApiError(403, "This account has no team yet. Create one on the web app.");
       await adopt(await request<TokenPair>("POST", `/teams/${first.id}/switch`));
       me = await request<Me>("GET", "/auth/me");
     }
@@ -129,6 +129,27 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
     put: async <T>(path: string, body: unknown) => request<T>("PUT", await team(path), body),
     patch: async <T>(path: string, body: unknown) => request<T>("PATCH", await team(path), body),
     del: async <T = void>(path: string) => request<T>("DELETE", await team(path)),
+    /** Send a file as the raw request body (product photos), like the web app does. */
+    upload: async <T>(path: string, body: Blob, contentType: string): Promise<T> => {
+      await load();
+      const url = `${baseUrl}${await team(path)}`;
+      const run = () => fetchImpl(url, { method: "POST", body, headers: { "content-type": contentType, accept: "application/json", ...(tokens ? { authorization: `Bearer ${tokens.accessToken}` } : {}) } });
+      let res = await run();
+      if (res.status === 401 && tokens && (await refresh())) res = await run();
+      if (!res.ok) { const j = (await res.json().catch(() => ({}))) as { message?: string | string[] }; throw new ApiError(res.status, (Array.isArray(j.message) ? j.message[0] : j.message) ?? `Upload failed (${res.status})`); }
+      return (await res.json()) as T;
+    },
+    /** A file under the active team (a PDF): raw bytes, content type and the file name the server suggested. */
+    async bytes(path: string, q?: Query): Promise<{ data: ArrayBuffer; type: string; name: string }> {
+      const url = (await team(path)) + queryString(q);
+      let res = await send("GET", url, undefined, { Accept: "*/*" });
+      if (res.status === 401 && tokens && (await refresh())) res = await send("GET", url, undefined, { Accept: "*/*" });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { message?: string | string[] };
+        throw new ApiError(res.status, (Array.isArray(j.message) ? j.message[0] : j.message) ?? `Request failed (${res.status})`);
+      }
+      return { data: await res.arrayBuffer(), type: res.headers.get("content-type") ?? "application/octet-stream", name: /filename="?([^";]+)/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "file" };
+    },
     /** Make another company the active one. */
     async switchTeam(id: string): Promise<Me> {
       await adopt(await request<TokenPair>("POST", `/teams/${id}/switch`));

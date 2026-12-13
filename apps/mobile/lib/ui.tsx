@@ -3,6 +3,9 @@ import { useState } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, type Href } from "expo-router";
+import { Ico, ICONS, type IconName } from "./icons";
+import { TabBar } from "./nav-bar";
+import type { TabId } from "./nav-menu";
 import { color, radius } from "@dhagabook/ui";
 import { ApiError } from "./api";
 import type { Loaded } from "./hooks";
@@ -28,7 +31,7 @@ const s = StyleSheet.create({
   input: { minHeight: 48, borderRadius: radius.lg, borderWidth: 1, borderColor: t.line, backgroundColor: t.surface, paddingHorizontal: 14, fontSize: 15, color: t.ink },
   nav: { flexDirection: "row", backgroundColor: t.surface, borderTopWidth: 1, borderTopColor: t.line, paddingTop: 6, paddingBottom: 10, paddingHorizontal: 4 },
   navItem: { flex: 1, alignItems: "center", gap: 3, minHeight: 52, justifyContent: "center" },
-  fab: { position: "absolute", right: 16, bottom: 80, minHeight: 52, borderRadius: radius.xl, backgroundColor: t.primary, paddingHorizontal: 20, justifyContent: "center" },
+  fab: { position: "absolute", right: 16, bottom: 84, minHeight: 52, borderRadius: radius.xl, backgroundColor: t.primary, paddingHorizontal: 20, justifyContent: "center" },
 });
 
 export const go = (href: string) => router.push(href as Href);
@@ -38,14 +41,15 @@ export function Txt({ children, size = 14, weight = "400", tone = t.ink, style }
   return <Text style={[{ fontSize: size, fontWeight: weight, color: tone }, style]}>{children}</Text>;
 }
 
-const NAV = [["Home", "/home", "⌂"], ["Sell", "/invoices", "▤"], ["Stock", "/catalog", "▣"], ["Parties", "/parties", "☺"], ["More", "/menu", "≡"]] as const;
-export type Tab = (typeof NAV)[number][0];
+export type Tab = "Home" | "Sell" | "Stock" | "Parties" | "More";
+const TAB_ID: Record<Tab, TabId> = { Home: "home", Sell: "sell", Stock: "stock", Parties: "parties", More: "more" };
 
 export interface SelectState { count: number; total: number; onClose: () => void; onAll: () => void }
 
-export function Screen({ children, tab, fab, scroll = true, title, back, right, bottom, refresh, select }: {
+export function Screen({ children, tab, bar = true, fab, scroll = true, title, back, right, bottom, refresh, select }: {
   children: ReactNode; tab?: Tab; fab?: { label: string; href: string }; scroll?: boolean;
   title?: string; back?: string; right?: ReactNode; bottom?: ReactNode;
+  /** The bottom bar shows on every screen on its own; pass `bar={false}` to hide it (full-screen pickers). `tab` forces which tab is lit. */ bar?: boolean;
   /** Pull down to reload this data. */ refresh?: Loaded<unknown>;
   /** Set while rows are being selected: replaces the header and hides the tab bar and the add button. */ select?: SelectState;
 }) {
@@ -59,18 +63,7 @@ export function Screen({ children, tab, fab, scroll = true, title, back, right, 
       ) : <View style={[s.body, { flex: 1 }]}>{children}</View>}
       {fab && !picking ? <Pressable accessibilityRole="button" style={s.fab} onPress={() => go(fab.href)}><Text style={{ color: t.primaryOnColor, fontWeight: "700", fontSize: 15 }}>+ {fab.label}</Text></Pressable> : null}
       {bottom}
-      {tab && !picking ? (
-        <View style={s.nav}>
-          {NAV.map(([label, href, glyph]) => (
-            <Pressable key={label} accessibilityRole="tab" style={s.navItem} onPress={() => router.replace(href as Href)}>
-              <View style={{ width: 56, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: label === tab ? t.primaryTint : "transparent" }}>
-                <Text style={{ fontSize: 18, color: label === tab ? t.primary : t.muted }}>{glyph}</Text>
-              </View>
-              <Text style={{ fontSize: 11, fontWeight: label === tab ? "700" : "500", color: label === tab ? t.primary : t.muted }}>{label}</Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
+      {bar && !picking ? <TabBar tab={tab ? TAB_ID[tab] : undefined} /> : null}
     </SafeAreaView>
   );
 }
@@ -78,7 +71,7 @@ export function Screen({ children, tab, fab, scroll = true, title, back, right, 
 function SelectHeader({ count, total, onClose, onAll }: SelectState) {
   return (
     <View style={s.header}>
-      <Pressable accessibilityLabel="Clear selection" style={s.icon} onPress={onClose}><Text style={{ fontSize: 20, color: t.ink }}>✕</Text></Pressable>
+      <Pressable accessibilityLabel="Clear selection" style={s.icon} onPress={onClose}><Ico n="close" size={22} color={t.ink} /></Pressable>
       <Text style={s.title} numberOfLines={1}>{count} selected</Text>
       <Pressable accessibilityRole="button" style={[s.icon, { width: "auto", paddingHorizontal: 10 }]} onPress={onAll}><Txt size={14} weight="700" tone={t.primary}>{count >= total ? "Select none" : "Select all"}</Txt></Pressable>
     </View>
@@ -93,16 +86,18 @@ export function ActionBar({ children }: { children: ReactNode }) {
 function Header({ title, back, right }: { title: string; back?: string; right?: ReactNode }) {
   return (
     <View style={s.header}>
-      {back ? <Pressable accessibilityLabel="Back" style={s.icon} onPress={() => goBack(back)}><Text style={{ fontSize: 22, color: t.ink }}>‹</Text></Pressable> : null}
+      {back ? <Pressable accessibilityLabel="Back" style={s.icon} onPress={() => goBack(back)}><Ico n="back" size={24} color={t.ink} /></Pressable> : null}
       <Text style={s.title} numberOfLines={1}>{title}</Text>
       {right}
     </View>
   );
 }
 
+/** Round 44px icon button. `glyph` may be an icon name (preferred: "more", "print", "share"...) or a short text. */
 export const IconButton = ({ glyph, label, onPress }: { glyph: string; label: string; onPress: () => void }) => (
-  <Pressable accessibilityLabel={label} style={s.icon} onPress={onPress}><Text style={{ fontSize: 18, color: t.ink }}>{glyph}</Text></Pressable>
+  <Pressable accessibilityLabel={label} style={s.icon} onPress={onPress}>{glyph in ICONS ? <Ico n={glyph as IconName} size={20} color={t.ink} /> : <Text style={{ fontSize: 18, color: t.ink }}>{glyph}</Text>}</Pressable>
 );
+export { Ico };
 
 export const Card = ({ children, title, action }: { children: ReactNode; title?: string; action?: { label: string; href: string } }) => (
   <View style={s.card}>
@@ -119,7 +114,7 @@ export function Row({ title, sub, right, rightSub, href, onPress, lead, first, o
   return (
     <Pressable disabled={!press} onPress={press} onLongPress={onLongPress} delayLongPress={350} accessibilityState={selecting ? { selected: !!selected } : undefined}
       style={[s.row, first ? { borderTopWidth: 0 } : null, selected ? { backgroundColor: t.primaryTint } : null]}>
-      {selecting ? <View style={{ width: 24, height: 24, borderRadius: 7, borderWidth: 2, borderColor: selected ? t.primary : t.muted, backgroundColor: selected ? t.primary : "transparent", alignItems: "center", justifyContent: "center" }}>{selected ? <Text style={{ color: t.primaryOnColor, fontSize: 14, fontWeight: "700" }}>✓</Text> : null}</View> : null}
+      {selecting ? <View style={{ width: 24, height: 24, borderRadius: 7, borderWidth: 2, borderColor: selected ? t.primary : t.muted, backgroundColor: selected ? t.primary : "transparent", alignItems: "center", justifyContent: "center" }}>{selected ? <Ico n="check" size={15} color={t.primaryOnColor} stroke={2.4} /> : null}</View> : null}
       {lead}
       <View style={{ flex: 1, gap: 2 }}>
         <Txt size={15} weight="600">{title}</Txt>
@@ -129,7 +124,7 @@ export function Row({ title, sub, right, rightSub, href, onPress, lead, first, o
         {typeof right === "string" ? <Txt size={14} weight="600">{right}</Txt> : right}
         {rightSub ? <Txt size={12} tone={t.muted}>{rightSub}</Txt> : null}
       </View>
-      {href && right === undefined && !selecting ? <Text style={{ color: t.muted, fontSize: 18 }}>›</Text> : null}
+      {href && right === undefined && !selecting ? <Ico n="next" size={18} color={t.muted} /> : null}
     </Pressable>
   );
 }

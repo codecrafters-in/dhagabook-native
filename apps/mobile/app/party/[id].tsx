@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Linking, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Linking, Pressable, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { whatsappLink, type LedgerRow, type PartyDetail, type SalesDocPage } from "@dhagabook/shared";
 import { api } from "../../lib/client";
@@ -9,6 +9,8 @@ import { digits } from "../../lib/forms";
 import { friendlyError } from "../../lib/errors";
 import { rupees, shortDate } from "../../lib/format";
 import { ActionSheet, ConfirmSheet, InfoSheet } from "../../lib/sheets";
+import { EditCard, KV } from "../../lib/ui-items";
+import { KIND_LABEL, termLabel } from "../../lib/party-logic";
 import { Actions, Async, Button, Card, IconButton, Label, Row, Screen, Txt, go, t } from "../../lib/ui";
 
 const KIND: Record<string, string> = { invoice: "Invoice", bill: "Bill", receipt: "Received", payment: "Paid", opening: "Opening", credit_note: "Credit note", debit_note: "Debit note" };
@@ -28,6 +30,7 @@ export default function Party() {
   const [remove, setRemove] = useState(false);
   const [blocked, setBlocked] = useState("");
   const name = load.data?.p.name ?? "this party";
+  useEffect(() => { const k = load.data?.p.kinds; if (k && k.length === 1 && k[0] === "agent") router.replace(`/agents/${id}`); }, [load.data, id]);
 
   /** The API lists what is still open; show it in words instead of failing on the delete. */
   async function startDelete() {
@@ -39,9 +42,9 @@ export default function Party() {
   }
 
   return (
-    <Screen title="Party" back="/parties" refresh={load} right={<IconButton glyph="⋯" label="More" onPress={() => setMenu(true)} />}>
+    <Screen title="Party" back="/parties" refresh={load} right={<IconButton glyph="more" label="More" onPress={() => setMenu(true)} />}>
       <ActionSheet visible={menu} onClose={() => setMenu(false)} title={name} actions={[
-        { label: "Edit details", onPress: () => go(`/party/edit?id=${id}`) },
+        { label: "Edit all details", onPress: () => go(`/party/edit?id=${id}`) },
         { label: "Archive", onPress: () => setArchive(true) },
         { label: "Delete", danger: true, onPress: () => void startDelete() },
       ]} />
@@ -90,7 +93,24 @@ export default function Party() {
                 <Row key={d.id} first={i === 0} href={`/invoice/${d.id}`} title={d.number || "Draft"} sub={shortDate(d.date)} right={rupees(d.total)} rightSub={d.status === "draft" ? "Draft" : d.outstanding > 0 ? "Unpaid" : "Paid"} />
               ))}
             </Card>
-            {p.gstin || p.address ? <Card><Txt tone={t.muted}>{[p.gstin && `GSTIN ${p.gstin}`, [p.address, p.city, p.pincode].filter(Boolean).join(", ")].filter(Boolean).join("\n")}</Txt></Card> : null}
+            <EditCard title="Details" href={`/party/edit?id=${p.id}`}>
+              <KV k="Type" v={p.kinds.map((k) => KIND_LABEL[k]).join(", ")} />
+              {p.contactPerson ? <KV k="Contact" v={p.contactPerson} /> : null}
+              <KV k="GSTIN" v={p.gstin} />
+              <KV k="Address" v={[p.address, p.city, p.pincode].filter(Boolean).join(", ")} />
+              {p.deliveryAddress ? <KV k="Deliver to" v={p.deliveryAddress} /> : null}
+              {p.email ? <KV k="Email" v={p.email} /> : null}
+              <KV k="Payment terms" v={termLabel(p.creditDays)} />
+              {p.creditLimit ? <KV k="Credit limit" v={rupees(p.creditLimit)} /> : null}
+              {p.pricelistName ? <KV k="Price list" v={p.pricelistName} /> : null}
+              {p.kinds.includes("customer") ? <Pressable accessibilityRole="button" disabled={!p.agentId} onPress={() => p.agentId && go(`/agents/${p.agentId}`)} style={{ minHeight: 32 }}><KV k="Agent" v={p.agentName || "Direct (no agent)"} /></Pressable> : null}
+              {p.kinds.includes("agent") ? <KV k="Commission" v={`${p.commissionRate}% on payments received`} /> : null}
+              {p.kinds.includes("transporter") ? <KV k="Vehicle" v={p.extra.find((e) => e.label === "Vehicle number")?.value ?? ""} /> : null}
+              {p.bankAccountNo ? <KV k="Bank" v={`${p.bankAccountName} · ${p.bankAccountNo} · ${p.bankIfsc}`} /> : null}
+              {p.extra.filter((e) => e.label !== "Vehicle number").map((e) => <KV key={e.label} k={e.label} v={e.value} />)}
+              {p.notes ? <Txt size={13} tone={t.muted}>{p.notes}</Txt> : null}
+            </EditCard>
+            {p.kinds.includes("agent") ? <Button kind="ghost" label="Open agent commission" onPress={() => go(`/agents/${p.id}`)} /> : null}
           </>
         );
       }}</Async>

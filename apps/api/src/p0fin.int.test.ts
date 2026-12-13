@@ -10,7 +10,7 @@ const base = () => `/teams/${o.teamId}`;
 const call = <R = any>(m: string, path: string, body?: unknown, h: Record<string, string> = {}) => // eslint-disable-line @typescript-eslint/no-explicit-any
   api.app.inject({ method: m as "GET", url: `${base()}${path}`, headers: { authorization: `Bearer ${o.token}`, ...h }, ...(body ? { payload: body as object } : {}) }).then((r) => ({ status: r.statusCode, body: (r.body ? JSON.parse(r.body) : undefined) as R }));
 const cust = async (name: string) => (await call("POST", "/parties", { name: `${name} ${++ph}`, phone: String(ph), kinds: ["customer"] })).body.id as string;
-const today = new Date().toISOString().slice(0, 10);
+const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 beforeAll(async () => {
   api = await bootApi();

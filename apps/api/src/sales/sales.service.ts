@@ -1,4 +1,5 @@
 import { CommissionService } from "../commission/commission.service";
+import { docPdf, docPdfName } from "./doc-pdf";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { CONFIG, type AppConfig } from "../config";
 import { signImage } from "../catalog/images";
@@ -564,6 +565,12 @@ export class SalesService {
        FROM parties p LEFT JOIN parties ag ON ag.id = p.agent_id WHERE p.id = $1`, [partyId, kind]);
     if (!r) throw new NotFoundException();
     return r;
+  }
+
+  /** The document as a PDF (what the mobile app downloads, shares and attaches to a WhatsApp message). */
+  async pdf(id: string, ctx?: Ctx): Promise<{ bytes: Buffer; name: string }> {
+    const d = await this.get(id, ctx);
+    return { bytes: docPdf(d, await this.company.forPrint()), name: docPdfName(d) };
   }
 
   async get(id: string, ctx?: Ctx): Promise<SalesDoc> {

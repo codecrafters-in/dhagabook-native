@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, StreamableFile } from "@nestjs/common";
 import { BillSchema, CancelSchema, ConvertSchema, CreditNoteSchema, ValueNoteSchema, DispatchSchema, DraftSchema, FulfilSchema, InvoiceSchema, SalesDocPatchSchema, SalesDocSchema } from "@dhagabook/shared";
 import { z } from "zod";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
@@ -49,6 +49,8 @@ export class SalesController {
   @TenantResource() @Can("purchase", "edit") @Put("purchase/drafts/:docId") editBillDraft(@Req() r: AuthedRequest, @Param("docId", uuid) id: string, @Body() b: unknown) { return this.sales.updateDraft(ctx(r), id, { ...parse(DraftSchema, b), kind: "bill" }); }
   @TenantResource() @Can("purchase", "delete") @Delete("purchase/drafts/:docId") @HttpCode(204) dropBillDraft(@Param("docId", uuid) id: string) { return this.sales.deleteDraft(id); }
   @TenantResource() @Can("purchase", "create") @Post("purchase/drafts/:docId/confirm") @HttpCode(201) confirmBillDraft(@Req() r: AuthedRequest, @Headers("idempotency-key") k: string | undefined, @Param("docId", uuid) id: string) { return this.sales.confirmDraft(ctx(r), id, key(k)); }
+  @TenantResource() @Can("sales", "view") @Get("sales/docs/:docId/pdf") async pdf(@Req() r: AuthedRequest, @Param("docId", uuid) id: string) { const f = await this.sales.pdf(id, ctx(r)); return new StreamableFile(f.bytes, { type: "application/pdf", disposition: `attachment; filename="${f.name}"` }); }
+  @TenantResource() @Can("purchase", "view") @Get("purchase/docs/:docId/pdf") async billPdf(@Req() r: AuthedRequest, @Param("docId", uuid) id: string) { const f = await this.sales.pdf(id, ctx(r)); return new StreamableFile(f.bytes, { type: "application/pdf", disposition: `attachment; filename="${f.name}"` }); }
   @TenantResource() @Can("sales", "view") @Get("sales/docs/:docId") get(@Req() r: AuthedRequest, @Param("docId", uuid) id: string) { return this.sales.get(id, ctx(r)); }
 
   @TenantResource() @Can("sales", "create") @Post("sales/docs") create(@Req() r: AuthedRequest, @Body() b: unknown) { return this.sales.createDoc(ctx(r), parse(SalesDocSchema, b)); }

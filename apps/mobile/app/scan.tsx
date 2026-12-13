@@ -1,40 +1,51 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
+import { CameraView, useCameraPermissions } from "expo-camera";
 import { router } from "expo-router";
-import type { ProductPage } from "@dhagabook/shared";
+import type { ProductPage, StockVariantHit } from "@dhagabook/shared";
 import { api } from "../lib/client";
+import { friendlyError } from "../lib/errors";
 import { Button, Card, Field, Note, Row, Screen, Txt, t } from "../lib/ui";
 
 let last: { id: string; title: string; sub: string } | null = null;
 
-/** expo-camera is not installed, so the code is typed (or pasted from a scanner keyboard). */
+/** Scan a barcode or QR label with the camera, or type the code. Opens the product. */
 export default function Scan() {
+  const [perm, ask] = useCameraPermissions();
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [, bump] = useState(0);
+  const lock = useRef(false);
 
-  async function find() {
-    setBusy(true); setError("");
+  async function find(c: string) {
+    const v = c.trim();
+    if (!v || lock.current) return;
+    lock.current = true; setBusy(true); setError("");
     try {
-      const p = await api.get<ProductPage>("/products", { q: code.trim(), limit: 1 });
-      const hit = p.items[0];
-      if (!hit) { setError("No product matches this code."); return; }
-      last = { id: hit.id, title: `${hit.designNo} ${hit.name}`.trim(), sub: `${hit.stock} m in stock` };
+      // SKU or EAN of a colour and width first, then name or design number.
+      const hit = (await api.get<StockVariantHit[]>("/stock/variants", { q: v }).catch(() => [] as StockVariantHit[])).find((h) => h.sku.toLowerCase() === v.toLowerCase());
+      let productId: string | undefined;
+      if (hit) productId = (await api.get<ProductPage>("/products", { q: v, limit: 1 })).items[0]?.id;
+      const p = productId ? null : (await api.get<ProductPage>("/products", { q: v, limit: 1 })).items[0];
+      const id = productId ?? p?.id;
+      if (!id) { setError(`No product matches ${v}.`); lock.current = false; return; }
+      last = { id, title: hit?.label ?? `${p?.designNo ?? ""} ${p?.name ?? ""}`.trim(), sub: hit ? `${hit.qty} ${hit.unit} in stock` : `${p?.stock ?? 0} in stock` };
       bump((n) => n + 1);
-      router.push(`/product/${hit.id}`);
-    } catch (x) { setError((x as Error).message); } finally { setBusy(false); }
+      router.push(`/product/${id}`);
+      setTimeout(() => { lock.current = false; }, 1500);
+    } catch (x) { setError(friendlyError(x)); lock.current = false; } finally { setBusy(false); }
   }
 
   return (
-    <Screen title="Scan" back="/home">
-      <View style={{ height: 180, borderRadius: 16, backgroundColor: t.ink, alignItems: "center", justifyContent: "center", padding: 16 }}>
-        <Txt tone={t.primaryOnColor} weight="600">Point at a barcode or QR label</Txt>
-        <Txt size={12} tone={t.chartBar}>Camera scanning is not enabled in this build</Txt>
+    <Screen title="Scan" back="/catalog">
+      <View style={{ height: 220, borderRadius: 16, backgroundColor: t.ink, overflow: "hidden", alignItems: "center", justifyContent: "center", padding: 16 }}>
+        {perm?.granted ? <CameraView style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ["ean13", "ean8", "code128", "qr", "code39", "upc_a"] }} onBarcodeScanned={(r) => void find(r.data)} />
+          : <><Txt tone={t.primaryOnColor} weight="600">Point the camera at a barcode or QR label</Txt><View style={{ height: 10 }} /><Button kind="ghost" label="Allow camera" onPress={() => void ask()} /></>}
       </View>
-      <Field label="Type code" value={code} onChangeText={setCode} placeholder="Barcode, SKU or design number" returnKeyType="search" onSubmitEditing={find} />
+      <Field label="Or type the code" value={code} onChangeText={setCode} placeholder="Barcode, SKU or design number" returnKeyType="search" onSubmitEditing={() => void find(code)} />
       {error ? <Note bad>{error}</Note> : null}
-      <Button label="Find product" onPress={find} busy={busy} disabled={!code.trim()} />
+      <Button label="Find product" onPress={() => void find(code)} busy={busy} disabled={!code.trim()} />
       {last ? <Card title="Last scanned"><Row first title={last.title} sub={last.sub} href={`/product/${last.id}`} /></Card> : null}
     </Screen>
   );

@@ -12,24 +12,24 @@ const REASONS = ["Counting correction", "Damage", "Sample given", "Opening stock
 
 /** Add to or take from the stock of one product. */
 export default function Adjust() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, variantId, godown } = useLocalSearchParams<{ id: string; variantId?: string; godown?: string }>();
   const load = useLoad(async () => {
     const [p, godowns] = await Promise.all([api.get<ProductDetail>(`/products/${id}`), api.get<MasterItem[]>("/masters/godowns")]);
     return { p, godowns: godowns.filter((g) => !g.archived) };
   }, [id]);
   return (
     <Screen title="Adjust stock" back={`/product/${id}`}>
-      <Async load={load}>{({ p, godowns }) => <Form p={p} godowns={godowns} />}</Async>
+      <Async load={load}>{({ p, godowns }) => <Form p={p} godowns={godowns} variantId={variantId} godown={godown} />}</Async>
     </Screen>
   );
 }
 
-function Form({ p, godowns }: { p: ProductDetail; godowns: MasterItem[] }) {
+function Form({ p, godowns, variantId, godown }: { p: ProductDetail; godowns: MasterItem[]; variantId?: string; godown?: string }) {
   const variants = p.variants.filter((v) => !v.archived);
-  const [vid, setVid] = useState(variants[0]?.id ?? "");
+  const [vid, setVid] = useState(variants.find((v) => v.id === variantId)?.id ?? variants[0]?.id ?? "");
   const [dir, setDir] = useState<Dir>("add");
   const [qty, setQty] = useState("");
-  const [gid, setGid] = useState(godowns[0]?.id ?? "");
+  const [gid, setGid] = useState(godowns.find((g) => g.id === godown)?.id ?? godowns[0]?.id ?? "");
   const [reason, setReason] = useState<(typeof REASONS)[number]>("Counting correction");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
