@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { SessionInfo } from "@dhagabook/shared";
 import { auth } from "../../lib/api";
-import { useI18n } from "../../lib/i18n";
+import { LANG_LABEL, useI18n, type Lang } from "../../lib/i18n";
 import { Avatar, Btn, Card, Chip, Ico, Input, PageHead, Tbl } from "../../components/ds";
 import { ErrorText, Skeleton } from "../../components/ui";
 import { useSubmit } from "../../components/use-form";
@@ -20,6 +20,23 @@ export default function Profile() {
   const [oldPw, setOldPw] = useState(""), [newPw, setNewPw] = useState(""), [pwDone, setPwDone] = useState(false);
   const pw = useSubmit(async () => { setPwDone(false); await auth.changePassword({ oldPassword: oldPw, newPassword: newPw }); setOldPw(""); setNewPw(""); setPwDone(true); });
   const { lang, setLang } = useI18n();
+  // Language is saved on the account, so it follows the person to every device.
+  const [langErr, setLangErr] = useState("");
+  const pickLang = async (l: Lang) => { setLangErr(""); try { await auth.updateMe({ language: l }); setLang(l); } catch { setLangErr("Could not save the language. Try again."); } };
+  // Photo: a small JPG or PNG, kept on the account. Larger files are refused here so the page stays quick.
+  const [photoErr, setPhotoErr] = useState(""), [photoBusy, setPhotoBusy] = useState(false);
+  const photo = async (f: File | undefined) => {
+    setPhotoErr("");
+    if (!f) return;
+    if (!["image/jpeg", "image/png"].includes(f.type)) return setPhotoErr("Use a JPG or PNG photo.");
+    if (f.size > 200 * 1024) return setPhotoErr("That photo is over 200 KB. Choose a smaller one.");
+    setPhotoBusy(true);
+    try {
+      const data = await new Promise<string>((ok, bad) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.onerror = () => bad(fr.error); fr.readAsDataURL(f); });
+      await auth.updateMe({ avatar: data }); await s.reload();
+    } catch { setPhotoErr("Could not save the photo. Try again."); } finally { setPhotoBusy(false); }
+  };
+  const removePhoto = async () => { setPhotoErr(""); setPhotoBusy(true); try { await auth.updateMe({ avatar: null }); await s.reload(); } catch { setPhotoErr("Could not remove the photo. Try again."); } finally { setPhotoBusy(false); } };
   const all = useSubmit(async () => { await auth.logOutAll(); r.replace("/login"); });
   const shown = name || (s.email.split("@")[0] ?? s.email);
   return (
@@ -27,7 +44,13 @@ export default function Profile() {
       <PageHead title="My account" sub="Your own details and the devices you are signed in on" />
       <div className="mset">
         <Card title="Your details">
-          <div className="mprof"><Avatar name={shown} /><div><strong style={{ fontSize: 18 }}>{shown}</strong><div className="sub">{s.team.role} · {s.team.name}</div></div></div>
+          <div className="mprof"><Avatar name={shown} src={s.avatar} /><div><strong style={{ fontSize: 18 }}>{shown}</strong><div className="sub">{s.team.role} · {s.team.name}</div></div></div>
+          <div className="flex" style={{ gap: 8, flexWrap: "wrap", margin: "8px 0 16px" }}>
+            <label className="btn secondary sm" style={{ cursor: "pointer" }}>{photoBusy ? "Saving…" : s.avatar ? "Change photo" : "Add photo"}<input type="file" accept="image/jpeg,image/png" aria-label="Choose a profile photo" style={{ display: "none" }} disabled={photoBusy} onChange={(e) => { void photo(e.target.files?.[0]); e.target.value = ""; }} /></label>
+            {s.avatar && <Btn kind="secondary" className="sm" busy={photoBusy} onClick={() => void removePhoto()}>Remove photo</Btn>}
+            <span className="sub">JPG or PNG, up to 200 KB.</span>
+          </div>
+          <ErrorText>{photoErr}</ErrorText>
           <form onSubmit={(e) => { e.preventDefault(); void save.submit(); }}>
             <div className="fgrid">
               <Input label="Name" value={name} onChange={(e) => { setName(e.target.value); setSaved(false); }} />
@@ -41,8 +64,9 @@ export default function Profile() {
             </div>
           </form>
         </Card>
-        <Card title="Language" sub="The menu words. Kept on this device; other screens are in English for now.">
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{([["en", "English"], ["hi", "हिन्दी"], ["gu", "ગુજરાતી"]] as const).map(([id, label]) => <Btn key={id} kind={lang === id ? "primary" : "secondary"} onClick={() => setLang(id)}>{label}</Btn>)}</div>
+        <Card title="Language" sub="Menus, page titles and the main screen labels. Saved on your account, so it is the same on every device.">
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{(Object.keys(LANG_LABEL) as Lang[]).map((id) => <Btn key={id} kind={lang === id ? "primary" : "secondary"} onClick={() => void pickLang(id)}>{LANG_LABEL[id]}</Btn>)}</div>
+          <ErrorText>{langErr}</ErrorText>
         </Card>
         <Card title="Change password" sub="You stay signed in here; other devices are signed out.">
           <form onSubmit={(e) => { e.preventDefault(); void pw.submit(); }}>

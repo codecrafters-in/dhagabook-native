@@ -41,7 +41,7 @@ const MENU: Group[] = [
   { id: "hr", label: "Staff and payroll", icon: "staff", opt: "staff", items: [
     { href: "/app/employees", label: "Employees" }, { href: "/app/attendance", label: "Attendance" }, { href: "/app/leave", label: "Leave" }, { href: "/app/payroll", label: "Payroll" }] },
   { id: "crm", label: "Enquiries", icon: "target", opt: "crm", items: [{ href: "/app/followups?tab=enquiries", label: "Enquiries" }] },
-  { id: "wa", label: "WhatsApp", icon: "chat", items: [{ href: "/app/whatsapp/chats", label: "Chats" }, { href: "/app/whatsapp/share", label: "Send designs" }, { href: "/app/whatsapp/broadcast", label: "Broadcasts" }, { href: "/app/whatsapp/automation", label: "Automatic messages" }, { href: "/app/whatsapp/log", label: "Message log" }, { href: "/app/whatsapp/templates", label: "Templates" }, { href: "/app/whatsapp/connection", label: "Number and limits" }] },
+  { id: "wa", label: "WhatsApp", icon: "chat", items: [{ href: "/app/whatsapp/chats", label: "Chats" }, { href: "/app/whatsapp/share", label: "Send designs" }, { href: "/app/whatsapp/broadcast", label: "Broadcasts" }, { href: "/app/whatsapp/automation", label: "Automatic messages" }, { href: "/app/whatsapp/messages", label: "Messages" }, { href: "/app/whatsapp/templates", label: "Templates" }, { href: "/app/whatsapp/connection", label: "Number and limits" }] },
   { id: "reports", label: "Reports", icon: "chart", mod: "reports", href: "/app/reports" },
   { id: "settings", label: "Settings", icon: "settings", href: "/app/settings" },
 ];
@@ -195,7 +195,7 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
           {unreadAlerts.length === 0 ? <span className="sub" style={{ padding: "6px 12px 10px" }}>You are all caught up.</span> : unreadAlerts.slice(0, 3).map((n) => <Link key={n.id} href={n.href} onClick={() => bell.setOpen(false)}><span className="two"><b style={{ fontWeight: 600 }}>{n.title}</b><small>{n.text}</small></span></Link>)}</div>}
       </div>
       <div className="rel" ref={user.ref}>
-        <button type="button" className="tbtn" aria-label={`${initials}, account menu`} aria-expanded={user.open} onClick={() => user.setOpen(!user.open)} style={{ borderRadius: 999, paddingInlineStart: 6 }}><span className="avt">{initials}</span><Ico n="chevron" size={16} className="hide-sm" /></button>
+        <button type="button" className="tbtn" aria-label={`${initials}, account menu`} aria-expanded={user.open} onClick={() => user.setOpen(!user.open)} style={{ borderRadius: 999, paddingInlineStart: 6 }}>{session.avatar ? <img className="avt" src={session.avatar} alt="" style={{ objectFit: "cover" }} /> : <span className="avt">{initials}</span>}<Ico n="chevron" size={16} className="hide-sm" /></button>
         {user.open && (
           <div className="pop r" style={{ width: 260 }}>
             <div className="two" style={{ padding: "8px 12px" }}><strong>{session.email.split("@")[0]}</strong><small>{session.team.role} · {session.team.name}</small></div>

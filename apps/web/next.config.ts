@@ -1,11 +1,7 @@
 import type { NextConfig } from "next";
 
-const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
-// Scripts and styles come from this site only (Next inlines a little of both). Data goes to this site and the API only.
-const csp = [
-  "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'", `img-src 'self' data: blob: ${api}`,
-  `connect-src 'self' ${api}`, "font-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
-].join("; ");
+// The page Content-Security-Policy (with a per-request script nonce) is set in proxy.ts. API responses are JSON: no page policy needed, so they get a locked-down one.
+const apiCsp = "default-src 'none'; frame-ancestors 'none'";
 
 const config: NextConfig = {
   transpilePackages: ["@dhagabook/shared", "@dhagabook/ui"],
@@ -21,11 +17,15 @@ const config: NextConfig = {
     ];
   },
   async headers() {
-    return [{ source: "/:path*", headers: [
-      { key: "Content-Security-Policy", value: csp }, { key: "X-Content-Type-Options", value: "nosniff" }, { key: "X-Frame-Options", value: "DENY" },
+    const security = [
+      { key: "X-Content-Type-Options", value: "nosniff" }, { key: "X-Frame-Options", value: "DENY" },
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }, { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
       { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" },
-    ] }];
+    ];
+    return [
+      { source: "/:path*", headers: security },
+      { source: "/api/:path*", headers: [...security, { key: "Content-Security-Policy", value: apiCsp }] },
+    ];
   },
 };
 export default config;

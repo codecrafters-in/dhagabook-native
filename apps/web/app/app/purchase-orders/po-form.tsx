@@ -19,7 +19,7 @@ const today = () => todayIso();
 const fromItem = (i: SalesItem, qty = 1): Line => ({ variantId: i.variantId, label: i.label, sku: i.sku, name: i.name, colour: i.colour, size: i.size, designNo: i.designNo, hex: i.hex, qty, rate: i.rate, taxPct: i.taxPct, unit: i.unit });
 
 /** New or edit purchase order: vendor, dates, godown, items with cost price. The page keeps the vendor account and the order total in view; Place order sends it to the vendor. */
-export function PoForm({ edit, copy }: { edit?: PurchaseOrder; copy?: PurchaseOrder }) {
+export function PoForm({ edit, copy, prefillDesign }: { edit?: PurchaseOrder; copy?: PurchaseOrder; prefillDesign?: string }) {
   const src = edit ?? copy;
   const s = useSession();
   const r = useRouter();
@@ -37,6 +37,14 @@ export function PoForm({ edit, copy }: { edit?: PurchaseOrder; copy?: PurchaseOr
   const [focusQty, setFocusQty] = useState<string | null>(null);
   useEffect(() => { if (!focusQty) return; const el = document.querySelector<HTMLInputElement>(`[data-q="${focusQty}"]`); el?.focus(); el?.select(); setFocusQty(null); }, [focusQty, lines]);
 
+  // Order from the product list: put that design's variants on the order at the vendor's usual cost (no vendor yet: product cost).
+  useEffect(() => {
+    if (!prefillDesign) return;
+    void sales.items(s.team.id, prefillDesign, undefined, undefined, true).then((items) => {
+      const mine = items.filter((i) => i.designNo === prefillDesign);
+      if (mine.length) setLines((l) => [...l, ...mine.filter((i) => !l.some((x) => x.variantId === i.variantId)).map((i) => fromItem(i))]);
+    }, () => undefined);
+  }, [prefillDesign, s.team.id]);
   useEffect(() => { void api<{ id: string; name: string }[]>(`/teams/${s.team.id}/masters/godowns`, { auth: true }).then((g) => { setGodowns(g); setGodown((c) => c || g[0]?.id || ""); }, () => undefined); }, [s.team.id]);
   useEffect(() => { if (!vendor) { setCtx(null); return; } void sales.context(s.team.id, "bill", vendor.id).then(setCtx, () => setCtx(null)); }, [vendor, s.team.id]);
 

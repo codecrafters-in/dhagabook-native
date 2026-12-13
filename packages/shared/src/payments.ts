@@ -62,6 +62,9 @@ export interface DashboardData {
   salesToday: number; salesMonth: number; receivable: number; payable: number; cashAndBank: number; negativeStock: number;
   trend: { date: string; total: number }[]; topDesigns: { designNo: string; name: string; qty: number; amount: number }[];
 }
+/** Cash in and out of the cash and bank accounts for a period. Operating, investing and financing; closing ties to the account balances. */
+export interface CashFlowLine { label: string; amount: number }
+export interface CashFlow { from: string; to: string; opening: number; operating: CashFlowLine[]; operatingTotal: number; investing: CashFlowLine[]; investingTotal: number; financing: CashFlowLine[]; financingTotal: number; net: number; closing: number; /** Today's balance of the same accounts, or null when the period ends before today. */ ledgerBalance: number | null }
 export interface ProfitLoss { from: string; to: string; sales: number; cogs: number; grossProfit: number; expenses: { category: string; amount: number }[]; expensesTotal: number; net: number }
 export interface SalesByRow { label: string; qty: number; amount: number; unit?: string; unitCode?: string }
 export interface StockSummaryDesign { productId: string; designNo: string; name: string; total: number; byGodown: Record<string, number> }

@@ -89,7 +89,7 @@ export default function PartyPage() {
     <>
       <PageHead title={p.archived ? `${p.name} (Archived)` : p.name} sub={`${p.kinds.map((k) => KIND[k]).join(" and ")}${isCust ? " · " : ""}${isCust ? (p.gstin ? "Business, with GSTIN" : "Retail") : ""}${place ? ` · ${place}` : ""}`} crumbs={[{ href: vendor ? "/app/vendors" : kind === "Agent" && !isCust ? "/app/agents" : kind === "Transporter" && !isCust ? "/app/transporters" : "/app/customers", label: vendor ? "Vendors" : kind === "Agent" ? "Agents" : kind === "Transporter" ? "Transporters" : "Customers" }, { label: p.name }]}>
         <Btn kind="secondary" icon="chat" onClick={() => setPreview(full)}>Send statement</Btn>
-        {s.can("settings", "view") && <LinkBtn kind="secondary" icon="chat" href={`/app/whatsapp/log?q=${encodeURIComponent(p.name)}`}>Messages sent</LinkBtn>}
+        {s.can("settings", "view") && <LinkBtn kind="secondary" icon="chat" href={`/app/whatsapp/messages?tab=customer&q=${encodeURIComponent(p.name)}`}>Messages sent</LinkBtn>}
         {s.can("payments", "create") && isCust && !p.archived && <LinkBtn kind="secondary" icon="wallet" href={`/app/payments/new?partyId=${id}`}>Receive payment</LinkBtn>}
         {s.can("payments", "create") && isVend && <LinkBtn kind="secondary" icon="wallet" href={`/app/payments/new?kind=payment&partyId=${id}`}>Make payment</LinkBtn>}
         {s.can("sales", "create") && !vendor && isCust && !p.archived && <LinkBtn icon="plus" href={`/app/invoices/new?partyId=${id}`}>New invoice</LinkBtn>}

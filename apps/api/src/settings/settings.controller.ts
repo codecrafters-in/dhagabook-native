@@ -5,6 +5,7 @@ import { Can, RequireCh } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
 import { parse } from "../common/zod";
 import { CompanyService } from "./company.service";
+import { BackupService } from "./backup.service";
 import { MastersService } from "./masters.service";
 import { UsersService } from "./users.service";
 
@@ -23,7 +24,11 @@ function prefOf(k: string): PrefSection {
 @Controller("teams/:tid")
 @TeamScoped()
 export class SettingsController {
-  constructor(private readonly masters: MastersService, private readonly company: CompanyService, private readonly users: UsersService) {}
+  constructor(private readonly masters: MastersService, private readonly company: CompanyService, private readonly users: UsersService, private readonly backup: BackupService) {}
+
+  /** Download everything the team has entered as one JSON file. Owner only: it holds every customer, vendor and amount. */
+  @TenantResource() @Can("team", "edit") @Get("backup")
+  fullBackup(@Req() r: AuthedRequest) { return this.backup.build(r.auth.teamId!); }
 
   @TenantResource() @Can("masters", "view") @Get("masters/:kind/usage")
   usage(@Param("kind") kind: string) { return this.masters.usage(kindOf(kind)); }

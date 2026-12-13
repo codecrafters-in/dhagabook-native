@@ -1,4 +1,5 @@
-import type { ChallanDoc, ChallanInput, ChallanRow, Prefs } from "@dhagabook/shared";
+import type { Lang } from "./i18n";
+import type { CashFlow, ChallanDoc, ChallanInput, ChallanRow, Prefs } from "@dhagabook/shared";
 import type { DeleteBlocker, PendingInvite, ProfitLoss, Register, UndoPlan, DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 import type { BooksState, WhatsappUsage, WhatsappLog, WhatsappHealth, WhatsappAudienceEstimate, WhatsappBroadcast, WhatsappBroadcastDetail, AutoEvent, WhatsappAutoRule, WhatsappAutoRun, WhatsappAutoState, WhatsappConversation, WhatsappStatus, WhatsappTemplate, WhatsappThread } from "@dhagabook/shared";
@@ -108,9 +109,9 @@ export const auth = {
   revokeSession: (id: string) => api<void>(`/auth/sessions/${id}`, { method: "DELETE", auth: true }),
   async logOutAll() { try { await api("/auth/logout-all", { method: "POST", auth: true }); } finally { tokens.clear(); } },
   async logOut() { try { await api("/auth/logout", { method: "POST", auth: true }); } finally { tokens.clear(); } },
-  me: () => api<{ userId: string; email: string; emailVerified: boolean; teamId: string | null; name?: string; phone?: string }>("/auth/me", { auth: true }),
+  me: () => api<{ userId: string; email: string; emailVerified: boolean; teamId: string | null; name?: string; phone?: string; language?: Lang; avatar?: string | null }>("/auth/me", { auth: true }),
   changePassword: (body: { oldPassword: string; newPassword: string }) => api<void>("/auth/change-password", { method: "POST", body, auth: true }),
-  updateMe: (body: { name: string; phone: string }) => api<{ name: string; phone: string }>("/auth/me", { method: "PATCH", body, auth: true }),
+  updateMe: (body: { name?: string; phone?: string; language?: Lang; avatar?: string | null }) => api<{ name: string; phone: string; language: Lang; avatar: string | null }>("/auth/me", { method: "PATCH", body, auth: true }),
 };
 
 export type AttachKind = "sales_doc" | "party" | "expense" | "employee" | "payment" | "purchase_order";
@@ -445,6 +446,7 @@ export const reports = {
   salesByDesignColour: (tid: string, from: string, to: string, book: string, categoryId?: string) => api<SalesByDesignColour[]>(`/teams/${tid}/reports/sales-by-design-colour?from=${from}&to=${to}&book=${book}${categoryId ? `&categoryId=${categoryId}` : ""}`, { auth: true }),
   stockByCategory: (tid: string, godownId?: string) => api<StockByCategory[]>(`/teams/${tid}/reports/stock-by-category${godownId ? `?godownId=${godownId}` : ""}`, { auth: true }),
   gstr2b: (tid: string, body: { from: string; to: string; book: string; rows: Gstr2bRow[] }) => api<Gstr2bResult>(`/teams/${tid}/reports/gstr2b-match`, { body, auth: true }),
+  cashFlow: (tid: string, from: string, to: string, book: string) => api<CashFlow>(`/teams/${tid}/reports/cash-flow?from=${from}&to=${to}&book=${book}`, { auth: true }),
   trialBalance: (tid: string, book: string) => api<LedgerTotals & { stock: number }>(`/teams/${tid}/reports/trial-balance?book=${book}`, { auth: true }),
   ledgerTotals: (tid: string, book: string) => api<LedgerTotals>(`/teams/${tid}/reports/ledger-totals?book=${book}`, { auth: true }),
   gstPayments: (tid: string) => api<{ id: string; date: string; amount: number; challan: string; note: string }[]>(`/teams/${tid}/gst-payments`, { auth: true }),

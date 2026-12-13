@@ -30,7 +30,7 @@ export default function WhatsApp() {
       <div className="kpis">
         <Kpi tone="green" label="Business number" value={st?.connected ? <Chip tone="green">Connected</Chip> : <Chip tone="grey">Not connected</Chip>} note={st?.connected ? st.displayNumber : "Connect to start sending"} />
         <Kpi tone="blue" label="Sent this month" value={String(st?.sentThisMonth ?? 0)} note="Messages that left your number" />
-        <Kpi tone="red" label="Failed (7 days)" value={String(hl?.stats.failed ?? 0)} note={hl ? "See the reason in Message log" : ""} />
+        <Kpi tone="red" label="Failed (7 days)" value={String(hl?.stats.failed ?? 0)} note={hl ? "See the reason in Messages (Failed tab)" : ""} />
         <Kpi tone="purple" label="Number quality" value={q ? <Chip tone={q === "GREEN" ? "green" : q === "YELLOW" ? "yellow" : q === "RED" ? "red" : "grey"}>{q === "GREEN" ? "Good" : q === "YELLOW" ? "Medium" : q === "RED" ? "Poor" : "Not known"}</Chip> : "…"} note={hl?.tierLabel ? `Meta allows ${hl.tierLabel}` : ""} />
       </div>
       {st?.connected && (
@@ -57,7 +57,7 @@ export default function WhatsApp() {
               <li>Only approved templates are sent, so there are no surprise messages.</li>
               <li>Marketing messages pause by themselves if Meta rates your number Poor.</li>
               <li>Customers who reply STOP are skipped in broadcasts and automatic messages.</li>
-              <li>Each message and its result is kept in the Message log, with the reason if it failed.</li>
+              <li>Each message and its result is kept in Messages, with the reason if it failed.</li>
             </ul>
             {hl?.error && <p className="err" role="alert">{hl.error}</p>}
           </Card>

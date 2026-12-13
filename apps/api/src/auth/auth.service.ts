@@ -72,11 +72,15 @@ export class AuthService {
     });
     if (!ok) throw new UnauthorizedException("Your current password is not right");
   }
-  async profile(userId: string): Promise<{ name: string; phone: string }> {
-    return this.db.system(async () => (await this.db.q<{ name: string; phone: string }>("SELECT name, phone FROM users WHERE id = $1", [userId]))[0] ?? { name: "", phone: "" });
+  async profile(userId: string): Promise<{ name: string; phone: string; language: string; avatar: string | null }> {
+    return this.db.system(async () => (await this.db.q<{ name: string; phone: string; language: string; avatar: string | null }>("SELECT name, phone, language, avatar FROM users WHERE id = $1", [userId]))[0] ?? { name: "", phone: "", language: "en", avatar: null });
   }
-  updateProfile(userId: string, name: string, phone: string) {
-    return this.db.system(async () => void (await this.db.q("UPDATE users SET name = $2, phone = $3 WHERE id = $1", [userId, name, phone])));
+  /** Only the fields sent change; avatar null removes the photo. */
+  updateProfile(userId: string, p: { name?: string; phone?: string; language?: string; avatar?: string | null }) {
+    const setAvatar = p.avatar !== undefined;
+    return this.db.system(async () => void (await this.db.q(
+      "UPDATE users SET name = COALESCE($2, name), phone = COALESCE($3, phone), language = COALESCE($4, language), avatar = CASE WHEN $5::boolean THEN $6::text ELSE avatar END WHERE id = $1",
+      [userId, p.name ?? null, p.phone ?? null, p.language ?? null, setAvatar, p.avatar ?? null])));
   }
   logoutAll(userId: string) {
     // Back-dated so the two-tab grace in refresh() never revives a device that was signed out on purpose.

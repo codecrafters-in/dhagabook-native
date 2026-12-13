@@ -17,6 +17,7 @@ import { ImageController } from "./catalog/image.controller";
 import { PricelistsService } from "./catalog/pricelists.service";
 import { ProductsService } from "./catalog/products.service";
 import { CompanyService } from "./settings/company.service";
+import { BackupService } from "./settings/backup.service";
 import { MastersService } from "./settings/masters.service";
 import { SettingsController } from "./settings/settings.controller";
 import { UsersService } from "./settings/users.service";
@@ -68,7 +69,7 @@ import { WhatsappWebhookService } from "./whatsapp/webhook.service";
       if (process.env.NODE_ENV === "production" && !devMailboxOn() && process.env.ALLOW_NO_MAIL !== "1") throw new Error("No mail provider is configured: set RESEND_API_KEY and MAIL_FROM (or ALLOW_NO_MAIL=1 to start without email).");
       return devMailboxOn() ? new DbMailer(db) : new ConsoleMailer();
     } },
-    Db, ChallansService, WhatsappService, WhatsappInboxService, WhatsappTemplatesService, WhatsappHealthService, WhatsappLogService, WhatsappBroadcastService, WhatsappAutomationService, WhatsappWebhookService, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, UsersService, ProductsService, PricelistsService, PartiesService, StockService, SalesService, PaymentsService, AuditService, ReportsService, PurchaseOrdersService, ReportsGstService, GstDocsService, ProductionService, HrService, CrmService, CommissionService,
+    Db, BackupService, ChallansService, WhatsappService, WhatsappInboxService, WhatsappTemplatesService, WhatsappHealthService, WhatsappLogService, WhatsappBroadcastService, WhatsappAutomationService, WhatsappWebhookService, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, UsersService, ProductsService, PricelistsService, PartiesService, StockService, SalesService, PaymentsService, AuditService, ReportsService, PurchaseOrdersService, ReportsGstService, GstDocsService, ProductionService, HrService, CrmService, CommissionService,
   ],
 })
 export class AppModule {}

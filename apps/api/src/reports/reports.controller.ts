@@ -73,6 +73,13 @@ export class ReportsController {
     return this.reports.addGstPayment(r.auth.teamId!, r.auth.userId, parse(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), amount: z.number().positive().max(1_000_000_000), challan: z.string().trim().max(60).default(""), note: z.string().trim().max(200).default("") }), b));
   }
   @TenantResource() @Can("payments", "delete") @Delete("gst-payments/:id") removeGstPayment(@Param("id", ParseUUIDPipe) id: string) { return this.reports.removeGstPayment(id); }
+  @TenantResource() @Can("reports", "view") @Get("reports/cash-flow")
+  cashFlow(@Req() r: AuthedRequest, @Query("from") from?: string, @Query("to") to?: string, @Query("book") b?: string) {
+    const t = to ?? today(), f = from ?? `${t.slice(0, 7)}-01`;
+    if (!dateRe.test(f) || !dateRe.test(t) || f > t) throw new NotFoundException();
+    return this.reports.cashFlow(f, t, sel(b), !!r.auth.ch);
+  }
+
   @TenantResource() @Can("reports", "view") @Get("reports/trial-balance") trialBalance(@Req() r: AuthedRequest, @Query("book") b?: string) { return this.reports.trialBalance(sel(b), !!r.auth.ch); }
   @TenantResource() @Can("reports", "view") @Post("reports/gstr2b-match") @HttpCode(200) gstr2b(@Req() r: AuthedRequest, @Body() b: unknown) { const p = parse(Gstr2bMatchSchema, b); return this.reports.gstr2b(p.rows, p.from, p.to, sel(p.book), !!r.auth.ch); }
   @TenantResource() @Can("reports", "view") @Get("reports/ledger-group") ledgerGroup(@Req() r: AuthedRequest, @Query("group") g?: string, @Query("book") b?: string, @Query("asOf") asOf?: string) { if (asOf && !dateRe.test(asOf)) throw new NotFoundException(); return this.reports.ledgerGroup(g ?? "", sel(b), !!r.auth.ch, asOf || undefined); }

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
 
-const TABS = [["/app/whatsapp/chats", "Chats"], ["/app/whatsapp/share", "Send designs"], ["/app/whatsapp/broadcast", "Broadcasts"], ["/app/whatsapp/automation", "Automatic messages"], ["/app/whatsapp/log", "Message log"], ["/app/whatsapp/templates", "Templates"], ["/app/whatsapp/connection", "Number and limits"]] as const;
+const TABS = [["/app/whatsapp/chats", "Chats"], ["/app/whatsapp/share", "Send designs"], ["/app/whatsapp/broadcast", "Broadcasts"], ["/app/whatsapp/automation", "Automatic messages"], ["/app/whatsapp/messages", "Messages"], ["/app/whatsapp/templates", "Templates"], ["/app/whatsapp/connection", "Number and limits"]] as const;
 
 /** One menu on every WhatsApp page, so you can go from any page to any other in one tap. */
 export default function WhatsappLayout({ children }: { children: ReactNode }) {

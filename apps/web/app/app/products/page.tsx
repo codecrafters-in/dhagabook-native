@@ -74,6 +74,7 @@ export default function Products() {
     ...(canEdit && !drafts ? [{ label: "Edit", href: `/app/products/${p.id}` }] : []),
     ...(s.can("products", "create") && !drafts ? [{ label: "Duplicate", href: `/app/products/new?copy=${p.id}` }, { label: "Print labels", href: "/app/barcode-labels" }] : []),
     ...(s.can("stock", "create") && !drafts ? [{ label: "Adjust stock", href: `/app/stock?q=${encodeURIComponent(p.designNo)}` }] : []),
+    ...(s.can("purchase", "create") && !drafts ? [{ label: "Order", href: `/app/purchase-orders/new?design=${encodeURIComponent(p.designNo)}` }] : []),
     ...(drafts && canEdit ? [{ label: "Restore", onClick: () => void restore(p) }] : []),
     ...(canDelete ? [{ label: drafts ? "Delete for good" : "Delete", danger: true, onClick: () => setGone({ ids: [p.id], names: p.name, forever: drafts }) }] : []),
   ];

@@ -295,7 +295,7 @@ describe("P1 settings fixes", () => {
 
   it("a person can change their own name and mobile", async () => {
     const r = await api.call<{ name: string; phone: string }>("PATCH", "/auth/me", { token: owner.token, body: { name: "Asha Shah", phone: "+91 98250 10009" } });
-    expect(r.body).toEqual({ name: "Asha Shah", phone: "+91 98250 10009" });
+    expect(r.body).toMatchObject({ name: "Asha Shah", phone: "+91 98250 10009" });
     const me = await api.call<{ name: string; phone: string }>("GET", "/auth/me", { token: owner.token });
     expect(me.body).toMatchObject({ name: "Asha Shah", phone: "+91 98250 10009" });
     expect((await api.call("PATCH", "/auth/me", { token: owner.token, body: { name: "", phone: "" } })).status).toBe(400);

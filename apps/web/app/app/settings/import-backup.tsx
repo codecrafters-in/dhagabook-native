@@ -44,7 +44,12 @@ export function ImportBackup() {
     const r = await payments.expenseReport(s.team.id, {});
     downloadCsv("expenses.csv", [["Date", "Type", "Paid to", "How", "Account", "Note", "Amount"], ...r.items.map((x) => [x.date, x.category, x.paidTo, x.mode, x.accountName, x.note, x.amount])]);
   });
-  const exportAll = () => run(async () => { await exportInvoices(); await exportBills(); await exportPayments(); await exportExpenses(); await exportParties(); await exportProducts(); });
+  // Every team table in one JSON file (owner only). Secret columns are left out by the server.
+  const exportEverything = () => run(async () => {
+    const b = await api<unknown>(`/teams/${s.team.id}/backup`, { auth: true });
+    const url = URL.createObjectURL(new Blob([JSON.stringify(b)], { type: "application/json" }));
+    const a = document.createElement("a"); a.href = url; a.download = `dhagabook-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); URL.revokeObjectURL(url);
+  });
   return (
     <>
       <PageHead title="Import and backup" sub="Bring your old data in, or download a copy of your records" crumbs={[{ href: "/app/settings", label: "Settings" }]} />
@@ -56,9 +61,9 @@ export function ImportBackup() {
           <div className="set-drop" style={{ minHeight: 0 }}><b style={{ color: "var(--ink)" }}>Customers, vendors and opening balances</b><LinkBtn kind="secondary" icon="upload" href="/app/parties/import">Import parties</LinkBtn></div>
         </div>
       </Card>
-      <Card title="Download your records" sub="These files open in Excel. Keep a copy somewhere safe.">
+      <Card title="Download your records" sub="The everything file is JSON for a full copy (owner only). The others open in Excel. Keep a copy somewhere safe.">
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          <Btn icon="download" onClick={() => void exportAll()}>Download everything</Btn>
+          {s.team.role === "owner" && <Btn icon="download" onClick={() => void exportEverything()}>Download everything (JSON)</Btn>}
           <Btn kind="secondary" icon="download" onClick={() => void exportInvoices()}>Export all invoices</Btn>
           <Btn kind="secondary" icon="download" onClick={() => void exportBills()}>Export vendor bills</Btn>
           <Btn kind="secondary" icon="download" onClick={() => void exportPayments()}>Export receipts and payments</Btn>

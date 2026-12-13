@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { ICONS, type IconName } from "./icons";
+import { useI18n } from "../lib/i18n";
 
 /** Design-system building blocks. Class names map 1:1 to globals.css; sizes and colours come from the design canvas. */
 export function Ico({ n, size = 20, className, stroke }: { n: IconName; size?: number; className?: string; stroke?: number }) {
@@ -10,13 +11,16 @@ export function Ico({ n, size = 20, className, stroke }: { n: IconName; size?: n
 }
 
 export function PageHead({ title, sub, crumbs, children }: { title: ReactNode; sub?: ReactNode; crumbs?: { href?: string; label: string }[]; children?: ReactNode }) {
+  const { w } = useI18n();
+  // Titles follow the language chosen on the account; the English text is the key.
+  const shown = typeof title === "string" ? w(title) : title;
   // The browser tab says which page this is, not just the product name.
-  useEffect(() => { if (typeof title === "string" && title) document.title = `${title} - Dhagabook`; }, [title]);
+  useEffect(() => { if (typeof shown === "string" && shown) document.title = `${shown} - Dhagabook`; }, [shown]);
   return (
     <div className="ph">
       <div className="ph-t">
         {crumbs && <nav className="crumbs" aria-label="Breadcrumb">{crumbs.map((c, i) => <span key={i}>{c.href ? <Link href={c.href}>{c.label}</Link> : c.label}{i < crumbs.length - 1 && " / "}</span>)}</nav>}
-        <h1>{title}</h1>
+        <h1>{shown}</h1>
         {sub && <span className="sub">{sub}</span>}
       </div>
       {children && <div className="ph-a">{children}</div>}
@@ -128,7 +132,10 @@ export function Tbl({ head, children, min = 640, foot, cards, compact, sort, onS
   );
 }
 export const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>;
-export function Avatar({ name }: { name: string }) { return <span className="av" aria-hidden="true">{name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}</span>; }
+export function Avatar({ name, src }: { name: string; src?: string | null }) {
+  if (src) return <img className="av" src={src} alt="" style={{ objectFit: "cover" }} />;
+  return <span className="av" aria-hidden="true">{name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}</span>;
+}
 export const Swatch = ({ hex, size = 36 }: { hex: string; size?: number }) => <span className="sw" style={{ background: hex, width: size, height: size }} aria-hidden="true" />;
 
 /**

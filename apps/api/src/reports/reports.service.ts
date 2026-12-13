@@ -1,5 +1,5 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { r2, matchGstr2b, type Gstr2bBill, type Gstr2bResult, type Gstr2bRow, type DashboardData, type DashboardExtra, type LedgerGroup, type LedgerTotals, type ProfitLoss, type Register, type RegisterRow, type SalesByDesignColour, type SalesByRow, type StockByCategory, type StockSummaryDesign } from "@dhagabook/shared";
+import { r2, matchGstr2b, type Gstr2bBill, type Gstr2bResult, type Gstr2bRow, type DashboardData, type DashboardExtra, type LedgerGroup, type LedgerTotals, type CashFlow, type CashFlowLine, type ProfitLoss, type Register, type RegisterRow, type SalesByDesignColour, type SalesByRow, type StockByCategory, type StockSummaryDesign } from "@dhagabook/shared";
 import { signImage } from "../catalog/images";
 import { CONFIG, type AppConfig } from "../config";
 import { ReportsGstService } from "../gst/reports-gst.service";
@@ -260,6 +260,54 @@ export class ReportsService {
       `SELECT category, sum(amount)::float8 AS amount FROM expenses WHERE exp_date BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR book = $3) GROUP BY category ORDER BY amount DESC, category`, [from, to, bk]);
     const sales = r2(t?.sales ?? 0), cogs = r2(t?.cogs ?? 0), expensesTotal = r2(expenses.reduce((a, e) => a + e.amount, 0));
     return { from, to, sales, cogs, grossProfit: r2(sales - cogs), expenses: expenses.map((e) => ({ category: e.category, amount: r2(e.amount) })), expensesTotal, net: r2(sales - cogs - expensesTotal) };
+  }
+
+  /**
+   * Cash flow for a period, from the same cash and bank movements the account balances use: confirmed receipts and payments,
+   * expenses (sorted by category name), and transfers between the GST and CH books. Transfers between two accounts of the same book
+   * net to nothing and are left out. Closing = opening + net; ledgerBalance is today's balance so the two can be compared.
+   */
+  async cashFlow(from: string, to: string, book: BookSel, ch: boolean): Promise<CashFlow> {
+    const bk = this.book(book, ch);
+    // One row per cash movement: day, signed amount, book, and the line it belongs to.
+    const MV = `WITH mv AS (
+        SELECT p.pay_date AS d, CASE WHEN p.kind = 'receipt' THEN p.amount ELSE -p.amount END::float8 AS amt, p.book AS bk,
+               CASE WHEN p.kind = 'receipt' THEN 'customers' ELSE 'vendors' END AS line
+          FROM payments p WHERE p.status = 'confirmed'
+        UNION ALL
+        SELECT e.exp_date, -e.amount::float8, e.book,
+               CASE WHEN e.category ~* 'asset|machin|furnit|equipment|vehicle|building|computer|laptop|plant|land|generator|fixture' THEN 'fixed'
+                    WHEN e.category ~* 'salar|wage|payroll|staff' THEN 'salary'
+                    WHEN e.category ~* 'gst|tax|tds|tcs|duty' THEN 'tax'
+                    ELSE 'expense' END
+          FROM expenses e
+        UNION ALL
+        SELECT t.tr_date, -t.amount::float8, t.from_book, 'otherbook' FROM account_transfers t WHERE t.from_book <> t.to_book
+        UNION ALL
+        SELECT t.tr_date, t.amount::float8, t.to_book, 'otherbook' FROM account_transfers t WHERE t.from_book <> t.to_book
+      )`;
+    const open = await this.db.one<{ v: number }>(`${MV} SELECT (coalesce((SELECT sum(a.opening_amount) FROM accounts a WHERE NOT a.archived AND ($1::text IS NULL OR a.book = $1)), 0)
+        + coalesce((SELECT sum(amt) FROM mv WHERE ($1::text IS NULL OR bk = $1) AND d < $2::date), 0))::float8 AS v`, [bk, from]);
+    const lines = await this.db.q<{ line: string; v: number }>(`${MV} SELECT line, coalesce(sum(amt), 0)::float8 AS v FROM mv WHERE ($1::text IS NULL OR bk = $1) AND d BETWEEN $2::date AND $3::date GROUP BY line`, [bk, from, to]);
+    const by = (k: string) => r2(lines.find((l) => l.line === k)?.v ?? 0);
+    const bal = to >= istToday() ? (await this.pay.balances()).filter((b) => !bk || b.book === bk) : null;
+    const operating: CashFlowLine[] = [
+      { label: "Received from customers", amount: by("customers") },
+      { label: "Paid to vendors", amount: by("vendors") },
+      { label: "Salaries and wages (from expenses)", amount: by("salary") },
+      { label: "GST and taxes paid (from expenses)", amount: by("tax") },
+      { label: "Other expenses", amount: by("expense") },
+    ];
+    const investing: CashFlowLine[] = [{ label: "Fixed assets bought (from expenses)", amount: by("fixed") }];
+    const financing: CashFlowLine[] = [{ label: "Moved to or from the other book", amount: by("otherbook") }];
+    const sum = (xs: CashFlowLine[]) => r2(xs.reduce((a, x) => a + x.amount, 0));
+    const operatingTotal = sum(operating), investingTotal = sum(investing), financingTotal = sum(financing);
+    const net = r2(operatingTotal + investingTotal + financingTotal);
+    return {
+      from, to, opening: r2(open?.v ?? 0), operating, operatingTotal, investing, investingTotal, financing, financingTotal, net,
+      closing: r2((open?.v ?? 0) + net),
+      ledgerBalance: bal ? r2(bal.reduce((a, b) => a + b.balance, 0)) : null,
+    };
   }
 
   async stockSummary(): Promise<StockSummaryDesign[]> {

@@ -6,6 +6,17 @@ export const OtpCodeSchema = z.string().regex(/^\d{6}$/, "Code is 6 digits");
 
 export const SignUpSchema = z.object({ email: EmailSchema, password: PasswordSchema, name: z.string().trim().min(1).max(100) });
 export const ProfileSchema = z.object({ name: z.string().trim().min(1, "Enter your name").max(100), phone: z.string().trim().max(20).regex(/^[0-9+\- ]*$/, "Mobile number can only have digits").default("") });
+export const LANGUAGES = ["en", "hi", "gu"] as const;
+export type Language = (typeof LANGUAGES)[number];
+/** A 200 KB photo as base64 plus its data-URL header. */
+export const AVATAR_MAX_CHARS = 280_000;
+/** Any part of the profile may change on its own: a photo or language change does not resend the name. */
+export const ProfilePatchSchema = z.object({
+  name: z.string().trim().min(1, "Enter your name").max(100).optional(),
+  phone: z.string().trim().max(20).regex(/^[0-9+\- ]*$/, "Mobile number can only have digits").optional(),
+  language: z.enum(LANGUAGES).optional(),
+  avatar: z.string().max(AVATAR_MAX_CHARS).regex(/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+=*$/, "Use a JPG or PNG photo under 200 KB").nullable().optional(),
+});
 export const ChangePasswordSchema = z.object({ oldPassword: z.string().min(1, "Enter your current password").max(128), newPassword: PasswordSchema });
 export const LoginSchema = z.object({ email: EmailSchema, password: z.string().min(1).max(128), device: z.string().max(100).optional() });
 export const OtpRequestSchema = z.object({ email: EmailSchema });

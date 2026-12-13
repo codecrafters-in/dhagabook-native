@@ -120,7 +120,7 @@ function Inbox() {
   useEffect(() => { const h = setInterval(() => void load(), 20000); return () => clearInterval(h); }, [load]);
   return (
     <>
-      <PageHead title="Chats" sub="Customer messages and your replies"><Link className="btn secondary" href="/app/whatsapp/log?status=failed">Messages that failed</Link><Link className="btn secondary" href="/app/whatsapp/log">All sent messages</Link></PageHead>
+      <PageHead title="Chats" sub="Customer messages and your replies"><Link className="btn secondary" href="/app/whatsapp/messages?tab=failed">Messages that failed</Link><Link className="btn secondary" href="/app/whatsapp/messages">All sent messages</Link></PageHead>
       <div className={`ch-wrap${peer ? " open" : ""}`}>
         <aside className="ch-list" aria-label="Conversations">
           <input className="ch-search" type="search" placeholder="Search customer or number" aria-label="Search chats" value={q} onChange={(e) => setQ(e.target.value)} />
