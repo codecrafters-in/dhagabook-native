@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { whatsappLink, type AgeingRow, type FollowupRow } from "@dhagabook/shared";
 import { Pick } from "../../components/acct-ui";
-import { Btn, Card, Chip, Empty, Ico, Input, Kpi, PageHead, SearchBox, Sel, SkelBlock, TabsBar, Tbl, ListSkel } from "../../components/ds";
+import { Btn, Card, Chip, Empty, Ico, Input, Kpi, PageHead, Sel, SkelBlock, TabsBar, Tbl, ListSkel, ListToolbar } from "../../components/ds";
 import { EnquiriesPanel } from "../leads/page";
 import { parties, whatsapp } from "../../lib/api";
 import { receivableAgeing } from "../../lib/alerts";
@@ -49,16 +49,12 @@ function FollowupsView() {
   const done = async (r: FollowupRow) => { try { await crm.setFollowup(s.team.id, r.id, { done: true }); setUndo(r); setTimeout(() => setUndo((u) => (u?.id === r.id ? null : u)), 8000); await reload(); } catch (e) { setErr(errMsg(e)); } };
   return (
     <>
-      <PageHead title="Follow-ups" sub="Who to call today: customers who owe, enquiries and your tasks">{view === "tasks" && s.can("crm", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>Add follow-up</Btn>}</PageHead>
+      <PageHead title="Follow-ups" sub="Who to call today: customers who owe, enquiries and your tasks" primary={{ label: "Add follow-up", onClick: () => setEdit("new"), hidden: !(view === "tasks" && s.can("crm", "create")) }} />
       <Err>{error ?? err}</Err>
       <TabsBar items={[{ id: "collections", label: "Collections" }, { id: "enquiries", label: "Enquiries" }, { id: "tasks", label: "Tasks" }]} value={view} onChange={(v) => { setView(v as View); setTab(v === "collections" ? "dues" : tab === "dues" ? "today" : tab); }} />
       {view === "enquiries" ? <EnquiriesPanel /> : view === "collections" ? <PaymentDues all={data ?? []} reload={reload} /> : <>
       <TabsBar items={[{ id: "today", label: `Today ${count("today")}` }, { id: "week", label: `This week ${count("week")}` }, { id: "overdue", label: `Overdue ${count("overdue")}` }, { id: "done", label: "Done" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      <div className="xt-bar">
-        <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search party or lead" />
-          <FSel label="Owner" value={owner} onChange={setOwner} options={[{ v: "", label: "All people" }, ...[...new Set(rows.map((r) => r.ownerName).filter(Boolean))].sort().map((p) => ({ v: p, label: p }))]} /></div>
-        <ExportPrint onExport={() => exportRows("follow-ups.csv", ["When", "Party", "About", "Owner"], shown.map((r) => [r.dueAt, r.partyName, r.about, r.ownerName]))} />
-      </div>
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search party or lead" }} active={owner ? 1 : 0} filters={<FSel label="Owner" value={owner} onChange={setOwner} options={[{ v: "", label: "All people" }, ...[...new Set(rows.map((r) => r.ownerName).filter(Boolean))].sort().map((p) => ({ v: p, label: p }))]} />} actions={<ExportPrint onExport={() => exportRows("follow-ups.csv", ["When", "Party", "About", "Owner"], shown.map((r) => [r.dueAt, r.partyName, r.about, r.ownerName]))} />} />
       {!data && !error ? <ListSkel cols={[4,14,22,26,14,8,8]} /> : shown.length === 0 ? <Card><Empty>Nothing due here.</Empty></Card> : (
         <Tbl cards compact={{ t: "Party", s: "When", u: "Owner", v: "About" }} min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "When" }, { label: "Party" }, { label: "About" }, { label: "Owner" }, { label: <span className="sr">Call</span> }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
@@ -143,11 +139,7 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
   return (
     <>
       <Err>{dues.error ?? err}</Err>
-      <div className="xt-bar">
-        <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search customer" />
-          <FSel label="Level" value={lvl} onChange={setLvl} options={[{ v: "", label: "All levels" }, { v: "1", label: "Level 1, 1 to 30 days" }, { v: "2", label: "Level 2, 31 to 60 days" }, { v: "3", label: "Level 3, over 60 days" }]} /></div>
-        <ExportPrint onExport={() => exportRows("payment-dues.csv", ["Customer", "Overdue", "Oldest", "Level"], rows.map((r) => [r.name, String(r.over), oldest(r), LEVELS[r.lv]![0]]))} />
-      </div>
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search customer" }} active={lvl ? 1 : 0} filters={<FSel label="Level" value={lvl} onChange={setLvl} options={[{ v: "", label: "All levels" }, { v: "1", label: "Level 1, 1 to 30 days" }, { v: "2", label: "Level 2, 31 to 60 days" }, { v: "3", label: "Level 3, over 60 days" }]} />} actions={<ExportPrint onExport={() => exportRows("payment-dues.csv", ["Customer", "Overdue", "Oldest", "Level"], rows.map((r) => [r.name, String(r.over), oldest(r), LEVELS[r.lv]![0]]))} />} />
       {picked.size > 0 && <div className="selbar" role="status"><span><b>{picked.size}</b> selected</span><Btn onClick={() => setQueue([...picked])}>Send WhatsApp reminder to {picked.size}</Btn><Btn kind="secondary" onClick={() => setPicked(new Set())}>Clear</Btn></div>}
       {rows.length === 0 ? <Card>{dues.data ? <Empty>No overdue payments. Nothing to chase.</Empty> : <SkelBlock lines={5} />}</Card> : (
         <Tbl cards compact={{ t: "Customer", a: "Overdue", s: "Oldest", p: "Next action", v: "Last contact" }} min={900} head={[{ label: <input type="checkbox" aria-label="Select all" checked={picked.size > 0 && picked.size === rows.filter((r) => phones[r.partyId]).length} onChange={(e) => setPicked(e.target.checked ? new Set(rows.filter((r) => phones[r.partyId]).map((r) => r.partyId)) : new Set())} />, w: 44 }, { label: "Customer" }, { label: "Overdue", right: true }, { label: "Oldest" }, { label: "Level" }, { label: "Last contact" }, { label: "Next action" }, { label: <span className="sr">Actions</span> }]}>

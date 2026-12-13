@@ -122,10 +122,7 @@ export default function Pos() {
 
   return (
     <>
-      <PageHead title="Point of sale" sub="Counter billing for retail customers">
-        <Btn kind="secondary" disabled={!rows.length} onClick={() => void hold()}>Hold bill</Btn>
-        <Btn kind="secondary" onClick={() => { if (rows.length && !window.confirm("Clear this bill and start a new one?")) return; setRows([]); setDisc(""); setGiven(""); setNamed(null); setOnCredit(false); setSecondAmt(""); setErr(undefined); setOk(undefined); }}>New bill</Btn>
-      </PageHead>
+      <PageHead title="Point of sale" sub="Counter billing for retail customers" more={[{ label: "Hold bill", onClick: () => void hold(), keep: true, disabled: !rows.length }, { label: "New bill", keep: true, onClick: () => { if (rows.length && !window.confirm("Clear this bill and start a new one?")) return; setRows([]); setDisc(""); setGiven(""); setNamed(null); setOnCredit(false); setSecondAmt(""); setErr(undefined); setOk(undefined); } }]} />
       {held.length > 0 && <div className="pills" role="group" aria-label="Held bills"><span className="sub">Held bills:</span>{held.map((h, n) => <button type="button" key={h.id} onClick={() => void recall(h.id)}>{`Held ${n + 1} · ${rs(h.total)}`}</button>)}</div>}
       {err && <p className="err" role="alert">{err}</p>}{ok && <p role="status" className="ok">{ok}</p>}
       <div className="sl-pos">

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { DayEntries } from "@dhagabook/shared";
 import { ApiError, payments } from "../../lib/api";
-import { Btn, Empty, PageHead, SearchBox, Tbl, SkelRows } from "../../components/ds";
+import { Empty, PageHead, ListToolbar, Tbl, SkelRows, exportItems } from "../../components/ds";
 import { Drop, RowMenu, downloadCsv, rs, today } from "../../components/acct-ui";
 import { usePager } from "../../components/pager";
 import { useRowOpen } from "../../components/row-open";
@@ -27,16 +27,13 @@ export default function DayBook() {
   const real = rows.filter((r) => r.type !== "Transfer"), tin = real.reduce((a, r) => a + r.inAmt, 0), tout = real.reduce((a, r) => a + r.outAmt, 0);
   return (
     <>
-      <PageHead title="Day book" sub="Money received, paid and moved, in time order. Sales and purchase bills are in their own lists."><Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn></PageHead>
-      <div className="stk-bar">
-        <div>
-          <SearchBox value={q} onChange={setQ} placeholder="Search entries" />
+      <PageHead title="Day book" sub="Money received, paid and moved, in time order. Sales and purchase bills are in their own lists." more={exportItems(() => downloadCsv(`day-book-${from}${range ? `-to-${to}` : ""}.csv`, [["Date", "Time", "Entry", "Party", "Type", "Account", "In", "Out"], ...rows.map((r) => [r.date, r.time, r.ref, r.party, r.type, r.account, r.inAmt || "", r.outAmt || ""])]))} />
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search entries" }} active={0}
+        filters={<>
           <label className="datebtn"><span className="sr">From date</span><input type="date" aria-label="From date" value={from} max={to} onChange={(e) => { if (e.target.value) { setFrom(e.target.value); if (e.target.value > to) setTo(e.target.value); } }} /></label>
           <label className="datebtn"><span className="sr">To date</span><input type="date" aria-label="To date" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value < from ? from : e.target.value)} /></label>
           <Drop label="All entry types" value={type} options={[{ id: "", label: "All entry types" }, ...TYPES.map((x) => ({ id: x, label: x }))]} onChange={setType} active={!!type} />
-        </div>
-        <Btn kind="secondary" icon="download" onClick={() => downloadCsv(`day-book-${from}${range ? `-to-${to}` : ""}.csv`, [["Date", "Time", "Entry", "Party", "Type", "Account", "In", "Out"], ...rows.map((r) => [r.date, r.time, r.ref, r.party, r.type, r.account, r.inAmt || "", r.outAmt || ""])])}>Export</Btn>
-      </div>
+        </>} />
       {error && <p className="err" role="alert">{error}</p>}
       <div className="kpis db-kpis"><div className="kpi"><span>Money in</span><b>{rs(tin)}</b></div><div className="kpi"><span>Money out</span><b>{rs(tout)}</b></div><div className="kpi"><span>Net</span><b>{rs(tin - tout)}</b></div></div>
       {d && rows.length > 0 && <div className="db-cards rs-hide">{rows.map((r, i) => { const href = LINK[r.type] && r.docId ? `${LINK[r.type]}/${r.docId}` : null;

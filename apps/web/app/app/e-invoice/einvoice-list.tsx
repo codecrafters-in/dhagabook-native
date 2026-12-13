@@ -43,9 +43,7 @@ export function EInvoiceList() {
   );
   return (
     <>
-      <PageHead title="e-Invoice (manual upload)" sub="Make the file here, upload it on the e-invoice portal, then type back the IRN">
-        <Btn icon="download" busy={busy} disabled={selected.length === 0} onClick={() => void download(selected)}>Download JSON for {selected.length} selected</Btn>
-      </PageHead>
+      <PageHead title="e-Invoice (manual upload)" sub="Make the file here, upload it on the e-invoice portal, then type back the IRN" primary={{ label: `Download JSON for ${selected.length} selected`, icon: "download", onClick: () => { if (!busy) void download(selected); }, hidden: selected.length === 0 }} />
       <div className="warnbox" role="note"><b>Not connected to the GST portal</b><p style={{ margin: "4px 0 0" }}>{GSP_NOTE}</p></div>
       <Err>{error ?? fail}</Err>
       <div className="kpis">

@@ -1,10 +1,10 @@
 "use client";
 import { useMemo, useState } from "react";
 import type { BomRow } from "@dhagabook/shared";
-import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, TabsBar, Tbl, ListSkel } from "../../components/ds";
+import { Btn, Card, Chip, Empty, Input, PageHead, TabsBar, Tbl, ListSkel, ListToolbar } from "../../components/ds";
 import { production } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, XtBar, Err, ExportPrint, Modal, ReasonDialog, RowMenu, VariantPick, OpenName, Suggest, openOnClick, errMsg, exportRows, rs, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, Err, ExportPrint, Modal, ReasonDialog, RowMenu, VariantPick, OpenName, Suggest, openOnClick, errMsg, exportRows, rs, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "active" | "inactive" | "all";
 type Line = { component: string; qty: string; unit: string; rate: string; variantId: string; label: string };
@@ -18,11 +18,11 @@ export default function Bom() {
   const shown = useMemo(() => (data ?? []).filter((r) => (tab === "all" || (tab === "active") === r.active) && (!q || r.name.toLowerCase().includes(q.toLowerCase()))), [data, tab, q]);
   return (
     <>
-      <PageHead title="Bill of materials" sub="What goes into one batch of a finished item">{s.can("production", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>New bill of materials</Btn>}</PageHead>
+      <PageHead title="Bill of materials" sub="What goes into one batch of a finished item" primary={{ label: "New bill of materials", onClick: () => setEdit("new"), hidden: !s.can("production", "create") }} />
       <Err>{error}</Err>
       <TabsBar items={[{ id: "active", label: "Active" }, { id: "inactive", label: "Inactive" }, { id: "all", label: "All" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      <XtBar active={0}><div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search item" /></div>
-        <ExportPrint onExport={() => exportRows("bom.csv", ["Item", "Makes", "Unit", "Components", "Cost per batch"], shown.map((r) => [r.name, r.outputQty, r.unit, r.lines.length, r.cost]))} /></XtBar>
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search item" }} active={0}
+        actions={<ExportPrint onExport={() => exportRows("bom.csv", ["Item", "Makes", "Unit", "Components", "Cost per batch"], shown.map((r) => [r.name, r.outputQty, r.unit, r.lines.length, r.cost]))} />} />
       {!data && !error ? <ListSkel cols={[4,24,10,24,14,10]} /> : shown.length === 0 ? <Card><Empty>No bill of materials here yet.</Empty></Card> : (
         <Tbl cards min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Item" }, { label: "Makes", right: true }, { label: "Components" }, { label: "Cost per batch", right: true }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (

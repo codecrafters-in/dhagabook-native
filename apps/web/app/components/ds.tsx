@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { ICONS, type IconName } from "./icons";
 import { useI18n } from "../lib/i18n";
 
@@ -10,20 +10,94 @@ export function Ico({ n, size = 20, className, stroke }: { n: IconName; size?: n
   return <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke ?? 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[n]} /></svg>;
 }
 
-export function PageHead({ title, sub, crumbs, children }: { title: ReactNode; sub?: ReactNode; crumbs?: { href?: string; label: string }[]; children?: ReactNode }) {
+/** One entry of a page's "More" menu. `keep` also shows it as a button beside the primary action on desktop (it stays in the menu on phones). */
+export interface MoreItem { label: string; href?: string; onClick?: () => void; danger?: boolean; icon?: IconName; keep?: boolean; phone?: boolean; hidden?: boolean; disabled?: boolean }
+export interface PrimaryAction { label: string; href?: string; onClick?: () => void; icon?: IconName; hidden?: boolean }
+
+/**
+ * A list's own Export / Print buttons (ExportPrint) are hidden on phones; they register here so the page's More menu offers the same two actions.
+ */
+let pageExport: { fn?: () => void } | null = null;
+const exportSubs = new Set<() => void>();
+export function registerPageExport(e: { fn?: () => void } | null) { pageExport = e; exportSubs.forEach((f) => f()); }
+const usePageExport = () => useSyncExternalStore((f) => { exportSubs.add(f); return () => { exportSubs.delete(f); }; }, () => pageExport, () => null);
+
+/** Export and print entries for a page's More menu. */
+export const exportItems = (onExport?: () => void, disabled?: boolean): MoreItem[] => [
+  ...(onExport ? [{ label: "Export to CSV", icon: "download" as IconName, onClick: onExport, disabled }] : []),
+  { label: "Print this page", icon: "print" as IconName, onClick: () => window.print() },
+];
+
+/** The "⋯ More" button and its menu: every secondary action of a page lives here. 44px targets. */
+export function MoreMenu({ items, label = "More actions" }: { items: MoreItem[]; label?: string }) {
+  const p = usePop();
+  const [at, setAt] = useState<CSSProperties>();
+  const shown = items.filter((i) => !i.hidden);
+  if (!shown.length) return null;
+  const onlyKept = shown.every((i) => i.keep || i.phone);
+  return (
+    <div ref={p.ref} className={`more-w${onlyKept ? " hide-lg" : ""}`}>
+      <button type="button" className="btn secondary more-btn" aria-label={label} aria-haspopup="menu" aria-expanded={p.open} onClick={(e) => { setAt(menuPlace(e.currentTarget, shown.length)); p.setOpen(!p.open); }}><Ico n="more" size={20} /><span className="more-t">More</span></button>
+      {p.open && <div className="pop r rowpop more-pop" role="menu" style={at}>{shown.map((i) => {
+        const cls = i.keep || i.phone ? "sm-only" : undefined;
+        const inner = <>{i.icon && <Ico n={i.icon} size={18} />}{i.label}</>;
+        return i.href
+          ? <Link key={i.label} role="menuitem" href={i.href} className={cls} onClick={() => p.setOpen(false)}>{inner}</Link>
+          : <button type="button" role="menuitem" key={i.label} disabled={i.disabled} className={`pi${cls ? " " + cls : ""}`} style={i.danger ? { color: "var(--red)" } : undefined} onClick={() => { p.setOpen(false); i.onClick?.(); }}>{inner}</button>;
+      })}</div>}
+    </div>
+  );
+}
+
+/**
+ * The head of every page: title, one short subtitle, at most ONE primary action and one "More" menu.
+ * `primary` is a button on desktop and the round "+" on phones; `more` holds everything else (`keep` items also stay visible on desktop).
+ * `children` is still accepted for pages with their own header content.
+ */
+export function PageHead({ title, sub, crumbs, children, primary, more }: { title: ReactNode; sub?: ReactNode; crumbs?: { href?: string; label: string }[]; children?: ReactNode; primary?: PrimaryAction; more?: MoreItem[] }) {
   const { w } = useI18n();
   // Titles follow the language chosen on the account; the English text is the key.
   const shown = typeof title === "string" ? w(title) : title;
   // The browser tab says which page this is, not just the product name.
   useEffect(() => { if (typeof shown === "string" && shown) document.title = `${shown} - Dhagabook`; }, [shown]);
+  const reg = usePageExport();
+  const items = [...(more ?? []), ...(!more?.some((i) => i.label === "Print this list" || i.label === "Print this page") && reg ? exportItems(() => reg.fn?.()).map((i) => ({ ...i, phone: true })) : [])].filter((i) => !i.hidden);
+  const pr = primary && !primary.hidden ? primary : undefined;
+  const v2 = !!primary || items.length > 0;
   return (
-    <div className="ph">
+    <div className={`ph${v2 ? " v2" : ""}`}>
       <div className="ph-t">
         {crumbs && <nav className="crumbs" aria-label="Breadcrumb">{crumbs.map((c, i) => <span key={i}>{c.href ? <Link href={c.href}>{c.label}</Link> : c.label}{i < crumbs.length - 1 && " / "}</span>)}</nav>}
         <h1>{shown}</h1>
         {sub && <span className="sub">{sub}</span>}
       </div>
-      {children && <div className="ph-a">{children}</div>}
+      {(children || v2) && <div className="ph-a">
+        {children}
+        {items.filter((i) => i.keep && !i.phone).map((i) => i.href
+          ? <LinkBtn key={i.label} kind="secondary" icon={i.icon} href={i.href} className="hide-sm">{i.label}</LinkBtn>
+          : <Btn key={i.label} kind="secondary" icon={i.icon} disabled={i.disabled} className="hide-sm" onClick={i.onClick}>{i.label}</Btn>)}
+        <MoreMenu items={items} />
+        {pr && (pr.href ? <LinkBtn icon={pr.icon ?? "plus"} href={pr.href} className="hide-sm">{pr.label}</LinkBtn> : <Btn icon={pr.icon ?? "plus"} className="hide-sm" onClick={pr.onClick}>{pr.label}</Btn>)}
+      </div>}
+      {pr && <Fab href={pr.href} onClick={pr.onClick} label={pr.label} />}
+    </div>
+  );
+}
+
+/**
+ * The one toolbar every list uses: a search box (flex 1) and a single "Filters" button with a count badge.
+ * On phones the filters open in a panel under the row; on desktop they sit inline beside the search.
+ * `actions` are desktop-only extras on the right; on phones those live in the page's More menu.
+ */
+export function ListToolbar({ search, filters, active = 0, onClear, actions, children }: { search?: { value: string; onChange: (v: string) => void; placeholder: string; label?: string }; filters?: ReactNode; active?: number; onClear?: () => void; actions?: ReactNode; children?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`ltb${open ? " fopen" : ""}`}>
+      {search && <SearchBox value={search.value} onChange={search.onChange} placeholder={search.placeholder} label={search.label} width={300} />}
+      {filters && <button type="button" className="tbtn fil-btn" aria-expanded={open} data-on={active ? "1" : undefined} onClick={() => setOpen((o) => !o)}>Filters{active ? <span className="fcount">{active}</span> : null}{open ? " ▴" : " ▾"}</button>}
+      {filters && <div className={`fil${open ? " open" : ""}`}>{filters}{active > 0 && onClear && <button type="button" className="lnk fil-clear" onClick={onClear}>Clear filters</button>}</div>}
+      {children}
+      {actions && <div className="ltb-x">{actions}</div>}
     </div>
   );
 }

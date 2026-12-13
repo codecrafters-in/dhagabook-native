@@ -3,10 +3,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { EmployeeRow } from "@dhagabook/shared";
-import { Avatar, Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, Tbl, ListSkel } from "../../components/ds";
+import { Avatar, Btn, Card, Chip, Empty, Input, Kpi, ListToolbar, PageHead, exportItems, Sel, Tbl, ListSkel } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, XtBar, ConfirmDelete, Err, ExportPrint, FSel, Modal, RowMenu, errMsg, exportRows, monthName, rs, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, ConfirmDelete, Err, FSel, Modal, RowMenu, errMsg, exportRows, monthName, rs, useLoad, useSelection } from "../_ext/ui";
 
 const TODAY = { present: ["green", "Present"], leave: ["yellow", "On leave"], absent: ["red", "Absent"], off: ["grey", "Weekly off"], unmarked: ["grey", "Not marked"] } as const;
 const joined = (iso: string | null) => (iso ? monthName(iso.slice(0, 7)).replace(/^(\w{3})\w*/, "$1") : "");
@@ -24,18 +24,18 @@ export default function Employees() {
   const uniq = (k: "role" | "place") => [...new Set(rows.map((r) => r[k]).filter(Boolean))].sort();
   return (
     <>
-      <PageHead title="Employees" sub="People who work with you">{s.can("hr", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>Add employee</Btn>}</PageHead>
+      <PageHead title="Employees" sub="People who work with you" primary={{ label: "Add employee", onClick: () => setEdit("new"), hidden: !s.can("hr", "create") }}
+        more={exportItems(() => exportRows("employees.csv", ["Name", "Role", "Place", "Phone", "Joined", "Basic"], shown.map((r) => [r.name, r.role, r.place, r.phone, r.joinedOn ?? "", r.basic])))} />
       <Err>{error}</Err>
       <div className="kpis">
         <Kpi tone="green" label="Employees" value={data?.total ?? 0} note={`${data?.presentToday ?? 0} present today`} testId="emp-total" />
         <Kpi tone="yellow" label="On leave" value={data?.onLeaveToday ?? 0} note="Today" />
       </div>
-      <XtBar active={(role ? 1 : 0) + (place ? 1 : 0)}>
-        <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search name or phone" />
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search name or phone" }} active={(role ? 1 : 0) + (place ? 1 : 0)} onClear={() => { setRole(""); setPlace(""); }}
+        filters={<>
           <FSel label="Role" value={role} onChange={setRole} options={[{ v: "", label: "All roles" }, ...uniq("role").map((p) => ({ v: p, label: p }))]} />
-          <FSel label="Place" value={place} onChange={setPlace} options={[{ v: "", label: "All godowns" }, ...uniq("place").map((p) => ({ v: p, label: p }))]} /></div>
-        <ExportPrint onExport={() => exportRows("employees.csv", ["Name", "Role", "Place", "Phone", "Joined", "Basic"], shown.map((r) => [r.name, r.role, r.place, r.phone, r.joinedOn ?? "", r.basic]))} />
-      </XtBar>
+          <FSel label="Place" value={place} onChange={setPlace} options={[{ v: "", label: "All godowns" }, ...uniq("place").map((p) => ({ v: p, label: p }))]} />
+        </>} />
       {!data && !error ? <ListSkel cols={[4,22,14,14,14,12,10]} /> : shown.length === 0 ? <Card><Empty>No employees yet. Add the people who work with you.</Empty></Card> : (
         <Tbl cards min={820} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Role" }, { label: "Place" }, { label: "Phone" }, { label: "Joined" }, { label: "Today" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (

@@ -57,10 +57,8 @@ export default function Categories() {
 
   return (
     <>
-      <PageHead title="Categories and options" sub="Group products and decide which choices a product can have">
-        {canCreate && <Btn kind="secondary" icon="plus" onClick={() => setModal("option")}>New option</Btn>}
-        {canCreate && <Btn icon="plus" onClick={() => setModal("category")}>New category</Btn>}
-      </PageHead>
+      <PageHead title="Categories and options" sub="Group products and decide which choices a product can have" primary={{ label: "New category", onClick: () => setModal("category"), hidden: !canCreate }}
+        more={[{ label: "New option", icon: "plus", onClick: () => setModal("option"), keep: true, hidden: !canCreate }]} />
       <ErrorText>{error}</ErrorText><Notice>{done}</Notice>
       <div className="cat-grid">
         <Card title="Categories">

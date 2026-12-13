@@ -47,7 +47,7 @@ export function StkBar({ active = 0, children }: { active?: number; children: Re
   const [open, setOpen] = useState(false);
   return (
     <div className={`stk-bar${open ? " fopen" : ""}`}>
-      <button type="button" className="tbtn fil-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Filters{active ? ` (${active})` : ""}{open ? " ▴" : " ▾"}</button>
+      <button type="button" className="tbtn fil-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Filters{active ? <span className="fcount">{active}</span> : null}{open ? " ▴" : " ▾"}</button>
       {children}
     </div>
   );

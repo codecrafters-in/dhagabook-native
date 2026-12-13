@@ -23,7 +23,7 @@ export default function Notifications() {
   const markAll = () => { const n = new Set([...read, ...(items ?? []).map((x) => x.id)]); setRead(n); try { localStorage.setItem(KEY, JSON.stringify([...n])); } catch { /* private mode */ } };
   return (
     <>
-      <PageHead title="Notifications" sub="Everything that needs a look"><Btn kind="secondary" onClick={() => setPrefs(!prefs)}>What I get alerted about</Btn><Btn kind="secondary" disabled={unread.length === 0} onClick={markAll}>Mark all as read</Btn></PageHead>
+      <PageHead title="Notifications" sub="Everything that needs a look" more={[{ label: "What I get alerted about", onClick: () => setPrefs(!prefs), keep: true }, { label: "Mark all as read", onClick: markAll, keep: true, disabled: unread.length === 0 }]} />
       {prefs && <Card title="What I get alerted about" sub="Saved on this device. Switched-off kinds do not show in the bell or here."><div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>{TABS.filter((t) => t.id !== "all").map((t) => <label key={t.id} className="chk"><input type="checkbox" checked={!off.includes(t.id as Cat)} onChange={(e) => { const n = e.target.checked ? off.filter((x) => x !== t.id) : [...off, t.id as Cat]; setOff(n); setOffCats(n); }} />{t.label}</label>)}</div></Card>}
       <div style={{ marginBottom: 16 }}><Pills items={TABS.map((t) => ({ id: t.id, label: t.label }))} value={tab} onChange={(v) => setTab(v as "all" | Cat)} label="Filter" /></div>
       {items === null ? <SkelBlock lines={4} /> : shown.length === 0 ? <Card><Empty>You are all caught up.</Empty></Card> : (

@@ -3,8 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { AccountBalance, ExpenseReport } from "@dhagabook/shared";
 import { PAY_MODES } from "@dhagabook/shared";
 import { ApiError, attachments, payments } from "../../lib/api";
-import { Area, Btn, Fab, Empty, Ico, Input, Kpi, PageHead, SearchBox, Sel, Tbl, SkelRows } from "../../components/ds";
-import { StkBar, Drop, Modal, ModalActions, PERIODS, RowMenu, dmy, downloadCsv, range, rs, today, type Period } from "../../components/acct-ui";
+import { Area, Btn, Empty, Input, Kpi, ListToolbar, PageHead, exportItems, Sel, Tbl, SkelRows } from "../../components/ds";
+import { Drop, Modal, ModalActions, PERIODS, RowMenu, dmy, downloadCsv, range, rs, today, type Period } from "../../components/acct-ui";
 import { useSort } from "../../components/use-sort";
 import { useDebounced } from "../../components/use-debounced";
 import { Attachments } from "../../components/attachments";
@@ -63,21 +63,18 @@ export function ExpensesView({ openNew = false }: { openNew?: boolean }) {
   const create = s.can("payments", "create"), del = s.can("payments", "delete");
   return (
     <>
-      <PageHead title="Expenses" sub="Rent, wages, transport and other costs">{create && <Btn icon="plus" className="hide-sm" onClick={() => setAdding(true)}>Add expense</Btn>}</PageHead>
-      {create && <Fab label="Add expense" onClick={() => setAdding(true)} />}
+      <PageHead title="Expenses" sub="Rent, wages, transport and other costs" primary={{ label: "Add expense", onClick: () => setAdding(true), hidden: !create }}
+        more={exportItems(() => downloadCsv("expenses.csv", [["Date", "Type", "Paid to", "Mode", "Paid from", "Note", "Amount"], ...rows.filter((r) => !sel.size || sel.has(r.id)).map((r) => [r.date, r.category, r.paidTo, MODE_LABEL[r.mode] ?? r.mode, r.accountName, r.note, r.amount])]))} />
       <div className="kpis">
         <Kpi tone="green" label="This month" value={data ? rs(data.total) : "…"} note={data ? `${data.count} entr${data.count === 1 ? "y" : "ies"}` : ""} />
         <Kpi tone="orange" label="Biggest" value={data?.biggest ? data.biggest.category : "None"} note={data?.biggest ? rs(data.biggest.amount) : ""} />
       </div>
-      <StkBar active={[period !== "month", !!cat, !!mode].filter(Boolean).length}>
-        <div>
-          <SearchBox value={q} onChange={setQ} placeholder="Search expenses" />
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search expenses" }} active={[period !== "month", !!cat, !!mode].filter(Boolean).length}
+        filters={<>
           <Drop label="Period" value={period} options={PERIODS} onChange={setPeriod} />
           <Drop label="All types" value={cat} options={[{ id: "", label: "All types" }, ...types.map((t) => ({ id: t, label: t }))]} onChange={setCat} active={!!cat} />
           <Drop label="All modes" value={mode} options={[{ id: "", label: "All modes" }, ...PAY_MODES.map((m) => ({ id: m as string, label: MODE_LABEL[m]! }))]} onChange={setMode} active={!!mode} />
-        </div>
-        <div><Btn kind="secondary" icon="download" onClick={() => downloadCsv("expenses.csv", [["Date", "Type", "Paid to", "Mode", "Paid from", "Note", "Amount"], ...rows.filter((r) => !sel.size || sel.has(r.id)).map((r) => [r.date, r.category, r.paidTo, MODE_LABEL[r.mode] ?? r.mode, r.accountName, r.note, r.amount])])}>Export</Btn><button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button></div>
-      </StkBar>
+        </>} />
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl cards sort={sort} onSort={onSort} compact={{ t: "Paid to", a: "Amount", s: "Type", d: "Date", p: "Mode" }} min={760} head={[{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={rows.length > 0 && sel.size === rows.length} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Date", sortKey: "date" }, { label: "Type", sortKey: "type" }, { label: "Paid to", sortKey: "to" }, { label: "Mode", sortKey: "mode" }, { label: "Paid from", sortKey: "from" }, { label: "Note" }, { label: "Amount", right: true, sortKey: "amount" }, { label: "", w: 56 }]}>
         {!data ? <SkelRows cols={9} /> : rows.length === 0 ? <tr><td colSpan={9}><Empty>No expenses here yet.</Empty></td></tr> : rows.map((r) => (

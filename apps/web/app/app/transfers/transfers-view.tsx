@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { roundQty, type MasterItem, type TransferRow } from "@dhagabook/shared";
 import { ApiError, settings, stock } from "../../lib/api";
-import { Area, Btn, Chip, Empty, LinkBtn, PageHead, SearchBox, Sel, TabsBar, Tbl, SkelRows } from "../../components/ds";
+import { Area, Btn, Chip, Empty, LinkBtn, PageHead, ListToolbar, Sel, TabsBar, Tbl, SkelRows, exportItems } from "../../components/ds";
 import { Drop, Modal, ModalActions, PERIODS, Pick, dmy, downloadCsv, qty, range, type Period } from "../../components/acct-ui";
 import { useDebounced } from "../../components/use-debounced";
 import { ItemBrowser } from "../../components/variant-picker";
@@ -84,17 +84,14 @@ export function TransfersView({ openNew }: { openNew?: boolean }) {
   const gopts = [{ id: "", label: "" }, ...godowns.map((g) => ({ id: g.id, label: g.name }))];
   return (
     <>
-      <PageHead title="Transfers" sub="Move stock between godowns and shops">{create && <Btn icon="plus" onClick={() => setAdding(true)}>New transfer</Btn>}</PageHead>
+      <PageHead title="Transfers" sub="Move stock between godowns and shops" primary={{ label: "New transfer", onClick: () => setAdding(true), hidden: !create }} more={exportItems(() => downloadCsv("transfers.csv", [["Transfer", "Date", "From", "To", "Items", "Qty", "Status"], ...(rows ?? []).map((r) => [r.number, r.date, r.from, r.to, r.items, r.qty, r.status === "transit" ? "On the way" : r.status === "cancelled" ? "Cancelled" : "Received"])]))} />
       <TabsBar items={[{ id: "", label: "All" }, { id: "transit", label: "On the way" }, { id: "received", label: "Received" }]} value={tab} onChange={(v) => setTab(v as typeof tab)} />
-      <div className="stk-bar">
-        <div>
-          <SearchBox value={q} onChange={setQ} placeholder="Search transfer" />
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search transfer" }} active={0}
+        filters={<>
           <Drop label="Period" value={period} options={PERIODS} onChange={setPeriod} />
           <Drop label="From godown" value={from} options={gopts.map((o) => ({ ...o, label: o.id ? o.label : "From godown" }))} onChange={setFrom} active={!!from} />
           <Drop label="To godown" value={to} options={gopts.map((o) => ({ ...o, label: o.id ? o.label : "To godown" }))} onChange={setTo} active={!!to} />
-        </div>
-        <Btn kind="secondary" icon="download" onClick={() => downloadCsv("transfers.csv", [["Transfer", "Date", "From", "To", "Items", "Qty", "Status"], ...(rows ?? []).map((r) => [r.number, r.date, r.from, r.to, r.items, r.qty, r.status === "transit" ? "On the way" : r.status === "cancelled" ? "Cancelled" : "Received"])])}>Export</Btn>
-      </div>
+        </>} />
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl min={760} head={[{ label: "Transfer" }, { label: "Date" }, { label: "From" }, { label: "To" }, { label: "Items", right: true }, { label: "Qty", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
         {!rows ? <SkelRows cols={8} /> : rows.length === 0 ? <tr><td colSpan={8}><Empty>No transfers here yet.</Empty></td></tr> : rows.map((r) => (

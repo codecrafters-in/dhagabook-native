@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { StockPill } from "../../components/stock-quick";
 import { bundlePart, type BundleInfo, type MasterItem, type ProductDetail, type RollRow } from "@dhagabook/shared";
 import { ApiError, catalog, settings, stock } from "../../lib/api";
-import { Btn, Chip, Empty, Ico, Input, LinkBtn, PageHead, SearchBox, Sel, Seg, TabsBar, Tbl, SkelRows, SkelBlock } from "../../components/ds";
+import { Btn, Chip, Empty, Ico, Input, PageHead, SearchBox, Sel, Seg, TabsBar, Tbl, SkelRows, SkelBlock } from "../../components/ds";
 import { Photo } from "../../components/photo";
 import { Drop, Modal, ModalActions, Pick, RowMenu, downloadCsv, qty } from "../../components/acct-ui";
 import { useSession } from "../session";
@@ -147,11 +147,8 @@ export default function Bundles() {
   const gopts = [{ id: "", label: "All godowns" }, ...godowns.map((g) => ({ id: g.id, label: g.name }))];
   return (
     <>
-      <PageHead title="Bundles and rolls" sub="Every roll (thaan) and lot with its own label">
-        <LinkBtn kind="secondary" icon="print" href="/app/barcode-labels">Print labels</LinkBtn>
-        {create && tab !== "bundle" && <Btn kind="secondary" icon="plus" onClick={() => setAddRoll(true)}>{tab === "roll" ? "Add roll" : "Add cut piece"}</Btn>}
-        {create && <Btn icon="layers" className={tab === "bundle" ? undefined : "hide-sm"} onClick={() => setMake(true)}>Make bundle</Btn>}
-      </PageHead>
+      <PageHead title="Bundles and rolls" sub="Every roll (thaan) and lot with its own label" primary={{ label: "Make bundle", icon: "layers", onClick: () => setMake(true), hidden: !create }}
+        more={[{ label: "Print labels", icon: "barcode", href: "/app/barcode-labels", keep: true }, { label: tab === "roll" ? "Add roll" : "Add cut piece", icon: "plus", onClick: () => setAddRoll(true), keep: true, hidden: !create || tab === "bundle" }]} />
       <TabsBar items={[{ id: "bundle", label: "Bundles" }, { id: "roll", label: "Rolls" }, { id: "cut", label: "Cut pieces" }]} value={tab} onChange={(v) => { setTab(v as Tab); setPf(""); }} />
       {done && <p className="ok" role="status">{done}</p>}
       {error && <p className="err" role="alert">{error}</p>}

@@ -7,8 +7,8 @@ import { whatsappLink, type PartyKind, type PartyRow, type PartySummary } from "
 import { ApiError, parties } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
 import { useDebounced } from "../../../components/use-debounced";
-import { Btn, Card, Chip, Empty, Fab, Ico, Kpi, LinkBtn, PageHead, SearchBox, Sel, Tbl, ListSkel } from "../../../components/ds";
-import { Modal, RowMenu, StkBar } from "../../../components/acct-ui";
+import { Btn, Card, Chip, Empty, Kpi, ListToolbar, PageHead, exportItems, Sel, Tbl, ListSkel } from "../../../components/ds";
+import { Modal, RowMenu } from "../../../components/acct-ui";
 import { DeleteParty } from "../../../components/delete-party";
 import { BulkDelete } from "../../../components/delete-flow";
 import { useSession } from "../../session";
@@ -80,26 +80,22 @@ export function PartyList({ kind }: { kind: PartyKind }) {
   }
   return (
     <>
-      <PageHead title={c.title} sub={c.sub}>
-        {s.can("parties", "create") && <><LinkBtn kind="secondary" icon="upload" href="/app/parties/import">Import</LinkBtn><LinkBtn icon="plus" href={`/app/parties/new?kind=${kind}`} className="hide-sm">Add {c.one}</LinkBtn></>}
-      </PageHead>
-      {s.can("parties", "create") && <Fab href={`/app/parties/new?kind=${kind}`} label={`Add ${c.one}`} />}
+      <PageHead title={c.title} sub={c.sub}
+        primary={{ label: `Add ${c.one}`, href: `/app/parties/new?kind=${kind}`, hidden: !s.can("parties", "create") }}
+        more={[{ label: "Import", icon: "upload", href: "/app/parties/import", keep: true, hidden: !s.can("parties", "create") }, ...exportItems(exp)]} />
       {sum && <div className="kpis">
         <Kpi tone="green" label={c.title} value={sum.count} note={kind === "customer" ? `${sum.business} business, ${sum.retail} retail` : kind === "vendor" ? "active this year" : kind === "agent" ? "active" : "saved"} testId="kpi-count" />
         {kind === "customer" && <><Kpi tone="blue" label="Owe you" value={rupee(sum.owed)} note={`${sum.owedParties} parties${sum.archivedOwedParties ? `, ${sum.archivedOwedParties} archived (${rupee(sum.archivedOwed ?? 0)})` : ""}`} /><Kpi tone="red" label="Overdue" value={rupee(sum.overdue)} note={`${sum.overdueParties} parties`} /></>}
         {kind === "vendor" && <><Kpi tone="blue" label="You owe" value={rupee(sum.owed)} note={`${sum.owedParties} vendors${sum.archivedOwedParties ? `, ${sum.archivedOwedParties} archived (${rupee(sum.archivedOwed ?? 0)})` : ""}`} /><Kpi tone="orange" label="Due this week" value={rupee(sum.dueWeek)} note={`${sum.dueWeekBills} ${sum.dueWeekBills === 1 ? "bill" : "bills"}`} /></>}
         {kind === "agent" && <Kpi tone="orange" label="Commission due" value={rupee(sum.commissionDue)} note={`${sum.commissionAgents} agents`} />}
       </div>}
-      <StkBar active={[city, agent, bal, arch].filter(Boolean).length}>
-        <div className="pr-filters">
-          <SearchBox value={q} onChange={setQ} placeholder="Search name, phone or GSTIN" />
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search name, phone or GSTIN" }} active={[city, agent, bal, arch].filter(Boolean).length} onClear={() => { setCity(""); setAgent(""); setBal(""); setArch(""); }}
+        filters={<>
           <Sel aria-label="All cities" value={city} onChange={(e) => setCity(e.target.value)}><option value="">All cities</option>{(sum?.cities ?? []).map((x) => <option key={x}>{x}</option>)}</Sel>
           {kind === "customer" && <Sel aria-label="All agents" value={agent} onChange={(e) => setAgent(e.target.value)}><option value="">All agents</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>}
           {show && <Sel aria-label="Active or archived" value={arch} onChange={(e) => setArch(e.target.value)}><option value="">Active</option><option value="only">Archived</option></Sel>}
           {show && <Sel aria-label="Has balance" value={bal} onChange={(e) => setBal(e.target.value)}><option value="">Has balance</option><option value="1">Has balance only</option></Sel>}
-        </div>
-        <div className="flex"><Btn kind="secondary" icon="download" onClick={exp}>Export</Btn><button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" /></button></div>
-      </StkBar>
+        </>} />
       {bulkMsg && <p className="ok" role="status">{bulkMsg}</p>}
       {pick.length > 0 && <div className="selbar sel-sticky" role="status" aria-label="Selected rows">
         <span><b>{pick.length}</b> selected</span>

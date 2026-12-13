@@ -1,13 +1,13 @@
 "use client";
 import { useMemo, useState } from "react";
 import { fmtQty, roundQty, type JobWorkRow } from "@dhagabook/shared";
-import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, Sel, TabsBar, Tbl, ListSkel } from "../../components/ds";
+import { Btn, Card, Chip, Empty, Input, PageHead, Sel, TabsBar, Tbl, ListSkel, ListToolbar } from "../../components/ds";
 import { PartyPicker } from "../../components/party-picker";
 import { production } from "../../lib/ext-api";
 import { useSession } from "../session";
 import { fmtDay } from "../../components/sales-bits";
 import { todayIso } from "../../lib/dates";
-import { CheckAll, CheckRow, XtBar, Err, ExportPrint, FSel, Modal, ReasonDialog, RowMenu, VariantPick, OpenName, Suggest, openOnClick, rs, errMsg, exportRows, useGodowns, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, Err, ExportPrint, FSel, Modal, ReasonDialog, RowMenu, VariantPick, OpenName, Suggest, openOnClick, rs, errMsg, exportRows, useGodowns, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "with" | "late" | "received" | "all" | "itc04";
 const isLate = (r: JobWorkRow) => !!r.dueDate && r.dueDate < todayIso() && (r.status === "with_party" || r.status === "part");
@@ -25,16 +25,17 @@ export default function JobWork() {
   const shown = useMemo(() => rows.filter((r) => (tab === "all" || (tab === "late" ? isLate(r) : tab === "with" ? r.status === "with_party" || r.status === "part" : r.status === "received")) && (!party || r.party === party) && (!work || r.workType === work) && (!q || `${r.number} ${r.party}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, party, work, q]);
   return (
     <>
-      <PageHead title="Job work" sub="Fabric sent out for dyeing, printing or embroidery">{s.can("production", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>Send for job work</Btn>}</PageHead>
+      <PageHead title="Job work" sub="Fabric sent out for dyeing, printing or embroidery" primary={{ label: "Send for job work", onClick: () => setEdit("new"), hidden: !s.can("production", "create") }} />
       <Err>{error}</Err>
       <TabsBar items={[{ id: "with", label: "With party" }, { id: "late", label: `Overdue${rows.filter(isLate).length ? ` (${rows.filter(isLate).length})` : ""}` }, { id: "received", label: "Received" }, { id: "all", label: "All" }, { id: "itc04", label: "ITC-04 report" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
       {tab === "itc04" ? <Itc04Report /> : <>
-      <XtBar active={(party ? 1 : 0) + (work ? 1 : 0)}>
-        <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search job or party" />
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search job or party" }} active={(party ? 1 : 0) + (work ? 1 : 0)}
+        filters={<>
           <FSel label="Party" value={party} onChange={setParty} options={[{ v: "", label: "All parties" }, ...[...new Set(rows.map((r) => r.party))].sort().map((p) => ({ v: p, label: p }))]} />
-          <FSel label="Work type" value={work} onChange={setWork} options={[{ v: "", label: "All work types" }, ...[...new Set(rows.map((r) => r.workType))].sort().map((p) => ({ v: p, label: p }))]} /></div>
-        <ExportPrint onExport={() => exportRows("job-work.csv", ["Job", "Party", "Work", "Sent", "Received", "Wastage", "With party now", "Job charge", "Unit", "Due", "Status"], shown.map((r) => [r.number, r.party, r.workType, r.sentM, r.receivedM, r.wastageM, r.balanceM, r.jobCharge, r.materialUnit || "m", r.dueDate ?? "", LABEL[r.status]]))} />
-      </XtBar>
+          
+          <FSel label="Work type" value={work} onChange={setWork} options={[{ v: "", label: "All work types" }, ...[...new Set(rows.map((r) => r.workType))].sort().map((p) => ({ v: p, label: p }))]} />
+        </>}
+        actions={<ExportPrint onExport={() => exportRows("job-work.csv", ["Job", "Party", "Work", "Sent", "Received", "Wastage", "With party now", "Job charge", "Unit", "Due", "Status"], shown.map((r) => [r.number, r.party, r.workType, r.sentM, r.receivedM, r.wastageM, r.balanceM, r.jobCharge, r.materialUnit || "m", r.dueDate ?? "", LABEL[r.status]]))} />} />
       {!data && !error ? <ListSkel cols={[4,12,20,14,10,10,12,12]} /> : shown.length === 0 ? <Card><Empty>No job work here yet.</Empty></Card> : (
         <Tbl cards min={1040} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Job" }, { label: "Party" }, { label: "Work" }, { label: "Sent", right: true }, { label: "Received", right: true }, { label: "With party now", right: true }, { label: "Job charge", right: true }, { label: "Due" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
@@ -141,7 +142,7 @@ function Itc04Report() {
       <Err>{error}</Err>
       <div className="fgrid"><Input label="Sent from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /><Input label="Sent to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
       {rows.length === 0 ? <Card><Empty>No goods sent to job workers in this period.</Empty></Card> : (
-        <Card title="Goods with job workers" sub="Inputs sent out must come back within 1 year, or the sender owes tax on them." action={<ExportPrint onExport={() => exportRows("itc-04.csv", ["Job", "Date", "Job worker", "GSTIN", "Work", "HSN", "Unit", "Sent", "Received", "Returned", "Wastage", "Still with party", "Job charge", "GST", "TDS"], rows.map((r) => [r.number, r.date, r.party, r.gstin, r.workType, r.hsn, r.unit, r.sent, r.received, r.returned, r.wastage, r.balance, r.charge, r.gst, r.tds]))} />}>
+        <Card title="Goods with job workers" sub="Inputs sent out must come back within 1 year, or the sender owes tax on them." action={<ExportPrint local onExport={() => exportRows("itc-04.csv", ["Job", "Date", "Job worker", "GSTIN", "Work", "HSN", "Unit", "Sent", "Received", "Returned", "Wastage", "Still with party", "Job charge", "GST", "TDS"], rows.map((r) => [r.number, r.date, r.party, r.gstin, r.workType, r.hsn, r.unit, r.sent, r.received, r.returned, r.wastage, r.balance, r.charge, r.gst, r.tds]))} />}>
           <Tbl min={980} head={[{ label: "Job" }, { label: "Job worker" }, { label: "HSN" }, { label: "Sent", right: true }, { label: "Received", right: true }, { label: "Returned", right: true }, { label: "Wastage", right: true }, { label: "Still with party", right: true }, { label: "Job charge", right: true }, { label: "GST", right: true }, { label: "TDS", right: true }]}>
             {rows.map((r) => <tr key={r.id}><td className="b">{r.number}<small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>{r.date}</small></td><td>{r.party}<small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>{r.gstin || "No GSTIN"}</small></td><td>{r.hsn || "-"}</td>
               <td className="r">{fmtQty(r.sent)} {r.unit}</td><td className="r">{fmtQty(r.received)}</td><td className="r">{fmtQty(r.returned)}</td><td className="r">{fmtQty(r.wastage)}</td><td className="r">{fmtQty(r.balance)}{r.overYear ? " (over 1 year)" : ""}</td><td className="r">{rs(r.charge)}</td><td className="r">{rs(r.gst)}</td><td className="r">{rs(r.tds)}</td></tr>)}

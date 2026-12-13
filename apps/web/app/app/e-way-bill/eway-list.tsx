@@ -49,7 +49,7 @@ export function EWayList() {
   const bulk = async () => { try { setFail(undefined); downloadJson(picked.length === 1 ? `EWB-${picked[0]!.invoice}.json` : `EWB-bulk-${picked.length}.json`, await gst.ewayPartA(s.team.id, picked.map((r) => r.id))); } catch (e) { setFail(errMsg(e)); } };
   return (
     <>
-      <PageHead title="e-Way bill" sub="Make an e-way bill from a GST invoice, move goods worth more than the limit in Settings (normally ₹50,000) with a valid bill">{picked.length > 0 ? <Btn kind="secondary" icon="download" onClick={() => void bulk()}>Download content JSON ({picked.length})</Btn> : <></>}<Btn icon="plus" onClick={() => setPicking(true)}>New e-way bill</Btn></PageHead>
+      <PageHead title="e-Way bill" sub="Make an e-way bill from a GST invoice, move goods worth more than the limit in Settings (normally ₹50,000) with a valid bill" primary={{ label: "New e-way bill", onClick: () => setPicking(true) }} more={[{ label: `Download content JSON (${picked.length})`, icon: "download", onClick: () => void bulk(), keep: true, hidden: picked.length === 0 }]} />
       <p className="xt-note" role="note">{EWAY_NOTE} To make one, press New e-way bill and choose the invoice.</p>
       <Err>{error ?? fail}</Err>
       <div className="kpis">

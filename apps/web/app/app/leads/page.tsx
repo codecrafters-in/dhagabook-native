@@ -2,11 +2,11 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { LEAD_STAGES, whatsappLink, type LeadRow } from "@dhagabook/shared";
-import { Avatar, Btn, Fab, Card, Chip, Empty, Input, SearchBox, Sel, TabsBar, Tbl, ListSkel } from "../../components/ds";
+import { Avatar, Btn, Fab, Card, Chip, Empty, Input, ListToolbar, Sel, TabsBar, Tbl, ListSkel } from "../../components/ds";
 import { crm } from "../../lib/ext-api";
 import { parties } from "../../lib/api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, XtBar, ConfirmDelete, Err, ExportPrint, FSel, Modal, RowMenu, dmy, errMsg, exportRows, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, ConfirmDelete, Err, ExportPrint, FSel, Modal, RowMenu, dmy, errMsg, exportRows, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "open" | "won" | "lost" | "all";
 const TONE = { new: "blue", contacted: "yellow", quote: "purple", won: "green", lost: "grey" } as const;
@@ -35,14 +35,13 @@ export function EnquiriesPanel() {
     <>
       {s.can("crm", "create") && <Fab label="Add lead" onClick={() => setEdit("new")} />}
       <Err>{error}</Err>
-      {s.can("crm", "create") && <div className="flex" style={{ justifyContent: "flex-end", marginBottom: 8 }}><Btn icon="plus" onClick={() => setEdit("new")}>Add lead</Btn></div>}
+      {s.can("crm", "create") && <div className="flex" style={{ justifyContent: "flex-end" }}><Btn icon="plus" className="hide-sm" onClick={() => setEdit("new")}>Add lead</Btn></div>}
       <TabsBar items={[{ id: "open", label: "Open" }, { id: "won", label: "Won" }, { id: "lost", label: "Lost" }, { id: "all", label: "All" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      <XtBar active={(owner ? 1 : 0) + (src ? 1 : 0)}>
-        <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search name or phone" />
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search name or phone" }} active={(owner ? 1 : 0) + (src ? 1 : 0)} onClear={() => { setOwner(""); setSrc(""); }}
+        filters={<>
           <FSel label="Owner" value={owner} onChange={setOwner} options={[{ v: "", label: "All people" }, ...uniq("ownerName").map((p) => ({ v: p, label: p }))]} />
-          <FSel label="Source" value={src} onChange={setSrc} options={[{ v: "", label: "All sources" }, ...uniq("source").map((p) => ({ v: p, label: p }))]} /></div>
-        <ExportPrint onExport={() => exportRows("leads.csv", ["Name", "Phone", "Source", "Interest", "Stage", "Owner", "Added"], shown.map((r) => [r.name, r.phone, r.source, r.interest, LABEL[r.stage], r.ownerName, r.createdAt]))} />
-      </XtBar>
+          <FSel label="Source" value={src} onChange={setSrc} options={[{ v: "", label: "All sources" }, ...uniq("source").map((p) => ({ v: p, label: p }))]} />
+        </>} actions={<ExportPrint onExport={() => exportRows("leads.csv", ["Name", "Phone", "Source", "Interest", "Stage", "Owner", "Added"], shown.map((r) => [r.name, r.phone, r.source, r.interest, LABEL[r.stage], r.ownerName, r.createdAt]))} />} />
       {msg && <p className="muted" role="status">{msg}</p>}
       {!data && !error ? <ListSkel cols={[4,22,14,14,14,12,10]} /> : shown.length === 0 ? <Card><Empty>No leads here yet.{s.can("crm", "create") && <> <Btn kind="secondary" onClick={() => setEdit("new")}>Add a lead</Btn></>}</Empty></Card> : (
         <Tbl cards compact={{ t: "Name", a: "Stage", s: "Phone", d: "Added", u: "Source", v: "Interested in" }} min={860} head={[{ label: shown.length > 1 ? <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} /> : "", w: 44 }, { label: "Name" }, { label: "Phone" }, { label: "Source" }, { label: "Interested in" }, { label: "Owner" }, { label: "Added" }, { label: "Stage" }, { label: <span className="sr">Actions</span>, w: 56 }]}>

@@ -1728,3 +1728,39 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .buy-seg{display:none}
 @media screen and (max-width:700px){.buy-seg{display:flex}.tabbar .tb-i{font-size:10.5px}}
 @media print{.buy-seg{display:none!important}}
+
+/* ===== Consistent page heads and list toolbars (PageHead primary/more, ListToolbar) ===== */
+.more-w{position:relative;display:inline-block}
+.more-btn{gap:6px}
+.more-pop{min-width:210px}
+.more-pop .pi,.more-pop a{min-height:44px}
+.pop .sm-only,.sm-only{display:none}
+.ltb{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.ltb .fil{display:contents}
+.ltb .fil-btn{display:none}
+.ltb-x{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-inline-start:auto}
+.fcount{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;margin-inline-start:6px;border-radius:10px;background:var(--g);color:#fff;font-size:12px;font-weight:700}
+.fil-clear{align-self:center;min-height:44px}
+@media screen and (min-width:701px){.hide-lg{display:none}}
+@media screen and (max-width:700px){
+ .pop .sm-only,.sm-only{display:flex}
+ .ph.v2{flex-direction:row;flex-wrap:nowrap;align-items:center;gap:8px}
+ .ph.v2>.ph-t{flex:1 1 0;min-width:0}
+ .ph.v2 .ph-a{width:auto;flex:0 0 auto}
+ .ph.v2 .ph-a:not(:has(>:not(.hide-sm))){display:none}
+ .more-btn{width:44px;padding:0;justify-content:center}
+ .more-t{display:none}
+ .ltb{gap:8px}
+ .ltb>.searchbox{flex:1 1 0;width:auto!important;min-width:0}
+ .ltb .fil-btn{display:inline-flex;align-items:center;min-height:44px;white-space:nowrap}
+ .ltb .fil-btn[data-on]{border-color:var(--g);color:var(--g)}
+ .ltb .fil{display:none;order:3;flex:1 1 100%;width:100%;flex-wrap:wrap;gap:10px;padding:12px;background:#fff;border:1px solid var(--line);border-radius:14px}
+ .ltb .fil.open{display:flex}
+ .ltb .fil>*{flex:1 1 140px;min-width:0}
+ .ltb .fil>.fil-clear{flex:1 1 100%}
+ .ltb .fil>.fwrap,.ltb .fil>.fwrap .fbtn{width:100%;justify-content:space-between}
+ .ltb .fil .fpop{position:static;width:100%!important;max-width:none;margin-top:6px;box-shadow:none}
+ .ltb-x{display:none}
+}
+@media screen and (max-width:700px){.pills.strip{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.pills.strip::-webkit-scrollbar{display:none}.pills.strip button{flex:none}}
+@media screen and (max-width:700px){.ep{display:none!important}}

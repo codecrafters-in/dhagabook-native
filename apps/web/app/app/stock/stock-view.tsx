@@ -6,7 +6,7 @@ import { useRowOpen } from "../../components/row-open";
 import type { MasterItem, StockMoveRow, StockOverview, StockOverviewRow } from "@dhagabook/shared";
 import { ADJUST_REASONS, roundQty } from "@dhagabook/shared";
 import { ApiError, settings, stock } from "../../lib/api";
-import { Area, Btn, Chip, Empty, Ico, Input, Kpi, PageHead, SearchBox, Sel, Swatch, TabsBar, Tbl, SkelRows, SkelBlock } from "../../components/ds";
+import { Area, Btn, Chip, Empty, Input, Kpi, ListToolbar, PageHead, exportItems, Sel, Swatch, TabsBar, Tbl, SkelRows, SkelBlock } from "../../components/ds";
 import { Drop, Modal, ModalActions, Pick, RowMenu, dmy, downloadCsv, qty, rs } from "../../components/acct-ui";
 import { useDebounced } from "../../components/use-debounced";
 import { unitOf } from "../../lib/catalog";
@@ -115,19 +115,19 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
   const pg = usePager(rows, data?.nextOffset != null, () => (data?.nextOffset != null ? run(data.nextOffset) : undefined));
   const create = s.can("stock", "create");
   const u = unitOf(rows), un = u ? ` (${u})` : "";
-  const [fopen, setFopen] = useState(false);
   const exportCsv = () => {
     const pick = sel.size ? rows.filter((r) => sel.has(r.variantId)) : rows;
     downloadCsv("stock.csv", [["Product", "Color", "Size", `On hand${un}`, `Promised${un}`, `Free${un}`, "Alert below", "Status"], ...pick.map((r) => [r.name, r.colour ?? "", r.size, r.onHand, r.promised, r.free, r.alertBelow, r.low ? "Low" : "Fine"])]);
   };
   return (
     <div className="stk-page">
-      <PageHead title="Stock" sub="What you have, where it is, and what is promised">
-        <Link href="/app/stock-count" className="btn secondary stk-sec"><Ico n="scan" size={18} />Stock count</Link>
-        {create && <Btn kind="secondary" icon="edit" onClick={() => setAdj({})}>Adjust stock</Btn>}
-        {create && <Link href="/app/transfers/new" className="btn primary stk-sec"><Ico n="plus" size={18} />New transfer</Link>}
-      </PageHead>
-      <div className="stk-mob"><Link href="/app/stock-count" className="btn secondary"><Ico n="scan" size={18} />Stock count</Link>{create && <Link href="/app/transfers/new" className="btn secondary"><Ico n="plus" size={18} />New transfer</Link>}</div>
+      <PageHead title="Stock" sub="What you have, where it is, and what is promised"
+        primary={{ label: "New transfer", href: "/app/transfers/new", hidden: !create }}
+        more={[
+          { label: "Stock count", icon: "scan", href: "/app/stock-count", keep: true },
+          { label: "Adjust stock", icon: "edit", onClick: () => setAdj({}), keep: true, hidden: !create },
+          ...exportItems(exportCsv),
+        ]} />
       <div className="kpis stk-kpis" role="group" aria-label="Stock summary" tabIndex={0}>
         <Kpi tone="purple" label="Stock value" value={k ? rs(k.stockValue) : "…"} note="at purchase cost" />
         <Kpi tone="green" label="Total on hand" value={k ? ((k.totals ?? []).map((t) => `${qty(t.qty)}${t.unit ? ` ${t.unit}` : ""}`).join(" + ") || "0") : "…"} note={k ? `${k.designs} designs${(k.inTransit ?? []).length ? ` · ${(k.inTransit ?? []).map((t) => `${qty(t.qty)}${t.unit ? ` ${t.unit}` : ""}`).join(" + ")} on the way` : ""}` : ""} />
@@ -135,17 +135,11 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
         <Kpi tone="orange" label="Slow moving" value={k ? `${k.slowMoving} designs` : "…"} note="No sale in 90 days" />
       </div>
       <TabsBar items={[{ id: "", label: "All godowns" }, ...godowns.map((g) => ({ id: g.id, label: g.name }))]} value={godown} onChange={setGodown} />
-      <div className="po-tools">
-        <div className="grp">
-          <SearchBox value={q} onChange={setQ} placeholder="Search product or color" />
-          <button type="button" className="tbtn fil-btn" aria-expanded={fopen} onClick={() => setFopen((o) => !o)}>Filters{cat || below || slow ? " •" : ""}{fopen ? " ▴" : " ▾"}</button>
-          <div className={`fil${fopen ? " open" : ""}`}>
-            <Drop label="All categories" value={cat} options={[{ id: "", label: "All categories" }, ...cats.map((c) => ({ id: c.id, label: c.name }))]} onChange={setCat} active={!!cat} />
-            <Drop label="Show" value={below ? "below" : slow ? "slow" : ""} options={[{ id: "", label: "All stock" }, { id: "below", label: "Below alert only" }, { id: "slow", label: "Slow moving only" }]} onChange={(v) => { setBelow(v === "below"); setSlow(v === "slow"); }} active={below || slow} />
-          </div>
-        </div>
-        <div className="grp"><Btn kind="secondary" icon="download" className="stk-sec" onClick={exportCsv}>Export</Btn></div>
-      </div>
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search product or color" }} active={(cat ? 1 : 0) + (below || slow ? 1 : 0)} onClear={() => { setCat(""); setBelow(false); setSlow(false); }}
+        filters={<>
+          <Drop label="All categories" value={cat} options={[{ id: "", label: "All categories" }, ...cats.map((c) => ({ id: c.id, label: c.name }))]} onChange={setCat} active={!!cat} />
+          <Drop label="Show" value={below ? "below" : slow ? "slow" : ""} options={[{ id: "", label: "All stock" }, { id: "below", label: "Below alert only" }, { id: "slow", label: "Slow moving only" }]} onChange={(v) => { setBelow(v === "below"); setSlow(v === "slow"); }} active={below || slow} />
+        </>} />
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl cards compact={{ t: "Product", a: "On hand.*", s: "Color", p: "Status", v: "Alert below" }} min={800} head={[{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={rows.length > 0 && sel.size === rows.length} onChange={(e) => (e.target.checked ? pg.selectAll((all) => setSel(new Set(all.map((r) => r.variantId)))) : setSel(new Set()))} />, w: 44 }, { label: "Product" }, { label: "Color" }, { label: "Size" }, { label: `On hand${un}`, right: true }, { label: `Promised (rolls and open orders)${un}`, right: true }, { label: `Free${un}`, right: true }, { label: "Alert below", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
         {!data ? <SkelRows cols={10} /> : rows.length === 0 ? <tr><td colSpan={10}><Empty>{dq || cat || below || slow ? "Nothing matches." : "No stock yet. Use Adjust stock to add your opening stock."}</Empty></td></tr> : pg.view.map((r) => (

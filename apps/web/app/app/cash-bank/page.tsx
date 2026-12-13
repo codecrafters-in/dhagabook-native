@@ -200,10 +200,8 @@ export default function CashBank() {
   const undo = (e: BankEntry) => { if (window.confirm(`Undo the match for "${e.text}"? Any payment or expense this line created is cancelled or removed.`)) void payments.unmatchBank(s.team.id, e.id).then(done, bad); };
   return (
     <>
-      <PageHead title="Cash and bank" sub="Balances and reconciliation">
-        {edit && <Btn kind="secondary" icon="plus" onClick={() => setModal("add")}>Add account</Btn>}
-        {create && <Btn icon="swap" disabled={(accs?.length ?? 0) < 2} onClick={() => setModal("transfer")}>Transfer money</Btn>}
-      </PageHead>
+      <PageHead title="Cash and bank" sub="Balances and reconciliation" primary={{ label: "Transfer money", icon: "swap", onClick: () => { if ((accs?.length ?? 0) >= 2) setModal("transfer"); }, hidden: !create || (accs?.length ?? 0) < 2 }}
+        more={[{ label: "Add account", icon: "plus", onClick: () => setModal("add"), keep: true, hidden: !edit }]} />
       {error && <p className="err" role="alert">{error}</p>}
       <div className="kpis">
         {!accs ? [0, 1, 2].map((i) => <div key={i} className="skel" aria-busy="true" style={{ height: 92, borderRadius: 14 }} />) : sorted.length === 0 ? <Empty>No accounts yet. Add your cash and bank accounts.</Empty> : sorted.map((a, i) => (

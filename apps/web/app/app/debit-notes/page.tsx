@@ -6,7 +6,7 @@ import type { SalesDocItem } from "@dhagabook/shared";
 import { ApiError } from "../../lib/api";
 import { debitNotes } from "../../lib/api-purchase";
 import { downloadCsv } from "../../lib/csv";
-import { Btn, BuyTabs, Empty, Ico, LinkBtn, PageHead, SearchBox, Tbl, SkelRows } from "../../components/ds";
+import { BuyTabs, Empty, ListToolbar, PageHead, exportItems, Tbl, SkelRows } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
 import { CancelDialog } from "../../components/cancel-dialog";
@@ -39,22 +39,14 @@ export default function DebitNotes() {
   return (
     <>
       <BuyTabs current="dn" />
-      <PageHead title="Debit notes" sub="Purchase returns and claims on vendors">
-        {s.can("sales", "create") && s.can("purchase", "create") && <LinkBtn href="/app/debit-notes/new" icon="plus">New debit note</LinkBtn>}
-      </PageHead>
-      <div className="po-tools">
-        <div className="grp">
-          <SearchBox value={q} onChange={setQ} placeholder="Search debit note" width={300} />
+      <PageHead title="Debit notes" sub="Purchase returns and claims on vendors" primary={{ label: "New debit note", href: "/app/debit-notes/new", hidden: !(s.can("sales", "create") && s.can("purchase", "create")) }} more={exportItems(rows.length ? exportCsv : undefined)} />
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search debit note" }} active={0}
+        filters={<>
           <FilterMenu label="Period" value={period} options={PERIODS} onChange={(v) => setPeriod(v as Period)} />
           <FilterMenu label="All vendors" value={vendor} options={[{ id: "all", label: "All vendors" }, ...vendors.map((v) => ({ id: v.id, label: v.name }))]} onChange={setVendor} />
-        </div>
-        <div className="grp">
-          <Btn kind="secondary" icon="download" onClick={exportCsv} disabled={rows.length === 0}>Export</Btn>
-          <button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button>
-        </div>
-      </div>
+        </>} />
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl cards min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Debit note" }, { label: "Date" }, { label: "Vendor" }, { label: "Against" }, { label: "Reason" }, { label: "Amount", right: true }, { label: "", w: 56 }]}>
+      <Tbl cards compact={{ t: "Vendor", a: "Amount", s: "Debit note", d: "Date", u: "Against" }} min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Debit note" }, { label: "Date" }, { label: "Vendor" }, { label: "Against" }, { label: "Reason" }, { label: "Amount", right: true }, { label: "", w: 56 }]}>
         {items === null && !error ? <SkelRows cols={8} />
           : rows.length === 0 ? <tr><td colSpan={8}><Empty>No debit notes yet. Use New debit note to return goods or claim from a vendor.</Empty></td></tr>
           : pg.view.map((r) => (

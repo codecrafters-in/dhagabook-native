@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { LedgerGroup, LedgerTotals } from "@dhagabook/shared";
 import { ApiError, reports } from "../../lib/api";
 import { downloadCsv } from "../../lib/csv";
-import { Btn, Card, Empty, Input, PageHead, SearchBox, Seg, Tbl, type SortState, ListSkel } from "../../components/ds";
+import { Btn, Card, Empty, Input, PageHead, SearchBox, Seg, Tbl, type SortState, ListSkel, exportItems } from "../../components/ds";
 import { RSheet } from "../../components/rsheet";
 import { longDate, rupee } from "../parties/_c/fmt";
 import { useSession } from "../session";
@@ -43,11 +43,9 @@ export default function Ledger() {
   const total = (i: number) => (grp && grp.rows.length ? money(Math.round(sums[i]! * 100) / 100, i, { label: "", vals: [] }) : "");
   return (
     <>
-      <PageHead title="Ledger" sub="Every account in one place">
+      <PageHead title="Ledger" sub="Every account in one place"
+        more={[{ label: "Add account", icon: "plus", href: "/app/cash-bank", keep: true }, ...exportItems(grp?.rows.length ? () => grp && downloadCsv(`ledger-${sel}.csv`, [grp.head, ...grp.rows.map((r) => [r.label, ...r.vals])]) : undefined)]}>
         {s.team.ch && <Seg label="Book" items={[{ id: "gst", label: "GST" }, { id: "ch", label: "CH" }, { id: "both", label: "Both" }]} value={book} onChange={setBook} />}
-        <Btn kind="secondary" icon="print" disabled={!grp?.rows.length} onClick={() => window.print()}>Print</Btn>
-        <Btn kind="secondary" icon="download" disabled={!grp?.rows.length} onClick={() => grp && downloadCsv(`ledger-${sel}.csv`, [grp.head, ...grp.rows.map((r) => [r.label, ...r.vals])])}>Export</Btn>
-        <Link className="btn secondary" href="/app/cash-bank">Add account</Link>
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}
       <div className="pr-split2 rs-hide">

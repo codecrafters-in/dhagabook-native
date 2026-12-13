@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { ApiError } from "../../lib/api";
 import { downloadCsv } from "../../lib/csv";
 import { todayIso } from "../../lib/dates";
-import { Btn, Ico, Input, Sel, menuPlace, usePop } from "../../components/ds";
+import { Btn, Ico, Input, Sel, menuPlace, registerPageExport, usePop } from "../../components/ds";
 
 export const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -36,15 +36,19 @@ export function XtBar({ active = 0, children }: { active?: number; children: Rea
   const [open, setOpen] = useState(false);
   return (
     <div className={`xt-bar${open ? " fopen" : ""}`}>
-      <button type="button" className="tbtn fil-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Filters{active ? ` (${active})` : ""}{open ? " ▴" : " ▾"}</button>
+      <button type="button" className="tbtn fil-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Filters{active ? <span className="fcount">{active}</span> : null}{open ? " ▴" : " ▾"}</button>
       {children}
     </div>
   );
 }
 
 /** Export and print buttons on the right of a filter bar. */
-export function ExportPrint({ onExport }: { onExport?: () => void }) {
-  return <div className="rt"><Btn kind="secondary" icon="download" onClick={onExport} disabled={!onExport}>Export</Btn><button type="button" className="iconbtn" aria-label="Print" style={{ border: "1px solid var(--ctl)", background: "#fff" }} onClick={() => window.print()}><Ico n="print" size={18} /></button></div>;
+export function ExportPrint({ onExport, local }: { onExport?: () => void; local?: boolean }) {
+  // On phones the page's More menu carries these two actions; the buttons here are for desktop.
+  const ref = useRef<{ fn?: () => void }>({});
+  ref.current.fn = onExport;
+  useEffect(() => { if (local) return; registerPageExport(ref.current); return () => registerPageExport(null); }, [local]);
+  return <div className={local ? "rt" : "rt ep"}><Btn kind="secondary" icon="download" onClick={onExport} disabled={!onExport}>Export</Btn><button type="button" className="iconbtn" aria-label="Print" style={{ border: "1px solid var(--ctl)", background: "#fff" }} onClick={() => window.print()}><Ico n="print" size={18} /></button></div>;
 }
 export const exportRows = (name: string, head: string[], rows: (string | number)[][]) => downloadCsv(name, [head, ...rows]);
 

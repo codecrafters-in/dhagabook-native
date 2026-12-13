@@ -6,7 +6,7 @@ import type { PurchaseOrderItem } from "@dhagabook/shared";
 import { ApiError } from "../../lib/api";
 import { purchaseOrders } from "../../lib/api-purchase";
 import { downloadCsv } from "../../lib/csv";
-import { Btn, BuyTabs, Empty, Ico, LinkBtn, PageHead, SearchBox, TabsBar, Tbl, SkelRows } from "../../components/ds";
+import { Btn, BuyTabs, Empty, ListToolbar, PageHead, exportItems, TabsBar, Tbl, SkelRows } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
 import { BulkDelete } from "../../components/delete-flow";
@@ -50,24 +50,16 @@ export default function PurchaseOrders() {
   return (
     <>
       <BuyTabs current="po" />
-      <PageHead title="Purchase orders" sub="Orders placed with vendors">
-        {s.can("purchase", "create") && <LinkBtn href="/app/purchase-orders/new" icon="plus">New order</LinkBtn>}
-      </PageHead>
+      <PageHead title="Purchase orders" sub="Orders placed with vendors" primary={{ label: "New order", href: "/app/purchase-orders/new", hidden: !s.can("purchase", "create") }} more={exportItems(rows.length ? exportCsv : undefined)} />
       <TabsBar items={TABS} value={tab} onChange={setTab} />
-      <div className="po-tools">
-        <div className="grp">
-          <SearchBox value={q} onChange={setQ} placeholder="Search order or vendor" width={300} />
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search order or vendor" }} active={0}
+        filters={<>
           <FilterMenu label="Period" value={period} options={PERIODS} onChange={(v) => setPeriod(v as Period)} />
           <FilterMenu label="All vendors" value={vendor} options={[{ id: "all", label: "All vendors" }, ...vendors.map((v) => ({ id: v.id, label: v.name }))]} onChange={setVendor} />
-        </div>
-        <div className="grp">
-          {canDel && pickedPo.length > 0 && <Btn kind="secondary" onClick={() => setBulk(true)}>Cancel {pickedPo.length} selected</Btn>}
-          <Btn kind="secondary" icon="download" onClick={exportCsv} disabled={rows.length === 0}>Export</Btn>
-          <button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button>
-        </div>
-      </div>
+        </>} />
+                {canDel && pickedPo.length > 0 && <Btn kind="secondary" onClick={() => setBulk(true)}>Cancel {pickedPo.length} selected</Btn>}
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl cards min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Order" }, { label: "Date" }, { label: "Vendor" }, { label: "Expected" }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
+      <Tbl cards compact={{ t: "Vendor", a: "Amount", s: "Order", d: "Date", p: "Status" }} min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Order" }, { label: "Date" }, { label: "Vendor" }, { label: "Expected" }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
         {items === null && !error ? <SkelRows cols={9} />
           : rows.length === 0 ? <tr><td colSpan={9}><Empty>No purchase orders yet. Use New order to place one with a vendor.</Empty></td></tr>
           : pg.view.map((r) => (

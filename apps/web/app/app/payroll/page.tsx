@@ -46,10 +46,9 @@ export default function Payroll() {
   const slips = () => p && exportRows(`salary-${month}.csv`, ["Name", "Month", "Basic", "Days paid", "Earned", "Advance", "Net pay", "Paid on"], p.rows.map((r) => [r.name, month, r.basic, r.daysPaid, r.earned, r.advance, r.netPay, r.paidOn ?? ""]));
   return (
     <>
-      <PageHead title="Payroll" sub={`Salary for ${monthName(month)}`}>
+      <PageHead title="Payroll" sub={`Salary for ${monthName(month)}`} primary={{ label: payable.length > 1 ? `Pay all ${payable.length}` : "Pay salary", icon: "check", onClick: () => { if (payable.length && ended) setPaying(payable); }, hidden: !canPay || payable.length === 0 || !ended }}
+        more={[{ label: "Download CSV", icon: "download", onClick: slips, keep: true, disabled: n === 0 }]}>
         <MonthPick value={month} onChange={setMonth} />
-        <Btn kind="secondary" icon="download" onClick={slips} disabled={n === 0}>Download CSV</Btn>
-        {canPay && <Btn icon="check" disabled={payable.length === 0 || !ended} onClick={() => setPaying(payable)}>{payable.length > 1 ? `Pay all ${payable.length}` : "Pay salary"}</Btn>}
       </PageHead>
       {canPay && !ended && open.length > 0 && <p className="sub" role="note">Salary can be paid once {monthName(month)} is over, so every day is counted. To give money earlier, record an advance on the employee.</p>}
       {(p?.noSalary?.length ?? 0) > 0 && <p className="warnbox" role="note">Not in this sheet because no salary is set: {p!.noSalary!.map((x) => x.name).join(", ")}. <a href="/app/employees">Set their salary</a> to include them.</p>}

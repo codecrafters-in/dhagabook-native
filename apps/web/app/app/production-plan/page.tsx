@@ -2,10 +2,10 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { PLAN_STATUSES, type PlanRow, type PlanSuggestion } from "@dhagabook/shared";
-import { Btn, Card, Chip, Fab, Empty, Input, Kpi, PageHead, SearchBox, Sel, TabsBar, Tbl, ListSkel } from "../../components/ds";
+import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, Sel, TabsBar, Tbl, ListSkel, ListToolbar } from "../../components/ds";
 import { production } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, XtBar, Err, ExportPrint, Modal, ReasonDialog, RowMenu, VariantPick, OpenName, Suggest, openOnClick, dm, errMsg, exportRows, useGodowns, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, Err, ExportPrint, Modal, ReasonDialog, RowMenu, VariantPick, OpenName, Suggest, openOnClick, dm, errMsg, exportRows, useGodowns, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "open" | "done" | "all";
 const TONE = { planned: "blue", in_progress: "yellow", done: "green", cancelled: "grey" } as const;
@@ -26,8 +26,7 @@ export default function ProductionPlan() {
   const n = (st: string) => rows.filter((r) => r.status === st).length;
   return (
     <>
-      <PageHead title="Production plan" sub="What to make, how much and by when">{s.can("production", "create") && <Btn icon="plus" className="hide-sm" onClick={() => setEdit("new")}>New plan</Btn>}</PageHead>
-      {s.can("production", "create") && <Fab label="New plan" onClick={() => setEdit("new")} />}
+      <PageHead title="Production plan" sub="What to make, how much and by when" primary={{ label: "New plan", onClick: () => setEdit("new"), hidden: !s.can("production", "create") }} />
       <Err>{error ?? msg}</Err>
       <div className="kpis">
         <Kpi tone="blue" label="Planned" value={n("planned")} note="not started" />
@@ -50,8 +49,8 @@ export default function ProductionPlan() {
           </div>
         </Card>)}
       <TabsBar items={[{ id: "open", label: "Open" }, { id: "done", label: "Done" }, { id: "all", label: "All" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      <XtBar active={0}><div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search plan or item" /></div>
-        <ExportPrint onExport={() => exportRows("production-plan.csv", ["Plan", "Item", "Bill of materials", "Quantity", "Start", "Due", "Status"], shown.map((r) => [r.number, r.item, r.bom, r.qty, r.startDate ?? "", r.dueDate ?? "", LABEL[r.status]]))} /></XtBar>
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search plan or item" }} active={0}
+        actions={<ExportPrint onExport={() => exportRows("production-plan.csv", ["Plan", "Item", "Bill of materials", "Quantity", "Start", "Due", "Status"], shown.map((r) => [r.number, r.item, r.bom, r.qty, r.startDate ?? "", r.dueDate ?? "", LABEL[r.status]]))} />} />
       {!data && !error ? <ListSkel cols={[4,12,22,18,10,12,12]} /> : shown.length === 0 ? <Card><Empty>No production plans here yet.</Empty></Card> : (
         <Tbl cards compact={{ t: "Item", a: "Quantity", s: "Plan", d: "Due", p: "Status" }} min={820} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Plan" }, { label: "Item" }, { label: "Bill of materials" }, { label: "Quantity", right: true }, { label: "Start" }, { label: "Due" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (

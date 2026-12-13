@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { SalesDocItem } from "@dhagabook/shared";
 import { ApiError, sales, type DocFilter } from "../lib/api";
 import { downloadCsv } from "../lib/csv";
-import { Btn, Empty, Fab, Ico, LinkBtn, PageHead, SearchBox, TabsBar, Tbl, SkelRows, type SortState } from "./ds";
+import { Btn, Empty, ListToolbar, PageHead, exportItems, TabsBar, Tbl, SkelRows, type SortState } from "./ds";
 import { useDebounced } from "./use-debounced";
 import { FilterMenu, PERIODS_CUSTOM, periodRange, useParties, type Period } from "./sales-bits";
 import { useSession } from "../app/session";
@@ -58,7 +58,7 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
   const [error, setError] = useState<string>();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const seen = useRef<SalesDocItem[]>([]); // every row loaded so far, for Select all
-  const [tick, setTick] = useState(0), [bulk, setBulk] = useState(false), [fopen, setFopen] = useState(false);
+  const [tick, setTick] = useState(0), [bulk, setBulk] = useState(false);
   const gen = useRef(0); // each fresh load (new tab, search or filter) starts a new generation: answers from an older one are dropped, so rows of the previous tab are never appended
   const cfgRef = useRef(cfg); cfgRef.current = cfg; // the page builds cfg anew on every render; a new identity must not reload the list and clear the ticks
   const load = useCallback((cursor?: string) => {
@@ -109,34 +109,27 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
   const payable = keeps && !draftsTab && s.can("payments", "create") ? pickedDocs.filter((r) => r.outstanding > 0) : [];
   return (
     <>
-      <PageHead title={cfg.title} sub={cfg.sub}>
+      <PageHead title={cfg.title} sub={cfg.sub} primary={cfg.newHref ? { label: cfg.newLabel ?? "New", href: cfg.newHref, hidden: !cfg.canCreate } : undefined} more={exportItems(rows.length ? () => void exportCsv() : undefined)}>
         {cfg.extra}
-        {cfg.canCreate && cfg.newHref && <LinkBtn href={cfg.newHref} icon="plus" className="hide-sm">{cfg.newLabel}</LinkBtn>}
       </PageHead>
-      {SALES_NAV.some((x) => x.kind === cfg.kind) && <div className="pills" role="group" aria-label="Sales documents" style={{ marginBottom: 12 }}>{SALES_NAV.map((x) => <button type="button" key={x.href} aria-pressed={x.kind === cfg.kind} onClick={() => router.push(x.href)}>{x.label}</button>)}</div>}
-      {cfg.canCreate && cfg.newHref && <Fab href={cfg.newHref} label={cfg.newLabel ?? "New"} />}
+      {SALES_NAV.some((x) => x.kind === cfg.kind) && <div className="pills strip" role="group" aria-label="Sales documents">{SALES_NAV.map((x) => <button type="button" key={x.href} aria-pressed={x.kind === cfg.kind} onClick={() => router.push(x.href)}>{x.label}</button>)}</div>}
       {cfg.kpis}
       {cfg.tabs && <TabsBar items={cfg.tabs} value={tab} onChange={setTab} />}
-      <div className={`po-tools dl${fopen ? " fopen" : ""}`}>
-        <div className="grp">
-          <SearchBox value={q} onChange={setQ} placeholder={cfg.searchPh} width={300} />
-          <button type="button" className="tbtn fil-btn" aria-expanded={fopen} onClick={() => setFopen((o) => !o)}>Filters{nFil ? ` (${nFil})` : ""}{fopen ? " ▴" : " ▾"}</button>
-          <div className={`fil${fopen ? " open" : ""}`}>
-          {!cfg.tabs?.find((x) => x.id === tab)?.drafts && <FilterMenu label="Period" value={period} options={PERIODS_CUSTOM} onChange={(v) => setPeriod(v as Period)} />}
-          {period === "custom" && !cfg.tabs?.find((x) => x.id === tab)?.drafts && <span className="flex" style={{ gap: 6 }}><input type="date" aria-label="From date" value={cFrom} max={cTo || undefined} onChange={(e) => setCFrom(e.target.value)} /><input type="date" aria-label="To date" value={cTo} min={cFrom || undefined} onChange={(e) => setCTo(e.target.value)} /></span>}
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: cfg.searchPh }} active={nFil} onClear={() => { setPeriod("month"); setCFrom(""); setCTo(""); setParty("all"); setAgent("all"); setStatus("all"); }}
+        filters={<>
+          {!draftsTab && <FilterMenu label="Period" value={period} options={PERIODS_CUSTOM} onChange={(v) => setPeriod(v as Period)} />}
+          {period === "custom" && !draftsTab && <span className="flex" style={{ gap: 6 }}><input type="date" aria-label="From date" value={cFrom} max={cTo || undefined} onChange={(e) => setCFrom(e.target.value)} /><input type="date" aria-label="To date" value={cTo} min={cFrom || undefined} onChange={(e) => setCTo(e.target.value)} /></span>}
           <FilterMenu label={cfg.who === "vendor" ? "All vendors" : "All customers"} value={party} options={[{ id: "all", label: cfg.who === "vendor" ? "All vendors" : "All customers" }, ...people.map((p) => ({ id: p.id, label: p.name }))]} onChange={setParty} />
           {cfg.agents && <FilterMenu label="All agents" value={agent} options={[{ id: "all", label: "All agents" }, { id: "none", label: "Direct" }, ...agents.map((p) => ({ id: p.id, label: p.name }))]} onChange={setAgent} />}
           {cfg.status && <FilterMenu label={cfg.allStatus ?? "All status"} value={status} options={[{ id: "all", label: cfg.allStatus ?? "All status" }, ...cfg.status.map((x) => ({ id: x.id, label: x.label }))]} onChange={setStatus} />}
-          </div>
-        </div>
-        <div className="grp">
-          {pickedDocs.length > 0 && !draftsTab && cfg.newHref && <Btn kind="secondary" onClick={() => router.push(`${cfg.newHref!.replace(/\/new$/, "")}/${pickedDocs[0]!.id}/print?ids=${pickedDocs.map((x) => x.id).join(",")}`)}>Print or PDF of {pickedDocs.length}</Btn>}
-          {payable.length > 0 && <Btn kind="secondary" onClick={() => setPaying(true)}>{cfg.kind === "bill" ? "Pay" : "Receive payment on"} {payable.length}</Btn>}
-          {canBulk && <Btn kind="secondary" className="bulk" onClick={() => setBulk(true)}>{verb} {pickedDocs.length} selected</Btn>}
-          <Btn kind="secondary" icon="download" onClick={() => void exportCsv()} disabled={rows.length === 0}>Export</Btn>
-          <button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button>
-        </div>
-      </div>
+        </>} />
+      {sel.size > 0 && (pickedDocs.length > 0 || payable.length > 0) && <div className="selbar" role="status" aria-label="Selected rows">
+        <span><b>{sel.size}</b> selected</span>
+        {pickedDocs.length > 0 && !draftsTab && cfg.newHref && <Btn kind="secondary" onClick={() => router.push(`${cfg.newHref!.replace(/\/new$/, "")}/${pickedDocs[0]!.id}/print?ids=${pickedDocs.map((x) => x.id).join(",")}`)}>Print or PDF of {pickedDocs.length}</Btn>}
+        {payable.length > 0 && <Btn kind="secondary" onClick={() => setPaying(true)}>{cfg.kind === "bill" ? "Pay" : "Receive payment on"} {payable.length}</Btn>}
+        {canBulk && <Btn kind="secondary" className="bulk" onClick={() => setBulk(true)}>{verb} {pickedDocs.length} selected</Btn>}
+        <span className="sp" /><button type="button" className="lnk" onClick={() => setSel(new Set())}>Clear</button>
+      </div>}
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl cards compact={slots} min={680} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => void pickAll(e.target.checked)} />, w: 44 }, ...cfg.head.map((h) => ({ label: h.label, right: h.right, sortKey: sortFor(h.label) ? h.label : undefined })), { label: "", w: 56 }]} sort={sort} onSort={(k) => setSort((c) => (c?.key === k ? (c.dir === "asc" ? { key: k, dir: "desc" } : null) : { key: k, dir: "asc" }))}>
         {items === null && !error ? <SkelRows cols={cols} />

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { Empty, Ico, PageHead, SearchBox } from "../../components/ds";
+import { Empty, Ico, ListToolbar, PageHead } from "../../components/ds";
 import type { IconName } from "../../components/icons";
 
 const R = "/app/reports";
@@ -45,7 +45,8 @@ export default function Reports() {
   const g = GROUPS.map((x) => ({ ...x, items: x.items.filter((i) => !f || `${i.name} ${i.desc}`.toLowerCase().includes(f)) })).filter((x) => x.items.length);
   return (
     <>
-      <PageHead title="Reports" sub="Every report you need, nothing extra"><SearchBox value={q} onChange={setQ} placeholder="Search reports" label="Search reports" /></PageHead>
+      <PageHead title="Reports" sub="Every report you need, nothing extra" />
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search reports", label: "Search reports" }} />
       {g.length === 0 && <div className="card"><Empty>No report matches “{q}”.</Empty></div>}
       {g.map((x) => (
         <section key={x.title} className="rp-sec" aria-label={x.title}>
