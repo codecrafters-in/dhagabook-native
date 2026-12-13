@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Children, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, type Href } from "expo-router";
@@ -16,6 +16,7 @@ export const t = {
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: t.bg },
   body: { padding: 16, paddingTop: 4, gap: 14 },
+  bone: { backgroundColor: t.chartBar, borderRadius: 8 },
   header: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 8 },
   title: { flex: 1, fontSize: 22, fontWeight: "700", color: t.ink },
   icon: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: radius.lg },
@@ -26,7 +27,7 @@ const s = StyleSheet.create({
   input: { minHeight: 48, borderRadius: radius.lg, borderWidth: 1, borderColor: t.line, backgroundColor: t.surface, paddingHorizontal: 14, fontSize: 15, color: t.ink },
   nav: { flexDirection: "row", backgroundColor: t.surface, borderTopWidth: 1, borderTopColor: t.line, paddingTop: 6, paddingBottom: 10, paddingHorizontal: 4 },
   navItem: { flex: 1, alignItems: "center", gap: 3, minHeight: 52, justifyContent: "center" },
-  fab: { position: "absolute", right: 16, bottom: 84, minHeight: 52, borderRadius: radius.xl, backgroundColor: t.primary, paddingHorizontal: 20, justifyContent: "center" },
+  fab: { position: "absolute", right: 16, bottom: 80, minHeight: 52, borderRadius: radius.xl, backgroundColor: t.primary, paddingHorizontal: 20, justifyContent: "center" },
 });
 
 export const go = (href: string) => router.push(href as Href);
@@ -46,7 +47,7 @@ export function Screen({ children, tab, fab, scroll = true, title, back, right, 
   return (
     <SafeAreaView style={s.screen} edges={["top", "bottom"]}>
       {title ? <Header title={title} back={back} right={right} /> : null}
-      {scroll ? <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">{children}</ScrollView> : <View style={[s.body, { flex: 1 }]}>{children}</View>}
+      {scroll ? <ScrollView contentContainerStyle={[s.body, fab ? { paddingBottom: 96 } : null]} keyboardShouldPersistTaps="handled">{children}</ScrollView> : <View style={[s.body, { flex: 1 }]}>{children}</View>}
       {fab ? <Pressable accessibilityRole="button" style={s.fab} onPress={() => go(fab.href)}><Text style={{ color: t.primaryOnColor, fontWeight: "700", fontSize: 15 }}>+ {fab.label}</Text></Pressable> : null}
       {bottom}
       {tab ? (
@@ -107,7 +108,7 @@ export function Row({ title, sub, right, rightSub, href, onPress, lead, first }:
 }
 
 export const Badge = ({ label, tone = "muted" }: { label: string; tone?: "muted" | "good" | "warn" }) => (
-  <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: tone === "good" ? t.receive.bg : tone === "warn" ? t.pay.bg : t.primaryTint }}>
+  <View style={{ alignSelf: "flex-end", paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: tone === "good" ? t.receive.bg : tone === "warn" ? t.pay.bg : t.primaryTint }}>
     <Text style={{ fontSize: 12, fontWeight: "600", color: tone === "good" ? t.receive.text : tone === "warn" ? t.pay.text : t.muted }}>{label}</Text>
   </View>
 );
@@ -145,10 +146,24 @@ export function Field({ label, ...props }: { label?: string } & TextInputProps) 
   );
 }
 
-export const Empty = ({ title, hint }: { title: string; hint?: string }) => (
+export const Empty = ({ title, hint, action }: { title: string; hint?: string; action?: { label: string; href: string } }) => (
   <View style={{ alignItems: "center", gap: 6, padding: 32 }}>
     <Txt size={16} weight="700">{title}</Txt>
     {hint ? <Txt size={13} tone={t.muted} style={{ textAlign: "center" }}>{hint}</Txt> : null}
+    {action ? <View style={{ alignSelf: "stretch", marginTop: 10 }}><Button label={action.label} onPress={() => go(action.href)} /></View> : null}
+  </View>
+);
+
+/** Grey placeholder rows shown while a list loads. */
+export const Skeleton = ({ rows = 4 }: { rows?: number }) => (
+  <View accessibilityLabel="Loading" style={{ gap: 14, paddingVertical: 8 }}>
+    {Array.from({ length: rows }, (_, i) => (
+      <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <View style={[s.bone, { width: 40, height: 40, borderRadius: 20 }]} />
+        <View style={{ flex: 1, gap: 8 }}><View style={[s.bone, { height: 12, width: "60%" }]} /><View style={[s.bone, { height: 10, width: "35%" }]} /></View>
+        <View style={[s.bone, { height: 12, width: 56 }]} />
+      </View>
+    ))}
   </View>
 );
 
@@ -156,7 +171,7 @@ export const Note = ({ children, bad }: { children: ReactNode; bad?: boolean }) 
 
 /** Spinner, error (with sign-in-again on 401) or the loaded content. */
 export function Async<T>({ load, children }: { load: Loaded<T>; children: (data: T) => ReactNode }) {
-  if (load.loading && !load.data) return <ActivityIndicator color={t.primary} style={{ padding: 32 }} />;
+  if (load.loading && !load.data) return <Skeleton />;
   if (load.error) {
     const expired = load.error instanceof ApiError && load.error.status === 401;
     return (
@@ -168,3 +183,11 @@ export function Async<T>({ load, children }: { load: Loaded<T>; children: (data:
   }
   return load.data === null ? null : <>{children(load.data)}</>;
 }
+
+/** Small grey heading above a group of rows or fields. */
+export const Label = ({ children }: { children: ReactNode }) => <Txt size={13} weight="600" tone={t.muted}>{children}</Txt>;
+
+/** A big tap target row of two or three equal buttons (primary actions on a detail screen). */
+export const Actions = ({ children }: { children: ReactNode }) => (
+  <View style={{ flexDirection: "row", gap: 10 }}>{Children.toArray(children).map((c, i) => <View key={i} style={{ flex: 1 }}>{c}</View>)}</View>
+);

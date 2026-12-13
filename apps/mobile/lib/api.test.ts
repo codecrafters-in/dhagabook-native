@@ -78,6 +78,15 @@ describe("api client", () => {
   it("restore returns null when signed out and refuses team calls", async () => {
     const api = createApi({ baseUrl: "http://x", fetchImpl: fake(() => ({})).fetchImpl });
     expect(await api.restore()).toBeNull();
-    expect(() => api.get("/products")).toThrow(ApiError);
+    await expect(api.get("/products")).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it("finds the active company by itself after a reload with a saved session", async () => {
+    const f = fake((url) => (url.endsWith("/auth/me") ? { body: { userId: "u", email: "e", emailVerified: true, teamId: "T9" } } : { body: [] }));
+    const store = memoryStore();
+    await store.save({ accessToken: "a", refreshToken: "r" });
+    const api = createApi({ baseUrl: "http://x", fetchImpl: f.fetchImpl, store });
+    await api.get("/parties");
+    expect(f.calls.at(-1)!.url).toBe("http://x/teams/T9/parties");
   });
 });

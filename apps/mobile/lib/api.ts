@@ -15,6 +15,15 @@ export function memoryStore(): TokenStore {
   return { load: async () => t, save: async (n) => { t = n; } };
 }
 
+/** Parse what was saved; anything that is not a token pair counts as signed out. */
+export function parseTokens(raw: string | null | undefined): Tokens | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as Partial<Tokens>;
+    return typeof v.accessToken === "string" && typeof v.refreshToken === "string" ? { accessToken: v.accessToken, refreshToken: v.refreshToken } : null;
+  } catch { return null; }
+}
+
 export function queryString(q?: Query): string {
   const parts = Object.entries(q ?? {}).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
   return parts.length ? `?${parts.join("&")}` : "";
@@ -81,7 +90,12 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
     return me;
   }
 
-  const team = (path: string): string => {
+  /** Team routes need the active company: after a reload or deep link, learn it from the saved session first. */
+  const team = async (path: string): Promise<string> => {
+    await load();
+    if (!teamId && tokens) {
+      try { teamId = (await request<Me>("GET", "/auth/me")).teamId; } catch { /* handled below */ }
+    }
     if (!teamId) throw new ApiError(401, "Sign in first");
     return `/teams/${teamId}${path}`;
   };
@@ -108,8 +122,15 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
     me: () => request<Me>("GET", "/auth/me"),
     teams: () => request<TeamSummary[]>("GET", "/teams"),
     /** Calls under the active team: /teams/:tid + path. */
-    get: <T>(path: string, q?: Query) => request<T>("GET", team(path) + queryString(q)),
-    post: <T>(path: string, body?: unknown, idempotencyKey?: string) => request<T>("POST", team(path), body ?? {}, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined),
-    put: <T>(path: string, body: unknown) => request<T>("PUT", team(path), body),
+    get: async <T>(path: string, q?: Query) => request<T>("GET", (await team(path)) + queryString(q)),
+    post: async <T>(path: string, body?: unknown, idempotencyKey?: string) => request<T>("POST", await team(path), body ?? {}, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined),
+    put: async <T>(path: string, body: unknown) => request<T>("PUT", await team(path), body),
+    /** Make another company the active one. */
+    async switchTeam(id: string): Promise<Me> {
+      await adopt(await request<TokenPair>("POST", `/teams/${id}/switch`));
+      const me = await request<Me>("GET", "/auth/me");
+      teamId = me.teamId;
+      return me;
+    },
   };
 }

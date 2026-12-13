@@ -2,7 +2,7 @@ import type { StockOverview } from "@dhagabook/shared";
 import { api } from "../lib/client";
 import { useLoad } from "../lib/hooks";
 import { meters, rupees } from "../lib/format";
-import { Async, Card, IconButton, Note, Row, Screen, Txt, go, t } from "../lib/ui";
+import { Async, Card, Note, Row, Screen, Txt, t } from "../lib/ui";
 
 export default function Stock() {
   const load = useLoad(async () => {
@@ -10,7 +10,7 @@ export default function Stock() {
     return { kpis: all.kpis, low: low.items };
   });
   return (
-    <Screen tab="Stock" title="Stock" right={<IconButton glyph="▣" label="Scan" onPress={() => go("/scan")} />}>
+    <Screen title="Stock summary" back="/menu">
       <Async load={load}>{({ kpis, low }) => (
         <>
           <Card>
@@ -23,7 +23,6 @@ export default function Stock() {
               <Row key={i.variantId} first={n === 0} href={`/product/${i.productId}`} title={`${i.designNo} ${i.name}`.trim()} sub={`${i.colour ?? "-"} · ${i.size}`} right={meters(i.onHand)} />
             ))}
           </Card>
-          <Note>Moving stock and counting are done on the web app for now.</Note>
         </>
       )}</Async>
     </Screen>

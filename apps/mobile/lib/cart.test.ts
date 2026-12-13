@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addLine, cartTotals, clearCart, removeLine, setParty } from "./cart";
+import { addLine, cartTotals, clearCart, getCart, removeLine, setParty, startCart } from "./cart";
 
 describe("cart totals", () => {
   it("adds GST and rounds the total", () => {
@@ -15,6 +15,19 @@ describe("cart totals", () => {
     addLine({ variantId: "a", label: "A", taxPct: 5 }, 20, 100);
     removeLine("zzz");
     expect(cartTotals([{ variantId: "a", label: "A", qty: 20, rate: 100, taxPct: 0 }]).total).toBe(2000);
+    clearCart();
+  });
+});
+
+describe("cart kind", () => {
+  it("startCart keeps the cart for the same kind and resets for another", () => {
+    clearCart();
+    setParty({ id: "p", name: "P" });
+    startCart("invoice");
+    expect(getCart().party?.id).toBe("p");
+    startCart("bill");
+    expect(getCart().party).toBeNull();
+    expect(getCart().kind).toBe("bill");
     clearCart();
   });
 });

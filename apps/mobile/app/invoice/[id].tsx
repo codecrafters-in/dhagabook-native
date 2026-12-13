@@ -3,32 +3,45 @@ import { useLocalSearchParams } from "expo-router";
 import { whatsappLink, type SalesDoc } from "@dhagabook/shared";
 import { api } from "../../lib/client";
 import { useLoad } from "../../lib/hooks";
-import { rupees } from "../../lib/format";
-import { Async, Card, Note, Row, Screen, Txt, t } from "../../lib/ui";
+import { docStatus, printUrl } from "../../lib/forms";
+import { inr, rupees, shortDate } from "../../lib/format";
+import { Actions, Async, Badge, Button, Card, Row, Screen, Txt, go, t } from "../../lib/ui";
 
-export default function InvoiceShare() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const load = useLoad(() => api.get<SalesDoc>(`/sales/docs/${id}`), [id]);
+const WEB = process.env.EXPO_PUBLIC_WEB_URL ?? "https://dhagabook-web.vercel.app";
+
+/** One invoice or purchase bill: what it holds, what is due, and ways to share or settle it. */
+export default function InvoiceDetail() {
+  const { id, kind } = useLocalSearchParams<{ id: string; kind?: string }>();
+  const bill = kind === "bill";
+  const load = useLoad(() => api.get<SalesDoc>(bill ? `/purchase/docs/${id}` : `/sales/docs/${id}`), [id, bill]);
   return (
-    <Screen title="Invoice" back="/invoices">
+    <Screen title={bill ? "Purchase bill" : "Invoice"} back={bill ? "/purchase" : "/invoices"}>
       <Async load={load}>{(d) => {
-        const msg = `Invoice ${d.number} from us: ${rupees(d.total)}${d.outstanding > 0 ? `, ${rupees(d.outstanding)} due` : ""}. Thank you.`;
-        const phone = d.partyPhone.replace(/\D/g, "");
+        const st = docStatus(d);
+        const isBill = bill || d.kind === "bill";
+        const msg = `${isBill ? "Bill" : "Invoice"} ${d.number} from us: ${rupees(d.total)}${d.outstanding > 0 ? `, ${rupees(d.outstanding)} due` : ""}. Thank you.`;
         return (
           <>
             <Card>
-              <Txt size={16} weight="700" tone={t.primary}>{d.status === "draft" ? "Draft saved" : "Invoice confirmed"}</Txt>
-              <Txt tone={t.muted}>{d.partyName} · {rupees(d.total)}</Txt>
-              <Txt size={26} weight="700">{rupees(d.total)}</Txt>
-              <Txt size={13} tone={t.muted}>{d.number}</Txt>
+              <Txt size={13} tone={t.muted}>{d.partyName} · {shortDate(d.date, true)}</Txt>
+              <Txt size={28} weight="700">{rupees(d.total)}</Txt>
+              <Txt size={13} tone={t.muted}>{d.number || "Draft"}</Txt>
+              <Badge label={st === "Unpaid" && isBill ? "To pay" : st} tone={st === "Paid" ? "good" : st === "Unpaid" ? "warn" : "muted"} />
+              {st === "Unpaid" ? <Txt size={13} tone={t.pay.text}>{rupees(d.outstanding)} {isBill ? "to pay" : "due"}{d.dueDate ? ` by ${shortDate(d.dueDate)}` : ""}</Txt> : null}
             </Card>
-            <Card title="Share invoice">
-              <Row first title="WhatsApp" sub={phone ? `Send to ${d.partyPhone}` : "No phone on this party"} onPress={() => void Linking.openURL(whatsappLink(d.partyPhone, msg))} />
-              <Row title="Other apps" sub="Email, messages, more" onPress={() => void Share.share({ message: msg })} />
-              <Row title="Print" sub="Not available on mobile yet" />
-              <Row title="Save as PDF" sub="Not available on mobile yet" />
+            {st === "Unpaid" ? <Button label={isBill ? "Pay vendor" : "Record payment"} onPress={() => go(`/payment?${isBill ? "kind=payment&" : ""}partyId=${d.partyId}&againstId=${d.id}&amount=${d.outstanding}`)} /> : null}
+            <Card title="Items">
+              {d.lines.map((l, i) => <Row key={`${l.variantId}-${i}`} first={i === 0} title={l.label} sub={`${inr(l.qty)} × ${rupees(l.rate)}${l.taxPct ? ` · GST ${l.taxPct}%` : ""}`} right={rupees(l.taxable)} />)}
+              <Row title="GST" right={rupees(d.tax)} />
             </Card>
-            <Note>Messages open in your phone's own apps. Automatic WhatsApp sending is not set up.</Note>
+            {d.payments.length > 0 ? <Card title="Payments">{d.payments.map((p, i) => <Row key={p.id} first={i === 0} title={p.number || "Payment"} sub={`${shortDate(p.date)} · ${p.mode}`} right={rupees(p.amount)} />)}</Card> : null}
+            {d.status !== "draft" ? (
+              <Actions>
+                <Button kind="ghost" label="WhatsApp" disabled={!d.partyPhone} onPress={() => void Linking.openURL(whatsappLink(d.partyPhone, msg))} />
+                <Button kind="ghost" label="Share" onPress={() => void Share.share({ message: msg })} />
+                {!isBill ? <Button kind="ghost" label="Print" onPress={() => void Linking.openURL(printUrl(WEB, d.id))} /> : null}
+              </Actions>
+            ) : null}
           </>
         );
       }}</Async>
