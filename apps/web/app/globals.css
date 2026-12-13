@@ -1486,6 +1486,13 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
  .tb.cards.cmp tbody td[data-slot=d]{grid-column:3;grid-row:2}
  .tb.cards.cmp tbody td[data-slot=p]{grid-column:5;grid-row:2;text-align:end}
  .tb.cards.cmp tbody td[data-slot=e]{grid-column:2/-1;grid-row:3}
+ .tb.cards.cmp tbody td[data-slot=u]{grid-column:4;grid-row:2;white-space:normal;line-height:1.15}
+ .tb.cards.cmp tbody td[data-slot=u]::before{display:inline;font-size:inherit;font-weight:inherit;color:inherit;content:attr(data-label) " "}
+ .tb.cards.cmp tbody td[data-slot=u]:empty::before{display:none}
+ .tb.cards.cmp tbody td[data-slot=u].od{color:#B42318;font-weight:600}
+ .tb.cards.cmp tbody td[data-slot=v]{grid-column:2/-1;grid-row:3;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+ .tb.cards.cmp tbody td[data-slot=v]:empty{display:none}
+ .tb.cards.cmp .desk-only{display:none}
  .tb.cards.cmp tbody td[data-slot=x]{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);margin:-1px}
  .tb.cards.cmp tbody td .pill{font-size:12px;padding:2px 8px}
 }
@@ -1691,3 +1698,33 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .th-sort{position:relative}
 .th-sort>span{position:absolute;inset-inline-start:100%;top:50%;transform:translateY(-50%);white-space:pre}
 @media screen and (min-width:701px){.tb td[data-nw],.tb td a.num{white-space:nowrap}.tb td:has(>a:not(.num)){min-width:170px}}
+
+/* phone: item lines in forms are cards with every field in view; the roll-label link comes after Confirm */
+.lbl-phone{display:none}
+@media screen and (max-width:700px){
+ .sl-items .tb.cards tr>td:first-child{padding-inline-end:0}
+ .sl-items .tb.cards td{min-height:44px}
+ .sl-items .tb.cards td:last-child:not([data-label]){justify-content:flex-end}
+ .sl-items .tb.cards td .empty{white-space:normal;text-align:start}
+ .lbl-desk{display:none}.lbl-phone{display:inline-flex;align-self:flex-start;margin-top:4px}
+}
+.show-sm{display:none}
+@media screen and (max-width:700px){.show-sm{display:inline}.tb.cards .cnt-in{min-height:44px;width:130px;font-size:16px}}
+/* phone rows with a third line (RowSlots v): the action buttons move to a fourth line */
+@media screen and (max-width:700px){
+ .tb.cards.cmp tbody tr:has(td[data-slot=v]:not(:empty)) td[data-slot=e]{grid-row:4}
+ .tb.cards.cmp tbody td[data-slot=e] .fu-acts{flex-wrap:nowrap}.tb.cards.cmp tbody td[data-slot=e] .fu-acts>*{flex:1;justify-content:center;text-align:center;padding-inline:8px}
+ .tb.cards.cmp tbody td[data-slot=e]{margin-top:4px}
+}
+.lead-acts{display:flex;gap:8px}.lead-acts .btn{flex:1;min-height:44px;justify-content:center;text-decoration:none}
+.lead-stages{display:flex;flex-wrap:wrap;gap:8px}
+.chipbtn{min-height:44px;padding:0 14px;border:1px solid var(--ctl);border-radius:999px;background:#fff;font:600 13px Inter,system-ui,sans-serif;color:var(--ink);cursor:pointer}
+.chipbtn.on{background:var(--g);border-color:var(--g);color:#fff}
+/* headline money tiles (profit and loss): one per row on a phone so no amount is cut */
+@media screen and (max-width:700px){.kpis.kpis-stack,.kpis.kpis-stack:has(>:nth-child(3):last-child){grid-template-columns:minmax(0,1fr);gap:10px}.kpis-stack .kpi .k-v{font-size:22px;white-space:nowrap}.kpis-stack .kpi .k-n{position:static;width:auto;height:auto;clip:auto;margin:0}}
+/* bulk-action bar: stays in view above the list instead of sitting below it */
+.sel-sticky{position:sticky;top:0;z-index:8}
+@media screen and (max-width:700px){.sel-sticky{gap:8px}.sel-sticky .btn{min-height:44px;flex:1 1 auto}.sel-sticky>span:first-child{flex:1 1 100%}}
+.buy-seg{display:none}
+@media screen and (max-width:700px){.buy-seg{display:flex}.tabbar .tb-i{font-size:10.5px}}
+@media print{.buy-seg{display:none!important}}

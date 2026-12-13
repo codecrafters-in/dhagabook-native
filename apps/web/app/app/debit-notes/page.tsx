@@ -6,7 +6,7 @@ import type { SalesDocItem } from "@dhagabook/shared";
 import { ApiError } from "../../lib/api";
 import { debitNotes } from "../../lib/api-purchase";
 import { downloadCsv } from "../../lib/csv";
-import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, Tbl, SkelRows } from "../../components/ds";
+import { Btn, BuyTabs, Empty, Ico, LinkBtn, PageHead, SearchBox, Tbl, SkelRows } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
 import { CancelDialog } from "../../components/cancel-dialog";
@@ -38,6 +38,7 @@ export default function DebitNotes() {
   };
   return (
     <>
+      <BuyTabs current="dn" />
       <PageHead title="Debit notes" sub="Purchase returns and claims on vendors">
         {s.can("sales", "create") && s.can("purchase", "create") && <LinkBtn href="/app/debit-notes/new" icon="plus">New debit note</LinkBtn>}
       </PageHead>

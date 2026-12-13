@@ -87,7 +87,7 @@ export function PoForm({ edit, copy, prefillDesign }: { edit?: PurchaseOrder; co
           </Card>
           <Card title="Items" className="sl-items">
             <ItemSearch purchase partyId={vendor?.id} inputRef={searchRef} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onPick={(i, byKey) => { add(i); if (byKey) setFocusQty(i.variantId); }} />
-            <Tbl min={560} head={[{ label: "Product" }, { label: "Qty", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]}>
+            <Tbl cards min={560} head={[{ label: "Product" }, { label: "Qty", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]}>
               {lines.length === 0 ? <tr><td colSpan={6}><p className="empty">No items yet. Press Choose products or type in the search box above.</p></td></tr> : lines.map((l) => (
                 <tr key={l.variantId}>
                   <td><span className="cellp"><Swatch hex={l.hex ?? "#DDD0B6"} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l) || l.sku}</small></span></span></td>

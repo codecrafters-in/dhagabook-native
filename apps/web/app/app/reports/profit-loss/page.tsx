@@ -30,7 +30,7 @@ export default function ProfitLossPage() {
           <RSheet company={s.team.name} title="Profit and loss" period={`${longDate(p.from)} to ${longDate(p.to)}${s.team.ch ? ` · Book: ${book === "both" ? "GST and CH" : book.toUpperCase()}` : ""}`} head={[{ label: "Particulars" }, { label: "Amount", right: true }]}
             rows={[["Sales (invoices less credit notes, before GST)", rs(p.sales)], ["Cost of goods sold", `- ${rs(p.cogs)}`], ["Gross profit", rs(p.grossProfit)], ...p.expenses.map((e) => [`Expense: ${e.category}`, `- ${rs(e.amount)}`]), ["Total expenses", `- ${rs(p.expensesTotal)}`]]}
             foot={[p.net >= 0 ? "Net profit" : "Net loss", rs(p.net)]}><p className="rs-note">Cost of goods sold uses each design's current purchase cost, so it is an estimate.</p></RSheet>
-          <div className="rs-hide"><div className="kpis">
+          <div className="rs-hide"><div className="kpis kpis-stack">
             <Kpi tone="blue" label="Sales" value={rs(p.sales)} note="before GST" />
             <Kpi tone="orange" label="Gross profit" value={rs(p.grossProfit)} note={p.sales > 0 ? `${Math.round((p.grossProfit / p.sales) * 100)}% of sales` : "no sales"} />
             <Kpi tone={p.net >= 0 ? "green" : "red"} label={p.net >= 0 ? "Net profit" : "Net loss"} value={rs(Math.abs(p.net))} note="after expenses" />

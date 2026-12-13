@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { LEAD_STAGES, type LeadRow } from "@dhagabook/shared";
+import { LEAD_STAGES, whatsappLink, type LeadRow } from "@dhagabook/shared";
 import { Avatar, Btn, Fab, Card, Chip, Empty, Input, SearchBox, Sel, TabsBar, Tbl, ListSkel } from "../../components/ds";
 import { crm } from "../../lib/ext-api";
 import { parties } from "../../lib/api";
@@ -45,10 +45,10 @@ export function EnquiriesPanel() {
       </XtBar>
       {msg && <p className="muted" role="status">{msg}</p>}
       {!data && !error ? <ListSkel cols={[4,22,14,14,14,12,10]} /> : shown.length === 0 ? <Card><Empty>No leads here yet.{s.can("crm", "create") && <> <Btn kind="secondary" onClick={() => setEdit("new")}>Add a lead</Btn></>}</Empty></Card> : (
-        <Tbl cards compact={{ t: "Name", a: "Stage", s: "Phone", d: "Added" }} min={860} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Phone" }, { label: "Source" }, { label: "Interested in" }, { label: "Owner" }, { label: "Added" }, { label: "Stage" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
+        <Tbl cards compact={{ t: "Name", a: "Stage", s: "Phone", d: "Added", u: "Source", v: "Interested in" }} min={860} head={[{ label: shown.length > 1 ? <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} /> : "", w: 44 }, { label: "Name" }, { label: "Phone" }, { label: "Source" }, { label: "Interested in" }, { label: "Owner" }, { label: "Added" }, { label: "Stage" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
-            <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
-              <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b"><span className="cellp"><Avatar name={r.name} />{r.name}</span></td><td>{r.phone}</td><td>{r.source}</td><td>{r.interest}</td><td>{r.ownerName}</td><td>{dmy(r.createdAt)}</td>
+            <tr key={r.id} className={`clk${sel.has(r.id) ? " sel" : ""}`} onClick={(e) => { if (!s.can("crm", "edit") || (e.target as HTMLElement).closest("a,button,input,select,textarea,label,[role=menu],[role=menuitem],[role=button]")) return; setEdit(r); }}>
+              <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b"><span className="cellp"><Avatar name={r.name} />{r.name}</span></td><td>{r.phone}</td><td>{r.source}</td><td>{r.interest}<span className="sz-inline">{r.ownerName ? `${r.interest ? " · " : ""}${r.ownerName}` : ""}</span></td><td>{r.ownerName}</td><td>{dmy(r.createdAt)}</td>
               <td><Chip tone={TONE[r.stage]}>{LABEL[r.stage]}</Chip></td>
               <td className="r">{(s.can("crm", "edit") || s.can("crm", "delete")) && <RowMenu items={[...(s.can("crm", "edit") && s.can("parties", "create") && r.stage !== "won" && r.stage !== "lost" ? [{ label: "Make customer", onClick: () => void makeCustomer(r) }] : []), ...(s.can("crm", "edit") ? [{ label: "Edit", onClick: () => setEdit(r) }] : []), ...LEAD_STAGES.filter((x) => x !== r.stage).map((x) => ({ label: `Move to ${LABEL[x]}`, onClick: () => void crm.setLead(s.team.id, r.id, { stage: x }).then(reload) })).filter(() => s.can("crm", "edit")), ...(s.can("crm", "delete") ? [{ label: "Delete lead", danger: true, onClick: () => setDel(r) }] : [])]} />}</td>
             </tr>
@@ -68,6 +68,8 @@ function LeadForm({ row, onClose, onSaved }: { row?: LeadRow; onClose: () => voi
   const save = async () => { setBusy(true); setErr(undefined); try { if (row) await crm.setLead(s.team.id, row.id, f); else await crm.addLead(s.team.id, f); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
   return (
     <Modal title={row ? `Edit ${row.name}` : "Add lead"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
+      {row && f.phone.trim() && <div className="lead-acts"><a className="btn secondary" href={`tel:${f.phone.trim()}`}>Call</a><a className="btn secondary" target="_blank" rel="noreferrer" href={whatsappLink(f.phone.trim(), `Hello ${f.name || ""}`.trim())}>WhatsApp</a></div>}
+      {row && <div className="lead-stages" role="group" aria-label="Stage">{LEAD_STAGES.map((x) => <button type="button" key={x} className={`chipbtn${f.stage === x ? " on" : ""}`} aria-pressed={f.stage === x} onClick={() => setF({ ...f, stage: x })}>{LABEL[x]}</button>)}</div>}
       <div className="fgrid">
         <Input label="Name" value={f.name} maxLength={120} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <Input label="Phone" type="tel" value={f.phone} maxLength={20} onChange={(e) => setF({ ...f, phone: e.target.value })} />

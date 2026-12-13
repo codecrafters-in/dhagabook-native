@@ -8,7 +8,7 @@ import { ApiError, parties } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
 import { useDebounced } from "../../../components/use-debounced";
 import { Btn, Card, Chip, Empty, Fab, Ico, Kpi, LinkBtn, PageHead, SearchBox, Sel, Tbl, ListSkel } from "../../../components/ds";
-import { RowMenu, StkBar } from "../../../components/acct-ui";
+import { Modal, RowMenu, StkBar } from "../../../components/acct-ui";
 import { DeleteParty } from "../../../components/delete-party";
 import { BulkDelete } from "../../../components/delete-flow";
 import { useSession } from "../../session";
@@ -29,7 +29,7 @@ export function PartyList({ kind }: { kind: PartyKind }) {
   const pg = usePager(items ?? [], !!next, () => (next ? run(next) : undefined));
   const [sum, setSum] = useState<PartySummary | null>(null), [agents, setAgents] = useState<PartyRow[]>([]);
   const [error, setError] = useState<string>();
-  const [sel, setSel] = useState<string[]>([]), [drop, setDrop] = useState<{ id: string; name: string } | null>(null), [bulk, setBulk] = useState(false);
+  const [sel, setSel] = useState<string[]>([]), [remind, setRemind] = useState<{ i: number } | null>(null), [assign, setAssign] = useState(false), [agentPick, setAgentPick] = useState(""), [bulkMsg, setBulkMsg] = useState<string>(), [bulkBusy, setBulkBusy] = useState(false), [drop, setDrop] = useState<{ id: string; name: string } | null>(null), [bulk, setBulk] = useState(false);
   const ac = useRef<AbortController | null>(null);
   const run = useCallback(async (cursor?: string) => {
     ac.current?.abort(); const a = (ac.current = new AbortController());
@@ -61,6 +61,23 @@ export function PartyList({ kind }: { kind: PartyKind }) {
     : [p.city, p.gstin, p.phone, ""];
   const exp = () => downloadCsv(`${c.title.toLowerCase()}.csv`, [head, ...(items ?? []).map((p) => [p.name, ...csvCells(p)])]);
   const pick = sel.length ? (items ?? []).filter((p) => sel.includes(p.id)) : [];
+  const exportPicked = () => downloadCsv(`${c.title.toLowerCase()}-selected.csv`, [head, ...pick.map((p) => [p.name, ...csvCells(p)])]);
+  /** Customers who owe money and have a phone: the ones a reminder can go to. */
+  const remindable = pick.filter((p) => p.owes > 0 && !!p.phone);
+  async function archivePicked() {
+    setBulkBusy(true); setBulkMsg(undefined);
+    const results = await Promise.allSettled(pick.map((p) => parties.update(s.team.id, p.id, { archived: arch !== "only" })));
+    const ok = results.filter((r) => r.status === "fulfilled").length;
+    setBulkMsg(`${ok} ${arch === "only" ? "restored" : "archived"}${ok < pick.length ? `, ${pick.length - ok} could not be changed` : ""}.`);
+    setBulkBusy(false); setSel([]); void run();
+  }
+  async function assignPicked() {
+    setBulkBusy(true); setBulkMsg(undefined);
+    const results = await Promise.allSettled(pick.map((p) => parties.update(s.team.id, p.id, { agentId: agentPick || null })));
+    const ok = results.filter((r) => r.status === "fulfilled").length;
+    setBulkMsg(`${agentPick ? "Agent assigned to" : "Agent removed from"} ${ok} customer${ok === 1 ? "" : "s"}${ok < pick.length ? `, ${pick.length - ok} could not be changed` : ""}.`);
+    setBulkBusy(false); setAssign(false); setSel([]); void run();
+  }
   return (
     <>
       <PageHead title={c.title} sub={c.sub}>
@@ -83,6 +100,16 @@ export function PartyList({ kind }: { kind: PartyKind }) {
         </div>
         <div className="flex"><Btn kind="secondary" icon="download" onClick={exp}>Export</Btn><button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" /></button></div>
       </StkBar>
+      {bulkMsg && <p className="ok" role="status">{bulkMsg}</p>}
+      {pick.length > 0 && <div className="selbar sel-sticky" role="status" aria-label="Selected rows">
+        <span><b>{pick.length}</b> selected</span>
+        <Btn kind="secondary" icon="download" onClick={exportPicked}>Export selected</Btn>
+        {kind === "customer" && remindable.length > 0 && <Btn kind="secondary" onClick={() => setRemind({ i: 0 })}>Send reminder ({remindable.length})</Btn>}
+        {kind === "customer" && s.can("parties", "edit") && <Btn kind="secondary" onClick={() => { setAgentPick(""); setAssign(true); }}>Assign agent</Btn>}
+        {show && s.can("parties", "edit") && <Btn kind="secondary" busy={bulkBusy} onClick={() => void archivePicked()}>{arch === "only" ? "Restore" : "Archive"}</Btn>}
+        {s.can("parties", "delete") && <Btn kind="secondary" onClick={() => setBulk(true)}>Delete {pick.length} selected</Btn>}
+        <span className="sp" /><button type="button" className="lnk" onClick={() => setSel([])}>Clear</button>
+      </div>}
       {error && <p className="err" role="alert">{error}</p>}
       {!items ? <ListSkel cols={[4,26,16,12,14,14,10]} /> : items.length === 0 ? <Card><Empty>No {c.title.toLowerCase()} found.</Empty></Card> : (
         <Tbl cards sort={srt.sort} onSort={srt.onSort} compact={{ t: head[0]!, a: "Owes you|You owe|Commission due|Trips this month", s: "City", d: "Last bill|Customers", p: "Agent|Terms|Commission|Phone" }} min={760} head={[{ label: <input type="checkbox" aria-label="Select all" checked={sel.length === items.length} onChange={(e) => (e.target.checked ? pg.selectAll((all) => setSel(all.map((p) => p.id))) : setSel([]))} />, w: 44 }, ...head.map((h, i) => ({ label: h, right: i >= rightFrom, sortKey: i === 0 ? "name" : i === 1 && kind !== "transporter" ? "city" : h === c.owed && c.owed ? "owed" : undefined })), { label: "", w: 44 }]}>
@@ -96,7 +123,20 @@ export function PartyList({ kind }: { kind: PartyKind }) {
           ))}
         </Tbl>
       )}
-      {pick.length > 0 && <p className="sub">{pick.length} selected{s.can("parties", "delete") && <> <Btn kind="secondary" onClick={() => setBulk(true)}>Delete {pick.length} selected</Btn></>}</p>}
+      {assign && <Modal title={`Assign an agent to ${pick.length} customer${pick.length === 1 ? "" : "s"}`} onClose={() => setAssign(false)} footer={<><Btn kind="secondary" onClick={() => setAssign(false)}>Cancel</Btn><Btn busy={bulkBusy} onClick={() => void assignPicked()}>Save</Btn></>}>
+        <Sel label="Agent" value={agentPick} onChange={(e) => setAgentPick(e.target.value)}><option value="">No agent (direct)</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
+      </Modal>}
+      {remind && (() => {
+        const r = remindable[remind.i];
+        const msg = r ? `Dear ${r.name}, a gentle reminder: ${rupee(r.owes)} is due. Please arrange the payment. Thank you.` : "";
+        return <Modal title={`Reminders, ${Math.min(remind.i + 1, remindable.length)} of ${remindable.length}`} onClose={() => setRemind(null)} footer={<><Btn kind="secondary" onClick={() => setRemind(null)}>Stop</Btn>{r && <Btn kind="secondary" onClick={() => setRemind({ i: remind.i + 1 })}>Skip</Btn>}</>}>
+          {!r ? <><p style={{ margin: 0 }}>All done. {remindable.length} reminder{remindable.length === 1 ? "" : "s"} opened.</p><Btn onClick={() => setRemind(null)}>Close</Btn></> : <>
+            <p style={{ margin: 0 }}><b>{r.name}</b>, {r.phone}</p>
+            <p className="hint" style={{ margin: "6px 0" }}>{msg}</p>
+            <a className="btn" target="_blank" rel="noreferrer" href={whatsappLink(r.phone, msg)} onClick={() => setRemind({ i: remind.i + 1 })}>Open WhatsApp and go to next</a>
+          </>}
+        </Modal>;
+      })()}
       {drop && <DeleteParty tid={s.team.id} id={drop.id} name={drop.name} onClose={() => setDrop(null)} onDone={() => { setDrop(null); void run(); }} />}
       {bulk && <BulkDelete title={`Delete ${pick.length} ${pick.length === 1 ? c.one : c.title.toLowerCase()}?`} noun={c.one} items={pick.map((p) => ({ id: p.id, name: p.name }))} check={async (id) => (await parties.deleteCheck(s.team.id, id)).blockers} remove={(id) => parties.remove(s.team.id, id)} hint="Those with documents, balances or open orders are left alone." onClose={() => setBulk(false)} onDone={() => { setSel([]); void run(); }} />}
       {pg.node}

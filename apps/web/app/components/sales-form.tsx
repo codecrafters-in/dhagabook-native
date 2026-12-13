@@ -260,7 +260,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
     <Card title="Items" className="sl-items">
       <ItemSearch partyId={party?.id} purchase={isBill} inputRef={searchRef} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onPick={(i, byKey) => { add(i); if (byKey) setFocusQty(i.variantId); }} />
       <Tbl cards min={isBill ? 520 : 560} head={head}>
-        {lines.length === 0 ? <tr><td colSpan={head.length}><p className="empty">No items yet. Press Browse products or type in the search box above.</p></td></tr> : lines.map((l) => (
+        {lines.length === 0 ? <tr><td colSpan={head.length}><p className="empty">No items yet. Press Choose products or type in the search box above.</p></td></tr> : lines.map((l) => (
           <tr key={l.variantId}>
             <td><span className="cellp"><Thumb src={l.thumbUrl ?? null} hex={l.hex} name={l.colour} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l)}</small>{!isBill && l.stock != null && l.qty > l.stock && <small className="err">Only {l.stock} in stock</small>}{!isBill && !!l.committed && <small className="muted">{l.committed} promised to open orders</small>}{l.stock != null && !isBill && <StockPill variantId={l.variantId} label={`${l.name} ${l.colour} ${l.size}`} stock={l.stock} onChange={(n) => patch(l.variantId, { stock: n })} />}</span></span></td>
             <td className="r"><QtyInput className="q" data-q={l.variantId} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} aria-label={`Quantity of ${l.name} ${l.colour}`} value={l.qty} onChange={(qty) => patch(l.variantId, { qty })} /></td>
@@ -276,7 +276,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
       <div className="sl-bar">
         <Btn icon="layers" onClick={() => setBrowse(true)}>Choose products</Btn>
         <Btn kind="secondary" icon="layers" onClick={() => setBundles(true)}>Add from bundle</Btn>
-        {isBill && <Link className="btn ghost" href="/app/barcode-labels">Print labels for these rolls</Link>}
+        {isBill && <Link className="btn ghost lbl-desk" href="/app/barcode-labels">Print labels for these rolls</Link>}
       </div>
       {overStock > 0 && <p className="err" role="status">Some quantities are more than the stock on hand.</p>}
       {book === "gst" && (kind === "invoice" || isBill) && <div className="charges" style={{ margin: "8px 0", display: "grid", gap: 6 }}>
@@ -412,6 +412,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
         </Modal>)}
       {browse && <ItemBrowser partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={(i, n) => setLines((l) => (n <= 0 ? l.filter((x) => x.variantId !== i.variantId) : l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: n } : x)) : [...l, { ...fromItem(i), qty: n }]))} onClose={() => setBrowse(false)} />}
       {bundles && <BundleDialog onClose={() => setBundles(false)} onPick={(b, n) => void addBundle(b, n)} />}
+      {isBill && <Link className="btn ghost lbl-phone" href="/app/barcode-labels">Print labels for these rolls</Link>}
     </>
   );
 }

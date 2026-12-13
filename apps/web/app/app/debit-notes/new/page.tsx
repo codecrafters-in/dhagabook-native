@@ -60,7 +60,7 @@ function Form() {
       <Card title="Items returned" sub={bill ? `${bill.number} · ${bill.partyName}` : undefined}>
         {!bill ? <Empty>Choose a bill above to pick the items.</Empty> : (
           <div style={{ marginTop: 12 }}>
-            <Tbl min={560} head={[{ label: "Item" }, { label: `Billed${un(bill)}`, right: true }, { label: `Can return${un(bill)}`, right: true }, { label: `Return${un(bill)}`, right: true }]}>
+            <Tbl cards min={560} head={[{ label: "Item" }, { label: `Billed${un(bill)}`, right: true }, { label: `Can return${un(bill)}`, right: true }, { label: `Return${un(bill)}`, right: true }]}>
               {bill.lines.map((l) => (
                 <tr key={l.variantId}><td>{l.label}</td><td className="r">{l.qty}</td><td className="r">{left(l)}</td>
                   <td className="r po-lines"><input className="q" aria-label={`Return quantity of ${l.sku}`} type="number" min={0} step="any" inputMode="decimal" max={left(l)} disabled={left(l) === 0} value={qty[l.variantId] ?? 0} onChange={(e) => setQty({ ...qty, [l.variantId]: Math.min(left(l), Math.max(0, roundQty(Number(e.target.value) || 0))) })} /></td></tr>))}
@@ -70,6 +70,7 @@ function Form() {
         )}
       </Card>
       {error && <p className="err" role="alert">{error}</p>}
+      {(!bill || lines.length === 0 || reason.trim().length < 3) && <p className="sub" role="status" style={{ textAlign: "end", margin: 0 }}>{!bill ? "Choose a bill to continue." : lines.length === 0 ? "Enter a return quantity for at least one item." : "Write the reason (at least 3 characters)."}</p>}
       <div className="ph-a" style={{ justifyContent: "flex-end" }}><Btn type="submit" busy={busy} disabled={!bill || lines.length === 0 || reason.trim().length < 3}>Create debit note</Btn></div>
     </form>
   );

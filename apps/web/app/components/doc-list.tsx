@@ -18,7 +18,7 @@ export interface ListCfg {
   newLabel?: string; newHref?: string; extra?: ReactNode;
   tabs?: { id: string; label: string; f?: Partial<DocFilter>; drafts?: boolean }[];
   who: "customer" | "vendor"; agents?: boolean; status?: { id: string; label: string; f?: Partial<DocFilter> }[]; allStatus?: string;
-  head: { label: string; right?: boolean }[]; csv: string[];
+  head: { label: string; right?: boolean }[]; csv: string[]; /** Extra phone-card slots (RowSlots u and v) for columns this list wants visible. */ slots?: { u?: string; v?: string };
   cells: (d: SalesDocItem) => ReactNode; csvRow: (d: SalesDocItem) => (string | number)[];
   kpis?: ReactNode; canCreate: boolean;
 }
@@ -96,7 +96,7 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
   };
   const cols = cfg.head.length + 2;
   const nFil = [period !== "month" && !cfg.tabs?.find((x) => x.id === tab)?.drafts, party !== "all", agent !== "all", status !== "all"].filter(Boolean).length;
-  const slots = { t: "Customer|Vendor|Party", a: "Amount|Total", s: cfg.head[0]!.label, d: "Date", p: "Payment|Status" };
+  const slots = { t: "Customer|Vendor|Party", a: "Amount|Total", s: cfg.head[0]!.label, d: "Date", p: "Payment|Status", ...cfg.slots };
   const draftsTab = !!cfg.tabs?.find((x) => x.id === tab)?.drafts;
   const mod = cfg.who === "vendor" ? "purchase" : "sales";
   // Documents that are already cancelled have nothing left to cancel.

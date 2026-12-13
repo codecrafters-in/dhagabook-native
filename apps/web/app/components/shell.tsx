@@ -105,6 +105,7 @@ export function BottomNav({ path, session, onMore, moreOpen }: { path: string; s
     { href: "/app", label: "Home", icon: "home" },
     { href: "/app/sales-docs?type=invoice", label: "Sales", icon: "receipt", mod: "sales", also: ["/app/sales-docs", "/app/quotations", "/app/sales-orders", "/app/invoices", "/app/challans", "/app/credit-notes", "/app/pos"] },
     { href: "/app/customers", label: "Parties", icon: "users", mod: "parties", also: ["/app/vendors", "/app/parties", "/app/agents"] },
+    { href: "/app/purchase-orders", label: "Buy", icon: "cart", mod: "purchase", also: ["/app/vendor-bills", "/app/debit-notes", "/app/purchase-orders"] },
     { href: "/app/products", label: "Items", icon: "box", mod: "products", also: ["/app/stock", "/app/transfers", "/app/stock-count"] },
   ];
   const shown = tabs.filter((t) => !t.mod || session.can(t.mod, "view"));

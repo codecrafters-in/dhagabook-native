@@ -6,7 +6,7 @@ import type { PurchaseOrderItem } from "@dhagabook/shared";
 import { ApiError } from "../../lib/api";
 import { purchaseOrders } from "../../lib/api-purchase";
 import { downloadCsv } from "../../lib/csv";
-import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, TabsBar, Tbl, SkelRows } from "../../components/ds";
+import { Btn, BuyTabs, Empty, Ico, LinkBtn, PageHead, SearchBox, TabsBar, Tbl, SkelRows } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
 import { BulkDelete } from "../../components/delete-flow";
@@ -49,6 +49,7 @@ export default function PurchaseOrders() {
 
   return (
     <>
+      <BuyTabs current="po" />
       <PageHead title="Purchase orders" sub="Orders placed with vendors">
         {s.can("purchase", "create") && <LinkBtn href="/app/purchase-orders/new" icon="plus">New order</LinkBtn>}
       </PageHead>

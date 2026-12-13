@@ -41,7 +41,7 @@ export function Taxes() {
       </PageHead>
       {m.error && <p className="set-err" role="alert">{m.error}</p>}
       <Card>
-        <Tbl head={[{ label: "Name" }, { label: "Rate" }, { label: "Split" }, { label: "Used on" }, { label: "Status" }, { label: "" }]} min={620}>
+        <Tbl cards head={[{ label: "Name" }, { label: "Rate" }, { label: "Split" }, { label: "Used on" }, { label: "Status" }, { label: "" }]} min={620}>
           {!m.items && !m.error && <SkelRows cols={6} rows={6} />}
           {(m.items ?? []).map((t) => (
             <tr key={t.id}><td className="b">{t.name}</td><td>{Number(t.rate)}%</td><td>{split(Number(t.rate))}</td><td>{m.usage[t.id] ?? 0} products</td><td><Chip tone="green">Active</Chip></td>

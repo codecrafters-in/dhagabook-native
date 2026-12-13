@@ -90,6 +90,12 @@ export function TabsBar({ items, value, onChange }: { items: { id: string; label
   return <div className="tabsbar" role="tablist">{items.map((i) => <button type="button" role="tab" key={i.id} aria-selected={value === i.id} onClick={() => onChange(i.id)}>{i.label}</button>)}</div>;
 }
 
+/** Phone only: the Buy tab's three lists side by side (the bottom bar has one Buy tab for all of them). */
+export function BuyTabs({ current }: { current: "po" | "bill" | "dn" }) {
+  const t = [["po", "Purchase orders", "/app/purchase-orders"], ["bill", "Vendor bills", "/app/vendor-bills"], ["dn", "Debit notes", "/app/debit-notes"]] as const;
+  return <nav className="tabsbar buy-seg" aria-label="Buying">{t.map(([k, l, h]) => <Link key={k} href={h} aria-current={current === k ? "page" : undefined}>{l}</Link>)}</nav>;
+}
+
 /** A click anywhere on a row (not on a button, field or its own link) opens the row's main link. */
 function openRow(e: React.MouseEvent<HTMLTableSectionElement>, go: (href: string) => void) {
   const t = e.target as HTMLElement;
@@ -99,8 +105,8 @@ function openRow(e: React.MouseEvent<HTMLTableSectionElement>, go: (href: string
   if (!a || a.target === "_blank" || (e.metaKey || e.ctrlKey)) return;
   go(a.getAttribute("href")!);
 }
-/** Phone rows: which column goes where. t = title (top left), a = amount (top right), s = sub line start (number), d = date, p = status pill. Other columns stay in the page for screen readers but are not drawn. */
-export type RowSlots = Partial<Record<"t" | "a" | "s" | "d" | "p", string>>;
+/** Phone rows: which column goes where. t = title (top left), a = amount (top right), s = sub line start (number), d = date, p = status pill, u = extra detail beside the date (shown with its column name, e.g. "Due 11 Jan"), v = a full third line. Other columns stay in the page for screen readers but are not drawn. */
+export type RowSlots = Partial<Record<"t" | "a" | "s" | "d" | "p" | "u" | "v", string>>;
 export interface SortState { key: string; dir: "asc" | "desc" }
 /** `sortKey` on a heading turns it into a button; `sort` and `onSort` carry the choice. A second click flips the direction. */
 export function Tbl({ head, children, min = 640, foot, cards, compact, sort, onSort }: { head: { label: ReactNode; right?: boolean; w?: number; sortKey?: string }[]; children: ReactNode; min?: number; foot?: ReactNode; cards?: boolean; compact?: RowSlots; sort?: SortState | null; onSort?: (key: string) => void }) {

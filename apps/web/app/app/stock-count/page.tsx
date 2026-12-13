@@ -79,7 +79,7 @@ export default function StockCount() {
           {edit ? <div className="flex"><Sel label="Godown" value={g} onChange={(e) => setG(e.target.value)}>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}{list.some((c) => c.status === "open" && c.godownId === x.id) ? " (count open)" : ""}</option>)}</Sel><Btn busy={busy} disabled={!g} onClick={start}>{list.some((c) => c.status === "open" && c.godownId === g) ? "Continue count" : "Start count"}</Btn></div> : <Empty>You can view counts but not start one.</Empty>}
         </Card>
         <Card title="Counts">
-          {list.length === 0 ? <Empty>No counts yet.</Empty> : <Tbl min={520} head={[{ label: "Count" }, { label: "Godown" }, { label: "Started" }, { label: "Counted", right: true }, { label: "Status" }, { label: "" }]}>
+          {list.length === 0 ? <Empty>No counts yet.</Empty> : <Tbl cards min={520} head={[{ label: "Count" }, { label: "Godown" }, { label: "Started" }, { label: "Counted", right: true }, { label: "Status" }, { label: "" }]}>
             {list.map((c) => <tr key={c.id}><td className="b">{c.number}</td><td>{c.godown}</td><td>{c.createdAt.slice(0, 10).split("-").reverse().join("/")}</td><td className="r">{c.counted} of {c.total}</td><td><Chip tone={c.status === "open" ? "yellow" : c.status === "posted" ? "green" : "grey"}>{c.status === "open" ? "Open" : c.status === "posted" ? "Applied" : "Discarded"}</Chip></td><td className="r"><Btn kind="secondary" onClick={() => void openCount(c.id)}>{c.status === "open" ? "Continue" : "View"}</Btn></td></tr>)}
           </Tbl>}
         </Card>
@@ -96,9 +96,9 @@ export default function StockCount() {
               <div className="flex">
                 <label className="searchbox"><Ico n="scan" size={18} /><input aria-label="Scan or type" placeholder="Scan or type a roll number or item" value={scan} onChange={(e) => setScan(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter" && scan.trim() && edit) { e.preventDefault(); void scanCode(scan.trim()); setScan(""); } }} /></label>
-                <Btn kind="secondary" icon="phone" onClick={() => document.querySelector<HTMLInputElement>("input[aria-label='Scan or type']")?.focus()}>Open scanner on phone</Btn>
+                <Btn kind="secondary" icon="phone" onClick={() => document.querySelector<HTMLInputElement>("input[aria-label='Scan or type']")?.focus()}><span className="hide-sm">Open scanner on phone</span><span className="show-sm">Scan a roll</span></Btn>
               </div>
-              <Tbl min={640} head={[{ label: "Item" }, { label: "Roll or lot" }, { label: `System${un}`, right: true }, { label: `Counted${un}`, right: true }, { label: "Difference", right: true }]}>
+              <Tbl cards min={640} head={[{ label: "Item" }, { label: "Roll or lot" }, { label: `System${un}`, right: true }, { label: `Counted${un}`, right: true }, { label: "Difference", right: true }]}>
                 {shown.length === 0 ? <tr><td colSpan={5}><Empty>{lines.length ? "Nothing matches." : "No stock in this godown to count."}</Empty></td></tr> : shown.map((l) => {
                   const d = diffOf(l);
                   return (
@@ -119,7 +119,7 @@ export default function StockCount() {
       {cnt && review && (
         <Modal title="Review before applying" wide onClose={() => setReview(false)} footer={<><Btn kind="secondary" onClick={() => setReview(false)}>Back to counting</Btn><Btn icon="check" busy={busy} disabled={stat.diff === 0} onClick={apply}>Confirm and change the stock</Btn></>}>
           <p className="sub" style={{ margin: 0 }}>These items will be changed in {cnt.godown}. Items you did not count are left as they are.</p>
-          <Tbl min={520} head={[{ label: "Item" }, { label: "System", right: true }, { label: "Counted", right: true }, { label: "Difference", right: true }]}>
+          <Tbl cards min={520} head={[{ label: "Item" }, { label: "System", right: true }, { label: "Counted", right: true }, { label: "Difference", right: true }]}>
             {lines.filter((l) => l.counted !== null && l.counted !== l.system).length === 0 ? <tr><td colSpan={4}><Empty>Nothing differs. Nothing will change.</Empty></td></tr> : lines.filter((l) => l.counted !== null && l.counted !== l.system).map((l) => { const d = l.counted! - l.system; return (
               <tr key={l.variantId}><td className="b">{label(l)}</td><td className="r">{qty(l.system)}</td><td className="r">{qty(l.counted!)}</td><td className={`r ${d > 0 ? "cnt-diff-up" : "cnt-diff-dn"}`}>{d > 0 ? "+" : ""}{qty(d)}{l.unit ? ` ${l.unit}` : ""}</td></tr>); })}
           </Tbl>

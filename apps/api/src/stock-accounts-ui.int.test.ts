@@ -34,6 +34,7 @@ describe("stock screens", () => {
     const r = (await get<StockOverview>("/stock/overview")).body;
     expect(r.kpis).toMatchObject({ stockValue: 1000, totalOnHand: 100, designs: 1, belowAlert: 1 });
     expect(r.items[0]).toMatchObject({ onHand: 100, promised: 0, free: 100, alertBelow: 150, low: true });
+    expect(r.items[0]!.byGodown).toEqual([{ godown: expect.any(String), qty: 100 }]);
     expect((await get<StockOverview>("/stock/overview?below=1")).body.items).toHaveLength(1);
   });
   it("a transfer on the way leaves the source at once and arrives when received", async () => {

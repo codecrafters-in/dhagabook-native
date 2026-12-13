@@ -52,7 +52,7 @@ function FollowupsView() {
         <ExportPrint onExport={() => exportRows("follow-ups.csv", ["When", "Party", "About", "Owner"], shown.map((r) => [r.dueAt, r.partyName, r.about, r.ownerName]))} />
       </div>
       {!data && !error ? <ListSkel cols={[4,14,22,26,14,8,8]} /> : shown.length === 0 ? <Card><Empty>Nothing due here.</Empty></Card> : (
-        <Tbl cards min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "When" }, { label: "Party" }, { label: "About" }, { label: "Owner" }, { label: <span className="sr">Call</span> }, { label: <span className="sr">Actions</span>, w: 56 }]}>
+        <Tbl cards compact={{ t: "Party", s: "When", u: "Owner", v: "About" }} min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "When" }, { label: "Party" }, { label: "About" }, { label: "Owner" }, { label: <span className="sr">Call</span> }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b">{when(r.dueAt)}</td><td>{r.partyName}</td><td>{r.about}</td><td>{r.ownerName}</td>
@@ -142,7 +142,7 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
       </div>
       {picked.size > 0 && <div className="selbar" role="status"><span><b>{picked.size}</b> selected</span><Btn onClick={() => setQueue([...picked])}>Send WhatsApp reminder to {picked.size}</Btn><Btn kind="secondary" onClick={() => setPicked(new Set())}>Clear</Btn></div>}
       {rows.length === 0 ? <Card>{dues.data ? <Empty>No overdue payments. Nothing to chase.</Empty> : <SkelBlock lines={5} />}</Card> : (
-        <Tbl cards min={900} head={[{ label: <input type="checkbox" aria-label="Select all" checked={picked.size > 0 && picked.size === rows.filter((r) => phones[r.partyId]).length} onChange={(e) => setPicked(e.target.checked ? new Set(rows.filter((r) => phones[r.partyId]).map((r) => r.partyId)) : new Set())} />, w: 44 }, { label: "Customer" }, { label: "Overdue", right: true }, { label: "Oldest" }, { label: "Level" }, { label: "Last contact" }, { label: "Next action" }, { label: <span className="sr">Actions</span> }]}>
+        <Tbl cards compact={{ t: "Customer", a: "Overdue", s: "Oldest", p: "Next action", v: "Last contact" }} min={900} head={[{ label: <input type="checkbox" aria-label="Select all" checked={picked.size > 0 && picked.size === rows.filter((r) => phones[r.partyId]).length} onChange={(e) => setPicked(e.target.checked ? new Set(rows.filter((r) => phones[r.partyId]).map((r) => r.partyId)) : new Set())} />, w: 44 }, { label: "Customer" }, { label: "Overdue", right: true }, { label: "Oldest" }, { label: "Level" }, { label: "Last contact" }, { label: "Next action" }, { label: <span className="sr">Actions</span> }]}>
           {rows.map((r) => (
             <tr key={r.partyId}>
               <td><input type="checkbox" aria-label={`Select ${r.name}`} disabled={!phones[r.partyId]} checked={picked.has(r.partyId)} onChange={(e) => setPicked((o) => { const n = new Set(o); if (e.target.checked) n.add(r.partyId); else n.delete(r.partyId); return n; })} /></td>
