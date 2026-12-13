@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { AttachmentsController } from "./attachments/attachments.controller";
 import { AuditController, AuditService } from "./audit/audit.service";
 import { AuthController } from "./auth/auth.controller";
 import { AuthGuard } from "./auth/auth.guard";
@@ -40,6 +41,8 @@ import { HrController, PublicPunchController } from "./hr/hr.controller";
 import { HrService } from "./hr/hr.service";
 import { CrmController } from "./crm/crm.controller";
 import { CrmService } from "./crm/crm.service";
+import { ChallansController } from "./challans/challans.controller";
+import { ChallansService } from "./challans/challans.service";
 import { CommissionController } from "./commission/commission.controller";
 import { CommissionService } from "./commission/commission.service";
 import { WhatsappController } from "./whatsapp/whatsapp.controller";
@@ -56,11 +59,16 @@ import { devMailboxOn } from "./common/env";
 import { WhatsappWebhookService } from "./whatsapp/webhook.service";
 
 @Module({
-  controllers: [WhatsappController, WhatsappWebhookController, WhatsappCronController, HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController, SalesController, PaymentsController, AuditController, ReportsController, PurchaseOrdersController, GstController, ProductionController, HrController, PublicPunchController, CrmController, CommissionController],
+  controllers: [ChallansController, WhatsappController, WhatsappWebhookController, WhatsappCronController, HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController, SalesController, PaymentsController, AuditController, ReportsController, PurchaseOrdersController, GstController, ProductionController, HrController, PublicPunchController, CrmController, CommissionController, AttachmentsController],
   providers: [
     { provide: CONFIG, useFactory: () => loadConfig() },
-    { provide: MAILER, inject: [Db], useFactory: (db: Db) => (process.env.RESEND_API_KEY && process.env.MAIL_FROM ? new ResendMailer(process.env.RESEND_API_KEY, process.env.MAIL_FROM) : devMailboxOn() ? new DbMailer(db) : new ConsoleMailer()) },
-    Db, WhatsappService, WhatsappInboxService, WhatsappTemplatesService, WhatsappHealthService, WhatsappLogService, WhatsappBroadcastService, WhatsappAutomationService, WhatsappWebhookService, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, UsersService, ProductsService, PricelistsService, PartiesService, StockService, SalesService, PaymentsService, AuditService, ReportsService, PurchaseOrdersService, ReportsGstService, GstDocsService, ProductionService, HrService, CrmService, CommissionService,
+    { provide: MAILER, inject: [Db], useFactory: (db: Db) => {
+      if (process.env.RESEND_API_KEY && process.env.MAIL_FROM) return new ResendMailer(process.env.RESEND_API_KEY, process.env.MAIL_FROM);
+      // A live server that cannot send mail would silently lose every sign-up code and password reset: refuse to start unless that was chosen on purpose.
+      if (process.env.NODE_ENV === "production" && !devMailboxOn() && process.env.ALLOW_NO_MAIL !== "1") throw new Error("No mail provider is configured: set RESEND_API_KEY and MAIL_FROM (or ALLOW_NO_MAIL=1 to start without email).");
+      return devMailboxOn() ? new DbMailer(db) : new ConsoleMailer();
+    } },
+    Db, ChallansService, WhatsappService, WhatsappInboxService, WhatsappTemplatesService, WhatsappHealthService, WhatsappLogService, WhatsappBroadcastService, WhatsappAutomationService, WhatsappWebhookService, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, UsersService, ProductsService, PricelistsService, PartiesService, StockService, SalesService, PaymentsService, AuditService, ReportsService, PurchaseOrdersService, ReportsGstService, GstDocsService, ProductionService, HrService, CrmService, CommissionService,
   ],
 })
 export class AppModule {}

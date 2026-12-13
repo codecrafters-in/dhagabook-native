@@ -1,9 +1,9 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLeaveGuard } from "../../../lib/leave-guard";
 import { GST_STATES, GSTIN_MESSAGES, PARTY_KINDS, gstinProblem, type PartyDetail, type PartyKind, type PartyRow } from "@dhagabook/shared";
-import { ApiError, catalog, parties } from "../../../lib/api";
+import { ApiError, catalog, parties, settings } from "../../../lib/api";
 import { Btn, Card, Input, LinkBtn, PageHead, Sel } from "../../../components/ds";
 import { useSession } from "../../session";
 import { commission } from "../../../lib/commission-api";
@@ -17,15 +17,17 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
   const s = useSession(), r = useRouter();
   const [kinds, setKinds] = useState<PartyKind[]>([firstKind ?? "customer"]);
   const [f, setF] = useState({ name: "", gstin: "", pan: "", contactPerson: "", phone: "", email: "", address: "", city: "", stateCode: "", pincode: "", delivery: "same", deliveryAddress: "",
-    creditDays: "30", creditLimit: "", pricelistId: "", agentId: "", opening: "", openingType: "receivable", bankAccountName: "", bankAccountNo: "", bankIfsc: "", commissionRate: "", commissionBasis: "payment", notes: "" });
+    creditDays: "30", creditLimit: "", pricelistId: "", agentId: "", transporterId: "", godownId: "", opening: "", openingType: "receivable", bankAccountName: "", bankAccountNo: "", bankIfsc: "", commissionRate: "", commissionBasis: "payment", notes: "" });
   const [rules, setRules] = useState<DraftRule[]>([]), [saved, setSaved] = useState<DraftRule[]>([]);
   const [extra, setExtra] = useState<{ label: string; value: string }[]>([{ label: "Market or shop no", value: "" }]);
-  const [lists, setLists] = useState<{ id: string; name: string }[]>([]), [agents, setAgents] = useState<PartyRow[]>([]);
+  const [lists, setLists] = useState<{ id: string; name: string }[]>([]), [agents, setAgents] = useState<PartyRow[]>([]), [trans, setTrans] = useState<PartyRow[]>([]);
   const [error, setError] = useState<string>(), [dup, setDup] = useState<string>(), [busy, setBusy] = useState(false);
   useLeaveGuard(!id && f.name.trim() !== "");
+  const [gdns, setGdns] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { void settings.masters(s.team.id, "godowns").then(setGdns, () => undefined); }, [s.team.id]);
   const [settled, setSettled] = useState(0); // already received (or paid) against the opening balance
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
-  useEffect(() => { void catalog.pricelists(s.team.id).then(setLists, () => undefined); void parties.list(s.team.id, { kind: "agent" }).then((p) => setAgents(p.items), () => undefined); }, [s.team.id]);
+  useEffect(() => { void catalog.pricelists(s.team.id).then(setLists, () => undefined); void parties.list(s.team.id, { kind: "agent" }).then((p) => setAgents(p.items), () => undefined); void parties.list(s.team.id, { kind: "transporter" }).then((p) => setTrans(p.items), () => undefined); }, [s.team.id]);
   useEffect(() => {
     if (!id) return;
     void parties.get(s.team.id, id).then((p: PartyDetail) => {
@@ -34,7 +36,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
       setSettled(open?.settled ?? 0);
       setOpenOrig({ opening: open ? String(open.amount) : "", openingType: open?.type ?? "receivable" });
       setF({ name: p.name, gstin: p.gstin, pan: p.pan, contactPerson: p.contactPerson, phone: p.phone, email: p.email, address: p.address, city: p.city, stateCode: p.stateCode ?? "", pincode: p.pincode, delivery: p.deliveryAddress ? "other" : "same", deliveryAddress: p.deliveryAddress,
-        creditDays: String(p.creditDays), creditLimit: p.creditLimit ? String(p.creditLimit) : "", pricelistId: p.pricelistId ?? "", agentId: p.agentId ?? "", opening: open ? String(open.amount) : "", openingType: open?.type ?? "receivable",
+        creditDays: String(p.creditDays), creditLimit: p.creditLimit ? String(p.creditLimit) : "", pricelistId: p.pricelistId ?? "", agentId: p.agentId ?? "", transporterId: p.transporterId ?? "", godownId: p.godownId ?? "", opening: open ? String(open.amount) : "", openingType: open?.type ?? "receivable",
         bankAccountName: p.bankAccountName, bankAccountNo: p.bankAccountNo, bankIfsc: p.bankIfsc, commissionRate: p.commissionRate ? String(p.commissionRate) : "", commissionBasis: p.commissionBasis, notes: p.notes });
       if (p.extra.length) setExtra(p.extra);
     }, (e) => setError(e instanceof ApiError ? e.message : "Could not load."));
@@ -49,6 +51,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
   useEffect(() => { if (g.length === 15 && !gErr) setF((x) => (x.stateCode === g.slice(0, 2) && x.pan === g.slice(2, 12) ? x : { ...x, stateCode: g.slice(0, 2), pan: g.slice(2, 12) })); }, [g, gErr]);
   const [openOrig, setOpenOrig] = useState({ opening: "", openingType: "receivable" });
   useEffect(() => { if (!id && firstKind === "vendor") setF((x) => ({ ...x, openingType: "payable" })); }, [id, firstKind]);
+  const again = useRef(false);
   async function save(force = false) {
     if (f.opening.trim().startsWith("-")) return setError("The opening balance cannot be negative. Choose \"They owe me\" or \"I owe them\" instead.");
     const ph = f.phone.replace(/\D/g, "");
@@ -56,7 +59,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
     setBusy(true); setError(undefined); setDup(undefined);
     const body = {
       name: f.name.trim(), kinds, phone: f.phone, email: f.email, gstin: g, pan: f.pan.toUpperCase(), contactPerson: f.contactPerson, address: f.address, city: f.city, stateCode: f.stateCode || null, pincode: f.pincode,
-      deliveryAddress: f.delivery === "same" ? "" : f.deliveryAddress, creditDays: Number(f.creditDays) || 0, creditLimit: num(f.creditLimit), pricelistId: f.pricelistId || null, agentId: f.agentId || null,
+      deliveryAddress: f.delivery === "same" ? "" : f.deliveryAddress, creditDays: Number(f.creditDays) || 0, creditLimit: num(f.creditLimit), pricelistId: f.pricelistId || null, agentId: f.agentId || null, transporterId: f.transporterId || null, godownId: f.godownId || null,
       bankAccountName: f.bankAccountName, bankAccountNo: f.bankAccountNo, bankIfsc: f.bankIfsc.toUpperCase(), commissionRate: num(f.commissionRate), commissionBasis: "payment" as const,
       extra: extra.filter((x) => x.label.trim()), notes: f.notes, opening: !id || f.opening !== openOrig.opening || f.openingType !== openOrig.openingType ? { amount: num(f.opening), type: f.openingType as "receivable", book: "gst" as const } : undefined, force,
     };
@@ -66,6 +69,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
         for (const o of saved) if (o.id && !rules.some((x) => x.scope === o.scope && x.targetId === o.targetId)) await commission.deleteRule(s.team.id, o.id);
         for (const x of rules) { const o = saved.find((y) => y.scope === x.scope && y.targetId === x.targetId); if (!o || o.rate !== x.rate) await commission.setRule(s.team.id, p.id, { scope: x.scope, targetId: x.targetId, rate: x.rate }); }
       }
+      if (again.current && !id) { window.location.assign(`${window.location.pathname}${window.location.search}`); return; }
       r.push(kinds.includes("agent") ? `/app/agents/${p.id}` : `/app/parties/${p.id}`);
     }
     catch (e) { if (e instanceof ApiError && e.status === 409 && /phone number|already exists/.test(e.message)) setDup(e.message); else setError(e instanceof ApiError ? e.message : "Could not reach the server."); }
@@ -76,7 +80,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
   return (
     <form onSubmit={(e) => { e.preventDefault(); void save(); }} style={{ display: "contents" }}>
       <PageHead title={id ? "Edit party" : "Add party"} sub="One form for customers, vendors, agents and transporters" crumbs={[{ href: "/app/customers", label: "Parties" }, { label: id ? "Edit" : "New" }]}>
-        <LinkBtn kind="secondary" href={back}>Cancel</LinkBtn><Btn type="submit" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr}>Save party</Btn>
+        <LinkBtn kind="secondary" href={back}>Cancel</LinkBtn>{!id && <Btn type="submit" kind="secondary" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = true; }}>Save and add another</Btn>}<Btn type="submit" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = false; }}>Save party</Btn>
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}
       {dup && <Card><p style={{ margin: 0 }} role="alert">{dup}</p><div><Btn kind="secondary" onClick={() => void save(true)}>Save anyway</Btn></div></Card>}
@@ -114,6 +118,8 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
               <Input label="Credit limit" inputMode="numeric" value={f.creditLimit} onChange={set("creditLimit")} placeholder="₹5,00,000" />
               <Sel label="Price list" value={f.pricelistId} onChange={set("pricelistId")}><option value="">None</option>{lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Sel>
               <Sel label="Agent" value={f.agentId} onChange={set("agentId")}><option value="">Direct</option>{agents.filter((a) => a.id !== id).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
+              <Sel label="Usual godown" value={f.godownId} onChange={set("godownId")} hint="Chosen for new invoices"><option value="">None</option>{gdns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
+              <Sel label="Usual transporter" value={f.transporterId} onChange={set("transporterId")} hint="Filled in on new invoices"><option value="">None</option>{trans.filter((a) => a.id !== id).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
             </>}
             <Input label="Opening balance" inputMode="numeric" value={f.opening} onChange={set("opening")} placeholder="₹1,02,000" hint={settled > 0 ? `₹${settled.toLocaleString("en-IN")} of this is already settled, so it cannot be lowered below that.` : undefined} />
             <Sel label="Balance type" value={f.openingType} onChange={set("openingType")}><option value="receivable">They owe me</option><option value="payable">I owe them</option></Sel>
@@ -137,7 +143,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
       </div>
       {isAgent && <Card title="Commission rules"><p className="sub" style={{ margin: 0 }}>The default rate above applies to every sale. Add a rule to pay a different rate for one customer, category or product. The most specific rule wins: product, then category, then customer.</p><RuleBuilder rules={rules} onChange={setRules} /></Card>}
       <div className="sticky-save" style={{ position: "sticky", bottom: 0, zIndex: 5, display: "flex", gap: 8, justifyContent: "flex-end", padding: "10px 0", background: "var(--surface, #fff)", borderTop: "1px solid var(--line, #e5e7eb)" }}>
-        <LinkBtn kind="secondary" href={back}>Cancel</LinkBtn><Btn type="submit" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr}>Save party</Btn>
+        <LinkBtn kind="secondary" href={back}>Cancel</LinkBtn>{!id && <Btn type="submit" kind="secondary" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = true; }}>Save and add another</Btn>}<Btn type="submit" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = false; }}>Save party</Btn>
       </div>
     </form>
   );

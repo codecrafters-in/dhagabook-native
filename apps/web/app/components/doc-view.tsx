@@ -14,6 +14,9 @@ import { unitOf } from "../lib/catalog";
 import QRCode from "qrcode";
 import { rupeesInWords } from "../lib/words";
 import { useSession } from "../app/session";
+import { Attachments } from "./attachments";
+import { DispatchEdit } from "./dispatch-edit";
+import { OrderDispatch } from "./order-dispatch";
 
 const NAME: Record<DocKind, [string, string, string]> = {
   invoice: ["Invoice", "Invoices", "/app/invoices"], quotation: ["Quotation", "Quotations", "/app/quotations"], order: ["Sales order", "Sales orders", "/app/sales-orders"],
@@ -27,6 +30,22 @@ const pdfName = (d: SalesDoc) => `${d.number.replace(/[^\w.-]+/g, "-")}.pdf`;
 const pagePdf = () => paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]);
 
 /** The printed document: company, party, items, tax, totals. Also used on the print page. */
+/** The counter receipt (80 mm): shop, number and date, one line per item, totals, how it was paid. No A4 layout squeezed narrow. */
+function Receipt({ d, co }: { d: SalesDoc; co: Company | null }) {
+  const modes = [...new Set((d.payments ?? []).map((p) => p.mode))].join(", ");
+  const row = (a: string, b: string, bold = false) => <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontWeight: bold ? 700 : 400 }}><span>{a}</span><span>{b}</span></div>;
+  return (
+    <div className="sl-inv rcpt-paper" style={{ gap: 6, fontSize: 12, padding: 6, border: 0 }}>
+      <div style={{ textAlign: "center" }}><strong style={{ fontSize: 14 }}>{co?.legalName || ""}</strong>{co?.address ? <div>{co.address}{co.city ? `, ${co.city}` : ""}</div> : null}{co?.gstin ? <div>GSTIN {co.gstin}</div> : null}</div>
+      <div style={{ borderTop: "1px dashed #000", borderBottom: "1px dashed #000", padding: "4px 0" }}>{row(d.number, fmtDay(d.date, true))}{d.partyName && !/^walk-in/i.test(d.partyName) ? <div>{d.partyName}</div> : null}</div>
+      {d.lines.map((l) => <div key={l.id}><div>{[l.name, l.colour, l.size].filter(Boolean).join(" ")}</div>{row(`${l.qty}${l.unit ? ` ${l.unit}` : ""} x ${rs2(l.rate)}`, rs2(r2(l.taxable)))}</div>)}
+      <div style={{ borderTop: "1px dashed #000", paddingTop: 4 }}>{row("Items", rs2(d.subtotal))}{d.tax > 0 && row("GST", rs2(d.tax))}{d.roundOff !== 0 && row("Round off", rs2(d.roundOff))}{row("TOTAL", rs2(d.total), true)}</div>
+      {d.outstanding <= 0 ? <div>Paid in full{modes ? ` (${modes})` : ""}</div> : <div>{d.paid > 0 && row("Received", rs2(d.paid))}{row("Balance due", rs2(d.outstanding), true)}</div>}
+      <div style={{ textAlign: "center" }}>Thank you. Visit again.</div>
+    </div>
+  );
+}
+
 function Paper({ d, co, br }: { d: SalesDoc; co: Company | null; br: Prefs["branding"] | null }) {
   const team = useSession().team.name;
   const disc = d.lines.some((l) => l.discPct > 0);
@@ -55,15 +74,20 @@ function Paper({ d, co, br }: { d: SalesDoc; co: Company | null; br: Prefs["bran
       </div>
       <div className="two2">
         <div className="col2"><span className="k">{d.kind === "bill" || d.kind === "debit_note" ? "VENDOR" : "BILL TO"}</span><strong>{d.partyName}</strong><span>{[d.partyAddress, d.partyCity].filter(Boolean).join(", ")}</span>{d.partyGstin && <span>GSTIN {d.partyGstin}</span>}</div>
-        {(d.kind === "bill" ? !!(d.vendorBillNo || d.vendorBillDate) : !!(place || d.transporterName)) && <div className="col2"><span className="k">{d.kind === "bill" ? "BILL" : "SUPPLY"}</span>
-          {d.kind === "bill" ? <>{d.vendorBillNo && <span>Vendor bill no: {d.vendorBillNo}</span>}{d.vendorBillDate && <span>Vendor bill date: {fmtDay(d.vendorBillDate, true)}</span>}</> : <>{place && <span>Place of supply: {place}</span>}{d.transporterName && <span>Transport: {d.transporterName}{d.lrNo ? `, LR ${d.lrNo}` : ""}</span>}</>}</div>}
+        {(d.kind === "bill" ? !!(d.vendorBillNo || d.vendorBillDate) : !!(place || d.transporterName || d.lrNo || d.vehicleNo)) && <div className="col2"><span className="k">{d.kind === "bill" ? "BILL" : "SUPPLY"}</span>
+          {d.kind === "bill" ? <>{d.vendorBillNo && <span>Vendor bill no: {d.vendorBillNo}</span>}{d.vendorBillDate && <span>Vendor bill date: {fmtDay(d.vendorBillDate, true)}</span>}</> : <>{place && <span>Place of supply: {place}</span>}{(d.transporterName || d.lrNo) && <span>Transport: {d.transporterName ?? ""}{d.lrNo ? `${d.transporterName ? ", " : ""}LR ${d.lrNo}` : ""}</span>}{d.vehicleNo && <span>Vehicle: {d.vehicleNo}</span>}</>}</div>}
       </div>
       <div className="tw" tabIndex={0}>
         <table className="tb" style={{ minWidth: 520 }}>
           <thead><tr><th>Item</th><th className="hsn-c">HSN</th><th className="r">Qty{unitOf(d.lines) ? ` (${unitOf(d.lines)})` : ""}</th><th className="r">Rate</th>{disc && <th className="r">Disc</th>}{showGst && <th className="r">GST</th>}<th className="r">Amount</th></tr></thead>
-          <tbody>{d.lines.map((l) => <tr key={l.id}><td>{[l.name, [l.colour, l.size].filter(Boolean).join(" ")].filter(Boolean).join(", ")}{l.hsn && <small className="hsn-sm">HSN {l.hsn}</small>}</td><td className="hsn-c">{l.hsn}</td><td className="r">{l.qty}</td><td className="r">{n2(l.rate)}</td>{disc && <td className="r">{l.discPct}%</td>}{showGst && <td className="r">{l.taxPct}%</td>}<td className="r">{n2(l.taxable)}</td></tr>)}</tbody>
+          <tbody>{d.lines.map((l) => <tr key={l.id}><td>{[l.name, [l.colour, l.size].filter(Boolean).join(" ")].filter(Boolean).join(", ")}{l.hsn && <small className="hsn-sm">HSN {l.hsn}</small>}</td><td className="hsn-c">{l.hsn}</td><td className="r">{l.qty}{!unitOf(d.lines) && l.unit ? ` ${l.unit}` : ""}</td><td className="r">{n2(l.rate)}</td>{disc && <td className="r">{l.discPct}%</td>}{showGst && <td className="r">{l.taxPct}%</td>}<td className="r">{n2(l.taxable)}</td></tr>)}</tbody>
         </table>
       </div>
+      {showGst && d.kind !== "quotation" && d.kind !== "order" && d.lines.some((l) => l.hsn) && (() => {
+        const m = new Map<string, { hsn: string; pct: number; taxable: number; tax: number }>();
+        for (const l of d.lines) { const k = `${l.hsn}|${l.taxPct}`, r = m.get(k) ?? { hsn: l.hsn, pct: l.taxPct, taxable: 0, tax: 0 }; r.taxable = r2(r.taxable + l.taxable); r.tax = r2(r.tax + l.tax); m.set(k, r); }
+        return <div className="tw hsn-sum"><table className="tb" style={{ minWidth: 0, fontSize: 12 }}><thead><tr><th>HSN</th><th className="r">Taxable value</th><th className="r">GST rate</th><th className="r">GST amount</th></tr></thead><tbody>{[...m.values()].map((x) => <tr key={x.hsn + x.pct}><td>{x.hsn || "-"}</td><td className="r">{n2(x.taxable)}</td><td className="r">{x.pct}%</td><td className="r">{n2(x.tax)}</td></tr>)}</tbody></table></div>;
+      })()}
       <div className="top" style={{ alignItems: "flex-end" }}>
         <div className="col2">{d.irn ? <><strong>e-Invoice</strong><span>IRN {d.irn}</span><span>Ack no {d.ackNo}{d.ackDate ? ` · ${fmtDay(d.ackDate, true)}` : ""}</span></> : d.kind === "invoice" && d.einv === "pending" ? <><strong>e-Invoice</strong><span>IRN pending</span></> : null}</div>
         <div className="sl-tot">
@@ -263,7 +287,7 @@ function Inner({ kind }: { kind: DocKind }) {
         <Btn kind="secondary" busy={pdfBusy} onClick={() => void downloadPdf()}>Download PDF</Btn>
         {live && <Btn onClick={() => setShare(true)}>Share</Btn>}
       </PageHead>
-      <div className="sl-form">
+      <div className="sl-form dv">
         <Paper d={d} co={co} br={br} />
         <div className="sl-side">
           <Card title="Status"><div className="sl-rows">{status.map(([k, v]) => <div className="tr" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div></Card>
@@ -283,7 +307,7 @@ function Inner({ kind }: { kind: DocKind }) {
               {d.kind === "quotation" && d.status === "draft" && s.can("sales", "create") && <><Btn busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and invoice</Btn><Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.convert(s.team.id, d.id, {}, key.current), true)}>Convert to order only</Btn></>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && godowns.length > 1 && <Sel label="Goods leave from" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && <Btn busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Invoice and deliver{d.chPercent ? " (GST invoice and CH bill)" : ""}</Btn>}
-              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "edit") && <Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.fulfil(s.team.id, d.id, d.fulfil === "delivered" ? "to_pack" : d.fulfil === "ready" ? "delivered" : "ready"))}>{d.fulfil === "delivered" ? "Undo delivered" : d.fulfil === "ready" ? "Mark delivered" : "Mark packed, ready to ship"}</Btn>}
+              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "edit") && (d.fulfil === "ready" && !d.related.some((x) => x.kind === "invoice" && x.status !== "cancelled") ? <p className="hint" style={{ margin: 0 }}>Make the invoice before marking this order delivered.</p> : <Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.fulfil(s.team.id, d.id, d.fulfil === "delivered" ? "to_pack" : d.fulfil === "ready" ? "delivered" : "ready"))}>{d.fulfil === "delivered" ? "Undo delivered" : d.fulfil === "ready" ? "Mark delivered" : "Mark packed, ready to ship"}</Btn>)}
               {d.kind === "order" && linked && <>
                 {linked.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(linked)}>Receive payment {rs(linked.outstanding)}</Btn>}
                 {s.can("sales", "create") && <EwayAction row={ewayBy[linked.number]} busy={ewayBusy} onCreate={() => void createEway(linked.id)} />}
@@ -306,8 +330,20 @@ function Inner({ kind }: { kind: DocKind }) {
                 {d.related.filter((x) => x.kind === "credit_note" && x.status !== "cancelled").map((x) => <div className="tr" key={x.id}><Link href={`/app/credit-notes/${x.id}`}>Credit note {x.number}</Link><span>{rs(x.total)}</span></div>)}
               </div>
             </Card>)}
+          <Attachments tid={s.team.id} kind="sales_doc" entityId={d.id} canEdit={s.can("sales", "edit")} />
           {s.can("settings", "view") && <History id={d.id} tid={s.team.id} />}
           {d.payments.length > 0 && <Card title={bill ? "Payments made" : "Payments received"}><div className="sl-rows">{d.payments.map((x) => <div className="tr" key={x.id}><Link href={`/app/payments/${x.id}`}>{x.number} · {fmtDay(x.date)} · {x.mode === "upi" ? "UPI" : x.mode === "bank" ? "Bank transfer" : x.mode.charAt(0).toUpperCase() + x.mode.slice(1)}</Link><strong>{rs(x.amount)}</strong></div>)}</div></Card>}
+          <OrderDispatch d={d} godownId={godownId} onDone={() => void load()} />
+          <Card title="Who is on this document"><div className="sl-rows">
+            <div className="tr"><span>{d.kind === "bill" || d.kind === "debit_note" ? "Vendor" : "Customer"}</span><Link href={`/app/parties/${d.partyId}`}>{d.partyName}</Link></div>
+            {d.agentId && <div className="tr"><span>Agent</span><Link href={`/app/agents/${d.agentId}`}>{d.agentName ?? "Agent"}</Link></div>}
+            {d.transporterName && <div className="tr"><span>Transporter</span><Link href="/app/transporters">{d.transporterName}{d.lrNo ? ` · LR ${d.lrNo}` : ""}</Link></div>}
+            {!d.transporterName && d.lrNo && <div className="tr"><span>LR number</span><strong>{d.lrNo}</strong></div>}
+            {d.vehicleNo && <div className="tr"><span>Vehicle</span><strong>{d.vehicleNo}</strong></div>}
+            {d.dispatchedOn && <div className="tr"><span>Sent on</span><strong>{fmtDay(d.dispatchedOn, true)}</strong></div>}
+            {(d.kind === "order" || d.kind === "invoice") && d.status !== "cancelled" && d.status !== "draft" && s.can("sales", "create") && <Link className="btn secondary sm" href={`/app/challans/new?doc=${d.id}`}>Make delivery challan</Link>}
+            <DispatchEdit key={`${d.id}:${d.lrNo}:${d.vehicleNo}:${d.transporterId}`} d={d} onSaved={() => void load()} />
+          </div></Card>
           {d.related.length > 0 && <Card title="Linked documents"><div className="sl-rows">{d.related.map((x) => <div className="tr" key={x.id}><Link href={`${NAME[x.kind][2]}/${x.id}`}>{NAME[x.kind][0]} {x.number}{x.status === "cancelled" ? " (cancelled)" : ""}</Link><span>{rs(x.total)}</span></div>)}</div></Card>}
         </div>
       </div>
@@ -331,12 +367,17 @@ function PrintInner() {
     void (async () => {
       const pp = await settings.printProfile(s.team.id).catch(() => null);
       setCo(pp?.company ?? null); setBr(pp?.branding ?? null);
+      const many = (q.get("ids") ?? "").split(",").filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 50);
+      if (many.length > 1) {
+        const got = await Promise.all(many.map((x) => sales.get(s.team.id, x).catch(() => sales.getBill(s.team.id, x).catch(() => null))));
+        setDocs(got.filter((x): x is SalesDoc => !!x)); return;
+      }
       let d: SalesDoc;
       try { d = await sales.get(s.team.id, id); } catch { d = await sales.getBill(s.team.id, id); }
       const pair = d.pairId && s.team.ch ? await sales.get(s.team.id, d.pairId).catch(() => null) : null;
       setDocs(pair ? (d.book === "gst" ? [d, pair] : [pair, d]) : [d]);
     })();
-  }, [s.team.id, s.team.ch, id]);
+  }, [s.team.id, s.team.ch, id, q]);
   useEffect(() => { if (docs && auto) { const t = setTimeout(() => window.print(), 400); return () => clearTimeout(t); } }, [docs, auto]);
   if (!docs) return <SkelBlock />;
   // The paper chosen in Settings > Logo and print look: A4, A5, or the narrow 3 inch counter receipt (also ?receipt=1).
@@ -345,7 +386,7 @@ function PrintInner() {
     <div className={`print-root${narrow ? " rcpt" : ""}`}>
       {size === "A5" && !narrow && <style>{"@page{size:A5;margin:8mm}"}</style>}
       <p className="no-print" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><Btn onClick={() => window.print()} icon="print">Print</Btn><Btn kind="secondary" onClick={() => void paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]).then((b) => downloadBlob(b, pdfName(docs[0]!)))}>Download PDF</Btn>{q.get("pos") === "1" && <Link className="btn" href="/app/pos">Next bill</Link>}<a className="btn secondary" href={rcpt ? "?" : "?receipt=1"}>{rcpt ? "Full page (A4)" : "Receipt (80 mm)"}</a></p>
-      {docs.map((d) => <div key={d.id} className="print-page"><Paper d={d} co={co} br={br} /></div>)}
+      {docs.map((d) => <div key={d.id} className="print-page">{narrow && d.kind === "invoice" ? <Receipt d={d} co={co} /> : <Paper d={d} co={co} br={br} />}</div>)}
     </div>
   );
 }

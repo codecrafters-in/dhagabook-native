@@ -31,6 +31,8 @@ export class StockController {
   @TenantResource() @Can("stock", "view") @Get("stock/variants") variants(@Query("q") q?: string, @Query("godownId") g?: string, @Query("variantId") v?: string) { const id = (x?: string) => (x && /^[0-9a-f-]{36}$/i.test(x) ? x : undefined); return this.stock.variants((q ?? "").slice(0, 60), id(g), id(v)); }
   @TenantResource() @Can("stock", "view") @Get("stock/transfers") transfers(@Query() q: unknown) { return this.stock.transfers(parse(TransferQuery, q)); }
   @TenantResource() @Can("stock", "create") @Post("stock/transfers/:docId/receive") @HttpCode(200) receive(@Req() r: AuthedRequest, @Param("docId", uuid) id: string) { return this.stock.receiveTransfer(r.auth.userId, id); }
+  @TenantResource() @Can("stock", "edit") @Post("stock/transfers/:docId/cancel") @HttpCode(200) cancelTr(@Req() r: AuthedRequest, @Param("docId", uuid) id: string) { return this.stock.cancelTransfer(r.auth.userId, id); }
+  @TenantResource() @Can("stock", "create") @Post("stock/transfers/:docId/reverse") @HttpCode(200) reverseTr(@Req() r: AuthedRequest, @Param("docId", uuid) id: string) { return this.stock.reverseTransfer(r.auth.userId, id); }
   @TenantResource() @Can("stock", "view") @Get("stock/counts") counts() { return this.stock.counts(); }
   @TenantResource() @Can("stock", "create") @Post("stock/counts") startCount(@Req() r: AuthedRequest, @Body() b: unknown) { return this.stock.startCount(r.auth.userId, parse(CountStartSchema, b)); }
   @TenantResource() @Can("stock", "view") @Get("stock/counts/:cid") countOne(@Param("cid", uuid) id: string) { return this.stock.count_(id); }

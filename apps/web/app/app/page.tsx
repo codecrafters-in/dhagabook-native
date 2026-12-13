@@ -109,6 +109,18 @@ function Home() {
   );
 }
 
+/** A new shop sees what is still missing before the first bill: company name, GSTIN and address print on every invoice. */
+function SetupCard() {
+  const s = useSession();
+  const [todo, setTodo] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!s.can("settings", "view")) return;
+    void settings.company(s.team.id).then((c) => setTodo([!c.legalName && "your business name", !c.gstin && "your GSTIN", !c.address && "your address", !c.bankAccount && !c.upiId && "a bank account or UPI id for payments"].filter((x): x is string => !!x)), () => setTodo(null));
+  }, [s]);
+  if (!todo || todo.length === 0) return null;
+  return <Card title="Finish setting up your shop" sub="These print on every invoice"><p style={{ margin: "0 0 10px" }}>Still to add: {todo.join(", ")}.</p><Link className="btn" href="/app/settings/company">Add company details</Link></Card>;
+}
+
 export default function Dashboard() {
   const s = useSession();
   const [sent, setSent] = useState(false);
@@ -116,6 +128,7 @@ export default function Dashboard() {
   return (
     <>
       <PageHead title="Home" sub={today} />
+      <SetupCard />
       {s.can("reports", "view") && <Home />}
       {!s.emailVerified && (
         <Card title="Verify your email" className="verify-card" sub="You need a verified email to accept team invites and reset your password.">

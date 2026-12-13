@@ -146,6 +146,15 @@ export class PurchaseOrdersService {
     return this.get(id);
   }
 
+  /** A draft that was never sent can simply be thrown away, so a mistake leaves no cancelled order behind. */
+  async removeDraft(ctx: Ctx, id: string): Promise<{ ok: true }> {
+    const o = await this.lock(id);
+    if (o.status !== "draft") throw new ConflictException("Only a draft that was never sent can be deleted. Cancel the order instead.");
+    await this.db.q("DELETE FROM purchase_orders WHERE id = $1 AND status = 'draft'", [id]);
+    await this.audit.log(ctx.teamId, ctx.userId, "delete", "purchase_order", id, "Draft deleted", "gst");
+    return { ok: true };
+  }
+
   async list(f: { status?: string; partyId?: string; q?: string; from?: string; to?: string; cursor?: string; limit: number }): Promise<PurchaseOrderPage> {
     const where = ["TRUE"]; const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
@@ -171,7 +180,7 @@ export class PurchaseOrdersService {
        FROM purchase_orders o JOIN parties p ON p.id = o.party_id LEFT JOIN sales_docs b ON b.id = o.bill_id WHERE o.id = $1`, [id]);
     if (!d) throw new NotFoundException();
     const lines = await this.db.q<PurchaseOrder["lines"][number]>(
-      `SELECT l.id, l.variant_id AS "variantId", v.sku, pr.design_no || ' · ' || s.name || coalesce(' · ' || c.name, '') AS label, l.qty::float8 AS qty, l.received_qty::float8 AS "receivedQty", l.billed_qty::float8 AS "billedQty", l.rate::float8 AS rate, l.tax_pct::float8 AS "taxPct", l.taxable::float8 AS taxable, l.tax::float8 AS tax, coalesce(${UNIT_SQL}, '') AS unit
+      `SELECT l.id, l.variant_id AS "variantId", v.sku, pr.design_no || ' · ' || s.name || coalesce(' · ' || c.name, '') AS label, l.qty::float8 AS qty, l.received_qty::float8 AS "receivedQty", l.billed_qty::float8 AS "billedQty", l.rate::float8 AS rate, l.tax_pct::float8 AS "taxPct", l.taxable::float8 AS taxable, l.tax::float8 AS tax, coalesce(${UNIT_SQL}, '') AS unit, pr.hsn AS hsn
        FROM purchase_order_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products pr ON pr.id = v.product_id LEFT JOIN units u ON u.id = pr.unit_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id WHERE l.po_id = $1 ORDER BY l.sort`, [id]);
     return { ...d, lines };
   }

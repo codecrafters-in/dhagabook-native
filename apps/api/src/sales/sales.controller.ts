@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req } from "@nestjs/common";
-import { BillSchema, CancelSchema, ConvertSchema, CreditNoteSchema, DraftSchema, FulfilSchema, InvoiceSchema, SalesDocPatchSchema, SalesDocSchema } from "@dhagabook/shared";
+import { BillSchema, CancelSchema, ConvertSchema, CreditNoteSchema, ValueNoteSchema, DispatchSchema, DraftSchema, FulfilSchema, InvoiceSchema, SalesDocPatchSchema, SalesDocSchema } from "@dhagabook/shared";
 import { z } from "zod";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { can } from "@dhagabook/shared";
@@ -12,7 +12,7 @@ const uuid = new ParseUUIDPipe();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const ListQuery = z.object({
   kind: z.enum(["quotation", "order", "invoice", "credit_note", "bill", "debit_note"]).optional(), status: z.string().max(20).optional(), state: z.enum(["open", "won", "expired", "to_pack", "ready", "delivered"]).optional(),
-  partyId: z.string().uuid().optional(), agentId: z.union([z.string().uuid(), z.literal("none")]).optional(), q: z.string().trim().max(60).optional(), from: day.optional(), to: day.optional(),
+  partyId: z.string().uuid().optional(), transporterId: z.string().uuid().optional(), agentId: z.union([z.string().uuid(), z.literal("none")]).optional(), q: z.string().trim().max(60).optional(), from: day.optional(), to: day.optional(),
   book: z.enum(["gst", "ch"]).optional(), pay: z.enum(["unpaid", "paid", "part", "overdue"]).optional(), einv: z.literal("pending").optional(), cursor: z.string().max(500).optional(), limit: z.coerce.number().int().min(1).max(100).default(30),
 });
 const PurchaseListQuery = ListQuery.extend({ kind: z.enum(["bill", "debit_note"]).default("bill") });
@@ -56,9 +56,11 @@ export class SalesController {
   @TenantResource() @Can("sales", "create") @Post("sales/invoices") createInvoice(@Req() r: AuthedRequest, @Headers("idempotency-key") k: string | undefined, @Body() b: unknown) { return this.sales.createInvoice(ctx(r), key(k), parse(InvoiceSchema, b)); }
   @TenantResource() @Can("purchase", "create") @Post("purchase/bills") createBill(@Req() r: AuthedRequest, @Headers("idempotency-key") k: string | undefined, @Body() b: unknown) { return this.sales.createBill(ctx(r), key(k), parse(BillSchema, b)); }
   @TenantResource() @Can("sales", "create") @Post("sales/docs/:docId/convert") @HttpCode(201) convert(@Req() r: AuthedRequest, @Headers("idempotency-key") k: string | undefined, @Param("docId", uuid) id: string, @Body() b: unknown) { return this.sales.convert(ctx(r), id, key(k), parse(ConvertSchema, b ?? {})); }
+  @TenantResource() @Can("sales", "edit") @Put("sales/docs/:docId/dispatch") dispatch(@Req() r: AuthedRequest, @Param("docId", uuid) id: string, @Body() b: unknown) { return this.sales.dispatch(ctx(r), id, parse(DispatchSchema, b)); }
   @TenantResource() @Can("sales", "delete") @Get("sales/docs/:docId/delete-check") deleteCheck(@Param("docId", uuid) id: string) { return this.sales.deleteCheck(id); }
   @TenantResource() @Can("sales", "delete") @Post("sales/docs/:docId/cancel") @HttpCode(200) cancel(@Req() r: AuthedRequest, @Param("docId", uuid) id: string, @Body() b: unknown) { return this.sales.cancel(ctx(r), id, parse(CancelSchema, b).reason); }
   @TenantResource() @Can("sales", "delete") @Get("sales/docs/:docId/undo-check") undoCheck(@Param("docId", uuid) id: string) { return this.sales.undoCheck(id); }
   @TenantResource() @Can("sales", "delete") @Post("sales/docs/:docId/undo") @HttpCode(200) undo(@Req() r: AuthedRequest, @Param("docId", uuid) id: string, @Body() b: unknown) { return this.sales.undo(ctx(r), id, parse(CancelSchema, b).reason, can(r.auth.role, "payments", "delete")); }
   @TenantResource() @Can("sales", "create") @Post("sales/docs/:docId/credit-note") @HttpCode(201) credit(@Req() r: AuthedRequest, @Headers("idempotency-key") k: string | undefined, @Param("docId", uuid) id: string, @Body() b: unknown) { return this.sales.creditNote(ctx(r), id, key(k), parse(CreditNoteSchema, b)); }
+  @TenantResource() @Can("sales", "create") @Post("sales/docs/:docId/value-note") @HttpCode(201) valueNote(@Req() r: AuthedRequest, @Headers("idempotency-key") k: string | undefined, @Param("docId", uuid) id: string, @Body() b: unknown) { return this.sales.valueNote(ctx(r), id, key(k), parse(ValueNoteSchema, b)); }
 }

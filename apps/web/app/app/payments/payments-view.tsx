@@ -1,4 +1,5 @@
 "use client";
+import { useSort } from "../../components/use-sort";
 import { usePager } from "../../components/pager";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -109,7 +110,8 @@ export function PaymentsView({ openNew, presetParty }: { openNew?: "receipt" | "
   const pg = usePager(rows ?? [], !!next, () => (next ? load(next) : undefined));
   const create = s.can("payments", "create"), edit = s.can("payments", "edit");
   const first = tab === "receipt" ? "Receipt" : tab === "payment" ? "Payment" : "Voucher";
-  const head = [{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={!!rows?.length && sel.size === rows.length} onChange={(e) => (e.target.checked ? pg.selectAll((all) => setSel(new Set(all.map((r) => r.id)))) : setSel(new Set()))} />, w: 44 }, { label: first }, { label: "Date" }, { label: "Party" }, { label: "Mode" }, { label: "Against" }, ...(tab === "cheques" ? [{ label: "Status" }] : []), { label: "Amount", right: true }, { label: "", w: 56 }];
+  const srt = useSort(pg.view, { number: (r) => r.number, date: (r) => r.date, party: (r) => r.partyName, mode: (r) => r.mode, against: (r) => r.against, status: (r) => r.chequeStatus ?? "", amount: (r) => r.amount });
+  const head = [{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={!!rows?.length && sel.size === rows.length} onChange={(e) => (e.target.checked ? pg.selectAll((all) => setSel(new Set(all.map((r) => r.id)))) : setSel(new Set()))} />, w: 44 }, { label: first, sortKey: "number" }, { label: "Date", sortKey: "date" }, { label: "Party", sortKey: "party" }, { label: "Mode", sortKey: "mode" }, { label: "Against", sortKey: "against" }, ...(tab === "cheques" ? [{ label: "Status", sortKey: "status" }] : []), { label: "Amount", right: true, sortKey: "amount" }, { label: "", w: 56 }];
   const exportCsv = () => downloadCsv("payments.csv", [[first, "Date", "Party", "Mode", "Reference", "Against", "Amount", "Status"], ...(rows ?? []).filter((r) => !sel.size || sel.has(r.id)).map((r) => [r.number, r.date, r.partyName, MODE_LABEL[r.mode] ?? r.mode, r.reference, r.against, r.amount, r.status === "cancelled" ? "Cancelled" : "Confirmed"])]);
   const chequeTone = (st: string | null, status: string) => (status === "cancelled" ? "red" : st === "cleared" ? "green" : "yellow") as "red" | "green" | "yellow";
   const cols = head.length;
@@ -136,14 +138,14 @@ export function PaymentsView({ openNew, presetParty }: { openNew?: "receipt" | "
         <div><Btn kind="secondary" icon="download" onClick={exportCsv}>Export</Btn><button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button></div>
       </StkBar>
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl cards compact={{ t: "Party", a: "Amount", s: first, d: "Date", p: tab === "cheques" ? "Status" : "Mode" }} min={760} head={head}>
-        {!rows ? <SkelRows cols={cols} /> : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{tab === "cheques" ? "No cheques." : "No payments here yet."}</Empty></td></tr> : pg.view.map((r) => (
+      <Tbl cards sort={srt.sort} onSort={srt.onSort} compact={{ t: "Party", a: "Amount", s: first, d: "Date", p: tab === "cheques" ? "Status" : "Mode" }} min={760} head={head}>
+        {!rows ? <SkelRows cols={cols} /> : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{tab === "cheques" ? "No cheques." : "No payments here yet."}</Empty></td></tr> : srt.rows.map((r) => (
           <tr key={r.id} style={r.status === "cancelled" ? { opacity: 0.6 } : undefined} {...open(`/app/payments/${r.id}`)}>
             <td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.number}`} checked={sel.has(r.id)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
-            <td className="b"><Link href={`/app/payments/${r.id}`}>{r.number}</Link>{r.status === "cancelled" && tab !== "cheques" && <> <Chip tone="red">Cancelled</Chip></>}{r.book === "ch" && <> <Chip tone="purple">CH</Chip></>}</td><td>{dmy(r.date)}</td><td>{r.partyName}</td><td>{MODE_LABEL[r.mode] ?? r.mode}</td><td>{r.against || "Advance"}</td>
+            <td className="b"><Link href={`/app/payments/${r.id}`}>{r.number}</Link>{r.status === "cancelled" && tab !== "cheques" && <> <Chip tone="red">Cancelled</Chip></>}{r.book === "ch" && <> <Chip tone="purple">CH</Chip></>}</td><td>{dmy(r.date)}</td><td><Link href={`/app/parties/${r.partyId}`}>{r.partyName}</Link></td><td>{MODE_LABEL[r.mode] ?? r.mode}</td><td>{r.against || "Advance"}</td>
             {tab === "cheques" && <td><Chip tone={chequeTone(r.chequeStatus, r.status)}>{r.status === "cancelled" ? "Bounced" : r.chequeStatus === "cleared" ? "Cleared" : "Pending"}</Chip></td>}
             <td className="r" style={r.status === "cancelled" ? { textDecoration: "line-through" } : undefined}>{rs(r.amount)}</td>
-            <td className="act"><RowMenu items={[{ label: "View", href: `/app/payments/${r.id}` }, ...(r.status === "confirmed" && s.can("payments", "delete") ? [{ label: r.kind === "receipt" ? "Cancel receipt" : "Cancel payment", danger: true, href: `/app/payments/${r.id}?cancel=1` }] : []), ...(r.chequeStatus === "pending" && edit ? [{ label: "Mark cheque cleared", onClick: () => void payments.cheque(s.team.id, r.id, "cleared").then(() => { void load(); loadSum(); }, (e) => setError(e instanceof ApiError ? e.message : "Could not update.")) }, { label: "Mark cheque bounced", danger: true, onClick: () => void payments.cheque(s.team.id, r.id, "bounced").then(() => { void load(); loadSum(); }, (e) => setError(e instanceof ApiError ? e.message : "Could not update.")) }] : [])]} /></td>
+            <td className="act"><RowMenu items={[{ label: "View", href: `/app/payments/${r.id}` }, ...(r.status === "confirmed" && edit && r.chequeStatus === null ? [{ label: "Edit details", href: `/app/payments/${r.id}?edit=1` }] : []), { label: "Print", href: `/app/payments/${r.id}?print=1` }, { label: "Share on WhatsApp", href: `/app/payments/${r.id}?share=1` }, ...(r.status === "confirmed" && s.can("payments", "delete") ? [{ label: r.kind === "receipt" ? "Cancel receipt" : "Cancel payment", danger: true, href: `/app/payments/${r.id}?cancel=1` }] : []), ...(r.chequeStatus === "pending" && edit ? [{ label: "Mark cheque cleared", onClick: () => void payments.cheque(s.team.id, r.id, "cleared").then(() => { void load(); loadSum(); }, (e) => setError(e instanceof ApiError ? e.message : "Could not update.")) }, { label: "Mark cheque bounced", danger: true, onClick: () => void payments.cheque(s.team.id, r.id, "bounced").then(() => { void load(); loadSum(); }, (e) => setError(e instanceof ApiError ? e.message : "Could not update.")) }] : [])]} /></td>
           </tr>
         ))}
       </Tbl>

@@ -87,7 +87,12 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
   })();
   const pg = usePager(rows, !!next, () => (next ? load(next) : undefined));
   const allOn = rows.length > 0 && rows.every((r) => sel.has(r.id));
-  const exportCsv = () => downloadCsv(`${cfg.csv[0]!.toLowerCase()}s.csv`, [cfg.csv, ...(sel.size ? rows.filter((r) => sel.has(r.id)) : rows).map(cfg.csvRow)]);
+  // Export covers everything the filters match, not just the pages loaded so far.
+  const exportCsv = async () => {
+    for (let c = next; c; ) c = (await load(c)) ?? null;
+    const all = seen.current.length ? seen.current : rows;
+    downloadCsv(`${cfg.csv[0]!.toLowerCase()}s.csv`, [cfg.csv, ...(sel.size ? all.filter((r) => sel.has(r.id)) : all).map(cfg.csvRow)]);
+  };
   const cols = cfg.head.length + 2;
   const nFil = [period !== "month" && !cfg.tabs?.find((x) => x.id === tab)?.drafts, party !== "all", agent !== "all", status !== "all"].filter(Boolean).length;
   const slots = { t: "Customer|Vendor|Party", a: "Amount|Total", s: cfg.head[0]!.label, d: "Date", p: "Payment|Status" };
@@ -122,8 +127,9 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
           </div>
         </div>
         <div className="grp">
+          {pickedDocs.length > 0 && !draftsTab && cfg.newHref && <Btn kind="secondary" onClick={() => router.push(`${cfg.newHref!.replace(/\/new$/, "")}/${pickedDocs[0]!.id}/print?ids=${pickedDocs.map((x) => x.id).join(",")}`)}>Print or PDF of {pickedDocs.length}</Btn>}
           {canBulk && <Btn kind="secondary" className="bulk" onClick={() => setBulk(true)}>{verb} {pickedDocs.length} selected</Btn>}
-          <Btn kind="secondary" icon="download" onClick={exportCsv} disabled={rows.length === 0}>Export</Btn>
+          <Btn kind="secondary" icon="download" onClick={() => void exportCsv()} disabled={rows.length === 0}>Export</Btn>
           <button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button>
         </div>
       </div>
@@ -140,10 +146,14 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
       </Tbl>
       {pg.node}
       {bulk && <BulkDelete title={`${verb} ${pickedDocs.length} ${pickedDocs.length === 1 ? "document" : "documents"}?`} noun="document" needReason={!draftsTab}
-        hint={keeps && !draftsTab ? "A cancelled number stays in your records as Cancelled. Stock and balances are corrected." : undefined}
+        hint={keeps && !draftsTab ? `A cancelled number stays in your records as Cancelled. Stock and balances are corrected.${cfg.kind === "invoice" ? " Receipts and other papers linked to an invoice are cancelled with it." : ""}` : undefined}
         items={pickedDocs.map((d) => ({ id: d.id, name: d.number === "Draft" || draftsTab ? `Draft for ${d.partyName}` : d.number }))}
-        check={async (id) => (draftsTab ? [] : (await sales.deleteCheck(s.team.id, id)).blockers)}
-        remove={async (id, reason) => { if (draftsTab) await sales.drafts.remove(s.team.id, cfg.kind as "invoice" | "bill", id); else await sales.cancel(s.team.id, id, reason); }}
+        check={async (id) => (draftsTab || cfg.kind === "invoice" ? [] : (await sales.deleteCheck(s.team.id, id)).blockers)}
+        remove={async (id, reason) => {
+          if (draftsTab) await sales.drafts.remove(s.team.id, cfg.kind as "invoice" | "bill", id);
+          else if (cfg.kind === "invoice") { const plan = await sales.undoCheck(s.team.id, id); if (plan.items.length > 1) await sales.undo(s.team.id, id, reason); else await sales.cancel(s.team.id, id, reason); } // the same rules as the single Cancel dialog: receipts and other linked papers are cancelled with it
+          else await sales.cancel(s.team.id, id, reason);
+        }}
         onClose={() => setBulk(false)} onDone={() => setTick((t) => t + 1)} />}
     </>
   );

@@ -19,17 +19,18 @@ const today = () => todayIso();
 const fromItem = (i: SalesItem, qty = 1): Line => ({ variantId: i.variantId, label: i.label, sku: i.sku, name: i.name, colour: i.colour, size: i.size, designNo: i.designNo, hex: i.hex, qty, rate: i.rate, taxPct: i.taxPct, unit: i.unit });
 
 /** New or edit purchase order: vendor, dates, godown, items with cost price. The page keeps the vendor account and the order total in view; Place order sends it to the vendor. */
-export function PoForm({ edit }: { edit?: PurchaseOrder }) {
+export function PoForm({ edit, copy }: { edit?: PurchaseOrder; copy?: PurchaseOrder }) {
+  const src = edit ?? copy;
   const s = useSession();
   const r = useRouter();
-  const [vendor, setVendor] = useState<{ id: string; name: string } | null>(edit ? { id: edit.partyId, name: edit.partyName } : null);
+  const [vendor, setVendor] = useState<{ id: string; name: string } | null>(src ? { id: src.partyId, name: src.partyName } : null);
   const [ctx, setCtx] = useState<PartyContext | null>(null);
   const [date, setDate] = useState(edit?.date ?? today());
   const [expected, setExpected] = useState(edit?.expectedDate ?? new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)); // a week from now unless told otherwise
   const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]);
-  const [godownId, setGodown] = useState(edit?.godownId ?? "");
-  const [note, setNote] = useState(edit?.note ?? "");
-  const [lines, setLines] = useState<Line[]>(edit ? edit.lines.map((l) => ({ variantId: l.variantId, label: l.label, sku: l.sku, name: l.label, colour: "", size: "", designNo: "", hex: null, qty: l.qty, rate: l.rate, taxPct: l.taxPct, unit: l.unit })) : []);
+  const [godownId, setGodown] = useState(src?.godownId ?? "");
+  const [note, setNote] = useState(src?.note ?? "");
+  const [lines, setLines] = useState<Line[]>(src ? src.lines.map((l) => ({ variantId: l.variantId, label: l.label, sku: l.sku, name: l.label, colour: "", size: "", designNo: "", hex: null, qty: l.qty, rate: l.rate, taxPct: l.taxPct, unit: l.unit })) : []);
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const [browse, setBrowse] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -89,7 +90,7 @@ export function PoForm({ edit }: { edit?: PurchaseOrder }) {
                 </tr>))}
             </Tbl>
             <div className="sl-bar"><Btn icon="layers" onClick={() => setBrowse(true)}>Choose products</Btn></div>
-            <p className="muted" style={{ margin: 0, fontSize: 12 }}>Cost comes from the product. Change it here if the vendor quoted a different rate.</p>
+            <p className="muted" style={{ margin: 0, fontSize: 12 }}>The rate is what this vendor charged last time, or the product cost if you have not bought it from them. Change it here if the vendor quoted a different rate.</p>
           </Card>
           <Card><Area label="Note to the vendor" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Card>
         </div>

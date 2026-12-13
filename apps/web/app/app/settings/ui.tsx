@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { MasterItem, MasterKind, PrefSection, Prefs } from "@dhagabook/shared";
 import { ApiError, settings } from "../../lib/api";
-import { Btn, Ico } from "../../components/ds";
+import { Btn, Ico, Input } from "../../components/ds";
 import { useSession } from "../session";
 import { sx } from "./api";
 
@@ -97,3 +97,16 @@ export function SaveBar({ busy, saved, error, onSave, onCancel, disabled, label 
 }
 
 export const NotConnected = ({ children }: { children?: ReactNode }) => <p className="set-note" role="note">{children ?? "Not connected. You can save these details now; they start working once the connection is set up by the Dhagabook team."}</p>;
+
+/** Fixes a typo in a list row without deleting and re-adding it. */
+export function RenameBtn({ name, onSave }: { name: string; onSave: (name: string) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false), [v, setV] = useState(name), [busy, setBusy] = useState(false);
+  return (
+    <>
+      <Btn kind="secondary" className="sm" aria-label={`Rename ${name}`} onClick={() => { setV(name); setOpen(true); }}>Edit</Btn>{" "}
+      {open && <Modal title={`Edit ${name}`} onClose={() => setOpen(false)} footer={<><Btn kind="secondary" onClick={() => setOpen(false)}>Cancel</Btn><Btn busy={busy} disabled={!v.trim()} onClick={() => { setBusy(true); void onSave(v.trim()).then((ok) => { setBusy(false); if (ok) setOpen(false); }); }}>Save</Btn></>}>
+        <Input label="Name" value={v} maxLength={60} onChange={(e) => setV(e.target.value)} />
+      </Modal>}
+    </>
+  );
+}

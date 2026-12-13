@@ -1,5 +1,5 @@
 "use client";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fmtQty, roundQty, whatsappLink, type Company, type DeleteBlocker, type PartyDetail, type PurchaseOrder, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, api, parties, sales, settings } from "../../../lib/api";
@@ -18,6 +18,7 @@ type Mode = "" | "receive" | "cancel";
 export default function PurchaseOrderView() {
   const { id } = useParams<{ id: string }>();
   const s = useSession();
+  const router = useRouter();
   const [po, setPo] = useState<PurchaseOrder | null>(null);
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<Mode>("");
@@ -138,7 +139,8 @@ export default function PurchaseOrderView() {
               {canEdit && open_ && <Btn kind="secondary" onClick={() => open("receive")}>Receive goods</Btn>}
               {bill && bill.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(true)}>Pay vendor {rupee(bill.outstanding)}</Btn>}
               {bill && <LinkBtn kind="secondary" href={`/app/vendor-bills/${bill.id}`}>Open bill {bill.number}</LinkBtn>}
-              {s.can("purchase", "delete") && (po.status === "draft" || po.status === "sent") && <Btn kind="danger" onClick={() => open("cancel")}>Cancel order</Btn>}
+              {s.can("purchase", "delete") && po.status === "draft" && <Btn kind="danger" busy={busy} onClick={() => { if (window.confirm("Delete this draft? It was never sent, so nothing is kept.")) { setBusy(true); setError(undefined); purchaseOrders.removeDraft(s.team.id, po.id).then(() => router.push("/app/purchase-orders"), (e) => { fail(e); setBusy(false); }); } }}>Delete draft</Btn>}
+              {s.can("purchase", "delete") && (po.status === "sent") && <Btn kind="danger" onClick={() => open("cancel")}>Cancel order</Btn>}
             </div>
           </Card>
         </div>

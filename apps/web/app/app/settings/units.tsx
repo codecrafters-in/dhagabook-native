@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { ApiError, stock } from "../../lib/api";
 import { useSession } from "../session";
 import { Btn, Card, Input, PageHead, Tbl } from "../../components/ds";
-import { Modal, useMasters } from "./ui";
+import { Modal, useMasters, RenameBtn } from "./ui";
 
 /** Whether a sale may take stock below zero (selling before the purchase is entered). */
 function NegativeStock() {
@@ -37,7 +37,7 @@ export function Units() {
         <Tbl head={[{ label: "Unit" }, { label: "Short" }, { label: "Used for" }, { label: "Converts to" }, { label: "" }]} min={560}>
           {(m.items ?? []).map((u) => (
             <tr key={u.id}><td className="b">{u.name}</td><td>{String(u.code)}</td><td>{String(u.usedFor || "-")}</td><td>{String(u.convertsTo || "-")}</td>
-              <td className="r">{m.canDelete && <Btn kind="danger" className="sm" aria-label={`Delete ${u.name}`} onClick={() => void m.remove(u.id)}>Delete</Btn>}</td></tr>
+              <td className="r">{m.canEdit && <RenameBtn name={u.name} onSave={(n) => m.update(u.id, { name: n })} />}{m.canDelete && <Btn kind="danger" className="sm" aria-label={`Delete ${u.name}`} onClick={() => void m.remove(u.id)}>Delete</Btn>}</td></tr>
           ))}
         </Tbl>
         {m.items?.length === 0 && <p className="empty">No units yet.</p>}

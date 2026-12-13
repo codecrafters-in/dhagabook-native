@@ -3,7 +3,7 @@ export interface AppConfig {
   jwtSecret: string;
   accessTtlSeconds: number;
   refreshTtlDays: number;
-  rateLimit: { auth: number; other: number; windowMs: number };
+  rateLimit: { auth: number; other: number; windowMs: number; /** Keeps the shared counters of separate test apps apart. */ scope?: string };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {

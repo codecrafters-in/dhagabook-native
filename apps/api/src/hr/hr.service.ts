@@ -95,8 +95,8 @@ export class HrService {
     return { daysPresent: marks.filter((m) => m.mark === "P").length, workedMin: rows.reduce((t, r) => t + r.workedMin, 0), rows };
   }
   async employeeLog(id: string, month: string): Promise<EmployeeLog> {
-    const e = (await this.db.one<{ id: string; name: string; email: string | null; pin: boolean }>("SELECT e.id, e.name, e.pin_hash IS NOT NULL AS pin, (SELECT u.email FROM users u WHERE u.id = e.user_id) AS email FROM employees e WHERE e.id = $1", [id]))!;
-    return { employee: { id: e.id, name: e.name, loginEmail: e.email, hasPin: e.pin }, month, ...(await this.dayLog(id, month)) };
+    const e = (await this.db.one<{ id: string; name: string; email: string | null; pin: boolean; advance: number }>("SELECT e.id, e.name, e.advance::float8 AS advance, e.pin_hash IS NOT NULL AS pin, (SELECT u.email FROM users u WHERE u.id = e.user_id) AS email FROM employees e WHERE e.id = $1", [id]))!;
+    return { employee: { id: e.id, name: e.name, loginEmail: e.email, hasPin: e.pin, advance: e.advance }, month, ...(await this.dayLog(id, month)) };
   }
 
   /** The owner's board: who is in, on a break or gone home right now. */
@@ -302,6 +302,33 @@ export class HrService {
   }
   /** Kept for old callers: the payroll no longer needs running, it is always current. */
   runPayroll(_teamId: string, _userId: string, month: string): Promise<PayrollView> { return this.payroll(month); }
+
+  /** Money given to an employee ahead of salary: leaves the account as an expense, raises what payroll will cut, and is listed on the employee page. */
+  async giveAdvance(ctx: Ctx, empId: string, b: { amount: number; accountId: string; date?: string; note: string }): Promise<void> {
+    const e = await this.db.one<{ name: string }>("SELECT name FROM employees WHERE id = $1 FOR UPDATE", [empId]);
+    if (!e) throw new NotFoundException();
+    const acc = await this.db.one<{ kind: string }>("SELECT kind FROM accounts WHERE id = $1 AND NOT archived", [b.accountId]);
+    if (!acc) throw new BadRequestException("Unknown or archived account");
+    const when = b.date ?? istToday();
+    const mode = acc.kind === "bank" ? "bank" : "cash";
+    const note = `Advance for ${e.name}${b.note ? `: ${b.note}` : ""}`.slice(0, 300);
+    await this.payments.addExpense(ctx, { accountId: b.accountId, category: "Salary advance", amount: b.amount, date: when, note, mode, paidTo: e.name });
+    const exp = await this.db.one<{ id: string }>("SELECT id FROM expenses WHERE account_id = $1 AND category = 'Salary advance' AND paid_to = $2 AND note = $3 ORDER BY created_at DESC LIMIT 1", [b.accountId, e.name, note]);
+    await this.db.q("INSERT INTO employee_advances (team_id, employee_id, adv_date, amount, mode, account_id, expense_id, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [ctx.teamId, empId, when, b.amount, mode, b.accountId, exp?.id ?? null, b.note, ctx.userId]);
+    await this.db.q("UPDATE employees SET advance = advance + $2 WHERE id = $1", [empId, b.amount]);
+  }
+  advances(empId: string) {
+    return this.db.q<{ id: string; date: string; amount: number; mode: string; note: string }>("SELECT id, to_char(adv_date, 'YYYY-MM-DD') AS date, amount::float8 AS amount, mode, note FROM employee_advances WHERE employee_id = $1 ORDER BY adv_date DESC, created_at DESC LIMIT 100", [empId]);
+  }
+  async undoAdvance(ctx: Ctx, id: string): Promise<void> {
+    const a = await this.db.one<{ employee_id: string; amount: number; expense_id: string | null }>("SELECT employee_id, amount::float8 AS amount, expense_id FROM employee_advances WHERE id = $1 FOR UPDATE", [id]);
+    if (!a) throw new NotFoundException();
+    const emp = await this.db.one<{ advance: number }>("SELECT advance::float8 AS advance FROM employees WHERE id = $1 FOR UPDATE", [a.employee_id]);
+    if (!emp || emp.advance < a.amount) throw new ConflictException("Part of this advance has already been cut from salary, so it cannot be undone");
+    await this.db.q("UPDATE employees SET advance = advance - $2 WHERE id = $1", [a.employee_id, a.amount]);
+    if (a.expense_id) await this.db.q("DELETE FROM expenses WHERE id = $1", [a.expense_id]);
+    await this.db.q("DELETE FROM employee_advances WHERE id = $1", [id]);
+  }
 
   /** Pay salaries: each becomes an expense in the chosen account, the advance recovered is taken off the employee, and the month is locked for them. */
   async pay(ctx: Ctx, month: string, accountId: string, date: string | undefined, only?: string[]): Promise<PayrollView> {

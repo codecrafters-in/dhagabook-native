@@ -12,6 +12,7 @@ export * from "./parties";
 export * from "./stock";
 export * from "./sales";
 export * from "./payments";
+export * from "./gstr2b";
 export * from "./purchase-orders";
 export * from "./ext-modules";
 export * from "./settings";

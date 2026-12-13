@@ -129,6 +129,21 @@ describe("books stay apart (S7-AT-02, S7-TC-05)", () => {
   });
 });
 
+describe("edit receipt details", () => {
+  it("fixes date, mode, reference and note without moving the amount or the bills", async () => {
+    const p = await newParty("Edit"); await opening(p, 500, "2026-01-01");
+    const r = (await receive(p, 500)).body;
+    const put = (body: unknown) => api.app.inject({ method: "PUT", url: `${T()}/payments/${r.id}`, headers: { authorization: `Bearer ${o.token}` }, payload: body as object }).then((x) => ({ status: x.statusCode, body: x.body ? JSON.parse(x.body) : undefined }));
+    const res = await put({ date: "2026-01-05", mode: "upi", reference: "UTR123", note: "fixed", accountId: cash });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ date: "2026-01-05", mode: "upi", reference: "UTR123", note: "fixed", amount: 500 });
+    expect(await bills(p)).toEqual([]);
+    expect((await put({ date: "2026-01-05", mode: "cheque", reference: "", note: "", accountId: cash })).status).toBe(400);
+    await post(`/payments/${r.id}/cancel`, { reason: "entered twice" });
+    expect((await put({ date: "2026-01-05", mode: "cash", reference: "", note: "", accountId: cash })).status).toBe(409);
+  });
+});
+
 describe("cancel (S7-TC-03)", () => {
   it("cancelling a payment restores the bills; a clerk cannot cancel; the reason is required", async () => {
     const p = await newParty("Cancel"); await opening(p, 1000, "2026-01-01");

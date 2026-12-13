@@ -27,6 +27,8 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { name: "Party ledger", desc: "Every entry for a customer or vendor", href: "/app/ledger", icon: "receipt" },
     { name: "Receivable ageing", desc: "Who owes you, and for how long", href: `${R}/ageing`, icon: "wallet" },
     { name: "Payable ageing", desc: "What you owe, and for how long", href: `${R}/ageing?type=payable`, icon: "cart" },
+    { name: "GST input credit check (GSTR-2B)", desc: "Match supplier invoices on the portal with your vendor bills", href: `${R}/gstr2b`, icon: "chart" },
+    { name: "Trial balance and balance sheet", desc: "Where the books stand today", href: `${R}/trial-balance`, icon: "chart" },
     { name: "Profit and loss", desc: "Sales less cost and expenses", href: `${R}/profit-loss`, icon: "chart" },
   ] },
   { title: "Staff and agents", items: [

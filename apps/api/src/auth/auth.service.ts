@@ -60,6 +60,18 @@ export class AuthService {
   logout(sid: string) {
     return this.db.system(async () => void (await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL", [sid])));
   }
+  /** The person changes their own password: the old one must be right; every other device is signed out, this one stays. */
+  async changePassword(userId: string, sid: string, oldPassword: string, newPassword: string): Promise<void> {
+    const hash = await hashPassword(newPassword);
+    const ok = await this.db.system(async () => {
+      const u = await this.db.one<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = $1", [userId]);
+      if (!u || !(await verifyPassword(u.password_hash, oldPassword))) return false;
+      await this.db.q("UPDATE users SET password_hash = $2 WHERE id = $1", [userId, hash]);
+      await this.db.q("UPDATE refresh_sessions SET revoked_at = now() - interval '1 day' WHERE user_id = $1 AND family_id <> $2 AND revoked_at IS NULL", [userId, sid]);
+      return true;
+    });
+    if (!ok) throw new UnauthorizedException("Your current password is not right");
+  }
   async profile(userId: string): Promise<{ name: string; phone: string }> {
     return this.db.system(async () => (await this.db.q<{ name: string; phone: string }>("SELECT name, phone FROM users WHERE id = $1", [userId]))[0] ?? { name: "", phone: "" });
   }
@@ -67,7 +79,12 @@ export class AuthService {
     return this.db.system(async () => void (await this.db.q("UPDATE users SET name = $2, phone = $3 WHERE id = $1", [userId, name, phone])));
   }
   logoutAll(userId: string) {
-    return this.db.system(async () => void (await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL", [userId])));
+    // Back-dated so the two-tab grace in refresh() never revives a device that was signed out on purpose.
+    return this.db.system(async () => void (await this.db.q("UPDATE refresh_sessions SET revoked_at = now() - interval '1 day' WHERE user_id = $1 AND revoked_at IS NULL", [userId])));
+  }
+  /** Signs one device out (only the user's own sessions). */
+  revokeSession(userId: string, familyId: string) {
+    return this.db.system(async () => void (await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE user_id = $1 AND family_id = $2 AND revoked_at IS NULL", [userId, familyId])));
   }
   sessions(userId: string, currentSid: string): Promise<SessionInfo[]> {
     return this.db.system(async () => {

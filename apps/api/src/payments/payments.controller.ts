@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, ForbiddenException, Get, Headers, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, Req } from "@nestjs/common";
-import { AccountMetaSchema, AccountTransferSchema, BankImportSchema, BankMatchSchema, CancelPaymentSchema, ChequeSchema, ExpenseSchema, PAY_MODES, PaymentSchema } from "@dhagabook/shared";
+import { AccountMetaSchema, AccountTransferSchema, BankImportSchema, BankMatchSchema, CancelPaymentSchema, ChequeSchema, PaymentEditSchema, ExpenseSchema, PAY_MODES, PaymentSchema } from "@dhagabook/shared";
 import { z } from "zod";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
@@ -29,6 +29,7 @@ export class PaymentsController {
   @TenantResource() @Can("payments", "edit") @Post("payments/:payId/cheque") @HttpCode(200) cheque(@Req() r: AuthedRequest, @Param("payId", uuid) id: string, @Body() b: unknown) { return this.pay.cheque(ctx(r), id, parse(ChequeSchema, b).status); }
   @TenantResource() @Can("payments", "view") @Get("payments/:payId") get(@Param("payId", uuid) id: string) { return this.pay.get(id); }
   @TenantResource() @Can("payments", "create") @Post("payments") create(@Req() r: AuthedRequest, @Headers("idempotency-key") k: string | undefined, @Body() b: unknown) { return this.pay.create(ctx(r), key(k), parse(PaymentSchema, b)); }
+  @TenantResource() @Can("payments", "edit") @Put("payments/:payId") edit(@Req() r: AuthedRequest, @Param("payId", uuid) id: string, @Body() b: unknown) { return this.pay.edit(ctx(r), id, parse(PaymentEditSchema, b)); }
   @TenantResource() @Can("payments", "delete") @Post("payments/:payId/cancel") @HttpCode(200) cancel(@Req() r: AuthedRequest, @Param("payId", uuid) id: string, @Body() b: unknown) { return this.pay.cancel(ctx(r), id, parse(CancelPaymentSchema, b).reason); }
 
   @TenantResource() @Can("payments", "view") @Get("parties/:partyId/open-bills") openBills(@Req() r: AuthedRequest, @Param("partyId", uuid) id: string, @Query("book") b?: string, @Query("kind") k?: string) { const bk = book(b ?? "gst"); if (bk === "ch" && !r.auth.ch) throw new ForbiddenException("The CH book needs the CH right"); return this.pay.openBills(id, bk, k === "payment" ? "payment" : "receipt"); }
@@ -38,6 +39,10 @@ export class PaymentsController {
   @TenantResource() @Can("payments", "view") @Get("accounts/balances") balances() { return this.pay.balances(); }
   @TenantResource() @Can("payments", "view") @Get("expenses") expenses() { return this.pay.expenses(); }
   @TenantResource() @Can("payments", "view") @Get("expenses-report") expenseReport(@Query() q: unknown) { return this.pay.expenseReport(parse(ExpQuery, q)); }
+  @TenantResource() @Can("payments", "edit") @Put("expenses/:expId") async editExpense(@Req() r: AuthedRequest, @Param("expId", uuid) id: string, @Body() b: unknown) { await this.pay.editExpense(ctx(r), id, parse(ExpenseSchema, b)); return { ok: true }; }
+  @TenantResource() @Can("payments", "view") @Get("account-transfers") transfers() { return this.pay.transfers(); }
+  @TenantResource() @Can("payments", "edit") @Put("account-transfers/:trId") editTransfer(@Req() r: AuthedRequest, @Param("trId", uuid) id: string, @Body() b: unknown) { return this.pay.editTransfer(ctx(r), id, parse(AccountTransferSchema, b)); }
+  @TenantResource() @Can("payments", "delete") @Delete("account-transfers/:trId") deleteTransfer(@Req() r: AuthedRequest, @Param("trId", uuid) id: string) { return this.pay.deleteTransfer(ctx(r), id); }
   @TenantResource() @Can("payments", "delete") @Delete("expenses/:expId") @HttpCode(204) async delExpense(@Req() r: AuthedRequest, @Param("expId", uuid) id: string) { await this.pay.deleteExpense(ctx(r), id); }
   @TenantResource() @Can("payments", "edit") @Put("accounts/:accId/meta") meta(@Req() r: AuthedRequest, @Param("accId", uuid) id: string, @Body() b: unknown) { return this.pay.setMeta(ctx(r), id, parse(AccountMetaSchema, b)); }
   @TenantResource() @Can("payments", "view") @Get("bank-entries") bankEntries(@Query("accountId") a?: string) { return this.pay.bankEntries(a && /^[0-9a-f-]{36}$/i.test(a) ? a : undefined, true); }

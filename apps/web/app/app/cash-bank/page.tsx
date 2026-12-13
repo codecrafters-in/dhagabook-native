@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import type { AccountBalance, BankEntry, PartyListItem } from "@dhagabook/shared";
+import type { AccountBalance, BankEntry, PartyListItem, TransferItem } from "@dhagabook/shared";
 import { ApiError, parties, payments } from "../../lib/api";
 import { parseCsv } from "../../lib/csv";
 import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl } from "../../components/ds";
@@ -65,9 +65,9 @@ function DeleteAccount({ a, onClose, onDone }: { a: AccountBalance; onClose: () 
   );
 }
 
-function Transfer({ accounts, onClose, onDone }: { accounts: AccountBalance[]; onClose: () => void; onDone: () => void }) {
+function Transfer({ accounts, onClose, onDone, editing }: { accounts: AccountBalance[]; onClose: () => void; onDone: () => void; editing?: TransferItem }) {
   const s = useSession();
-  const [from, setFrom] = useState(accounts[0]?.id ?? ""), [to, setTo] = useState(accounts[1]?.id ?? ""), [amount, setAmount] = useState(""), [date, setDate] = useState(today()), [note, setNote] = useState("");
+  const [from, setFrom] = useState(editing?.fromAccountId ?? accounts[0]?.id ?? ""), [to, setTo] = useState(editing?.toAccountId ?? accounts[1]?.id ?? ""), [amount, setAmount] = useState(editing ? String(editing.amount) : ""), [date, setDate] = useState(editing?.date ?? today()), [note, setNote] = useState(editing?.note ?? "");
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   async function save() {
     if (from === to) return setError("Choose two different accounts");
@@ -79,10 +79,10 @@ function Transfer({ accounts, onClose, onDone }: { accounts: AccountBalance[]; o
     }
     if (a && b && a.book !== b.book && !window.confirm(`This moves money between the GST book and the CH book (${a.name} to ${b.name}). Both books change. Continue?`)) return;
     setBusy(true); setError(undefined);
-    try { await payments.transfer(s.team.id, { fromAccountId: from, toAccountId: to, amount: Number(amount), date, note }); onDone(); } catch (e) { setError(fail(e, "Could not save.")); setBusy(false); }
+    try { const body = { fromAccountId: from, toAccountId: to, amount: Number(amount), date, note }; if (editing) await payments.editTransfer(s.team.id, editing.id, body); else await payments.transfer(s.team.id, body); onDone(); } catch (e) { setError(fail(e, "Could not save.")); setBusy(false); }
   }
   return (
-    <Modal title="Transfer money" onClose={onClose} footer={<ModalActions onCancel={onClose} save="Transfer" busy={busy} onSave={save} />}>
+    <Modal title={editing ? "Edit transfer" : "Transfer money"} onClose={onClose} footer={<ModalActions onCancel={onClose} save="Transfer" busy={busy} onSave={save} />}>
       <div className="fgrid">
         <Sel label="From" value={from} onChange={(e) => { setFrom(e.target.value); if (e.target.value === to) setTo(accounts.find((x) => x.id !== e.target.value)?.id ?? ""); }}>{accounts.map((a) => <option key={a.id} value={a.id}>{name(a)} ({rs(a.balance)})</option>)}</Sel>
         <Sel label="To" value={to} onChange={(e) => setTo(e.target.value)}>{accounts.filter((a) => a.id !== from).map((a) => <option key={a.id} value={a.id}>{name(a)}{a.book === "ch" ? " (CH)" : ""}</option>)}</Sel>
@@ -132,9 +132,11 @@ export default function CashBank() {
   const [accs, setAccs] = useState<AccountBalance[] | null>(null), [entries, setEntries] = useState<BankEntry[]>([]), [error, setError] = useState<string>();
   const [modal, setModal] = useState<"add" | "transfer" | "import" | null>(null), [pick, setPick] = useState<BankEntry | null>(null);
   const [rename, setRename] = useState<AccountBalance | null>(null), [drop, setDrop] = useState<AccountBalance | null>(null);
+  const [trs, setTrs] = useState<TransferItem[]>([]), [editTr, setEditTr] = useState<TransferItem | null>(null);
   const load = useCallback(() => {
     payments.balances(s.team.id).then(setAccs, (e) => setError(fail(e, "Could not load accounts.")));
     payments.bankEntries(s.team.id).then(setEntries, () => undefined);
+    payments.transfersList(s.team.id).then(setTrs, () => undefined);
   }, [s.team.id]);
   useEffect(load, [load]);
   const create = s.can("payments", "create"), edit = s.can("payments", "edit");
@@ -171,6 +173,16 @@ export default function CashBank() {
           </Tbl>
         </Card>
       )}
+      {trs.length > 0 && (
+        <Card title="Recent transfers" sub="A wrong transfer can be changed or reversed here.">
+          <Tbl cards min={560} head={[{ label: "Date" }, { label: "From" }, { label: "To" }, { label: "Amount", right: true }, { label: <span className="sr">Actions</span>, w: 56 }]}>
+            {trs.map((t) => (
+              <tr key={t.id}><td className="b">{dmy(t.date)}</td><td>{t.fromName}</td><td>{t.toName}</td><td className="r">{rs(t.amount)}</td>
+                <td className="r"><RowMenu items={[...(edit ? [{ label: "Edit", onClick: () => setEditTr(t) }] : []), ...(s.can("payments", "delete") ? [{ label: "Reverse (delete)", danger: true, onClick: () => { if (window.confirm(`Reverse the ${rs(t.amount)} transfer from ${t.fromName} to ${t.toName}? Both balances go back as they were.`)) void payments.deleteTransfer(s.team.id, t.id).then(load, (e) => setError(fail(e, "Could not reverse."))); } }] : [])]} /></td></tr>
+            ))}
+          </Tbl>
+        </Card>
+      )}
       <Card title="Bank entries to match" action={create && banks.length > 0 ? <Btn kind="secondary" icon="upload" onClick={() => setModal("import")}>Import statement</Btn> : undefined}>
         <Tbl min={640} head={[{ label: "Date" }, { label: "Bank text" }, { label: "Amount", right: true }, { label: "Match with" }]}>
           {entries.length === 0 ? <tr><td colSpan={4}><Empty>Nothing to match. Import a bank statement to start.</Empty></td></tr> : entries.map((e) => (
@@ -183,6 +195,7 @@ export default function CashBank() {
       {rename && <Rename a={rename} onClose={() => setRename(null)} onDone={() => { setRename(null); load(); }} />}
       {drop && <DeleteAccount a={drop} onClose={() => setDrop(null)} onDone={() => { setDrop(null); load(); }} />}
       {modal === "add" && <AddAccount onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />}
+      {editTr && accs && <Transfer accounts={accs} editing={editTr} onClose={() => setEditTr(null)} onDone={() => { setEditTr(null); load(); }} />}
       {modal === "transfer" && accs && <Transfer accounts={accs} onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />}
       {modal === "import" && <Import accounts={banks} onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />}
       {pick && <PartyMatch entry={pick} onClose={() => setPick(null)} onDone={(r) => { setPick(null); setEntries(r); load(); }} />}

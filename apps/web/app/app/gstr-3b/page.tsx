@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import type { Gstr3b } from "@dhagabook/shared";
 import { Btn, Card, Kpi, PageHead, Tbl } from "../../components/ds";
@@ -50,7 +51,8 @@ export default function Gstr3bPage() {
       <Card title="3.2 Supplies to unregistered buyers in other states" sub="By place of supply. Supplies to composition dealers and UIN holders are not tracked.">
         {s32.length === 0 ? <p className="hint">No inter-state supplies to unregistered buyers in this month.</p> : <Tbl cards min={480} head={[{ label: "Place of supply" }, { label: "Taxable value", right: true }, { label: "IGST", right: true }]}>{s32.map((r) => <tr key={r.code || r.place}><td className="b">{r.place}</td><td className="r">{rs(r.taxable)}</td><td className="r">{rs(r.igst)}</td></tr>)}</Tbl>}
       </Card>
-      <Card title="4. Eligible input tax credit" sub="From vendor bills in the GST book, less debit notes. Imports, reverse charge, ISD, reversals and ineligible credit are not tracked and show as zero.">
+      <Card title="4. Eligible input tax credit" sub="From vendor bills in the GST book, less debit notes. Imports, ISD and reversals are not tracked and show as zero. Reverse charge comes from vendor bills marked so.">
+        <p className="hint" style={{ margin: "0 0 8px" }}><Link href="/app/reports/register?side=purchase">See the vendor bills behind this credit</Link> · <Link href="/app/reports/gstr2b">Match with the GSTR-2B file from the portal</Link></p>
         <Tbl cards min={640} head={tax("Details")}>{itcRows.map((r) => <tr key={r.ref}><td className="b">{r.ref} {r.label}</td><td className="r">{rs(r.igst)}</td><td className="r">{rs(r.cgst)}</td><td className="r">{rs(r.sgst)}</td></tr>)}</Tbl>
       </Card>
       <Card title="5. Exempt, nil rated and non-GST inward supplies" sub="Not tracked, so these are zero.">

@@ -27,6 +27,10 @@ export const ProductCreateSchema = z.object({
   vendorId: uuid.nullable().optional(),
   /** A service or charge (freight, packing, stitching): billed like an item, but there is no stock to count or run out. */
   isService: z.boolean().optional(),
+  /** What a 0% product is for GST returns: taxable (default), nil rated, exempt or outside GST. */
+  taxKind: z.enum(["taxable", "nil", "exempt", "non_gst"]).optional(),
+  /** Price slab: above this net unit price (after discount) the higher GST rate applies. */
+  slabLimit: z.number().min(0).max(100_000_000).nullable().optional(), slabPct: z.number().min(0).max(100).nullable().optional(),
   alertBelow: qtyNum(0).optional(),
   reorderTo: qtyNum(0).optional(),
   extra: z.array(ProductExtraFieldSchema).max(30).optional(),
@@ -104,6 +108,6 @@ export interface VariantInfo { id: string; sku: string; ean13: string; sizeId: s
 export interface ImageInfo { slot: PhotoSlot | ""; colourId: string | null; id: string; url: string; thumbUrl: string; lqip: string; width: number; height: number }
 export interface ProductDetail { id: string; designNo: string; name: string; description: string; categoryId: string | null; taxRateId: string | null; unitId: string | null; hsn: string; mrp: number; cost: number; archived: boolean;
   categoryName: string | null; unitName: string | null; unitCode: string | null; taxRate: number | null;
-  biggerUnitName: string; biggerUnitQty: number; vendorId: string | null; vendorName: string | null; isService: boolean;
+  biggerUnitName: string; biggerUnitQty: number; vendorId: string | null; vendorName: string | null; isService: boolean; slabLimit: number | null; slabPct: number | null; taxKind: "taxable" | "nil" | "exempt" | "non_gst";
   priceWholesale: number; priceLowest: number; alertBelow: number; reorderTo: number; extra: { name: string; value: string }[];
   stock: number; godowns: string[]; variants: VariantInfo[]; images: ImageInfo[] }

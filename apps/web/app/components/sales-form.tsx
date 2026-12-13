@@ -2,8 +2,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { GST_STATES, bundlePart, computeTotals, splitAmount, stateOfGstin, type BundleInfo, type PartyContext, type PartyListItem, type PurchaseOrderItem, type SalesDoc, type SalesItem } from "@dhagabook/shared";
-import { ApiError, api, catalog, parties, sales, settings, stock } from "../lib/api";
+import { GST_STATES, SUPPLY_TYPES, bundlePart, computeTotals, splitAmount, stateOfGstin, type BundleInfo, type PartyContext, type PartyListItem, type PurchaseOrderItem, type SalesDoc, type SalesItem } from "@dhagabook/shared";
+import { ApiError, api, catalog, parties, payments, sales, settings, stock } from "../lib/api";
 import { Area, Btn, Card, Chip, Ico, Input, PageHead, Sel, Tbl, SkelBlock } from "./ds";
 import { PartyPicker } from "./party-picker";
 import { StockPill } from "./stock-quick";
@@ -15,8 +15,8 @@ import { addDays, fmtDay, rs, rs2, useParties, ymd } from "./sales-bits";
 import { useSession } from "../app/session";
 
 export type FormKind = "invoice" | "bill" | "quotation" | "order";
-interface Line { unit?: string; variantId: string; name: string; designNo: string; colour: string; size: string; hex: string | null; sku: string; qty: number; rate: number; disc: number; taxPct: number; stock: number | null; service?: boolean; thumbUrl?: string | null }
-const fromItem = (i: SalesItem): Line => ({ unit: i.unit, variantId: i.variantId, name: i.name, designNo: i.designNo, colour: i.colour, size: i.size, hex: i.hex, sku: i.sku, qty: 1, rate: i.rate, disc: 0, taxPct: i.taxPct, stock: i.service ? null : i.stock, service: i.service, thumbUrl: i.thumbUrl });
+interface Line { slabLimit?: number | null; slabPct?: number | null; committed?: number; unit?: string; variantId: string; name: string; designNo: string; colour: string; size: string; hex: string | null; sku: string; qty: number; rate: number; disc: number; taxPct: number; stock: number | null; service?: boolean; thumbUrl?: string | null }
+const fromItem = (i: SalesItem): Line => ({ slabLimit: i.slabLimit, slabPct: i.slabPct, unit: i.unit, variantId: i.variantId, name: i.name, designNo: i.designNo, colour: i.colour, size: i.size, hex: i.hex, sku: i.sku, qty: 1, rate: i.rate, disc: 0, taxPct: i.taxPct, stock: i.service ? null : i.stock, committed: i.committed, service: i.service, thumbUrl: i.thumbUrl });
 const fromDoc = (l: SalesDoc["lines"][number]): Line => ({ unit: l.unit, variantId: l.variantId, name: l.name, designNo: l.designNo, colour: l.colour, size: l.size, hex: l.hex, sku: l.sku, qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, stock: null });
 const TITLE: Record<FormKind, string> = { invoice: "New sales invoice", bill: "New vendor bill", quotation: "New quotation", order: "New order" };
 const LIST: Record<FormKind, [string, string]> = { invoice: ["Invoices", "/app/invoices"], bill: ["Vendor bills", "/app/vendor-bills"], quotation: ["Quotations", "/app/quotations"], order: ["Sales orders", "/app/sales-orders"] };
@@ -55,6 +55,11 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const [chPercent, setCh] = useState(0), [chBook, setChBook] = useState(false);
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const tp = (l: Line) => (l.slabLimit != null && l.slabPct != null && l.rate * (1 - eff(l.disc) / 100) > l.slabLimit ? l.slabPct : l.taxPct); // the server applies the same price slab
+  const [billDisc, setBillDisc] = useState(0), [supplyType, setSupplyType] = useState("regular"), [rcm, setRcm] = useState(false);
+  const eff = (d: number) => (billDisc > 0 ? Math.round((100 - (100 - d) * (100 - billDisc) / 100) * 100) / 100 : d); // a bill discount is spread over every line, so tax, HSN and the returns stay consistent
+  const [recv, setRecv] = useState(""), [recvMode, setRecvMode] = useState("cash");
+  const [overOk, setOverOk] = useState(false);
   const [browse, setBrowse] = useState(false), [bundles, setBundles] = useState(false);
   const key = useRef(crypto.randomUUID());
   const searchRef = useRef<HTMLInputElement>(null);
@@ -81,7 +86,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
       setCtx(c);
       setArchivedAgent(c.archivedAgentName ?? null);
       if (!keep) {
-        setAgentId(c.agentId ?? ""); setAgentPct(c.agentId ? c.agentCommissionPct : null); setTerms(String(c.creditDays)); setDueDate(addDays(date, c.creditDays)); setPlace(c.stateCode ?? (c.gstin ? c.gstin.slice(0, 2) : ""));
+        setAgentId(c.agentId ?? ""); setAgentPct(c.agentId ? c.agentCommissionPct : null); setTerms(String(c.creditDays)); setDueDate(addDays(date, c.creditDays)); setPlace(c.stateCode ?? (c.gstin ? c.gstin.slice(0, 2) : "")); if (c.transporterId) setTransporter(c.transporterId); if (c.godownId && kind !== "bill") setGodown(c.godownId);
       }
     } catch { setCtx(null); }
   };
@@ -107,6 +112,25 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
     })();
   }, [draftId, fromId, editId]);
 
+  // A new, unsaved document survives Back, reload and a closed tab (kept in this browser tab only).
+  const stash = `dhagabook.form.${s.team.id}.${kind}`, fresh = !(draftId || fromId || editId), restored = useRef(false);
+  useEffect(() => {
+    if (!fresh) { restored.current = true; return; }
+    try {
+      const raw = sessionStorage.getItem(stash), v = raw ? JSON.parse(raw) as { party: Pick<PartyListItem, "id" | "name"> | null; lines: Line[]; note: string; transporterId: string; lrNo: string; vendorBillNo: string } : null;
+      if (v && !new URLSearchParams(window.location.search).get("partyId")) {
+        if (v.lines?.length) setLines(v.lines);
+        setNote(v.note ?? ""); setTransporter(v.transporterId ?? ""); setLr(v.lrNo ?? ""); setVbn(v.vendorBillNo ?? "");
+        if (v.party) void pickParty(v.party);
+      }
+    } catch { /* an unreadable copy is ignored */ }
+    restored.current = true;
+  }, []);
+  useEffect(() => {
+    if (!fresh || !restored.current) return;
+    try { if (party || lines.length) sessionStorage.setItem(stash, JSON.stringify({ party, lines, note, transporterId, lrNo, vendorBillNo })); else sessionStorage.removeItem(stash); } catch { /* storage full or blocked */ }
+  }, [fresh, stash, party, lines, note, transporterId, lrNo, vendorBillNo]);
+
   // Opened from a customer or vendor page (?partyId=): that party is already chosen, with his agent, terms and place of supply.
   useEffect(() => {
     if (draftId || fromId || editId) return;
@@ -119,7 +143,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
     const out: Line[] = [];
     for (const l of ls) {
       const f = (await sales.items(s.team.id, "", undefined, undefined, isBill).catch(() => [])).find((x) => x.variantId === l.variantId);
-      out.push({ unit: f?.unit, variantId: l.variantId, name: f?.name ?? "Item", designNo: f?.designNo ?? "", colour: f?.colour ?? "", size: f?.size ?? "", hex: f?.hex ?? null, sku: f?.sku ?? "", qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, stock: f?.stock ?? null, thumbUrl: f?.thumbUrl ?? null });
+      out.push({ unit: f?.unit, variantId: l.variantId, name: f?.name ?? "Item", designNo: f?.designNo ?? "", colour: f?.colour ?? "", size: f?.size ?? "", hex: f?.hex ?? null, sku: f?.sku ?? "", qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, stock: f?.stock ?? null, committed: f?.committed, thumbUrl: f?.thumbUrl ?? null });
     }
     return out;
   }
@@ -165,13 +189,13 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const dateWarn = kind === "quotation" || kind === "order" ? "" : dayDiff > 7 ? `This date is ${dayDiff} days in the future (${fmtDay(date, true)}). Check the year: the bill will be counted in that month's GST return.` : dayDiff < -400 ? "This date is more than a year ago. Check the year." : "";
   const split = book === "gst" && s.team.ch && chPercent > 0 && chKind;
   const calc = useMemo(() => {
-    const gstLines = lines.map((l) => { const full = { qty: l.qty, rate: l.rate, taxPct: book === "ch" ? 0 : l.taxPct, discPct: l.disc }; const v = computeTotals([full], { book: "ch", intra }).subtotal; return split ? { ...full, discPct: 0, taxable: splitAmount(v, chPercent).gst } : full; });
-    const chLines = lines.map((l) => ({ qty: l.qty, rate: l.rate, taxPct: 0, discPct: l.disc, taxable: splitAmount(computeTotals([{ qty: l.qty, rate: l.rate, taxPct: 0, discPct: l.disc }], { book: "ch", intra }).subtotal, chPercent).ch }));
+    const gstLines = lines.map((l) => { const full = { qty: l.qty, rate: l.rate, taxPct: book === "ch" ? 0 : tp(l), discPct: eff(l.disc) }; const v = computeTotals([full], { book: "ch", intra }).subtotal; return split ? { ...full, discPct: 0, taxable: splitAmount(v, chPercent).gst } : full; });
+    const chLines = lines.map((l) => ({ qty: l.qty, rate: l.rate, taxPct: 0, discPct: eff(l.disc), taxable: splitAmount(computeTotals([{ qty: l.qty, rate: l.rate, taxPct: 0, discPct: eff(l.disc) }], { book: "ch", intra }).subtotal, chPercent).ch }));
     return { t: computeTotals(gstLines, { book, intra }), ch: split ? computeTotals(chLines, { book: "ch", intra }) : null, qty: lines.reduce((a, l) => a + l.qty, 0) };
   }, [lines, book, intra, split, chPercent]);
   const t = calc.t;
   const unit = unitOf(lines), uq = (n: number) => `${n.toLocaleString("en-IN")}${unit ? ` ${unit}` : ""}`;
-  const rates = [...new Set(lines.map((l) => l.taxPct))];
+  const rates = [...new Set(lines.map((l) => tp(l)))];
   const rateTxt = rates.length === 1 && book === "gst" ? ` at ${rates[0]}%` : "";
   const half = rates.length === 1 ? ` at ${rates[0]! / 2}%` : "";
   const termsDays = Number(terms) || 0;
@@ -179,15 +203,16 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const agent = agents.find((a) => a.id === agentId);
   const commission = agentId && agentPct ? Math.round(t.subtotal * agentPct / 100) : 0;
   const after = (ctx?.outstanding ?? 0) + t.total;
+  const overCredit = kind === "invoice" && ctx && ctx.creditLimit > 0 && after > ctx.creditLimit ? Math.round((after - ctx.creditLimit) * 100) / 100 : 0;
   const used = ctx && ctx.creditLimit > 0 ? Math.round(after / ctx.creditLimit * 100) : null;
   const hasGstin = !!ctx?.gstin;
   const overStock = lines.filter((l) => !isBill && l.stock != null && l.qty > l.stock).length;
 
   const body = () => ({
-    partyId: party!.id, date, note, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, rate: l.rate, taxPct: book === "ch" ? 0 : l.taxPct, discPct: l.disc })),
+    partyId: party!.id, date, note, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, rate: l.rate, taxPct: book === "ch" ? 0 : tp(l), discPct: eff(l.disc) })),
     ...(kind === "quotation" || kind === "order" ? { chPercent: s.team.ch ? chPercent : 0 } : { book, chPercent: book === "gst" ? chPercent : 0, godownId: godownId || undefined }),
     agentId: agentId || null, ...(agentId && agentPct != null ? { agentCommissionPct: agentPct } : {}), termsDays: isBill ? Math.max(0, Math.round((Date.parse(dueDate) - Date.parse(date)) / 86400000)) : termsDays, placeOfSupply: place || null,
-    transporterId: transporterId || null, lrNo,
+    transporterId: transporterId || null, lrNo, ...(kind === "invoice" && supplyType !== "regular" ? { supplyType } : {}), ...(isBill && rcm ? { reverseCharge: true } : {}),
     ...(kind === "quotation" ? { validTill } : {}), ...(isBill ? { vendorBillNo, purchaseOrderId: poId || null } : {}),
   });
   const fail = (e: unknown) => { setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second document."); setBusy(false); setConfirm(false); };
@@ -196,9 +221,9 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   async function saveDraft() {
     if (!party) return setError(`Choose a ${isBill ? "vendor" : "customer"} first.`);
     setBusy(true); setError(undefined);
-    try { await sales.drafts.save(s.team.id, dk, { ...body(), kind: dk, vendorBillNo }, draftId ?? undefined); r.push(LIST[kind][1]); } catch (e) { fail(e); }
+    try { await sales.drafts.save(s.team.id, dk, { ...body(), kind: dk, vendorBillNo }, draftId ?? undefined); try { sessionStorage.removeItem(stash); } catch { /* ignore */ } r.push(LIST[kind][1]); } catch (e) { fail(e); }
   }
-  async function go() {
+  async function go(after?: "print" | "share" | "pay") {
     const m = need(); if (m) { setConfirm(false); return setError(m); }
     setBusy(true); setError(undefined);
     try {
@@ -207,7 +232,17 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
       else if (kind === "bill") d = draftId ? await sales.drafts.confirm(s.team.id, "bill", draftId, key.current) : await sales.bill(s.team.id, body(), key.current);
       else if (editId) d = await sales.updateDoc(s.team.id, editId, body());
       else d = await sales.createDoc(s.team.id, { ...body(), kind });
-      r.push(`${kind === "bill" ? "/app/vendor-bills" : kind === "invoice" ? "/app/invoices" : kind === "order" ? "/app/sales-orders" : "/app/quotations"}/${d.id}`);
+      try { sessionStorage.removeItem(stash); } catch { /* ignore */ }
+      const got = kind === "invoice" ? Math.min(Number(recv) || 0, d.total) : 0;
+      if (got > 0 && s.can("payments", "create")) {
+        const accts = await parties.accounts(s.team.id).catch(() => []);
+        const acc = accts.find((a) => a.book === d.book && (recvMode === "cash" ? a.kind === "cash" : a.kind === "bank")) ?? accts.find((a) => a.book === d.book);
+        if (acc) {
+          try { await payments.create(s.team.id, { kind: "receipt", mode: recvMode, partyId: d.partyId, accountId: acc.id, amount: got, book: d.book, againstId: d.id, note: `${d.number} (received at billing)` }, crypto.randomUUID()); }
+          catch (x) { r.push(`/app/invoices/${d.id}?error=${encodeURIComponent(`${d.number} is saved, but the payment of ${rs(got)} was not recorded (${x instanceof ApiError ? x.message : "could not reach the server"}). Use Receive payment here.`)}`); return; }
+        }
+      }
+      r.push(`${kind === "bill" ? "/app/vendor-bills" : kind === "invoice" ? "/app/invoices" : kind === "order" ? "/app/sales-orders" : "/app/quotations"}/${d.id}${after ? `?${after}=1` : ""}`);
     } catch (e) { fail(e); }
   }
 
@@ -219,14 +254,14 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const itemsBlock = (
     <Card title="Items" className="sl-items">
       <ItemSearch partyId={party?.id} purchase={isBill} inputRef={searchRef} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onPick={(i, byKey) => { add(i); if (byKey) setFocusQty(i.variantId); }} />
-      <Tbl min={isBill ? 520 : 560} head={head}>
+      <Tbl cards min={isBill ? 520 : 560} head={head}>
         {lines.length === 0 ? <tr><td colSpan={head.length}><p className="empty">No items yet. Press Browse products or type in the search box above.</p></td></tr> : lines.map((l) => (
           <tr key={l.variantId}>
-            <td><span className="cellp"><Thumb src={l.thumbUrl ?? null} hex={l.hex} name={l.colour} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l)}</small>{!isBill && l.stock != null && l.qty > l.stock && <small className="err">Only {l.stock} in stock</small>}{l.stock != null && !isBill && <StockPill variantId={l.variantId} label={`${l.name} ${l.colour} ${l.size}`} stock={l.stock} onChange={(n) => patch(l.variantId, { stock: n })} />}</span></span></td>
+            <td><span className="cellp"><Thumb src={l.thumbUrl ?? null} hex={l.hex} name={l.colour} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l)}</small>{!isBill && l.stock != null && l.qty > l.stock && <small className="err">Only {l.stock} in stock</small>}{!isBill && !!l.committed && <small className="muted">{l.committed} promised to open orders</small>}{l.stock != null && !isBill && <StockPill variantId={l.variantId} label={`${l.name} ${l.colour} ${l.size}`} stock={l.stock} onChange={(n) => patch(l.variantId, { stock: n })} />}</span></span></td>
             <td className="r"><QtyInput className="q" data-q={l.variantId} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} aria-label={`Quantity of ${l.name} ${l.colour}`} value={l.qty} onChange={(qty) => patch(l.variantId, { qty })} /></td>
             <td className="r"><input className="r" aria-label={`${isBill ? "Cost" : "Rate"} of ${l.name} ${l.colour}`} type="number" inputMode="decimal" min={0} step="any" value={l.rate} onChange={(e) => patch(l.variantId, { rate: Math.max(0, Number(e.target.value) || 0) })} /></td>
             {!isBill && <td className="r"><input className="d" aria-label={`Discount % of ${l.name} ${l.colour}`} type="number" inputMode="decimal" min={0} max={100} step="any" value={l.disc} onChange={(e) => patch(l.variantId, { disc: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} /></td>}
-            <td className="r">{book === "ch" ? 0 : l.taxPct}%</td>
+            <td className="r">{book === "ch" ? 0 : tp(l)}%</td>
             <td className="r">{rs2(computeTotals([{ qty: l.qty, rate: l.rate, taxPct: 0, discPct: l.disc }], { book: "ch", intra }).subtotal)}</td>
             <td><button type="button" className="xbtn" aria-label={`Remove ${l.name} ${l.colour}`} onClick={() => setLines(lines.filter((x) => x.variantId !== l.variantId))}><Ico n="close" size={16} /></button></td>
           </tr>))}
@@ -240,6 +275,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
       {overStock > 0 && <p className="err" role="status">Some quantities are more than the stock on hand.</p>}
       {!isBill && (
         <div className="sl-tot" data-testid="totals">
+          {kind !== "quotation" && <div className="tr"><span>Discount on the whole bill</span><span><input type="number" inputMode="decimal" min={0} max={100} step="any" aria-label="Discount on the whole bill, percent" value={billDisc || ""} placeholder="0" onChange={(e) => setBillDisc(Math.min(100, Math.max(0, Number(e.target.value) || 0)))} style={{ width: 70 }} /> %</span></div>}
           <div className="tr"><span>{split ? "GST share" : "Taxable value"} ({uq(calc.qty)})</span><span>{rs2(t.subtotal)}</span></div>
           {book === "gst" && (intra ? <><div className="tr"><span>CGST{half}</span><span>{rs2(t.cgst)}</span></div><div className="tr"><span>SGST{half}</span><span>{rs2(t.sgst)}</span></div></> : <div className="tr"><span>IGST{rateTxt}</span><span>{rs2(t.igst)}</span></div>)}
           {book === "gst" && <div className="tr"><span>Round off</span><span>{rs2(t.roundOff)}</span></div>}
@@ -317,7 +353,8 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
                     <Sel label="Transporter" value={transporterId} onChange={(e) => setTransporter(e.target.value)}><option value="">None</option>{transporters.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
                     {godownSel}
                   </div>
-                  <Input label="LR number" value={lrNo} maxLength={40} onChange={(e) => setLr(e.target.value)} /></> : <><span /><span /></>}
+                  <div className="stack" style={{ gap: 14 }}><Input label="LR number" value={lrNo} maxLength={40} onChange={(e) => setLr(e.target.value)} />
+                    {book === "gst" && <Sel label="Kind of sale (for GST returns)" value={supplyType} onChange={(e) => setSupplyType(e.target.value)}>{Object.entries(SUPPLY_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Sel>}</div></> : isBill ? <><label className="chk"><input type="checkbox" checked={rcm} onChange={(e) => setRcm(e.target.checked)} />Tax is payable by me (reverse charge: transport, unregistered vendor)</label><span /></> : <><span /><span /></>}
               </div>
             </Card>)}
         </div>
@@ -343,12 +380,14 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
       </div>
 
       {confirm && (
-        <Modal title={kind === "bill" ? "Confirm bill" : confirmLabel} onClose={() => setConfirm(false)} foot={<><Btn kind="secondary" onClick={() => setConfirm(false)}>Go back</Btn><Btn busy={busy} onClick={() => void go()}>Confirm</Btn></>}>
+        <Modal title={kind === "bill" ? "Confirm bill" : confirmLabel} onClose={() => { setConfirm(false); setOverOk(false); }} foot={<><Btn kind="secondary" onClick={() => { setConfirm(false); setOverOk(false); }}>Go back</Btn><Btn kind="secondary" busy={busy} disabled={overCredit > 0 && !overOk} onClick={() => void go("print")}>Confirm and print</Btn>{kind === "invoice" && <Btn kind="secondary" busy={busy} disabled={overCredit > 0 && !overOk} onClick={() => void go("share")}>Confirm and share</Btn>}{kind === "invoice" && s.can("payments", "create") && !(Number(recv) > 0) && <Btn kind="secondary" busy={busy} disabled={overCredit > 0 && !overOk} onClick={() => void go("pay")}>Confirm and receive payment</Btn>}<Btn busy={busy} disabled={overCredit > 0 && !overOk} onClick={() => void go()}>{overCredit > 0 ? "Confirm anyway" : "Confirm"}</Btn></>}>
           <p style={{ margin: 0 }}>{kind === "invoice" ? <>This makes the invoice final. Stock goes down by {uq(calc.qty)}.{hasGstin ? " The e-invoice (IRN) is not made by this app yet: make it on the GST portal." : ""}</> : <>This makes the bill final. Stock goes up by {calc.qty.toLocaleString("en-IN")} m.</>}</p>
           <div className="sl-rows">
             <div className="tr" style={{ background: "#DDF0E6", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Stock rises" : "Stock reduces"}</strong><span>{uq(calc.qty)} across {lines.length} product{lines.length === 1 ? "" : "s"}</span></div>
             {kind === "invoice" && <div className="tr" style={{ background: "#FBF0C9", padding: "12px 14px", borderRadius: 10 }}><strong>e-Invoice (IRN and QR)</strong><span>{hasGstin ? "Not made by this app yet: use the GST portal" : "Not needed for this customer"}</span></div>}
             {ctx && <div className="tr" style={{ background: "#E1EFF8", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Vendor balance" : "Customer balance"}</strong><span>{rs(ctx.outstanding)} becomes {rs(after)}{ctx.outstanding < 0 ? " (negative is credit in their favour)" : ""}</span></div>}
+            {kind === "invoice" && s.can("payments", "create") && <div className="tr" style={{ padding: "4px 2px", gap: 10, alignItems: "center" }}><strong>Received now</strong><span style={{ display: "flex", gap: 8 }}><input type="number" inputMode="decimal" min={0} step="any" value={recv} placeholder="0" aria-label="Amount received now" onChange={(e) => setRecv(e.target.value)} style={{ width: 110 }} /><select value={recvMode} aria-label="Received by" onChange={(e) => setRecvMode(e.target.value)}><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option></select></span></div>}
+            {overCredit > 0 && <label className="tr" style={{ background: "#F9DDDD", padding: "12px 14px", borderRadius: 10, gap: 10, alignItems: "flex-start" }}><input type="checkbox" checked={overOk} onChange={(e) => setOverOk(e.target.checked)} style={{ marginTop: 3 }} /><span><strong>Over the credit limit by {rs(overCredit)}.</strong> Tick to confirm anyway.</span></label>}
           </div>
         </Modal>)}
       {browse && <ItemBrowser partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={(i, n) => setLines((l) => (n <= 0 ? l.filter((x) => x.variantId !== i.variantId) : l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: n } : x)) : [...l, { ...fromItem(i), qty: n }]))} onClose={() => setBrowse(false)} />}

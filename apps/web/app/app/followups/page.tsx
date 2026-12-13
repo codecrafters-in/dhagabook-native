@@ -9,7 +9,7 @@ import { crm } from "../../lib/ext-api";
 import { useSession } from "../session";
 import { CheckAll, CheckRow, ConfirmDelete, Err, ExportPrint, FSel, Modal, RowMenu, dm, errMsg, exportRows, rs, useLoad, useSelection } from "../_ext/ui";
 
-type Tab = "dues" | "today" | "week" | "overdue";
+type Tab = "dues" | "today" | "week" | "overdue" | "done";
 const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 const when = (iso: string) => { const d = new Date(iso); return day(d) === day(new Date()) ? `Today ${hm(d)}` : `${dm(day(d))} ${hm(d)}`; };
@@ -24,15 +24,17 @@ export default function Followups() {
   const rows = (data ?? []).filter((r) => !r.done);
   const shown = useMemo(() => {
     const now = new Date(), t0 = day(now), wk = day(new Date(now.getTime() + 7 * 86400_000));
+    if (tab === "done") return (data ?? []).filter((r) => r.done && (!owner || r.ownerName === owner) && (!q || `${r.partyName} ${r.about}`.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => b.dueAt.localeCompare(a.dueAt)).slice(0, 200);
     return rows.filter((r) => { const d = day(new Date(r.dueAt)); return (tab === "today" ? d === t0 : tab === "week" ? d >= t0 && d <= wk : d < t0) && (!owner || r.ownerName === owner) && (!q || `${r.partyName} ${r.about}`.toLowerCase().includes(q.toLowerCase())); });
-  }, [rows, tab, owner, q]);
+  }, [rows, data, tab, owner, q]);
   const [undo, setUndo] = useState<FollowupRow | null>(null);
   const done = async (r: FollowupRow) => { try { await crm.setFollowup(s.team.id, r.id, { done: true }); setUndo(r); setTimeout(() => setUndo((u) => (u?.id === r.id ? null : u)), 8000); await reload(); } catch (e) { setErr(errMsg(e)); } };
   return (
     <>
       <PageHead title="Follow-ups" sub="Calls and payment reminders due">{s.can("crm", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>Add follow-up</Btn>}</PageHead>
+      <div className="flex" role="tablist" aria-label="Enquiries and follow-ups" style={{ gap: 8, marginBottom: 8 }}><Link className="btn secondary sm" href="/app/leads">Leads</Link><Link className="btn sm" href="/app/followups">Follow-ups</Link></div>
       <Err>{error ?? err}</Err>
-      <TabsBar items={[{ id: "dues", label: "Payment dues" }, { id: "today", label: "Today" }, { id: "week", label: "This week" }, { id: "overdue", label: "Overdue" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
+      <TabsBar items={[{ id: "dues", label: "Payment dues" }, { id: "today", label: "Today" }, { id: "week", label: "This week" }, { id: "overdue", label: "Overdue" }, { id: "done", label: "Done" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
       {tab === "dues" ? <PaymentDues all={data ?? []} reload={reload} /> : <>
       <div className="xt-bar">
         <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search party or lead" />
@@ -44,7 +46,7 @@ export default function Followups() {
           {shown.map((r) => (
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b">{when(r.dueAt)}</td><td>{r.partyName}</td><td>{r.about}</td><td>{r.ownerName}</td>
-              <td><button type="button" className="xt-act" onClick={() => void done(r)}>{r.kind === "reminder" ? "Remind" : "Call"} done</button></td>
+              <td>{r.done ? <button type="button" className="xt-act" onClick={() => void crm.setFollowup(s.team.id, r.id, { done: false }).then(reload, (e) => setErr(errMsg(e)))}>Reopen</button> : <button type="button" className="xt-act" onClick={() => void done(r)}>{r.kind === "reminder" ? "Remind" : "Call"} done</button>}</td>
               <td className="r">{(s.can("crm", "edit") || s.can("crm", "delete")) && <RowMenu items={[...(s.can("crm", "edit") ? [{ label: "Edit", onClick: () => setEdit(r) }, { label: "Mark done", onClick: () => void done(r) }] : []), ...(s.can("crm", "delete") ? [{ label: "Delete follow-up", danger: true, onClick: () => setDel(r) }] : [])]} />}</td>
             </tr>
           ))}
@@ -98,20 +100,22 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
   const dues = useLoad(() => parties.ageing(s.team.id, "receivable", "gst", today).then((r) => r.filter((x) => x.d1_30 + x.d31_60 + x.d61_90 + x.d90 > 0)), [s.team.id]);
   const [phones, setPhones] = useState<Record<string, string>>({});
   useEffect(() => { void (async () => { const m: Record<string, string> = {}; let cur: string | undefined; for (let n = 0; n < 6; n++) { const r = await parties.list(s.team.id, { kind: "customer", hasBalance: "1", cursor: cur }).catch(() => null); if (!r) break; r.items.forEach((p) => { m[p.id] = p.phone; }); if (!r.nextCursor) break; cur = r.nextCursor; } setPhones(m); })(); }, [s.team.id]);
-  const [q, setQ] = useState(""), [lvl, setLvl] = useState(""), [call, setCall] = useState<(AgeingRow & { lv: number }) | null>(null), [err, setErr] = useState<string>();
+  const [q, setQ] = useState(""), [lvl, setLvl] = useState(""), [call, setCall] = useState<(AgeingRow & { lv: number }) | null>(null), [err, setErr] = useState<string>(), [picked, setPicked] = useState<Set<string>>(new Set()), [queue, setQueue] = useState<string[] | null>(null);
   const rows = useMemo(() => (dues.data ?? []).map((r) => {
-    const mine = all.filter((f) => f.partyName === r.name);
+    const mine = all.filter((f) => (f.partyId ? f.partyId === r.partyId : f.partyName === r.name));
+    const broken = !mine.some((f) => !f.done && f.kind === "reminder" && f.about.startsWith("Promised to pay") && f.dueAt.slice(0, 10) >= today) && mine.find((f) => !f.done && f.kind === "reminder" && f.about.startsWith("Promised to pay") && f.dueAt.slice(0, 10) < today);
     const open = mine.filter((f) => !f.done && f.kind === "reminder" && f.about.startsWith("Promised to pay") && f.dueAt.slice(0, 10) >= today).sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
+    const said = !open && mine.find((f) => f.done && /^promised to pay/i.test(f.about) && f.dueAt.slice(0, 10) >= new Date(Date.now() - 7 * 86400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
     const last = mine.filter((f) => f.done).sort((a, b) => b.dueAt.localeCompare(a.dueAt))[0];
-    return { ...r, over: r.d1_30 + r.d31_60 + r.d61_90 + r.d90, lv: levelOf(r), open, last };
+    return { ...r, over: r.d1_30 + r.d31_60 + r.d61_90 + r.d90, lv: levelOf(r), open, said: !!said, last, broken: broken ? broken.dueAt.slice(0, 10) : "" };
   }).filter((r) => (!lvl || String(r.lv) === lvl) && (!q || r.name.toLowerCase().includes(q.toLowerCase()))), [dues.data, all, lvl, q, today]);
-  const total = rows.reduce((a, r) => a + r.over, 0), toChase = rows.filter((r) => !r.open).length, promised = rows.filter((r) => r.open).length;
-  const log = async (r: { name: string; over: number; lv: number }, kind: "call" | "reminder", about: string, promise?: string) => {
+  const total = rows.reduce((a, r) => a + r.over, 0), toChase = rows.filter((r) => !r.open && !r.said).length, promised = rows.filter((r) => r.open || r.said).length;
+  const log = async (r: { name: string; partyId: string; over: number; lv: number }, kind: "call" | "reminder", about: string, promise?: string) => {
     try {
       const now = new Date().toISOString();
-      const made = await crm.addFollowup(s.team.id, { partyName: r.name, dueAt: now, about, kind, ownerName: "" }) as { id?: string } | undefined;
+      const made = await crm.addFollowup(s.team.id, { partyName: r.name, partyId: r.partyId, dueAt: now, about, kind, ownerName: "" }) as { id?: string } | undefined;
       if (made?.id) await crm.setFollowup(s.team.id, made.id, { done: true });
-      if (promise) await crm.addFollowup(s.team.id, { partyName: r.name, dueAt: new Date(`${promise}T10:00`).toISOString(), about: `Promised to pay, ${rs(r.over)} overdue`, kind: "reminder", ownerName: "" });
+      if (promise) await crm.addFollowup(s.team.id, { partyName: r.name, partyId: r.partyId, dueAt: new Date(`${promise}T10:00`).toISOString(), about: `Promised to pay, ${rs(r.over)} overdue`, kind: "reminder", ownerName: "" });
       await reload();
     } catch (e) { setErr(errMsg(e)); }
   };
@@ -128,15 +132,17 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
           <FSel label="Level" value={lvl} onChange={setLvl} options={[{ v: "", label: "All levels" }, { v: "1", label: "Level 1, 1 to 30 days" }, { v: "2", label: "Level 2, 31 to 60 days" }, { v: "3", label: "Level 3, over 60 days" }]} /></div>
         <ExportPrint onExport={() => exportRows("payment-dues.csv", ["Customer", "Overdue", "Oldest", "Level"], rows.map((r) => [r.name, String(r.over), oldest(r), LEVELS[r.lv]![0]]))} />
       </div>
+      {picked.size > 0 && <div className="selbar" role="status"><span><b>{picked.size}</b> selected</span><Btn onClick={() => setQueue([...picked])}>Send WhatsApp reminder to {picked.size}</Btn><Btn kind="secondary" onClick={() => setPicked(new Set())}>Clear</Btn></div>}
       {rows.length === 0 ? <Card>{dues.data ? <Empty>No overdue payments. Nothing to chase.</Empty> : <SkelBlock lines={5} />}</Card> : (
-        <Tbl cards min={900} head={[{ label: "Customer" }, { label: "Overdue", right: true }, { label: "Oldest" }, { label: "Level" }, { label: "Last contact" }, { label: "Next action" }, { label: <span className="sr">Actions</span> }]}>
+        <Tbl cards min={900} head={[{ label: <input type="checkbox" aria-label="Select all" checked={picked.size > 0 && picked.size === rows.filter((r) => phones[r.partyId]).length} onChange={(e) => setPicked(e.target.checked ? new Set(rows.filter((r) => phones[r.partyId]).map((r) => r.partyId)) : new Set())} />, w: 44 }, { label: "Customer" }, { label: "Overdue", right: true }, { label: "Oldest" }, { label: "Level" }, { label: "Last contact" }, { label: "Next action" }, { label: <span className="sr">Actions</span> }]}>
           {rows.map((r) => (
             <tr key={r.partyId}>
+              <td><input type="checkbox" aria-label={`Select ${r.name}`} disabled={!phones[r.partyId]} checked={picked.has(r.partyId)} onChange={(e) => setPicked((o) => { const n = new Set(o); if (e.target.checked) n.add(r.partyId); else n.delete(r.partyId); return n; })} /></td>
               <td className="b"><Link href={`/app/parties/${r.partyId}`}>{r.name}</Link><small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>{phones[r.partyId] || "No phone saved"}</small></td>
               <td className="r">{rs(r.over)}</td><td>{oldest(r)}</td>
               <td><Chip tone={TONE[r.lv]}>{LEVELS[r.lv]![0]}, {LEVELS[r.lv]![1]}</Chip></td>
               <td>{r.last ? `${dm(r.last.dueAt.slice(0, 10))}: ${r.last.about}` : "Not contacted"}</td>
-              <td>{r.open ? <Chip tone="green">Promised {dm(r.open.dueAt.slice(0, 10))}</Chip> : <Chip tone="yellow">Needs action</Chip>}</td>
+              <td>{r.open ? <Chip tone="green">Promised {dm(r.open.dueAt.slice(0, 10))}</Chip> : r.said ? <Chip tone="green">Promised, no date</Chip> : r.broken ? <Chip tone="red">Promise broken ({dm(r.broken)})</Chip> : <Chip tone="yellow">Needs action</Chip>}</td>
               <td className="r fu-acts">
                 {phones[r.partyId] ? <>
                   <a className="btn secondary" href={`tel:${phones[r.partyId]}`} aria-label={`Call ${r.name}`}>Call</a>
@@ -148,8 +154,27 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
           ))}
         </Tbl>
       )}
-      {call && <CallLog row={call} onClose={() => setCall(null)} onSave={async (note, promise) => { await log({ name: call.name, over: call.d1_30 + call.d31_60 + call.d61_90 + call.d90, lv: call.lv }, "call", note, promise); setCall(null); }} />}
+      {queue && <ReminderQueue ids={queue} rows={rows} phones={phones} onDone={() => { setQueue(null); setPicked(new Set()); }} onSent={(r) => { if (s.can("crm", "create")) void log(r, "reminder", "Opened WhatsApp to remind them (not confirmed as sent)"); }} />}
+      {call && <CallLog row={call} onClose={() => setCall(null)} onSave={async (note, promise) => { await log({ name: call.name, partyId: call.partyId, over: call.d1_30 + call.d31_60 + call.d61_90 + call.d90, lv: call.lv }, "call", note, promise); setCall(null); }} />}
     </>
+  );
+}
+
+/** WhatsApp opens one chat at a time (a browser will not open many at once): this steps through the chosen customers, Send opens the chat with the reminder filled in. */
+function ReminderQueue({ ids, rows, phones, onDone, onSent }: { ids: string[]; rows: (AgeingRow & { over: number; lv: number })[]; phones: Record<string, string>; onDone: () => void; onSent: (r: { name: string; partyId: string; over: number; lv: number }) => void }) {
+  const list = ids.map((id) => rows.find((r) => r.partyId === id)).filter((r): r is NonNullable<typeof r> => !!r && !!phones[r.partyId]);
+  const [i, setI] = useState(0);
+  const r = list[i];
+  const msg = r ? `Dear ${r.name}, a gentle reminder: ${rs(r.over)} is overdue (oldest ${oldest(r)}). Please arrange the payment. Thank you.` : "";
+  return (
+    <Modal title={`Reminders, ${Math.min(i + 1, list.length)} of ${list.length}`} onClose={onDone} footer={<><Btn kind="secondary" onClick={onDone}>Stop</Btn>{r && <Btn kind="secondary" onClick={() => setI(i + 1)}>Skip</Btn>}</>}>
+      {!r ? <><p style={{ margin: 0 }}>All done. {list.length} reminder{list.length === 1 ? "" : "s"} opened.</p><Btn onClick={onDone}>Close</Btn></> : (
+        <>
+          <p style={{ margin: 0 }}><b>{r.name}</b>, {phones[r.partyId]}</p>
+          <p className="hint" style={{ margin: "6px 0" }}>{msg}</p>
+          <a className="btn" target="_blank" rel="noreferrer" href={whatsappLink(phones[r.partyId]!, msg)} onClick={() => { onSent(r); setI(i + 1); }}>Open WhatsApp and go to next</a>
+        </>)}
+    </Modal>
   );
 }
 

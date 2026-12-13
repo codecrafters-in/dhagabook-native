@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { roundQty, type CategoryRow, type ImageInfo, type MasterItem, type OptionGroup, type ProductDetail, type VariantInfo } from "@dhagabook/shared";
 import { ApiError, catalog, settings, stock } from "../../lib/api";
 import { digits, qtyDigits, plural, qtyText, rs, unitShort } from "../../lib/catalog";
@@ -22,12 +22,12 @@ const EMPTY_M: Masters = { cats: [], units: [], taxes: [], sizes: [], colours: [
 const unitWord = (short: string, name: string) => (short === "m" ? "meter" : (name || short || "unit").toLowerCase());
 const slug = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]+/g, "");
 
-type Form = { name: string; designNo: string; categoryId: string; unitId: string; bigger: string; hsn: string; taxRateId: string; vendorId: string; isService: boolean; wholesale: string; retail: string; cost: string; lowest: string; alertBelow: string; reorderTo: string; extra: Extra[] };
-const blank: Form = { name: "", designNo: "", categoryId: "", unitId: "", bigger: "", hsn: "", taxRateId: "", vendorId: "", isService: false, wholesale: "", retail: "", cost: "", lowest: "", alertBelow: "", reorderTo: "", extra: [] };
+type Form = { name: string; designNo: string; categoryId: string; unitId: string; bigger: string; hsn: string; taxRateId: string; vendorId: string; isService: boolean; taxKind: "taxable" | "nil" | "exempt" | "non_gst"; slabLimit: string; slabPct: string; wholesale: string; retail: string; cost: string; lowest: string; alertBelow: string; reorderTo: string; extra: Extra[] };
+const blank: Form = { name: "", designNo: "", categoryId: "", unitId: "", bigger: "", hsn: "", taxRateId: "", vendorId: "", isService: false, taxKind: "taxable", slabLimit: "", slabPct: "", wholesale: "", retail: "", cost: "", lowest: "", alertBelow: "", reorderTo: "", extra: [] };
 
 function fromProduct(p: ProductDetail): Form {
   return {
-    name: p.name, designNo: p.designNo, categoryId: p.categoryId ?? "", unitId: p.unitId ?? "", hsn: p.hsn, taxRateId: p.taxRateId ?? "", vendorId: p.vendorId ?? "", isService: p.isService,
+    name: p.name, designNo: p.designNo, categoryId: p.categoryId ?? "", unitId: p.unitId ?? "", hsn: p.hsn, taxRateId: p.taxRateId ?? "", vendorId: p.vendorId ?? "", isService: p.isService, taxKind: p.taxKind ?? "taxable", slabLimit: p.slabLimit != null ? String(p.slabLimit) : "", slabPct: p.slabPct != null ? String(p.slabPct) : "",
     bigger: p.biggerUnitName ? `1 ${p.biggerUnitName} = ${p.biggerUnitQty} ${unitShort(p.unitName, p.unitCode)}`.trim() : "",
     wholesale: String(p.priceWholesale || ""), retail: String(p.mrp || ""), cost: String(p.cost || ""), lowest: String(p.priceLowest || ""),
     alertBelow: String(p.alertBelow || ""), reorderTo: String(p.reorderTo || ""), extra: p.extra,
@@ -62,6 +62,7 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
   const [tab, setTab] = useState<Tab>("general");
   const [newSizes, setNewSizes] = useState<string[]>([]), [newColours, setNewColours] = useState<string[]>([]);
   const [error, setError] = useState<string>(), [done, setDone] = useState<string>();
+  const [openStock, setOpenStock] = useState(""), [openGodown, setOpenGodown] = useState("");
   const [busy, setBusy] = useState(false);
   const [modal, setModal] = useState<"color" | "width" | null>(null);
   const [sel, setSel] = useState<string>();
@@ -115,13 +116,15 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
     if (big === undefined) throw new ApiError(400, "Write the bigger unit like: 1 thaan = 90 m");
     return {
       name: f.name, designNo: f.designNo.trim() || f.name.trim().replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toUpperCase().slice(0, 30), categoryId: f.categoryId || null, unitId: f.unitId || null, taxRateId: f.taxRateId || null, hsn: f.hsn, vendorId: f.vendorId || null,
-      isService: f.isService,
+      isService: f.isService, taxKind: f.taxKind, slabLimit: f.slabLimit ? Number(f.slabLimit) : null, slabPct: f.slabLimit && f.slabPct ? Number(f.slabPct) : null,
       priceWholesale: Number(f.wholesale) || 0, mrp: Number(f.retail) || 0, cost: Number(f.cost) || 0, priceLowest: Number(f.lowest) || 0,
       biggerUnitName: big?.name ?? "", biggerUnitQty: big?.qty ?? 0, alertBelow: roundQty(Number(f.alertBelow)) || 0, reorderTo: roundQty(Number(f.reorderTo)) || 0,
       extra: f.extra.filter((e) => e.name.trim()),
     };
   };
-  const save = () => run(async () => {
+  const again = useRef(false);
+  const save = (another = false) => run(async () => {
+    again.current = another;
     const b = body();
     if (id) { await catalog.update(tid, id, b); return; }
     let sizeIds = newSizes;
@@ -130,7 +133,13 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
       sizeIds = [(have ?? (await settings.addMaster(tid, "sizes", { name: "Standard" }))).id];
     }
     const created = await catalog.create(tid, { ...b, sizeIds, colourIds: newColours });
+    const oq = roundQty(Number(openStock));
+    if (oq > 0 && !f.isService) {   // opening stock: the same quantity for every colour and width made, so the first bill does not fail with "not enough stock"
+      const g = openGodown || m.godowns[0]?.id;
+      if (g) await stock.post(tid, "adjust", { godownId: g, reason: "Opening stock", note: "Opening stock", lines: (created.variants ?? []).map((v: { id: string }) => ({ variantId: v.id, qty: oq })) }).catch((e: unknown) => { throw new ApiError(400, `The product was made, but the opening stock was not saved (${e instanceof ApiError ? e.message : "try again from Stock"}).`); });
+    }
     for (const [n, file] of pending.slice(0, SLOTS.length).entries()) await catalog.uploadImage(tid, created.id, file, SLOTS[n]![0]).catch(() => undefined);
+    if (again.current) { window.location.assign("/app/products/new"); return; }
     r.push(`/app/products/${created.id}`);
   }, id ? "Saved." : undefined);
 
@@ -165,7 +174,10 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
         <Sel label="Main unit" value={f.unitId} disabled={!canEdit} onChange={(e) => set("unitId", e.target.value)}><option value="">None</option>{m.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Sel>
         <Input label="Bigger unit" value={f.bigger} disabled={!canEdit} placeholder="1 thaan = 90 m" onChange={(e) => set("bigger", e.target.value)} />
         <Input label="HSN code" hint="4, 6 or 8 digits, for example 5208" value={f.hsn} disabled={!canEdit} inputMode="numeric" maxLength={8} onChange={(e) => set("hsn", e.target.value.replace(/\D/g, ""))} />
-        <Sel label="GST rate" value={f.taxRateId} disabled={!canEdit} onChange={(e) => set("taxRateId", e.target.value)}><option value="">None</option>{m.taxes.map((t) => <option key={t.id} value={t.id}>{t.rate !== undefined ? `${t.rate}%` : t.name}</option>)}</Sel>
+        <Sel label="GST rate" hint={!f.taxRateId && !f.isService ? "No GST rate: invoices will charge no tax on this product." : undefined} value={f.taxRateId} disabled={!canEdit} onChange={(e) => set("taxRateId", e.target.value)}><option value="">None</option>{m.taxes.map((t) => <option key={t.id} value={t.id}>{t.rate !== undefined ? `${t.rate}%` : t.name}</option>)}</Sel>
+        <Input label="Higher GST rate above this price (optional)" hint="For example 2500 here and 18 on the right: pieces sold above Rs 2,500 are taxed at 18%" type="number" min={0} step="any" inputMode="decimal" value={f.slabLimit} disabled={!canEdit} onChange={(e) => set("slabLimit", e.target.value)} />
+        <Input label="Higher GST rate %" type="number" min={0} max={100} step="any" inputMode="decimal" value={f.slabPct} disabled={!canEdit || !f.slabLimit} onChange={(e) => set("slabPct", e.target.value)} />
+        <Sel label="On GST returns" hint="Pick Nil rated, Exempt or Not GST only for goods that carry no tax" value={f.taxKind} disabled={!canEdit} onChange={(e) => set("taxKind", e.target.value as Form["taxKind"])}><option value="taxable">Taxable (normal)</option><option value="nil">Nil rated (0%)</option><option value="exempt">Exempt</option><option value="non_gst">Not under GST</option></Sel>
         <label className="chk" style={{ gridColumn: "1 / -1" }}><input type="checkbox" checked={f.isService} disabled={!canEdit} onChange={(e) => set("isService", e.target.checked)} />This is a service or charge (freight, packing, stitching): no stock to count</label>
         <Sel label="Usual vendor" value={f.vendorId} disabled={!canEdit} onChange={(e) => set("vendorId", e.target.value)}>
           <option value="">None</option>
@@ -193,6 +205,8 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
     <Card title="Alerts">
       <div className="fgrid">
         <Input label="Alert below" inputMode="decimal" disabled={!canEdit} value={f.alertBelow ? `${f.alertBelow}${short ? ` ${short}` : ""}` : ""} placeholder={`0${short ? ` ${short}` : ""}`} onChange={(e) => set("alertBelow", qtyDigits(e.target.value))} />
+        {!id && !f.isService && <><Input label="Opening stock (for each option)" hint="What you have on the shelf today. Leave empty to add stock later" inputMode="decimal" disabled={!canEdit} value={openStock} onChange={(e) => setOpenStock(qtyDigits(e.target.value))} />
+          {m.godowns.length > 1 && <Sel label="In which godown" value={openGodown} onChange={(e) => setOpenGodown(e.target.value)}>{m.godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}</>}
         <Input label="Reorder to" inputMode="decimal" disabled={!canEdit} value={f.reorderTo ? `${f.reorderTo}${short ? ` ${short}` : ""}` : ""} placeholder={`0${short ? ` ${short}` : ""}`} onChange={(e) => set("reorderTo", qtyDigits(e.target.value))} />
       </div>
     </Card>
@@ -204,9 +218,9 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
         sub={id ? [p!.designNo, p!.categoryName, `${qtyText(stockTotal, short)} in stock`].filter(Boolean).join(" · ") : "Fill the basics, pick widths and colors, then save"}>
         {id && <LinkBtn kind="secondary" icon="barcode" href={`/app/barcode-labels?products=${id}`}>Print labels</LinkBtn>}
         <LinkBtn kind="secondary" href="/app/products">Discard</LinkBtn>
-        {canEdit && <Btn busy={busy} onClick={() => void save()}>Save</Btn>}
+        {canEdit && !id && <Btn kind="secondary" busy={busy} onClick={() => void save(true)}>Save and add another</Btn>}{canEdit && <Btn busy={busy} onClick={() => void save()}>Save</Btn>}
       </PageHead>
-      {canEdit && <div className="pf-bar"><LinkBtn kind="secondary" href="/app/products">Discard</LinkBtn><Btn busy={busy} onClick={() => void save()}>Save</Btn></div>}
+      {canEdit && <div className="pf-bar"><LinkBtn kind="secondary" href="/app/products">Discard</LinkBtn>{!id && <Btn kind="secondary" busy={busy} onClick={() => void save(true)}>Save and add another</Btn>}<Btn busy={busy} onClick={() => void save()}>Save</Btn></div>}
       <ErrorText>{error}</ErrorText>
       <Notice>{done}</Notice>
       <TabsBar items={TABS.map(([i, l]) => ({ id: i, label: l }))} value={tab} onChange={(v) => setTab(v as Tab)} />

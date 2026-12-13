@@ -7,24 +7,14 @@ import { Btn, Card, Empty, PageHead, Sel, Swatch, Tbl } from "../../../component
 import { rupee } from "../../parties/_c/fmt";
 import { useSession } from "../../session";
 import { qtyText, unitShort } from "../../../lib/catalog";
-import { isoLocal } from "../../../lib/dates";
-
-const iso = (d: Date) => isoLocal(d);
-function range(id: string): [string, string] {
-  const n = new Date(), y = n.getUTCFullYear(), m = n.getUTCMonth(), D = (yy: number, mm: number, dd: number) => iso(new Date(Date.UTC(yy, mm, dd)));
-  if (id === "today") return [iso(n), iso(n)];
-  if (id === "week") return [D(y, m, n.getUTCDate() - 6), iso(n)];
-  if (id === "last") return [D(y, m - 1, 1), D(y, m, 0)];
-  if (id === "fy") return [D(m >= 3 ? y : y - 1, 3, 1), iso(n)];
-  return [D(y, m, 1), iso(n)];
-}
+import { useReportPeriod } from "../../../components/report-period";
 
 export default function ReportDesign() {
   const s = useSession();
-  const [per, setPer] = useState("month"), [cat, setCat] = useState(""), [book, setBook] = useState("gst");
+  const period = useReportPeriod(), [cat, setCat] = useState(""), [book, setBook] = useState("gst");
   const [cats, setCats] = useState<{ id: string; name: string }[]>([]), [rows, setRows] = useState<SalesByDesignColour[] | null>(null), [error, setError] = useState<string>();
   useEffect(() => { api<{ id: string; name: string }[]>(`/teams/${s.team.id}/masters/categories`, { auth: true }).then(setCats, () => undefined); }, [s.team.id]);
-  useEffect(() => { setRows(null); const [f, t] = range(per); reports.salesByDesignColour(s.team.id, f, t, book, cat || undefined).then((r) => { setRows(r); setError(undefined); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load.")); }, [s.team.id, per, cat, book]);
+  useEffect(() => { setRows(null); if (!period.ready) return; const [f, t] = period.range; reports.salesByDesignColour(s.team.id, f, t, book, cat || undefined).then((r) => { setRows(r); setError(undefined); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load.")); }, [s.team.id, period.range[0], period.range[1], period.ready, cat, book]);
   const label = (r: SalesByDesignColour) => (r.colour ? `${r.label}, ${r.colour}` : r.label);
   return (
     <>
@@ -33,7 +23,7 @@ export default function ReportDesign() {
         <Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn>
       </PageHead>
       <div className="pr-filters">
-        <Sel aria-label="Period" value={per} onChange={(e) => setPer(e.target.value)}><option value="month">This month</option><option value="today">Today</option><option value="week">Last 7 days</option><option value="last">Last month</option><option value="fy">This financial year</option></Sel>
+        {period.picker}
         <Sel aria-label="All categories" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">All categories</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Sel>
         {s.team.ch && <Sel aria-label="Book" value={book} onChange={(e) => setBook(e.target.value)}><option value="gst">GST</option><option value="ch">CH</option><option value="both">Both</option></Sel>}
         <span className="pill grey">Group by design then color</span>

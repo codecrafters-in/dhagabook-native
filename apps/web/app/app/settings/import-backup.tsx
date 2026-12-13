@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Btn, Card, LinkBtn, PageHead } from "../../components/ds";
-import { api } from "../../lib/api";
+import { api, payments } from "../../lib/api";
 import { downloadCsv } from "../../lib/csv";
 import { useSession } from "../session";
 import { errText } from "./ui";
@@ -36,7 +36,15 @@ export function ImportBackup() {
     const rows = await all<{ number: string; vendorBillNo: string; date: string; partyName: string; total: number; status: string; paid: number; outstanding: number }>(`/teams/${s.team.id}/purchase/docs?kind=bill`);
     downloadCsv("vendor-bills.csv", [["Number", "Vendor bill no", "Date", "Vendor", "Total", "Paid", "Outstanding", "Status"], ...rows.map((r) => [r.number, r.vendorBillNo, r.date, r.partyName, r.total, r.paid, r.outstanding, r.status])]);
   });
-  const exportAll = () => run(async () => { await exportInvoices(); await exportBills(); await exportParties(); await exportProducts(); });
+  const exportPayments = () => run(async () => {
+    const rows = await all<{ number: string; kind: string; date: string; partyName: string; amount: number; mode: string; reference: string; status: string }>(`/teams/${s.team.id}/payments`);
+    downloadCsv("payments.csv", [["Number", "Type", "Date", "Party", "Amount", "How", "Reference", "Status"], ...rows.map((r) => [r.number, r.kind === "receipt" ? "Received" : "Paid", r.date, r.partyName, r.amount, r.mode, r.reference, r.status])]);
+  });
+  const exportExpenses = () => run(async () => {
+    const r = await payments.expenseReport(s.team.id, {});
+    downloadCsv("expenses.csv", [["Date", "Type", "Paid to", "How", "Account", "Note", "Amount"], ...r.items.map((x) => [x.date, x.category, x.paidTo, x.mode, x.accountName, x.note, x.amount])]);
+  });
+  const exportAll = () => run(async () => { await exportInvoices(); await exportBills(); await exportPayments(); await exportExpenses(); await exportParties(); await exportProducts(); });
   return (
     <>
       <PageHead title="Import and backup" sub="Bring your old data in, or download a copy of your records" crumbs={[{ href: "/app/settings", label: "Settings" }]} />
@@ -53,6 +61,8 @@ export function ImportBackup() {
           <Btn icon="download" onClick={() => void exportAll()}>Download everything</Btn>
           <Btn kind="secondary" icon="download" onClick={() => void exportInvoices()}>Export all invoices</Btn>
           <Btn kind="secondary" icon="download" onClick={() => void exportBills()}>Export vendor bills</Btn>
+          <Btn kind="secondary" icon="download" onClick={() => void exportPayments()}>Export receipts and payments</Btn>
+          <Btn kind="secondary" icon="download" onClick={() => void exportExpenses()}>Export expenses</Btn>
           <Btn kind="secondary" icon="download" onClick={() => void exportProducts()}>Export products</Btn>
           <Btn kind="secondary" icon="download" onClick={() => void exportParties()}>Export all parties</Btn>
         </div>

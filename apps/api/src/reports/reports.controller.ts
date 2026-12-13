@@ -1,4 +1,7 @@
-import { Controller, Get, NotFoundException, Query, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req } from "@nestjs/common";
+import { z } from "zod";
+import { Gstr2bMatchSchema } from "@dhagabook/shared";
+import { parse } from "../common/zod";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
@@ -65,7 +68,14 @@ export class ReportsController {
   }
 
   @TenantResource() @Can("reports", "view") @Get("reports/ledger-totals") ledgerTotals(@Req() r: AuthedRequest, @Query("book") b?: string) { return this.reports.ledgerTotals(sel(b), !!r.auth.ch); }
-  @TenantResource() @Can("reports", "view") @Get("reports/ledger-group") ledgerGroup(@Req() r: AuthedRequest, @Query("group") g?: string, @Query("book") b?: string) { return this.reports.ledgerGroup(g ?? "", sel(b), !!r.auth.ch); }
+  @TenantResource() @Can("reports", "view") @Get("gst-payments") gstPayments() { return this.reports.gstPayments(); }
+  @TenantResource() @Can("payments", "create") @Post("gst-payments") @HttpCode(201) addGstPayment(@Req() r: AuthedRequest, @Body() b: unknown) {
+    return this.reports.addGstPayment(r.auth.teamId!, r.auth.userId, parse(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), amount: z.number().positive().max(1_000_000_000), challan: z.string().trim().max(60).default(""), note: z.string().trim().max(200).default("") }), b));
+  }
+  @TenantResource() @Can("payments", "delete") @Delete("gst-payments/:id") removeGstPayment(@Param("id", ParseUUIDPipe) id: string) { return this.reports.removeGstPayment(id); }
+  @TenantResource() @Can("reports", "view") @Get("reports/trial-balance") trialBalance(@Req() r: AuthedRequest, @Query("book") b?: string) { return this.reports.trialBalance(sel(b), !!r.auth.ch); }
+  @TenantResource() @Can("reports", "view") @Post("reports/gstr2b-match") @HttpCode(200) gstr2b(@Req() r: AuthedRequest, @Body() b: unknown) { const p = parse(Gstr2bMatchSchema, b); return this.reports.gstr2b(p.rows, p.from, p.to, sel(p.book), !!r.auth.ch); }
+  @TenantResource() @Can("reports", "view") @Get("reports/ledger-group") ledgerGroup(@Req() r: AuthedRequest, @Query("group") g?: string, @Query("book") b?: string, @Query("asOf") asOf?: string) { if (asOf && !dateRe.test(asOf)) throw new NotFoundException(); return this.reports.ledgerGroup(g ?? "", sel(b), !!r.auth.ch, asOf || undefined); }
 
   @TenantResource() @Can("reports", "view") @Get("reports/stock") stock() { return this.reports.stockSummary(); }
 }

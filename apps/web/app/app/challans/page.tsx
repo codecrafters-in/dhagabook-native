@@ -1,0 +1,31 @@
+"use client";
+import Link from "next/link";
+import { Card, Chip, Empty, PageHead, Tbl } from "../../components/ds";
+import { challans } from "../../lib/api";
+import { useSession } from "../session";
+import { Err, dmy, rs, useLoad } from "../_ext/ui";
+
+export default function Challans() {
+  const s = useSession();
+  const { data, error } = useLoad(() => challans.list(s.team.id), [s.team.id]);
+  const rows = data ?? [];
+  return (
+    <>
+      <PageHead title="Delivery challans" sub="Goods sent with a challan, before or without an invoice">{null}</PageHead>
+      <Err>{error}</Err>
+      {rows.length === 0 ? <Card><Empty>No challans yet. Open a sales order or invoice and choose Make delivery challan.</Empty></Card> : (
+        <Card>
+          <Tbl cards min={640} head={[{ label: "Challan" }, { label: "Date" }, { label: "Party" }, { label: "Against" }, { label: "Quantity", right: true }, { label: "LR no" }, { label: "Status" }]}>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td className="b"><Link href={`/app/challans/${r.id}`}>{r.number}</Link></td><td>{dmy(r.date)}</td><td><Link href={`/app/parties/${r.partyId}`}>{r.partyName}</Link></td>
+                <td>{r.docId ? <Link href={`/app/sales-orders/${r.docId}`}>{r.docNumber}</Link> : "Nothing"}</td><td className="r">{rs(r.qty).replace("₹", "")}</td><td>{r.lrNo}</td>
+                <td>{r.status === "cancelled" ? <Chip tone="red">Cancelled</Chip> : <Chip tone="green">Sent</Chip>}</td>
+              </tr>
+            ))}
+          </Tbl>
+        </Card>
+      )}
+    </>
+  );
+}

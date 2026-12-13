@@ -15,11 +15,15 @@ export const dmy = (iso: string, year = false) => { const [y, m, d] = iso.split(
 export const today = () => todayIso();
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-export type Period = "month" | "last" | "year" | "all";
-export const PERIODS: { id: Period; label: string }[] = [{ id: "month", label: "This month" }, { id: "last", label: "Last month" }, { id: "year", label: "This financial year" }, { id: "all", label: "All time" }];
+export type Period = "month" | "last" | "year" | "all" | "today" | "week" | "quarter" | "lastyear";
+export const PERIODS: { id: Period; label: string }[] = [{ id: "today", label: "Today" }, { id: "week", label: "Last 7 days" }, { id: "month", label: "This month" }, { id: "last", label: "Last month" }, { id: "quarter", label: "This quarter" }, { id: "year", label: "This financial year" }, { id: "lastyear", label: "Last financial year" }, { id: "all", label: "All time" }];
 /** From and to dates (inclusive) of a period; the financial year starts in April. */
 export function range(p: Period, now = new Date()): { from: string; to: string } {
   const y = now.getFullYear(), m = now.getMonth();
+  if (p === "today") return { from: iso(now), to: iso(now) };
+  if (p === "week") return { from: iso(new Date(y, m, now.getDate() - 6)), to: iso(now) };
+  if (p === "quarter") { const qs = m - ((m + 9) % 3); return { from: iso(new Date(y, qs, 1)), to: iso(new Date(y, qs + 3, 0)) }; }
+  if (p === "lastyear") { const fy = (m >= 3 ? y : y - 1) - 1; return { from: `${fy}-04-01`, to: `${fy + 1}-03-31` }; }
   if (p === "month") return { from: iso(new Date(y, m, 1)), to: iso(new Date(y, m + 1, 0)) };
   if (p === "last") return { from: iso(new Date(y, m - 1, 1)), to: iso(new Date(y, m, 0)) };
   if (p === "year") { const fy = m >= 3 ? y : y - 1; return { from: `${fy}-04-01`, to: `${fy + 1}-03-31` }; }

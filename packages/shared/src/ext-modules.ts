@@ -26,6 +26,7 @@ export interface Gstr1Docs { type: string; series: string; from: string; to: str
 export interface Gstr1 {
   month: string; due: string; taxable: number; tax: number; igst: number; cgst: number; sgst: number; invoiceCount: number; /** distinct invoices in B2C (a multi-rate invoice sits on several rows) */ b2cInvoices?: number;
   issues: Gstr1Issue[]; b2b: Gstr1B2bRow[]; b2cl: Gstr1B2clRow[]; b2c: Gstr1B2cRow[]; creditNotes: Gstr1NoteRow[]; hsn: HsnRow[]; documents: Gstr1Docs[];
+  /** Money received in the month that is not set against any invoice (Table 11: advances). */ advances?: { number: string; date: string; party: string; amount: number }[];
   invoices: { number: string; date: string; party: string; gstin: string; place: string; taxable: number; igst: number; cgst: number; sgst: number; total: number }[];
 }
 export interface Tax3 { igst: number; cgst: number; sgst: number }
@@ -104,7 +105,7 @@ export const EWayPartBSchema = z.object({ vehicleNo: vehicleNo.refine((v) => !!v
 export const EWayExtendSchema = z.object({ validTill: date, remainingKm: z.number().int().min(1).max(4000), fromPlace: text(50).min(1, "Say where the goods are now"), reason: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]), remarks: text(100).default("") });
 export interface EWayEvent { id: string; kind: "part_b" | "extend"; at: string; vehicleNo: string; reason: number; remarks: string; fromPlace: string; distanceKm: number; validTill: string | null }
 export const EWayCancelSchema = z.object({ reason: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]), remarks: text(100).default("") });
-export interface EWayBillRow { id: string; billNo: string; docId: string; invoice: string; party: string; vehicleNo: string; validTill: string | null; status: "draft" | "active" | "done" | "cancelled"; transporter: string; mode: string; distanceKm: number; fromPlace: string; toPlace: string; total: number; madeOn: string }
+export interface EWayBillRow { id: string; billNo: string; docId: string; invoice: string; partyId: string; party: string; vehicleNo: string; validTill: string | null; status: "draft" | "active" | "done" | "cancelled"; transporter: string; mode: string; distanceKm: number; fromPlace: string; toPlace: string; total: number; madeOn: string }
 export interface EWayBillList { rows: EWayBillRow[]; active: number; endingToday: number; madeThisMonth: number }
 export const EWAY_NOTE = "Download the content JSON here, upload it on the e-way bill portal, then mark the bill as generated with the number the portal gives.";
 /** The portal's bulk upload file (Part A + Part B). Part B keys are only present when they have a value, like Odoo's transportation payload. */
@@ -169,7 +170,7 @@ export interface DayLog { date: string; mark: string; inAt: string | null; outAt
 export interface MyDay { employee: { id: string; name: string }; date: string; status: DayStatus; since: string | null; events: { kind: string; t: string }[]; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; shiftMin: number; fixedBreakMin: number; month: { daysPresent: number; workedMin: number; rows: DayLog[] } }
 export interface TodayRow { id: string; name: string; mark: string; status: DayStatus; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; hasLogin: boolean; shiftMin: number; fixedBreakMin: number; inPhoto: string | null; outPhoto: string | null }
 export interface PunchPhoto { kind: string; t: string; photo: string | null }
-export interface EmployeeLog { employee: { id: string; name: string; loginEmail: string | null; hasPin: boolean }; month: string; daysPresent: number; workedMin: number; rows: DayLog[] }
+export interface EmployeeLog { employee: { id: string; name: string; loginEmail: string | null; hasPin: boolean; advance: number }; month: string; daysPresent: number; workedMin: number; rows: DayLog[] }
 export const LEAVE_TYPES = ["casual", "sick", "earned", "unpaid"] as const;
 export const MyLeaveSchema = z.object({ type: z.enum(LEAVE_TYPES).default("casual"), fromDate: date, toDate: date, reason: text(200).default("") }).refine((v) => v.toDate >= v.fromDate, { message: "End date is before the start date", path: ["toDate"] });
 export const LeaveSchema = z.object({ employeeId: z.string().uuid(), type: z.enum(LEAVE_TYPES).default("casual"), fromDate: date, toDate: date, reason: text(200).default("") }).refine((v) => v.toDate >= v.fromDate, { message: "End date is before the start date", path: ["toDate"] });
@@ -185,6 +186,6 @@ export const LEAD_STAGES = ["new", "contacted", "quote", "won", "lost"] as const
 export const LeadSchema = z.object({ name, phone: text(20).default(""), source: text(60).default(""), interest: text(120).default(""), stage: z.enum(LEAD_STAGES).default("new"), ownerName: text(60).default(""), note: text(300).default("") });
 export const LeadUpdateSchema = patchOf(LeadSchema);
 export interface LeadRow { id: string; name: string; phone: string; source: string; interest: string; stage: (typeof LEAD_STAGES)[number]; ownerName: string; note: string; createdAt: string }
-export const FollowupSchema = z.object({ partyName: name, leadId: z.string().uuid().nullable().optional(), dueAt: z.string().min(10).max(40), about: text(200).default(""), ownerName: text(60).default(""), kind: z.enum(["call", "reminder"]).default("call") });
+export const FollowupSchema = z.object({ partyName: name, partyId: z.string().uuid().nullable().optional(), leadId: z.string().uuid().nullable().optional(), dueAt: z.string().min(10).max(40), about: text(200).default(""), ownerName: text(60).default(""), kind: z.enum(["call", "reminder"]).default("call") });
 export const FollowupUpdateSchema = patchOf(FollowupSchema.extend({ done: z.boolean() }));
-export interface FollowupRow { id: string; partyName: string; leadId: string | null; dueAt: string; about: string; ownerName: string; kind: "call" | "reminder"; done: boolean }
+export interface FollowupRow { id: string; partyName: string; partyId?: string | null; leadId: string | null; dueAt: string; about: string; ownerName: string; kind: "call" | "reminder"; done: boolean }

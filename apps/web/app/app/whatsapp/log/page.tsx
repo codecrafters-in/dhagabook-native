@@ -15,6 +15,7 @@ export default function MessageLog() {
   const [q, setQ] = useState(""), [status, setStatus] = useState("all"), [tpl, setTpl] = useState(""), [period, setPeriod] = useState<Period>("month"), [page, setPage] = useState(0);
   const dq = useDebounced(q, 300);
   const [data, setData] = useState<WhatsappLog | null>(null), [err, setErr] = useState("");
+  useEffect(() => { const u = new URLSearchParams(window.location.search); if (u.get("status")) setStatus(u.get("status")!); if (u.get("q")) setQ(u.get("q")!); }, []);
   useEffect(() => { setPage(0); }, [dq, status, tpl, period]);
   const load = useCallback(() => {
     const r = range(period);

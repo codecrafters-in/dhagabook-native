@@ -1,6 +1,7 @@
 "use client";
 import { useParams } from "next/navigation";
 import type { ComponentType } from "react";
+import { Activity } from "../activity";
 import { Attributes } from "../attributes";
 import { Books } from "../books";
 import { Branding } from "../branding";
@@ -19,7 +20,7 @@ import { WhatsApp } from "../whatsapp";
 
 const PAGES: Record<string, ComponentType> = {
   company: Company, books: Books, branding: Branding, numbering: Numbering, godowns: Godowns, attributes: Attributes, units: Units, taxes: Taxes, terms: Terms,
-  users: Users, modules: Modules, roles: Roles, einvoice: EInvoice, whatsapp: WhatsApp, import: ImportBackup,
+  users: Users, modules: Modules, roles: Roles, einvoice: EInvoice, whatsapp: WhatsApp, import: ImportBackup, activity: Activity,
 };
 
 export default function Section() {

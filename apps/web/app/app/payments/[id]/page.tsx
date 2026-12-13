@@ -7,6 +7,7 @@ import { ApiError, parties, payments } from "../../../lib/api";
 import { Btn, Card, Chip, Ico, LinkBtn, PageHead, SkelBlock } from "../../../components/ds";
 import { fmtDay, rs2 } from "../../../components/sales-bits";
 import { useSession } from "../../session";
+import { Attachments } from "../../../components/attachments";
 
 const MODE: Record<string, string> = { cash: "Cash", upi: "UPI", bank: "Bank transfer", cheque: "Cheque", card: "Card" };
 
@@ -17,6 +18,7 @@ export default function PaymentView() {
   const [acct, setAcct] = useState<AccountInfo | null>(null);
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string>();
+  const [editing, setEditing] = useState(false), [ed, setEd] = useState({ date: "", mode: "cash", reference: "", note: "", accountId: "" }), [accts, setAccts] = useState<AccountInfo[]>([]);
   const [asking, setAsking] = useState(false), [reason, setReason] = useState(""), [busy, setBusy] = useState(false);
   useEffect(() => { void payments.get(s.team.id, id).then(setP, (e) => setError(e instanceof ApiError ? e.message : "Could not load.")); }, [s.team.id, id]);
   useEffect(() => {
@@ -25,6 +27,19 @@ export default function PaymentView() {
     void parties.get(s.team.id, p.partyId).then((x) => setPhone(x.phone), () => undefined);
   }, [p, s.team.id]);
   useEffect(() => { if (p?.status === "confirmed" && new URLSearchParams(window.location.search).get("cancel") === "1") setAsking(true); }, [p?.status]);
+  const [auto, setAuto] = useState(false);
+  useEffect(() => {
+    if (!p || auto) return; setAuto(true);
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("edit") === "1" && p.status === "confirmed") { setEd({ date: p.date, mode: p.mode, reference: p.reference, note: p.note, accountId: p.accountId }); void parties.accounts(s.team.id).then(setAccts, () => undefined); setEditing(true); }
+    if (q.get("print") === "1") setTimeout(() => window.print(), 400);
+    if (q.get("share") === "1") setTimeout(() => document.getElementById("pay-wa")?.click(), 400);
+  }, [p, auto, s.team.id]);
+  function startEdit() { if (!p) return; setEd({ date: p.date, mode: p.mode, reference: p.reference, note: p.note, accountId: p.accountId }); void parties.accounts(s.team.id).then(setAccts, () => undefined); setEditing(true); }
+  async function saveEdit(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setError(undefined);
+    try { setP(await payments.edit(s.team.id, id, ed)); setEditing(false); } catch (x) { setError(x instanceof ApiError ? x.message : "Could not save. Try again."); } finally { setBusy(false); }
+  }
   if (!p) return error ? <Card title="Receipt"><p className="err" role="alert">{error}</p></Card> : <SkelBlock lines={6} />;
   const isReceipt = p.kind === "receipt";
   const msg = `${isReceipt ? "Receipt" : "Payment"} ${p.number}: ${rs2(p.amount)} ${isReceipt ? "received from" : "paid to"} ${p.partyName} on ${fmtDay(p.date, true)} by ${MODE[p.mode] ?? p.mode}. Thank you.`;
@@ -38,11 +53,22 @@ export default function PaymentView() {
       <PageHead title={`${isReceipt ? "Receipt" : "Payment"} ${p.number}`} sub={`${p.partyName} · ${fmtDay(p.date, true)}`}>
         <Chip tone={p.status === "confirmed" ? "green" : "grey"}>{p.status === "confirmed" ? "Confirmed" : "Cancelled"}</Chip>
         <Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn>
-        <a className="btn secondary" href={wa} target="_blank" rel="noreferrer"><Ico n="chat" size={18} />Share on WhatsApp</a>
+        <a id="pay-wa" className="btn secondary" href={wa} target="_blank" rel="noreferrer"><Ico n="chat" size={18} />Share on WhatsApp</a>
+        {p.status === "confirmed" && s.can("payments", "edit") && <Btn kind="secondary" onClick={() => (editing ? setEditing(false) : startEdit())}>Edit details</Btn>}
         {p.status === "confirmed" && s.can("payments", "delete") && <Btn kind="danger" onClick={() => setAsking(!asking)}>Cancel {isReceipt ? "receipt" : "payment"}</Btn>}
         <LinkBtn kind="secondary" href="/app/payments">All payments</LinkBtn>
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}
+      {editing && (
+        <form className="card" style={{ marginBottom: 12 }} onSubmit={(e) => void saveEdit(e)}>
+          <p className="hint">Fix the date, how it was paid, the reference or the account. To change the amount, cancel this and enter it again.</p>
+          <label className="fld">Date<span className="box"><input type="date" required value={ed.date} onChange={(e) => setEd({ ...ed, date: e.target.value })} /></span></label>
+          <label className="fld">How<span className="box"><select value={ed.mode} onChange={(e) => setEd({ ...ed, mode: e.target.value })}>{Object.entries(MODE).filter(([k]) => (k === "cheque") === (p.mode === "cheque")).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></span></label>
+          <label className="fld">{isReceipt ? "Into" : "Paid from"}<span className="box"><select value={ed.accountId} onChange={(e) => setEd({ ...ed, accountId: e.target.value })}>{accts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></span></label>
+          <label className="fld">Reference<span className="box"><input value={ed.reference} maxLength={60} onChange={(e) => setEd({ ...ed, reference: e.target.value })} /></span></label>
+          <label className="fld">Note<span className="box"><input value={ed.note} maxLength={300} onChange={(e) => setEd({ ...ed, note: e.target.value })} /></span></label>
+          <div className="wa-actions"><Btn type="submit" busy={busy} disabled={!ed.accountId}>Save</Btn><Btn kind="secondary" onClick={() => setEditing(false)}>Go back</Btn></div>
+        </form>)}
       {asking && (
         <form className="card" style={{ marginBottom: 12 }} onSubmit={(e) => void cancel(e)}>
           <label className="fld">Why is it being cancelled?<span className="box"><input value={reason} required minLength={3} maxLength={300} autoFocus onChange={(e) => setReason(e.target.value)} /></span></label>
@@ -61,6 +87,7 @@ export default function PaymentView() {
         </dl>
         {p.cancelReason && <p className="err">Cancelled: {p.cancelReason}</p>}
       </Card>
+      <Attachments tid={s.team.id} kind="payment" entityId={id} canEdit={s.can("payments", "edit")} />
       <Card title="Applied to">
         {p.allocations.length === 0 && p.advanceLeft <= 0 ? <p className="hint">Not applied to any bill.</p> : (
           <ul className="rc-al">

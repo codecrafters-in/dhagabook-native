@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { PartyImportRowSchema, stateOfGstin, type AccountInfo, type DeleteBlocker, type AgeingRow, type Book, type ImportResult, type OpeningBill, type PartyDetail, type PartyKind, type PartyListItem, type PartyPage, type PartyRow, type PartySummary, type ItemBought } from "@dhagabook/shared";
+import { PartyImportRowSchema, type PartyPlace, type PartyPlaceInput, stateOfGstin, type AccountInfo, type DeleteBlocker, type AgeingRow, type Book, type ImportResult, type OpeningBill, type PartyDetail, type PartyKind, type PartyListItem, type PartyPage, type PartyRow, type PartySummary, type ItemBought } from "@dhagabook/shared";
 import { z } from "zod";
 const rupee = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 import { Db } from "../db/db.service";
@@ -26,10 +26,10 @@ const BAL = `${BILLS}, bal AS (
          count(*) FILTER (WHERE type = 'payable' AND late BETWEEN -7 AND 0)::int AS owe_week_n
   FROM b WHERE amount > 0 GROUP BY party_id)`;
 const MONTH = `date_trunc('month', current_date)`;
-/** What an agent's customers were billed this month, and the commission on it (on billing: of the invoices; on payment: of the receipts). */
+/** What an agent's customers were billed this month. */
 const AGENT_SALES = `CASE WHEN p.is_agent THEN coalesce((SELECT sum(d.total) FROM sales_docs d WHERE d.agent_id = p.id AND d.kind = 'invoice' AND d.status <> 'cancelled' AND d.doc_date >= ${MONTH}), 0) ELSE 0 END::float8`;
-const AGENT_COMMISSION = `CASE WHEN p.is_agent THEN round((p.commission_rate / 100 * (CASE WHEN p.commission_basis = 'billing' THEN ${AGENT_SALES}
-  ELSE coalesce((SELECT sum(pm.amount) FROM payments pm JOIN parties c ON c.id = pm.party_id WHERE c.agent_id = p.id AND pm.kind = 'receipt' AND pm.status = 'confirmed' AND pm.pay_date >= ${MONTH}), 0) END))::numeric, 2) ELSE 0 END::float8`;
+/** Commission earned this month: read from the commission ledger (the same entries the Agents screen and statements use), not estimated from a rate. */
+const AGENT_COMMISSION = `CASE WHEN p.is_agent THEN coalesce((SELECT sum(ce.amount) FROM commission_entries ce WHERE ce.agent_id = p.id AND ce.entry_date >= ${MONTH}), 0) ELSE 0 END::float8`;
 const phoneKey = (p: string) => p.replace(/\D/g, "").slice(-10);
 const iso = (d: unknown) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));
 
@@ -109,7 +109,7 @@ export class PartiesService {
   async get(id: string): Promise<PartyDetail> {
     const p = await this.db.one<Row>(
       `WITH ${BAL}
-       SELECT ${SELECT}, p.email, p.state_code AS "stateCode", p.address, p.pincode, p.pricelist_id AS "pricelistId", p.agent_id AS "agentId", p.credit_days AS "creditDays", p.notes,
+       SELECT ${SELECT}, p.email, p.state_code AS "stateCode", p.address, p.pincode, p.pricelist_id AS "pricelistId", p.agent_id AS "agentId", p.transporter_id AS "transporterId", p.godown_id AS "godownId", p.credit_days AS "creditDays", p.notes,
          p.pan, p.contact_person AS "contactPerson", p.delivery_address AS "deliveryAddress", p.credit_limit::float8 AS "creditLimit", p.bank_account_name AS "bankAccountName", p.bank_account_no AS "bankAccountNo", p.bank_ifsc AS "bankIfsc",
          p.commission_rate::float8 AS "commissionRate", p.commission_basis AS "commissionBasis", p.extra,
          coalesce((SELECT pl.name FROM pricelists pl WHERE pl.id = p.pricelist_id), '') AS "pricelistName", coalesce(ag.name, '') AS "agentName",
@@ -141,7 +141,7 @@ export class PartiesService {
     const m: Row = {};
     if (b.name !== undefined) m.name = b.name;
     if (b.kinds) for (const [k, c] of Object.entries(KIND_COL)) m[c] = b.kinds.includes(k as PartyKind);
-    for (const [k, c] of [["phone", "phone"], ["email", "email"], ["gstin", "gstin"], ["address", "address"], ["city", "city"], ["pincode", "pincode"], ["pricelistId", "pricelist_id"], ["agentId", "agent_id"], ["creditDays", "credit_days"], ["notes", "notes"], ["pan", "pan"], ["contactPerson", "contact_person"], ["deliveryAddress", "delivery_address"], ["creditLimit", "credit_limit"], ["bankAccountName", "bank_account_name"], ["bankAccountNo", "bank_account_no"], ["bankIfsc", "bank_ifsc"], ["commissionRate", "commission_rate"], ["commissionBasis", "commission_basis"]] as const) if ((b as Row)[k] !== undefined) m[c] = (b as Row)[k];
+    for (const [k, c] of [["phone", "phone"], ["email", "email"], ["gstin", "gstin"], ["address", "address"], ["city", "city"], ["pincode", "pincode"], ["pricelistId", "pricelist_id"], ["agentId", "agent_id"], ["transporterId", "transporter_id"], ["godownId", "godown_id"], ["creditDays", "credit_days"], ["notes", "notes"], ["pan", "pan"], ["contactPerson", "contact_person"], ["deliveryAddress", "delivery_address"], ["creditLimit", "credit_limit"], ["bankAccountName", "bank_account_name"], ["bankAccountNo", "bank_account_no"], ["bankIfsc", "bank_ifsc"], ["commissionRate", "commission_rate"], ["commissionBasis", "commission_basis"]] as const) if ((b as Row)[k] !== undefined) m[c] = (b as Row)[k];
     if (b.extra !== undefined) m.extra = JSON.stringify(b.extra);
     if (b.gstin !== undefined || b.stateCode !== undefined) m.state_code = (b.gstin ? stateOfGstin(b.gstin) : null) ?? b.stateCode ?? null;
     return m;
@@ -245,6 +245,47 @@ export class PartiesService {
     const trips = (await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM sales_docs WHERE transporter_id = $1", [id]))?.n ?? 0;
     if (trips > 0) out.push({ step: 8, text: `This transporter is on ${trips} document${trips > 1 ? "s" : ""}. Archive the party instead of deleting it.`, href: "/app/invoices" });
     return { blockers: out.sort((a, b) => (a.step ?? 9) - (b.step ?? 9)) };
+  }
+
+  places(partyId: string) {
+    return this.db.q<PartyPlace>(`SELECT id, kind, label, contact_name AS "contactName", phone, address, city, pincode FROM party_places WHERE party_id = $1 ORDER BY kind, created_at`, [partyId]);
+  }
+  async addPlace(teamId: string, partyId: string, b: PartyPlaceInput) {
+    if (!(await this.db.one("SELECT 1 FROM parties WHERE id = $1", [partyId]))) throw new NotFoundException("Party not found");
+    if (b.kind === "address" ? !b.address && !b.city : !b.contactName && !b.phone) throw new BadRequestException(b.kind === "address" ? "Write the address" : "Write a name or phone number");
+    await this.db.q("INSERT INTO party_places (team_id, party_id, kind, label, contact_name, phone, address, city, pincode) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [teamId, partyId, b.kind, b.label, b.contactName, b.phone, b.address, b.city, b.pincode]);
+    return this.places(partyId);
+  }
+  async removePlace(partyId: string, id: string) { await this.db.q("DELETE FROM party_places WHERE id = $1 AND party_id = $2", [id, partyId]); return this.places(partyId); }
+
+  /** Moves everything of the duplicate party (invoices, payments, openings, orders, rules, links) onto the one kept, keeps both phone numbers and archives the duplicate. */
+  async merge(fromId: string, intoId: string): Promise<{ moved: number }> {
+    if (fromId === intoId) throw new BadRequestException("Choose a different party to merge into");
+    const rows = await this.db.q<{ id: string; archived: boolean; phone: string; notes: string; gstin: string; name: string; is_customer: boolean; is_vendor: boolean; is_agent: boolean; is_transporter: boolean }>("SELECT id, archived, phone, notes, gstin, name, is_customer, is_vendor, is_agent, is_transporter FROM parties WHERE id = ANY($1) FOR UPDATE", [[fromId, intoId]]);
+    const from = rows.find((r) => r.id === fromId), into = rows.find((r) => r.id === intoId);
+    if (!from || !into) throw new NotFoundException("Party not found");
+    if (into.archived) throw new ConflictException("The party you are merging into is archived");
+    const refs = await this.db.q<{ tbl: string; col: string }>(`SELECT c.conrelid::regclass::text AS tbl, a.attname AS col FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[2]
+      WHERE c.contype = 'f' AND c.confrelid = 'parties'::regclass AND array_length(c.conkey, 1) = 2 AND (SELECT attname FROM pg_attribute WHERE attrelid = c.conrelid AND attnum = c.conkey[1]) = 'team_id'`);
+    let moved = 0;
+    for (const r of refs) {
+      await this.db.q("SAVEPOINT party_merge");
+      try {
+        const q = r.tbl === "parties" ? `UPDATE parties SET ${r.col} = $2 WHERE ${r.col} = $1 AND id <> $1 AND id <> $2` : `UPDATE ${r.tbl} SET ${r.col} = $2 WHERE ${r.col} = $1`;
+        moved += (await this.db.q<{ n: number }>(`WITH u AS (${q} RETURNING 1) SELECT count(*)::int AS n FROM u`, [fromId, intoId]))[0]?.n ?? 0;
+        await this.db.q("RELEASE SAVEPOINT party_merge");
+      } catch (e) {
+        if ((e as { code?: string }).code !== "23505") throw e;
+        // both parties had the same setting (for example a commission rule for the same agent): the duplicate's copy is dropped
+        await this.db.q("ROLLBACK TO SAVEPOINT party_merge");
+        await this.db.q(`DELETE FROM ${r.tbl} WHERE ${r.col} = $1`, [fromId]);
+        await this.db.q("RELEASE SAVEPOINT party_merge");
+      }
+    }
+    const note = [into.notes, from.phone && from.phone !== into.phone ? `Also: ${from.phone}` : "", from.gstin && from.gstin !== into.gstin ? `Other GSTIN: ${from.gstin}` : ""].filter(Boolean).join("\n").slice(0, 500);
+    await this.db.q("UPDATE parties SET archived = true, gstin = '', notes = left(notes || E'\\nMerged into ' || $2, 500) WHERE id = $1", [fromId, into.name]);
+    await this.db.q("UPDATE parties SET notes = $2, is_customer = is_customer OR $3, is_vendor = is_vendor OR $4, is_agent = is_agent OR $5, is_transporter = is_transporter OR $6, updated_at = now() WHERE id = $1", [intoId, note, from.is_customer, from.is_vendor, from.is_agent, from.is_transporter]);
+    return { moved };
   }
 
   async remove(id: string): Promise<void> {

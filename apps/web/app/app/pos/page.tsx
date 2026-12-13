@@ -10,6 +10,7 @@ import { Modal } from "../../components/acct-ui";
 import { useSession } from "../session";
 import { unitOf } from "../../lib/catalog";
 import { QtyInput } from "../../components/qty-input";
+import { PartyPicker } from "../../components/party-picker";
 
 interface Row { item: SalesItem; qty: number }
 /** One card per design: the colours and sizes of Anarkali are options inside it, not separate cards. */
@@ -39,11 +40,29 @@ export default function Pos() {
   const [pick, setPick] = useState<Design | null>(null);
   const designs = useMemo(() => group(tiles ?? []), [tiles]);
   const [method, setMethod] = useState<Method>("Cash");
-  const [walkin, setWalkin] = useState<{ id: string; name: string } | null>(null);
+  const [walkin0, setWalkin] = useState<{ id: string; name: string } | null>(null);
+  const [named, setNamed] = useState<{ id: string; name: string } | null>(null), [onCredit, setOnCredit] = useState(false);
+  const [second, setSecond] = useState<Method>("UPI"), [secondAmt, setSecondAmt] = useState("");
+  const walkin = named ?? walkin0;   // the counter bill goes to the walk-in customer unless a named customer is picked
   const [accounts, setAccounts] = useState<AccountInfo[]>([]);
   const [godownId, setGodown] = useState("");
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false), [ok, setOk] = useState<string>();
   const key = useRef(crypto.randomUUID());
+  const [held, setHeld] = useState<{ id: string; total: number; date: string }[]>([]);
+  const loadHeld = (wid: string) => sales.drafts.list(s.team.id, "invoice").then((p) => setHeld(p.items.filter((d) => d.partyId === wid && d.note === "Held at the counter").map((d) => ({ id: d.id, total: d.total, date: d.date }))), () => undefined);
+  useEffect(() => { if (walkin0) void loadHeld(walkin0.id); }, [walkin0]);
+  async function recall(id: string) {
+    if (rows.length && !window.confirm("Replace the bill on screen with the held one?")) return;
+    setErr(undefined);
+    try {
+      const d = await sales.drafts.get(s.team.id, "invoice", id), all = await sales.items(s.team.id, "");
+      const next: Row[] = [], lost: string[] = [];
+      for (const l of d.lines) { const it = all.find((i) => i.variantId === l.variantId); if (it) next.push({ item: { ...it, rate: l.rate, taxPct: l.taxPct }, qty: l.qty }); else lost.push("a product"); }
+      if (lost.length) return setErr("This held bill has products that are no longer available, so it cannot be opened here. Open it under Invoices, Draft.");
+      setRows(next); setDisc(""); setOk("Held bill opened. Take payment to finish it.");
+      await sales.drafts.remove(s.team.id, "invoice", id); setHeld((h) => h.filter((x) => x.id !== id));
+    } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not open the held bill."); }
+  }
 
   useEffect(() => {
     void settings.masters(s.team.id, "categories").then((c) => setCats(c.slice(0, 6)), () => undefined);
@@ -61,6 +80,14 @@ export default function Pos() {
     return () => c.abort();
   }, [dq, cat, s.team.id]);
 
+  const lastKey = (g: Design) => `dhagabook.pos.last.${g.key}`;
+  const addDesign = (g: Design) => {
+    const one = g.items.length === 1 ? g.items[0]! : null;
+    if (one) return add(one);
+    let last: string | null = null; try { last = localStorage.getItem(lastKey(g)); } catch { /* ignore */ }
+    const it = last ? g.items.find((i) => i.variantId === last) : undefined;
+    if (it) add(it); else setPick(g);
+  };
   const add = (i: SalesItem) => setRows((c) => (c.some((x) => x.item.variantId === i.variantId) ? c.map((x) => (x.item.variantId === i.variantId ? { ...x, qty: x.qty + 1 } : x)) : [...c, { item: i, qty: 1 }]));
   const [disc, setDisc] = useState(""), [given, setGiven] = useState("");
   const dp = Math.min(100, Math.max(0, Number(disc) || 0));
@@ -76,27 +103,30 @@ export default function Pos() {
     try {
       const d = await sales.invoice(s.team.id, { partyId: walkin.id, godownId, book: "gst", note: `Counter sale, ${method}`, termsDays: 0, lines: rows.map((x, n) => ({ variantId: x.item.variantId, qty: x.qty, rate: lines[n]!.rate, taxPct: x.item.taxPct, discPct: dp })) }, key.current);
       let received = false, payErr = "";
-      if (account && s.can("payments", "create")) {
-        try { await payments.create(s.team.id, { kind: "receipt", mode: method.toLowerCase(), partyId: walkin.id, accountId: account.id, amount: d.total, book: "gst", againstId: d.id, note: `${d.number} (${method})` }, crypto.randomUUID()); received = true; }
+      if (!onCredit && account && s.can("payments", "create")) {
+        const part = Math.min(d.total, Math.max(0, Number(secondAmt) || 0)), acc2 = accounts.find((a) => (second === "Cash" ? a.kind === "cash" : a.kind === "bank")) ?? account;
+        const pays = part > 0 && second !== method ? [{ m: method, acc: account, amt: Math.round((d.total - part) * 100) / 100 }, { m: second, acc: acc2, amt: part }] : [{ m: method, acc: account, amt: d.total }];
+        try { for (const x of pays) if (x.amt > 0) await payments.create(s.team.id, { kind: "receipt", mode: x.m.toLowerCase(), partyId: walkin.id, accountId: x.acc.id, amount: x.amt, book: "gst", againstId: d.id, note: `${d.number} (${x.m})` }, crypto.randomUUID()); received = true; }
         catch (x) { payErr = x instanceof ApiError ? x.message : "could not reach the server"; }
       }
-      key.current = crypto.randomUUID(); setRows([]); setDisc(""); setGiven("");
+      key.current = crypto.randomUUID(); setRows([]); setDisc(""); setGiven(""); setSecondAmt(""); setOnCredit(false);
       if (payErr) { r.push(`/app/invoices/${d.id}?error=${encodeURIComponent(`${d.number} is saved, but the ${method.toLowerCase()} payment was not recorded (${payErr}). Use Receive payment here.`)}`); return; }
-      setOk(`${d.number} saved, ${rs(d.total)} ${received ? `received by ${method.toLowerCase()}` : "to receive (you may not record payments, so it stays unpaid)"}.`);
+      setOk(`${d.number} saved, ${rs(d.total)} ${received ? `received${secondAmt && second !== method ? ` by ${method.toLowerCase()} and ${second.toLowerCase()}` : ` by ${method.toLowerCase()}`}` : onCredit ? "to receive later (on credit)" : "to receive (you may not record payments, so it stays unpaid)"}.`);
       r.push(`/app/invoices/${d.id}/print?receipt=1&auto=1&pos=1`);
     } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second bill."); } finally { setBusy(false); }
   }
   async function hold() {
-    if (!walkin || !rows.length) return;
-    try { await sales.drafts.save(s.team.id, "invoice", { kind: "invoice", partyId: walkin.id, godownId: godownId || null, note: "Held at the counter", lines: rows.map((x, n) => ({ variantId: x.item.variantId, qty: x.qty, rate: lines[n]!.rate, taxPct: x.item.taxPct, discPct: 0 })) }); setRows([]); setOk("Bill held. Find it under Invoices, Draft."); } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not hold the bill."); }
+    if (!walkin0 || !rows.length) return;
+    try { await sales.drafts.save(s.team.id, "invoice", { kind: "invoice", partyId: walkin0.id, godownId: godownId || null, note: "Held at the counter", lines: rows.map((x, n) => ({ variantId: x.item.variantId, qty: x.qty, rate: lines[n]!.rate, taxPct: x.item.taxPct, discPct: 0 })) }); setRows([]); setOk("Bill held. Open it again from Held bills on this page."); void loadHeld(walkin0.id); } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not hold the bill."); }
   }
 
   return (
     <>
       <PageHead title="Point of sale" sub="Counter billing for retail customers">
         <Btn kind="secondary" disabled={!rows.length} onClick={() => void hold()}>Hold bill</Btn>
-        <Btn kind="secondary" onClick={() => { if (rows.length && !window.confirm("Clear this bill and start a new one?")) return; setRows([]); setDisc(""); setGiven(""); setErr(undefined); setOk(undefined); }}>New bill</Btn>
+        <Btn kind="secondary" onClick={() => { if (rows.length && !window.confirm("Clear this bill and start a new one?")) return; setRows([]); setDisc(""); setGiven(""); setNamed(null); setOnCredit(false); setSecondAmt(""); setErr(undefined); setOk(undefined); }}>New bill</Btn>
       </PageHead>
+      {held.length > 0 && <div className="pills" role="group" aria-label="Held bills"><span className="sub">Held bills:</span>{held.map((h, n) => <button type="button" key={h.id} onClick={() => void recall(h.id)}>{`Held ${n + 1} · ${rs(h.total)}`}</button>)}</div>}
       {err && <p className="err" role="alert">{err}</p>}{ok && <p role="status" className="ok">{ok}</p>}
       <div className="sl-pos">
         <div className="stack">
@@ -106,18 +136,20 @@ export default function Pos() {
             <div className="grid">{designs.map((g) => {
               const one = g.items.length === 1 ? g.items[0]! : null;
               return (
-                <button type="button" className="tile" key={g.key} onClick={() => (one ? add(one) : setPick(g))} aria-label={one ? `Add ${one.name} ${one.colour}` : `Choose options for ${g.name}`}>
+                <button type="button" className="tile" key={g.key} onClick={() => addDesign(g)} aria-label={one ? `Add ${one.name} ${one.colour}` : `Choose options for ${g.name}`}>
                   {g.thumb ? <img className="tph" src={imgSrc(g.thumb)} alt="" loading="lazy" /> : <Swatch hex={one?.hex ?? g.items[0]?.hex ?? "#DDD0B6"} size={56} />}
                   <strong>{g.name}</strong>
                   <small>{one ? [one.colour, one.size].filter(Boolean).join(" · ") : `${g.items.length} options`}</small>
                   <small>{g.lo === g.hi ? `${rs(g.lo)}${per(g.items)}` : `${rs(g.lo)} to ${rs(g.hi)}${per(g.items)}`}</small>
-                  {!one && <span className="optbadge">Choose options</span>}
+                  {!one && <span className="optbadge" role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setPick(g); }} onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); setPick(g); } }}>Choose options</span>}
                 </button>);
             })}</div>)}
         </div>
         <div id="pos-bill"><Card title="Bill">
           <div className="stack">
-            <label className="fld">Customer<span className="box"><input readOnly value={walkin?.name ?? ""} aria-label="Customer" /></span></label>
+            <PartyPicker label="Customer" kind="customer" value={named ? named.name : "Walk-in customer"} hint={named ? undefined : "Leave as walk-in, or type a name to bill a regular customer"} onPick={(p) => setNamed({ id: p.id, name: p.name })} />
+            {named && <label className="chk"><input type="checkbox" checked={onCredit} onChange={(e) => setOnCredit(e.target.checked)} />Pay later (put it on {named.name}'s account)</label>}
+            {named && <Btn kind="ghost" onClick={() => { setNamed(null); setOnCredit(false); }}>Back to walk-in customer</Btn>}
             <div className="tw"><table className="tb" style={{ minWidth: 0 }}><thead><tr><th>Item</th><th className="r">Qty</th><th className="r">Amount</th><th /></tr></thead><tbody>
               {rows.length === 0 ? <tr><td colSpan={4}><Empty>Tap a product to add it.</Empty></td></tr> : rows.map((x) => (
                 <tr key={x.item.variantId}><td>{x.item.name}<br /><small className="muted">{x.item.colour}</small></td>
@@ -131,13 +163,14 @@ export default function Pos() {
               <label className="fld">Cash given<span className="box"><input type="number" inputMode="decimal" min={0} step="any" value={given} aria-label="Cash given" placeholder={String(t.total)} onChange={(e) => setGiven(e.target.value)} /></span></label>
               {Number(given) > 0 && <div className="tr"><span>{Number(given) >= t.total ? "Change to give back" : "Still to collect"}</span><strong>{rs2(Math.abs(Number(given) - t.total))}</strong></div>}
             </>}
+            {!onCredit && rows.length > 0 && <label className="fld">Part paid another way (optional)<span className="box" style={{ display: "flex", gap: 6 }}><input type="number" inputMode="decimal" min={0} step="any" value={secondAmt} aria-label="Amount paid by the second method" placeholder="0" onChange={(e) => setSecondAmt(e.target.value)} /><select aria-label="Second payment method" value={second} onChange={(e) => setSecond(e.target.value as Method)}>{(["Cash", "UPI", "Card"] as Method[]).filter((m) => m !== method).map((m) => <option key={m} value={m}>{m}</option>)}</select></span></label>}
             {!account && s.can("payments", "create") && <p className="muted" style={{ margin: 0, fontSize: 12 }}>No cash or bank account yet, so the bill is saved without a receipt.</p>}
             <Btn kind="soft" icon="print" block busy={busy} disabled={!rows.length || !walkin || !s.can("sales", "create")} onClick={() => void pay()}>{rows.length ? `Take payment ${rs(t.total)} and print` : "Take payment"}</Btn>
           </div>
         </Card></div>
       </div>
       {rows.length > 0 && <div className="pos-bar" role="region" aria-label="Bill total"><span><b>{rows.length} {rows.length === 1 ? "item" : "items"}</b><small>{rs2(t.total)} to pay</small></span><Btn onClick={() => document.getElementById("pos-bill")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Review and pay</Btn></div>}
-      {pick && <OptionPicker d={pick} have={rows} onClose={() => setPick(null)} onApply={(chosen) => { setRows((cur) => { const rest = cur.filter((x) => !pick.items.some((i) => i.variantId === x.item.variantId)); return [...rest, ...chosen]; }); setPick(null); }} />}
+      {pick && <OptionPicker d={pick} have={rows} onClose={() => setPick(null)} onApply={(chosen) => { try { if (chosen[0]) localStorage.setItem(lastKey(pick), chosen[chosen.length - 1]!.item.variantId); } catch { /* ignore */ } setRows((cur) => { const rest = cur.filter((x) => !pick.items.some((i) => i.variantId === x.item.variantId)); return [...rest, ...chosen]; }); setPick(null); }} />}
     </>
   );
 }

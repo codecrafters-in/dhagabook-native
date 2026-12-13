@@ -23,7 +23,7 @@ export default function SalesOrders() {
     tabs: [{ id: "all", label: "All" }, { id: "to_pack", label: "To pack", f: { state: "to_pack" } }, { id: "ready", label: "Ready to ship", f: { state: "ready" } }, { id: "delivered", label: "Delivered", f: { state: "delivered" } }],
     head: [{ label: "Order" }, { label: "Date" }, { label: "Customer" }, { label: "Agent" }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Status" }],
     csv: ["Order", "Date", "Customer", "Agent", "Qty", "Amount", "Status"], csvRow: (d) => [d.number, d.date, d.partyName, d.agentName ?? "Direct", d.qty, d.total, state(d)[1]],
-    cells: (d) => { const [t, l] = state(d); return <><td><Link className="num" href={`/app/sales-orders/${d.id}`}>{d.number}</Link></td><td>{fmtDay(d.date)}</td><td>{d.partyName}</td><td>{d.agentName ?? "Direct"}</td><td className="r">{d.qty.toLocaleString("en-IN")}</td><td className="r">{rs(d.total)}</td><td><span className={`pill ${t}`}>{l}</span></td></>; },
+    cells: (d) => { const [t, l] = state(d); return <><td><Link className="num" href={`/app/sales-orders/${d.id}`}>{d.number}</Link></td><td>{fmtDay(d.date)}</td><td><Link href={`/app/parties/${d.partyId}`}>{d.partyName}</Link></td><td>{d.agentName ?? "Direct"}</td><td className="r">{d.qty.toLocaleString("en-IN")}</td><td className="r">{rs(d.total)}</td><td><span className={`pill ${t}`}>{l}</span></td></>; },
     kpis: err ? <p className="err" role="alert">{err}</p> : undefined,
   };
   const fail = (e: unknown) => setErr(e instanceof ApiError ? e.message : "Could not update.");
@@ -31,7 +31,7 @@ export default function SalesOrders() {
     <>
       <DocList key={tick} cfg={cfg} renderMenu={(d) => {
         const live = d.status === "confirmed";
-        return <RowMenu items={[{ label: "View order", href: `/app/sales-orders/${d.id}` }, live && s.can("sales", "edit") && { label: "Edit", href: `/app/sales-orders/new?edit=${d.id}` },
+        return <RowMenu items={[{ label: "View order", href: `/app/sales-orders/${d.id}` }, s.can("sales", "create") && { label: "Duplicate", href: `/app/sales-orders/new?from=${d.id}` }, live && s.can("sales", "edit") && { label: "Edit", href: `/app/sales-orders/new?edit=${d.id}` },
           live && d.fulfil === "to_pack" && s.can("sales", "edit") && { label: "Mark ready to ship", onClick: () => void sales.fulfil(s.team.id, d.id, "ready").then(bump, fail) },
           live && d.fulfil === "ready" && s.can("sales", "edit") && { label: "Back to pack", onClick: () => void sales.fulfil(s.team.id, d.id, "to_pack").then(bump, fail) },
           live && s.can("sales", "create") && { label: "Open and invoice", href: `/app/sales-orders/${d.id}` }, "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Delete order", danger: true, onClick: () => setCancel(d) }]} />;

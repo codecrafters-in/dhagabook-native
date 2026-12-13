@@ -6,6 +6,7 @@ import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fa
 import { AppModule } from "./app.module";
 import { trustProxy } from "./common/env";
 import { CONFIG, type AppConfig } from "./config";
+import { Db } from "./db/db.service";
 
 export const fastifyAdapter = () => new FastifyAdapter({ trustProxy: trustProxy(), bodyLimit: 4 * 1024 * 1024 });
 
@@ -21,6 +22,18 @@ export async function configureApp(app: NestFastifyApplication): Promise<void> {
     // Nest only maps HttpException to a status; a plain error from the plugin would become a 500.
     errorResponseBuilder: () => new HttpException("Too many requests. Slow down and try again shortly.", HttpStatus.TOO_MANY_REQUESTS),
     keyGenerator: (req) => `${req.ip}:${strict(req.url) ? (req.url.startsWith("/public") ? "public" : "auth") : "api"}`,
+  });
+  // The in-memory limiter above is per server instance. Sign-in style routes are also counted in the database, so the limit holds across every instance.
+  const db = app.get(Db);
+  let swept = 0;
+  app.getHttpAdapter().getInstance().addHook("onRequest", async (req, reply) => {
+    if (!strict(req.url)) return;
+    const bucket = Math.floor(Date.now() / cfg.rateLimit.windowMs), key = `${cfg.rateLimit.scope ?? ""}${req.ip}:${req.url.startsWith("/public") ? "public" : "auth"}`;
+    try {
+      const r = await db.pool.query<{ n: number }>("INSERT INTO rate_hits (key, bucket, n) VALUES ($1, $2, 1) ON CONFLICT (key, bucket) DO UPDATE SET n = rate_hits.n + 1 RETURNING n", [key, bucket]);
+      if (Date.now() - swept > 600_000) { swept = Date.now(); void db.pool.query("DELETE FROM rate_hits WHERE bucket < $1", [bucket - 5]).catch(() => undefined); }
+      if ((r.rows[0]?.n ?? 0) > cfg.rateLimit.auth) return reply.code(429).send({ statusCode: 429, message: "Too many requests. Slow down and try again shortly." });
+    } catch { /* if the counter table is unreachable the in-memory limit still applies */ }
   });
   app.enableCors({ origin: allowedOrigins(), methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"], allowedHeaders: ["Authorization", "Content-Type", "Idempotency-Key"], maxAge: 600 });
   // The API only ever returns JSON: tell browsers not to sniff, frame, cache or run anything from it.

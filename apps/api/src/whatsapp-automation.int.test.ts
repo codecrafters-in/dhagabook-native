@@ -115,4 +115,17 @@ describe("WhatsApp automatic messages", () => {
     expect(JSON.parse(ok.body)).toMatchObject({ failed: 0 });
     expect((await api.call<WhatsappAutoState>("GET", `${W(other)}/automation`, { token: other.token })).body.queue).toHaveLength(0);
   });
+
+  it("a new invoice made in the app is messaged straight away, without waiting for the daily run", async () => {
+    const pid = (await api.call<{ id: string }>("POST", `/teams/${o.teamId}/parties`, { token: o.token, body: { name: "Instant Buyer", kinds: ["customer"], phone: "98111 22233", email: "", gstin: "", address: "", city: "", pincode: "", state: "" } })).body.id;
+    const sizes = (await api.call("GET", `/teams/${o.teamId}/masters/sizes`, { token: o.token })).body as { id: string }[];
+    const godown = ((await api.call("GET", `/teams/${o.teamId}/masters/godowns`, { token: o.token })).body as { id: string }[])[0]!.id;
+    const v = (await api.call("POST", `/teams/${o.teamId}/products`, { token: o.token, body: { designNo: "IN-1", name: "Cloth", hsn: "5208", sizeIds: [sizes[0]!.id] } })).body.variants[0].id;
+    await api.call("POST", `/teams/${o.teamId}/stock/adjust`, { token: o.token, body: { godownId: godown, lines: [{ variantId: v, qty: 50 }] } });
+    const before = sent.length;
+    const inv = await api.call("POST", `/teams/${o.teamId}/sales/invoices`, { token: o.token, body: { partyId: pid, godownId: godown, lines: [{ variantId: v, qty: 1, rate: 100, taxPct: 0 }] } });
+    expect(inv.status).toBe(201);
+    expect(sent.length).toBe(before + 1);
+    expect(JSON.parse(sent.at(-1)!).to).toBe("919811122233");
+  });
 });

@@ -1,4 +1,5 @@
 "use client";
+import { useSort } from "../../../components/use-sort";
 import { usePager } from "../../../components/pager";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -45,6 +46,7 @@ export function PartyList({ kind }: { kind: PartyKind }) {
     : kind === "vendor" ? ["Vendor", "City", "GSTIN", "Terms", "You owe", "Last bill"]
     : kind === "agent" ? ["Agent", "City", "Commission", "Customers", "Sales this month", "Commission due"]
     : ["Transporter", "City", "Transporter ID", "Phone", "Trips this month"];
+  const srt = useSort(pg.view, { name: (p) => p.name, city: (p) => p.city ?? "", owed: (p) => (kind === "vendor" ? p.owe : p.owes) });
   const rightFrom = kind === "customer" || kind === "vendor" ? 4 : kind === "agent" ? 3 : 4;
   /** A party that is both customer and vendor shows one net position: what they owe us against what we owe them. */
   const dual = (p: PartyRow, mine: number) => (p.kinds.includes("customer") && p.kinds.includes("vendor") && p.owes > 0 && p.owe > 0 ? `${rupee(mine)} (net ${p.owes >= p.owe ? "they owe you" : "you owe"} ${rupee(Math.abs(p.owes - p.owe))})` : rupee(mine));
@@ -83,11 +85,11 @@ export function PartyList({ kind }: { kind: PartyKind }) {
       </StkBar>
       {error && <p className="err" role="alert">{error}</p>}
       {!items ? <Card><div className="skel" style={{ height: 160 }} aria-busy="true" /></Card> : items.length === 0 ? <Card><Empty>No {c.title.toLowerCase()} found.</Empty></Card> : (
-        <Tbl cards compact={{ t: head[0]!, a: "Owes you|You owe|Commission due|Trips this month", s: "City", d: "Last bill|Customers", p: "Agent|Terms|Commission|Phone" }} min={760} head={[{ label: <input type="checkbox" aria-label="Select all" checked={sel.length === items.length} onChange={(e) => (e.target.checked ? pg.selectAll((all) => setSel(all.map((p) => p.id))) : setSel([]))} />, w: 44 }, ...head.map((h, i) => ({ label: h, right: i >= rightFrom })), { label: "", w: 44 }]}>
-          {pg.view.map((p) => (
+        <Tbl cards sort={srt.sort} onSort={srt.onSort} compact={{ t: head[0]!, a: "Owes you|You owe|Commission due|Trips this month", s: "City", d: "Last bill|Customers", p: "Agent|Terms|Commission|Phone" }} min={760} head={[{ label: <input type="checkbox" aria-label="Select all" checked={sel.length === items.length} onChange={(e) => (e.target.checked ? pg.selectAll((all) => setSel(all.map((p) => p.id))) : setSel([]))} />, w: 44 }, ...head.map((h, i) => ({ label: h, right: i >= rightFrom, sortKey: i === 0 ? "name" : i === 1 && kind !== "transporter" ? "city" : h === c.owed && c.owed ? "owed" : undefined })), { label: "", w: 44 }]}>
+          {srt.rows.map((p) => (
             <tr key={p.id}>
               <td><input type="checkbox" aria-label="Select row" checked={sel.includes(p.id)} onChange={(e) => setSel(e.target.checked ? [...sel, p.id] : sel.filter((x) => x !== p.id))} /></td>
-              <td className="b"><Link href={`/app/parties/${p.id}`}>{p.name}</Link>{p.archived && <> <Chip tone="grey">Archived</Chip></>}{show && p.phone && <div className="sub" style={{ fontWeight: 400 }}>{p.phone}</div>}</td>
+              <td className="b"><Link href={`/app/parties/${p.id}${kind === "vendor" ? "?as=vendor" : ""}`}>{p.name}</Link>{p.archived && <> <Chip tone="grey">Archived</Chip></>}{show && p.phone && <div className="sub" style={{ fontWeight: 400 }}>{p.phone}</div>}</td>
               {cells(p).map((v, i) => <td key={i} className={i + 1 >= rightFrom ? "r" : undefined}>{v}</td>)}
               <td><RowMenu items={[...(p.phone ? [{ label: `Call ${p.phone}`, href: `tel:${p.phone.replace(/[^\d+]/g, "")}` }, { label: "WhatsApp", href: whatsappLink(p.phone, "") }] : []), ...(kind === "customer" && s.can("payments", "create") ? [{ label: "Receive payment", href: `/app/payments/new?partyId=${p.id}` }] : []), ...(kind === "customer" && s.can("sales", "create") ? [{ label: "New invoice", href: `/app/invoices/new?partyId=${p.id}` }] : []), ...(kind === "vendor" && s.can("payments", "create") ? [{ label: "Make payment", href: `/app/payments/new?kind=payment&partyId=${p.id}` }] : []), ...(kind === "agent" && p.commissionDue > 0 ? [{ label: "Pay commission / statement", href: `/app/parties/${p.id}` }] : []), ...(s.can("parties", "edit") ? [{ label: "Edit", href: `/app/parties/${p.id}/edit` }] : [{ label: "Open", href: `/app/parties/${p.id}` }]), ...(s.can("parties", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop({ id: p.id, name: p.name }) }] : [])]} /></td>
             </tr>

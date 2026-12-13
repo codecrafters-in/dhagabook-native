@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { onceWithin } from "../common/dedupe";
 import { z } from "zod";
-import { r2, type AccountBalance, type BankEntry, type DayEntries, type ExpenseItem, type ExpenseReport, type LedgerRow, type OpenBill, type PaymentInfo, type PaymentItem, type PaymentSummary } from "@dhagabook/shared";
+import { r2, type AccountBalance, type BankEntry, type DayEntries, type ExpenseItem, type ExpenseReport, type LedgerRow, type OpenBill, type PaymentInfo, type PaymentItem, type PaymentSummary, type TransferItem } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { CompanyService } from "../settings/company.service";
 import { AuditService } from "../audit/audit.service";
@@ -146,6 +146,20 @@ export class PaymentsService {
     return this.get(id);
   }
 
+  /** Fix date, how it was paid, reference, note or account of a saved receipt/payment. The amount and what it settled never change. */
+  async edit(ctx: Ctx, id: string, b: { date: string; mode: string; reference: string; note: string; accountId: string }): Promise<PaymentInfo> {
+    const p = await this.db.one<{ book: Book; status: string; mode: string }>("SELECT book, status, mode FROM payments WHERE id = $1 FOR UPDATE", [id]);
+    if (!p) throw new NotFoundException();
+    if (p.status !== "confirmed") throw new ConflictException("A cancelled receipt cannot be changed");
+    if (p.book === "ch" && !ctx.chManager) throw new ForbiddenException("Only a CH manager can change a CH payment");
+    if ((p.mode === "cheque") !== (b.mode === "cheque")) throw new BadRequestException("A cheque cannot be switched to another way, or the other way round. Cancel and enter it again.");
+    const acc = await this.db.one<{ id: string }>("SELECT id FROM accounts WHERE id = $1", [b.accountId]);
+    if (!acc) throw new BadRequestException("Pick an account");
+    await this.db.q("UPDATE payments SET pay_date = $2::date, mode = $3, reference = $4, note = $5, account_id = $6 WHERE id = $1", [id, b.date, b.mode, b.reference, b.note, b.accountId]);
+    await this.audit.log(ctx.teamId, ctx.userId, "update", "payment", id, "Receipt details changed", p.book);
+    return this.get(id);
+  }
+
   async get(id: string): Promise<PaymentInfo> {
     const p = await this.db.one<Omit<PaymentInfo, "allocations">>(
       `SELECT p.id, p.kind, p.book, p.number, p.party_id AS "partyId", pa.name AS "partyName", p.account_id AS "accountId", p.amount::float8 AS amount, p.deduction::float8 AS deduction,
@@ -271,7 +285,7 @@ export class PaymentsService {
     if (f.mode) where.push(`e.mode = ${arg(f.mode)}`);
     if (f.q) { const n = arg(`%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); where.push(`(e.note ILIKE ${n} OR e.paid_to ILIKE ${n} OR e.category ILIKE ${n})`); }
     const items = await this.db.q<ExpenseReport["items"][number]>(
-      `SELECT e.id, e.book, to_char(e.exp_date, 'YYYY-MM-DD') AS date, e.category, e.paid_to AS "paidTo", e.mode, e.note, e.amount::float8 AS amount, ac.name AS "accountName"
+      `SELECT e.id, e.account_id AS "accountId", e.book, to_char(e.exp_date, 'YYYY-MM-DD') AS date, e.category, e.paid_to AS "paidTo", e.mode, e.note, e.amount::float8 AS amount, ac.name AS "accountName"
        FROM expenses e JOIN accounts ac ON ac.id = e.account_id WHERE ${where.join(" AND ")} ORDER BY e.exp_date DESC, e.created_at DESC LIMIT 500`, args);
     const by = new Map<string, number>();
     for (const i of items) by.set(i.category, r2((by.get(i.category) ?? 0) + i.amount));
@@ -280,6 +294,17 @@ export class PaymentsService {
     return { items, total: r2(items.reduce((a, i) => a + i.amount, 0)), count: items.length, biggest: top ? { category: top[0], amount: top[1] } : null, categories: cats.map((c) => c.category) };
   }
 
+  async editExpense(ctx: Ctx, id: string, b: { accountId: string; category: string; amount: number; date?: string; note: string; mode?: string; paidTo?: string }): Promise<void> {
+    const e = await this.db.one<{ book: Book }>("SELECT book FROM expenses WHERE id = $1 FOR UPDATE", [id]);
+    if (!e) throw new NotFoundException();
+    if (e.book === "ch" && !ctx.chManager) throw new ForbiddenException("Only a CH manager can change a CH expense");
+    if (await this.db.one("SELECT 1 FROM bank_entries WHERE match_kind = 'expense' AND match_id = $1", [id])) throw new ConflictException("This expense is matched to a bank entry. Unmatch it first.");
+    const acc = await this.db.one<{ book: Book }>("SELECT book FROM accounts WHERE id = $1 AND NOT archived", [b.accountId]);
+    if (!acc) throw new BadRequestException("Unknown or archived account");
+    this.needBook(acc.book, ctx);
+    await this.db.q("UPDATE expenses SET book = $2, account_id = $3, category = $4, amount = $5, exp_date = coalesce($6::date, exp_date), note = $7, mode = $8, paid_to = $9 WHERE id = $1", [id, acc.book, b.accountId, b.category, b.amount, b.date ?? null, b.note, b.mode ?? "cash", b.paidTo ?? ""]);
+    await this.audit.log(ctx.teamId, ctx.userId, "update", "expense", id, `${b.category} ${b.amount}`, acc.book);
+  }
   async deleteExpense(ctx: Ctx, id: string): Promise<void> {
     const e = await this.db.one<{ book: Book }>("SELECT book FROM expenses WHERE id = $1 FOR UPDATE", [id]);
     if (!e) throw new NotFoundException();
@@ -301,6 +326,31 @@ export class PaymentsService {
     this.needBook(from.book, ctx); this.needBook(to.book, ctx);
     await this.db.q(`INSERT INTO account_transfers (team_id, from_book, to_book, from_account_id, to_account_id, amount, tr_date, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,coalesce($7::date, current_date),$8,$9)`,
       [ctx.teamId, from.book, to.book, b.fromAccountId, b.toAccountId, b.amount, b.date ?? null, b.note, ctx.userId]);
+    return this.balances();
+  }
+
+  transfers(): Promise<TransferItem[]> {
+    return this.db.q<TransferItem>(`SELECT t.id, to_char(t.tr_date, 'YYYY-MM-DD') AS date, t.from_account_id AS "fromAccountId", t.to_account_id AS "toAccountId", fa.name AS "fromName", ta.name AS "toName", t.amount::float8 AS amount, t.note
+      FROM account_transfers t JOIN accounts fa ON fa.id = t.from_account_id JOIN accounts ta ON ta.id = t.to_account_id ORDER BY t.tr_date DESC, t.created_at DESC LIMIT 50`);
+  }
+  async editTransfer(ctx: Ctx, id: string, b: { fromAccountId: string; toAccountId: string; amount: number; date?: string; note: string }) {
+    const t = await this.db.one<{ from_book: Book; to_book: Book }>("SELECT from_book, to_book FROM account_transfers WHERE id = $1 FOR UPDATE", [id]);
+    if (!t) throw new NotFoundException();
+    this.needBook(t.from_book, ctx); this.needBook(t.to_book, ctx);
+    const accs = await this.db.q<{ id: string; book: Book }>("SELECT id, book FROM accounts WHERE id = ANY($1::uuid[]) AND NOT archived", [[b.fromAccountId, b.toAccountId]]);
+    const from = accs.find((a) => a.id === b.fromAccountId), to = accs.find((a) => a.id === b.toAccountId);
+    if (!from || !to) throw new BadRequestException("Unknown or archived account");
+    this.needBook(from.book, ctx); this.needBook(to.book, ctx);
+    await this.db.q("UPDATE account_transfers SET from_book = $2, to_book = $3, from_account_id = $4, to_account_id = $5, amount = $6, tr_date = coalesce($7::date, tr_date), note = $8 WHERE id = $1", [id, from.book, to.book, b.fromAccountId, b.toAccountId, b.amount, b.date ?? null, b.note]);
+    await this.audit.log(ctx.teamId, ctx.userId, "update", "transfer", id, `${b.amount}`, from.book);
+    return this.balances();
+  }
+  async deleteTransfer(ctx: Ctx, id: string) {
+    const t = await this.db.one<{ from_book: Book; to_book: Book; amount: number }>("SELECT from_book, to_book, amount::float8 AS amount FROM account_transfers WHERE id = $1 FOR UPDATE", [id]);
+    if (!t) throw new NotFoundException();
+    this.needBook(t.from_book, ctx); this.needBook(t.to_book, ctx);
+    await this.db.q("DELETE FROM account_transfers WHERE id = $1", [id]);
+    await this.audit.log(ctx.teamId, ctx.userId, "delete", "transfer", id, `${t.amount}`, t.from_book);
     return this.balances();
   }
 

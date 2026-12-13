@@ -2,11 +2,14 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { Btn, Card, Empty, Input, Kpi, PageHead, Tbl } from "../../../components/ds";
+import type { AccountBalance } from "@dhagabook/shared";
+import { Attachments } from "../../../components/attachments";
+import { payments } from "../../../lib/api";
+import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl } from "../../../components/ds";
 import { hr } from "../../../lib/ext-api";
 import { useSession } from "../../session";
 import { AttendanceCalendar } from "../../_ext/calendar";
-import { Err, Modal, MonthPick, dmy, errMsg, hrs, monthName, thisMonth, useLoad } from "../../_ext/ui";
+import { Err, Modal, MonthPick, dmy, errMsg, hrs, monthName, rs, thisMonth, useLoad } from "../../_ext/ui";
 
 const KIND: Record<string, string> = { in: "Punched in", break_start: "Break started", break_end: "Break ended", out: "Punched out" };
 const MARK: Record<string, string> = { P: "Present", L: "Leave", W: "Weekly off", A: "Absent", "": "" };
@@ -52,6 +55,42 @@ function Photos({ id, day, onClose }: { id: string; day: string; onClose: () => 
   );
 }
 
+function AdvanceCard({ id, outstanding, canEdit }: { id: string; outstanding: number; canEdit: boolean }) {
+  const s = useSession();
+  const { data, reload } = useLoad(() => hr.advances(s.team.id, id), [s.team.id, id]);
+  const [open, setOpen] = useState(false), [accts, setAccts] = useState<AccountBalance[]>([]), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const [f, setF] = useState({ amount: "", accountId: "", date: new Date().toISOString().slice(0, 10), note: "" });
+  const start = () => { setOpen(true); void payments.balances(s.team.id).then((a) => { const ok = a.filter((x) => x.book === "gst" || s.team.ch); setAccts(ok); setF((x) => ({ ...x, accountId: x.accountId || ok[0]?.id || "" })); }, () => undefined); };
+  const save = async () => {
+    if (!(Number(f.amount) > 0)) return setErr("Enter the amount");
+    setBusy(true); setErr(undefined);
+    try { await hr.giveAdvance(s.team.id, id, { amount: Number(f.amount), accountId: f.accountId, date: f.date, note: f.note }); setOpen(false); setF({ ...f, amount: "", note: "" }); await reload(); }
+    catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Card title="Salary advances" sub={`Still to be cut from salary: ${rs(outstanding)}. Payroll cuts it automatically.`} action={canEdit ? <Btn kind="secondary" onClick={start}>Give advance</Btn> : undefined}>
+      {!data || data.length === 0 ? <Empty>No advances given yet.</Empty> : (
+        <Tbl cards min={420} head={[{ label: "Date" }, { label: "Amount", right: true }, { label: "Note" }, { label: <span className="sr">Actions</span>, w: 80 }]}>
+          {data.map((a) => <tr key={a.id}><td className="b">{dmy(a.date)}</td><td className="r">{rs(a.amount)}</td><td>{a.note}</td>
+            <td className="r">{canEdit && <Btn kind="secondary" onClick={() => { if (window.confirm(`Undo the ${rs(a.amount)} advance? The money goes back into the account.`)) void hr.undoAdvance(s.team.id, a.id).then(() => reload(), (e) => setErr(errMsg(e))); }}>Undo</Btn>}</td></tr>)}
+        </Tbl>
+      )}
+      <Err>{err}</Err>
+      {open && (
+        <Modal title="Give advance" onClose={() => setOpen(false)} footer={<><Btn kind="secondary" onClick={() => setOpen(false)}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save advance</Btn></>}>
+          <div className="fgrid">
+            <Input label="Amount" type="number" min={0} step="1" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
+            <Input label="Date" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
+            <Sel label="Paid from" value={f.accountId} onChange={(e) => setF({ ...f, accountId: e.target.value })}>{accts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
+            <Input label="Note" value={f.note} maxLength={150} onChange={(e) => setF({ ...f, note: e.target.value })} />
+          </div>
+          <Err>{err}</Err>
+        </Modal>
+      )}
+    </Card>
+  );
+}
+
 export default function EmployeeDetail() {
   const { id } = useParams<{ id: string }>();
   const s = useSession();
@@ -76,6 +115,8 @@ export default function EmployeeDetail() {
             <p style={{ margin: "0 0 12px" }}>{d.employee.hasPin ? "A PIN is set." : "No PIN yet, so they cannot use the shop link."}</p>
             {canLogin && <Btn kind="secondary" onClick={() => setPinOpen(true)}>{d.employee.hasPin ? "Change PIN" : "Set PIN"}</Btn>}
           </Card>
+          <AdvanceCard id={id} outstanding={d.employee.advance} canEdit={s.can("hr", "edit")} />
+          <Attachments tid={s.team.id} kind="employee" entityId={id} canEdit={s.can("hr", "edit")} title="Documents and notes" />
           <div className="kpis">
             <Kpi tone="green" label="Days present" value={d.daysPresent} note={monthName(month)} testId="emp-days" />
             <Kpi tone="blue" label="Hours worked" value={hrs(d.workedMin)} note="From punches" />

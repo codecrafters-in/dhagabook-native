@@ -1,8 +1,8 @@
-import type { Prefs } from "@dhagabook/shared";
+import type { ChallanDoc, ChallanInput, ChallanRow, Prefs } from "@dhagabook/shared";
 import type { DeleteBlocker, PendingInvite, ProfitLoss, Register, UndoPlan, DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 import type { BooksState, WhatsappUsage, WhatsappLog, WhatsappHealth, WhatsappAudienceEstimate, WhatsappBroadcast, WhatsappBroadcastDetail, AutoEvent, WhatsappAutoRule, WhatsappAutoRun, WhatsappAutoState, WhatsappConversation, WhatsappStatus, WhatsappTemplate, WhatsappThread } from "@dhagabook/shared";
-import type { StockMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferRow } from "@dhagabook/shared";
+import type { Gstr2bResult, Gstr2bRow, TransferItem, StockMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferRow } from "@dhagabook/shared";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const KEY = "dhagabook.tokens";
@@ -11,11 +11,26 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-// Test-phase storage. Moves to httpOnly cookies behind the same-site proxy before real customers use it.
+// The access token lives only in memory; the refresh token is in an httpOnly cookie set by this site (/api/auth/*), so a script injected into a page cannot steal a long-lived login.
+// A plain flag in localStorage only says "someone is signed in", so pages know to refresh instead of redirecting.
+const FLAG = "dhagabook.session";
+let mem: TokenPair | null = null;
+const json = { "content-type": "application/json" };
 export const tokens = {
-  get(): TokenPair | null { try { return JSON.parse(localStorage.getItem(KEY) ?? "null"); } catch { return null; } },
-  set(t: TokenPair) { localStorage.setItem(KEY, JSON.stringify(t)); },
-  clear() { localStorage.removeItem(KEY); },
+  get(): TokenPair | null {
+    if (mem) return mem;
+    try {
+      const old = localStorage.getItem(KEY);   // a login saved by an older version: move its refresh token into the cookie, once
+      if (old) { const t = JSON.parse(old) as TokenPair; localStorage.removeItem(KEY); localStorage.setItem(FLAG, "1"); mem = { ...t, refreshToken: "" }; void fetch("/api/auth/store", { method: "POST", headers: json, body: JSON.stringify({ refreshToken: t.refreshToken }) }).catch(() => undefined); return mem; }
+      return localStorage.getItem(FLAG) ? { accessToken: "", refreshToken: "", expiresIn: 0 } : null;
+    } catch { return null; }
+  },
+  async set(t: TokenPair) {
+    mem = { ...t, refreshToken: "" };
+    try { localStorage.setItem(FLAG, "1"); } catch { /* private mode */ }
+    await fetch("/api/auth/store", { method: "POST", headers: json, body: JSON.stringify({ refreshToken: t.refreshToken }) }).catch(() => undefined);
+  },
+  clear() { mem = null; try { localStorage.removeItem(FLAG); localStorage.removeItem(KEY); } catch { /* ignore */ } void fetch("/api/auth/store", { method: "DELETE" }).catch(() => undefined); },
 };
 
 async function raw(path: string, init: RequestInit, token?: string, extra: Record<string, string> = {}): Promise<Response> {
@@ -46,21 +61,16 @@ let refreshing: Promise<TokenPair | null> | null = null;
 function refresh(): Promise<TokenPair | null> {
   // One refresh at a time: refresh tokens rotate, so parallel calls would trip reuse detection.
   refreshing ??= (async () => {
-    const t = tokens.get();
-    if (!t) return null;
+    if (!tokens.get()) return null;
     const run = async (): Promise<TokenPair | null> => {
-      const now = tokens.get();
-      if (!now) return null;
-      // Another tab may have refreshed while this one waited its turn: use what it stored instead of spending the old token again.
-      if (now.refreshToken !== t.refreshToken) return now;
       try {
-        const n = await parse<TokenPair>(await raw("/auth/refresh", { method: "POST", body: JSON.stringify({ refreshToken: now.refreshToken }) }));
-        tokens.set(n);
-        return n;
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 401) tokens.clear(); // only a real rejection signs the person out, not a dropped connection
-        return null;
-      }
+        const r = await fetch("/api/auth/refresh", { method: "POST" });
+        if (r.status === 401) { tokens.clear(); return null; }   // only a real rejection signs the person out, not a dropped connection
+        if (!r.ok) return null;
+        const n = (await r.json()) as { accessToken: string; expiresIn: number };
+        mem = { accessToken: n.accessToken, refreshToken: "", expiresIn: n.expiresIn };
+        return mem;
+      } catch { return null; }
     };
     return typeof navigator !== "undefined" && navigator.locks ? navigator.locks.request("dhagabook-refresh", run) : run();
   })().finally(() => { refreshing = null; });
@@ -78,25 +88,37 @@ export async function api<T = void>(path: string, opts: { method?: string; body?
 }
 
 export const auth = {
-  async signUp(b: { email: string; password: string; name: string }) { tokens.set(await api<TokenPair>("/auth/signup", { body: b })); },
-  async logIn(b: { email: string; password: string }) { tokens.set(await api<TokenPair>("/auth/login", { body: b })); },
-  async otpLogIn(b: { email: string; code: string }) { tokens.set(await api<TokenPair>("/auth/otp/verify", { body: b })); },
+  async signUp(b: { email: string; password: string; name: string }) { await tokens.set(await api<TokenPair>("/auth/signup", { body: b })); },
+  async logIn(b: { email: string; password: string }) { await tokens.set(await api<TokenPair>("/auth/login", { body: b })); },
+  async otpLogIn(b: { email: string; code: string }) { await tokens.set(await api<TokenPair>("/auth/otp/verify", { body: b })); },
   requestOtp: (email: string) => api("/auth/otp/request", { body: { email } }),
   verifyEmail: (b: { email: string; code: string }) => api("/auth/verify-email", { body: b }),
   resendVerification: () => api("/auth/resend-verification", { method: "POST", auth: true }),
   sessions: () => api<SessionInfo[]>("/auth/sessions", { auth: true }),
+  revokeSession: (id: string) => api<void>(`/auth/sessions/${id}`, { method: "DELETE", auth: true }),
   async logOutAll() { try { await api("/auth/logout-all", { method: "POST", auth: true }); } finally { tokens.clear(); } },
   async logOut() { try { await api("/auth/logout", { method: "POST", auth: true }); } finally { tokens.clear(); } },
   me: () => api<{ userId: string; email: string; emailVerified: boolean; teamId: string | null; name?: string; phone?: string }>("/auth/me", { auth: true }),
+  changePassword: (body: { oldPassword: string; newPassword: string }) => api<void>("/auth/change-password", { method: "POST", body, auth: true }),
   updateMe: (body: { name: string; phone: string }) => api<{ name: string; phone: string }>("/auth/me", { method: "PATCH", body, auth: true }),
 };
 
+export type AttachKind = "sales_doc" | "party" | "expense" | "employee" | "payment" | "purchase_order";
+export const attachments = {
+  list: (tid: string, kind: AttachKind, entityId: string) => api<{ files: { id: string; name: string; mime: string; size: number; at: string; who: string | null }[]; notes: { id: string; body: string; at: string; who: string | null }[] }>(`/teams/${tid}/attachments?kind=${kind}&entityId=${entityId}`, { auth: true }),
+  counts: (tid: string, kind: AttachKind) => api<Record<string, number>>(`/teams/${tid}/attachments/counts?kind=${kind}`, { auth: true }),
+  add: (tid: string, body: { kind: AttachKind; entityId: string; name: string; mime: string; data: string }) => api<{ id: string }>(`/teams/${tid}/attachments`, { body, auth: true }),
+  file: (tid: string, id: string) => api<{ name: string; mime: string; data: string }>(`/teams/${tid}/attachments/${id}/file`, { auth: true }),
+  remove: (tid: string, id: string) => api<void>(`/teams/${tid}/attachments/${id}`, { method: "DELETE", auth: true }),
+  addNote: (tid: string, body: { kind: AttachKind; entityId: string; body: string }) => api<{ ok: boolean }>(`/teams/${tid}/record-notes`, { body, auth: true }),
+  removeNote: (tid: string, id: string) => api<void>(`/teams/${tid}/record-notes/${id}`, { method: "DELETE", auth: true }),
+};
 export const audit = { forDoc: (tid: string, id: string) => api<{ id: string; action: string; detail: string; at: string; who: string | null }[]>(`/teams/${tid}/audit?entityId=${id}&limit=30`, { auth: true }) };
 export const teams = {
   list: () => api<TeamSummary[]>("/teams", { auth: true }),
   async create(b: { name: string; gstin?: string; state?: string; city?: string; phone?: string }) {
     const r = await api<TokenPair & { team: TeamSummary }>("/teams", { body: b, auth: true });
-    tokens.set({ accessToken: r.accessToken, refreshToken: r.refreshToken, expiresIn: r.expiresIn });
+    await tokens.set({ accessToken: r.accessToken, refreshToken: r.refreshToken, expiresIn: r.expiresIn });
     return r.team;
   },
   members: (id: string) => api<MemberInfo[]>(`/teams/${id}/members`, { auth: true }),
@@ -107,9 +129,9 @@ export const teams = {
   books: (id: string) => api<BooksState>(`/teams/${id}/books`, { auth: true }),
   setBooks: (id: string, body: { chEnabled?: boolean; code?: string; newCode?: string }) => api<BooksState>(`/teams/${id}/books`, { method: "PUT", body, auth: true }),
   leave: (id: string) => api(`/teams/${id}/leave`, { method: "POST", auth: true }),
-  async acceptInvite(token: string) { tokens.set(await api<TokenPair>("/invites/accept", { body: { token }, auth: true })); },
+  async acceptInvite(token: string) { await tokens.set(await api<TokenPair>("/invites/accept", { body: { token }, auth: true })); },
   updateMember: (id: string, userId: string, b: { role?: string; chAccess?: boolean; chManager?: boolean }) => api<MemberInfo>(`/teams/${id}/members/${userId}`, { method: "PATCH", body: b, auth: true }),
-  async switchTo(id: string) { tokens.set(await api<TokenPair>(`/teams/${id}/switch`, { method: "POST", auth: true })); try { localStorage.setItem("dhagabook.team", id); } catch { /* private mode */ } },
+  async switchTo(id: string) { await tokens.set(await api<TokenPair>(`/teams/${id}/switch`, { method: "POST", auth: true })); try { localStorage.setItem("dhagabook.team", id); } catch { /* private mode */ } },
   lastUsed(): string | null { try { return localStorage.getItem("dhagabook.team"); } catch { return null; } },
 };
 
@@ -158,7 +180,7 @@ export const catalog = {
   addToMatrix: (tid: string, id: string, body: { colourIds?: string[]; sizeIds?: string[]; colourCode?: string }) => api<ProductDetail>(`/teams/${tid}/products/${id}/matrix`, { body, auth: true }),
   productPricelists: (tid: string, id: string) => api<{ id: string; name: string; priceCode: string; price: number | null }[]>(`/teams/${tid}/products/${id}/pricelists`, { auth: true }),
   categories: (tid: string) => api<CategoryRow[]>(`/teams/${tid}/categories`, { auth: true }),
-  updateCategory: (tid: string, id: string, body: { name?: string; archived?: boolean }) => api<CategoryRow>(`/teams/${tid}/categories/${id}`, { method: "PATCH", body, auth: true }),
+  updateCategory: (tid: string, id: string, body: { name?: string; archived?: boolean; defaultTaxRateId?: string | null; defaultHsn?: string }) => api<CategoryRow>(`/teams/${tid}/categories/${id}`, { method: "PATCH", body, auth: true }),
   createCategory: (tid: string, body: Record<string, unknown>) => api<CategoryRow>(`/teams/${tid}/categories`, { body, auth: true }),
   optionGroups: (tid: string) => api<OptionGroup[]>(`/teams/${tid}/option-groups`, { auth: true }),
   createOptionGroup: (tid: string, body: { name: string; hint?: string }) => api<OptionGroup[]>(`/teams/${tid}/option-groups`, { body, auth: true }),
@@ -205,6 +227,13 @@ export interface PartyInput {
   pan?: string; contactPerson?: string; deliveryAddress?: string; creditLimit?: number; bankAccountName?: string; bankAccountNo?: string; bankIfsc?: string; commissionRate?: number; commissionBasis?: "payment" | "billing";
   extra?: { label: string; value: string }[]; opening?: { amount: number; type: "receivable" | "payable"; book?: "gst" | "ch" };
 }
+export const challans = {
+  list: (tid: string) => api<ChallanRow[]>(`/teams/${tid}/challans`, { auth: true }),
+  get: (tid: string, id: string) => api<ChallanDoc>(`/teams/${tid}/challans/${id}`, { auth: true }),
+  create: (tid: string, body: ChallanInput) => api<ChallanDoc>(`/teams/${tid}/challans`, { body, auth: true }),
+  cancel: (tid: string, id: string) => api<ChallanDoc>(`/teams/${tid}/challans/${id}/cancel`, { body: {}, auth: true }),
+};
+
 export const parties = {
   list: (tid: string, f: { q?: string; kind?: string; city?: string; agentId?: string; hasBalance?: string; archived?: string; cursor?: string }, signal?: AbortSignal) => {
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]); qs.set("limit", "50");
@@ -256,6 +285,8 @@ export const stock = {
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]);
     return api<TransferRow[]>(`/teams/${tid}/stock/transfers?${qs}`, { auth: true });
   },
+  cancelTransfer: (tid: string, docId: string) => api<TransferRow>(`/teams/${tid}/stock/transfers/${docId}/cancel`, { method: "POST", body: {}, auth: true }),
+  reverseTransfer: (tid: string, docId: string) => api<unknown>(`/teams/${tid}/stock/transfers/${docId}/reverse`, { method: "POST", body: {}, auth: true }),
   receiveTransfer: (tid: string, docId: string) => api<TransferRow>(`/teams/${tid}/stock/transfers/${docId}/receive`, { method: "POST", body: {}, auth: true }),
   rolls: (tid: string, f: { kind?: string; godownId?: string; productId?: string; free?: boolean; q?: string }) => {
     const qs = new URLSearchParams(Object.entries({ ...f, free: f.free ? "1" : "" }).filter(([, v]) => v) as [string, string][]);
@@ -273,7 +304,7 @@ export const stock = {
   postCount: (tid: string, id: string) => api<CountDetail>(`/teams/${tid}/stock/counts/${id}/post`, { method: "POST", body: {}, auth: true }),
 };
 
-export interface DocFilter { kind?: string; status?: string; state?: string; q?: string; partyId?: string; agentId?: string; from?: string; to?: string; book?: string; pay?: string; einv?: string; cursor?: string }
+export interface DocFilter { kind?: string; status?: string; state?: string; q?: string; partyId?: string; transporterId?: string; agentId?: string; from?: string; to?: string; book?: string; pay?: string; einv?: string; cursor?: string }
 const qsOf = (f: Record<string, string | undefined>, limit = 30) => { const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]); qs.set("limit", String(limit)); return qs; };
 const idem = (key: string) => ({ "idempotency-key": key });
 /** Sales documents (quotation, order, invoice, credit note). Vendor bills use the same tables, read through /purchase/*. */
@@ -292,7 +323,7 @@ export const whatsapp = {
   optOut: (tid: string, peer: string, out: boolean) => api(`/teams/${tid}/whatsapp/conversations/${peer}/optout`, { method: "PUT", body: { out }, auth: true }),
   reply: (tid: string, peer: string, body: { text: string; file?: { filename: string; mime: string; base64: string } }) => api<WhatsappThread>(`/teams/${tid}/whatsapp/conversations/${peer}/messages`, { body, auth: true }),
   mediaUrl: async (tid: string, id: string): Promise<string> => {
-    const t = tokens.get(); const r = await fetch(`${API_URL}/teams/${tid}/whatsapp/media/${id}`, { headers: { authorization: `Bearer ${t?.accessToken ?? ""}` } });
+    const t = tokens.get()?.accessToken ? tokens.get() : await refresh(); const r = await fetch(`${API_URL}/teams/${tid}/whatsapp/media/${id}`, { headers: { authorization: `Bearer ${t?.accessToken ?? ""}` } });
     if (!r.ok) throw new ApiError(r.status, "Could not open the file");
     return URL.createObjectURL(await r.blob());
   },
@@ -336,12 +367,14 @@ export const sales = {
   updateDoc: (tid: string, id: string, body: Record<string, unknown>) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}`, { method: "PUT", body, auth: true }),
   invoice: (tid: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/invoices`, { body, auth: true, headers: idem(key) }),
   bill: (tid: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/purchase/bills`, { body, auth: true, headers: idem(key) }),
+  dispatch: (tid: string, id: string, body: { transporterId: string | null; lrNo: string; vehicleNo: string; dispatchedOn: string | null }) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/dispatch`, { method: "PUT", body, auth: true }),
   convert: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/convert`, { body, auth: true, headers: idem(key) }),
   fulfil: (tid: string, id: string, status: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/fulfil`, { body: { status }, auth: true }),
   cancel: (tid: string, id: string, reason: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/cancel`, { body: { reason }, auth: true }),
   undoCheck: (tid: string, id: string) => api<UndoPlan>(`/teams/${tid}/sales/docs/${id}/undo-check`, { auth: true }),
   undo: (tid: string, id: string, reason: string) => api<UndoPlan>(`/teams/${tid}/sales/docs/${id}/undo`, { body: { reason }, auth: true }),
   deleteCheck: (tid: string, id: string) => api<{ blockers: { text: string; href: string }[]; notes?: string[] }>(`/teams/${tid}/sales/docs/${id}/delete-check`, { auth: true }),
+  valueNote: (tid: string, id: string, body: { type: "rate_difference" | "discount" | "debit"; amount: number; reason: string }, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/value-note`, { body, auth: true, headers: idem(key) }),
   creditNote: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/credit-note`, { body, auth: true, headers: idem(key) }),
   drafts: {
     list: (tid: string, kind: "invoice" | "bill", q?: string) => api<SalesDocPage>(`/teams/${tid}/${kind === "bill" ? "purchase" : "sales"}/drafts?${qsOf({ q })}`, { auth: true }),
@@ -363,6 +396,10 @@ export const payments = {
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]);
     return api<ExpenseReport>(`/teams/${tid}/expenses-report?${qs}`, { auth: true });
   },
+  editExpense: (tid: string, id: string, body: Record<string, unknown>) => api<{ ok: boolean }>(`/teams/${tid}/expenses/${id}`, { method: "PUT", body, auth: true }),
+  transfersList: (tid: string) => api<TransferItem[]>(`/teams/${tid}/account-transfers`, { auth: true }),
+  editTransfer: (tid: string, id: string, body: Record<string, unknown>) => api<AccountBalance[]>(`/teams/${tid}/account-transfers/${id}`, { method: "PUT", body, auth: true }),
+  deleteTransfer: (tid: string, id: string) => api<AccountBalance[]>(`/teams/${tid}/account-transfers/${id}`, { method: "DELETE", auth: true }),
   deleteExpense: (tid: string, id: string) => api(`/teams/${tid}/expenses/${id}`, { method: "DELETE", auth: true }),
   setMeta: (tid: string, id: string, body: { last4: string; note: string }) => api<AccountBalance[]>(`/teams/${tid}/accounts/${id}/meta`, { method: "PUT", body, auth: true }),
   bankEntries: (tid: string, accountId?: string) => api<BankEntry[]>(`/teams/${tid}/bank-entries${accountId ? `?accountId=${accountId}` : ""}`, { auth: true }),
@@ -371,6 +408,7 @@ export const payments = {
   dayEntries: (tid: string, from: string, to: string, book: string) => api<DayEntries>(`/teams/${tid}/reports/day-book?from=${from}&to=${to}${book ? `&book=${book}` : ""}`, { auth: true }),
   get: (tid: string, id: string) => api<PaymentInfo>(`/teams/${tid}/payments/${id}`, { auth: true }),
   create: (tid: string, body: Record<string, unknown>, key: string) => api<PaymentInfo>(`/teams/${tid}/payments`, { body, auth: true, headers: { "idempotency-key": key } }),
+  edit: (tid: string, id: string, body: { date: string; mode: string; reference: string; note: string; accountId: string }) => api<PaymentInfo>(`/teams/${tid}/payments/${id}`, { method: "PUT", body, auth: true }),
   cancel: (tid: string, id: string, reason: string) => api<PaymentInfo>(`/teams/${tid}/payments/${id}/cancel`, { body: { reason }, auth: true }),
   openBills: (tid: string, partyId: string, book: string, kind: string) => api<OpenBill[]>(`/teams/${tid}/parties/${partyId}/open-bills?book=${book}&kind=${kind}`, { auth: true }),
   applyAdvance: (tid: string, partyId: string, book: string) => api<{ applied: number }>(`/teams/${tid}/parties/${partyId}/apply-advance?book=${book}`, { method: "POST", body: {}, auth: true }),
@@ -390,6 +428,11 @@ export const reports = {
   stock: (tid: string) => api<StockSummaryDesign[]>(`/teams/${tid}/reports/stock`, { auth: true }),
   salesByDesignColour: (tid: string, from: string, to: string, book: string, categoryId?: string) => api<SalesByDesignColour[]>(`/teams/${tid}/reports/sales-by-design-colour?from=${from}&to=${to}&book=${book}${categoryId ? `&categoryId=${categoryId}` : ""}`, { auth: true }),
   stockByCategory: (tid: string, godownId?: string) => api<StockByCategory[]>(`/teams/${tid}/reports/stock-by-category${godownId ? `?godownId=${godownId}` : ""}`, { auth: true }),
+  gstr2b: (tid: string, body: { from: string; to: string; book: string; rows: Gstr2bRow[] }) => api<Gstr2bResult>(`/teams/${tid}/reports/gstr2b-match`, { body, auth: true }),
+  trialBalance: (tid: string, book: string) => api<LedgerTotals & { stock: number }>(`/teams/${tid}/reports/trial-balance?book=${book}`, { auth: true }),
   ledgerTotals: (tid: string, book: string) => api<LedgerTotals>(`/teams/${tid}/reports/ledger-totals?book=${book}`, { auth: true }),
-  ledgerGroup: (tid: string, group: string, book: string) => api<LedgerGroup>(`/teams/${tid}/reports/ledger-group?group=${group}&book=${book}`, { auth: true }),
+  gstPayments: (tid: string) => api<{ id: string; date: string; amount: number; challan: string; note: string }[]>(`/teams/${tid}/gst-payments`, { auth: true }),
+  addGstPayment: (tid: string, body: { date: string; amount: number; challan: string; note: string }) => api<{ id: string; date: string; amount: number; challan: string; note: string }[]>(`/teams/${tid}/gst-payments`, { method: "POST", body, auth: true }),
+  removeGstPayment: (tid: string, id: string) => api<{ id: string; date: string; amount: number; challan: string; note: string }[]>(`/teams/${tid}/gst-payments/${id}`, { method: "DELETE", auth: true }),
+  ledgerGroup: (tid: string, group: string, book: string, asOf = "") => api<LedgerGroup>(`/teams/${tid}/reports/ledger-group?group=${group}&book=${book}${asOf ? `&asOf=${asOf}` : ""}`, { auth: true }),
 };

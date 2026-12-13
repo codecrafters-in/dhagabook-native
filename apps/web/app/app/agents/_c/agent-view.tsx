@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { AccountBalance } from "@dhagabook/shared";
-import { payments } from "../../../lib/api";
+import Link from "next/link";
+import { parties, payments, sales } from "../../../lib/api";
 import { Btn, Card, Chip, Empty, Input, Kpi, LinkBtn, PageHead, Sel, TabsBar, Tbl } from "../../../components/ds";
 import { RuleTable } from "./rule-builder";
 import { commission } from "../../../lib/commission-api";
@@ -17,6 +18,8 @@ export function AgentView({ id }: { id: string }) {
   const { data, error, reload } = useLoad(() => commission.agent(s.team.id, id), [s.team.id, id]);
   const [tab, setTab] = useState("rules"), [pay, setPay] = useState(false);
   const a = data?.agent;
+  const wantPay = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("pay") === "1";
+  useEffect(() => { if (wantPay && a && a.due > 0) setPay(true); }, [wantPay, a]);
   return (
     <>
       <PageHead title={a?.name ?? "Agent"} sub={a ? [a.city, a.phone].filter(Boolean).join(" · ") || "Commission agent" : ""} crumbs={[{ href: "/app/agents", label: "Agents" }, { label: a?.name ?? "Agent" }]}>
@@ -33,8 +36,8 @@ export function AgentView({ id }: { id: string }) {
         </div>
         <Card>
           <p className="sub ag-note">Default <b>{a.commissionRate}%</b> on {a.commissionBasis === "billing" ? "billing" : "payment received"}. A rule overrides it. The most specific rule wins: product, then category, then customer. Use Edit to change the rules.</p>
-          <TabsBar items={[{ id: "rules", label: "Commission rules" }, { id: "statement", label: "Statement" }]} value={tab} onChange={setTab} />
-          {tab === "rules" ? <RuleTable rules={(data?.rules ?? []).map((r) => ({ id: r.id, scope: r.scope, targetId: r.targetId, targetName: r.targetName, rate: r.rate }))} /> : <Statement id={id} onChanged={reload} />}
+          <TabsBar items={[{ id: "rules", label: "Commission rules" }, { id: "statement", label: "Statement" }, { id: "customers", label: "Customers" }, { id: "bills", label: "Bills" }]} value={tab} onChange={setTab} />
+          {tab === "rules" ? <RuleTable rules={(data?.rules ?? []).map((r) => ({ id: r.id, scope: r.scope, targetId: r.targetId, targetName: r.targetName, rate: r.rate }))} /> : tab === "statement" ? <Statement id={id} onChanged={reload} /> : <AgentLists id={id} bills={tab === "bills"} />}
         </Card>
         {pay && <Payout id={id} due={a.due} onClose={() => setPay(false)} onSaved={() => { setPay(false); void reload(); }} />}
       </>}
@@ -92,5 +95,23 @@ function Payout({ id, due, onClose, onSaved }: { id: string; due: number; onClos
       </div>
       <Err>{err}</Err>
     </Modal>
+  );
+}
+
+/** The customers this agent brings and the invoices that carry them. */
+function AgentLists({ id, bills }: { id: string; bills: boolean }) {
+  const s = useSession();
+  const { data, error } = useLoad(async () => bills ? { docs: (await sales.list(s.team.id, { kind: "invoice", agentId: id })).items, people: [] } : { docs: [], people: (await parties.list(s.team.id, { kind: "customer", agentId: id })).items }, [s.team.id, id, bills]);
+  if (error) return <Err>{error}</Err>;
+  if (!data) return <div className="skel" style={{ height: 80 }} aria-busy="true" />;
+  if (bills) return data.docs.length === 0 ? <Empty>No invoices carry this agent yet.</Empty> : (
+    <Tbl cards min={420} head={[{ label: "Invoice" }, { label: "Date" }, { label: "Customer" }, { label: "Amount", right: true }]}>
+      {data.docs.map((d) => <tr key={d.id}><td className="b"><Link href={`/app/invoices/${d.id}`}>{d.number}</Link></td><td>{longDate(d.date)}</td><td><Link href={`/app/parties/${d.partyId}`}>{d.partyName}</Link></td><td className="r">{rupee(d.total)}</td></tr>)}
+    </Tbl>
+  );
+  return data.people.length === 0 ? <Empty>No customer has this agent yet.</Empty> : (
+    <Tbl cards min={420} head={[{ label: "Customer" }, { label: "Phone" }]}>
+      {data.people.map((p) => <tr key={p.id}><td className="b"><Link href={`/app/parties/${p.id}`}>{p.name}</Link></td><td>{p.phone}</td></tr>)}
+    </Tbl>
   );
 }

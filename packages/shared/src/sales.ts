@@ -22,6 +22,8 @@ export const DocExtraSchema = z.object({
   agentId: uuid.nullable().optional(), agentCommissionPct: z.number().min(0).max(100).optional(),
   termsDays: z.number().int().min(0).max(365).optional(), placeOfSupply: stateCode.nullable().optional(),
   transporterId: uuid.nullable().optional(), lrNo: z.string().trim().max(40).default(""),
+  /** Kind of supply for GSTR-1 (invoices) and tax payable by the buyer on reverse charge (vendor bills). */
+  supplyType: z.enum(["regular", "sez_with_tax", "sez_without_tax", "export_with_tax", "export_without_tax", "deemed_export"]).optional(), reverseCharge: z.boolean().optional(),
 });
 export const SalesDocSchema = z.object({
   kind: z.enum(["quotation", "order"]),
@@ -46,7 +48,8 @@ export const DraftSchema = z.object({
   lines: z.array(SalesLineSchema).max(200).default([]),
 }).merge(DocExtraSchema);
 export const FulfilSchema = z.object({ status: z.enum(["to_pack", "ready", "delivered"]) });
-export const ConvertSchema = z.object({ godownId: uuid.optional(), date: date.optional() });
+export const DispatchSchema = z.object({ transporterId: uuid.nullable().optional(), lrNo: z.string().trim().max(40).default(""), vehicleNo: z.string().trim().max(20).default(""), dispatchedOn: date.nullable().optional() });
+export const ConvertSchema = z.object({ godownId: uuid.optional(), date: date.optional(), /** Invoice only these quantities now; the rest stays open on the order. Leave out to invoice everything still pending. */ lines: z.array(z.object({ variantId: uuid, qty: z.number().positive().max(99999999) })).max(200).optional() });
 /** The reason is optional for a quotation or order (a price offer); the service asks for one on invoices, bills and notes. */
 export const CancelSchema = z.object({ reason: z.string().trim().max(300).default("") });
 export const CreditNoteSchema = z.object({
@@ -54,6 +57,8 @@ export const CreditNoteSchema = z.object({
   lines: z.array(z.object({ variantId: uuid, qty: qtyNum(0.001) })).min(1).max(200),
 });
 
+/** A credit note for a price only: a rate difference or a discount after billing. `amount` is the value before tax. */
+export const ValueNoteSchema = z.object({ type: z.enum(["rate_difference", "discount", "debit"]), amount: z.number().positive().max(100_000_000), reason: z.string().trim().min(3, "Say why").max(300) });
 export interface Totals { subtotal: number; tax: number; cgst: number; sgst: number; igst: number; roundOff: number; total: number }
 export interface CalcLine { qty: number; rate: number; taxPct: number; discPct?: number; taxable?: number }
 
@@ -78,22 +83,23 @@ export function splitAmount(amount: number, chPercent: number): { gst: number; c
 }
 
 export type DocKind = "quotation" | "order" | "invoice" | "credit_note" | "bill" | "debit_note";
-export interface SalesLine { id: string; variantId: string; sku: string; label: string; qty: number; rate: number; discPct: number; taxPct: number; taxable: number; tax: number; hsn: string; designNo: string; name: string; colour: string; size: string; hex: string | null; unit: string }
+export interface SalesLine { id: string; variantId: string; sku: string; label: string; qty: number; rate: number; discPct: number; taxPct: number; taxable: number; tax: number; hsn: string; designNo: string; name: string; colour: string; size: string; hex: string | null; unit: string; /** On an order: already invoiced. */ dispatchedQty?: number; /** On an order: stock free to send now (on hand less other orders). */ availableQty?: number }
 export type EinvStatus = "not_needed" | "pending" | "done";
 export interface SalesDocItem {
   id: string; kind: DocKind; book: "gst" | "ch"; number: string; status: string; partyId: string; partyName: string; date: string; total: number; pairId: string | null;
   /** Money paid so far and still to come (invoice: received, bill: paid), after credit/debit notes. */
   paid: number; outstanding: number; /** Still to receive on the paired CH bill (0 unless the viewer has the CH right). */ chDue?: number; dueDate: string | null; validTill: string | null; qty: number; agentName: string | null;
-  fulfil: "to_pack" | "ready" | "delivered"; einv: EinvStatus; note: string; against: string | null; /** Date of the invoice or bill a credit/debit note is made against. */ againstDate?: string | null; vendorBillNo: string;
+  fulfil: "to_pack" | "ready" | "delivered"; einv: EinvStatus; note: string; against: string | null; againstId?: string | null; lrNo?: string; /** Date of the invoice or bill a credit/debit note is made against. */ againstDate?: string | null; vendorBillNo: string;
 }
 export interface SalesDocPage { items: SalesDocItem[]; nextCursor: string | null }
+export const SUPPLY_TYPES: Record<string, string> = { regular: "Regular sale", sez_with_tax: "SEZ, with tax", sez_without_tax: "SEZ, without tax", export_with_tax: "Export, with tax", export_without_tax: "Export, without tax (under bond)", deemed_export: "Deemed export" };
 export interface SalesDoc extends SalesDocItem, Totals {
   taxWarning: string | null; placeOfSupply: string | null; chPercent: number | null; parentId: string | null; cancelReason: string; lines: SalesLine[];
-  agentId: string | null; agentCommissionPct: number; termsDays: number | null; transporterId: string | null; transporterName: string | null; lrNo: string;
+  supplyType?: string; reverseCharge?: boolean; agentId: string | null; agentCommissionPct: number; termsDays: number | null; transporterId: string | null; transporterName: string | null; lrNo: string; vehicleNo?: string; dispatchedOn?: string | null;
   irn: string; ackNo: string; ackDate: string | null; vendorBillDate: string | null; partyGstin: string; partyAddress: string; partyCity: string; partyPhone: string; godownId: string | null; related: Pick<SalesDocItem, "id" | "kind" | "book" | "number" | "status" | "total">[]; credited: Record<string, number>; /** Receipts (or payments, for a bill) that settled part of this document. */ payments: { id: string; number: string; amount: number; date: string; mode: string }[] }
-export interface SalesItem { thumbUrl: string | null; colourImage: boolean; variantId: string; sku: string; label: string; designNo: string; name: string; colour: string; size: string; hex: string | null; rate: number; taxPct: number; stock: number; unit: string; /** A service or charge: no stock, never out of stock. */ service?: boolean }
+export interface SalesItem { thumbUrl: string | null; colourImage: boolean; variantId: string; sku: string; label: string; designNo: string; name: string; colour: string; size: string; hex: string | null; rate: number; taxPct: number; stock: number; /** Promised on open sales orders and not yet invoiced. */ committed?: number; unit: string; /** A service or charge: no stock, never out of stock. */ service?: boolean; /** Price slab: above this net unit price the tax rate is slabPct. */ slabLimit?: number | null; slabPct?: number | null }
 /** What the invoice form needs to know about the chosen customer or vendor. */
-export interface PartyContext { id: string; name: string; gstin: string; stateCode: string | null; creditDays: number; creditLimit: number; agentId: string | null; agentName: string | null; /** Set when the customer's own agent is archived: the sale is Direct until another agent is chosen. */ archivedAgentName?: string | null; agentCommissionPct: number; /** What they owe now, net of advances and credit notes; negative when they have credit with us. */ outstanding: number; /** Credit-note (or debit-note) value above what the documents were worth, not yet refunded. */ refundable: number; phone: string }
+export interface PartyContext { id: string; name: string; gstin: string; stateCode: string | null; creditDays: number; creditLimit: number; agentId: string | null; agentName: string | null; /** The transporter this customer usually ships with. */ transporterId?: string | null; /** The godown the customer's goods usually leave from. */ godownId?: string | null; /** Set when the customer's own agent is archived: the sale is Direct until another agent is chosen. */ archivedAgentName?: string | null; agentCommissionPct: number; /** What they owe now, net of advances and credit notes; negative when they have credit with us. */ outstanding: number; /** Credit-note (or debit-note) value above what the documents were worth, not yet refunded. */ refundable: number; phone: string }
 export interface DocSummary { billed: number; billedCount: number; unpaid: number; unpaidParties: number; einvPending: number; paid: number; paidCount: number; dueWeek: number; dueWeekCount: number; inputGst: number }
 export type DraftInput = z.infer<typeof DraftSchema>;
 export interface DraftInfo extends DraftInput { id: string; partyName: string; total: number; updatedAt: string }
@@ -102,3 +108,13 @@ export interface DraftInfo extends DraftInput { id: string; partyName: string; t
 /** One thing that has to be dealt with before something can be deleted, with the page where to do it. `step` orders them: lower numbers first. */
 export interface DeleteBlocker { text: string; href: string; step?: number }
 export interface UndoPlan { items: { label: string; number: string; href: string; /** Money on a receipt or payment that is cancelled with the sale. */ detail?: string }[]; /** Receipts that also paid other bills (or kept an advance): they are NOT cancelled, only their share of this sale is taken off. */ stays?: { label: string; number: string; href: string; text: string }[] }
+
+/** Delivery challan: goods sent without (or before) an invoice, from an order or invoice or on its own. */
+export const ChallanSchema = z.object({
+  partyId: uuid, docId: uuid.nullable().optional(), date: date.optional(), transporterId: uuid.nullable().optional(),
+  lrNo: z.string().trim().max(40).default(""), vehicleNo: z.string().trim().max(20).default(""), reason: z.string().trim().max(60).default("Supply of goods"), note: z.string().trim().max(300).default(""),
+  lines: z.array(z.object({ variantId: uuid, qty: z.number().positive().max(99999999), pieces: z.string().trim().max(200).default("") })).min(1).max(200),
+});
+export type ChallanInput = z.infer<typeof ChallanSchema>;
+export interface ChallanRow { id: string; number: string; date: string; partyId: string; partyName: string; docId: string | null; docNumber: string | null; status: "open" | "cancelled"; qty: number; transporterName: string | null; lrNo: string }
+export interface ChallanDoc extends ChallanRow { transporterId: string | null; vehicleNo: string; reason: string; note: string; partyAddress: string; partyGstin: string; lines: { id: string; variantId: string; label: string; unit: string; qty: number; pieces: string }[] }

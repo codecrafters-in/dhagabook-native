@@ -69,8 +69,10 @@ describe("stock ledger, adjust, transfer (S5-TC-01, S5-TC-04, S5-UAT-02)", () =>
       const r = await c.query("SELECT godown_id, sum(qty)::int AS q FROM stock_moves WHERE team_id = $1 AND variant_id IS NOT NULL GROUP BY godown_id", [o.teamId]);
       for (const row of r.rows) expect(sum.find((s) => s.godownId === row.godown_id)?.pieces).toBe(row.q);
     } finally { await c.end(); }
-    const led = (await api.call<{ qty: number }[]>("GET", `${T()}/stock/ledger/${v.S}`, { token: o.token })).body;
+    const led = (await api.call<{ qty: number; balance: number }[]>("GET", `${T()}/stock/ledger/${v.S}`, { token: o.token })).body;
     expect(led.reduce((a, m) => a + m.qty, 0)).toBe(100);
+    expect(led[0]!.balance).toBe(100); // newest first: the balance after the latest movement is the total now
+    expect(led[led.length - 1]!.balance).toBe(led[led.length - 1]!.qty);
   });
 
   it("50 parallel moves lose no update (S5-AT-01, S5-TC-02)", async () => {
@@ -78,6 +80,21 @@ describe("stock ledger, adjust, transfer (S5-TC-01, S5-TC-04, S5-UAT-02)", () =>
     const rs = await Promise.all(Array.from({ length: 50 }, (_, i) => post("/stock/adjust", { godownId: main, lines: [{ variantId: v.L, qty: i % 2 ? 3 : 2 }] })));
     expect(rs.every((r) => r.status === 201)).toBe(true);
     expect(await level(v.L!, main)).toBe(before + 25 * 3 + 25 * 2);
+  });
+
+  it("a transfer on the way can be cancelled and a received one reversed", async () => {
+    await post("/stock/adjust", { godownId: main, lines: [{ variantId: v.S, qty: 20 }] });
+    const before = await level(v.S!, main);
+    const t = await post<StockDoc>("/stock/transfer", { fromGodownId: main, toGodownId: shop, inTransit: true, lines: [{ variantId: v.S, qty: 5 }] });
+    expect(await level(v.S!, main)).toBe(before - 5);
+    const c = await post<{ status: string }>(`/stock/transfers/${t.body.id}/cancel`, {});
+    expect(c.body.status).toBe("cancelled");
+    expect(await level(v.S!, main)).toBe(before);
+    expect((await post(`/stock/transfers/${t.body.id}/cancel`, {})).status).toBe(400);
+    const t2 = await post<StockDoc>("/stock/transfer", { fromGodownId: main, toGodownId: shop, lines: [{ variantId: v.S, qty: 4 }] });
+    expect((await post(`/stock/transfers/${t2.body.id}/cancel`, {})).status).toBe(400);
+    expect((await post(`/stock/transfers/${t2.body.id}/reverse`, {})).status).toBe(200);
+    expect(await level(v.S!, main)).toBe(before);
   });
 
   it("two opposite transfers at once do not deadlock", async () => {

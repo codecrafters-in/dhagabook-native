@@ -25,11 +25,11 @@ export default function Invoices() {
     tabs: [{ id: "all", label: "All" }, { id: "draft", label: "Draft", drafts: true }, { id: "unpaid", label: "Unpaid", f: { pay: "unpaid" } }, { id: "paid", label: "Paid", f: { pay: "paid" } }, { id: "einv", label: "e-Invoice pending", f: { einv: "pending" } }],
     status: [{ id: "due", label: "Due", f: { pay: "unpaid" } }, { id: "overdue", label: "Overdue", f: { pay: "overdue" } }, { id: "part", label: "Part paid", f: { pay: "part" } }, { id: "paid", label: "Paid", f: { pay: "paid" } }, { id: "cancelled", label: "Cancelled", f: { status: "cancelled" } }],
     head: [{ label: "Invoice" }, { label: "Date" }, { label: "Customer" }, { label: "Agent" }, { label: "Due" }, { label: "Amount", right: true }, { label: "Payment" }, { label: "e-Invoice" }, { label: "e-Way bill" }],
-    csv: ["Invoice", "Date", "Customer", "Agent", "Due date", "Amount", "Payment"], csvRow: (d) => [d.number, d.date, d.partyName, d.agentName ?? "Direct", d.dueDate ?? "", d.total, d.status === "cancelled" ? "Cancelled" : d.outstanding <= 0 ? "Paid" : d.paid > 0 ? "Part paid" : "Due"],
+    csv: ["Invoice", "Date", "Customer", "Agent", "Due date", "Amount", "Received", "Still to receive", "Payment"], csvRow: (d) => [d.number, d.date, d.partyName, d.agentName ?? "Direct", d.dueDate ?? "", d.total, d.paid, d.outstanding, d.status === "cancelled" ? "Cancelled" : d.outstanding <= 0 ? "Paid" : d.paid > 0 ? "Part paid" : "Due"],
     cells: (d) => (
       <>
         <td><Link className="num" href={d.status === "draft" ? `/app/invoices/new?draft=${d.id}` : `/app/invoices/${d.id}`}>{d.status === "draft" ? "Draft" : d.number}</Link></td>
-        <td>{fmtDay(d.date)}</td><td>{d.partyName}</td><td>{d.status === "draft" ? "" : d.agentName ?? "Direct"}</td><td>{d.status === "draft" || d.status === "cancelled" || d.outstanding <= 0 ? "" : <span className={d.dueDate && d.dueDate < todayIso() ? "red" : undefined}>{fmtDay(d.dueDate)}</span>}</td><td className="r">{rs(d.total)}</td>
+        <td>{fmtDay(d.date)}</td><td><Link href={`/app/parties/${d.partyId}`}>{d.partyName}</Link></td><td>{d.status === "draft" ? "" : d.agentName ?? "Direct"}</td><td>{d.status === "draft" || d.status === "cancelled" || d.outstanding <= 0 ? "" : <span className={d.dueDate && d.dueDate < todayIso() ? "red" : undefined}>{fmtDay(d.dueDate)}</span>}</td><td className="r">{rs(d.total)}</td>
         <td>{d.status === "draft" ? <span className="pill grey">Draft</span> : d.status === "cancelled" ? <span className="pill red">Cancelled</span> : <PayChip d={d} />}</td>
         <td>{d.status === "draft" ? null : <EinvChip s={d.einv} />}</td>
         <td>{d.status !== "confirmed" ? null : ew[d.number]

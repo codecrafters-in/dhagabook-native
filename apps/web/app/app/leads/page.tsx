@@ -1,8 +1,10 @@
 "use client";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { LEAD_STAGES, type LeadRow } from "@dhagabook/shared";
 import { Avatar, Btn, Fab, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Sel, TabsBar, Tbl } from "../../components/ds";
 import { crm } from "../../lib/ext-api";
+import { parties } from "../../lib/api";
 import { useSession } from "../session";
 import { CheckAll, CheckRow, XtBar, ConfirmDelete, Err, ExportPrint, FSel, Modal, RowMenu, dmy, errMsg, exportRows, useLoad, useSelection } from "../_ext/ui";
 
@@ -17,6 +19,8 @@ export default function Leads() {
   const { sel, toggle, all } = useSelection();
   const [edit, setEdit] = useState<LeadRow | "new" | null>(null), [del, setDel] = useState<LeadRow | null>(null);
   const rows = data ?? [];
+  const [msg, setMsg] = useState<string>();
+  const makeCustomer = async (r: LeadRow) => { setMsg(undefined); try { await parties.create(s.team.id, { name: r.name, kinds: ["customer"], phone: r.phone } as never); await crm.setLead(s.team.id, r.id, { stage: "won" }); setMsg(`${r.name} is now a customer.`); await reload(); } catch (e) { setMsg(errMsg(e)); } };
   const shown = useMemo(() => rows.filter((r) => (tab === "all" || (tab === "open" ? !["won", "lost"].includes(r.stage) : r.stage === tab)) && (!owner || r.ownerName === owner) && (!src || r.source === src) && (!q || `${r.name} ${r.phone}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, owner, src, q]);
   const n = (st: string) => rows.filter((r) => r.stage === st).length;
   const uniq = (k: "ownerName" | "source") => [...new Set(rows.map((r) => r[k]).filter(Boolean))].sort();
@@ -30,6 +34,7 @@ export default function Leads() {
         <Kpi tone="yellow" label="In talks" value={n("contacted") + n("quote")} note="contacted or quoted" />
         <Kpi tone="green" label="Won" value={n("won")} note="became customers" />
       </div>
+      <div className="flex" role="tablist" aria-label="Enquiries and follow-ups" style={{ gap: 8, marginBottom: 8 }}><Link className="btn sm" href="/app/leads">Leads</Link><Link className="btn secondary sm" href="/app/followups">Follow-ups</Link></div>
       <TabsBar items={[{ id: "open", label: "Open" }, { id: "won", label: "Won" }, { id: "lost", label: "Lost" }, { id: "all", label: "All" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
       <XtBar active={(owner ? 1 : 0) + (src ? 1 : 0)}>
         <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search name or phone" />
@@ -37,13 +42,14 @@ export default function Leads() {
           <FSel label="Source" value={src} onChange={setSrc} options={[{ v: "", label: "All sources" }, ...uniq("source").map((p) => ({ v: p, label: p }))]} /></div>
         <ExportPrint onExport={() => exportRows("leads.csv", ["Name", "Phone", "Source", "Interest", "Stage", "Owner", "Added"], shown.map((r) => [r.name, r.phone, r.source, r.interest, LABEL[r.stage], r.ownerName, r.createdAt]))} />
       </XtBar>
-      {shown.length === 0 ? <Card><Empty>No leads here yet.</Empty></Card> : (
+      {msg && <p className="muted" role="status">{msg}</p>}
+      {shown.length === 0 ? <Card><Empty>No leads here yet.{s.can("crm", "create") && <> <Btn kind="secondary" onClick={() => setEdit("new")}>Add a lead</Btn></>}</Empty></Card> : (
         <Tbl cards compact={{ t: "Name", a: "Stage", s: "Phone", d: "Added" }} min={860} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Phone" }, { label: "Source" }, { label: "Interested in" }, { label: "Owner" }, { label: "Added" }, { label: "Stage" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b"><span className="cellp"><Avatar name={r.name} />{r.name}</span></td><td>{r.phone}</td><td>{r.source}</td><td>{r.interest}</td><td>{r.ownerName}</td><td>{dmy(r.createdAt)}</td>
               <td><Chip tone={TONE[r.stage]}>{LABEL[r.stage]}</Chip></td>
-              <td className="r">{(s.can("crm", "edit") || s.can("crm", "delete")) && <RowMenu items={[...(s.can("crm", "edit") ? [{ label: "Edit", onClick: () => setEdit(r) }] : []), ...LEAD_STAGES.filter((x) => x !== r.stage).map((x) => ({ label: `Move to ${LABEL[x]}`, onClick: () => void crm.setLead(s.team.id, r.id, { stage: x }).then(reload) })).filter(() => s.can("crm", "edit")), ...(s.can("crm", "delete") ? [{ label: "Delete lead", danger: true, onClick: () => setDel(r) }] : [])]} />}</td>
+              <td className="r">{(s.can("crm", "edit") || s.can("crm", "delete")) && <RowMenu items={[...(s.can("crm", "edit") && s.can("parties", "create") && r.stage !== "won" && r.stage !== "lost" ? [{ label: "Make customer", onClick: () => void makeCustomer(r) }] : []), ...(s.can("crm", "edit") ? [{ label: "Edit", onClick: () => setEdit(r) }] : []), ...LEAD_STAGES.filter((x) => x !== r.stage).map((x) => ({ label: `Move to ${LABEL[x]}`, onClick: () => void crm.setLead(s.team.id, r.id, { stage: x }).then(reload) })).filter(() => s.can("crm", "edit")), ...(s.can("crm", "delete") ? [{ label: "Delete lead", danger: true, onClick: () => setDel(r) }] : [])]} />}</td>
             </tr>
           ))}
         </Tbl>

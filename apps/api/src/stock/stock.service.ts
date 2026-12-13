@@ -197,8 +197,15 @@ export class StockService {
   async ledger(variantId: string): Promise<StockMoveRow[]> {
     return this.db.q<StockMoveRow>(
       `SELECT m.id, m.doc_id AS "docId", d.kind, m.variant_id AS "variantId", NULL::uuid AS "bundleId", m.godown_id AS "godownId", m.qty::float8 AS qty, m.expected::float8 AS expected,
-              to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt", v.sku AS label, d.note
-       FROM stock_moves m JOIN stock_docs d ON d.id = m.doc_id JOIN product_variants v ON v.id = m.variant_id WHERE m.variant_id = $1 ORDER BY m.created_at DESC, m.id DESC LIMIT 200`, [variantId]);
+              to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt", v.sku AS label, d.note,
+              (SELECT sd.number FROM sales_docs sd WHERE sd.stock_doc_id = d.id ORDER BY sd.created_at LIMIT 1) AS "docNo", (SELECT sd.id FROM sales_docs sd WHERE sd.stock_doc_id = d.id ORDER BY sd.created_at LIMIT 1) AS "docId2", (SELECT sd.kind FROM sales_docs sd WHERE sd.stock_doc_id = d.id ORDER BY sd.created_at LIMIT 1) AS "docKind"
+       FROM stock_moves m JOIN stock_docs d ON d.id = m.doc_id JOIN product_variants v ON v.id = m.variant_id WHERE m.variant_id = $1 ORDER BY m.created_at DESC, m.id DESC LIMIT 200`, [variantId])
+      .then(async (rows) => {
+        // Running balance across all godowns: what was left in total right after each movement.
+        const total = (await this.db.one<{ n: number }>("SELECT coalesce(sum(qty), 0)::float8 AS n FROM stock_moves WHERE variant_id = $1", [variantId]))?.n ?? 0;
+        let bal = total;
+        return rows.map((r) => { const out = { ...r, balance: Math.round(bal * 1000) / 1000 }; bal -= r.qty; return out; });
+      });
   }
 
   /** TR-0044 style running number per team. Serialised by an advisory lock so two requests cannot take the same one. */
@@ -286,6 +293,31 @@ export class StockService {
     for (const l of lines) await this.move(doc, { variantId: l.variantId }, t.to, l.qty, true);
     await this.db.q("UPDATE stock_transfers SET status = 'received', receive_doc_id = $2, received_at = now() WHERE id = $1", [t.id, doc]);
     return this.transfers({}).then((r) => r.find((x) => x.docId === docId)!);
+  }
+
+  /** A transfer still on the way is called off: what left the sending godown goes back to it. */
+  async cancelTransfer(userId: string, docId: string) {
+    const t = await this.db.one<{ id: string; status: string; from: string }>(
+      "SELECT t.id, t.status, d.from_godown_id AS \"from\" FROM stock_transfers t JOIN stock_docs d ON d.id = t.doc_id WHERE t.doc_id = $1 FOR UPDATE OF t", [docId]);
+    if (!t) throw new NotFoundException();
+    if (t.status === "cancelled") throw new BadRequestException("This transfer is already cancelled");
+    if (t.status !== "transit") throw new BadRequestException("This stock has already arrived. Use Reverse to send it back.");
+    const lines = await this.db.q<{ variantId: string; qty: number }>("SELECT variant_id AS \"variantId\", -qty::float8 AS qty FROM stock_moves WHERE doc_id = $1 AND qty < 0 ORDER BY variant_id", [docId]);
+    const doc = await this.newDoc("transfer", userId, null, t.from, "Transfer cancelled");
+    for (const l of lines) await this.move(doc, { variantId: l.variantId }, t.from, l.qty, true);
+    await this.db.q("UPDATE stock_transfers SET status = 'cancelled', receive_doc_id = $2 WHERE id = $1", [t.id, doc]);
+    return this.transfers({}).then((r) => r.find((x) => x.docId === docId)!);
+  }
+
+  /** A transfer that already arrived is sent back: a new transfer in the opposite direction with the same items. */
+  async reverseTransfer(userId: string, docId: string) {
+    const t = await this.db.one<{ status: string; from: string; to: string; number: string | null }>(
+      "SELECT t.status, d.from_godown_id AS \"from\", d.to_godown_id AS \"to\", t.number FROM stock_transfers t JOIN stock_docs d ON d.id = t.doc_id WHERE t.doc_id = $1 FOR UPDATE OF t", [docId]);
+    if (!t) throw new NotFoundException();
+    if (t.status !== "received") throw new BadRequestException("Only a transfer that has arrived can be reversed");
+    const lines = await this.db.q<{ variantId: string; qty: number }>("SELECT variant_id AS \"variantId\", -qty::float8 AS qty FROM stock_moves WHERE doc_id = $1 AND qty < 0 ORDER BY variant_id", [docId]);
+    const doc = await this.transfer(userId, { fromGodownId: t.to, toGodownId: t.from, note: `Reversal of ${t.number ?? "transfer"}`, lines });
+    return doc;
   }
 
   // ---- rolls ----

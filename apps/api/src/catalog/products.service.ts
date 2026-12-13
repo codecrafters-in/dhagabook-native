@@ -10,6 +10,9 @@ const slug = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]+/g, "");
 const like = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const MAX_IMAGES = 8;
 
+/** "44 inch" and "44", "Meter" and "Metre" are the same list entry when a file is imported, so the lists do not fill with near-duplicates. */
+export const masterKey = (v: string): string => v.toLowerCase().replace(/\s+/g, "").replace(/(?<=\d)(inches|inch|in|")$/, "").replace(/^(meters?|metres?|mtrs?|mtr)$/, "metre");
+
 @Injectable()
 export class ProductsService {
   constructor(private readonly db: Db, @Inject(CONFIG) private readonly cfg: AppConfig) {}
@@ -95,7 +98,7 @@ export class ProductsService {
     const p = await this.db.one<Row>(
       `SELECT p.id, p.design_no AS "designNo", p.name, p.description, p.category_id AS "categoryId", p.tax_rate_id AS "taxRateId", p.unit_id AS "unitId", p.hsn, p.mrp, p.cost, p.archived,
               cat.name AS "categoryName", u.name AS "unitName", u.code AS "unitCode", t.rate AS "taxRate",
-              p.bigger_unit_name AS "biggerUnitName", p.bigger_unit_qty AS "biggerUnitQty", p.vendor_id AS "vendorId", v.name AS "vendorName", p.is_service AS "isService",
+              p.bigger_unit_name AS "biggerUnitName", p.bigger_unit_qty AS "biggerUnitQty", p.vendor_id AS "vendorId", v.name AS "vendorName", p.is_service AS "isService", p.tax_kind AS "taxKind", p.slab_limit::float8 AS "slabLimit", p.slab_pct::float8 AS "slabPct",
               p.price_wholesale AS "priceWholesale", p.price_lowest AS "priceLowest", p.alert_below::float8 AS "alertBelow", p.reorder_to::float8 AS "reorderTo", p.extra
        FROM products p LEFT JOIN categories cat ON cat.team_id = p.team_id AND cat.id = p.category_id
        LEFT JOIN units u ON u.team_id = p.team_id AND u.id = p.unit_id LEFT JOIN tax_rates t ON t.team_id = p.team_id AND t.id = p.tax_rate_id
@@ -117,7 +120,7 @@ export class ProductsService {
     };
   }
 
-  async create(teamId: string, b: { designNo: string; name: string; description?: string; categoryId?: string | null; taxRateId?: string | null; unitId?: string | null; hsn?: string; mrp?: number; cost?: number; priceWholesale?: number; priceLowest?: number; isService?: boolean; biggerUnitName?: string; biggerUnitQty?: number; vendorId?: string | null; alertBelow?: number; reorderTo?: number; extra?: { name: string; value: string }[]; sizeIds: string[]; colourIds: string[] }): Promise<ProductDetail> {
+  async create(teamId: string, b: { designNo: string; name: string; description?: string; categoryId?: string | null; taxRateId?: string | null; unitId?: string | null; hsn?: string; mrp?: number; cost?: number; priceWholesale?: number; priceLowest?: number; isService?: boolean; taxKind?: string; slabLimit?: number | null; slabPct?: number | null; biggerUnitName?: string; biggerUnitQty?: number; vendorId?: string | null; alertBelow?: number; reorderTo?: number; extra?: { name: string; value: string }[]; sizeIds: string[]; colourIds: string[] }): Promise<ProductDetail> {
     const sizeIds = [...new Set(b.sizeIds)], colourIds = [...new Set(b.colourIds)];
     const sizes = await this.db.q<{ id: string; name: string }>("SELECT id, name FROM sizes WHERE id = ANY($1::uuid[])", [sizeIds]);
     const colours = colourIds.length ? await this.db.q<{ id: string; name: string }>("SELECT id, name FROM colours WHERE id = ANY($1::uuid[])", [colourIds]) : [];
@@ -125,10 +128,10 @@ export class ProductsService {
     let id: string;
     try {
       id = (await this.db.one<{ id: string }>(
-        `INSERT INTO products (team_id, design_no, name, description, category_id, tax_rate_id, unit_id, hsn, mrp, cost, price_wholesale, price_lowest, bigger_unit_name, bigger_unit_qty, vendor_id, alert_below, reorder_to, extra, is_service)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19) RETURNING id`,
+        `INSERT INTO products (team_id, design_no, name, description, category_id, tax_rate_id, unit_id, hsn, mrp, cost, price_wholesale, price_lowest, bigger_unit_name, bigger_unit_qty, vendor_id, alert_below, reorder_to, extra, is_service, tax_kind, slab_limit, slab_pct)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19,$20,$21,$22) RETURNING id`,
         [teamId, b.designNo, b.name, b.description ?? "", b.categoryId ?? null, b.taxRateId ?? null, b.unitId ?? null, b.hsn ?? "", b.mrp ?? 0, b.cost ?? 0,
-         b.priceWholesale ?? 0, b.priceLowest ?? 0, b.biggerUnitName ?? "", b.biggerUnitQty ?? 0, b.vendorId ?? null, b.alertBelow ?? 0, b.reorderTo ?? 0, JSON.stringify(b.extra ?? []), b.isService ?? false]))!.id;
+         b.priceWholesale ?? 0, b.priceLowest ?? 0, b.biggerUnitName ?? "", b.biggerUnitQty ?? 0, b.vendorId ?? null, b.alertBelow ?? 0, b.reorderTo ?? 0, JSON.stringify(b.extra ?? []), b.isService ?? false, b.taxKind ?? "taxable", b.slabLimit ?? null, b.slabPct ?? null]))!.id;
       const combos = sizes.flatMap((s) => (colours.length ? colours : [null]).map((c) => ({ s, c })));
       const eans = await this.reserveEans(teamId, combos.length);
       await this.db.q(
@@ -140,7 +143,7 @@ export class ProductsService {
 
   async update(id: string, b: Row): Promise<ProductDetail> {
     const map: Record<string, string> = { designNo: "design_no", name: "name", description: "description", categoryId: "category_id", taxRateId: "tax_rate_id", unitId: "unit_id", hsn: "hsn", mrp: "mrp", cost: "cost", archived: "archived",
-      priceWholesale: "price_wholesale", priceLowest: "price_lowest", biggerUnitName: "bigger_unit_name", biggerUnitQty: "bigger_unit_qty", vendorId: "vendor_id", alertBelow: "alert_below", reorderTo: "reorder_to", extra: "extra", isService: "is_service" };
+      priceWholesale: "price_wholesale", priceLowest: "price_lowest", biggerUnitName: "bigger_unit_name", biggerUnitQty: "bigger_unit_qty", vendorId: "vendor_id", alertBelow: "alert_below", reorderTo: "reorder_to", extra: "extra", isService: "is_service", taxKind: "tax_kind", slabLimit: "slab_limit", slabPct: "slab_pct" };
     const f = Object.keys(b).filter((k) => k in map && b[k] !== undefined);
     if (!f.length) throw new BadRequestException("Nothing to change");
     try {
@@ -226,7 +229,7 @@ export class ProductsService {
     // A file names its own categories, sizes, colours and units. Whatever the shop has not set up yet is added, instead of skipping every row.
     const madeMasters = await this.addMissingMasters(rawRows, await load(), names);
     const [cats, sizes, colours, taxes, units] = await load();
-    const by = (l: { id: string; name: string }[]) => new Map(l.map((x) => [x.name.toLowerCase(), x]));
+    const by = (l: { id: string; name: string }[]) => new Map(l.map((x) => [masterKey(x.name), x]));
     const M = { cat: by(cats!), size: by(sizes!), col: by(colours!), tax: by(taxes!), unit: by(units!) };
     const errors: ImportResult["errors"] = [];
     const seen = new Set<string>();
@@ -234,11 +237,11 @@ export class ProductsService {
     rawRows.forEach((raw, i) => {
       const row = offset + i + 1;
       const p = ImportRowSchema.safeParse(raw);
-      if (!p.success) return void errors.push({ row, message: p.error.issues.map((x) => `${x.path.join(".")}: ${x.message}`).join("; ") });
+      if (!p.success) return void errors.push({ row, message: p.error.issues.map((x) => { const f = String(x.path[0] ?? ""); const nice: Record<string, string> = { mrp: "Retail rate", wholesale: "Wholesale rate", cost: "Cost", lowest: "Lowest rate", designNo: "Design code", name: "Name" }; return /number|NaN|Invalid input/i.test(x.message) && nice[f] ? `${nice[f]} must be a number` : `${nice[f] ?? f}: ${x.message}`; }).join("; ") });
       const d = p.data, key = d.designNo.toLowerCase();
       if (seen.has(key)) return void errors.push({ row, message: `Design ${d.designNo} appears twice in this upload` });
       const problems: string[] = [];
-      const pick = <T,>(m: Map<string, T>, v: string | undefined, what: string): T | null | undefined => { if (!v) return null; const f = m.get(v.toLowerCase()); if (!f) problems.push(`Unknown ${what} "${v}"`); return f; };
+      const pick = <T,>(m: Map<string, T>, v: string | undefined, what: string): T | null | undefined => { if (!v) return null; const f = m.get(masterKey(v)); if (!f) problems.push(`Unknown ${what} "${v}"`); return f; };
       const list = (m: Map<string, { id: string; name: string }>, v: string | undefined, what: string) => names(v).map((n) => pick(m, n, what));
       const cat = pick(M.cat, d.category, "category"), tax = pick(M.tax, d.tax, "tax rate"), unit = pick(M.unit, d.unit, "unit");
       // No size column or an empty cell means a fabric sold as it is: it gets the "Free size" size.
@@ -276,9 +279,9 @@ export class ProductsService {
   /** Adds the categories, sizes, colours, units and tax rates a file mentions that do not exist (any letter case) yet. Returns what was added, in words. */
   private async addMissingMasters(rawRows: unknown[], have: { id: string; name: string }[][], names: (v: string | undefined) => string[]): Promise<string[]> {
     const [cats, sizes, colours, taxes, units] = have;
-    const known = (l: { name: string }[] | undefined) => new Set((l ?? []).map((x) => x.name.toLowerCase()));
+    const known = (l: { name: string }[] | undefined) => new Set((l ?? []).map((x) => masterKey(x.name)));
     const want = { cat: new Map<string, string>(), size: new Map<string, string>(), col: new Map<string, string>(), unit: new Map<string, string>(), tax: new Map<string, string>() };
-    const add = (m: Map<string, string>, have: Set<string>, v: string) => { if (v && !have.has(v.toLowerCase()) && !m.has(v.toLowerCase())) m.set(v.toLowerCase(), v); };
+    const add = (m: Map<string, string>, have: Set<string>, v: string) => { if (v && !have.has(masterKey(v)) && !m.has(masterKey(v))) m.set(masterKey(v), v); };
     const hc = known(cats), hs = known(sizes), hco = known(colours), hu = known(units), ht = known(taxes);
     for (const raw of rawRows) {
       const p = ImportRowSchema.safeParse(raw);

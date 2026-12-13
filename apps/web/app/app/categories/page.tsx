@@ -14,6 +14,7 @@ type Block = { key: string; title: string; hint: string; items: Chip[]; add: (na
 export default function Categories() {
   const s = useSession();
   const tid = s.team.id;
+  const [defFor, setDefFor] = useState<CategoryRow | null>(null);
   const [cats, setCats] = useState<CategoryRow[] | null>(null), [colours, setColours] = useState<MasterItem[]>([]), [sizes, setSizes] = useState<MasterItem[]>([]), [groups, setGroups] = useState<OptionGroup[]>([]);
   const [taxes, setTaxes] = useState<MasterItem[]>([]), [total, setTotal] = useState<number | null>(null);
   const [modal, setModal] = useState<"category" | "option" | null>(null);
@@ -46,6 +47,7 @@ export default function Categories() {
         <Link className="crow" href={`/app/products?category=${c.id}`} style={{ paddingInlineStart: 12 + depth * 20, flex: 1 }}><span>{c.name}</span><span className="muted">{c.products}</span></Link>
         {canEdit && <>
           <button type="button" className="lnk" aria-label={`Rename ${c.name}`} onClick={() => { const n = window.prompt("New name for this category", c.name)?.trim(); if (n && n !== c.name) void guard(() => catalog.updateCategory(tid, c.id, { name: n })); }}>Rename</button>
+          <button type="button" className="lnk" aria-label={`GST and HSN for ${c.name}`} onClick={() => setDefFor(c)}>GST and HSN</button>
           <button type="button" className="lnk" aria-label={`Remove ${c.name}`} title={c.products > 0 || kids(c.id).length > 0 ? "Move its products to another category first" : undefined} disabled={c.products > 0 || kids(c.id).length > 0}
             onClick={() => { if (window.confirm(`Remove the category ${c.name}?`)) void guard(() => catalog.updateCategory(tid, c.id, { archived: true })); }}>Remove</button></>}
       </div>
@@ -73,6 +75,7 @@ export default function Categories() {
         </Card>
         <div className="cat-col">{blocks.map((b) => <OptionBlock key={b.key} b={b} canEdit={canEdit} canCreate={canCreate} guard={guard} />)}</div>
       </div>
+      {defFor && <CategoryDefaults cat={defFor} taxes={taxes} tid={tid} onClose={() => setDefFor(null)} onDone={async () => { setDefFor(null); await load(); setDone("Saved."); }} />}
       {modal === "category" && <NewCategory cats={cats ?? []} taxes={taxes} tid={tid} onClose={() => setModal(null)} onDone={async () => { setModal(null); await load(); setDone("Category created."); }} />}
       {modal === "option" && <NewOption tid={tid} onClose={() => setModal(null)} onDone={async () => { setModal(null); await load(); setDone("Option added."); }} />}
     </>
@@ -118,6 +121,24 @@ function NewCategory({ cats, taxes, tid, onClose, onDone }: { cats: CategoryRow[
       <Sel label="Inside" value={f.parentId} onChange={(e) => setF({ ...f, parentId: e.target.value })}><option value="">Nothing, a main category</option>{cats.filter((c) => !c.parentId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Sel>
       <Sel label="Default GST rate" value={f.tax} onChange={(e) => setF({ ...f, tax: e.target.value })}><option value="">None</option>{taxes.map((t) => <option key={t.id} value={t.id}>{t.rate !== undefined ? `${t.rate}%` : t.name}</option>)}</Sel>
       <Input label="Default HSN" inputMode="numeric" maxLength={8} value={f.hsn} onChange={(e) => setF({ ...f, hsn: e.target.value.replace(/\D/g, "") })} />
+      <ErrorText>{err}</ErrorText>
+    </Modal>
+  );
+}
+
+function CategoryDefaults({ cat, taxes, tid, onClose, onDone }: { cat: CategoryRow; taxes: MasterItem[]; tid: string; onClose: () => void; onDone: () => Promise<void> }) {
+  const [tax, setTax] = useState(cat.defaultTaxRateId ?? ""), [hsn, setHsn] = useState(cat.defaultHsn ?? "");
+  const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setBusy(true); setErr(undefined);
+    try { await catalog.updateCategory(tid, cat.id, { defaultTaxRateId: tax || null, defaultHsn: hsn }); await onDone(); }
+    catch (e) { setErr(e instanceof ApiError ? e.message : "Could not save."); setBusy(false); }
+  };
+  return (
+    <Modal title={`GST and HSN for ${cat.name}`} width={480} onClose={onClose} foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void submit()}>Save</Btn></>}>
+      <p className="muted" style={{ margin: 0 }}>New products in this category start with these. Existing products are not changed.</p>
+      <Sel label="Default GST rate" value={tax} onChange={(e) => setTax(e.target.value)}><option value="">None</option>{taxes.map((t) => <option key={t.id} value={t.id}>{t.rate !== undefined ? `${t.rate}%` : t.name}</option>)}</Sel>
+      <Input label="Default HSN" inputMode="numeric" maxLength={8} value={hsn} onChange={(e) => setHsn(e.target.value.replace(/\D/g, ""))} />
       <ErrorText>{err}</ErrorText>
     </Modal>
   );

@@ -44,7 +44,7 @@ export function EWayList() {
             return (
               <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
                 <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td>
-                <td className="b"><Link href={`/app/e-way-bill/${r.id}`}>{r.billNo || "Pending"}</Link></td><td>{r.invoice}</td><td>{r.party}</td><td className="r">{`₹${r.total.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`}{r.total < 50000 && r.status === "draft" && <small className="sub" style={{ display: "block" }}>Under ₹50,000: not required</small>}</td><td className="r">{`₹${r.total.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`}{r.total < 50000 && r.status === "draft" && <small className="sub" style={{ display: "block" }}>Under ₹50,000: not required</small>}</td>
+                <td className="b"><Link href={`/app/e-way-bill/${r.id}`}>{r.billNo || "Not made yet"}</Link></td><td><Link href={`/app/invoices/${r.docId}`}>{r.invoice}</Link></td><td><Link href={`/app/parties/${r.partyId}`}>{r.party}</Link></td><td className="r">{`₹${r.total.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`}{r.total < 50000 && r.status === "draft" && <small className="sub" style={{ display: "block" }}>Under ₹50,000: not required</small>}</td>
                 <td><Chip tone={TONE[st]}>{r.status === "active" && r.validTill?.startsWith(today) ? "Ends today" : st}</Chip></td>
                 <td>{stamp(r.validTill) || "-"}</td><td>{r.vehicleNo || "-"}</td>
                 <td className="r"><RowMenu items={[

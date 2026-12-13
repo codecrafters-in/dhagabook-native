@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import type { Module } from "@dhagabook/shared";
 import { catalog, parties as partiesApi, sales as salesApi, teams as teamsApi } from "../lib/api";
 import { sx } from "../app/settings/api";
-import { buildAlerts, readSet, type Note } from "../lib/alerts";
+import { useI18n } from "../lib/i18n";
+import { buildAlerts, unseen, type Note } from "../lib/alerts";
 import { useSession, type Session } from "../app/session";
 import { Btn, Ico, Input, usePop } from "./ds";
 import { Modal } from "./acct-ui";
@@ -20,7 +21,7 @@ const MENU: Group[] = [
   { id: "home", label: "Home", icon: "home", href: "/app" },
   { id: "sales", label: "Sales", icon: "receipt", mod: "sales", items: [
     { href: "/app/quotations", label: "Quotations" }, { href: "/app/sales-orders", label: "Sales orders" }, { href: "/app/invoices", label: "Invoices" },
-    { href: "/app/credit-notes", label: "Credit notes" }, { href: "/app/pos", label: "Point of sale" }] },
+    { href: "/app/challans", label: "Delivery challans" }, { href: "/app/credit-notes", label: "Credit notes" }, { href: "/app/pos", label: "Point of sale" }] },
   { id: "purchase", label: "Purchase", icon: "cart", mod: "purchase", items: [
     { href: "/app/purchase-orders", label: "Purchase orders" }, { href: "/app/vendor-bills", label: "Vendor bills" }, { href: "/app/debit-notes", label: "Debit notes" }] },
   { id: "inventory", label: "Inventory", icon: "box", mod: "products", items: [
@@ -58,6 +59,7 @@ export function Sidebar({ path, session, onNavigate }: { path: string; session: 
   useEffect(() => { if (!emp) void sx.modules(session.team.id).then(setMods, () => undefined); }, [emp, session.team.id, path]);
   const shown = (o?: Opt) => !o || !!mods?.[o];
   const groups = MENU.filter((g) => (emp ? g.id === "me" : g.id !== "me") && (!g.mod || session.can(g.mod, "view")) && shown(g.opt)).map((g) => ("items" in g ? { ...g, items: g.items.filter((i) => shown(i.opt)) } : g));
+  const { w: tl } = useI18n();
   const activeGroup = groups.find((g) => "items" in g && g.items.some((i) => on(path, i.href)))?.id;
   const [open, setOpen] = useState<Record<string, boolean>>({});
   useEffect(() => { if (activeGroup) setOpen((o) => ({ ...o, [activeGroup]: true })); }, [activeGroup]);
@@ -78,17 +80,17 @@ export function Sidebar({ path, session, onNavigate }: { path: string; session: 
       )}
       {!emp && (
         <div className="more-grid" role="group" aria-label="Quick links">
-          {QUICK.filter((q) => !q.mod || session.can(q.mod, "view")).map((q) => <Link key={q.href} href={q.href} onClick={onNavigate}><Ico n={q.icon} size={22} /><span>{q.label}</span></Link>)}
+          {QUICK.filter((q) => !q.mod || session.can(q.mod, "view")).map((q) => <Link key={q.href} href={q.href} onClick={onNavigate}><Ico n={q.icon} size={22} /><span>{tl(q.label)}</span></Link>)}
         </div>)}
       <nav aria-label="Menu" style={{ display: "contents" }}>
         {groups.map((g) => "href" in g ? (
-          <Link key={g.id} href={g.href} className="nv" aria-current={on(path, g.href) ? "page" : undefined} onClick={onNavigate}><Ico n={g.icon} /><span className="nvl">{g.label}</span></Link>
+          <Link key={g.id} href={g.href} className="nv" aria-current={on(path, g.href) ? "page" : undefined} onClick={onNavigate}><Ico n={g.icon} /><span className="nvl">{tl(g.label)}</span></Link>
         ) : (
           <div key={g.id} style={{ display: "contents" }}>
             <button type="button" className={`nv${activeGroup === g.id ? " on" : ""}`} aria-expanded={!!open[g.id]} onClick={() => setOpen((o) => ({ ...o, [g.id]: !o[g.id] }))}>
-              <Ico n={g.icon} /><span className="nvl">{g.label}</span><Ico n="chevron" size={16} className="cv" />
+              <Ico n={g.icon} /><span className="nvl">{tl(g.label)}</span><Ico n="chevron" size={16} className="cv" />
             </button>
-            {open[g.id] && <div className="sub-nav">{g.items.map((i) => <Link key={i.href} href={i.href} className="sn" aria-current={on(path, i.href) ? "page" : undefined} onClick={onNavigate}>{i.label}</Link>)}</div>}
+            {open[g.id] && <div className="sub-nav">{g.items.map((i) => <Link key={i.href} href={i.href} className="sn" aria-current={on(path, i.href) ? "page" : undefined} onClick={onNavigate}>{tl(i.label)}</Link>)}</div>}
           </div>
         ))}
       </nav>
@@ -101,7 +103,7 @@ export function BottomNav({ path, session, onMore, moreOpen }: { path: string; s
   if (session.team.role === "employee") return null;
   const tabs: { href: string; label: string; icon: IconName; also?: string[]; mod?: Module }[] = [
     { href: "/app", label: "Home", icon: "home" },
-    { href: "/app/invoices", label: "Sales", icon: "receipt", mod: "sales", also: ["/app/quotations", "/app/sales-orders", "/app/credit-notes", "/app/pos"] },
+    { href: "/app/invoices", label: "Sales", icon: "receipt", mod: "sales", also: ["/app/quotations", "/app/sales-orders", "/app/challans", "/app/credit-notes", "/app/pos"] },
     { href: "/app/customers", label: "Parties", icon: "users", mod: "parties", also: ["/app/vendors", "/app/parties", "/app/agents"] },
     { href: "/app/products", label: "Items", icon: "box", mod: "products", also: ["/app/stock", "/app/transfers", "/app/stock-count"] },
   ];
@@ -159,7 +161,7 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
     if (session.team.role === "employee") return;
     void buildAlerts(s.team.id, { email: s.email, emailVerified: s.emailVerified }).then(setAlerts).catch(() => undefined);
   }, [s.team.id, s.email, s.emailVerified, bell.open, session.team.role]);
-  const unreadAlerts = alerts.filter((n) => !readSet().has(n.id));
+  const unreadAlerts = unseen(alerts);
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "/" && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) { e.preventDefault(); document.getElementById("gsearch")?.focus(); } };
     document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k);
@@ -172,7 +174,7 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
         <label><Ico n="search" size={18} /><input id="gsearch" aria-label="Search everything" placeholder="Search" value={q} onFocus={() => search.setOpen(true)} onChange={(e) => { setQ(e.target.value); search.setOpen(true); }}
           onKeyDown={(e) => { if (e.key === "Enter" && hits[0]) { e.preventDefault(); router.push(hits[0].href); search.setOpen(false); setQ(""); } }} /><kbd>/</kbd></label>
         {search.open && q.trim().length >= 2 && (
-          <div className="pop" style={{ insetInline: 0, padding: 12, gap: 4 }}>
+          <div className="pop sres" style={{ insetInline: 0, padding: 12, gap: 4 }}>
             {hits.length === 0 && <span className="sub" style={{ padding: "6px 12px" }}>No match</span>}
             {hits.map((h, i) => (
               <div key={h.group + h.key} style={{ display: "contents" }}>

@@ -15,7 +15,7 @@ export const SET_GROUPS: { title: string; tone: "green" | "blue" | "purple" | "o
     { k: "units", desc: "Metre, piece, kg", label: "Units", icon: "grid", need: "masters" }, { k: "barcode-labels", desc: "Print labels for stock", label: "Barcode and QR labels", icon: "barcode", href: "/app/barcode-labels" }] },
   { title: "Money", tone: "orange", items: [
     { k: "cash-bank", desc: "Where money comes in and goes out", label: "Bank and cash accounts", icon: "wallet", href: "/app/cash-bank" }, { k: "einvoice", desc: "How e-invoice and e-way bill work", label: "e-Invoice and e-way", icon: "gst", need: "settings" }] },
-  { title: "People and access", tone: "purple", items: [{ k: "users", desc: "Invite and manage your team", label: "Users", icon: "user", need: "team" }, { k: "roles", desc: "Who can see and do what", label: "Roles and access", icon: "shield", need: "settings" }] },
+  { title: "People and access", tone: "purple", items: [{ k: "users", desc: "Invite and manage your team", label: "Users", icon: "user", need: "team" }, { k: "activity", desc: "Who changed what, and when", label: "Activity log", icon: "clock", need: "settings" }, { k: "roles", desc: "Who can see and do what", label: "Roles and access", icon: "shield", need: "settings" }] },
   { title: "Connections", tone: "teal", items: [
     { k: "whatsapp", desc: "Connect and send from your number", label: "WhatsApp number", icon: "chat", need: "settings" }] },
   { title: "Account", tone: "grey", items: [

@@ -146,4 +146,23 @@ describe("purchase orders", () => {
     expect((await get<SalesDoc>(`/sales/docs/${r.body.billId}`)).body).toMatchObject({ kind: "bill", subtotal: 3 * 100 });
     expect(await stockOf(vS)).toBe(before + 3);
   });
+
+  it("a never-sent draft can be deleted for good, a sent order cannot", async () => {
+    const d = (await order({ status: "draft" })).body;
+    const del = (id: string) => api.app.inject({ method: "DELETE", url: `${T()}/purchase/orders/${id}`, headers: { authorization: `Bearer ${o.token}` } });
+    expect((await del(d.id)).statusCode).toBe(200);
+    expect((await get(`/purchase/orders/${d.id}`)).status).toBe(404);
+    const sent = (await order()).body;
+    expect((await del(sent.id)).statusCode).toBe(409);
+  });
+
+  it("remembers a customer's usual transporter and offers it when billing, and the paper carries HSN per line", async () => {
+    const tr = (await post("/parties", { name: "Fast Roadways", kinds: ["transporter"], phone: "9500000077" })).body.id;
+    const up = await api.app.inject({ method: "PATCH", url: `${T()}/parties/${customer}`, headers: { authorization: `Bearer ${o.token}` }, payload: { transporterId: tr } });
+    expect(up.statusCode, up.body).toBe(200);
+    expect(up.json()).toMatchObject({ transporterId: tr });
+    expect((await get(`/sales/party-context?partyId=${customer}`)).body).toMatchObject({ transporterId: tr });
+    const po = (await order()).body;
+    expect((await get<PurchaseOrder>(`/purchase/orders/${po.id}`)).body.lines[0]).toHaveProperty("hsn");
+  });
 });

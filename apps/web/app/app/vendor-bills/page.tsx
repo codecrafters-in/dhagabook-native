@@ -33,9 +33,9 @@ export default function VendorBills() {
     head: [{ label: "Bill" }, { label: "Vendor bill no" }, { label: "Date" }, { label: "Vendor" }, { label: "Amount", right: true }, { label: "Due" }, { label: "Status" }],
     csv: ["Bill", "Vendor bill no", "Date", "Vendor", "Amount", "Due", "Status"], csvRow: (d) => [d.number, d.vendorBillNo, d.date, d.partyName, d.total, d.dueDate ?? "", state(d)[1]],
     cells: (d) => {
-      if (d.status === "draft") return <><td><Link className="num" href={`/app/vendor-bills/new?draft=${d.id}`}>Draft</Link></td><td>{d.vendorBillNo}</td><td>{fmtDay(d.date)}</td><td>{d.partyName}</td><td className="r">{rs(d.total)}</td><td /><td><span className="pill grey">Draft</span></td></>;
+      if (d.status === "draft") return <><td><Link className="num" href={`/app/vendor-bills/new?draft=${d.id}`}>Draft</Link></td><td>{d.vendorBillNo}</td><td>{fmtDay(d.date)}</td><td><Link href={`/app/parties/${d.partyId}`}>{d.partyName}</Link></td><td className="r">{rs(d.total)}</td><td /><td><span className="pill grey">Draft</span></td></>;
       const [t, l] = state(d);
-      return <><td><Link className="num" href={`/app/vendor-bills/${d.id}`}>{d.number}</Link></td><td>{d.vendorBillNo}</td><td>{fmtDay(d.date)}</td><td>{d.partyName}</td><td className="r">{rs(d.total)}</td><td>{fmtDay(d.dueDate)}</td><td><span className={`pill ${t}`}>{l}</span></td></>;
+      return <><td><Link className="num" href={`/app/vendor-bills/${d.id}`}>{d.number}</Link></td><td>{d.vendorBillNo}</td><td>{fmtDay(d.date)}</td><td><Link href={`/app/parties/${d.partyId}`}>{d.partyName}</Link></td><td className="r">{rs(d.total)}</td><td>{fmtDay(d.dueDate)}</td><td><span className={`pill ${t}`}>{l}</span></td></>;
     },
     tabs: undefined,
     kpis: (

@@ -41,20 +41,27 @@ const ar: Dict = {
   "team.members": "الأعضاء", "team.invite": "ادعُ شخصاً", "team.role": "الدور", "team.ch": "صلاحية CH", "team.chManager": "مدير CH",
   "lang.label": "اللغة",
 };
+/** Menu and shortcut words. Anything missing here simply shows in English. */
+const MENU_WORDS: Record<"hi" | "gu", Dict> = {
+  hi: { Home: "होम", Sales: "बिक्री", Purchase: "खरीद", Inventory: "स्टॉक", Accounts: "हिसाब", Reports: "रिपोर्ट", Settings: "सेटिंग्स", Parties: "पार्टियाँ", Customers: "ग्राहक", Vendors: "विक्रेता", Agents: "एजेंट", Invoices: "इनवॉइस", Quotations: "कोटेशन", "Sales orders": "बिक्री ऑर्डर", "Credit notes": "क्रेडिट नोट", "Vendor bills": "खरीद बिल", "Debit notes": "डेबिट नोट", "Purchase orders": "खरीद ऑर्डर", Products: "प्रोडक्ट", Stock: "स्टॉक", Transfers: "ट्रांसफर", "Stock count": "स्टॉक गिनती", Payments: "भुगतान", Expenses: "खर्चे", "Cash and bank": "कैश और बैंक", Ledger: "खाता बही", "Day book": "रोज़नामचा", "Follow-ups": "फ़ॉलो-अप", Employees: "कर्मचारी", Attendance: "हाज़िरी", Payroll: "वेतन", Leave: "छुट्टी", Production: "उत्पादन", "Job work": "जॉब वर्क", WhatsApp: "व्हाट्सऐप", Chats: "चैट", "New invoice": "नया इनवॉइस", "Point of sale": "काउंटर बिक्री", "My attendance": "मेरी हाज़िरी", Leads: "लीड", Labels: "लेबल", "Delivery challans": "डिलीवरी चालान", Transporters: "ट्रांसपोर्टर" },
+  gu: { Home: "હોમ", Sales: "વેચાણ", Purchase: "ખરીદી", Inventory: "સ્ટોક", Accounts: "હિસાબ", Reports: "રિપોર્ટ", Settings: "સેટિંગ્સ", Parties: "પાર્ટીઓ", Customers: "ગ્રાહકો", Vendors: "વેપારીઓ", Agents: "એજન્ટ", Invoices: "ઇન્વોઇસ", Quotations: "કોટેશન", "Sales orders": "વેચાણ ઓર્ડર", "Credit notes": "ક્રેડિટ નોટ", "Vendor bills": "ખરીદ બિલ", "Debit notes": "ડેબિટ નોટ", "Purchase orders": "ખરીદ ઓર્ડર", Products: "પ્રોડક્ટ", Stock: "સ્ટોક", Transfers: "ટ્રાન્સફર", "Stock count": "સ્ટોક ગણતરી", Payments: "ચુકવણી", Expenses: "ખર્ચ", "Cash and bank": "રોકડ અને બેંક", Ledger: "ખાતાવહી", "Day book": "રોજમેળ", "Follow-ups": "ફોલો-અપ", Employees: "કર્મચારી", Attendance: "હાજરી", Payroll: "પગાર", Leave: "રજા", Production: "ઉત્પાદન", "Job work": "જોબ વર્ક", WhatsApp: "વોટ્સએપ", Chats: "ચેટ", "New invoice": "નવું ઇન્વોઇસ", "Point of sale": "કાઉન્ટર વેચાણ", "My attendance": "મારી હાજરી", Leads: "લીડ", Labels: "લેબલ", "Delivery challans": "ડિલિવરી ચલણ", Transporters: "ટ્રાન્સપોર્ટર" },
+};
 const DICTS: Record<Lang, Dict> = { en, hi, gu, ar };
 const KEY = "dhagabook.lang";
 
-interface Ctx { lang: Lang; setLang: (l: Lang) => void; t: (key: string) => string }
-const I18nCtx = createContext<Ctx>({ lang: "en", setLang: () => undefined, t: (k) => en[k] ?? k });
+interface Ctx { lang: Lang; setLang: (l: Lang) => void; t: (key: string) => string; /** Translate a menu word (the English text itself is the key). */ w: (word: string) => string }
+const I18nCtx = createContext<Ctx>({ lang: "en", setLang: () => undefined, t: (k) => en[k] ?? k, w: (x) => x });
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>("en");
-  useEffect(() => { localStorage.removeItem(KEY); }, []); // English only
+  // Hindi and Gujarati cover the menu words; Arabic is hidden until it is translated for real.
+  useEffect(() => { const v = localStorage.getItem(KEY); if (v === "hi" || v === "gu") setLangState(v); else localStorage.removeItem(KEY); }, []);
   // dir flips the whole layout: the stylesheet uses logical properties, so nothing else is needed.
   useEffect(() => { document.documentElement.lang = lang; document.documentElement.dir = RTL.includes(lang) ? "rtl" : "ltr"; }, [lang]);
   const setLang = useCallback((l: Lang) => { localStorage.setItem(KEY, l); setLangState(l); }, []);
   const t = useCallback((k: string) => DICTS[lang][k] ?? en[k] ?? k, [lang]);
-  return <I18nCtx.Provider value={{ lang, setLang, t }}>{children}</I18nCtx.Provider>;
+  const w = useCallback((x: string) => (lang === "hi" || lang === "gu" ? MENU_WORDS[lang][x] ?? x : x), [lang]);
+  return <I18nCtx.Provider value={{ lang, setLang, t, w }}>{children}</I18nCtx.Provider>;
 }
 export const useI18n = () => useContext(I18nCtx);
 

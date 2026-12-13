@@ -2,7 +2,7 @@
 import { useState } from "react";
 import type { MasterItem } from "@dhagabook/shared";
 import { Btn, Card, Input, PageHead, Tbl } from "../../components/ds";
-import { Modal, useMasters } from "./ui";
+import { Modal, useMasters, RenameBtn } from "./ui";
 
 const due = (t: MasterItem) => (t.onAgent ? "When agent collects" : Number(t.days) === 0 ? "Same day" : `${t.days} days after invoice`);
 const early = (t: MasterItem) => (Number(t.earlyDiscountPct) > 0 ? `${t.earlyDiscountPct}% if paid in ${t.earlyDiscountDays} days` : "-");
@@ -23,7 +23,7 @@ export function Terms() {
         <Tbl head={[{ label: "Name" }, { label: "Due" }, { label: "Early payment discount" }, { label: "Used by" }, { label: "" }]} min={620}>
           {(m.items ?? []).map((t) => (
             <tr key={t.id}><td className="b">{t.name}</td><td>{due(t)}</td><td>{early(t)}</td><td>{m.usage[t.id] ?? 0} parties</td>
-              <td className="r">{m.canDelete && <Btn kind="danger" className="sm" aria-label={`Delete ${t.name}`} onClick={() => void m.remove(t.id)}>Delete</Btn>}</td></tr>
+              <td className="r">{m.canEdit && <RenameBtn name={t.name} onSave={(n) => m.update(t.id, { name: n })} />}{m.canDelete && <Btn kind="danger" className="sm" aria-label={`Delete ${t.name}`} onClick={() => void m.remove(t.id)}>Delete</Btn>}</td></tr>
           ))}
         </Tbl>
         {m.items?.length === 0 && <p className="empty">No payment terms yet.</p>}

@@ -70,7 +70,7 @@ describe("cross-tenant replay", () => {
     const bAgent = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/parties`, { token: B.token, body: { name: "XT Agent", kinds: ["agent"], phone: "9000000002", commissionRate: 2 } })).body.id;
     const bRule = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/commission/agents/${bAgent}/rules`, { token: B.token, body: { scope: "customer", targetId: bParty, rate: 5 } })).body.id;
     await api.call("POST", `/teams/${B.teamId}/commission/agents/${bAgent}/payouts`, { token: B.token, body: { amount: 1 } }); // refused (nothing due); the id below is a well-formed id that exists nowhere
-    Object.assign(fill, { ":agentId": bAgent, ":ruleId": bRule, ":payoutId": randomUUID() });
+    Object.assign(fill, { ":agentId": bAgent, ":ruleId": bRule, ":payoutId": randomUUID(), ":placeId": randomUUID(), ":trId": randomUUID(), ":advId": randomUUID() });
     const before = (await api.call("GET", `/teams/${B.teamId}/members`, { token: B.token })).body;
     const countOf = async (what: string) => (await api.call<{ items: unknown[] }>("GET", `/teams/${B.teamId}/${what}`, { token: B.token })).body.items.length;
     const [prodsBefore, partiesBefore] = [await countOf("products"), await countOf("parties")];

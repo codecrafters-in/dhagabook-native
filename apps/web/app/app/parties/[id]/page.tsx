@@ -1,17 +1,22 @@
 "use client";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { GST_STATES, whatsappLink, type ItemBought, type OpenBill, type LedgerRow, type PartyDetail, type PaymentItem } from "@dhagabook/shared";
-import { ApiError, parties, payments } from "../../../lib/api";
+import { GST_STATES, whatsappLink, type ItemBought, type JobWorkRow, type OpenBill, type LedgerRow, type PartyDetail, type PaymentItem } from "@dhagabook/shared";
+import { crm, production } from "../../../lib/ext-api";
+import { ApiError, catalog, parties, payments, sales } from "../../../lib/api";
 import { Area, Btn, Card, Empty, Ico, Kpi, LinkBtn, PageHead, Seg, TabsBar, Tbl } from "../../../components/ds";
 import { useSession } from "../../session";
+import { Attachments } from "../../../components/attachments";
 import { longDate, rupee } from "../_c/fmt";
 import { todayIso } from "../../../lib/dates";
+import { OpeningBills } from "../../../components/opening-bills";
+import { PartyPlaces } from "../../../components/party-places";
+import { MergeParty } from "../../../components/merge-party";
 import { DeleteParty } from "../../../components/delete-party";
 
-const TABS = [{ id: "ledger", label: "Ledger" }, { id: "invoices", label: "Invoices" }, { id: "payments", label: "Payments" }, { id: "items", label: "Items bought" }, { id: "notes", label: "Notes" }];
-const TABS_OTHER = TABS.filter((t) => t.id === "ledger" || t.id === "payments" || t.id === "notes");
+const TABS = [{ id: "ledger", label: "Ledger" }, { id: "invoices", label: "Invoices" }, { id: "payments", label: "Payments" }, { id: "orders", label: "Orders and quotes" }, { id: "items", label: "Items bought" }, { id: "followups", label: "Follow-ups" }, { id: "notes", label: "Notes" }, { id: "shipments", label: "Shipments" }, { id: "places", label: "Addresses and contacts" }];
+const TABS_OTHER = TABS.filter((t) => t.id === "ledger" || t.id === "payments" || t.id === "followups" || t.id === "notes" || t.id === "shipments" || t.id === "places");
 const KIND = { customer: "Customer", vendor: "Vendor", agent: "Agent", transporter: "Transporter" } as const;
 const DOC_PATH: Record<string, string> = { invoice: "invoices", credit_note: "credit-notes", bill: "vendor-bills", debit_note: "debit-notes", receipt: "payments", payment: "payments" };
 const RowLink = ({ r, children }: { r: LedgerRow; children: React.ReactNode }) => (r.id && DOC_PATH[r.kind] ? <Link href={`/app/${DOC_PATH[r.kind]}/${r.id}`}>{children}</Link> : <>{children}</>);
@@ -26,13 +31,28 @@ export default function PartyPage() {
   const [notes, setNotes] = useState(""), [msg, setMsg] = useState<string>(), [open, setOpen] = useState<OpenBill[]>([]);
   const load = useCallback(() => parties.get(s.team.id, id).then((x) => { setP(x); setNotes(x.notes); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load.")), [s.team.id, id]);
   useEffect(() => { void load(); }, [load]);
+  const asVendor = useSearchParams().get("as") === "vendor";
+  const [askMerge, setAskMerge] = useState(false);
+  const [ords, setOrds] = useState<{ id: string; kind: string; number: string; date: string; total: number; status: string }[] | null>(null);
+  useEffect(() => { if (tab !== "orders") return; void Promise.all([sales.list(s.team.id, { kind: "order", partyId: id }), sales.list(s.team.id, { kind: "quotation", partyId: id })]).then(([a, b]) => setOrds([...a.items, ...b.items].sort((x, y) => y.date.localeCompare(x.date))), () => setOrds([])); }, [tab, s.team.id, id]);
+  const [ships, setShips] = useState<{ id: string; number: string; date: string; partyName: string; lrNo: string; total: number }[] | null>(null);
+  useEffect(() => { if (tab === "shipments") void sales.list(s.team.id, { kind: "invoice", transporterId: id }).then((r) => setShips(r.items as never), () => setShips([])); }, [tab, s.team.id, id]);
+  const [plEmpty, setPlEmpty] = useState(false);
+  const [fus, setFus] = useState<{ id: string; dueAt: string; about: string; kind: string; done: boolean }[] | null>(null);
+  const pName = p?.name;
+  const [jobs, setJobs] = useState<JobWorkRow[] | null>(null);
+  const canJobs = s.can("production", "view");
+  useEffect(() => { if (tab === "jobwork") void production.jobWorks(s.team.id).then((l) => setJobs(l.filter((x) => x.partyId === id && x.status !== "cancelled")), () => setJobs([])); }, [tab, s.team.id, id]);
+  useEffect(() => { if (tab === "followups" && pName) void crm.followups(s.team.id).then((l) => setFus(l.filter((x) => x.partyName.trim().toLowerCase() === pName.trim().toLowerCase()).reverse()), () => setFus([])); }, [tab, pName, s.team.id]);
+  const plId = p?.pricelistId;
+  useEffect(() => { if (!plId) { setPlEmpty(false); return; } void catalog.pricelists(s.team.id).then((l) => setPlEmpty((l.find((x) => x.id === plId)?.itemCount ?? 1) === 0), () => setPlEmpty(false)); }, [plId, s.team.id]);
   const canPay = s.can("payments", "view");
   useEffect(() => { if (s.can("payments", "view")) void payments.openBills(s.team.id, id, "gst", p?.kinds.includes("customer") || !p?.kinds.includes("vendor") ? "receipt" : "payment").then(setOpen, () => setOpen([])); }, [s.team.id, id, p?.kinds, s]);
   const loadLedger = useCallback(() => { if (canPay) payments.ledger(s.team.id, id, book).then(setLed, () => setLed({ rows: [], closing: 0 })); }, [s.team.id, id, book, canPay]);
   useEffect(() => { loadLedger(); }, [loadLedger]);
   useEffect(() => { if (tab === "payments" && canPay) payments.list(s.team.id, { partyId: id }).then((x) => setPays(x.items), () => setPays([])); if (tab === "items") parties.itemsBought(s.team.id, id).then(setItems, () => setItems([])); }, [tab, s.team.id, id, canPay]);
   if (!p) return <Card><p className="err" role="alert">{error}</p><div className="skel" style={{ height: 120 }} aria-busy="true" /></Card>;
-  const isVend = p.kinds.includes("vendor"), vendor = isVend && !p.kinds.includes("customer"), dual = isVend && p.kinds.includes("customer");
+  const isVend = p.kinds.includes("vendor"), vendor = isVend && (!p.kinds.includes("customer") || asVendor), dual = isVend && p.kinds.includes("customer") && !asVendor;
   const owes = vendor ? p.owe : p.owes;
   // A party that is both customer and vendor has one net position: what they owe us less what we owe them.
   const net = Math.round((p.owes - p.owe) * 100) / 100;
@@ -54,6 +74,7 @@ export default function PartyPage() {
     <>
       <PageHead title={p.archived ? `${p.name} (Archived)` : p.name} sub={`${p.kinds.map((k) => KIND[k]).join(" and ")}${isCust ? " · " : ""}${isCust ? (p.gstin ? "Business, with GSTIN" : "Retail") : ""}${place ? ` · ${place}` : ""}`} crumbs={[{ href: vendor ? "/app/vendors" : kind === "Agent" && !isCust ? "/app/agents" : kind === "Transporter" && !isCust ? "/app/transporters" : "/app/customers", label: vendor ? "Vendors" : kind === "Agent" ? "Agents" : kind === "Transporter" ? "Transporters" : "Customers" }, { label: p.name }]}>
         <a className="btn secondary" href={wa} target="_blank" rel="noreferrer"><Ico n="chat" size={18} />Send statement</a>
+        {s.can("settings", "view") && <LinkBtn kind="secondary" icon="chat" href={`/app/whatsapp/log?q=${encodeURIComponent(p.name)}`}>Messages sent</LinkBtn>}
         {s.can("payments", "create") && isCust && !p.archived && <LinkBtn kind="secondary" icon="wallet" href={`/app/payments/new?partyId=${id}`}>Receive payment</LinkBtn>}
         {s.can("payments", "create") && isVend && <LinkBtn kind="secondary" icon="wallet" href={`/app/payments/new?kind=payment&partyId=${id}`}>Make payment</LinkBtn>}
         {s.can("sales", "create") && !vendor && isCust && !p.archived && <LinkBtn icon="plus" href={`/app/invoices/new?partyId=${id}`}>New invoice</LinkBtn>}
@@ -75,13 +96,13 @@ export default function PartyPage() {
       <div className="pr-split2">
         <Card title="Details" action={edit && <Link className="btn text sm" href={`/app/parties/${id}/edit`}><Ico n="edit" size={16} />Edit</Link>}>
           <dl className="pr-dl">
-            {[["Contact person", p.contactPerson], ["Phone", p.phone], ["Email", p.email], ["GSTIN", p.gstin], ["PAN", p.pan], ["Address", [p.address, p.city, p.pincode].filter(Boolean).join(", ")], ["Payment terms", p.creditDays ? `Net ${p.creditDays} days` : "Immediate"], ["Price list", p.pricelistName],
+            {[["Contact person", p.contactPerson], ["Phone", p.phone], ["Email", p.email], ["GSTIN", p.gstin], ["PAN", p.pan], ["Address", [p.address, p.city, p.pincode].filter(Boolean).join(", ")], ["Payment terms", p.creditDays ? `Net ${p.creditDays} days` : "Immediate"], ["Price list", p.pricelistName && plEmpty ? `${p.pricelistName} (no prices set yet, so the normal selling price is used)` : p.pricelistName],
               ["Agent", p.agentName ? p.agentName : "Direct"], ["Bank", [p.bankAccountName, p.bankAccountNo, p.bankIfsc].filter(Boolean).join(" · ")], ...p.extra.map((x) => [x.label, x.value])].filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
-          {(edit || s.can("parties", "delete")) && <div className="flex">{edit && <Btn kind="secondary" className="sm" onClick={async () => { if (!p.archived && (p.owes > 0 || p.owe > 0) && !window.confirm(`${p.name} still has a balance (${p.owes > 0 ? `owes you ${rupee(p.owes)}` : ""}${p.owes > 0 && p.owe > 0 ? ", " : ""}${p.owe > 0 ? `you owe ${rupee(p.owe)}` : ""}). Archived parties are hidden from lists but the money still counts, and you can find them under Archived. Archive anyway?`)) return; setError(undefined); try { setP(await parties.update(s.team.id, id, { archived: !p.archived })); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not archive."); } }}>{p.archived ? "Unarchive" : "Archive"}</Btn>}{s.can("parties", "delete") && <Btn kind="danger" className="sm" onClick={() => setAskDel(true)}>Delete</Btn>}</div>}
+          {(edit || s.can("parties", "delete")) && <div className="flex">{edit && <Btn kind="secondary" className="sm" onClick={async () => { if (!p.archived && (p.owes > 0 || p.owe > 0) && !window.confirm(`${p.name} still has a balance (${p.owes > 0 ? `owes you ${rupee(p.owes)}` : ""}${p.owes > 0 && p.owe > 0 ? ", " : ""}${p.owe > 0 ? `you owe ${rupee(p.owe)}` : ""}). Archived parties are hidden from lists but the money still counts, and you can find them under Archived. Archive anyway?`)) return; setError(undefined); try { setP(await parties.update(s.team.id, id, { archived: !p.archived })); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not archive."); } }}>{p.archived ? "Unarchive" : "Archive"}</Btn>}{s.can("parties", "delete") && !p.archived && <Btn kind="secondary" className="sm" onClick={() => setAskMerge(true)}>Merge into...</Btn>}{s.can("parties", "delete") && <Btn kind="danger" className="sm" onClick={() => setAskDel(true)}>Delete</Btn>}</div>}
         </Card>
         <Card>
-          <TabsBar items={isCust || isVend ? TABS : TABS_OTHER} value={tab} onChange={setTab} />
+          <TabsBar items={[...(isCust || isVend ? TABS : TABS_OTHER).filter((t) => (t.id !== "orders" || !vendor) && (t.id !== "shipments" || p.kinds.includes("transporter"))), ...(canJobs ? [{ id: "jobwork", label: "Job work" }] : [])]} value={tab} onChange={setTab} />
           {tab === "ledger" && (!canPay ? <Empty>You do not have access to the ledger.</Empty> : (
             <>
               {s.team.ch && <Seg label="Book" items={[{ id: "gst", label: "GST" }, { id: "ch", label: "CH" }]} value={book} onChange={setBook} />}
@@ -96,10 +117,18 @@ export default function PartyPage() {
           ))}
           {tab === "invoices" && (invoices.length === 0 ? <Empty>No invoices yet.</Empty> : <Tbl cards min={420} head={[{ label: "Date" }, { label: "Number" }, { label: "Amount", right: true }]}>{invoices.map((x, i) => <tr key={i}><td>{longDate(x.date)}</td><td><RowLink r={x}>{x.ref}</RowLink></td><td className="r">{rupee(x.debit || x.credit)}</td></tr>)}</Tbl>)}
           {tab === "payments" && (!pays ? <div className="skel" style={{ height: 80 }} aria-busy="true" /> : pays.length === 0 ? <Empty>No payments yet.</Empty> : <Tbl cards min={420} head={[{ label: "Date" }, { label: "Number" }, { label: "Amount", right: true }]}>{pays.map((x) => <tr key={x.id}><td>{longDate(x.date)}</td><td><Link href={`/app/payments/${x.id}`}>{x.number}</Link></td><td className="r">{rupee(x.amount)}</td></tr>)}</Tbl>)}
+          {tab === "orders" && (!ords ? <div className="skel" style={{ height: 80 }} aria-busy="true" /> : ords.length === 0 ? <Empty>No orders or quotations yet.</Empty> : <Tbl cards min={420} head={[{ label: "Date" }, { label: "Document" }, { label: "Status" }, { label: "Amount", right: true }]}>{ords.map((x) => <tr key={x.id}><td>{longDate(x.date)}</td><td><Link className="num" href={`/app/${x.kind === "order" ? "sales-orders" : "quotations"}/${x.id}`}>{x.kind === "order" ? "Order" : "Quote"} {x.number}</Link></td><td>{x.status === "converted" ? "Order made" : x.status === "invoiced" ? "Invoiced" : x.status === "confirmed" ? "Open" : x.status}</td><td className="r">{rupee(x.total)}</td></tr>)}</Tbl>)}
+          {tab === "shipments" && (!ships ? <div className="skel" style={{ height: 80 }} aria-busy="true" /> : ships.length === 0 ? <Empty>No goods sent with this transporter yet.</Empty> : <Tbl cards min={420} head={[{ label: "Date" }, { label: "Invoice" }, { label: "Customer" }, { label: "LR no" }]}>{ships.map((x) => <tr key={x.id}><td>{longDate(x.date)}</td><td><Link className="num" href={`/app/invoices/${x.id}`}>{x.number}</Link></td><td>{x.partyName}</td><td>{x.lrNo}</td></tr>)}</Tbl>)}
+          {tab === "places" && <PartyPlaces partyId={id} canEdit={edit} />}
           {tab === "items" && (!items ? <div className="skel" style={{ height: 80 }} aria-busy="true" /> : items.length === 0 ? <Empty>Nothing bought yet.</Empty> : <Tbl cards min={480} head={[{ label: "Design and colour" }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Last" }]}>{items.map((x) => <tr key={x.label}><td>{x.label}</td><td className="r">{x.qty}</td><td className="r">{rupee(x.amount)}</td><td>{longDate(x.last)}</td></tr>)}</Tbl>)}
+          {tab === "followups" && (!fus ? <div className="skel" style={{ height: 80 }} aria-busy="true" /> : fus.length === 0 ? <Empty>No follow-ups for this party yet. <Link href="/app/followups">Open Follow-ups</Link> to add one.</Empty> : <Tbl cards min={420} head={[{ label: "When" }, { label: "What" }, { label: "Status" }]}>{fus.map((x) => <tr key={x.id}><td>{longDate(x.dueAt.slice(0, 10))}</td><td>{x.kind === "call" ? "Call: " : ""}{x.about}</td><td>{x.done ? "Done" : "Open"}</td></tr>)}</Tbl>)}
+          {tab === "jobwork" && (!jobs ? <div className="skel" style={{ height: 80 }} aria-busy="true" /> : jobs.length === 0 ? <Empty>No job work sent to this party. <Link href="/app/job-work">Open Job work</Link></Empty> : <Tbl cards min={480} head={[{ label: "Challan" }, { label: "Work" }, { label: "Sent (m)", right: true }, { label: "Back (m)", right: true }, { label: "Still with them (m)", right: true }, { label: "Status" }]}>{jobs.map((j) => <tr key={j.id}><td><Link href="/app/job-work">{j.number}</Link></td><td>{j.workType}</td><td className="r">{j.sentM}</td><td className="r">{j.receivedM}</td><td className="r">{Math.max(0, Math.round((j.sentM - j.receivedM) * 100) / 100)}</td><td>{j.status === "received" ? "All back" : j.status === "part" ? "Part back" : "With them"}</td></tr>)}</Tbl>)}
           {tab === "notes" && <><Area label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} readOnly={!edit} />{edit && <div><Btn disabled={notes === p.notes} onClick={async () => setP(await parties.update(s.team.id, id, { notes }))}>Save notes</Btn></div>}</>}
         </Card>
       </div>
+      <OpeningBills tid={s.team.id} party={p} canEdit={s.can("parties", "create")} canDelete={s.can("parties", "delete")} onChanged={() => { void load(); loadLedger(); }} />
+      <Attachments tid={s.team.id} kind="party" entityId={id} canEdit={edit} title="Files" />
+      {askMerge && <MergeParty id={id} name={p.name} onClose={() => setAskMerge(false)} onDone={(to) => r.push(`/app/parties/${to}`)} />}
       {askDel && <DeleteParty tid={s.team.id} id={id} name={p.name} onClose={() => setAskDel(false)} onDone={() => r.push("/app/customers")} />}
     </>
   );

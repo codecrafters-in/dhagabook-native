@@ -68,6 +68,7 @@ export async function bootApi(over: Partial<AppConfig> & { rateLimit?: AppConfig
     rateLimit: { auth: 10_000, other: 100_000, windowMs: 60_000 },
     ...over,
   };
+  cfg.rateLimit = { scope: `t${Math.random().toString(36).slice(2)}`, ...cfg.rateLimit };
   const mod = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(CONFIG).useValue(cfg).overrideProvider(MAILER).useValue(mailer).compile();
   const app = mod.createNestApplication<NestFastifyApplication>(fastifyAdapter(), { logger: process.env.DEBUG_API ? ["error"] : false });
   await configureApp(app);

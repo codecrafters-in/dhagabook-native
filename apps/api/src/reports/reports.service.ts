@@ -1,5 +1,5 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { r2, type DashboardData, type DashboardExtra, type LedgerGroup, type LedgerTotals, type ProfitLoss, type Register, type RegisterRow, type SalesByDesignColour, type SalesByRow, type StockByCategory, type StockSummaryDesign } from "@dhagabook/shared";
+import { r2, matchGstr2b, type Gstr2bBill, type Gstr2bResult, type Gstr2bRow, type DashboardData, type DashboardExtra, type LedgerGroup, type LedgerTotals, type ProfitLoss, type Register, type RegisterRow, type SalesByDesignColour, type SalesByRow, type StockByCategory, type StockSummaryDesign } from "@dhagabook/shared";
 import { signImage } from "../catalog/images";
 import { CONFIG, type AppConfig } from "../config";
 import { Db } from "../db/db.service";
@@ -138,28 +138,36 @@ export class ReportsService {
     const purchases = await q(`SELECT coalesce(sum(CASE WHEN d.kind = 'bill' THEN d.subtotal ELSE -d.subtotal END), 0)::float8 AS v FROM sales_docs d WHERE d.kind IN ('bill','debit_note') AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1)`);
     const expenses = await q(`SELECT coalesce(sum(e.amount), 0)::float8 AS v FROM expenses e WHERE ($1::text IS NULL OR e.book = $1)`);
     const tax = (kinds: string, plus: string) => q(`SELECT coalesce(sum(CASE WHEN d.kind = '${plus}' THEN d.cgst + d.sgst + d.igst ELSE -(d.cgst + d.sgst + d.igst) END), 0)::float8 AS v FROM sales_docs d WHERE d.kind IN (${kinds}) AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1)`);
-    const gst = r2((await tax("'invoice','credit_note'", "invoice")) - (await tax("'bill','debit_note'", "bill")));
+    const paidToGovt = bk === "ch" ? 0 : (await this.db.one<{ v: number }>("SELECT coalesce(sum(amount), 0)::float8 AS v FROM gst_payments"))!.v;
+    const gst = r2((await tax("'invoice','credit_note'", "invoice")) - (await tax("'bill','debit_note'", "bill")) - paidToGovt);
     return { debtors: dash.receivable, creditors: dash.payable, cash: r2(bal.filter((b) => b.kind === "cash").reduce((a, b) => a + b.balance, 0)), bank: r2(bal.filter((b) => b.kind === "bank").reduce((a, b) => a + b.balance, 0)), sales: r2(sales), purchases: r2(purchases), expenses: r2(expenses), gst };
   }
 
+  gstPayments() { return this.db.q<{ id: string; date: string; amount: number; challan: string; note: string }>("SELECT id, to_char(pay_date, 'YYYY-MM-DD') AS date, amount::float8 AS amount, challan, note FROM gst_payments ORDER BY pay_date DESC, created_at DESC LIMIT 100"); }
+  async addGstPayment(teamId: string, userId: string, b: { date: string; amount: number; challan: string; note: string }) {
+    await this.db.q("INSERT INTO gst_payments (team_id, pay_date, amount, challan, note, created_by) VALUES ($1,$2,$3,$4,$5,$6)", [teamId, b.date, b.amount, b.challan, b.note, userId]);
+    return this.gstPayments();
+  }
+  async removeGstPayment(id: string) { await this.db.q("DELETE FROM gst_payments WHERE id = $1", [id]); return this.gstPayments(); }
+
   /** The table under the Ledger screen for one kind of account. */
-  async ledgerGroup(group: string, book: BookSel, ch: boolean): Promise<LedgerGroup> {
+  async ledgerGroup(group: string, book: BookSel, ch: boolean, asOf?: string): Promise<LedgerGroup> {
     const bk = this.book(book, ch);
     if (group === "debtors" || group === "creditors") {
       const cust = group === "debtors";
       const rows = await this.db.q<{ id: string; name: string; archived: boolean; billed: number; paid: number }>(
         `SELECT * FROM (SELECT pa.id, pa.name, pa.archived,
-           (coalesce((SELECT sum(o.amount) FROM opening_bills o WHERE o.party_id = pa.id AND o.type = $2 AND ($1::text IS NULL OR o.book = $1)), 0)
-            + coalesce((SELECT sum(CASE WHEN d.kind IN ('invoice','bill') THEN d.total ELSE -d.total END) FROM sales_docs d WHERE d.party_id = pa.id AND d.kind IN (${cust ? "'invoice','credit_note'" : "'bill','debit_note'"}) AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1)), 0)
-            ${cust ? "+ coalesce((SELECT sum(p.amount) FROM payments p WHERE p.party_id = pa.id AND p.kind <> $3 AND p.status = 'confirmed' AND ($1::text IS NULL OR p.book = $1)), 0)" : ""})::float8 AS billed,
-           (coalesce((SELECT sum(p.amount + p.deduction) FROM payments p WHERE p.party_id = pa.id AND p.kind = $3 AND p.status = 'confirmed' AND ($1::text IS NULL OR p.book = $1)), 0)
-            ${cust ? "" : "- coalesce((SELECT sum(p.amount) FROM payments p WHERE p.party_id = pa.id AND p.kind <> $3 AND p.status = 'confirmed' AND ($1::text IS NULL OR p.book = $1)), 0)"})::float8 AS paid
-         FROM parties pa WHERE ${cust ? "pa.is_customer" : "pa.is_vendor"}) x WHERE x.billed <> 0 OR x.paid <> 0 ORDER BY lower(x.name) LIMIT 1000`, [bk, cust ? "receivable" : "payable", cust ? "receipt" : "payment"]);
+           (coalesce((SELECT sum(o.amount) FROM opening_bills o WHERE o.party_id = pa.id AND o.type = $2 AND ($1::text IS NULL OR o.book = $1) AND ($4::date IS NULL OR o.bill_date <= $4::date)), 0)
+            + coalesce((SELECT sum(CASE WHEN d.kind IN ('invoice','bill') THEN d.total ELSE -d.total END) FROM sales_docs d WHERE d.party_id = pa.id AND d.kind IN (${cust ? "'invoice','credit_note'" : "'bill','debit_note'"}) AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1) AND ($4::date IS NULL OR d.doc_date <= $4::date)), 0)
+            ${cust ? "+ coalesce((SELECT sum(p.amount) FROM payments p WHERE p.party_id = pa.id AND p.kind <> $3 AND p.status = 'confirmed' AND ($1::text IS NULL OR p.book = $1) AND ($4::date IS NULL OR p.pay_date <= $4::date)), 0)" : ""})::float8 AS billed,
+           (coalesce((SELECT sum(p.amount + p.deduction) FROM payments p WHERE p.party_id = pa.id AND p.kind = $3 AND p.status = 'confirmed' AND ($1::text IS NULL OR p.book = $1) AND ($4::date IS NULL OR p.pay_date <= $4::date)), 0)
+            ${cust ? "" : "- coalesce((SELECT sum(p.amount) FROM payments p WHERE p.party_id = pa.id AND p.kind <> $3 AND p.status = 'confirmed' AND ($1::text IS NULL OR p.book = $1) AND ($4::date IS NULL OR p.pay_date <= $4::date)), 0)"})::float8 AS paid
+         FROM parties pa WHERE ${cust ? "pa.is_customer" : "pa.is_vendor"}) x WHERE x.billed <> 0 OR x.paid <> 0 ORDER BY lower(x.name) LIMIT 1000`, [bk, cust ? "receivable" : "payable", cust ? "receipt" : "payment", asOf ?? null]);
       // Every party with a balance is listed (archived ones too, marked), so the rows add up to the figure on the left. That figure counts
       // only open bills; money received in advance or over-paid is netted per party above, so the difference gets its own line.
       const out: LedgerGroup["rows"] = rows.map((r) => ({ label: r.archived ? `${r.name} (archived)` : r.name, href: `/app/parties/${r.id}`, vals: [r2(r.billed), r2(r.paid), r2(r.billed - r.paid)] }));
       const head = (await this.dashboard(book, ch, istToday()))[cust ? "receivable" : "payable"], diff = r2(head - rows.reduce((a, r) => a + r2(r.billed - r.paid), 0));
-      if (diff !== 0) out.push({ label: "Advances and over-payments not set against a bill", vals: [0, 0, diff], adj: true });
+      if (diff !== 0 && !asOf) out.push({ label: "Advances and over-payments not set against a bill", vals: [0, 0, diff], adj: true });
       return { head: ["Party", cust ? "Billed" : "Billed to you", cust ? "Received" : "Paid", "Balance"], rows: out };
     }
     if (group === "cash" || group === "bank") {
@@ -178,12 +186,18 @@ export class ReportsService {
       return { head: ["Category", "Amount"], rows: rows.map((r) => ({ label: r.c, vals: [r2(r.v)] })) };
     }
     if (group === "gst") {
-      const rows = await this.db.q<{ m: string; out: number; inp: number }>(
-        `SELECT to_char(date_trunc('month', d.doc_date), 'Mon YYYY') AS m,
+      const rows = await this.db.q<{ k: string; m: string; out: number; inp: number }>(
+        `SELECT to_char(date_trunc('month', d.doc_date), 'YYYY-MM') AS k, to_char(date_trunc('month', d.doc_date), 'Mon YYYY') AS m,
            sum(CASE WHEN d.kind = 'invoice' THEN d.cgst + d.sgst + d.igst WHEN d.kind = 'credit_note' THEN -(d.cgst + d.sgst + d.igst) ELSE 0 END)::float8 AS out,
            sum(CASE WHEN d.kind = 'bill' THEN d.cgst + d.sgst + d.igst WHEN d.kind = 'debit_note' THEN -(d.cgst + d.sgst + d.igst) ELSE 0 END)::float8 AS inp
-         FROM sales_docs d WHERE d.kind IN ('invoice','credit_note','bill','debit_note') AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1) GROUP BY date_trunc('month', d.doc_date) ORDER BY date_trunc('month', d.doc_date) DESC LIMIT 24`, [bk]);
-      return { head: ["Month", "Tax on sales", "Tax on purchases", "Payable"], rows: rows.map((r) => ({ label: r.m, vals: [r2(r.out), r2(r.inp), r2(r.out - r.inp)] })) };
+         FROM sales_docs d WHERE d.kind IN ('invoice','credit_note','bill','debit_note') AND d.status <> 'cancelled' AND ($1::text IS NULL OR d.book = $1) GROUP BY 1, 2`, [bk]);
+      const paid = bk === "ch" ? [] : await this.db.q<{ k: string; m: string; v: number }>("SELECT to_char(date_trunc('month', pay_date), 'YYYY-MM') AS k, to_char(date_trunc('month', pay_date), 'Mon YYYY') AS m, sum(amount)::float8 AS v FROM gst_payments GROUP BY 1, 2");
+      const by = new Map<string, { m: string; out: number; inp: number; paid: number }>();
+      for (const x of rows) by.set(x.k, { m: x.m, out: x.out, inp: x.inp, paid: 0 });
+      for (const x of paid) { const e = by.get(x.k) ?? { m: x.m, out: 0, inp: 0, paid: 0 }; e.paid = x.v; by.set(x.k, e); }
+      let run = 0;   // oldest month first: what is still owed carries forward
+      const list = [...by.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([, e]) => { run = r2(run + e.out - e.inp - e.paid); return { label: e.m, vals: [r2(e.out), r2(e.inp), r2(e.paid), run] }; });
+      return { head: ["Month", "Tax on sales", "Tax on purchases", "Paid to government", "Still to pay (carried forward)"], rows: list.reverse().slice(0, 36) };
     }
     throw new NotFoundException();
   }
@@ -210,6 +224,20 @@ export class ReportsService {
   }
 
   /** Sales less the purchase cost of what was sold, less expenses. Cost is each design's current purchase cost, so it is an estimate. */
+  /** Everything the trial balance and balance sheet need: the ledger totals plus stock valued at cost (what is on the shelves, now). */
+  async trialBalance(book: BookSel, ch: boolean): Promise<LedgerTotals & { stock: number }> {
+    const t = await this.ledgerTotals(book, ch);
+    const s = await this.db.one<{ v: number }>(`SELECT coalesce(sum(l.qty * p.cost), 0)::float8 AS v FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id`);
+    return { ...t, stock: r2(s?.v ?? 0) };
+  }
+
+  /** Compare the supplier invoices on the GST portal (GSTR-2B) with the vendor bills entered for the same dates. */
+  async gstr2b(rows: Gstr2bRow[], from: string, to: string, book: BookSel, ch: boolean): Promise<Gstr2bResult> {
+    const reg = await this.register("purchase", from, to, book, ch);
+    const bills: Gstr2bBill[] = reg.rows.filter((r) => r.kind === "bill").map((r) => ({ id: r.id, number: r.number, vendorBillNo: r.vendorBillNo ?? "", party: r.party, gstin: r.gstin, date: r.date, taxable: r.taxable, cgst: r.cgst, sgst: r.sgst, igst: r.igst }));
+    return matchGstr2b(rows, bills);
+  }
+
   async profitLoss(from: string, to: string, book: BookSel, ch: boolean): Promise<ProfitLoss> {
     const bk = this.book(book, ch);
     const t = await this.db.one<{ sales: number; cogs: number }>(

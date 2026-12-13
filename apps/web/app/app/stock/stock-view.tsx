@@ -40,16 +40,16 @@ function AdjustModal({ godowns, godownId, variant, onClose, onDone }: { godowns:
   }
   return (
     <Modal title="Adjust stock" onClose={onClose} footer={<ModalActions onCancel={onClose} save="Save adjustment" busy={busy} onSave={save} />}>
+      {error && <p className="err" role="alert">{error}</p>}
       <Pick label="Product" value={hit?.label ?? ""} placeholder="Search a product or colour" load={(q, sig) => stock.variants(s.team.id, q, g, sig)} text={(h) => <><span>{h.label}</span><span className="muted">{qty(h.qty)}{h.unit ? ` ${h.unit}` : ""}</span></>} onPick={(h) => { setHit(h); setCounted(String(h.qty)); }} />
-      <div className="fgrid c3">
+      {hit && <div className="fgrid c3">
         <Input label={`System stock in ${godowns.find((x) => x.id === g)?.name ?? "this godown"}`} readOnly value={hit ? `${qty(sys)}${hit.unit ? ` ${hit.unit}` : ""}` : ""} />
         <Input label="Counted stock" type="number" min={0} step="any" inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)} />
         <Input label="Difference" readOnly value={hit && counted !== "" ? `${diff > 0 ? "+" : ""}${qty(diff)}${hit.unit ? ` ${hit.unit}` : ""}` : ""} />
-      </div>
-      <Sel label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} hint={ADJUST_REASONS.join(", ")}>{ADJUST_REASONS.map((r) => <option key={r}>{r}</option>)}</Sel>
+      </div>}
+      <Sel label="Reason" value={reason} onChange={(e) => setReason(e.target.value)}>{ADJUST_REASONS.map((r) => <option key={r}>{r}</option>)}</Sel>
       <Sel label="Godown" value={g} onChange={(e) => setG(e.target.value)}>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel>
       <Area label="Note" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder="Found one roll end in rack 4." />
-      {error && <p className="err" role="alert">{error}</p>}
     </Modal>
   );
 }
@@ -78,8 +78,8 @@ function HistoryModal({ row, names, onClose }: { row: StockOverviewRow; names: M
     <Modal title="Stock history" onClose={onClose} wide footer={<Btn kind="secondary" onClick={onClose}>Close</Btn>}>
       <p className="sub" style={{ margin: 0 }}>{row.name}{row.colour ? `, ${row.colour}` : ""} {row.size}</p>
       {!moves ? <SkelBlock /> : moves.length === 0 ? <Empty>No movements yet.</Empty> : (
-        <Tbl min={420} head={[{ label: "Date" }, { label: "Type" }, { label: "Godown" }, { label: `Change${row.unit ? ` (${row.unit})` : ""}`, right: true }]}>
-          {moves.map((m) => <tr key={m.id}><td>{dmy(new Date(m.createdAt).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }))}</td><td style={{ textTransform: "capitalize" }}>{m.kind.replace("_", " ")}{m.note && m.kind !== "sale" ? <span className="sub"> · {m.note}</span> : null}</td><td>{names.get(m.godownId) ?? ""}</td><td className="r">{m.qty > 0 ? "+" : ""}{qty(m.qty)}</td></tr>)}
+        <Tbl min={420} head={[{ label: "Date" }, { label: "Type" }, { label: "Godown" }, { label: `Change${row.unit ? ` (${row.unit})` : ""}`, right: true }, { label: "Balance", right: true }]}>
+          {moves.map((m) => <tr key={m.id}><td>{dmy(new Date(m.createdAt).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }))}</td><td style={{ textTransform: "capitalize" }}>{m.kind.replace("_", " ")}{m.docNo && m.docId2 ? <span className="sub"> · <Link href={`/app/${m.docKind === "bill" ? "vendor-bills" : m.docKind === "credit_note" ? "credit-notes" : m.docKind === "debit_note" ? "debit-notes" : "invoices"}/${m.docId2}`}>{m.docNo}</Link></span> : null}{m.note && m.kind !== "sale" ? <span className="sub"> · {m.note}</span> : null}</td><td>{names.get(m.godownId) ?? ""}</td><td className="r">{m.qty > 0 ? "+" : ""}{qty(m.qty)}</td><td className="r">{m.balance === undefined ? "" : qty(m.balance)}</td></tr>)}
         </Tbl>
       )}
     </Modal>
@@ -90,7 +90,7 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
   const s = useSession();
   const [godowns, setGodowns] = useState<MasterItem[]>([]), [cats, setCats] = useState<MasterItem[]>([]);
   const [godown, setGodown] = useState(""), [q, setQ] = useState(""), [cat, setCat] = useState(""), [below, setBelow] = useState(false), [slow, setSlow] = useState(false);
-  useEffect(() => { const q = new URLSearchParams(window.location.search); if (q.get("slow") === "1") setSlow(true); if (q.get("low") === "1") setBelow(true); }, []);
+  useEffect(() => { const q = new URLSearchParams(window.location.search); if (q.get("slow") === "1") setSlow(true); if (q.get("low") === "1") setBelow(true); if (q.get("q")) setQ(q.get("q")!); }, []);
   const dq = useDebounced(q, 300);
   const [data, setData] = useState<StockOverview | null>(null), [rows, setRows] = useState<StockOverviewRow[]>([]);
   const [error, setError] = useState<string>();
@@ -126,6 +126,7 @@ export function StockView({ adjust: openAdjust }: { adjust?: boolean }) {
         {create && <Btn kind="secondary" icon="edit" onClick={() => setAdj({})}>Adjust stock</Btn>}
         {create && <Link href="/app/transfers/new" className="btn primary stk-sec"><Ico n="plus" size={18} />New transfer</Link>}
       </PageHead>
+      <div className="stk-mob"><Link href="/app/stock-count" className="btn secondary"><Ico n="scan" size={18} />Stock count</Link>{create && <Link href="/app/transfers/new" className="btn secondary"><Ico n="plus" size={18} />New transfer</Link>}</div>
       <div className="kpis stk-kpis" role="group" aria-label="Stock summary" tabIndex={0}>
         <Kpi tone="purple" label="Stock value" value={k ? rs(k.stockValue) : "…"} note="at purchase cost" />
         <Kpi tone="green" label="Total on hand" value={k ? ((k.totals ?? []).map((t) => `${qty(t.qty)}${t.unit ? ` ${t.unit}` : ""}`).join(" + ") || "0") : "…"} note={k ? `${k.designs} designs${(k.inTransit ?? []).length ? ` · ${(k.inTransit ?? []).map((t) => `${qty(t.qty)}${t.unit ? ` ${t.unit}` : ""}`).join(" + ")} on the way` : ""}` : ""} />

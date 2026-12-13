@@ -2,8 +2,8 @@
 import { usePager } from "../../components/pager";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { bundlePart, type BundleInfo, type CategoryRow, type ProductListItem } from "@dhagabook/shared";
-import { ApiError, catalog, stock } from "../../lib/api";
+import { type CategoryRow, type ProductListItem } from "@dhagabook/shared";
+import { ApiError, catalog } from "../../lib/api";
 import { plural, qtyText, rs, unitShort } from "../../lib/catalog";
 import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, Seg, Tbl, usePop } from "../../components/ds";
 import { Modal, RowMenu } from "../../components/acct-ui";
@@ -47,7 +47,6 @@ export default function Products() {
   const pg = usePager(items ?? [], !!next, () => (next ? run(next) : undefined));
   const [error, setError] = useState<string>();
   const [picked, setPicked] = useState<string[]>([]), [selecting, setSelecting] = useState(false);
-  const [bundles, setBundles] = useState<BundleInfo[]>([]);
   const abort = useRef<AbortController | null>(null);
   const tid = s.team.id;
   const canParties = s.can("parties", "view");
@@ -68,14 +67,13 @@ export default function Products() {
   }, [tid, dq, categoryId, price, stockLevel, sort, drafts]);
   useEffect(() => { setItems(null); setPicked([]); void run(); return () => abort.current?.abort(); }, [run]);
 
-  useEffect(() => { if (s.can("stock", "view")) void stock.bundles(tid).then((b) => setBundles(b.filter((x) => !x.archived)), () => undefined); }, [tid, s]);
-  const shownBundles = drafts ? [] : bundles.filter((b) => !dq.trim() || `${b.name} ${b.designNo}`.toLowerCase().includes(dq.trim().toLowerCase()));
   const [gone, setGone] = useState<{ ids: string[]; names: string; forever: boolean } | null>(null), [busy, setBusy] = useState(false);
   const canDelete = s.can("products", "delete"), canEdit = s.can("products", "edit");
   const menu = (p: ProductListItem) => [
     { label: "View", href: `/app/products/${p.id}` },
     ...(canEdit && !drafts ? [{ label: "Edit", href: `/app/products/${p.id}` }] : []),
     ...(s.can("products", "create") && !drafts ? [{ label: "Duplicate", href: `/app/products/new?copy=${p.id}` }, { label: "Print labels", href: "/app/barcode-labels" }] : []),
+    ...(s.can("stock", "create") && !drafts ? [{ label: "Adjust stock", href: `/app/stock?q=${encodeURIComponent(p.designNo)}` }] : []),
     ...(drafts && canEdit ? [{ label: "Restore", onClick: () => void restore(p) }] : []),
     ...(canDelete ? [{ label: drafts ? "Delete for good" : "Delete", danger: true, onClick: () => setGone({ ids: [p.id], names: p.name, forever: drafts }) }] : []),
   ];
@@ -164,19 +162,6 @@ export default function Products() {
           ))}
         </Tbl>
       )}
-      {shownBundles.length > 0 && (
-        <section aria-label="Bundles" className="stack" style={{ gap: 10 }}>
-          <div className="sl-bar" style={{ justifyContent: "space-between" }}><strong>Bundles</strong><Link className="btn ghost" href="/app/bundles">Open bundles</Link></div>
-          <div className="pcg">
-            {shownBundles.map((b) => { const per = b.items.reduce((a, i) => a + i.qty, 0); const made = b.onHand.reduce((a, o) => a + o.qty, 0); return (
-              <Link key={b.id} href="/app/bundles" className="pcd"><div className="im"><Photo src={b.thumbUrl} lqip={b.lqip} alt="" ratio="3 / 2" /></div><div className="pb">
-                <strong>{b.name}</strong>
-                <span className="cd">{b.designNo} · {per} per bundle</span>
-                <span className="cd">{b.items.map((i) => `${bundlePart(b, i)} × ${i.qty}`).join(" · ")}</span>
-                <div className="pr"><span className="pq">{made > 0 ? `${made} made` : "None made yet"}</span></div>
-              </div></Link>); })}
-          </div>
-        </section>)}
       {gone && <Modal title={gone.forever ? "Delete for good?" : "Delete this product?"} onClose={() => setGone(null)} footer={<><Btn kind="secondary" onClick={() => setGone(null)}>Keep {gone.ids.length === 1 ? "it" : "them"}</Btn><Btn kind="danger" busy={busy} onClick={() => void confirmDelete()}>{gone.forever ? "Delete for good" : "Delete"}</Btn></>}>
         <p style={{ margin: 0 }}>{gone.forever ? `${gone.names} will be removed for good, with all its colors and sizes. This cannot be undone.` : `${gone.names} moves to Drafts. It disappears from lists, sales and scanning, and you can restore it any time from Products, Drafts.`}</p>
       </Modal>}

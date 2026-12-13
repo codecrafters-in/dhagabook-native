@@ -23,7 +23,7 @@ export default function Quotations() {
     tabs: [{ id: "all", label: "All" }, { id: "open", label: "Open", f: { state: "open" } }, { id: "won", label: "Won", f: { state: "won" } }, { id: "expired", label: "Expired", f: { state: "expired" } }],
     head: [{ label: "Quote" }, { label: "Date" }, { label: "Customer" }, { label: "Valid till" }, { label: "Amount", right: true }, { label: "Status" }],
     csv: ["Quote", "Date", "Customer", "Valid till", "Amount", "Status"], csvRow: (d) => [d.number, d.date, d.partyName, d.validTill ?? "", d.total, quoteState(d)[1]],
-    cells: (d) => { const [t, l] = quoteState(d); return <><td><Link className="num" href={`/app/quotations/${d.id}`}>{d.number}</Link></td><td>{fmtDay(d.date)}</td><td>{d.partyName}</td><td>{fmtDay(d.validTill)}</td><td className="r">{rs(d.total)}</td><td><span className={`pill ${t}`}>{l}</span></td></>; },
+    cells: (d) => { const [t, l] = quoteState(d); return <><td><Link className="num" href={`/app/quotations/${d.id}`}>{d.number}</Link></td><td>{fmtDay(d.date)}</td><td><Link href={`/app/parties/${d.partyId}`}>{d.partyName}</Link></td><td>{fmtDay(d.validTill)}</td><td className="r">{rs(d.total)}</td><td><span className={`pill ${t}`}>{l}</span></td></>; },
     kpis: err ? <p className="err" role="alert">{err}</p> : undefined,
   };
   return (

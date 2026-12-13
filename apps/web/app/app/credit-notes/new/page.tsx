@@ -19,7 +19,7 @@ function Inner() {
   const [found, setFound] = useState<SalesDocItem[]>([]);
   const [inv, setInv] = useState<SalesDoc | null>(null);
   const [back, setBack] = useState<Record<string, number>>({});
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState(""), [ctype, setCtype] = useState<"return" | "rate_difference" | "discount" | "debit">("return"), [amt, setAmt] = useState("");
   const [restock, setRestock] = useState(true);
   const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]); const [godownId, setGodown] = useState("");
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
@@ -33,19 +33,20 @@ function Inner() {
   const value = lines.reduce((a, { l }) => a + (back[l.variantId] ?? 0) * (l.taxable / l.qty), 0);
   const taxv = lines.reduce((a, { l }) => a + (back[l.variantId] ?? 0) * (l.tax / l.qty), 0);
   const returnAll = () => setBack(Object.fromEntries(lines.filter((x) => x.left > 0).map(({ l, left }) => [l.variantId, left])));
-  const missing = !picked ? "Enter how much came back." : reason.trim().length < 3 ? "Write the reason for the return." : "";
+  const missing = ctype !== "return" ? (!(Number(amt) > 0) ? "Enter the amount to credit." : reason.trim().length < 3 ? "Write the reason." : "") : !picked ? "Enter how much came back." : reason.trim().length < 3 ? "Write the reason for the return." : "";
   const [tried, setTried] = useState(false);
   async function save(e: React.FormEvent) {
     e.preventDefault(); if (!inv) return;
     if (missing) { setTried(true); return; } setBusy(true); setErr(undefined);
     try {
+      if (ctype !== "return") { const d = await sales.valueNote(s.team.id, inv.id, { type: ctype, amount: Number(amt), reason }, key.current); r.push(ctype === "debit" ? `/app/invoices/${d.id}` : `/app/credit-notes/${d.id}`); return; }
       const d = await sales.creditNote(s.team.id, inv.id, { reason, godownId: restock ? godownId : null, lines: Object.entries(back).filter(([, n]) => n > 0).map(([variantId, qty]) => ({ variantId, qty })) }, key.current);
       r.push(`/app/credit-notes/${d.id}`);
     } catch (x) { setErr(x instanceof ApiError ? x.message : "Could not reach the server. Press Save again: it will not make a second credit note."); setBusy(false); }
   }
   return (
     <>
-      <PageHead title="New credit note" sub="Goods returned by a customer" crumbs={[{ label: "Credit notes", href: "/app/credit-notes" }, { label: "New" }]} />
+      <PageHead title="New credit note" sub="Goods returned, a rate difference or a discount" crumbs={[{ label: "Credit notes", href: "/app/credit-notes" }, { label: "New" }]} />
       {err && <p className="err" role="alert">{err}</p>}
       <form onSubmit={(e) => void save(e)} className="stack">
         <Card title="Against which invoice">
@@ -53,7 +54,14 @@ function Inner() {
             <div className="sl-pick"><Input label="Invoice number or customer" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
               {found.length > 0 && <ul className="res" role="listbox" aria-label="Invoices">{found.map((x) => <li key={x.id} role="option" aria-selected={false} onClick={() => void sales.get(s.team.id, x.id).then(setInv)}><span>{x.number} · {x.partyName}</span><small>{fmtDay(x.date)} · {rs(x.total)}</small></li>)}</ul>}</div>)}
         </Card>
-        {inv && (
+        {inv && <Card title="What is this credit for"><Sel label="Credit for" value={ctype} onChange={(e) => setCtype(e.target.value as typeof ctype)}><option value="return">Goods returned</option><option value="rate_difference">Rate difference (price was too high)</option><option value="discount">Discount given after billing</option><option value="debit">Debit note: customer owes more (price rise, extra charge)</option></Sel></Card>}
+        {inv && ctype !== "return" && (
+          <Card title={ctype === "debit" ? "Amount to charge" : "Amount to credit"}>
+            <div className="fgrid"><Input label="Amount before GST" type="number" min={0} step="any" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} hint="GST is added at the invoice's own rates" /><Input label="Reason" required minLength={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} hint="For example: Rate was Rs 90, billed at Rs 100" /></div>
+            <div className="sl-bar" style={{ justifyContent: "flex-end" }}><Btn type="submit" busy={busy}>Save credit note</Btn></div>
+            {tried && missing && <p className="err" role="alert">{missing}</p>}
+          </Card>)}
+        {inv && ctype === "return" && (
           <Card title="Items returned" action={<Btn kind="ghost" onClick={returnAll}>Return all</Btn>}>
             <ScanCount lines={lines.filter((x) => x.left > 0).map(({ l, left }) => ({ variantId: l.variantId, sku: l.sku, name: l.name, sub: [l.colour, l.size].filter(Boolean).join(" · "), max: left }))} counts={back} onCount={(v, n) => setBack({ ...back, [v]: n })} noun="invoice" label="Scan returned piece" noTable />
             <Tbl min={520} head={[{ label: "Item" }, { label: `Sold${un(inv)}`, right: true }, { label: "Already returned", right: true }, { label: `Returned now${un(inv)}`, right: true }]}>

@@ -13,6 +13,7 @@ import type { Ctx } from "../sales/sales.service";
 
 const uuid = new ParseUUIDPipe();
 const today = () => istToday();
+const AdvanceSchema = z.object({ amount: z.number().positive().max(10_000_000), accountId: z.string().uuid(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), note: z.string().trim().max(150).default("") });
 const Decision = z.object({ status: z.enum(["approved", "rejected", "cancelled", "pending"]) });
 const ctx = (r: AuthedRequest): Ctx => ({ userId: r.auth.userId, teamId: r.auth.teamId!, ch: !!r.auth.ch, chManager: !!r.auth.chManager });
 const LeaveEdit = z.object({ type: z.enum(["casual", "sick", "earned", "unpaid"]).optional(), fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), reason: z.string().max(200).optional() });
@@ -31,6 +32,9 @@ export class HrController {
 
   @TenantResource() @Can("team", "create") @Put("employees/:empId/login") @HttpCode(204) async setLogin(@Req() r: AuthedRequest, @Param("empId", uuid) id: string, @Body() b: unknown) { await must(this.db, "employees", id); const x = parse(EmployeeLoginSchema, b); await this.s.setLogin(r.auth.teamId!, id, x.email, x.password); }
   @TenantResource() @Can("team", "create") @Delete("employees/:empId/login") @HttpCode(204) async removeLogin(@Param("empId", uuid) id: string) { await must(this.db, "employees", id); await this.s.removeLogin(id); }
+  @TenantResource() @Can("hr", "view") @Get("employees/:empId/advances") async advances(@Param("empId", uuid) id: string) { await must(this.db, "employees", id); return this.s.advances(id); }
+  @TenantResource() @Can("hr", "edit") @Post("employees/:empId/advances") @HttpCode(200) async giveAdvance(@Req() r: AuthedRequest, @Param("empId", uuid) id: string, @Body() b: unknown) { await must(this.db, "employees", id); await this.s.giveAdvance(ctx(r), id, parse(AdvanceSchema, b)); return this.s.advances(id); }
+  @TenantResource() @Can("hr", "edit") @Delete("advances/:advId") async undoAdvance(@Req() r: AuthedRequest, @Param("advId", uuid) id: string) { await this.s.undoAdvance(ctx(r), id); return { ok: true }; }
   @TenantResource() @Can("hr", "view") @Get("employees/:empId/attendance-log") async empLog(@Param("empId", uuid) id: string, @Query("month") m?: string) { await must(this.db, "employees", id); return this.s.employeeLog(id, monthOf(m)); }
   @TenantResource() @Can("team", "create") @Put("employees/:empId/pin") @HttpCode(204) async setPin(@Param("empId", uuid) id: string, @Body() b: unknown) { await must(this.db, "employees", id); await this.s.setPin(id, parse(PinSchema, b).pin); }
   @TenantResource() @Can("team", "create") @Get("punch-link") link() { return this.s.getLink(); }
