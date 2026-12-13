@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import type { LedgerTotals } from "@dhagabook/shared";
 import { ApiError, reports } from "../../../lib/api";
-import { Btn, Card, PageHead, Sel, SkelBlock } from "../../../components/ds";
+import { Card, PageHead, Sel, SkelBlock } from "../../../components/ds";
 import { rs } from "../../../components/sales-bits";
 import { useSession } from "../../session";
 
@@ -32,9 +32,7 @@ export default function TrialBalancePage() {
   );
   return (
     <>
-      <PageHead title="Trial balance and balance sheet" sub="Where the books stand today, from what is already entered" crumbs={[{ href: "/app/reports", label: "Reports" }, { label: "Trial balance" }]}>
-        <Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn>
-      </PageHead>
+      <PageHead title="Trial balance and balance sheet" sub="Where the books stand today, from what is already entered" crumbs={[{ href: "/app/reports", label: "Reports" }, { label: "Trial balance" }]} more={[{ label: "Print", icon: "print", onClick: () => window.print(), keep: true }]} />
       {s.team.ch && <div className="pr-filters"><Sel aria-label="Book" value={book} onChange={(e) => setBook(e.target.value)}><option value="gst">GST</option><option value="ch">CH</option><option value="both">Both</option></Sel></div>}
       {error && <p className="err" role="alert">{error}</p>}
       {!b && !error && <SkelBlock lines={8} />}

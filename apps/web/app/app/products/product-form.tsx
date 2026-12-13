@@ -233,11 +233,12 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
   return (
     <>
       <PageHead crumbs={[{ href: "/app/products", label: "Products" }, { label: id ? p!.name : "New product" }]} title={id ? p!.name : "Add product"}
-        sub={id ? [p!.designNo, p!.categoryName, `${qtyText(stockTotal, short)} in stock`].filter(Boolean).join(" · ") : "Fill the basics, pick widths and colors, then save"}>
-        {id && <LinkBtn kind="secondary" icon="barcode" href={`/app/barcode-labels?products=${id}`}>Print labels</LinkBtn>}
-        <LinkBtn kind="secondary" href="/app/products">Discard</LinkBtn>
-        {canEdit && !id && <Btn kind="secondary" busy={busy} onClick={() => void save(true)}>Save and add another</Btn>}{canEdit && <Btn busy={busy} onClick={() => void save()}>Save</Btn>}
-      </PageHead>
+        sub={id ? [p!.designNo, p!.categoryName, `${qtyText(stockTotal, short)} in stock`].filter(Boolean).join(" · ") : "Fill the basics, pick widths and colors, then save"} primary={{ label: "Save", icon: "check", onClick: () => void save(), busy, noFab: true, hidden: !canEdit }}
+        more={[
+          { label: "Print labels", icon: "barcode", href: `/app/barcode-labels?products=${id}`, keep: true, hidden: !id },
+          { label: "Discard", href: "/app/products", keep: true },
+          { label: "Save and add another", onClick: () => void save(true), keep: true, hidden: !(canEdit && !id), disabled: busy },
+        ]} />
       {canEdit && <div className="pf-bar"><LinkBtn kind="secondary" href="/app/products">Discard</LinkBtn>{!id && <Btn kind="secondary" busy={busy} onClick={() => void save(true)}>Save and add another</Btn>}<Btn busy={busy} onClick={() => void save()}>Save</Btn></div>}
       <ErrorText>{error}</ErrorText>
       <Notice>{done}</Notice>

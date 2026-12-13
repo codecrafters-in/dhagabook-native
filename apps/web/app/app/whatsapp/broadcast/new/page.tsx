@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { isMetaSample, templateNeedsInput, templateVarCount, type WhatsappAudienceEstimate, type WhatsappTemplate } from "@dhagabook/shared";
 import { whatsapp } from "../../../../lib/api";
-import { Btn, Card, LinkBtn, PageHead, SkelBlock } from "../../../../components/ds";
+import { Btn, Card, PageHead, SkelBlock } from "../../../../components/ds";
 import { TemplatePreview } from "../../../../components/wa-preview";
 import { useSession } from "../../../session";
 
@@ -32,7 +32,7 @@ export default function NewBroadcast() {
   }
   return (
     <>
-      <PageHead crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }, { href: "/app/whatsapp/broadcast", label: "Broadcasts" }, { label: "New" }]} title="New broadcast" sub="Step 1: what to send and to whom. Step 2: review, then send or schedule."><LinkBtn kind="secondary" href="/app/whatsapp/broadcast">Cancel</LinkBtn></PageHead>
+      <PageHead crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }, { href: "/app/whatsapp/broadcast", label: "Broadcasts" }, { label: "New" }]} title="New broadcast" sub="Step 1: what to send and to whom. Step 2: review, then send or schedule." more={[{ label: "Cancel", href: "/app/whatsapp/broadcast", keep: true }]} />
       {!tpls ? <SkelBlock lines={6} /> : (
         <div className="wa-tform">
           <div style={{ display: "grid", gap: 16 }}>

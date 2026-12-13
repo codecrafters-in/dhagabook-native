@@ -1,12 +1,11 @@
 "use client";
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import type { AccountBalance } from "@dhagabook/shared";
 import { Attachments } from "../../../components/attachments";
 import { PunchImg } from "../../../components/punch-photo";
 import { payments } from "../../../lib/api";
-import { Btn, Card, Empty, Input, Kpi, ListSkel, PageHead, Sel, Tbl } from "../../../components/ds";
+import { Btn, Card, Empty, Input, Kpi, ListSkel, PageHead, Sel, Tbl, ListToolbar } from "../../../components/ds";
 import { hr } from "../../../lib/ext-api";
 import { useSession } from "../../session";
 import { AttendanceCalendar } from "../../_ext/calendar";
@@ -103,11 +102,8 @@ export default function EmployeeDetail() {
   const remove = async () => { setErr(undefined); try { await hr.removeLogin(s.team.id, id); await reload(); } catch (e) { setErr(errMsg(e)); } };
   return (
     <>
-      <PageHead title={d?.employee.name ?? "Employee"} sub={`Attendance for ${monthName(month)}`}>
-        {s.can("hr", "edit") && <Link href={`/app/employees?edit=${id}`} className="btn secondary">Edit details</Link>}
-        <Link href="/app/employees" className="btn secondary">All employees</Link>
-        <MonthPick value={month} onChange={setMonth} />
-      </PageHead>
+      <PageHead title={d?.employee.name ?? "Employee"} sub={`Attendance for ${monthName(month)}`} more={[{ label: "Edit details", href: `/app/employees?edit=${id}`, keep: true, hidden: !s.can("hr", "edit") }, { label: "All employees", href: "/app/employees" }]} />
+      <ListToolbar><MonthPick value={month} onChange={setMonth} /></ListToolbar>
       <Err>{error ?? err}</Err>
       {d && (
         <>

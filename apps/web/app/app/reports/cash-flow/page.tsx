@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { CashFlow, CashFlowLine } from "@dhagabook/shared";
 import { ApiError, reports } from "../../../lib/api";
 import { useReportPeriod } from "../../../components/report-period";
-import { Btn, Card, PageHead, Sel, SkelBlock } from "../../../components/ds";
+import { Card, PageHead, Sel, SkelBlock } from "../../../components/ds";
 import { rs } from "../../../components/sales-bits";
 import { longDate } from "../../parties/_c/fmt";
 import { useSession } from "../../session";
@@ -24,9 +24,7 @@ export default function CashFlowPage() {
   const tie = c && c.ledgerBalance !== null ? Math.abs(c.ledgerBalance - c.closing) < 0.005 : null;
   return (
     <>
-      <PageHead title="Cash flow" sub="Cash and bank in and out, for the period you choose" crumbs={[{ href: "/app/reports", label: "Reports" }, { label: "Cash flow" }]}>
-        <Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn>
-      </PageHead>
+      <PageHead title="Cash flow" sub="Cash and bank in and out, for the period you choose" crumbs={[{ href: "/app/reports", label: "Reports" }, { label: "Cash flow" }]} more={[{ label: "Print", icon: "print", onClick: () => window.print(), keep: true }]} />
       <div className="pr-filters">
         {period.picker}
         {s.team.ch && <Sel aria-label="Book" value={book} onChange={(e) => setBook(e.target.value)}><option value="gst">GST</option><option value="ch">CH</option><option value="both">Both</option></Sel>}

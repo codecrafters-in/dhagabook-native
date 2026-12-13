@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { AccountBalance } from "@dhagabook/shared";
 import Link from "next/link";
 import { parties, payments, sales } from "../../../lib/api";
-import { Btn, Card, Chip, Empty, Input, Kpi, LinkBtn, PageHead, Sel, TabsBar, Tbl, ListSkel } from "../../../components/ds";
+import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, Sel, TabsBar, Tbl, ListSkel } from "../../../components/ds";
 import { RuleTable } from "./rule-builder";
 import { commission } from "../../../lib/commission-api";
 import { rupee, longDate } from "../../parties/_c/fmt";
@@ -22,10 +22,8 @@ export function AgentView({ id }: { id: string }) {
   useEffect(() => { if (wantPay && a && a.due > 0) setPay(true); }, [wantPay, a]);
   return (
     <>
-      <PageHead title={a?.name ?? "Agent"} sub={a ? [a.city, a.phone].filter(Boolean).join(" · ") || "Commission agent" : ""} crumbs={[{ href: "/app/agents", label: "Agents" }, { label: a?.name ?? "Agent" }]}>
-        {s.can("parties", "edit") && <LinkBtn kind="secondary" icon="edit" href={`/app/parties/${id}/edit`}>Edit</LinkBtn>}
-        {s.can("payments", "create") && a && <Btn icon="plus" onClick={() => setPay(true)} disabled={a.due <= 0}>Record payout</Btn>}
-      </PageHead>
+      <PageHead title={a?.name ?? "Agent"} sub={a ? [a.city, a.phone].filter(Boolean).join(" · ") || "Commission agent" : ""} crumbs={[{ href: "/app/agents", label: "Agents" }, { label: a?.name ?? "Agent" }]} primary={s.can("payments", "create") && a ? { label: "Record payout", onClick: () => setPay(true), disabled: a.due <= 0, inline: true } : undefined}
+        more={[{ label: "Edit", icon: "edit", href: `/app/parties/${id}/edit`, keep: true, hidden: !s.can("parties", "edit") }]} />
       <Err>{error}</Err>
       {a && <>
         <div className="ag-stats">

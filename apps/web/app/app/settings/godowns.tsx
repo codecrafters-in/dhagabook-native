@@ -15,9 +15,7 @@ export function Godowns() {
   const rupees = (n: number) => `₹${inr(n).replace(/\.00$/, "")}`;
   return (
     <>
-      <PageHead title="Godowns and shops" sub="Places where you keep stock" crumbs={[{ href: "/app/settings", label: "Settings" }]}>
-        {m.canCreate && <Btn icon="plus" onClick={() => setOpen(true)}>Add godown</Btn>}
-      </PageHead>
+      <PageHead title="Godowns and shops" sub="Places where you keep stock" crumbs={[{ href: "/app/settings", label: "Settings" }]} primary={{ label: "Add godown", onClick: () => setOpen(true), hidden: !m.canCreate }} />
       {m.error && <p className="set-err" role="alert">{m.error}</p>}
       <Card>
         <Tbl head={[{ label: "Name" }, { label: "Type" }, { label: "City" }, { label: "In charge" }, { label: "Stock value" }, { label: "Status" }, { label: "" }]} min={720}>

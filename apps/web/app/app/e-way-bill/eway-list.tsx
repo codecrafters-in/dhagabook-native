@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { EWAY_NOTE, EWAY_STAGES, type SalesDocItem } from "@dhagabook/shared";
-import { Btn, Card, Chip, Empty, Kpi, PageHead, SearchBox, SkelRows, TabsBar, Tbl } from "../../components/ds";
+import { Btn, Card, Chip, Empty, Kpi, PageHead, ListToolbar, SkelRows, TabsBar, Tbl, SearchBox } from "../../components/ds";
 import { gst } from "../../lib/ext-api";
 import { sales } from "../../lib/api";
 import { useSession } from "../session";
@@ -58,10 +58,7 @@ export function EWayList() {
         <Kpi tone="orange" label="Ending today" value={data?.endingToday ?? 0} note="open the bill to extend" />
       </div>
       <TabsBar items={[{ id: "all", label: "All" }, { id: "Pending", label: "Pending" }, { id: "Generated", label: "Generated" }, { id: "Cancelled", label: "Cancelled" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      <div className="xt-bar">
-        <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search bill, invoice or vehicle" /></div>
-        <ExportPrint onExport={() => exportRows("e-way-bills.csv", ["E-way bill", "Invoice", "Customer", "Status", "Valid upto", "Vehicle"], shown.map((r) => [r.billNo, r.invoice, r.party, EWAY_STAGES[r.status], stamp(r.validTill), r.vehicleNo]))} />
-      </div>
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search bill, invoice or vehicle" }} actions={<ExportPrint onExport={() => exportRows("e-way-bills.csv", ["E-way bill", "Invoice", "Customer", "Status", "Valid upto", "Vehicle"], shown.map((r) => [r.billNo, r.invoice, r.party, EWAY_STAGES[r.status], stamp(r.validTill), r.vehicleNo]))} />} />
       {picking && <InvoicePicker taken={new Set(rows.map((r) => r.docId))} limit={ewayLimit} onClose={() => setPicking(false)} />}
       {shown.length === 0 ? <Card><Empty>No e-way bills here yet. <Btn kind="secondary" onClick={() => setPicking(true)}>New e-way bill</Btn> or <Link href="/app/invoices">open your invoices</Link>.</Empty></Card> : (
         <Tbl cards min={900} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "E-way bill" }, { label: "Invoice" }, { label: "Customer" }, { label: "Invoice value", right: true }, { label: "Status" }, { label: "Valid upto" }, { label: "Vehicle" }, { label: <span className="sr">Actions</span>, w: 56 }]}>

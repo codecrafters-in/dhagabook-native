@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { ProfitLoss } from "@dhagabook/shared";
 import { ApiError, reports } from "../../../lib/api";
 import { useReportPeriod } from "../../../components/report-period";
-import { Btn, Card, Kpi, PageHead, Sel, SkelBlock } from "../../../components/ds";
+import { Card, Kpi, PageHead, Sel, SkelBlock } from "../../../components/ds";
 import { rs } from "../../../components/sales-bits";
 import { RSheet } from "../../../components/rsheet";
 import { longDate } from "../../parties/_c/fmt";
@@ -17,10 +17,7 @@ export default function ProfitLossPage() {
   useEffect(() => { setP(null); if (!period.ready) return; const [f, t] = period.range; void reports.profitLoss(s.team.id, f, t, book).then((r) => { setP(r); setError(undefined); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load the report.")); }, [s.team.id, period.range[0], period.range[1], period.ready, book]);
   return (
     <>
-      <PageHead title="Profit and loss" sub="Sales less what the goods cost, less expenses" crumbs={[{ href: "/app/reports", label: "Reports" }, { label: "Profit and loss" }]}>
-        {p && <Btn kind="secondary" icon="download" onClick={() => downloadCsv(`profit-loss-${p.from}-to-${p.to}.csv`, [["Particulars", "Amount"], ["Sales (before GST)", String(p.sales)], ["Cost of goods sold", String(-p.cogs)], ["Gross profit", String(p.grossProfit)], ...p.expenses.map((e) => [e.category, String(-e.amount)]), ["Total expenses", String(-p.expensesTotal)], [p.net >= 0 ? "Net profit" : "Net loss", String(p.net)]])}>Export</Btn>}
-        <Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn>
-      </PageHead>
+      <PageHead title="Profit and loss" sub="Sales less what the goods cost, less expenses" crumbs={[{ href: "/app/reports", label: "Reports" }, { label: "Profit and loss" }]} more={[{ label: "Export to CSV", icon: "download", keep: true, onClick: () => p && downloadCsv(`profit-loss-${p.from}-to-${p.to}.csv`, [["Particulars", "Amount"], ["Sales (before GST)", String(p.sales)], ["Cost of goods sold", String(-p.cogs)], ["Gross profit", String(p.grossProfit)], ...p.expenses.map((e) => [e.category, String(-e.amount)]), ["Total expenses", String(-p.expensesTotal)], [p.net >= 0 ? "Net profit" : "Net loss", String(p.net)]]), hidden: !(p) }, { label: "Print", icon: "print", onClick: () => window.print(), keep: true }]} />
       <div className="pr-filters">
         {period.picker}
         {s.team.ch && <Sel aria-label="Book" value={book} onChange={(e) => setBook(e.target.value)}><option value="gst">GST</option><option value="ch">CH</option><option value="both">Both</option></Sel>}

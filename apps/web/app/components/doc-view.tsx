@@ -287,14 +287,15 @@ function Inner({ kind }: { kind: DocKind }) {
 
   return (
     <>
-      <PageHead title={d.number} sub={sub} crumbs={[{ label: many, href: base }, { label: d.number }]}>
-        {edit && s.can("sales", "edit") && <LinkBtn kind="secondary" href={`${base}/new?edit=${d.id}`}>Edit</LinkBtn>}
-        <LinkBtn kind="secondary" href={`${base}/${d.id}/print?auto=1`}>Print</LinkBtn>
-        {(d.kind === "invoice" || d.kind === "quotation") && s.can("sales", "create") && <LinkBtn kind="secondary" href={`${base}/new?from=${d.id}`}>Duplicate</LinkBtn>}
-        <Btn kind="secondary" busy={pdfBusy} onClick={() => void downloadPdf()}>Download PDF</Btn>
-        {live && <Btn onClick={() => setShare(true)}>Share</Btn>}
-        {live && !(d.kind === "order" && invId) && s.can(bill || d.kind === "debit_note" ? "purchase" : "sales", "delete") && <details className="dv-more dv-phone-only"><summary className="btn secondary" aria-label="More actions">More</summary><div className="dv-more-pop"><button type="button" className="sl-danger" onClick={() => setCancel(true)}>Cancel {one.toLowerCase()}</button></div></details>}
-      </PageHead>
+      <PageHead title={d.number} sub={sub} crumbs={[{ label: many, href: base }, { label: d.number }]}
+        primary={{ label: "Share", icon: "share", onClick: () => setShare(true), inline: true, hidden: !live }}
+        more={[
+          { label: "Edit", href: `${base}/new?edit=${d.id}`, keep: true, hidden: !(edit && s.can("sales", "edit")) },
+          { label: "Print", icon: "print", href: `${base}/${d.id}/print?auto=1`, keep: true },
+          { label: "Duplicate", href: `${base}/new?from=${d.id}`, hidden: !((d.kind === "invoice" || d.kind === "quotation") && s.can("sales", "create")) },
+          { label: pdfBusy ? "Please wait…" : "Download PDF", icon: "download", onClick: () => void downloadPdf(), keep: true, disabled: pdfBusy },
+          { label: `Cancel ${one.toLowerCase()}`, danger: true, phone: true, onClick: () => setCancel(true), hidden: !(live && !(d.kind === "order" && invId) && s.can(bill || d.kind === "debit_note" ? "purchase" : "sales", "delete")) },
+        ]} />
       {live && s.can("sales", "create") && ((d.kind === "quotation" && d.status === "draft") || (d.kind === "order" && d.status === "confirmed")) && <div className="dv-sticky">
         {d.kind === "quotation" ? <Btn block busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and invoice</Btn> : <Btn block busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Invoice and deliver</Btn>}
       </div>}

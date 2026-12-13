@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { Btn, Card, Chip, PageHead } from "../../../components/ds";
+import { Card, Chip, PageHead } from "../../../components/ds";
 import { ApiError, challans } from "../../../lib/api";
 import { useSession } from "../../session";
 import { Err, dmy, useLoad } from "../../_ext/ui";
@@ -15,10 +15,7 @@ export default function ChallanView() {
   const cancel = async () => { if (!window.confirm(`Cancel challan ${c.number}?`)) return; try { await challans.cancel(s.team.id, c.id); await reload(); } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not cancel."); } };
   return (
     <>
-      <PageHead title={`Delivery challan ${c.number}`} sub={`${dmy(c.date)}${c.status === "cancelled" ? " · Cancelled" : ""}`} crumbs={[{ href: "/app/challans", label: "Delivery challans" }]}>
-        <Btn kind="secondary" onClick={() => window.print()}>Print</Btn>
-        {c.status === "open" && s.can("sales", "delete") && <Btn kind="danger" onClick={() => void cancel()}>Cancel challan</Btn>}
-      </PageHead>
+      <PageHead title={`Delivery challan ${c.number}`} sub={`${dmy(c.date)}${c.status === "cancelled" ? " · Cancelled" : ""}`} crumbs={[{ href: "/app/challans", label: "Delivery challans" }]} more={[{ label: "Print", icon: "print", onClick: () => window.print(), keep: true }, { label: "Cancel challan", danger: true, onClick: () => void cancel(), hidden: !(c.status === "open" && s.can("sales", "delete")) }]} />
       <Err>{error ?? err}</Err>
       <Card>
         <p style={{ marginTop: 0 }}><strong>Deliver to</strong><br /><Link href={`/app/parties/${c.partyId}`}>{c.partyName}</Link>{(c.partyDelivery || c.partyAddress) && <><br />{c.partyDelivery || c.partyAddress}</>}{c.partyDelivery && <><br /><small className="muted">Ship-to address from the party. Billing: {c.partyAddress}</small></>}{c.partyGstin && <><br />GSTIN {c.partyGstin}</>}</p>

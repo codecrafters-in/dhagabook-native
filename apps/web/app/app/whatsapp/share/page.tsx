@@ -6,7 +6,7 @@ import { designCaption, whatsappNumber, type ProductListItem } from "@dhagabook/
 import { catalog, imgSrc, whatsapp } from "../../../lib/api";
 import { rs } from "../../../lib/catalog";
 import { catalogPdf } from "../../../lib/pdf";
-import { Btn, Card, Empty, LinkBtn, PageHead, SkelBlock } from "../../../components/ds";
+import { Btn, Card, Empty, PageHead, SkelBlock } from "../../../components/ds";
 import { PartyPicker } from "../../../components/party-picker";
 import { useSession } from "../../session";
 
@@ -51,7 +51,7 @@ function Share() {
 
   return (
     <>
-      <PageHead title="Share designs" sub="Send photos with price, or a catalogue PDF, to a customer"><LinkBtn kind="secondary" href="/app/whatsapp/chats">Chats</LinkBtn></PageHead>
+      <PageHead title="Share designs" sub="Send photos with price, or a catalogue PDF, to a customer" more={[{ label: "Chats", href: "/app/whatsapp/chats", keep: true }]} />
       <div className="wa-share">
         <Card title="1. Pick designs">
           <div className="wa-sbar"><input className="ch-search" type="search" placeholder="Search design number or name" aria-label="Search designs" value={q} onChange={(e) => setQ(e.target.value)} /><span className="hint" aria-live="polite">{pick.length} of {MAX} picked</span></div>

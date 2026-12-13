@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { StockByCategory } from "@dhagabook/shared";
 import { ApiError, api, reports } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
-import { Btn, Card, Empty, Ico, PageHead, Sel, Tbl, ListSkel } from "../../../components/ds";
+import { Card, Empty, Ico, PageHead, Sel, Tbl, ListSkel } from "../../../components/ds";
 import { longDate, rupee } from "../../parties/_c/fmt";
 import { useSession } from "../../session";
 import { todayIso } from "../../../lib/dates";
@@ -25,10 +25,7 @@ export default function ReportStock() {
   const days = one && sum("sold30") > 0 ? Math.round((sum("onHand") / sum("sold30")) * 30) : null;
   return (
     <>
-      <PageHead title="Stock summary" sub="On hand, value and movement by category" crumbs={[{ href: "/app/reports", label: "Reports" }, { label: "Stock summary" }]}>
-        <Btn kind="secondary" icon="download" disabled={!rows?.length} onClick={() => rows && downloadCsv("stock-summary.csv", [["Category", `On hand${suf}`, "Value", `Sold last 30 days${suf}`, "Days of stock"], ...rows.map((r) => [r.category, r.onHand, r.value, r.sold30, r.days ?? ""])])}>Export</Btn>
-        <Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn>
-      </PageHead>
+      <PageHead title="Stock summary" sub="On hand, value and movement by category" crumbs={[{ href: "/app/reports", label: "Reports" }, { label: "Stock summary" }]} more={[{ label: "Export to CSV", icon: "download", keep: true, onClick: () => rows && downloadCsv("stock-summary.csv", [["Category", `On hand${suf}`, "Value", `Sold last 30 days${suf}`, "Days of stock"], ...rows.map((r) => [r.category, r.onHand, r.value, r.sold30, r.days ?? ""])]), disabled: !rows?.length }, { label: "Print", icon: "print", onClick: () => window.print(), keep: true }]} />
       <div className="pr-filters">
         <span className="tbtn"><Ico n="calendar" size={18} />As on {longDate(todayIso())}</span>
         <Sel aria-label="All godowns" value={g} onChange={(e) => setG(e.target.value)}><option value="">All godowns</option>{gs.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel>

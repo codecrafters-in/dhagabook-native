@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { StockPill } from "../../components/stock-quick";
 import { bundlePart, type BundleInfo, type MasterItem, type ProductDetail, type RollRow } from "@dhagabook/shared";
 import { ApiError, catalog, settings, stock } from "../../lib/api";
-import { Btn, Chip, Empty, Ico, Input, PageHead, SearchBox, Sel, Seg, TabsBar, Tbl, SkelRows, SkelBlock } from "../../components/ds";
+import { Btn, Chip, Empty, Ico, Input, PageHead, Sel, Seg, TabsBar, Tbl, SkelRows, SkelBlock, ListToolbar, exportItems } from "../../components/ds";
 import { Photo } from "../../components/photo";
 import { Drop, Modal, ModalActions, Pick, RowMenu, downloadCsv, qty } from "../../components/acct-ui";
 import { useSession } from "../session";
@@ -148,23 +148,17 @@ export default function Bundles() {
   return (
     <>
       <PageHead title="Bundles and rolls" sub="Every roll (thaan) and lot with its own label" primary={{ label: "Make bundle", icon: "layers", onClick: () => setMake(true), hidden: !create }}
-        more={[{ label: "Print labels", icon: "barcode", href: "/app/barcode-labels", keep: true }, { label: tab === "roll" ? "Add roll" : "Add cut piece", icon: "plus", onClick: () => setAddRoll(true), keep: true, hidden: !create || tab === "bundle" }]} />
+        more={[{ label: "Print labels", icon: "barcode", href: "/app/barcode-labels", keep: true }, { label: tab === "roll" ? "Add roll" : "Add cut piece", icon: "plus", onClick: () => setAddRoll(true), keep: true, hidden: !create || tab === "bundle" }, { label: selecting ? "Done selecting" : "Select", onClick: () => { setSelecting(!selecting); setSel([]); }, hidden: !(canDel && view === "grid" && shownBundles.length > 0) }, ...exportItems(exportCsv)]} />
       <TabsBar items={[{ id: "bundle", label: "Bundles" }, { id: "roll", label: "Rolls" }, { id: "cut", label: "Cut pieces" }]} value={tab} onChange={(v) => { setTab(v as Tab); setPf(""); }} />
       {done && <p className="ok" role="status">{done}</p>}
       {error && <p className="err" role="alert">{error}</p>}
-      <div className="stk-bar">
-        <div>
-          <SearchBox value={q} onChange={setQ} placeholder="Search roll or product" />
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search roll or product" }} active={(gf ? 1 : 0) + (pf ? 1 : 0) + (free ? 1 : 0)} onClear={() => { setGf(""); setPf(""); setFree(false); }}
+        filters={<>
           <Drop label="All godowns" value={gf} options={gopts} onChange={setGf} active={!!gf} />
           {tab !== "bundle" && <Drop label="All products" value={pf} options={[{ id: "", label: "All products" }, ...products.map(([id, n]) => ({ id, label: n }))]} onChange={setPf} active={!!pf} />}
           {tab !== "bundle" && <Drop label="Free only" value={free ? "1" : ""} options={[{ id: "", label: "All statuses" }, { id: "1", label: "Free only" }]} onChange={(v) => setFree(v === "1")} active={free} />}
-        </div>
-        <div style={{ marginInlineStart: "auto" }}>
-          {canDel && view === "grid" && shownBundles.length > 0 && <Btn kind="secondary" onClick={() => { setSelecting(!selecting); setSel([]); }}>{selecting ? "Done" : "Select"}</Btn>}
           {tab === "bundle" && <Seg label="View" value={view} onChange={setView} items={[{ id: "grid", label: "Photo grid" }, { id: "list", label: "List" }]} />}
-          <Btn kind="secondary" icon="download" onClick={exportCsv}>Export</Btn>
-        </div>
-      </div>
+        </>} />
       {canDel && (selecting || (view === "list" && picked.length > 0)) && shownBundles.length > 0 && <div className="selbar" role="status"><span><b>{picked.length}</b> selected</span><button type="button" className="lnk" onClick={() => setSel(picked.length === shownBundles.length ? [] : shownBundles.map((b) => b.id))}>{picked.length === shownBundles.length ? "Clear selection" : "Select all"}</button><span className="sp" /><Btn kind="danger" disabled={!picked.length} onClick={() => setGone(picked)}>Delete{picked.length ? ` (${picked.length})` : ""}</Btn></div>}
       {tab === "bundle" && view === "grid" ? (
         !bundles ? <div className="card"><SkelBlock /></div> : shownBundles.length === 0 ? <div className="card"><Empty>No bundles yet.</Empty></div> : (

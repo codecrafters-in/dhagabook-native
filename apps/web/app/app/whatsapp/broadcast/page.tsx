@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { WhatsappBroadcast } from "@dhagabook/shared";
 import { whatsapp } from "../../../lib/api";
-import { Chip, Empty, LinkBtn, PageHead, SkelBlock } from "../../../components/ds";
+import { Chip, Empty, PageHead, SkelBlock } from "../../../components/ds";
 import { fmtDay } from "../../../components/sales-bits";
 import { BC_LABEL, BC_TONE, CountsBar } from "../../../components/wa-broadcast";
 import { useSession } from "../../session";
@@ -14,9 +14,7 @@ export default function Broadcasts() {
   useEffect(() => { void whatsapp.broadcasts(tid).then(setList, () => setList([])); }, [tid]);
   return (
     <>
-      <PageHead crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }, { label: "Broadcasts" }]} title="Broadcasts" sub="Send one message to many customers, and see who got it">
-        <LinkBtn href="/app/whatsapp/broadcast/new">New broadcast</LinkBtn>
-      </PageHead>
+      <PageHead crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }, { label: "Broadcasts" }]} title="Broadcasts" sub="Send one message to many customers, and see who got it" primary={{ label: "New broadcast", href: "/app/whatsapp/broadcast/new" }} />
       {!list ? <SkelBlock lines={5} /> : list.length === 0 ? <Empty>No broadcast yet. Make one to tell your customers about new designs or an offer.</Empty> : (
         <ul className="bc-list" aria-label="Broadcasts">
           {list.map((b) => (

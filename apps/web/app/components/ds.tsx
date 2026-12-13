@@ -12,7 +12,8 @@ export function Ico({ n, size = 20, className, stroke }: { n: IconName; size?: n
 
 /** One entry of a page's "More" menu. `keep` also shows it as a button beside the primary action on desktop (it stays in the menu on phones). */
 export interface MoreItem { label: string; href?: string; onClick?: () => void; danger?: boolean; icon?: IconName; keep?: boolean; phone?: boolean; hidden?: boolean; disabled?: boolean }
-export interface PrimaryAction { label: string; href?: string; onClick?: () => void; icon?: IconName; hidden?: boolean }
+/** `inline` keeps the action a normal button in the head on phones too (detail and form pages); otherwise phones get the round "+". */
+export interface PrimaryAction { label: string; href?: string; onClick?: () => void; icon?: IconName; hidden?: boolean; inline?: boolean; noFab?: boolean; busy?: boolean; disabled?: boolean }
 
 /**
  * A list's own Export / Print buttons (ExportPrint) are hidden on phones; they register here so the page's More menu offers the same two actions.
@@ -72,14 +73,14 @@ export function PageHead({ title, sub, crumbs, children, primary, more }: { titl
         {sub && <span className="sub">{sub}</span>}
       </div>
       {(children || v2) && <div className="ph-a">
-        {children}
         {items.filter((i) => i.keep && !i.phone).map((i) => i.href
           ? <LinkBtn key={i.label} kind="secondary" icon={i.icon} href={i.href} className="hide-sm">{i.label}</LinkBtn>
           : <Btn key={i.label} kind="secondary" icon={i.icon} disabled={i.disabled} className="hide-sm" onClick={i.onClick}>{i.label}</Btn>)}
         <MoreMenu items={items} />
-        {pr && (pr.href ? <LinkBtn icon={pr.icon ?? "plus"} href={pr.href} className="hide-sm">{pr.label}</LinkBtn> : <Btn icon={pr.icon ?? "plus"} className="hide-sm" onClick={pr.onClick}>{pr.label}</Btn>)}
+        {children}
+        {pr && (pr.href ? <LinkBtn icon={pr.icon ?? "plus"} href={pr.href} className={pr.inline ? "ph-pri" : "hide-sm"}>{pr.label}</LinkBtn> : <Btn icon={pr.icon ?? "plus"} busy={pr.busy} disabled={pr.disabled} className={pr.inline ? "ph-pri" : "hide-sm"} onClick={pr.onClick}>{pr.label}</Btn>)}
       </div>}
-      {pr && <Fab href={pr.href} onClick={pr.onClick} label={pr.label} />}
+      {pr && !pr.inline && !pr.noFab && <Fab href={pr.href} onClick={pr.onClick} label={pr.label} />}
     </div>
   );
 }

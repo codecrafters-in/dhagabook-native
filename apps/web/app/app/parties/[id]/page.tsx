@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { GST_STATES, whatsappLink, type ItemBought, type JobWorkRow, type OpenBill, type LedgerRow, type PartyDetail, type PaymentItem, type SalesDocItem } from "@dhagabook/shared";
 import { crm, production } from "../../../lib/ext-api";
 import { ApiError, catalog, parties, payments, sales, settings } from "../../../lib/api";
-import { Area, Btn, Card, Chip, Empty, Ico, Kpi, LinkBtn, PageHead, Seg, TabsBar, Tbl, ListSkel, SkelBlock } from "../../../components/ds";
+import { Area, Btn, Card, Chip, Empty, Ico, Kpi, PageHead, Seg, TabsBar, Tbl, ListSkel, SkelBlock } from "../../../components/ds";
 import { useSession } from "../../session";
 import { Attachments } from "../../../components/attachments";
 import { longDate, rupee } from "../_c/fmt";
@@ -87,14 +87,14 @@ export default function PartyPage() {
   const wa = whatsappLink(p.phone, preview ?? full);
   return (
     <>
-      <PageHead title={p.archived ? `${p.name} (Archived)` : p.name} sub={`${p.kinds.map((k) => KIND[k]).join(" and ")}${isCust ? " · " : ""}${isCust ? (p.gstin ? "Business, with GSTIN" : "Retail") : ""}${place ? ` · ${place}` : ""}`} crumbs={[{ href: vendor ? "/app/vendors" : kind === "Agent" && !isCust ? "/app/agents" : kind === "Transporter" && !isCust ? "/app/transporters" : "/app/customers", label: vendor ? "Vendors" : kind === "Agent" ? "Agents" : kind === "Transporter" ? "Transporters" : "Customers" }, { label: p.name }]}>
-        <Btn kind="secondary" icon="chat" onClick={() => setPreview(full)}>Send statement</Btn>
-        {s.can("settings", "view") && <LinkBtn kind="secondary" icon="chat" href={`/app/whatsapp/messages?tab=customer&q=${encodeURIComponent(p.name)}`}>Messages sent</LinkBtn>}
-        {s.can("payments", "create") && isCust && !p.archived && <LinkBtn kind="secondary" icon="wallet" href={`/app/payments/new?partyId=${id}`}>Receive payment</LinkBtn>}
-        {s.can("payments", "create") && isVend && <LinkBtn kind="secondary" icon="wallet" href={`/app/payments/new?kind=payment&partyId=${id}`}>Make payment</LinkBtn>}
-        {s.can("sales", "create") && !vendor && isCust && !p.archived && <LinkBtn icon="plus" href={`/app/invoices/new?partyId=${id}`}>New invoice</LinkBtn>}
-        {s.can("sales", "create") && isVend && <LinkBtn icon="plus" kind={dual ? "secondary" : undefined} href={`/app/vendor-bills/new?partyId=${id}`}>New vendor bill</LinkBtn>}
-      </PageHead>
+      <PageHead title={p.archived ? `${p.name} (Archived)` : p.name} sub={`${p.kinds.map((k) => KIND[k]).join(" and ")}${isCust ? " · " : ""}${isCust ? (p.gstin ? "Business, with GSTIN" : "Retail") : ""}${place ? ` · ${place}` : ""}`} crumbs={[{ href: vendor ? "/app/vendors" : kind === "Agent" && !isCust ? "/app/agents" : kind === "Transporter" && !isCust ? "/app/transporters" : "/app/customers", label: vendor ? "Vendors" : kind === "Agent" ? "Agents" : kind === "Transporter" ? "Transporters" : "Customers" }, { label: p.name }]} primary={s.can("sales", "create") && !vendor && isCust && !p.archived ? { label: "New invoice", href: `/app/invoices/new?partyId=${id}`, inline: true } : s.can("sales", "create") && isVend ? { label: "New vendor bill", href: `/app/vendor-bills/new?partyId=${id}`, inline: true } : undefined}
+        more={[
+          { label: "Send statement", icon: "chat", onClick: () => setPreview(full), keep: true },
+          { label: "Receive payment", icon: "wallet", href: `/app/payments/new?partyId=${id}`, keep: true, hidden: !(s.can("payments", "create") && isCust && !p.archived) },
+          { label: "Make payment", icon: "wallet", href: `/app/payments/new?kind=payment&partyId=${id}`, keep: true, hidden: !(s.can("payments", "create") && isVend) },
+          { label: "New vendor bill", icon: "plus", href: `/app/vendor-bills/new?partyId=${id}`, keep: true, hidden: !(s.can("sales", "create") && isVend && !vendor && isCust && !p.archived) },
+          { label: "Messages sent", icon: "chat", href: `/app/whatsapp/messages?tab=customer&q=${encodeURIComponent(p.name)}`, hidden: !s.can("settings", "view") },
+        ]} />
       {preview !== null && <Modal title="Statement message" onClose={() => setPreview(null)} footer={<><Btn kind="secondary" onClick={() => setPreview(null)}>Cancel</Btn><a className="btn" href={wa} target="_blank" rel="noreferrer" onClick={() => setPreview(null)}>Open WhatsApp</a></>}>
         <Area label={`To ${p.name}${p.phone ? ` (${p.phone})` : ""}. You can change the words before sending.`} rows={9} value={preview} onChange={(e) => setPreview(e.target.value)} />
         {!p.phone && <p className="err" role="status">This party has no phone number. WhatsApp will ask you to choose a contact.</p>}

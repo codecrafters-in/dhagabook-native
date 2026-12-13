@@ -36,9 +36,7 @@ export function Taxes() {
   const rate = Number(f.rate);
   return (
     <>
-      <PageHead title="Taxes and GST rates" sub="Rates applied on products" crumbs={[{ href: "/app/settings", label: "Settings" }]}>
-        {m.canCreate && <Btn icon="plus" onClick={() => setOpen(true)}>Add tax rate</Btn>}
-      </PageHead>
+      <PageHead title="Taxes and GST rates" sub="Rates applied on products" crumbs={[{ href: "/app/settings", label: "Settings" }]} primary={{ label: "Add tax rate", onClick: () => setOpen(true), hidden: !m.canCreate }} />
       {m.error && <p className="set-err" role="alert">{m.error}</p>}
       <Card>
         <Tbl cards head={[{ label: "Name" }, { label: "Rate" }, { label: "Split" }, { label: "Used on" }, { label: "Status" }, { label: "" }]} min={620}>

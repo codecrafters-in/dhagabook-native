@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { whatsappLink, type AccountInfo, type PaymentInfo } from "@dhagabook/shared";
 import { ApiError, parties, payments } from "../../../lib/api";
-import { Btn, Card, Chip, Ico, LinkBtn, PageHead, SkelBlock } from "../../../components/ds";
+import { Btn, Card, PageHead, SkelBlock } from "../../../components/ds";
 import { fmtDay, rs2 } from "../../../components/sales-bits";
 import { useSession } from "../../session";
 import { Attachments } from "../../../components/attachments";
@@ -50,14 +50,13 @@ export default function PaymentView() {
   }
   return (
     <>
-      <PageHead title={`${isReceipt ? "Receipt" : "Payment"} ${p.number}`} sub={`${p.partyName} · ${fmtDay(p.date, true)}`}>
-        <Chip tone={p.status === "confirmed" ? "green" : "grey"}>{p.status === "confirmed" ? "Confirmed" : "Cancelled"}</Chip>
-        <Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn>
-        <a id="pay-wa" className="btn secondary" href={wa} target="_blank" rel="noreferrer"><Ico n="chat" size={18} />Share on WhatsApp</a>
-        {p.status === "confirmed" && s.can("payments", "edit") && <Btn kind="secondary" onClick={() => (editing ? setEditing(false) : startEdit())}>Edit details</Btn>}
-        {p.status === "confirmed" && s.can("payments", "delete") && <Btn kind="danger" onClick={() => setAsking(!asking)}>Cancel {isReceipt ? "receipt" : "payment"}</Btn>}
-        <LinkBtn kind="secondary" href="/app/payments">All payments</LinkBtn>
-      </PageHead>
+      <PageHead title={`${isReceipt ? "Receipt" : "Payment"} ${p.number}`} sub={`${p.partyName} · ${fmtDay(p.date, true)}${p.status === "confirmed" ? "" : " · Cancelled"}`} more={[
+          { label: "Print", icon: "print", onClick: () => window.print(), keep: true },
+          { label: "Share on WhatsApp", icon: "chat", href: wa, keep: true },
+          { label: "Edit details", onClick: () => (editing ? setEditing(false) : startEdit()), hidden: !(p.status === "confirmed" && s.can("payments", "edit")) },
+          { label: `Cancel ${isReceipt ? "receipt" : "payment"}`, danger: true, onClick: () => setAsking(!asking), hidden: !(p.status === "confirmed" && s.can("payments", "delete")) },
+          { label: "All payments", href: "/app/payments" },
+        ]} />
       {error && <p className="err" role="alert">{error}</p>}
       {editing && (
         <form className="card" style={{ marginBottom: 12 }} onSubmit={(e) => void saveEdit(e)}>

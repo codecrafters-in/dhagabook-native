@@ -3,7 +3,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import type { TransferDetail } from "@dhagabook/shared";
 import { ApiError, stock } from "../../../lib/api";
-import { Btn, Card, Chip, LinkBtn, PageHead, SkelBlock, Tbl } from "../../../components/ds";
+import { Btn, Card, Chip, PageHead, SkelBlock, Tbl } from "../../../components/ds";
 import { dmy, qty } from "../../../components/acct-ui";
 import { useSession } from "../../session";
 
@@ -41,11 +41,11 @@ export default function TransferPage() {
   };
   return (
     <>
-      <PageHead title={t.number} sub={<>{t.from} to {t.to} · {dmy(t.date)} · <Chip tone={TONE[t.status]}>{LABEL[t.status]}</Chip></>} crumbs={[{ href: "/app/transfers", label: "Transfers" }, { label: t.number }]}>
-        <LinkBtn kind="secondary" href={`/app/transfers/${docId}/print?auto=1`}>Print challan</LinkBtn>
-        {canCancel && <Btn kind="danger" busy={busy} onClick={cancel}>Cancel transfer</Btn>}
-        {canReverse && <Btn kind="secondary" busy={busy} onClick={reverse}>Send back</Btn>}
-      </PageHead>
+      <PageHead title={t.number} sub={<>{t.from} to {t.to} · {dmy(t.date)} · <Chip tone={TONE[t.status]}>{LABEL[t.status]}</Chip></>} crumbs={[{ href: "/app/transfers", label: "Transfers" }, { label: t.number }]} more={[
+          { label: "Print challan", icon: "print", href: `/app/transfers/${docId}/print?auto=1`, keep: true },
+          { label: "Send back", onClick: reverse, keep: true, disabled: busy, hidden: !canReverse },
+          { label: "Cancel transfer", danger: true, onClick: cancel, disabled: busy, hidden: !canCancel },
+        ]} />
       {error && <p className="err" role="alert">{error}</p>}
       <Card title="Products" sub={canReceive ? "Type what arrived for each product, or leave the full quantity to receive all that is still to come." : undefined}>
         <Tbl min={560} head={[{ label: "Product" }, { label: "Sent", right: true }, { label: "Arrived", right: true }, { label: "Still to come", right: true }, ...(canReceive ? [{ label: "Arrived now", right: true, w: 140 }] : [])]}>

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { AccountBalance, Company, PayrollRow } from "@dhagabook/shared";
-import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl, ListSkel } from "../../components/ds";
+import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl, ListSkel, ListToolbar } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { payments, settings } from "../../lib/api";
 import { useSession } from "../session";
@@ -47,9 +47,8 @@ export default function Payroll() {
   return (
     <>
       <PageHead title="Payroll" sub={`Salary for ${monthName(month)}`} primary={{ label: payable.length > 1 ? `Pay all ${payable.length}` : "Pay salary", icon: "check", onClick: () => { if (payable.length && ended) setPaying(payable); }, hidden: !canPay || payable.length === 0 || !ended }}
-        more={[{ label: "Download CSV", icon: "download", onClick: slips, keep: true, disabled: n === 0 }]}>
-        <MonthPick value={month} onChange={setMonth} />
-      </PageHead>
+        more={[{ label: "Download CSV", icon: "download", onClick: slips, keep: true, disabled: n === 0 }]} />
+      <ListToolbar><MonthPick value={month} onChange={setMonth} /></ListToolbar>
       {canPay && !ended && open.length > 0 && <p className="sub" role="note">Salary can be paid once {monthName(month)} is over, so every day is counted. To give money earlier, record an advance on the employee.</p>}
       {(p?.noSalary?.length ?? 0) > 0 && <p className="warnbox" role="note">Not in this sheet because no salary is set: {p!.noSalary!.map((x) => x.name).join(", ")}. <a href="/app/employees">Set their salary</a> to include them.</p>}
       <Err>{error ?? err}</Err>

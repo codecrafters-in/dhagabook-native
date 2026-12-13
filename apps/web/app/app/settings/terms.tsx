@@ -15,9 +15,7 @@ export function Terms() {
   const close = () => { setOpen(false); setF(empty); };
   return (
     <>
-      <PageHead title="Payment terms" sub="When customers and vendors should pay" crumbs={[{ href: "/app/settings", label: "Settings" }]}>
-        {m.canCreate && <Btn icon="plus" onClick={() => setOpen(true)}>Add payment term</Btn>}
-      </PageHead>
+      <PageHead title="Payment terms" sub="When customers and vendors should pay" crumbs={[{ href: "/app/settings", label: "Settings" }]} primary={{ label: "Add payment term", onClick: () => setOpen(true), hidden: !m.canCreate }} />
       {m.error && <p className="set-err" role="alert">{m.error}</p>}
       <Card>
         <Tbl head={[{ label: "Name" }, { label: "Due" }, { label: "Early payment discount" }, { label: "Used by" }, { label: "" }]} min={620}>

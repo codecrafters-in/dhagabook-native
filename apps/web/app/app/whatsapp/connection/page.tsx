@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import type { WhatsappHealth, WhatsappStatus, WhatsappUsage } from "@dhagabook/shared";
 import { whatsapp } from "../../../lib/api";
-import { Btn, Card, Chip, Input, Kpi, LinkBtn, PageHead, SkelBlock } from "../../../components/ds";
+import { Btn, Card, Chip, Input, Kpi, PageHead, SkelBlock } from "../../../components/ds";
 import { useSession } from "../../session";
 
 export default function WhatsApp() {
@@ -24,9 +24,7 @@ export default function WhatsApp() {
   const q = hl?.quality;
   return (
     <>
-      <PageHead title="Number and limits" sub="Your WhatsApp number, how many messages go out, and the rules we follow" crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }]}>
-        <LinkBtn kind="secondary" href="/app/settings/whatsapp">{st?.connected ? "Connection settings" : "Connect WhatsApp"}</LinkBtn>
-      </PageHead>
+      <PageHead title="Number and limits" sub="Your WhatsApp number, how many messages go out, and the rules we follow" crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }]} more={[{ label: st?.connected ? "Connection settings" : "Connect WhatsApp", href: "/app/settings/whatsapp", keep: true }]} />
       <div className="kpis">
         <Kpi tone="green" label="Business number" value={st?.connected ? <Chip tone="green">Connected</Chip> : <Chip tone="grey">Not connected</Chip>} note={st?.connected ? st.displayNumber : "Connect to start sending"} />
         <Kpi tone="blue" label="Sent this month" value={String(st?.sentThisMonth ?? 0)} note="Messages that left your number" />

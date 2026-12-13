@@ -42,9 +42,7 @@ export function Users() {
   };
   return (
     <>
-      <PageHead title="Users" sub={`People who can sign in to ${s.team.name}`} crumbs={[{ href: "/app/settings", label: "Settings" }]}>
-        {canInvite && <Btn icon="plus" onClick={() => setOpen(true)}>Add user</Btn>}
-      </PageHead>
+      <PageHead title="Users" sub={`People who can sign in to ${s.team.name}`} crumbs={[{ href: "/app/settings", label: "Settings" }]} primary={{ label: "Add user", onClick: () => setOpen(true), hidden: !canInvite }} />
       {error && !open && <p className="set-err" role="alert">{error}</p>}
       <Card>
         <Tbl head={[{ label: "Name" }, { label: "Phone" }, { label: "Role" }, { label: "Godown" }, { label: "Last seen" }, { label: "Status" }, { label: "" }]} min={760}>

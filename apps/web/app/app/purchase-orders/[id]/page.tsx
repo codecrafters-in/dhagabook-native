@@ -89,12 +89,12 @@ export default function PurchaseOrderView() {
   ];
   return (
     <>
-      <PageHead title={po.number} sub={<>{po.partyName} · <StatusChip status={shownStatus} /></>} crumbs={[{ href: "/app/purchase-orders", label: "Purchase orders" }, { label: po.number }]}>
-        {canEdit && (po.status === "draft" || po.status === "sent") && <LinkBtn kind="secondary" icon="edit" href={`/app/purchase-orders/${po.id}/edit`}>Edit</LinkBtn>}
-        <LinkBtn kind="secondary" href={`/app/purchase-orders/${po.id}/print?auto=1`}>Print</LinkBtn>
-        <Btn kind="secondary" icon="download" onClick={() => void paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]).then((b) => downloadBlob(b, `${po.number.replace(/[^\w.-]+/g, "-")}.pdf`), () => setError("Could not make the PDF. Try Print, then Save as PDF."))}>Download PDF</Btn>
-        {(po.status === "draft" || po.status === "sent" || po.status === "part_received") && <a className="btn" target="_blank" rel="noreferrer" href={whatsappLink(vendorPhone, msg)}>Send to vendor on WhatsApp</a>}
-      </PageHead>
+      <PageHead title={po.number} sub={<>{po.partyName} · <StatusChip status={shownStatus} /></>} crumbs={[{ href: "/app/purchase-orders", label: "Purchase orders" }, { label: po.number }]} primary={po.status === "draft" || po.status === "sent" || po.status === "part_received" ? { label: "Send to vendor", icon: "chat", onClick: () => window.open(whatsappLink(vendorPhone, msg), "_blank", "noopener"), inline: true } : undefined}
+        more={[
+          { label: "Edit", icon: "edit", href: `/app/purchase-orders/${po.id}/edit`, keep: true, hidden: !(canEdit && (po.status === "draft" || po.status === "sent")) },
+          { label: "Print", icon: "print", href: `/app/purchase-orders/${po.id}/print?auto=1`, keep: true },
+          { label: "Download PDF", icon: "download", keep: true, onClick: () => void paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]).then((b) => downloadBlob(b, `${po.number.replace(/[^\w.-]+/g, "-")}.pdf`), () => setError("Could not make the PDF. Try Print, then Save as PDF.")) },
+        ]} />
       {error && <p className="err" role="alert">{error}</p>}
       {mode === "receive" && (
         <Card title="Receive goods" sub="Scan each roll or piece as it comes out of the parcel, or type the metres received. Stock goes up now. Tick the box below only if the vendor bill has arrived.">

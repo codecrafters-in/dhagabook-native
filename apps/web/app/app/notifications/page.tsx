@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { buildAlerts, offCats, readSet, READ_KEY, setOffCats, snooze, unseen, type AlertCat, type Note } from "../../lib/alerts";
-import { Btn, Card, Empty, PageHead, Pills, SkelBlock } from "../../components/ds";
+import { Btn, Card, Empty, PageHead, SkelBlock, TabsBar } from "../../components/ds";
 import { useSession } from "../session";
 
 type Cat = AlertCat;
@@ -25,7 +25,7 @@ export default function Notifications() {
     <>
       <PageHead title="Notifications" sub="Everything that needs a look" more={[{ label: "What I get alerted about", onClick: () => setPrefs(!prefs), keep: true }, { label: "Mark all as read", onClick: markAll, keep: true, disabled: unread.length === 0 }]} />
       {prefs && <Card title="What I get alerted about" sub="Saved on this device. Switched-off kinds do not show in the bell or here."><div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>{TABS.filter((t) => t.id !== "all").map((t) => <label key={t.id} className="chk"><input type="checkbox" checked={!off.includes(t.id as Cat)} onChange={(e) => { const n = e.target.checked ? off.filter((x) => x !== t.id) : [...off, t.id as Cat]; setOff(n); setOffCats(n); }} />{t.label}</label>)}</div></Card>}
-      <div style={{ marginBottom: 16 }}><Pills items={TABS.map((t) => ({ id: t.id, label: t.label }))} value={tab} onChange={(v) => setTab(v as "all" | Cat)} label="Filter" /></div>
+      <TabsBar items={TABS.map((t) => ({ id: t.id, label: t.label }))} value={tab} onChange={(v) => setTab(v as "all" | Cat)} />
       {items === null ? <SkelBlock lines={4} /> : shown.length === 0 ? <Card><Empty>You are all caught up.</Empty></Card> : (
         <ul className="nt-list">{shown.map((n) => (
           <li key={n.id} className={`nt ${n.tone}`}><div><b>{n.title}</b><span>{n.text}</span></div><span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><Link className="btn secondary" href={n.href}>{n.cta}</Link><Btn kind="secondary" onClick={() => { snooze(n.id); setTick((t) => t + 1); }}>Snooze 1 day</Btn><Btn kind="secondary" onClick={() => { const nx = new Set([...read, n.id]); setRead(nx); try { localStorage.setItem(KEY, JSON.stringify([...nx])); } catch { /* private mode */ } }}>Dismiss</Btn></span></li>))}</ul>)}

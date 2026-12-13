@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import type { AgeingRow, PartyRow } from "@dhagabook/shared";
 import { ApiError, parties } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
-import { Btn, Card, Empty, Fld, Ico, PageHead, Sel, Tbl, usePop, ListSkel } from "../../../components/ds";
+import { Btn, Card, Empty, Fld, PageHead, Sel, Tbl, ListSkel } from "../../../components/ds";
 import { longDate, rupee } from "../../parties/_c/fmt";
 import { RSheet } from "../../../components/rsheet";
 import { useSession } from "../../session";
@@ -15,7 +15,7 @@ const b030 = (r: AgeingRow) => r.notDue + r.d1_30;
 const iso = (d: Date) => isoLocal(d);
 
 function Inner() {
-  const s = useSession(), pop = usePop();
+  const s = useSession();
   const type = useSearchParams().get("type") === "payable" ? "payable" : "receivable";
   const [asOf, setAsOf] = useState(iso(new Date())), [partyId, setPartyId] = useState(""), [agentId, setAgentId] = useState(""), [book, setBook] = useState("gst"), [cmp, setCmp] = useState(false);
   const [rows, setRows] = useState<AgeingRow[] | null>(null), [prev, setPrev] = useState<AgeingRow[]>([]), [error, setError] = useState<string>();
@@ -34,17 +34,11 @@ function Inner() {
   const text = `${title} as on ${longDate(asOf)}: total ${rupee(sum((r) => r.total))}`;
   return (
     <>
-      <PageHead title={title} sub={`What ${one} ${type === "payable" ? "you owe" : "owe"}, by how long it has been pending, as on ${longDate(asOf)}`} crumbs={[{ href: "/app/reports", label: "Reports" }, { label: title }]}>
-        <div className="rel" ref={pop.ref}>
-          <Btn kind="secondary" icon="download" aria-expanded={pop.open} aria-haspopup="menu" onClick={() => pop.setOpen(!pop.open)}>Export<Ico n="chevron" size={16} /></Btn>
-          {pop.open && <div className="pr-menu" role="menu">
-            <button type="button" role="menuitem" onClick={() => window.print()}><Ico n="print" size={18} />PDF</button>
-            <button type="button" role="menuitem" onClick={() => downloadCsv(`${type}-ageing-${asOf}.csv`, table())}><Ico n="download" size={18} />CSV (opens in Excel)</button>
-            <a role="menuitem" href={`mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(text)}`}><Ico n="share" size={18} />Email (opens your mail app)</a>
-          </div>}
-        </div>
-        <Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn>
-      </PageHead>
+      <PageHead title={title} sub={`What ${one} ${type === "payable" ? "you owe" : "owe"}, by how long it has been pending, as on ${longDate(asOf)}`} crumbs={[{ href: "/app/reports", label: "Reports" }, { label: title }]} more={[
+          { label: "Export to CSV", icon: "download", keep: true, onClick: () => downloadCsv(`${type}-ageing-${asOf}.csv`, table()) },
+          { label: "Print or PDF", icon: "print", keep: true, onClick: () => window.print() },
+          { label: "Email (opens your mail app)", icon: "share", href: `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(text)}` },
+        ]} />
       <div className="pr-filters">
         <Fld className="" label=""><input type="date" aria-label="As on" value={asOf} onChange={(e) => e.target.value && setAsOf(e.target.value)} /></Fld>
         <Sel aria-label={`All ${one}`} value={partyId} onChange={(e) => setPartyId(e.target.value)}><option value="">All {one}</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Sel>

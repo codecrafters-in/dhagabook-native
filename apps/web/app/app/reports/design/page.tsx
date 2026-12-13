@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { SalesByDesignColour } from "@dhagabook/shared";
 import { ApiError, api, reports } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
-import { Btn, Card, Empty, PageHead, Sel, Swatch, Tbl, ListSkel } from "../../../components/ds";
+import { Card, Empty, PageHead, Sel, Swatch, Tbl, ListSkel } from "../../../components/ds";
 import { rupee } from "../../parties/_c/fmt";
 import { useSession } from "../../session";
 import { qtyText, unitShort } from "../../../lib/catalog";
@@ -18,10 +18,7 @@ export default function ReportDesign() {
   const label = (r: SalesByDesignColour) => (r.colour ? `${r.label}, ${r.colour}` : r.label);
   return (
     <>
-      <PageHead title="Sales by design and color" sub="What sold, in quantity and rupees" crumbs={[{ href: "/app/reports", label: "Reports" }, { label: "Sales by design and color" }]}>
-        <Btn kind="secondary" icon="download" disabled={!rows?.length} onClick={() => rows && downloadCsv("sales-by-design-colour.csv", [["Design and color", "Qty", "Amount", "Share"], ...rows.map((r) => [label(r), r.qty, r.amount, `${r.share}%`])])}>Export</Btn>
-        <Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn>
-      </PageHead>
+      <PageHead title="Sales by design and color" sub="What sold, in quantity and rupees" crumbs={[{ href: "/app/reports", label: "Reports" }, { label: "Sales by design and color" }]} more={[{ label: "Export to CSV", icon: "download", keep: true, onClick: () => rows && downloadCsv("sales-by-design-colour.csv", [["Design and color", "Qty", "Amount", "Share"], ...rows.map((r) => [label(r), r.qty, r.amount, `${r.share}%`])]), disabled: !rows?.length }, { label: "Print", icon: "print", onClick: () => window.print(), keep: true }]} />
       <div className="pr-filters">
         {period.picker}
         <Sel aria-label="All categories" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">All categories</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Sel>

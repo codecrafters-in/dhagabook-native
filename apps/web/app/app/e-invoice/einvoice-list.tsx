@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { GSP_NOTE, type EInvoiceRow } from "@dhagabook/shared";
-import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, TabsBar, Tbl, ListSkel } from "../../components/ds";
+import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, ListToolbar, TabsBar, Tbl, ListSkel } from "../../components/ds";
 import { gst } from "../../lib/ext-api";
 import { todayIso } from "../../lib/dates";
 import { useSession } from "../session";
@@ -51,11 +51,8 @@ export function EInvoiceList() {
         <Kpi tone="green" label="IRN received this month" value={data?.doneThisMonth ?? 0} note="typed in from the portal" />
       </div>
       <TabsBar items={[{ id: "pending", label: "Ready to upload" }, { id: "done", label: "IRN received" }, { id: "cancelled", label: "Cancelled" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      <div className="xt-bar">
-        <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search invoice" /><FSel label="Month" value={month} onChange={setMonth} options={monthOpts().map((m) => ({ v: m.v, label: m.v === thisMonth() ? "This month" : m.label }))} />
-          <FSel label="Customer" value={cust} onChange={setCust} options={[{ v: "", label: "All customers" }, ...parties.map((p) => ({ v: p, label: p }))]} /></div>
-        <ExportPrint onExport={() => exportRows(`e-invoices-${month}.csv`, ["Invoice", "Date", "Customer", "GSTIN", "Amount", "Status", "IRN", "Ack no", "Ack date"], shown.map((r) => [r.number, r.date, r.party, r.gstin, r.total, LABEL[r.status], r.irn, r.ackNo, r.ackDate ?? ""]))} />
-      </div>
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search invoice" }} active={(month !== thisMonth() ? 1 : 0) + (cust ? 1 : 0)} filters={<><FSel label="Month" value={month} onChange={setMonth} options={monthOpts().map((m) => ({ v: m.v, label: m.v === thisMonth() ? "This month" : m.label }))} />
+          <FSel label="Customer" value={cust} onChange={setCust} options={[{ v: "", label: "All customers" }, ...parties.map((p) => ({ v: p, label: p }))]} /></>} actions={<ExportPrint onExport={() => exportRows(`e-invoices-${month}.csv`, ["Invoice", "Date", "Customer", "GSTIN", "Amount", "Status", "IRN", "Ack no", "Ack date"], shown.map((r) => [r.number, r.date, r.party, r.gstin, r.total, LABEL[r.status], r.irn, r.ackNo, r.ackDate ?? ""]))} />} />
       {!data && !error ? <ListSkel cols={[4,12,12,24,18,12,12]} /> : shown.length === 0 ? <Card><Empty>No invoices here. Only confirmed GST invoices of customers with a GSTIN need an e-invoice.</Empty></Card> : (
         <Tbl cards min={760} head={[{ label: tab === "pending" ? <CheckAll ids={shown.map((r) => r.docId)} sel={sel} all={all} /> : "", w: 44 }, { label: "Invoice" }, { label: "Date" }, { label: "Customer" }, { label: "GSTIN" }, { label: "Amount", right: true }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>{shown.map(row)}</Tbl>
       )}

@@ -5,7 +5,7 @@ import type { Register } from "@dhagabook/shared";
 import { GST_STATES, r2 } from "@dhagabook/shared";
 import { ApiError, reports } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
-import { Btn, Card, Kpi, PageHead, Sel, Tbl, ListSkel } from "../../../components/ds";
+import { Card, Kpi, PageHead, Sel, Tbl, ListSkel } from "../../../components/ds";
 import { useReportPeriod } from "../../../components/report-period";
 import { fmtDay, rs, rs2 } from "../../../components/sales-bits";
 import { useSession } from "../../session";
@@ -32,10 +32,7 @@ function Inner() {
   ]);
   return (
     <>
-      <PageHead title={title} sub={side === "sales" ? "Every invoice less credit notes, with GST split" : "Every vendor bill less debit notes, with GST split"} crumbs={[{ href: "/app/reports", label: "Reports" }, { label: title }]}>
-        <Btn kind="secondary" icon="download" disabled={!r?.rows.length} onClick={csv}>Download CSV</Btn>
-        <Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn>
-      </PageHead>
+      <PageHead title={title} sub={side === "sales" ? "Every invoice less credit notes, with GST split" : "Every vendor bill less debit notes, with GST split"} crumbs={[{ href: "/app/reports", label: "Reports" }, { label: title }]} more={[{ label: "Export to CSV", icon: "download", keep: true, onClick: csv, disabled: !r?.rows.length }, { label: "Print", icon: "print", onClick: () => window.print(), keep: true }]} />
       <div className="pr-filters">
         {period.picker}
         {s.team.ch && <Sel aria-label="Book" value={book} onChange={(e) => setBook(e.target.value)}><option value="gst">GST</option><option value="ch">CH</option><option value="both">Both</option></Sel>}

@@ -5,7 +5,7 @@ import type { SalesByRow } from "@dhagabook/shared";
 import { ApiError, reports } from "../../../lib/api";
 import { downloadCsv } from "../../../lib/csv";
 import { useReportPeriod } from "../../../components/report-period";
-import { Btn, Empty, Kpi, PageHead, Sel, SkelRows, Tbl } from "../../../components/ds";
+import { Empty, Kpi, PageHead, Sel, SkelRows, Tbl } from "../../../components/ds";
 import { rs } from "../../../components/sales-bits";
 import { useSession } from "../../session";
 import { qtyText, unitShort } from "../../../lib/catalog";
@@ -35,10 +35,7 @@ function Inner() {
   const top = real[0];
   return (
     <>
-      <PageHead title={k.title} sub={k.sub} crumbs={[{ href: "/app/reports", label: "Reports" }, { label: k.title }]}>
-        <Btn kind="secondary" icon="download" disabled={!rows?.length} onClick={() => rows && downloadCsv(`${kind}-report.csv`, [[k.col, "Qty", "Amount", "Share"], ...rows.map((r) => [r.label, r.qty, r.amount, `${total > 0 ? Math.round((r.amount / total) * 100) : 0}%`])])}>Export</Btn>
-        <Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn>
-      </PageHead>
+      <PageHead title={k.title} sub={k.sub} crumbs={[{ href: "/app/reports", label: "Reports" }, { label: k.title }]} more={[{ label: "Export to CSV", icon: "download", keep: true, onClick: () => rows && downloadCsv(`${kind}-report.csv`, [[k.col, "Qty", "Amount", "Share"], ...rows.map((r) => [r.label, r.qty, r.amount, `${total > 0 ? Math.round((r.amount / total) * 100) : 0}%`])]), disabled: !rows?.length }, { label: "Print", icon: "print", onClick: () => window.print(), keep: true }]} />
       <div className="pr-filters">
         {period.picker}
         {s.team.ch && <Sel aria-label="Book" value={book} onChange={(e) => setBook(e.target.value)}><option value="gst">GST</option><option value="ch">CH</option><option value="both">Both</option></Sel>}

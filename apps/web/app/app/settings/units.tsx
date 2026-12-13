@@ -28,9 +28,7 @@ export function Units() {
   const close = () => { setOpen(false); setF({ name: "", code: "", usedFor: "", convertsTo: "" }); };
   return (
     <>
-      <PageHead title="Units" sub="How you count and sell" crumbs={[{ href: "/app/settings", label: "Settings" }]}>
-        {m.canCreate && <Btn icon="plus" onClick={() => setOpen(true)}>Add unit</Btn>}
-      </PageHead>
+      <PageHead title="Units" sub="How you count and sell" crumbs={[{ href: "/app/settings", label: "Settings" }]} primary={{ label: "Add unit", onClick: () => setOpen(true), hidden: !m.canCreate }} />
       {m.error && <p className="set-err" role="alert">{m.error}</p>}
       <NegativeStock />
       <Card>

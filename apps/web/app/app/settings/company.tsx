@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { CompanySchema, GSTIN_MESSAGES, GST_STATES, gstinProblem, type Company as CompanyT } from "@dhagabook/shared";
-import { Area, Btn, Card, Fld, Input, LinkBtn, PageHead, Sel, SkelBlock } from "../../components/ds";
+import { Area, Btn, Card, Fld, Input, PageHead, Sel, SkelBlock } from "../../components/ds";
 import { useSession } from "../session";
 import { sx } from "./api";
 import { errText, SaveBar } from "./ui";
@@ -31,9 +31,7 @@ export function Company() {
   const y = new Date().getMonth() + 1 >= c.fyStartMonth ? new Date().getFullYear() : new Date().getFullYear() - 1;
   return (
     <>
-      <PageHead title="Company details" sub="Shown on every invoice and challan" crumbs={[{ href: "/app/settings", label: "Settings" }]}>
-        <LinkBtn kind="secondary" icon="eye" href="/app/settings/branding">Preview invoice</LinkBtn>
-      </PageHead>
+      <PageHead title="Company details" sub="Shown on every invoice and challan" crumbs={[{ href: "/app/settings", label: "Settings" }]} more={[{ label: "Preview invoice", icon: "eye", href: "/app/settings/branding", keep: true }]} />
       <Card title="Business">
         <div className="set-g3">
           {f("legalName", "Business name")}{f("tradeName", "Trade name")}
