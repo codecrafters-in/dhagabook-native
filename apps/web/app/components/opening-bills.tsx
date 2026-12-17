@@ -32,8 +32,8 @@ export function OpeningBills({ tid, party, canEdit, canDelete, onChanged }: { ti
             <Input label="Amount" type="number" min={0} step="0.01" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
             <Sel label="Type" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}><option value="receivable">They owe me</option><option value="payable">I owe them</option></Sel>
           </div>
-          {err && <p className="err" role="alert">{err}</p>}
-          <Btn busy={busy} onClick={() => void save()}>Save old bill</Btn>
+          {err && <p className="err" role="alert" style={{ marginBottom: 0 }}>{err}</p>}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 16 }}><Btn busy={busy} onClick={() => void save()}>Save old bill</Btn><Btn kind="secondary" onClick={() => setOpen(false)}>Cancel</Btn></div>
         </div>
       )}
       {party.openings.length === 0 ? <Empty>No old bills.</Empty> : (
