@@ -35,7 +35,14 @@ function Modal({ title, onClose, children, foot }: { title: string; onClose: () 
 }
 
 /** One form for invoice, vendor bill, quotation and order. Lines change instantly on screen; the server is asked once, on Save or Confirm. */
-export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; draftId?: string | null; fromId?: string | null; editId?: string | null }) {
+type SalesFormProps = { kind: FormKind; draftId?: string | null; fromId?: string | null; editId?: string | null };
+/** A fresh visit starts a blank form: unsaved lines are not kept when you leave and come back. Back/forward still restores it. */
+export function SalesForm(props: SalesFormProps) {
+  const { bfcacheId } = useRouter();
+  return <SalesFormBody key={bfcacheId} {...props} />;
+}
+
+function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   const ewayLimit = useEwayLimit();
   const s = useSession();
   const r = useRouter();
