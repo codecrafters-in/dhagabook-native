@@ -12,7 +12,7 @@ import { ItemBrowser, ItemSearch, Thumb, itemSub } from "./variant-picker";
 import { addDays, fmtDay, rs, rs2, useParties, ymd } from "./sales-bits";
 import { useSession } from "../app/session";
 
-export type FormKind = "invoice" | "bill" | "quotation" | "order";
+type FormKind = "invoice" | "bill" | "quotation" | "order";
 interface Line { unit?: string; variantId: string; name: string; designNo: string; colour: string; size: string; hex: string | null; sku: string; qty: number; rate: number; disc: number; taxPct: number; stock: number | null; thumbUrl?: string | null }
 const fromItem = (i: SalesItem): Line => ({ unit: i.unit, variantId: i.variantId, name: i.name, designNo: i.designNo, colour: i.colour, size: i.size, hex: i.hex, sku: i.sku, qty: 1, rate: i.rate, disc: 0, taxPct: i.taxPct, stock: i.stock, thumbUrl: i.thumbUrl });
 const fromDoc = (l: SalesDoc["lines"][number]): Line => ({ unit: l.unit, variantId: l.variantId, name: l.name, designNo: l.designNo, colour: l.colour, size: l.size, hex: l.hex, sku: l.sku, qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, stock: null });
@@ -31,7 +31,14 @@ function Modal({ title, onClose, children, foot }: { title: string; onClose: () 
 }
 
 /** One form for invoice, vendor bill, quotation and order. Lines change instantly on screen; the server is asked once, on Save or Confirm. */
-export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; draftId?: string | null; fromId?: string | null; editId?: string | null }) {
+type SalesFormProps = { kind: FormKind; draftId?: string | null; fromId?: string | null; editId?: string | null };
+/** A fresh visit starts a blank form: unsaved lines are not kept when you leave and come back. Back/forward still restores it. */
+export function SalesForm(props: SalesFormProps) {
+  const { bfcacheId } = useRouter();
+  return <SalesFormBody key={bfcacheId} {...props} />;
+}
+
+function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   const s = useSession();
   const r = useRouter();
   const isBill = kind === "bill", stockMove = kind === "invoice" || isBill, chKind = kind === "invoice" || kind === "quotation" || kind === "order";
