@@ -16,11 +16,11 @@ export default function Login() {
   const footer = <>New to Dhagabook? <TextLink href="/signup">Create account</TextLink></>;
   if (mode === "code") {
     return (
-      <AuthLayout title="Sign in with a code" subtitle="We send a 6-digit code instead of using a password." footer={footer}>
+      <AuthLayout title="Sign in with a code" subtitle="We email you a 6-digit code instead of using a password." footer={footer}>
         {!sent ? (
           <form onSubmit={send.submit}>
-            <Field label="Phone or email" type="email" autoComplete="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
-            <p className="mnote">WhatsApp codes are not available yet. The code is sent to your email.</p>
+            <Field label="Email" type="email" autoComplete="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+            <p className="mnote">We email you a 6-digit code.</p>
             <ErrorText>{send.error}</ErrorText>
             <Button block busy={send.busy} type="submit">Send code</Button>
           </form>
@@ -40,14 +40,14 @@ export default function Login() {
   return (
     <AuthLayout title="Welcome back" subtitle="Sign in to your Dhagabook." footer={footer}>
       <form onSubmit={pw.submit}>
-        <Field label="Phone or email" type="email" autoComplete="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+        <Field label="Email" type="email" autoComplete="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
         <Field label="Password" type="password" autoComplete="current-password" required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
-        <div className="row2"><label className="chk"><input type="checkbox" defaultChecked disabled />Keep me signed in</label><TextLink href="/forgot">Forgot password?</TextLink></div>
+        <div className="row2"><span /><TextLink href="/forgot">Forgot password?</TextLink></div>
         <ErrorText>{pw.error}</ErrorText>
         <Button block busy={pw.busy} type="submit">Sign in</Button>
       </form>
       <div className="or"><i />or<i /></div>
-      <Button block variant="soft" type="button" onClick={() => setMode("code")}>Sign in with WhatsApp code</Button>
+      <Button block variant="soft" type="button" onClick={() => setMode("code")}>Email me a code</Button>
     </AuthLayout>
   );
 }

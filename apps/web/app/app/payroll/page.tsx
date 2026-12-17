@@ -1,11 +1,11 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { AccountBalance, Company, PayrollRow } from "@dhagabook/shared";
-import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl } from "../../components/ds";
+import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl, ListSkel, ListToolbar } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { payments, settings } from "../../lib/api";
 import { useSession } from "../session";
-import { Err, Modal, MonthPick, dmy, errMsg, exportRows, monthName, rs, thisMonth, useLoad } from "../_ext/ui";
+import { ConfirmDelete, Err, Modal, MonthPick, dmy, errMsg, exportRows, monthName, rs, thisMonth, useLoad } from "../_ext/ui";
 import { todayIso } from "../../lib/dates";
 
 /** Choose the account the salary comes out of. Each paid salary becomes an expense there, so Cash and bank, Expenses and the Day book all show it. */
@@ -32,21 +32,25 @@ function PayDialog({ month, who, onClose, onDone }: { month: string; who: Payrol
 export default function Payroll() {
   const s = useSession();
   const [month, setMonth] = useState(thisMonth()), [err, setErr] = useState<string>();
-  const [slip, setSlip] = useState<PayrollRow>(), [paying, setPaying] = useState<PayrollRow[] | null>(null), [co, setCo] = useState<Company>();
+  const [slip, setSlip] = useState<PayrollRow>(), [undoing, setUndoing] = useState<PayrollRow>(), [paying, setPaying] = useState<PayrollRow[] | null>(null), [co, setCo] = useState<Company>();
   const { data: p, error, reload } = useLoad(() => hr.payroll(s.team.id, month), [s.team.id, month]);
   useEffect(() => { void settings.company(s.team.id).then(setCo, () => undefined); }, [s.team.id]);
   const canPay = s.can("hr", "edit");
   const undo = async (r: PayrollRow) => { setErr(undefined); try { await hr.unpayPayroll(s.team.id, month, r.employeeId); setSlip(undefined); await reload(); } catch (e) { setErr(errMsg(e)); } };
   const n = p?.rows.length ?? 0, adv = p?.rows.filter((r) => r.advance > 0).length ?? 0;
+  /** The server only lets a month be paid once it is over (paying early would lock attendance for the rest of it). */
+  const lastDay = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate(), ended = todayIso() > `${month}-${String(lastDay).padStart(2, "0")}`;
   const open = (p?.rows ?? []).filter((r) => !r.paidOn), paidN = n - open.length;
+  /** A row with nothing to pay (advance took all of it) is not part of "Pay all". */
+  const payable = open.filter((r) => r.netPay > 0);
   const slips = () => p && exportRows(`salary-${month}.csv`, ["Name", "Month", "Basic", "Days paid", "Earned", "Advance", "Net pay", "Paid on"], p.rows.map((r) => [r.name, month, r.basic, r.daysPaid, r.earned, r.advance, r.netPay, r.paidOn ?? ""]));
   return (
     <>
-      <PageHead title="Payroll" sub={`Salary for ${monthName(month)}`}>
-        <MonthPick value={month} onChange={setMonth} />
-        <Btn kind="secondary" icon="download" onClick={slips} disabled={n === 0}>Download CSV</Btn>
-        {canPay && <Btn icon="check" disabled={open.length === 0} onClick={() => setPaying(open)}>{open.length > 1 ? `Pay all ${open.length}` : "Pay salary"}</Btn>}
-      </PageHead>
+      <PageHead title="Payroll" sub={`Salary for ${monthName(month)}`} primary={{ label: payable.length > 1 ? `Pay all ${payable.length}` : "Pay salary", icon: "check", onClick: () => { if (payable.length && ended) setPaying(payable); }, hidden: !canPay || payable.length === 0 || !ended }}
+        more={[{ label: "Download CSV", icon: "download", onClick: slips, keep: true, disabled: n === 0 }]} />
+      <ListToolbar><MonthPick value={month} onChange={setMonth} /></ListToolbar>
+      {canPay && !ended && open.length > 0 && <p className="sub" role="note">Salary can be paid once {monthName(month)} is over, so every day is counted. To give money earlier, record an advance on the employee.</p>}
+      {(p?.noSalary?.length ?? 0) > 0 && <p className="warnbox" role="note">Not in this sheet because no salary is set: {p!.noSalary!.map((x) => x.name).join(", ")}. <a href="/app/employees">Set their salary</a> to include them.</p>}
       <Err>{error ?? err}</Err>
       <p className="sub hide-sm" style={{ margin: "0 0 12px" }}>This sheet follows attendance and leave by itself. Once a salary is paid it is locked.</p>
       <div className="kpis">
@@ -55,22 +59,23 @@ export default function Payroll() {
         <Kpi tone="blue" label="To pay" value={rs(p?.toPay ?? 0)} note={`${open.length} not paid yet`} testId="pay-topay" />
         <Kpi tone="purple" label="Paid" value={paidN} note={`of ${n}`} />
       </div>
-      {n === 0 ? <Card><Empty>Nobody to pay yet. Add employees with a basic salary and mark attendance: this sheet fills itself.</Empty></Card> : (
-        <Tbl cards compact={{ t: "Name", a: "Net pay", s: "Slip", p: "Status" }} min={780} head={[{ label: "Name" }, { label: "Basic", right: true }, { label: "Days paid", right: true }, { label: "Earned", right: true }, { label: "Advance", right: true }, { label: "Net pay", right: true }, { label: "Status" }, { label: "Slip" }]}>
-          {p!.rows.map((r) => <tr key={r.employeeId}><td className="b">{r.name}</td><td className="r">{rs(r.basic)}</td><td className="r">{r.daysPaid}</td><td className="r">{rs(r.earned)}</td><td className="r">{rs(r.advance)}</td><td className="r b">{rs(r.netPay)}</td>
-            <td>{r.paidOn ? <span className="pill green">Paid {dmy(r.paidOn)}</span> : canPay ? <button type="button" className="xt-act" onClick={() => setPaying([r])}>Pay {rs(r.netPay)}</button> : <span className="pill yellow">Not paid</span>}</td>
+      {!p && !error ? <ListSkel cols={[22,10,10,10,10,10,12,12]} /> : n === 0 ? <Card><Empty>Nobody to pay yet. Add employees with a basic salary and mark attendance: this sheet fills itself.</Empty></Card> : (
+        <Tbl cards compact={{ t: "Name", a: "Net pay", s: "Slip", p: "Status", v: "Basic" }} min={780} head={[{ label: "Name" }, { label: "Basic", right: true }, { label: "Days paid", right: true }, { label: "Earned", right: true }, { label: "Advance", right: true }, { label: "Net pay", right: true }, { label: "Status" }, { label: "Slip" }]}>
+          {p!.rows.map((r) => <tr key={r.employeeId}><td className="b">{r.name}</td><td className="r"><span className="desk-only">{rs(r.basic)}</span><span className="sz-inline">Basic {rs(r.basic)} · {r.daysPaid} of {r.daysInMonth} days{r.advance > 0 ? ` · advance ${rs(r.advance)}` : ""}</span></td><td className="r">{r.daysPaid} of {r.daysInMonth}</td><td className="r">{rs(r.earned)}</td><td className="r">{rs(r.advance)}</td><td className="r b">{rs(r.netPay)}</td>
+            <td>{r.paidOn ? <span className="pill green">Paid {dmy(r.paidOn)}</span> : r.netPay <= 0 ? <span className="pill grey">Nothing to pay</span> : canPay && ended ? <button type="button" className="xt-act" onClick={() => setPaying([r])}>Pay {rs(r.netPay)}</button> : <span className="pill yellow">Not paid</span>}</td>
             <td><button type="button" className="xt-act" onClick={() => setSlip(r)}>View</button></td></tr>)}
         </Tbl>
       )}
       {paying && <PayDialog month={month} who={paying} onClose={() => setPaying(null)} onDone={() => { setPaying(null); void reload(); }} />}
       {slip && (
-        <Modal title={`Salary slip, ${monthName(month)}`} onClose={() => setSlip(undefined)} footer={<><Btn kind="secondary" onClick={() => setSlip(undefined)}>Close</Btn>{canPay && slip.paidOn && <Btn kind="secondary" onClick={() => void undo(slip)}>Undo payment</Btn>}<Btn icon="print" onClick={() => window.print()}>Print</Btn></>}>
+        <Modal title={`Salary slip, ${monthName(month)}`} onClose={() => setSlip(undefined)} footer={<><Btn kind="secondary" onClick={() => setSlip(undefined)}>Close</Btn>{canPay && slip.paidOn && <Btn kind="danger" onClick={() => setUndoing(slip)}>Undo payment</Btn>}<Btn icon="print" onClick={() => window.print()}>Print</Btn></>}>
           <div className="stack" style={{ gap: 8 }}>
             <div className="xt-item"><span>Company</span><strong>{co?.legalName || s.team.name}</strong></div>
             <div className="xt-item"><span>Name</span><strong>{slip.name}</strong></div>
             <div className="xt-item"><span>Month</span><strong>{monthName(month)}</strong></div>
             <div className="xt-item"><span>Basic salary</span><strong>{rs(slip.basic)}</strong></div>
-            <div className="xt-item"><span>Days paid</span><strong>{slip.daysPaid} of 26</strong></div>
+            <div className="xt-item"><span>Days paid</span><strong>{slip.daysPaid} of {slip.daysInMonth}</strong></div>
+            {slip.absentDays > 0 && <div className="xt-item"><span>Absent days (not paid)</span><strong>{slip.absentDays}</strong></div>}
             <div className="xt-item"><span>Earned</span><strong>{rs(slip.earned)}</strong></div>
             <div className="xt-item"><span>Advance cut</span><strong>{rs(slip.advance)}</strong></div>
             <div className="xt-item"><span>Net pay</span><strong>{rs(slip.netPay)}</strong></div>
@@ -79,6 +84,7 @@ export default function Payroll() {
           </div>
         </Modal>
       )}
+      {undoing && <ConfirmDelete title="Undo this salary payment?" text={`This deletes the ${rs(undoing.netPay)} Salary expense for ${undoing.name}, adds back any advance that was cut, and opens ${monthName(month)} again for them.`} onClose={() => setUndoing(undefined)} onConfirm={async () => { await undo(undoing); setUndoing(undefined); }} />}
     </>
   );
 }

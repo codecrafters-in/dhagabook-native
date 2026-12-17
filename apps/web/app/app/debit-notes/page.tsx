@@ -6,7 +6,7 @@ import type { SalesDocItem } from "@dhagabook/shared";
 import { ApiError } from "../../lib/api";
 import { debitNotes } from "../../lib/api-purchase";
 import { downloadCsv } from "../../lib/csv";
-import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, Tbl, SkelRows } from "../../components/ds";
+import { BuyTabs, Empty, ListToolbar, PageHead, exportItems, Tbl, SkelRows } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
 import { CancelDialog } from "../../components/cancel-dialog";
@@ -38,29 +38,22 @@ export default function DebitNotes() {
   };
   return (
     <>
-      <PageHead title="Debit notes" sub="Purchase returns and claims on vendors">
-        {s.can("sales", "create") && s.can("purchase", "create") && <LinkBtn href="/app/debit-notes/new" icon="plus">New debit note</LinkBtn>}
-      </PageHead>
-      <div className="po-tools">
-        <div className="grp">
-          <SearchBox value={q} onChange={setQ} placeholder="Search debit note" width={300} />
+      <BuyTabs current="dn" />
+      <PageHead title="Debit notes" sub="Purchase returns and claims on vendors" primary={{ label: "New debit note", href: "/app/debit-notes/new", hidden: !(s.can("sales", "create") && s.can("purchase", "create")) }} more={exportItems(rows.length ? exportCsv : undefined)} />
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search debit note" }} active={0}
+        filters={<>
           <FilterMenu label="Period" value={period} options={PERIODS} onChange={(v) => setPeriod(v as Period)} />
           <FilterMenu label="All vendors" value={vendor} options={[{ id: "all", label: "All vendors" }, ...vendors.map((v) => ({ id: v.id, label: v.name }))]} onChange={setVendor} />
-        </div>
-        <div className="grp">
-          <Btn kind="secondary" icon="download" onClick={exportCsv} disabled={rows.length === 0}>Export</Btn>
-          <button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button>
-        </div>
-      </div>
+        </>} />
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl cards min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Debit note" }, { label: "Date" }, { label: "Vendor" }, { label: "Against" }, { label: "Reason" }, { label: "Amount", right: true }, { label: "", w: 56 }]}>
+      <Tbl cards compact={{ t: "Vendor", a: "Amount", s: "Debit note", d: "Date", u: "Against" }} min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Debit note" }, { label: "Date" }, { label: "Vendor" }, { label: "Against" }, { label: "Reason" }, { label: "Amount", right: true }, { label: "", w: 56 }]}>
         {items === null && !error ? <SkelRows cols={8} />
           : rows.length === 0 ? <tr><td colSpan={8}><Empty>No debit notes yet. Use New debit note to return goods or claim from a vendor.</Empty></td></tr>
           : pg.view.map((r) => (
             <tr key={r.id}>
               <td className="chkc"><input type="checkbox" aria-label="Select row" checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
-              <td><Link className="num" href={`/app/debit-notes/${r.id}`}>{r.number}</Link></td>
-              <td>{fmtDay(r.date)}</td><td>{r.partyName}</td><td>{r.against ?? ""}</td><td>{r.note}</td><td className="r">{rupee(r.total)}</td>
+              <td><Link className="num" href={`/app/debit-notes/${r.id}`}>{r.number}</Link>{r.status === "cancelled" && <> <span className="pill red">Cancelled</span></>}</td>
+              <td>{fmtDay(r.date)}</td><td><Link href={`/app/parties/${r.partyId}`}>{r.partyName}</Link></td><td>{r.againstId ? <Link href={`/app/vendor-bills/${r.againstId}`}>{r.against}</Link> : r.against ?? ""}</td><td>{r.note}</td><td className="r">{rupee(r.total)}</td>
               <RowMenu items={[{ label: "Open", href: `/app/debit-notes/${r.id}` }, { label: "Print", href: `/app/debit-notes/${r.id}?print=1` }, r.status !== "cancelled" && s.can("purchase", "delete") && "-", r.status !== "cancelled" && s.can("purchase", "delete") && { label: "Cancel debit note", danger: true, onClick: () => setCancel(r) }]} />
             </tr>))}
       </Tbl>

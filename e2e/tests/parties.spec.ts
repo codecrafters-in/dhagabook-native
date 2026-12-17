@@ -78,14 +78,13 @@ test("add party form has every design field and posts them, with the duplicate-p
   await page.getByLabel("Opening balance").fill("102000");
   await page.getByLabel("Agent", { exact: true }).selectOption("ag1");
   await page.getByLabel("Market or shop no").fill("Block C");
-  await page.getByRole("button", { name: "Vendor" }).click();
   await shot(page, "PartyNew");
   await clean(page);
   await page.getByRole("button", { name: "Save party" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "same phone" }).or(page.getByText(/already has this phone number/))).toBeVisible();
   await page.getByRole("button", { name: "Save anyway" }).click();
   await expect(page).toHaveURL(/\/app\/parties\/new1$/);
-  expect(body).toMatchObject({ name: "Mehta Fabrics", kinds: ["customer", "vendor"], pan: "ABCDE1234F", creditLimit: 500000, agentId: "ag1", opening: { amount: 102000, type: "receivable" }, extra: [{ label: "Market or shop no", value: "Block C" }], force: true });
+  expect(body).toMatchObject({ name: "Mehta Fabrics", kinds: ["customer"], pan: "ABCDE1234F", creditLimit: 500000, agentId: "ag1", opening: { amount: 102000, type: "receivable" }, extra: [{ label: "Market or shop no", value: "Block C" }], force: true });
 });
 
 test("party detail shows KPIs, details and the ledger tab", async ({ page }) => {

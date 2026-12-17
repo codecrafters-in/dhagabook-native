@@ -6,13 +6,16 @@ import type { PurchaseOrderItem } from "@dhagabook/shared";
 import { ApiError } from "../../lib/api";
 import { purchaseOrders } from "../../lib/api-purchase";
 import { downloadCsv } from "../../lib/csv";
-import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, TabsBar, Tbl, SkelRows } from "../../components/ds";
+import { Btn, BuyTabs, Empty, ListToolbar, PageHead, exportItems, TabsBar, Tbl, SkelRows } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
 import { BulkDelete } from "../../components/delete-flow";
 import { FilterMenu, PERIODS, RowMenu, StatusChip, fmtDay, periodRange, useVendors, type Period, rupee } from "./bits";
 
-const TABS = [{ id: "all", label: "All" }, { id: "sent", label: "Ordered" }, { id: "part_received", label: "Part received" }, { id: "received", label: "Received" }];
+const TABS = [{ id: "all", label: "All" }, { id: "sent", label: "Ordered" }, { id: "part_received", label: "Part received" }, { id: "received", label: "Received" }, { id: "draft", label: "Drafts" }, { id: "cancelled", label: "Cancelled" }];
+
+/** Days past the expected date for an order that is still waiting for goods; 0 otherwise. */
+const lateDays = (r: PurchaseOrderItem) => (r.expectedDate && (r.status === "sent" || r.status === "part_received") ? Math.max(0, Math.floor((Date.now() - Date.parse(r.expectedDate)) / 86400000)) : 0);
 
 export default function PurchaseOrders() {
   const s = useSession();
@@ -46,33 +49,26 @@ export default function PurchaseOrders() {
 
   return (
     <>
-      <PageHead title="Purchase orders" sub="Orders placed with vendors">
-        {s.can("purchase", "create") && <LinkBtn href="/app/purchase-orders/new" icon="plus">New order</LinkBtn>}
-      </PageHead>
+      <BuyTabs current="po" />
+      <PageHead title="Purchase orders" sub="Orders placed with vendors" primary={{ label: "New order", href: "/app/purchase-orders/new", hidden: !s.can("purchase", "create") }} more={exportItems(rows.length ? exportCsv : undefined)} />
       <TabsBar items={TABS} value={tab} onChange={setTab} />
-      <div className="po-tools">
-        <div className="grp">
-          <SearchBox value={q} onChange={setQ} placeholder="Search order or vendor" width={300} />
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search order or vendor" }} active={0}
+        filters={<>
           <FilterMenu label="Period" value={period} options={PERIODS} onChange={(v) => setPeriod(v as Period)} />
           <FilterMenu label="All vendors" value={vendor} options={[{ id: "all", label: "All vendors" }, ...vendors.map((v) => ({ id: v.id, label: v.name }))]} onChange={setVendor} />
-        </div>
-        <div className="grp">
-          {canDel && pickedPo.length > 0 && <Btn kind="secondary" onClick={() => setBulk(true)}>Cancel {pickedPo.length} selected</Btn>}
-          <Btn kind="secondary" icon="download" onClick={exportCsv} disabled={rows.length === 0}>Export</Btn>
-          <button type="button" className="tbtn icon" aria-label="Print" onClick={() => window.print()}><Ico n="print" size={20} /></button>
-        </div>
-      </div>
+        </>} />
+                {canDel && pickedPo.length > 0 && <Btn kind="secondary" onClick={() => setBulk(true)}>Cancel {pickedPo.length} selected</Btn>}
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl cards min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Order" }, { label: "Date" }, { label: "Vendor" }, { label: "Expected" }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
+      <Tbl cards compact={{ t: "Vendor", a: "Amount", s: "Order", d: "Date", p: "Status" }} min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Order" }, { label: "Date" }, { label: "Vendor" }, { label: "Expected" }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
         {items === null && !error ? <SkelRows cols={9} />
           : rows.length === 0 ? <tr><td colSpan={9}><Empty>No purchase orders yet. Use New order to place one with a vendor.</Empty></td></tr>
           : pg.view.map((r) => (
             <tr key={r.id}>
               <td className="chkc"><input type="checkbox" aria-label="Select row" checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
               <td><Link className="num" href={`/app/purchase-orders/${r.id}`}>{r.number}</Link></td>
-              <td>{fmtDay(r.date)}</td><td>{r.partyName}</td><td>{fmtDay(r.expectedDate)}</td>
+              <td>{fmtDay(r.date)}</td><td><Link href={`/app/parties/${r.partyId}`}>{r.partyName}</Link></td><td>{lateDays(r) > 0 ? <span style={{ color: "#C0392B", fontWeight: 600 }}>{fmtDay(r.expectedDate)} · Late {lateDays(r)}d</span> : fmtDay(r.expectedDate) || "–"}</td>
               <td className="r">{r.qty.toLocaleString("en-IN")}</td><td className="r">{rupee(r.total)}</td><td><StatusChip status={r.status} /></td>
-              <RowMenu items={[{ label: "Open", href: `/app/purchase-orders/${r.id}` }, canEdit && (r.status === "draft" || r.status === "sent") && { label: "Edit", href: `/app/purchase-orders/${r.id}/edit` }, canDel && r.status !== "cancelled" && { label: "Cancel order", href: `/app/purchase-orders/${r.id}?cancel=1` }]} />
+              <RowMenu items={[{ label: "Open", href: `/app/purchase-orders/${r.id}` }, s.can("purchase", "create") && { label: "Duplicate", href: `/app/purchase-orders/new?copy=${r.id}` }, canEdit && (r.status === "draft" || r.status === "sent") && { label: "Edit", href: `/app/purchase-orders/${r.id}/edit` }, canDel && r.status !== "cancelled" && { label: "Cancel order", href: `/app/purchase-orders/${r.id}?cancel=1` }]} />
             </tr>))}
       </Tbl>
       {pg.node}

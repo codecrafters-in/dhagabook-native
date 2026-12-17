@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { EmailSchema } from "./auth";
+import { GSTIN_MESSAGES, GST_STATES, gstinProblem } from "./gstin";
 
 export const ROLES = ["owner", "manager", "salesperson", "accountant", "staff", "employee"] as const;
 export type Role = (typeof ROLES)[number];
@@ -8,7 +9,18 @@ export const RoleSchema = z.enum(ROLES);
 /** Switching the CH book needs the owner's code once one is set. `newCode` sets it the first time or changes it. */
 export const BooksSwitchSchema = z.object({ chEnabled: z.boolean().optional(), code: z.string().max(40).optional(), newCode: z.string().min(4, "Use at least 4 characters").max(40).optional() });
 export interface BooksState { chEnabled: boolean; hasCode: boolean; error?: string }
-export const CreateTeamSchema = z.object({ name: z.string().trim().min(2).max(100) });
+/**
+ * Creating a business: its name, and (from the one-step setup after signup) GSTIN, state, city and phone. A GSTIN, when given, must be valid; the state code
+ * comes from its first two digits, so the state cannot disagree with it. All of these are optional so a team can also be made with just a name.
+ */
+export const CreateTeamSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  gstin: z.string().trim().toUpperCase().max(15).default("").superRefine((g, ctx) => { const p = g ? gstinProblem(g) : null; if (p) ctx.addIssue({ code: "custom", message: GSTIN_MESSAGES[p] }); }),
+  state: z.string().trim().max(80).default("").refine((v) => !v || Object.values(GST_STATES).includes(v), "Choose a state from the list"),
+  city: z.string().trim().max(80).default(""),
+  phone: z.string().trim().max(30).default(""),
+}).refine((v) => !v.gstin || !v.state || GST_STATES[v.gstin.slice(0, 2)] === v.state, { message: "The state does not match the GSTIN", path: ["state"] });
+export type CreateTeam = z.infer<typeof CreateTeamSchema>;
 export const InviteSchema = z.object({ email: EmailSchema, role: RoleSchema.exclude(["owner", "employee"]).default("staff") });
 export const AcceptInviteSchema = z.object({ token: z.string().min(20).max(200) });
 

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { AccountBalance, AgeingRow, DayBook, LedgerRow, OpenBill, PaymentInfo } from "@dhagabook/shared";
+import type { AccountBalance, AgeingRow, DayEntries, LedgerRow, OpenBill, PaymentInfo } from "@dhagabook/shared";
 import { bootApi, type TestApi } from "./testing/api";
 
 let api: TestApi;
@@ -61,8 +61,11 @@ describe("receive payment, oldest first (S7-AT-01, S7-TC-01, BC1)", () => {
     const inv = (await post("/sales/invoices", { partyId: p, godownId: godown, lines: [{ variantId: vS, qty: 1, rate: 1000, taxPct: 0 }] })).body;
     const r = await receive(p, 291, { againstId: inv.id });
     expect(r.body.allocations.map((a) => [a.target, a.amount])).toEqual([["invoice", 291]]);
-    const r2 = await receive(p, 1000, { againstId: inv.id });
-    expect(r2.body.allocations.map((a) => [a.target, a.amount]).sort()).toEqual([["invoice", 709], ["opening", 291]]);
+    const r2 = await receive(p, 1000, { againstId: inv.id }); // money beyond the chosen invoice stays an advance unless the user asks for the older dues
+    expect(r2.body.allocations.map((a) => [a.target, a.amount])).toEqual([["invoice", 709]]);
+    expect(r2.body.advanceLeft).toBe(291);
+    const r3 = await receive(p, 1000, { againstId: inv.id, rest: "oldest" });
+    expect(r3.body.allocations.map((a) => [a.target, a.amount])).toEqual([["opening", 1000]]);
   });
   it("the same Idempotency-Key sent five times at once makes one payment", async () => {
     const p = await newParty("Idem"); await opening(p, 900, "2026-01-01");
@@ -109,9 +112,9 @@ describe("books stay apart (S7-AT-02, S7-TC-05)", () => {
     expect(r.status).toBe(201);
     expect((await bills(p, "gst"))[0]!.outstanding).toBe(1000);
     expect((await bills(p, "ch"))[0]!.outstanding).toBe(3000);
-    const gst = (await get<AgeingRow[]>("/reports/ageing?type=receivable&book=gst&asOf=2026-06-01")).body.find((x) => x.partyId === p)!;
+    const gst = (await get<AgeingRow[]>("/reports/ageing?type=receivable&book=gst&asOf=2099-01-01")).body.find((x) => x.partyId === p)!;
     expect(gst.total).toBe(1000);
-    const ch = (await get<AgeingRow[]>("/reports/ageing?type=receivable&book=ch&asOf=2026-06-01")).body.find((x) => x.partyId === p)!;
+    const ch = (await get<AgeingRow[]>("/reports/ageing?type=receivable&book=ch&asOf=2099-01-01")).body.find((x) => x.partyId === p)!;
     expect(ch.total).toBe(3000);
   });
 
@@ -123,6 +126,21 @@ describe("books stay apart (S7-AT-02, S7-TC-05)", () => {
     expect((await api.call("GET", `${T()}/parties/${p}/open-bills?book=ch`, { token: clerk.token })).status).toBe(403);
     expect((await get<{ id: string }[]>("/accounts/balances", clerk)).body.some((a) => a.id === chCash)).toBe(false);
     expect((await post("/payments", { partyId: p, accountId: cash, amount: 100 }, clerk)).status).toBe(201); // GST is fine (advance)
+  });
+});
+
+describe("edit receipt details", () => {
+  it("fixes date, mode, reference and note without moving the amount or the bills", async () => {
+    const p = await newParty("Edit"); await opening(p, 500, "2026-01-01");
+    const r = (await receive(p, 500)).body;
+    const put = (body: unknown) => api.app.inject({ method: "PUT", url: `${T()}/payments/${r.id}`, headers: { authorization: `Bearer ${o.token}` }, payload: body as object }).then((x) => ({ status: x.statusCode, body: x.body ? JSON.parse(x.body) : undefined }));
+    const res = await put({ date: "2026-01-05", mode: "upi", reference: "UTR123", note: "fixed", accountId: cash });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ date: "2026-01-05", mode: "upi", reference: "UTR123", note: "fixed", amount: 500 });
+    expect(await bills(p)).toEqual([]);
+    expect((await put({ date: "2026-01-05", mode: "cheque", reference: "", note: "", accountId: cash })).status).toBe(400);
+    await post(`/payments/${r.id}/cancel`, { reason: "entered twice" });
+    expect((await put({ date: "2026-01-05", mode: "cash", reference: "", note: "", accountId: cash })).status).toBe(409);
   });
 });
 
@@ -166,7 +184,7 @@ describe("cash, bank, expenses, transfers, day book (S7.2, BC4)", () => {
     expect((await post("/expenses", { accountId: cash, category: "Tea", amount: 60 })).status).toBe(201);
     expect((await post("/account-transfers", { fromAccountId: cash, toAccountId: bank, amount: 100 })).status).toBe(201);
     expect((await post("/account-transfers", { fromAccountId: cash, toAccountId: cash, amount: 1 })).status).toBe(400);
-    const db = (await get<DayBook>(`/reports/daybook?from=${today}&to=${today}&book=gst`)).body;
+    const db = (await get<DayEntries>(`/reports/day-book?from=${today}&to=${today}&book=gst`)).body;
     const after = (await get<AccountBalance[]>("/accounts/balances")).body;
     for (const id of [cash, bank]) {
       const net = db.rows.filter((r) => r.accountId === id).reduce((s, r) => s + r.inAmt - r.outAmt, 0);
@@ -174,6 +192,7 @@ describe("cash, bank, expenses, transfers, day book (S7.2, BC4)", () => {
       expect(net).toBeGreaterThanOrEqual(delta - 0.001); // the day book of today also holds earlier tests' entries
     }
     expect(db.rows.some((r) => r.kind === "expense" && r.outAmt === 60)).toBe(true);
+    expect(db.rows.every((r) => ["receipt", "payment", "expense", "transfer"].includes(r.kind))).toBe(true); // no invoices or bills
     const transferRows = db.rows.filter((r) => r.kind === "transfer");
     expect(transferRows.reduce((s, r) => s + r.inAmt - r.outAmt, 0)).toBe(0); // a transfer moves money, it does not create it
   });

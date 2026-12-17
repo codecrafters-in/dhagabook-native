@@ -1,7 +1,7 @@
 "use client";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { whatsappLink, type Company, type DeleteBlocker, type PartyDetail, type PurchaseOrder, type SalesDoc } from "@dhagabook/shared";
+import { fmtQty, roundQty, whatsappLink, type Company, type DeleteBlocker, type PartyDetail, type PurchaseOrder, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, api, parties, sales, settings } from "../../../lib/api";
 import { QuickPay } from "../../../components/quick-pay";
 import { purchaseOrders } from "../../../lib/api-purchase";
@@ -18,6 +18,7 @@ type Mode = "" | "receive" | "cancel";
 export default function PurchaseOrderView() {
   const { id } = useParams<{ id: string }>();
   const s = useSession();
+  const router = useRouter();
   const [po, setPo] = useState<PurchaseOrder | null>(null);
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<Mode>("");
@@ -25,8 +26,8 @@ export default function PurchaseOrderView() {
   const [godownId, setGodown] = useState("");
   const [recv, setRecv] = useState<Record<string, number>>({});
   const [billNo, setBillNo] = useState(""), [reason, setReason] = useState("");
-  const [code, setCode] = useState(""), [scanMsg, setScanMsg] = useState<{ ok: boolean; t: string }>(), [makeBill, setMakeBill] = useState(true);
-  const [bill, setBill] = useState<SalesDoc | null>(null), [pay, setPay] = useState(false);
+  const [code, setCode] = useState(""), [scanMsg, setScanMsg] = useState<{ ok: boolean; t: string }>(), [makeBill, setMakeBill] = useState(false);
+  const [bills, setBills] = useState<SalesDoc[]>([]), [pay, setPay] = useState<SalesDoc | null>(null);
   const [co, setCo] = useState<Company | null>(null), [vendor, setVendor] = useState<PartyDetail | null>(null);
   const key = useRef(crypto.randomUUID());
   const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : "Could not reach the server. Try again.");
@@ -39,7 +40,8 @@ export default function PurchaseOrderView() {
 
   const open = (m: Mode) => {
     setError(undefined); key.current = crypto.randomUUID(); setMode(m === mode ? "" : m);
-    if (m === "receive") { setRecv({}); setScanMsg(undefined); setCode(""); }
+    if (m === "receive") { setRecv(Object.fromEntries(po!.lines.map((l) => [l.variantId, roundQty(l.qty - l.receivedQty)]))); setScanMsg(undefined); setCode(""); }
+    window.scrollTo({ top: 0, behavior: "smooth" }); // the form opens at the top of the page; take the person there
   };
   async function run(f: () => Promise<unknown>) {
     setBusy(true); setError(undefined);
@@ -55,16 +57,17 @@ export default function PurchaseOrderView() {
     if (!f) return setScanMsg({ ok: false, t: `No product has the barcode ${q}.` });
     const l = po.lines.find((x) => x.variantId === f.variantId);
     if (!l) return setScanMsg({ ok: false, t: `${f.name} ${f.colour} ${f.size} is not on this order.` });
-    const dueQty = l.qty - l.receivedQty, have = recv[l.variantId] ?? 0;
-    if (have >= dueQty) return setScanMsg({ ok: false, t: `${l.label}: all ${dueQty} have already been counted in.` });
-    setRecv((r) => ({ ...r, [l.variantId]: have + 1 }));
-    setScanMsg({ ok: true, t: `${l.label}: ${have + 1} of ${dueQty}` });
+    const dueQty = roundQty(l.qty - l.receivedQty), have = recv[l.variantId] ?? 0;
+    if (have >= dueQty) return setScanMsg({ ok: false, t: `${l.label}: all ${fmtQty(dueQty)} have already been counted in.` });
+    setRecv((r) => ({ ...r, [l.variantId]: roundQty(have + 1) }));
+    setScanMsg({ ok: true, t: `${l.label}: ${fmtQty(have + 1)} of ${fmtQty(dueQty)}` });
   }
   const vendorId = po?.partyId;
   useEffect(() => { void settings.company(s.team.id).then(setCo, () => undefined); }, [s.team.id]);
   useEffect(() => { if (vendorId) void parties.get(s.team.id, vendorId).then(setVendor, () => undefined); }, [vendorId, s.team.id]);
-  const billId = po?.billId;
-  useEffect(() => { if (!billId) { setBill(null); return; } void sales.getBill(s.team.id, billId).then(setBill, () => setBill(null)); }, [billId, s.team.id]);
+  const billKey = (po?.bills ?? []).map((b) => b.id).join(",");
+  const loadBills = useCallback(() => { const ids = billKey ? billKey.split(",") : []; return Promise.all(ids.map((b) => sales.getBill(s.team.id, b).catch(() => null))).then((r) => setBills(r.filter((b): b is SalesDoc => !!b))); }, [billKey, s.team.id]);
+  useEffect(() => { void loadBills(); }, [loadBills]);
   if (!po) return <>{error ? <p className="err" role="alert">{error}</p> : <SkelBlock />}</>;
 
   const due = po.lines.some((l) => l.receivedQty < l.qty), unbilled = po.lines.some((l) => l.billedQty < l.receivedQty);
@@ -74,39 +77,42 @@ export default function PurchaseOrderView() {
   const placeOrder = () => run(() => purchaseOrders.update(s.team.id, po.id, { partyId: po.partyId, date: po.date, expectedDate: po.expectedDate, godownId: po.godownId, note: po.note, status: "sent", lines: po.lines.map((l) => ({ variantId: l.variantId, qty: l.qty, rate: l.rate, taxPct: l.taxPct })) }));
   const vendorPhone = vendor?.phone ?? "";
   const msg = `Hello ${po.partyName}, please find purchase order ${po.number} dated ${fmtDay(po.date)} for ${rupee(po.total)}${po.expectedDate ? `, needed by ${fmtDay(po.expectedDate)}` : ""}. Thank you.`;
-  const billStatus = bill ? (bill.outstanding <= 0 ? "Paid in full" : bill.paid > 0 ? `Part paid, ${rupee(bill.outstanding)} left` : `${rupee(bill.outstanding)} to pay`) : "Not billed yet";
+  const billTotal = bills.reduce((a, b) => a + b.total, 0), owed = bills.reduce((a, b) => a + b.outstanding, 0);
+  const billStatus = bills.length ? (owed <= 0 ? "Paid in full" : `${rupee(owed)} to pay`) : "Not billed yet";
+  // Fully received is worked out from the quantities, so an order never sits at "Placed" with every metre in.
+  const shownStatus = (po.status === "sent" || po.status === "part_received") ? (po.lines.length > 0 && po.lines.every((l) => l.receivedQty >= l.qty) ? "received" : po.lines.some((l) => l.receivedQty > 0) ? "part_received" : po.status) : po.status;
   const status: [string, string][] = [
-    ["Order", po.status === "draft" ? "Draft, not sent" : po.status === "cancelled" ? "Cancelled" : "Placed"],
+    ["Order", po.status === "draft" ? "Draft, not sent" : po.status === "cancelled" ? "Cancelled" : shownStatus === "part_received" ? "Partly received" : shownStatus === "received" ? "Received" : "Placed"],
     ["Goods", `${po.receivedQty.toLocaleString("en-IN")} of ${po.qty.toLocaleString("en-IN")}${unitOf(po.lines) ? ` ${unitOf(po.lines)}` : ""} received`],
-    ["Bill", bill ? `${bill.number}, ${rupee(bill.total)}` : "Not billed yet"],
+    ["Bills", bills.length ? `${bills.length} bill${bills.length === 1 ? "" : "s"}, ${rupee(billTotal)} in all` : "Not billed yet"],
     ["Payment", billStatus],
   ];
   return (
     <>
-      <PageHead title={po.number} sub={<>{po.partyName} · <StatusChip status={po.status} /></>} crumbs={[{ href: "/app/purchase-orders", label: "Purchase orders" }, { label: po.number }]}>
-        {canEdit && (po.status === "draft" || po.status === "sent") && <LinkBtn kind="secondary" icon="edit" href={`/app/purchase-orders/${po.id}/edit`}>Edit</LinkBtn>}
-        <LinkBtn kind="secondary" href={`/app/purchase-orders/${po.id}/print?auto=1`}>Print</LinkBtn>
-        <Btn kind="secondary" icon="download" onClick={() => void paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]).then((b) => downloadBlob(b, `${po.number.replace(/[^\w.-]+/g, "-")}.pdf`), () => setError("Could not make the PDF. Try Print, then Save as PDF."))}>Download PDF</Btn>
-        <a className="btn" target="_blank" rel="noreferrer" href={whatsappLink(vendorPhone, msg)}>Send to vendor on WhatsApp</a>
-      </PageHead>
+      <PageHead title={po.number} sub={<>{po.partyName} · <StatusChip status={shownStatus} /></>} crumbs={[{ href: "/app/purchase-orders", label: "Purchase orders" }, { label: po.number }]} primary={po.status === "draft" || po.status === "sent" || po.status === "part_received" ? { label: "Send to vendor", icon: "chat", onClick: () => window.open(whatsappLink(vendorPhone, msg), "_blank", "noopener"), inline: true } : undefined}
+        more={[
+          { label: "Edit", icon: "edit", href: `/app/purchase-orders/${po.id}/edit`, keep: true, hidden: !(canEdit && (po.status === "draft" || po.status === "sent")) },
+          { label: "Print", icon: "print", href: `/app/purchase-orders/${po.id}/print?auto=1`, keep: true },
+          { label: "Download PDF", icon: "download", keep: true, onClick: () => void paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]).then((b) => downloadBlob(b, `${po.number.replace(/[^\w.-]+/g, "-")}.pdf`), () => setError("Could not make the PDF. Try Print, then Save as PDF.")) },
+        ]} />
       {error && <p className="err" role="alert">{error}</p>}
       {mode === "receive" && (
-        <Card title="Receive goods" sub="Scan each piece as it comes out of the parcel, or type the count. Stock, the bill and the payment follow from here.">
+        <Card title="Receive goods" sub="Scan each roll or piece as it comes out of the parcel, or type the metres received. Stock goes up now. Tick the box below only if the vendor bill has arrived.">
           <form onSubmit={(e) => void scanIn(e)} style={{ marginTop: 12, maxWidth: 420 }}>
-            <Input label="Scan barcode or SKU" autoFocus value={code} onChange={(e) => setCode(e.target.value)} hint="Scan with the reader, or type the code and press Enter. Each scan counts one piece." />
+            <Input label="Scan barcode or SKU" autoFocus value={code} onChange={(e) => setCode(e.target.value)} hint="Scan with the reader, or type the code and press Enter. Each scan adds one roll or piece; you can also type metres (like 11.5) below." />
           </form>
           {scanMsg && <p role="status" className={scanMsg.ok ? "" : "err"} style={{ margin: "8px 0 0" }}>{scanMsg.t}</p>}
           <div className="fgrid c3" style={{ marginTop: 12 }}>
             <Sel label="Goods arrive in" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
             {po.lines.filter((l) => l.receivedQty < l.qty).map((l) => (
-              <Input key={l.variantId} label={`${l.label} (${l.qty - l.receivedQty} due)`} type="number" min={0} max={l.qty - l.receivedQty} value={recv[l.variantId] ?? 0} onChange={(e) => setRecv({ ...recv, [l.variantId]: Math.min(l.qty - l.receivedQty, Math.max(0, Math.floor(Number(e.target.value) || 0))) })} />
+              <Input key={l.variantId} label={`${l.label} (${fmtQty(l.qty - l.receivedQty)} due)`} type="number" min={0} step="any" inputMode="decimal" max={roundQty(l.qty - l.receivedQty)} value={recv[l.variantId] ?? 0} onChange={(e) => setRecv({ ...recv, [l.variantId]: Math.min(roundQty(l.qty - l.receivedQty), Math.max(0, roundQty(Number(e.target.value) || 0))) })} />
             ))}
           </div>
-          <p style={{ margin: "8px 0 0" }}><Btn kind="secondary" onClick={() => setRecv(Object.fromEntries(po.lines.map((l) => [l.variantId, l.qty - l.receivedQty])))}>Everything due has arrived</Btn></p>
-          {canCreate && !po.billId && <label className="chk" style={{ marginTop: 12 }}><input type="checkbox" checked={makeBill} onChange={() => setMakeBill(!makeBill)} />Make the vendor bill now from what was counted</label>}
-          {canCreate && !po.billId && makeBill && <div style={{ maxWidth: 320 }}><Input label="Vendor bill number (optional)" maxLength={60} value={billNo} onChange={(e) => setBillNo(e.target.value)} /></div>}
+          <p style={{ margin: "8px 0 0" }}><Btn kind="secondary" onClick={() => setRecv(Object.fromEntries(po.lines.map((l) => [l.variantId, roundQty(l.qty - l.receivedQty)])))}>Everything due has arrived</Btn></p>
+          {canCreate && due && <label className="chk" style={{ marginTop: 12 }}><input type="checkbox" checked={makeBill} onChange={() => setMakeBill(!makeBill)} />Make the vendor bill now from what was counted</label>}
+          {canCreate && due && makeBill && <div style={{ maxWidth: 320 }}><Input label="Vendor bill number (optional)" maxLength={60} value={billNo} onChange={(e) => setBillNo(e.target.value)} /></div>}
           <p style={{ margin: "16px 0 0", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <Btn busy={busy} disabled={!godownId || receiving.length === 0} onClick={() => run(() => (makeBill && canCreate && !po.billId ? purchaseOrders.toBill(s.team.id, po.id, { godownId, vendorBillNo: billNo, lines: receiving }, key.current) : purchaseOrders.receive(s.team.id, po.id, { godownId, lines: receiving }, key.current)))}>Confirm receipt</Btn>
+            <Btn busy={busy} disabled={!godownId || receiving.length === 0} onClick={() => run(() => (makeBill && canCreate && due ? purchaseOrders.toBill(s.team.id, po.id, { godownId, vendorBillNo: billNo, lines: receiving }, key.current) : purchaseOrders.receive(s.team.id, po.id, { godownId, lines: receiving }, key.current)))}>Confirm receipt</Btn>
             <Btn kind="secondary" onClick={() => setMode("")}>Close</Btn>
             <span className="muted">{receiving.reduce((a, l) => a + l.qty, 0).toLocaleString("en-IN")} counted in</span>
           </p>
@@ -119,30 +125,24 @@ export default function PurchaseOrderView() {
           <p style={{ margin: "16px 0 0", display: "flex", gap: 8 }}><Btn kind="danger" busy={busy} disabled={reason.trim().length < 3 || stop === null || stop.length > 0} onClick={() => run(() => purchaseOrders.cancel(s.team.id, po.id, reason.trim()))}>Cancel order</Btn><Btn kind="secondary" onClick={() => setMode("")}>Keep order</Btn></p>
         </Card>
       )}
-      <div className="sl-form">
+      <div className="sl-form po-page">
         <PoPaper po={po} co={co} vendor={vendor} />
         <div className="sl-side">
           <Card title="Status"><div className="sl-rows">{status.map(([k, v]) => <div className="tr" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div></Card>
           <Card title="Next steps">
             <div className="stack" style={{ gap: 10 }}>
               {po.status === "draft" && canEdit && <Btn busy={busy} onClick={() => void placeOrder()}>Place order</Btn>}
-              {canCreate && open_ && due && (
-                <>
-                  {godowns.length > 1 && <Sel label="Goods arrive in" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}
-                  <Input label="Vendor bill number (optional)" maxLength={60} value={billNo} onChange={(e) => setBillNo(e.target.value)} />
-                  <Btn busy={busy} disabled={!godownId} onClick={() => run(async () => { await purchaseOrders.toBill(s.team.id, po.id, { godownId, vendorBillNo: billNo }, key.current); })}>Receive and make bill</Btn>
-                  {canEdit && <Btn kind="secondary" busy={busy} disabled={!godownId} onClick={() => run(() => purchaseOrders.receive(s.team.id, po.id, { godownId, lines: po.lines.filter((l) => l.receivedQty < l.qty).map((l) => ({ variantId: l.variantId, qty: l.qty - l.receivedQty })) }, key.current))}>Receive all, bill later</Btn>}
-                </>)}
               {canCreate && (open_ || po.status === "received") && !due && unbilled && <Btn busy={busy} disabled={!godownId} onClick={() => run(async () => { await purchaseOrders.toBill(s.team.id, po.id, { godownId, vendorBillNo: billNo, lines: [] }, key.current); })}>Bill the goods received</Btn>}
-              {canEdit && open_ && <Btn kind="secondary" onClick={() => open("receive")}>Receive goods</Btn>}
-              {bill && bill.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(true)}>Pay vendor {rupee(bill.outstanding)}</Btn>}
-              {bill && <LinkBtn kind="secondary" href={`/app/vendor-bills/${bill.id}`}>Open bill {bill.number}</LinkBtn>}
-              {s.can("purchase", "delete") && (po.status === "draft" || po.status === "sent") && <Btn kind="danger" onClick={() => open("cancel")}>Cancel order</Btn>}
+              {canEdit && open_ && due && <Btn onClick={() => open("receive")}>Receive goods</Btn>}
+              {bills.filter((b) => b.outstanding > 0).map((b) => s.can("payments", "create") && <Btn key={`p${b.id}`} onClick={() => setPay(b)}>Pay {b.number} {rupee(b.outstanding)}</Btn>)}
+              {bills.map((b) => <LinkBtn key={b.id} kind="secondary" href={`/app/vendor-bills/${b.id}`}>Open bill {b.number}, {rupee(b.total)}{b.outstanding > 0 ? `, ${rupee(b.outstanding)} due` : ", paid"}</LinkBtn>)}
+              {s.can("purchase", "delete") && po.status === "draft" && <Btn kind="danger" busy={busy} onClick={() => { if (window.confirm("Delete this draft? It was never sent, so nothing is kept.")) { setBusy(true); setError(undefined); purchaseOrders.removeDraft(s.team.id, po.id).then(() => router.push("/app/purchase-orders"), (e) => { fail(e); setBusy(false); }); } }}>Delete draft</Btn>}
+              {s.can("purchase", "delete") && (po.status === "sent") && <Btn kind="danger" onClick={() => open("cancel")}>Cancel order</Btn>}
             </div>
           </Card>
         </div>
       </div>
-      {pay && bill && <QuickPay d={bill} onClose={() => setPay(false)} onDone={() => void sales.getBill(s.team.id, bill.id).then(setBill, () => undefined)} />}
+      {pay && <QuickPay d={pay} onClose={() => setPay(null)} onDone={() => void loadBills()} />}
     </>
   );
 }

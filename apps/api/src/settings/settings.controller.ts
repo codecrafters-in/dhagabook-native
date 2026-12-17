@@ -5,6 +5,7 @@ import { Can, RequireCh } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
 import { parse } from "../common/zod";
 import { CompanyService } from "./company.service";
+import { BackupService } from "./backup.service";
 import { MastersService } from "./masters.service";
 import { UsersService } from "./users.service";
 
@@ -23,7 +24,11 @@ function prefOf(k: string): PrefSection {
 @Controller("teams/:tid")
 @TeamScoped()
 export class SettingsController {
-  constructor(private readonly masters: MastersService, private readonly company: CompanyService, private readonly users: UsersService) {}
+  constructor(private readonly masters: MastersService, private readonly company: CompanyService, private readonly users: UsersService, private readonly backup: BackupService) {}
+
+  /** Download everything the team has entered as one JSON file. Owner only: it holds every customer, vendor and amount. */
+  @TenantResource() @Can("team", "edit") @Get("backup")
+  fullBackup(@Req() r: AuthedRequest) { return this.backup.build(r.auth.teamId!); }
 
   @TenantResource() @Can("masters", "view") @Get("masters/:kind/usage")
   usage(@Param("kind") kind: string) { return this.masters.usage(kindOf(kind)); }
@@ -50,7 +55,19 @@ export class SettingsController {
 
   @TenantResource() @Can("settings", "view") @Get("company") getCompany() { return this.company.get(); }
   @TenantResource() @Can("settings", "edit") @Put("company")
-  putCompany(@Req() r: AuthedRequest, @Body() b: unknown) { return this.company.put(r.auth.teamId!, parse(CompanySchema, b)); }
+  putCompany(@Req() r: AuthedRequest, @Body() b: unknown) {
+    const c = parse(CompanySchema, b);
+    if (!c.legalName) throw new BadRequestException("Enter the business name: it is printed on every invoice");
+    return this.company.put(r.auth.teamId!, c);
+  }
+
+  /** What a printed document needs: company details and the print look (logo, UPI QR, footer note, paper). Anyone who can see sales may read it, so a salesman's prints carry the company too. */
+  @Can("sales", "view") @Get("print-profile")
+  async printProfile() { return { company: await this.company.forPrint(), branding: await this.company.pref("branding"), eway: await this.company.pref("eway") }; }
+
+  /** How far the owner is with the first steps: whether anything exists yet, for the checklist on Home. */
+  @Can("settings", "view") @Get("getting-started")
+  gettingStarted() { return this.company.started(); }
 
   /** CH (cash book) numbering. Without the CH right this route looks like it does not exist (404). */
   @TenantResource() @RequireCh() @Get("ch/numbering") async chNumbering() { return (await this.company.series()).filter((s) => s.book === "ch"); }
@@ -64,6 +81,8 @@ export class SettingsController {
   }
 
   /** Preference blocks of the Settings screens (branding, whatsapp, ...). Anything not saved yet comes back as the design's default. */
+  /** Which optional menu parts are on. Everyone on the team may read it (the menu needs it); only settings editors change it. */
+  @TenantResource() @Get("modules") modules() { return this.company.pref("modules"); }
   @TenantResource() @Can("settings", "view") @Get("prefs/:section")
   getPref(@Param("section") section: string) { return this.company.pref(prefOf(section)); }
   @TenantResource() @Can("settings", "edit") @Put("prefs/:section")

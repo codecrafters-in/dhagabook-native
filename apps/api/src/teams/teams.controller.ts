@@ -13,7 +13,7 @@ const uuid = new ParseUUIDPipe();
 export class TeamsController {
   constructor(private readonly teams: TeamsService) {}
 
-  @Post("teams") create(@Req() r: AuthedRequest, @Body() b: unknown) { return this.teams.create(r.auth, parse(CreateTeamSchema, b).name); }
+  @Post("teams") create(@Req() r: AuthedRequest, @Body() b: unknown) { return this.teams.create(r.auth, parse(CreateTeamSchema, b)); }
   @Get("teams") list(@Req() r: AuthedRequest) { return this.teams.list(r.auth); }
 
   @TenantResource() @Get("teams/:id") get(@Req() r: AuthedRequest, @Param("id", uuid) id: string) { return this.teams.get(r.auth, id); }

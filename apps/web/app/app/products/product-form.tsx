@@ -1,10 +1,11 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CategoryRow, ImageInfo, MasterItem, OptionGroup, ProductDetail, VariantInfo } from "@dhagabook/shared";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { roundQty, type CategoryRow, type ImageInfo, type MasterItem, type OptionGroup, type ProductDetail, type ProductMoveRow, type VariantInfo } from "@dhagabook/shared";
 import { ApiError, catalog, settings, stock } from "../../lib/api";
-import { digits, plural, qtyText, rs, unitShort } from "../../lib/catalog";
-import { Btn, Card, Empty, Fld, Ico, Input, LinkBtn, PageHead, Sel, Swatch, TabsBar, Tbl } from "../../components/ds";
+import { digits, qtyDigits, plural, qtyText, rs, unitShort } from "../../lib/catalog";
+import { Btn, Card, Empty, Fld, Ico, Input, LinkBtn, PageHead, Sel, Swatch, TabsBar, Tbl, ListSkel } from "../../components/ds";
 import { Barcode, Qr } from "../../components/catalog-codes";
 import { Modal } from "../../components/catalog-ui";
 import { colourHex } from "../../lib/colours";
@@ -13,7 +14,7 @@ import { StockPill } from "../../components/stock-quick";
 import { ErrorText, Notice, Skeleton } from "../../components/ui";
 import { useSession } from "../session";
 
-const TABS = [["general", "General"], ["colors", "Colors and sizes"], ["pricing", "Pricing"], ["photos", "Photos"], ["extra", "Extra details"], ["codes", "Barcode and QR"]] as const;
+const TABS = [["general", "General"], ["colors", "Colors and sizes"], ["pricing", "Pricing"], ["photos", "Photos"], ["extra", "Extra details"], ["codes", "Barcode and QR"], ["moves", "Movements"]] as const;
 const SLOTS = [["front", "Front"], ["back", "Back"], ["draped", "Draped"], ["label", "Label"]] as const;
 type Tab = (typeof TABS)[number][0];
 type Extra = { name: string; value: string };
@@ -22,12 +23,12 @@ const EMPTY_M: Masters = { cats: [], units: [], taxes: [], sizes: [], colours: [
 const unitWord = (short: string, name: string) => (short === "m" ? "meter" : (name || short || "unit").toLowerCase());
 const slug = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]+/g, "");
 
-type Form = { name: string; designNo: string; categoryId: string; unitId: string; bigger: string; hsn: string; taxRateId: string; vendorId: string; wholesale: string; retail: string; cost: string; lowest: string; alertBelow: string; reorderTo: string; extra: Extra[] };
-const blank: Form = { name: "", designNo: "", categoryId: "", unitId: "", bigger: "", hsn: "", taxRateId: "", vendorId: "", wholesale: "", retail: "", cost: "", lowest: "", alertBelow: "", reorderTo: "", extra: [] };
+type Form = { name: string; designNo: string; categoryId: string; unitId: string; bigger: string; hsn: string; taxRateId: string; vendorId: string; isService: boolean; taxKind: "taxable" | "nil" | "exempt" | "non_gst"; slabLimit: string; slabPct: string; wholesale: string; retail: string; cost: string; lowest: string; alertBelow: string; reorderTo: string; extra: Extra[] };
+const blank: Form = { name: "", designNo: "", categoryId: "", unitId: "", bigger: "", hsn: "", taxRateId: "", vendorId: "", isService: false, taxKind: "taxable", slabLimit: "", slabPct: "", wholesale: "", retail: "", cost: "", lowest: "", alertBelow: "", reorderTo: "", extra: [] };
 
 function fromProduct(p: ProductDetail): Form {
   return {
-    name: p.name, designNo: p.designNo, categoryId: p.categoryId ?? "", unitId: p.unitId ?? "", hsn: p.hsn, taxRateId: p.taxRateId ?? "", vendorId: p.vendorId ?? "",
+    name: p.name, designNo: p.designNo, categoryId: p.categoryId ?? "", unitId: p.unitId ?? "", hsn: p.hsn, taxRateId: p.taxRateId ?? "", vendorId: p.vendorId ?? "", isService: p.isService, taxKind: p.taxKind ?? "taxable", slabLimit: p.slabLimit != null ? String(p.slabLimit) : "", slabPct: p.slabPct != null ? String(p.slabPct) : "",
     bigger: p.biggerUnitName ? `1 ${p.biggerUnitName} = ${p.biggerUnitQty} ${unitShort(p.unitName, p.unitCode)}`.trim() : "",
     wholesale: String(p.priceWholesale || ""), retail: String(p.mrp || ""), cost: String(p.cost || ""), lowest: String(p.priceLowest || ""),
     alertBelow: String(p.alertBelow || ""), reorderTo: String(p.reorderTo || ""), extra: p.extra,
@@ -52,7 +53,24 @@ function parseBigger(v: string): { name: string; qty: number } | null | undefine
   return m ? { name: m[1]!.trim(), qty: Number(m[2]) } : undefined;
 }
 
-export function ProductForm({ id }: { id?: string }) {
+/** Every stock movement of the product, all colours and sizes together, with the balance after each and a link to the invoice, bill or transfer that caused it. */
+function Movements({ tid, id, unit }: { tid: string; id: string; unit: string }) {
+  const [rows, setRows] = useState<ProductMoveRow[] | null>(null), [godowns, setGodowns] = useState<MasterItem[]>([]), [g, setG] = useState("");
+  useEffect(() => { void settings.masters(tid, "godowns").then(setGodowns, () => undefined); }, [tid]);
+  useEffect(() => { setRows(null); void stock.productMoves(tid, id, g).then(setRows, () => setRows([])); }, [tid, id, g]);
+  return (
+    <Card title="Stock movements" sub="Newest first. Balance is what was left of that colour and size right after the movement." action={<select className="cnt-in" aria-label="Godown" value={g} onChange={(e) => setG(e.target.value)}><option value="">All godowns</option>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}>
+      {!rows ? <ListSkel cols={[12,24,14,22,10,10]} /> : rows.length === 0 ? <Empty>No movements yet.</Empty> : (
+        <Tbl min={760} head={[{ label: "Date" }, { label: "Item" }, { label: "Godown" }, { label: "What happened" }, { label: `Change${unit ? ` (${unit})` : ""}`, right: true }, { label: "Balance", right: true }, { label: "By" }]}>
+          {rows.map((m) => <tr key={m.id}><td>{new Date(m.at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" })}</td><td>{m.item}</td><td>{m.godown}</td>
+            <td style={{ textTransform: "capitalize" }}>{m.kind.replace("_", " ")}{m.docNo && <> · {m.docHref ? <Link href={m.docHref}>{m.docNo}</Link> : m.docNo}</>}{m.note && <small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>{m.note}</small>}</td>
+            <td className="r">{m.qty > 0 ? "+" : ""}{qtyText(m.qty, "")}</td><td className="r">{qtyText(m.balance, "")}</td><td>{m.by}</td></tr>)}
+        </Tbl>)}
+    </Card>
+  );
+}
+
+export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string | null }) {
   const s = useSession();
   const r = useRouter();
   const tid = s.team.id;
@@ -62,6 +80,7 @@ export function ProductForm({ id }: { id?: string }) {
   const [tab, setTab] = useState<Tab>("general");
   const [newSizes, setNewSizes] = useState<string[]>([]), [newColours, setNewColours] = useState<string[]>([]);
   const [error, setError] = useState<string>(), [done, setDone] = useState<string>();
+  const [openStock, setOpenStock] = useState(""), [openGodown, setOpenGodown] = useState("");
   const [busy, setBusy] = useState(false);
   const [modal, setModal] = useState<"color" | "width" | null>(null);
   const [sel, setSel] = useState<string>();
@@ -73,10 +92,17 @@ export function ProductForm({ id }: { id?: string }) {
   const canCreate = s.can("products", "create"), canDelete = s.can("products", "delete");
 
   const load = useCallback(async () => {
+    if (!id && copyFrom) {
+      // Duplicate: same basics, prices, colours and widths; the design number is left empty and nothing is copied that is stock or photos.
+      const d = await catalog.get(tid, copyFrom);
+      setF({ ...fromProduct(d), designNo: "", name: `${d.name} copy` });
+      setNewColours([...new Set(d.variants.map((v) => v.colourId).filter((x): x is string => !!x))]); setNewSizes([...new Set(d.variants.map((v) => v.sizeId))]);
+      return;
+    }
     if (!id) return;
     const d = await catalog.get(tid, id);
     setP(d); setF(fromProduct(d));
-  }, [tid, id]);
+  }, [tid, id, copyFrom]);
   useEffect(() => {
     void load().catch((e) => setError(e instanceof ApiError ? e.message : "Could not load this product."));
     const safe = <T,>(x: Promise<T>, d: T) => x.catch(() => d);
@@ -107,18 +133,31 @@ export function ProductForm({ id }: { id?: string }) {
     const big = parseBigger(f.bigger);
     if (big === undefined) throw new ApiError(400, "Write the bigger unit like: 1 thaan = 90 m");
     return {
-      name: f.name, designNo: f.designNo, categoryId: f.categoryId || null, unitId: f.unitId || null, taxRateId: f.taxRateId || null, hsn: f.hsn, vendorId: f.vendorId || null,
+      name: f.name, designNo: f.designNo.trim() || f.name.trim().replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toUpperCase().slice(0, 30), categoryId: f.categoryId || null, unitId: f.unitId || null, taxRateId: f.taxRateId || null, hsn: f.hsn, vendorId: f.vendorId || null,
+      isService: f.isService, taxKind: f.taxKind, slabLimit: f.slabLimit ? Number(f.slabLimit) : null, slabPct: f.slabLimit && f.slabPct ? Number(f.slabPct) : null,
       priceWholesale: Number(f.wholesale) || 0, mrp: Number(f.retail) || 0, cost: Number(f.cost) || 0, priceLowest: Number(f.lowest) || 0,
-      biggerUnitName: big?.name ?? "", biggerUnitQty: big?.qty ?? 0, alertBelow: Math.floor(Number(f.alertBelow)) || 0, reorderTo: Math.floor(Number(f.reorderTo)) || 0,
+      biggerUnitName: big?.name ?? "", biggerUnitQty: big?.qty ?? 0, alertBelow: roundQty(Number(f.alertBelow)) || 0, reorderTo: roundQty(Number(f.reorderTo)) || 0,
       extra: f.extra.filter((e) => e.name.trim()),
     };
   };
-  const save = () => run(async () => {
+  const again = useRef(false);
+  const save = (another = false) => run(async () => {
+    again.current = another;
     const b = body();
     if (id) { await catalog.update(tid, id, b); return; }
-    if (!newSizes.length) throw new ApiError(400, "Pick at least one width (size).");
-    const created = await catalog.create(tid, { ...b, sizeIds: newSizes, colourIds: newColours });
+    let sizeIds = newSizes;
+    if (!sizeIds.length) { // Width is optional: fabric sold by the metre has none, so use a plain "Standard" size.
+      const have = m.sizes.find((x) => x.name.toLowerCase() === "standard");
+      sizeIds = [(have ?? (await settings.addMaster(tid, "sizes", { name: "Standard" }))).id];
+    }
+    const created = await catalog.create(tid, { ...b, sizeIds, colourIds: newColours });
+    const oq = roundQty(Number(openStock));
+    if (oq > 0 && !f.isService) {   // opening stock: the same quantity for every colour and width made, so the first bill does not fail with "not enough stock"
+      const g = openGodown || m.godowns[0]?.id;
+      if (g) await stock.post(tid, "adjust", { godownId: g, reason: "Opening stock", note: "Opening stock", lines: (created.variants ?? []).map((v: { id: string }) => ({ variantId: v.id, qty: oq })) }).catch((e: unknown) => { throw new ApiError(400, `The product was made, but the opening stock was not saved (${e instanceof ApiError ? e.message : "try again from Stock"}).`); });
+    }
     for (const [n, file] of pending.slice(0, SLOTS.length).entries()) await catalog.uploadImage(tid, created.id, file, SLOTS[n]![0]).catch(() => undefined);
+    if (again.current) { window.location.assign("/app/products/new"); return; }
     r.push(`/app/products/${created.id}`);
   }, id ? "Saved." : undefined);
 
@@ -148,12 +187,16 @@ export function ProductForm({ id }: { id?: string }) {
     <Card title="Basics">
       <div className="fgrid">
         <Input label="Name" value={f.name} disabled={!canEdit} maxLength={120} onChange={(e) => set("name", e.target.value)} />
-        <Input label="Product code" value={f.designNo} disabled={!canEdit} maxLength={40} onChange={(e) => set("designNo", e.target.value)} />
+        <Input label="Product code" hint="Leave empty to make one from the name" value={f.designNo} disabled={!canEdit} maxLength={40} onChange={(e) => set("designNo", e.target.value)} />
         <Sel label="Category" value={f.categoryId} disabled={!canEdit} onChange={(e) => pickCategory(e.target.value)}><option value="">None</option>{m.cats.map((c) => <option key={c.id} value={c.id}>{catLabel(c)}</option>)}</Sel>
         <Sel label="Main unit" value={f.unitId} disabled={!canEdit} onChange={(e) => set("unitId", e.target.value)}><option value="">None</option>{m.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Sel>
         <Input label="Bigger unit" value={f.bigger} disabled={!canEdit} placeholder="1 thaan = 90 m" onChange={(e) => set("bigger", e.target.value)} />
-        <Input label="HSN code" value={f.hsn} disabled={!canEdit} inputMode="numeric" maxLength={8} onChange={(e) => set("hsn", e.target.value.replace(/\D/g, ""))} />
-        <Sel label="GST rate" value={f.taxRateId} disabled={!canEdit} onChange={(e) => set("taxRateId", e.target.value)}><option value="">None</option>{m.taxes.map((t) => <option key={t.id} value={t.id}>{t.rate !== undefined ? `${t.rate}%` : t.name}</option>)}</Sel>
+        <Input label="HSN code" hint="4, 6 or 8 digits, for example 5208" value={f.hsn} disabled={!canEdit} inputMode="numeric" maxLength={8} onChange={(e) => set("hsn", e.target.value.replace(/\D/g, ""))} />
+        <Sel label="GST rate" hint={!f.taxRateId && !f.isService ? "No GST rate: invoices will charge no tax on this product." : undefined} value={f.taxRateId} disabled={!canEdit} onChange={(e) => set("taxRateId", e.target.value)}><option value="">None</option>{m.taxes.map((t) => <option key={t.id} value={t.id}>{t.rate !== undefined ? `${t.rate}%` : t.name}</option>)}</Sel>
+        <Input label="Higher GST rate above this price (optional)" hint="For example 2500 here and 18 on the right: pieces sold above Rs 2,500 are taxed at 18%" type="number" min={0} step="any" inputMode="decimal" value={f.slabLimit} disabled={!canEdit} onChange={(e) => set("slabLimit", e.target.value)} />
+        <Input label="Higher GST rate %" type="number" min={0} max={100} step="any" inputMode="decimal" value={f.slabPct} disabled={!canEdit || !f.slabLimit} onChange={(e) => set("slabPct", e.target.value)} />
+        <Sel label="On GST returns" hint="Pick Nil rated, Exempt or Not GST only for goods that carry no tax" value={f.taxKind} disabled={!canEdit} onChange={(e) => set("taxKind", e.target.value as Form["taxKind"])}><option value="taxable">Taxable (normal)</option><option value="nil">Nil rated (0%)</option><option value="exempt">Exempt</option><option value="non_gst">Not under GST</option></Sel>
+        <label className="chk" style={{ gridColumn: "1 / -1" }}><input type="checkbox" checked={f.isService} disabled={!canEdit} onChange={(e) => set("isService", e.target.checked)} />This is a service or charge (freight, packing, stitching): no stock to count</label>
         <Sel label="Usual vendor" value={f.vendorId} disabled={!canEdit} onChange={(e) => set("vendorId", e.target.value)}>
           <option value="">None</option>
           {p?.vendorId && !m.vendors.some((v) => v.id === p.vendorId) && <option value={p.vendorId}>{p.vendorName}</option>}
@@ -179,8 +222,10 @@ export function ProductForm({ id }: { id?: string }) {
   const alerts = (
     <Card title="Alerts">
       <div className="fgrid">
-        <Input label="Alert below" inputMode="numeric" disabled={!canEdit} value={f.alertBelow ? `${f.alertBelow}${short ? ` ${short}` : ""}` : ""} placeholder={`0${short ? ` ${short}` : ""}`} onChange={(e) => set("alertBelow", digits(e.target.value).replace(/\..*/, ""))} />
-        <Input label="Reorder to" inputMode="numeric" disabled={!canEdit} value={f.reorderTo ? `${f.reorderTo}${short ? ` ${short}` : ""}` : ""} placeholder={`0${short ? ` ${short}` : ""}`} onChange={(e) => set("reorderTo", digits(e.target.value).replace(/\..*/, ""))} />
+        <Input label="Alert below" inputMode="decimal" disabled={!canEdit} value={f.alertBelow ? `${f.alertBelow}${short ? ` ${short}` : ""}` : ""} placeholder={`0${short ? ` ${short}` : ""}`} onChange={(e) => set("alertBelow", qtyDigits(e.target.value))} />
+        {!id && !f.isService && <><Input label="Opening stock (for each option)" hint="What you have on the shelf today. Leave empty to add stock later" inputMode="decimal" disabled={!canEdit} value={openStock} onChange={(e) => setOpenStock(qtyDigits(e.target.value))} />
+          {m.godowns.length > 1 && <Sel label="In which godown" value={openGodown} onChange={(e) => setOpenGodown(e.target.value)}>{m.godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}</>}
+        <Input label="Reorder to" inputMode="decimal" disabled={!canEdit} value={f.reorderTo ? `${f.reorderTo}${short ? ` ${short}` : ""}` : ""} placeholder={`0${short ? ` ${short}` : ""}`} onChange={(e) => set("reorderTo", qtyDigits(e.target.value))} />
       </div>
     </Card>
   );
@@ -188,11 +233,13 @@ export function ProductForm({ id }: { id?: string }) {
   return (
     <>
       <PageHead crumbs={[{ href: "/app/products", label: "Products" }, { label: id ? p!.name : "New product" }]} title={id ? p!.name : "Add product"}
-        sub={id ? [p!.designNo, p!.categoryName, `${qtyText(stockTotal, short)} in stock`].filter(Boolean).join(" · ") : "Fill the basics, pick widths and colors, then save"}>
-        {id && <LinkBtn kind="secondary" icon="barcode" href={`/app/barcode-labels?products=${id}`}>Print labels</LinkBtn>}
-        <LinkBtn kind="secondary" href="/app/products">Discard</LinkBtn>
-        {canEdit && <Btn busy={busy} onClick={() => void save()}>Save</Btn>}
-      </PageHead>
+        sub={id ? [p!.designNo, p!.categoryName, `${qtyText(stockTotal, short)} in stock`].filter(Boolean).join(" · ") : "Fill the basics, pick widths and colors, then save"} primary={{ label: "Save", icon: "check", onClick: () => void save(), busy, noFab: true, hidden: !canEdit }}
+        more={[
+          { label: "Print labels", icon: "barcode", href: `/app/barcode-labels?products=${id}`, keep: true, hidden: !id },
+          { label: "Discard", href: "/app/products", keep: true },
+          { label: "Save and add another", onClick: () => void save(true), keep: true, hidden: !(canEdit && !id), disabled: busy },
+        ]} />
+      {canEdit && <div className="pf-bar"><LinkBtn kind="secondary" href="/app/products">Discard</LinkBtn>{!id && <Btn kind="secondary" busy={busy} onClick={() => void save(true)}>Save and add another</Btn>}<Btn busy={busy} onClick={() => void save()}>Save</Btn></div>}
       <ErrorText>{error}</ErrorText>
       <Notice>{done}</Notice>
       <TabsBar items={TABS.map(([i, l]) => ({ id: i, label: l }))} value={tab} onChange={(v) => setTab(v as Tab)} />
@@ -211,9 +258,10 @@ export function ProductForm({ id }: { id?: string }) {
         </>
       )}
       {tab === "colors" && <>{matrix}{id && <VariantList p={p!} canEdit={canEdit} canDelete={canDelete} tid={tid} run={run} />}</>}
-      {tab === "pricing" && <><div className="pd-two">{prices}{alerts}</div>{id && <ListPrices tid={tid} id={id} lists={lists} reload={() => catalog.productPricelists(tid, id).then(setLists)} canEdit={canEdit} canCreate={canCreate} />}</>}
+      {tab === "pricing" && <><div className="pd-two">{prices}</div>{id && <ListPrices tid={tid} id={id} lists={lists} reload={() => catalog.productPricelists(tid, id).then(setLists)} canEdit={canEdit} canCreate={canCreate} />}</>}
       {tab === "photos" && (id ? <PhotoSlots p={p!} canEdit={canEdit} tid={tid} run={run} /> : photos)}
-      {tab === "extra" && <div className="pd-two">{extra}{alerts}</div>}
+      {tab === "extra" && <div className="pd-two">{extra}</div>}
+      {tab === "moves" && (id ? <Movements tid={tid} id={id} unit="" /> : <Card><Empty>Movements appear after the product is saved.</Empty></Card>)}
       {tab === "codes" && (id ? <Codes p={p!} /> : <Card><Empty>Barcodes are made when the product is saved.</Empty></Card>)}
       {modal === "color" && p && <AddColor p={p} m={m} short={short} tid={tid} canStock={s.can("stock", "create")} onClose={() => setModal(null)} onDone={async () => { setModal(null); await load(); setDone("Color added."); }} />}
       {modal === "width" && p && <AddWidth p={p} m={m} tid={tid} onClose={() => setModal(null)} onDone={async () => { setModal(null); await load(); setDone("Width added."); }} />}
@@ -252,7 +300,6 @@ function Matrix({ p, short, canCreate, onStock, onColor, onWidth }: { p: Product
   const widths = [...new Map(vs.map((v) => [v.sizeId, v.size])).entries()];
   const colours = [...new Map(vs.map((v) => [v.colourId ?? "", { name: v.colour ?? "No color", hex: v.colourHex }])).entries()];
   const cell = (c: string, w: string): VariantInfo | undefined => vs.find((v) => (v.colourId ?? "") === c && v.sizeId === w);
-  const info0 = (c: string) => colours.find(([id]) => id === c)?.[1].name ?? "";
   const unitName = short === "m" ? "meters" : (p.unitName ?? short).toLowerCase();
   const total = (list: VariantInfo[]) => list.reduce((n, v) => n + v.stock, 0);
   const low = (v: VariantInfo) => p.alertBelow > 0 && v.stock < p.alertBelow;
@@ -265,7 +312,7 @@ function Matrix({ p, short, canCreate, onStock, onColor, onWidth }: { p: Product
           {colours.map(([c, info]) => (
             <tr key={c}>
               <td><span className="cellp"><Swatch hex={info.hex ?? "#DCE8E1"} size={34} /><b>{info.name}</b></span></td>
-              {widths.map(([w]) => { const v = cell(c, w); return <td key={w} className="r">{!v ? "–" : <StockPill bare variantId={v.id} label={`${info0(c)} ${w}`} stock={v.stock} text={low(v) ? `Low ${v.stock}` : undefined} onChange={onStock} />}</td>; })}
+              {widths.map(([w]) => { const v = cell(c, w); return <td key={w} className="r">{!v ? "–" : <StockPill bare variantId={v.id} label={`${info.name} - ${widths.find(([id]) => id === w)?.[1] ?? ""}`} stock={v.stock} text={low(v) ? `Low ${v.stock}` : undefined} onChange={onStock} />}</td>; })}
               <td className="r">{total(vs.filter((v) => (v.colourId ?? "") === c)).toLocaleString("en-IN")}</td>
             </tr>
           ))}
@@ -302,7 +349,14 @@ function PhotoBlock({ p, sel, setSel, canEdit, tid, run }: { p: ProductDetail; s
     <>
       <div className="pd-main">{main ? <Photo src={main.url} lqip={main.lqip} alt={`${p.name} photo`} ratio="3 / 2" /> : <div className="pd-nophoto"><Ico n="image" size={32} /><span>No photo yet</span></div>}</div>
       <div className="pd-thumbs">
-        {SLOTS.map(([k, label]) => { const i = slotOf(k); return (
+        {SLOTS.map(([k, label]) => { const i = slotOf(k);
+          // An empty slot is a tile that takes a photo for exactly that slot.
+          if (!i && canEdit) return (
+            <label key={k} className="pd-th" style={{ cursor: "pointer" }} title={`Add ${label} photo`}>
+              <input type="file" accept="image/*" hidden aria-label={`Add ${label} photo`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void run(async () => { await catalog.uploadImage(tid, p.id, f, k); }); }} />
+              <span className="pd-empty" /><span>{label}</span>
+            </label>);
+          return (
           <button type="button" key={k} className="pd-th" aria-pressed={!!i && main?.id === i.id} disabled={!i} onClick={() => i && setSel(i.id)} aria-label={i ? `Show ${label} photo` : `${label}: no photo`}>
             {i ? <Photo src={i.thumbUrl} lqip={i.lqip} alt="" ratio="3 / 2" /> : <span className="pd-empty" />}<span>{label}</span>
           </button>); })}
@@ -447,7 +501,7 @@ function AddColor({ p, m, short, tid, canStock, onClose, onDone }: { p: ProductD
       const existing = m.colours.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
       const colourId = existing?.id ?? (await settings.addMaster(tid, "colours", { name: name.trim(), hex })).id;
       const res = await catalog.addToMatrix(tid, p.id, { colourIds: [colourId], colourCode: code.trim() || undefined });
-      const lines = res.variants.filter((v) => v.colourId === colourId && Number(open[v.sizeId]) > 0).map((v) => ({ variantId: v.id, qty: Math.floor(Number(open[v.sizeId])) }));
+      const lines = res.variants.filter((v) => v.colourId === colourId && Number(open[v.sizeId]) > 0).map((v) => ({ variantId: v.id, qty: roundQty(Number(open[v.sizeId])) }));
       if (lines.length && canStock && godown) await stock.post(tid, "adjust", { godownId: godown, note: `Opening stock, ${name.trim()}`, lines });
       if (photo) await catalog.uploadImage(tid, p.id, photo, undefined, colourId);
       await onDone();
@@ -467,7 +521,7 @@ function AddColor({ p, m, short, tid, canStock, onClose, onDone }: { p: ProductD
       {canStock && widths.length > 0 && (
         <>
           <strong>Opening stock in {short === "m" ? "meters" : (p.unitName ?? "units").toLowerCase()}</strong>
-          <div className="fgrid">{widths.map(([w, label]) => <Input key={w} label={label} inputMode="numeric" value={open[w] ?? ""} placeholder="0" onChange={(e) => setOpen({ ...open, [w]: digits(e.target.value).replace(/\..*/, "") })} />)}</div>
+          <div className="fgrid">{widths.map(([w, label]) => <Input key={w} label={label} inputMode="decimal" value={open[w] ?? ""} placeholder="0" onChange={(e) => setOpen({ ...open, [w]: qtyDigits(e.target.value) })} />)}</div>
           <Sel label="Godown" value={godown} onChange={(e) => setGodown(e.target.value)}>{m.godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
         </>
       )}

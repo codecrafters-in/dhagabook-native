@@ -15,6 +15,15 @@ export function memoryStore(): TokenStore {
   return { load: async () => t, save: async (n) => { t = n; } };
 }
 
+/** Parse what was saved; anything that is not a token pair counts as signed out. */
+export function parseTokens(raw: string | null | undefined): Tokens | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as Partial<Tokens>;
+    return typeof v.accessToken === "string" && typeof v.refreshToken === "string" ? { accessToken: v.accessToken, refreshToken: v.refreshToken } : null;
+  } catch { return null; }
+}
+
 export function queryString(q?: Query): string {
   const parts = Object.entries(q ?? {}).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
   return parts.length ? `?${parts.join("&")}` : "";
@@ -73,7 +82,7 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
     if (!me.teamId) {
       const teams = await request<TeamSummary[]>("GET", "/teams");
       const first = teams[0];
-      if (!first) throw new ApiError(403, "This account has no company yet. Create one on the web app.");
+      if (!first) throw new ApiError(403, "This account has no team yet. Create one on the web app.");
       await adopt(await request<TokenPair>("POST", `/teams/${first.id}/switch`));
       me = await request<Me>("GET", "/auth/me");
     }
@@ -81,7 +90,12 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
     return me;
   }
 
-  const team = (path: string): string => {
+  /** Team routes need the active company: after a reload or deep link, learn it from the saved session first. */
+  const team = async (path: string): Promise<string> => {
+    await load();
+    if (!teamId && tokens) {
+      try { teamId = (await request<Me>("GET", "/auth/me")).teamId; } catch { /* handled below */ }
+    }
     if (!teamId) throw new ApiError(401, "Sign in first");
     return `/teams/${teamId}${path}`;
   };
@@ -100,6 +114,8 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
     login: async (email: string, password: string, device = "mobile") => settle(await request<TokenPair>("POST", "/auth/login", { email, password, device }, undefined, false)),
     requestOtp: (email: string) => request<void>("POST", "/auth/otp/request", { email }, undefined, false),
     verifyOtp: async (email: string, code: string, device = "mobile") => settle(await request<TokenPair>("POST", "/auth/otp/verify", { email, code, device }, undefined, false)),
+    forgotPassword: (email: string) => request<void>("POST", "/auth/forgot-password", { email }, undefined, false),
+    resetPassword: (email: string, code: string, newPassword: string) => request<void>("POST", "/auth/reset-password", { email, code, newPassword }, undefined, false),
     async logout() {
       try { await request<void>("POST", "/auth/logout"); } catch { /* already signed out */ }
       teamId = null;
@@ -108,8 +124,38 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
     me: () => request<Me>("GET", "/auth/me"),
     teams: () => request<TeamSummary[]>("GET", "/teams"),
     /** Calls under the active team: /teams/:tid + path. */
-    get: <T>(path: string, q?: Query) => request<T>("GET", team(path) + queryString(q)),
-    post: <T>(path: string, body?: unknown, idempotencyKey?: string) => request<T>("POST", team(path), body ?? {}, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined),
-    put: <T>(path: string, body: unknown) => request<T>("PUT", team(path), body),
+    get: async <T>(path: string, q?: Query) => request<T>("GET", (await team(path)) + queryString(q)),
+    post: async <T>(path: string, body?: unknown, idempotencyKey?: string) => request<T>("POST", await team(path), body ?? {}, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined),
+    put: async <T>(path: string, body: unknown) => request<T>("PUT", await team(path), body),
+    patch: async <T>(path: string, body: unknown) => request<T>("PATCH", await team(path), body),
+    del: async <T = void>(path: string) => request<T>("DELETE", await team(path)),
+    /** Send a file as the raw request body (product photos), like the web app does. */
+    upload: async <T>(path: string, body: Blob, contentType: string): Promise<T> => {
+      await load();
+      const url = `${baseUrl}${await team(path)}`;
+      const run = () => fetchImpl(url, { method: "POST", body, headers: { "content-type": contentType, accept: "application/json", ...(tokens ? { authorization: `Bearer ${tokens.accessToken}` } : {}) } });
+      let res = await run();
+      if (res.status === 401 && tokens && (await refresh())) res = await run();
+      if (!res.ok) { const j = (await res.json().catch(() => ({}))) as { message?: string | string[] }; throw new ApiError(res.status, (Array.isArray(j.message) ? j.message[0] : j.message) ?? `Upload failed (${res.status})`); }
+      return (await res.json()) as T;
+    },
+    /** A file under the active team (a PDF): raw bytes, content type and the file name the server suggested. */
+    async bytes(path: string, q?: Query): Promise<{ data: ArrayBuffer; type: string; name: string }> {
+      const url = (await team(path)) + queryString(q);
+      let res = await send("GET", url, undefined, { Accept: "*/*" });
+      if (res.status === 401 && tokens && (await refresh())) res = await send("GET", url, undefined, { Accept: "*/*" });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { message?: string | string[] };
+        throw new ApiError(res.status, (Array.isArray(j.message) ? j.message[0] : j.message) ?? `Request failed (${res.status})`);
+      }
+      return { data: await res.arrayBuffer(), type: res.headers.get("content-type") ?? "application/octet-stream", name: /filename="?([^";]+)/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "file" };
+    },
+    /** Make another company the active one. */
+    async switchTeam(id: string): Promise<Me> {
+      await adopt(await request<TokenPair>("POST", `/teams/${id}/switch`));
+      const me = await request<Me>("GET", "/auth/me");
+      teamId = me.teamId;
+      return me;
+    },
   };
 }

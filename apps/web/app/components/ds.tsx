@@ -1,23 +1,104 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { ICONS, type IconName } from "./icons";
+import { useI18n } from "../lib/i18n";
 
 /** Design-system building blocks. Class names map 1:1 to globals.css; sizes and colours come from the design canvas. */
 export function Ico({ n, size = 20, className, stroke }: { n: IconName; size?: number; className?: string; stroke?: number }) {
   return <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke ?? 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[n]} /></svg>;
 }
 
-export function PageHead({ title, sub, crumbs, children }: { title: ReactNode; sub?: ReactNode; crumbs?: { href?: string; label: string }[]; children?: ReactNode }) {
+/** One entry of a page's "More" menu. `keep` also shows it as a button beside the primary action on desktop (it stays in the menu on phones). */
+export interface MoreItem { label: string; href?: string; onClick?: () => void; danger?: boolean; icon?: IconName; keep?: boolean; phone?: boolean; hidden?: boolean; disabled?: boolean }
+/** `inline` keeps the action a normal button in the head on phones too (detail and form pages); otherwise phones get the round "+". */
+export interface PrimaryAction { label: string; href?: string; onClick?: () => void; icon?: IconName; hidden?: boolean; inline?: boolean; noFab?: boolean; busy?: boolean; disabled?: boolean }
+
+/**
+ * A list's own Export / Print buttons (ExportPrint) are hidden on phones; they register here so the page's More menu offers the same two actions.
+ */
+let pageExport: { fn?: () => void } | null = null;
+const exportSubs = new Set<() => void>();
+export function registerPageExport(e: { fn?: () => void } | null) { pageExport = e; exportSubs.forEach((f) => f()); }
+const usePageExport = () => useSyncExternalStore((f) => { exportSubs.add(f); return () => { exportSubs.delete(f); }; }, () => pageExport, () => null);
+
+/** Export and print entries for a page's More menu. */
+export const exportItems = (onExport?: () => void, disabled?: boolean): MoreItem[] => [
+  ...(onExport ? [{ label: "Export to CSV", icon: "download" as IconName, onClick: onExport, disabled }] : []),
+  { label: "Print this page", icon: "print" as IconName, onClick: () => window.print() },
+];
+
+/** The "⋯ More" button and its menu: every secondary action of a page lives here. 44px targets. */
+export function MoreMenu({ items, label = "More actions" }: { items: MoreItem[]; label?: string }) {
+  const p = usePop();
+  const [at, setAt] = useState<CSSProperties>();
+  const shown = items.filter((i) => !i.hidden);
+  if (!shown.length) return null;
+  const onlyKept = shown.every((i) => i.keep || i.phone);
   return (
-    <div className="ph">
+    <div ref={p.ref} className={`more-w${onlyKept ? " hide-lg" : ""}`}>
+      <button type="button" className="btn secondary more-btn" aria-label={label} aria-haspopup="menu" aria-expanded={p.open} onClick={(e) => { setAt(menuPlace(e.currentTarget, shown.length)); p.setOpen(!p.open); }}><Ico n="more" size={20} /><span className="more-t">More</span></button>
+      {p.open && <div className="pop r rowpop more-pop" role="menu" style={at}>{shown.map((i) => {
+        const cls = i.keep || i.phone ? "sm-only" : undefined;
+        const inner = <>{i.icon && <Ico n={i.icon} size={18} />}{i.label}</>;
+        return i.href
+          ? <Link key={i.label} role="menuitem" href={i.href} className={cls} onClick={() => p.setOpen(false)}>{inner}</Link>
+          : <button type="button" role="menuitem" key={i.label} disabled={i.disabled} className={`pi${cls ? " " + cls : ""}`} style={i.danger ? { color: "var(--red)" } : undefined} onClick={() => { p.setOpen(false); i.onClick?.(); }}>{inner}</button>;
+      })}</div>}
+    </div>
+  );
+}
+
+/**
+ * The head of every page: title, one short subtitle, at most ONE primary action and one "More" menu.
+ * `primary` is a button on desktop and the round "+" on phones; `more` holds everything else (`keep` items also stay visible on desktop).
+ * `children` is still accepted for pages with their own header content.
+ */
+export function PageHead({ title, sub, crumbs, children, primary, more }: { title: ReactNode; sub?: ReactNode; crumbs?: { href?: string; label: string }[]; children?: ReactNode; primary?: PrimaryAction; more?: MoreItem[] }) {
+  const { w } = useI18n();
+  // Titles follow the language chosen on the account; the English text is the key.
+  const shown = typeof title === "string" ? w(title) : title;
+  // The browser tab says which page this is, not just the product name.
+  useEffect(() => { if (typeof shown === "string" && shown) document.title = `${shown} - Dhagabook`; }, [shown]);
+  const reg = usePageExport();
+  const items = [...(more ?? []), ...(!more?.some((i) => i.label === "Print this list" || i.label === "Print this page") && reg ? exportItems(() => reg.fn?.()).map((i) => ({ ...i, phone: true })) : [])].filter((i) => !i.hidden);
+  const pr = primary && !primary.hidden ? primary : undefined;
+  const v2 = !!primary || items.length > 0;
+  return (
+    <div className={`ph${v2 ? " v2" : ""}`}>
       <div className="ph-t">
         {crumbs && <nav className="crumbs" aria-label="Breadcrumb">{crumbs.map((c, i) => <span key={i}>{c.href ? <Link href={c.href}>{c.label}</Link> : c.label}{i < crumbs.length - 1 && " / "}</span>)}</nav>}
-        <h1>{title}</h1>
+        <h1>{shown}</h1>
         {sub && <span className="sub">{sub}</span>}
       </div>
-      {children && <div className="ph-a">{children}</div>}
+      {(children || v2) && <div className="ph-a">
+        {items.filter((i) => i.keep && !i.phone).map((i) => i.href
+          ? <LinkBtn key={i.label} kind="secondary" icon={i.icon} href={i.href} className="hide-sm">{i.label}</LinkBtn>
+          : <Btn key={i.label} kind="secondary" icon={i.icon} disabled={i.disabled} className="hide-sm" onClick={i.onClick}>{i.label}</Btn>)}
+        <MoreMenu items={items} />
+        {children}
+        {pr && (pr.href ? <LinkBtn icon={pr.icon ?? "plus"} href={pr.href} className={pr.inline ? "ph-pri" : "hide-sm"}>{pr.label}</LinkBtn> : <Btn icon={pr.icon ?? "plus"} busy={pr.busy} disabled={pr.disabled} className={pr.inline ? "ph-pri" : "hide-sm"} onClick={pr.onClick}>{pr.label}</Btn>)}
+      </div>}
+      {pr && !pr.inline && !pr.noFab && <Fab href={pr.href} onClick={pr.onClick} label={pr.label} />}
+    </div>
+  );
+}
+
+/**
+ * The one toolbar every list uses: a search box (flex 1) and a single "Filters" button with a count badge.
+ * On phones the filters open in a panel under the row; on desktop they sit inline beside the search.
+ * `actions` are desktop-only extras on the right; on phones those live in the page's More menu.
+ */
+export function ListToolbar({ search, filters, active = 0, onClear, actions, children }: { search?: { value: string; onChange: (v: string) => void; placeholder: string; label?: string }; filters?: ReactNode; active?: number; onClear?: () => void; actions?: ReactNode; children?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`ltb${open ? " fopen" : ""}`}>
+      {search && <SearchBox value={search.value} onChange={search.onChange} placeholder={search.placeholder} label={search.label} width={300} />}
+      {filters && <button type="button" className="tbtn fil-btn" aria-expanded={open} data-on={active ? "1" : undefined} onClick={() => setOpen((o) => !o)}>Filters{active ? <span className="fcount">{active}</span> : null}{open ? " ▴" : " ▾"}</button>}
+      {filters && <div className={`fil${open ? " open" : ""}`}>{filters}{active > 0 && onClear && <button type="button" className="lnk fil-clear" onClick={onClear}>Clear filters</button>}</div>}
+      {children}
+      {actions && <div className="ltb-x">{actions}</div>}
     </div>
   );
 }
@@ -84,6 +165,12 @@ export function TabsBar({ items, value, onChange }: { items: { id: string; label
   return <div className="tabsbar" role="tablist">{items.map((i) => <button type="button" role="tab" key={i.id} aria-selected={value === i.id} onClick={() => onChange(i.id)}>{i.label}</button>)}</div>;
 }
 
+/** Phone only: the Buy tab's three lists side by side (the bottom bar has one Buy tab for all of them). */
+export function BuyTabs({ current }: { current: "po" | "bill" | "dn" }) {
+  const t = [["po", "Purchase orders", "/app/purchase-orders"], ["bill", "Vendor bills", "/app/vendor-bills"], ["dn", "Debit notes", "/app/debit-notes"]] as const;
+  return <nav className="tabsbar buy-seg" aria-label="Buying">{t.map(([k, l, h]) => <Link key={k} href={h} aria-current={current === k ? "page" : undefined}>{l}</Link>)}</nav>;
+}
+
 /** A click anywhere on a row (not on a button, field or its own link) opens the row's main link. */
 function openRow(e: React.MouseEvent<HTMLTableSectionElement>, go: (href: string) => void) {
   const t = e.target as HTMLElement;
@@ -93,15 +180,19 @@ function openRow(e: React.MouseEvent<HTMLTableSectionElement>, go: (href: string
   if (!a || a.target === "_blank" || (e.metaKey || e.ctrlKey)) return;
   go(a.getAttribute("href")!);
 }
-/** Phone rows: which column goes where. t = title (top left), a = amount (top right), s = sub line start (number), d = date, p = status pill. Other columns stay in the page for screen readers but are not drawn. */
-export type RowSlots = Partial<Record<"t" | "a" | "s" | "d" | "p", string>>;
-export function Tbl({ head, children, min = 640, foot, cards, compact }: { head: { label: ReactNode; right?: boolean; w?: number }[]; children: ReactNode; min?: number; foot?: ReactNode; cards?: boolean; compact?: RowSlots }) {
+/** Phone rows: which column goes where. t = title (top left), a = amount (top right), s = sub line start (number), d = date, p = status pill, u = extra detail beside the date (shown with its column name, e.g. "Due 11 Jan"), v = a full third line. Other columns stay in the page for screen readers but are not drawn. */
+export type RowSlots = Partial<Record<"t" | "a" | "s" | "d" | "p" | "u" | "v", string>>;
+export interface SortState { key: string; dir: "asc" | "desc" }
+/** `sortKey` on a heading turns it into a button; `sort` and `onSort` carry the choice. A second click flips the direction. */
+export function Tbl({ head, children, min = 640, foot, cards, compact, sort, onSort }: { head: { label: ReactNode; right?: boolean; w?: number; sortKey?: string }[]; children: ReactNode; min?: number; foot?: ReactNode; cards?: boolean; compact?: RowSlots; sort?: SortState | null; onSort?: (key: string) => void }) {
   const router = useRouter();
   const ref = useRef<HTMLTableElement>(null);
   // On a phone a "cards" table shows each row as a card: every cell gets its column name as a small label.
   useEffect(() => {
+    // Short cells (dates, numbers, status pills) never wrap onto two lines; long text such as names still can.
+    ref.current?.querySelectorAll("tbody td").forEach((td) => { const el = td as HTMLElement; if ((td as HTMLTableCellElement).colSpan <= 1 && !el.querySelector("a:not(.num),button,input,select,textarea") && (el.textContent ?? "").trim().length <= 18) el.dataset.nw = "1"; else delete el.dataset.nw; });
     if (!cards || !ref.current) return;
-    const names = [...ref.current.querySelectorAll("thead th")].map((th) => (th.textContent ?? "").trim());
+    const names = [...ref.current.querySelectorAll("thead th")].map((th) => (th.textContent ?? "").replace(/\s*[▲▼]$/, "").trim());
     const slot = (n: string) => (compact ? (Object.entries(compact).find(([, v]) => v && new RegExp(`^(${v})$`, "i").test(n))?.[0] ?? "x") : undefined);
     ref.current.querySelectorAll("tbody tr").forEach((tr) => [...tr.children].forEach((td, i) => {
       const el = td as HTMLElement;
@@ -112,7 +203,11 @@ export function Tbl({ head, children, min = 640, foot, cards, compact }: { head:
   return (
     <div className={cards ? "tw cards" : "tw"} tabIndex={0}>
       <table className={cards ? (compact ? "tb cards cmp" : "tb cards") : "tb"} style={{ minWidth: min }} ref={ref}>
-        <thead><tr>{head.map((h, i) => <th key={i} className={h.right ? "r" : undefined} style={h.w ? { width: h.w } : undefined}>{h.label}</th>)}</tr></thead>
+        <thead><tr>{head.map((h, i) => {
+          const on = !!h.sortKey && sort?.key === h.sortKey;
+          return <th key={i} className={h.right ? "r" : undefined} style={h.w ? { width: h.w } : undefined} aria-sort={on ? (sort!.dir === "asc" ? "ascending" : "descending") : undefined}>
+            {h.sortKey && onSort ? <button type="button" className="th-sort" onClick={() => onSort(h.sortKey!)}>{h.label}<span aria-hidden="true">{on ? (sort!.dir === "asc" ? " ▲" : " ▼") : ""}</span></button> : h.label}</th>;
+        })}</tr></thead>
         <tbody onClick={(e) => openRow(e, (h) => router.push(h))}>{children}</tbody>
         {foot}
       </table>
@@ -120,7 +215,10 @@ export function Tbl({ head, children, min = 640, foot, cards, compact }: { head:
   );
 }
 export const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>;
-export function Avatar({ name }: { name: string }) { return <span className="av" aria-hidden="true">{name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}</span>; }
+export function Avatar({ name, src }: { name: string; src?: string | null }) {
+  if (src) return <img className="av" src={src} alt="" style={{ objectFit: "cover" }} />;
+  return <span className="av" aria-hidden="true">{name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}</span>;
+}
 export const Swatch = ({ hex, size = 36 }: { hex: string; size?: number }) => <span className="sw" style={{ background: hex, width: size, height: size }} aria-hidden="true" />;
 
 /**
@@ -151,6 +249,18 @@ export function usePop() {
 /** Grey shimmering rows while a table loads, in place of the word "Loading". */
 export function SkelRows({ cols, rows = 6 }: { cols: number; rows?: number }) {
   return <>{Array.from({ length: rows }, (_, r) => <tr key={r} aria-busy="true" className="skelrow">{Array.from({ length: cols }, (_, c) => <td key={c}><div className="skel" style={{ height: 16, width: c === 0 ? 24 : c === 1 ? "70%" : `${45 + ((r * 7 + c * 13) % 40)}%` }} /></td>)}</tr>)}</>;
+}
+/** A table-shaped skeleton: grey header bars, then shimmering rows. `cols` is a number or a list of widths (%), a negative-free list where 0 = narrow. */
+export function ListSkel({ cols = 6, rows = 8, head = true, compact = false, bare = false }: { cols?: number | number[]; rows?: number; head?: boolean; compact?: boolean; bare?: boolean }) {
+  const n = typeof cols === "number" ? cols : cols.length;
+  const w = (c: number, r: number) => (Array.isArray(cols) ? cols[c]! : c === 0 ? 70 : 40 + ((r * 7 + c * 13) % 40));
+  const table = (
+    <table className={compact ? "tb skeltb compact" : "tb skeltb"} aria-hidden="true" style={{ minWidth: 0 }}>
+      {head && <thead><tr>{Array.from({ length: n }, (_, c) => <th key={c}><div className="skel" style={{ height: 10, width: `${Math.min(70, w(c, 1))}%` }} /></th>)}</tr></thead>}
+      <tbody>{Array.from({ length: rows }, (_, r) => <tr key={r} className="skelrow">{Array.from({ length: n }, (_, c) => <td key={c}><div className="skel" style={{ height: 14, width: `${w(c, r)}%` }} /></td>)}</tr>)}</tbody>
+    </table>
+  );
+  return bare ? <div aria-busy="true" aria-label="Loading">{table}</div> : <div className="tw" aria-busy="true" aria-label="Loading">{table}</div>;
 }
 /** A few shimmering lines for a card or a page. */
 export function SkelBlock({ lines = 4, h = 18 }: { lines?: number; h?: number }) {

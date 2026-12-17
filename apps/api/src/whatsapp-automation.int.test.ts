@@ -47,6 +47,13 @@ describe("WhatsApp automatic messages", () => {
     expect(r.body).toMatchObject({ event: "invoice_confirmed", enabled: true, templateId: tplId });
   });
 
+  it("refuses a template whose blanks do not match what the message fills in", async () => {
+    // payment_received fills 2 values; invoice_ready has 3
+    const r = await api.call("PUT", `${W()}/automation/payment_received`, { token: o.token, body: { enabled: true, templateId: tplId, days: 2 } });
+    expect(r.status).toBe(409);
+    expect(JSON.stringify(r.body)).toMatch(/2 values/);
+  });
+
   it("queues a confirmed invoice once, sends the template with customer, number and amount, and does not repeat", async () => {
     partyId = (await api.call<{ id: string }>("POST", `/teams/${o.teamId}/parties`, { token: o.token, body: { name: "Mehta Fabrics", kinds: ["customer"], phone: "98765 43210", email: "", gstin: "", address: "", city: "", pincode: "", state: "" } })).body.id;
     await admin("INSERT INTO sales_docs (team_id, kind, book, number, status, party_id, doc_date, due_date, subtotal, total) VALUES ($1,'invoice','gst','INV-1','confirmed',$2,current_date,current_date + 1,10000,12500)", [o.teamId, partyId]);
@@ -107,5 +114,18 @@ describe("WhatsApp automatic messages", () => {
     expect(ok.statusCode).toBe(200);
     expect(JSON.parse(ok.body)).toMatchObject({ failed: 0 });
     expect((await api.call<WhatsappAutoState>("GET", `${W(other)}/automation`, { token: other.token })).body.queue).toHaveLength(0);
+  });
+
+  it("a new invoice made in the app is messaged straight away, without waiting for the daily run", async () => {
+    const pid = (await api.call<{ id: string }>("POST", `/teams/${o.teamId}/parties`, { token: o.token, body: { name: "Instant Buyer", kinds: ["customer"], phone: "98111 22233", email: "", gstin: "", address: "", city: "", pincode: "", state: "" } })).body.id;
+    const sizes = (await api.call("GET", `/teams/${o.teamId}/masters/sizes`, { token: o.token })).body as { id: string }[];
+    const godown = ((await api.call("GET", `/teams/${o.teamId}/masters/godowns`, { token: o.token })).body as { id: string }[])[0]!.id;
+    const v = (await api.call("POST", `/teams/${o.teamId}/products`, { token: o.token, body: { designNo: "IN-1", name: "Cloth", hsn: "5208", sizeIds: [sizes[0]!.id] } })).body.variants[0].id;
+    await api.call("POST", `/teams/${o.teamId}/stock/adjust`, { token: o.token, body: { godownId: godown, lines: [{ variantId: v, qty: 50 }] } });
+    const before = sent.length;
+    const inv = await api.call("POST", `/teams/${o.teamId}/sales/invoices`, { token: o.token, body: { partyId: pid, godownId: godown, lines: [{ variantId: v, qty: 1, rate: 100, taxPct: 0 }] } });
+    expect(inv.status).toBe(201);
+    expect(sent.length).toBe(before + 1);
+    expect(JSON.parse(sent.at(-1)!).to).toBe("919811122233");
   });
 });

@@ -18,6 +18,7 @@ export class ProductionController {
   constructor(private readonly s: ProductionService, private readonly db: Db) {}
 
   @TenantResource() @Can("production", "view") @Get("job-works") jobWorks() { return this.s.jobWorks(); }
+  @TenantResource() @Can("production", "view") @Get("job-works/itc04") itc04(@Query("from") from?: string, @Query("to") to?: string) { const ok = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined); return this.s.itc04(ok(from) ?? "2000-01-01", ok(to) ?? "2100-01-01"); }
   @TenantResource() @Can("production", "create") @Post("job-works") async addJw(@Req() r: AuthedRequest, @Body() b: unknown) { return { id: await this.s.createJobWork(...who(r), parse(JobWorkSchema, b)) }; }
   @TenantResource() @Can("production", "edit") @Patch("job-works/:jwId") async setJw(@Param("jwId", uuid) id: string, @Body() b: unknown) { await must(this.db, "job_works", id); await this.s.updateJobWork(id, parse(JobWorkUpdateSchema, b)); return { id }; }
   @TenantResource() @Can("production", "edit") @Post("job-works/:jwId/receive") @HttpCode(200) async receiveJw(@Req() r: AuthedRequest, @Param("jwId", uuid) id: string, @Body() b: unknown) { await must(this.db, "job_works", id); await this.s.receiveJobWork(...who(r), id, parse(JobWorkReceiveSchema, b)); return { id }; }
@@ -29,6 +30,7 @@ export class ProductionController {
   @TenantResource() @Can("production", "edit") @Patch("boms/:bomId") async setBom(@Param("bomId", uuid) id: string, @Body() b: unknown) { await must(this.db, "boms", id); await this.s.updateBom(id, parse(BomUpdateSchema, b)); return { id }; }
   @TenantResource() @Can("production", "delete") @Delete("boms/:bomId") @HttpCode(204) async delBom(@Req() r: AuthedRequest, @Param("bomId", uuid) id: string, @Query("reason") q?: string) { await must(this.db, "boms", id); await this.s.deleteBom(...who(r), id, reasonOf(q)); }
 
+  @TenantResource() @Can("production", "view") @Get("production-suggestions") suggestions() { return this.s.suggestions(); }
   @TenantResource() @Can("production", "view") @Get("production-plans") plans() { return this.s.plans(); }
   @TenantResource() @Can("production", "create") @Post("production-plans") async addPlan(@Req() r: AuthedRequest, @Body() b: unknown) { return { id: await this.s.createPlan(...who(r), parse(PlanSchema, b)) }; }
   @TenantResource() @Can("production", "edit") @Patch("production-plans/:planId") async setPlan(@Req() r: AuthedRequest, @Param("planId", uuid) id: string, @Body() b: unknown) { await must(this.db, "production_plans", id); await this.s.updatePlan(...who(r), id, parse(PlanUpdateSchema, b)); return { id }; }

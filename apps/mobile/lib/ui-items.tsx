@@ -1,0 +1,124 @@
+import { type ReactNode } from "react";
+import { Image, Pressable, Switch, View } from "react-native";
+import { Ico } from "./icons";
+import { Select as FormSelect, SheetFrame } from "./ui-forms";
+import { Button, Field, Txt, go, t } from "./ui";
+
+export const API_BASE = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000";
+/** Image links from the API are relative to the API origin. */
+export const imgUrl = (path: string | null | undefined): string | null => (path ? (/^https?:|^data:|^blob:|^file:/.test(path) ? path : `${API_BASE}${path}`) : null);
+
+/** Bottom sheet that scrolls (shared SheetFrame look: title, X, scrolling body; `footer` sits under the content). */
+export function BottomSheet({ visible, title, onClose, children, footer }: { visible: boolean; title?: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+  return <SheetFrame visible={visible} title={title ?? ""} onClose={onClose}>{children}{footer}</SheetFrame>;
+}
+
+export interface Choice { value: string; label: string; sub?: string }
+
+/** One-of list in a sheet. Used for filters, sort and every dropdown on the forms. */
+export function ChoiceSheet({ visible, title, value, options, onPick, onClose }: { visible: boolean; title: string; value: string; options: Choice[]; onPick: (v: string) => void; onClose: () => void }) {
+  return (
+    <BottomSheet visible={visible} title={title} onClose={onClose}>
+      {options.map((o) => (
+        <Pressable key={o.value} accessibilityRole="button" accessibilityState={{ selected: o.value === value }} onPress={() => { onPick(o.value); onClose(); }}
+          style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, borderRadius: 12, backgroundColor: o.value === value ? t.primaryTint : "transparent" }}>
+          <View style={{ flex: 1 }}><Txt size={15} weight={o.value === value ? "700" : "500"}>{o.label}</Txt>{o.sub ? <Txt size={12} tone={t.muted}>{o.sub}</Txt> : null}</View>
+          {o.value === value ? <Txt size={13} weight="700" tone={t.primary}>Selected</Txt> : null}
+        </Pressable>
+      ))}
+    </BottomSheet>
+  );
+}
+
+/** A dropdown: the shared searchable Select from ui-forms; an option with value "" acts as "None". */
+export function Select({ label, value, options, onChange, placeholder = "Choose" }: { label: string; value: string; options: Choice[]; onChange: (v: string) => void; placeholder?: string }) {
+  const empty = options.find((o) => o.value === "");
+  return <FormSelect<string> label={label} value={value} options={options.filter((o) => o.value !== "")} onChange={onChange} placeholder={placeholder} allowEmpty={!!empty} emptyLabel={empty?.label} />;
+}
+
+/** Yes/no switch with a label. */
+export function Toggle({ label, hint, value, onChange }: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <Pressable accessibilityRole="switch" accessibilityState={{ checked: value }} onPress={() => onChange(!value)} style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 12 }}>
+      <View style={{ flex: 1 }}><Txt size={15} weight="600">{label}</Txt>{hint ? <Txt size={12} tone={t.muted}>{hint}</Txt> : null}</View>
+      <Switch value={value} onValueChange={onChange} trackColor={{ true: t.primary, false: t.line }} />
+    </Pressable>
+  );
+}
+
+/** Multi-pick chips (colours, widths, party types). */
+export function MultiChips({ items, picked, onChange }: { items: { value: string; label: string; hex?: string | null }[]; picked: string[]; onChange: (v: string[]) => void }) {
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+      {items.map((i) => {
+        const on = picked.includes(i.value);
+        return (
+          <Pressable key={i.value} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onChange(on ? picked.filter((x) => x !== i.value) : [...picked, i.value])}
+            style={{ minHeight: 40, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: on ? t.primary : t.surface, borderColor: on ? t.primary : t.line }}>
+            {i.hex ? <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: i.hex, borderWidth: 1, borderColor: t.line }} /> : null}
+            <Txt size={13} weight="600" tone={on ? t.primaryOnColor : t.ink}>{i.label}</Txt>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** A card that opens and closes; on a detail screen the heading has an Edit link that goes straight to that part of the form. */
+export function Section({ title, open, onToggle, children, hint }: { title: string; open: boolean; onToggle: () => void; children: ReactNode; hint?: string }) {
+  return (
+    <View style={{ backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: 20, overflow: "hidden" }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={onToggle} style={{ minHeight: 52, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <View style={{ flex: 1 }}><Txt size={16} weight="700">{title}</Txt>{!open && hint ? <Txt size={12} tone={t.muted}>{hint}</Txt> : null}</View>
+        <Ico n={open ? "chevron" : "edit"} size={18} color={t.primary} />
+      </Pressable>
+      {open ? <View style={{ padding: 14, paddingTop: 2, gap: 12 }}>{children}</View> : null}
+    </View>
+  );
+}
+
+/** Card with a heading and an Edit link. */
+export function EditCard({ title, href, children }: { title: string; href?: string; children: ReactNode }) {
+  return (
+    <View style={{ backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: 20, padding: 14, gap: 8 }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", minHeight: 28 }}>
+        <Txt size={16} weight="700">{title}</Txt>
+        {href ? <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${title}`} onPress={() => go(href)} hitSlop={10} style={{ minHeight: 32, justifyContent: "center" }}><Ico n="edit" size={18} color={t.primary} /></Pressable> : null}
+      </View>
+      {children}
+    </View>
+  );
+}
+
+export const KV = ({ k, v }: { k: string; v: string }) => (
+  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12, minHeight: 28 }}><Txt size={13} tone={t.muted}>{k}</Txt><Txt size={14} weight="600" style={{ flexShrink: 1, textAlign: "right" }}>{v || "-"}</Txt></View>
+);
+
+/** Product or party photo with a grey box when there is none. */
+export function Thumb({ uri, size = 52, radius = 12 }: { uri: string | null | undefined; size?: number; radius?: number }) {
+  const u = imgUrl(uri);
+  return u ? <Image source={{ uri: u }} style={{ width: size, height: size, borderRadius: radius, backgroundColor: t.chartBar }} resizeMode="cover" accessibilityIgnoresInvertColors /> : <View style={{ width: size, height: size, borderRadius: radius, backgroundColor: t.chartBar }} />;
+}
+
+/** Two-option switch such as Photo grid / List. */
+export function Seg({ items, value, onChange }: { items: { value: string; label: string }[]; value: string; onChange: (v: string) => void }) {
+  return (
+    <View style={{ flexDirection: "row", borderWidth: 1, borderColor: t.line, borderRadius: 12, overflow: "hidden" }}>
+      {items.map((i) => (
+        <Pressable key={i.value} accessibilityRole="button" accessibilityState={{ selected: i.value === value }} onPress={() => onChange(i.value)} style={{ minHeight: 44, paddingHorizontal: 14, justifyContent: "center", backgroundColor: i.value === value ? t.primary : t.surface }}>
+          <Txt size={13} weight="600" tone={i.value === value ? t.primaryOnColor : t.ink}>{i.label}</Txt>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/** Row of search box + Filters button (with a count of active filters). */
+export function SearchBar({ value, onChange, placeholder, onFilters, active }: { value: string; onChange: (v: string) => void; placeholder: string; onFilters?: () => void; active?: number }) {
+  return (
+    <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end" }}>
+      <View style={{ flex: 1 }}><Field value={value} onChangeText={onChange} placeholder={placeholder} returnKeyType="search" /></View>
+      {onFilters ? <View style={{ width: 112 }}><Button kind="ghost" label={active ? `Filters (${active})` : "Filters"} onPress={onFilters} /></View> : null}
+    </View>
+  );
+}

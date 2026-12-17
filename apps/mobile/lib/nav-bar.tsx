@@ -1,0 +1,77 @@
+import { useState } from "react";
+import { Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { router, usePathname, type Href } from "expo-router";
+import { color, radius } from "@dhagabook/ui";
+import { Ico, type IconName } from "./icons";
+import { NEW_GROUPS, tabFor, type TabId } from "./nav-menu";
+
+const TABS: { id: TabId; label: string; href: string; icon: IconName }[] = [
+  { id: "home", label: "Home", href: "/home", icon: "home" },
+  { id: "sell", label: "Sell", href: "/invoices", icon: "receipt" },
+  { id: "stock", label: "Stock", href: "/catalog", icon: "box" },
+  { id: "parties", label: "Parties", href: "/parties", icon: "users" },
+  { id: "more", label: "More", href: "/menu", icon: "menu" },
+];
+
+/** The same bottom bar on every signed-in screen: Home, Sell, a centre + (everything you can create), Stock, Parties, More. */
+export function TabBar({ tab }: { tab?: TabId }) {
+  const path = usePathname();
+  const cur = tab ?? tabFor(path);
+  const [open, setOpen] = useState(false);
+  if (!cur) return null;
+  const item = (x: (typeof TABS)[number]) => {
+    const on = x.id === cur;
+    return (
+      <Pressable key={x.id} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={x.label} style={{ flex: 1, alignItems: "center", gap: 3, minHeight: 52, justifyContent: "center" }}
+        onPress={() => { if (path !== x.href) router.replace(x.href as Href); }}>
+        <View style={{ width: 52, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: on ? color.primaryTint : "transparent" }}><Ico n={x.icon} size={20} color={on ? color.primary : color.textMuted} /></View>
+        <Text style={{ fontSize: 11, fontWeight: on ? "700" : "500", color: on ? color.primary : color.textMuted }}>{x.label}</Text>
+      </Pressable>
+    );
+  };
+  return (
+    <>
+      <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: color.surface, borderTopWidth: 1, borderTopColor: color.border, paddingTop: 6, paddingBottom: 10, paddingHorizontal: 4 }}>
+        {TABS.slice(0, 2).map(item)}
+        <Pressable accessibilityRole="button" accessibilityLabel="New: create a bill, party, payment and more" onPress={() => setOpen(true)} style={{ width: 64, alignItems: "center", justifyContent: "center", minHeight: 52 }}>
+          <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" }}><Ico n="plus" size={24} color={color.primaryOnColor} stroke={2.2} /></View>
+        </Pressable>
+        {TABS.slice(2).map(item)}
+      </View>
+      <QuickCreate visible={open} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+/** The mobile "New" menu: the same list as web's New button, in a sheet, one tap to start anything. */
+export function QuickCreate({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: "flex-end" }}>
+        <Pressable accessibilityLabel="Close" onPress={onClose} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.35)" }} />
+        <View style={{ backgroundColor: color.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 14, paddingBottom: 24, maxHeight: "86%", maxWidth: 520, width: "100%", alignSelf: "center" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 18, paddingBottom: 6 }}>
+            <Text style={{ flex: 1, fontSize: 18, fontWeight: "700", color: color.text }}>Create new</Text>
+            <Pressable accessibilityLabel="Close" onPress={onClose} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Ico n="close" size={22} color={color.text} /></Pressable>
+          </View>
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 18, gap: 14 }}>
+            {NEW_GROUPS.map((g) => (
+              <View key={g.title} style={{ gap: 8 }}>
+                <Text style={{ fontSize: 13, fontWeight: "600", color: color.textMuted }}>{g.title}</Text>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                  {g.items.map((i) => (
+                    <Pressable key={i.label} accessibilityRole="button" onPress={() => { onClose(); router.push(i.href as Href); }}
+                      style={{ width: "48.5%", minHeight: 52, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, borderRadius: radius.lg, borderWidth: 1, borderColor: color.border, backgroundColor: color.surface }}>
+                      <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: color.primaryTint, alignItems: "center", justifyContent: "center" }}><Ico n={i.icon} size={18} color={color.primary} /></View>
+                      <Text style={{ flex: 1, fontSize: 14, fontWeight: "600", color: color.text }} numberOfLines={2}>{i.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            ))}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { MasterItem, SalesItem } from "@dhagabook/shared";
+import { roundQty, type MasterItem, type SalesItem } from "@dhagabook/shared";
+import { QtyInput } from "./qty-input";
 import { imgSrc, sales, settings } from "../lib/api";
 import { useSession } from "../app/session";
 import { colourHex } from "../lib/colours";
@@ -97,7 +98,7 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
     return () => c.abort();
   }, [dq, cat, partyId, purchase, s.team.id]);
   useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { if (pop) setPop(null); else onClose(); } }; document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, [onClose, pop]);
-  const set = (i: SalesItem, n: number) => { onSet(i, Math.max(0, Math.floor(n))); setTimeout(() => bump((x) => x + 1), 0); };
+  const set = (i: SalesItem, n: number) => { onSet(i, Math.max(0, roundQty(n))); setTimeout(() => bump((x) => x + 1), 0); };
   const byDesign = new Map<string, SalesItem[]>();
   for (const i of found ?? []) { const k = `${i.name}|${i.designNo}`; byDesign.set(k, [...(byDesign.get(k) ?? []), i]); }
   const ctl = (i: SalesItem) => {
@@ -105,7 +106,7 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
     return n === 0 ? <button type="button" className="btn soft ib-add" aria-label={`Add ${nm}`} onClick={() => set(i, STEP)}><Ico n="plus" size={16} />Add</button> : (
       <span className="ib-step">
         <button type="button" aria-label={`Less ${nm}`} onClick={() => set(i, n - STEP)}>−</button>
-        <input type="number" min={0} inputMode="numeric" aria-label={`Quantity of ${nm}`} value={n} onChange={(e) => set(i, Number(e.target.value) || 0)} />
+        <QtyInput aria-label={`Quantity of ${nm}`} value={n} onChange={(q) => set(i, q)} />
         <button type="button" aria-label={`More ${nm}`} onClick={() => set(i, n + STEP)}>+</button>
       </span>);
   };

@@ -83,6 +83,11 @@ export const AUTO_INFO: Record<AutoEvent, { title: string; when: string; vars: s
   due_soon: { title: "Payment due soon", when: "Before an invoice falls due", vars: ["Customer name", "Amount still due", "Due date"], daysLabel: "days before the due date" },
   overdue: { title: "Payment overdue", when: "Repeats while an invoice stays unpaid after its due date", vars: ["Customer name", "Amount still due", "Due date"], daysLabel: "days between reminders" },
 };
+/** Sample values for a live preview of an automatic message. */
+export const AUTO_SAMPLE: Record<AutoEvent, string[]> = {
+  invoice_confirmed: ["Ramesh Textiles", "INV-0042", "Rs 24,500.00"], payment_received: ["Ramesh Textiles", "Rs 10,000.00"],
+  due_soon: ["Ramesh Textiles", "Rs 14,500.00", "20 Dec 2026"], overdue: ["Ramesh Textiles", "Rs 14,500.00", "20 Dec 2026"],
+};
 export const WhatsappAutoRuleSchema = z.object({ enabled: z.boolean(), templateId: z.string().uuid().nullable(), days: z.number().int().min(1).max(60).default(2) });
 export interface WhatsappAutoRule { event: AutoEvent; enabled: boolean; templateId: string | null; days: number }
 export interface WhatsappQueueRow { id: string; event: AutoEvent; partyName: string; peer: string; status: "queued" | "sent" | "failed" | "skipped"; attempts: number; error: string; at: string }
@@ -151,10 +156,45 @@ export const WhatsappTemplateEditSchema = z.object({
 export const templateEditableHere = (t: Pick<WhatsappTemplate, "headerFormat" | "buttons" | "unsupported" | "status">): boolean =>
   !t.unsupported && (t.headerFormat === "NONE" || t.headerFormat === "TEXT" || t.headerFormat === undefined) && !(t.buttons ?? []).some((b) => b.type === "URL" && /\{\{\d\}\}/.test(b.url ?? "")) && t.status !== "pending";
 
+/** Templates Meta puts in every new account as samples (grocery, kitchen, tickets, card carousels). They are of no use to a textile shop, so they stay out of the pickers and the default list. */
+export const isMetaSample = (name: string): boolean => /^(hello_world|jaspers_market_|pos_order_|event_ticket|product_showcase|job_sharing)/.test(name);
+
 /** Names your existing (Odoo) templates use for what each starter does. If one of them is already imported, the starter is hidden. */
 export const STARTER_EQUIV: Record<string, string[]> = {
   invoice_ready: ["invoice"], payment_received: ["payment_receipt"], payment_reminder: ["payment_reminder"], order_dispatched: ["sale_order_ship"],
   quotation_ready: ["sale"], order_confirmed: ["sale"], delivery_done: ["delivery_confirmation"], order_ready: ["pos_order_ready"], checking_in: ["conversation_reviver"],
 };
 /** The template a document is sent with, by exact name. */
-export const DOC_TEMPLATE: Partial<Record<string, string[]>> = { invoice: ["invoice", "invoice_ready"], quotation: ["sale", "quotation_ready"], order: ["sale", "order_confirmed"] };
+export const DOC_TEMPLATE: Partial<Record<string, string[]>> = { invoice: ["invoice", "invoice_ready"], quotation: ["quotation_ready"], order: ["sale", "order_confirmed"] };
+
+/** What a {{n}} stands for, judged by the few words right before it in the template. */
+export type VarRole = "amount" | "date" | "number" | "name" | "company" | "other";
+export function templateVarRoles(body: string): VarRole[] {
+  const n = templateVarCount(body);
+  return Array.from({ length: n }, (_, i) => {
+    const at = body.indexOf(`{{${i + 1}}}`);
+    const before = (at < 0 ? "" : body.slice(Math.max(0, at - 28), at)).toLowerCase().replace(/[*_~]/g, "").split(/[.!?\n]/).pop() ?? "";
+    if (/(total|amount|rs\.?|inr|₹|worth|value|balance)\s*:?\s*$/.test(before) && !/(date|on|by)\s*:?\s*$/.test(before)) return "amount";
+    if (/(date|on|by|before|until|till)\s*:?\s*$/.test(before)) return "date";
+    if (/(order|invoice|quotation|bill|number|no\.?|ref|receipt)\s*:?\s*$/.test(before)) return "number";
+    if (/(hi|hello|dear|hey|name)\s*,?\s*$/.test(before)) return "name";
+    if (/(from|at|team|regards|thanks|thank you)\s*,?\s*$/.test(before)) return "company";
+    return "other";
+  });
+}
+/** Fills the values of a document template by what each variable stands for; a variable we cannot place takes the value at its own position. */
+export function fillDocTemplateVars(body: string, examples: string[], v: { name: string; number: string; total: string; date: string; company: string }): string[] {
+  const pool = [v.name, v.number, v.total, v.date, v.company];
+  return templateVarRoles(body).map((r, i) => (r === "amount" ? v.total : r === "date" ? v.date : r === "number" ? v.number : r === "name" ? v.name : r === "company" ? v.company : pool[i] ?? examples[i] ?? ""));
+}
+/** Checks the filled values against the words around them (an amount that is really a date, a date that is a company name). Empty means the values fit. */
+export function templateVarProblems(body: string, vars: string[]): string[] {
+  const out: string[] = [];
+  templateVarRoles(body).forEach((r, i) => {
+    const v = (vars[i] ?? "").trim();
+    if (!v) return;
+    if (r === "amount" && (!/\d/.test(v) || /[a-z]{3,}/i.test(v.replace(/rs|inr/gi, "")))) out.push(`Variable {{${i + 1}}} stands for an amount, but you have "${v}"`);
+    if (r === "date" && !/\d/.test(v)) out.push(`Variable {{${i + 1}}} stands for a date, but you have "${v}"`);
+  });
+  return out;
+}

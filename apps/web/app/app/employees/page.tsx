@@ -1,12 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { EmployeeRow } from "@dhagabook/shared";
-import { Avatar, Btn, Card, Chip, Empty, Input, Kpi, PageHead, SearchBox, Tbl } from "../../components/ds";
+import { Avatar, Btn, Card, Chip, Empty, Input, Kpi, ListToolbar, PageHead, exportItems, Sel, Tbl, ListSkel } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, XtBar, ConfirmDelete, Err, ExportPrint, FSel, Modal, RowMenu, errMsg, exportRows, monthName, rs, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, ConfirmDelete, Err, FSel, Modal, RowMenu, errMsg, exportRows, monthName, rs, useLoad, useSelection } from "../_ext/ui";
 
 const TODAY = { present: ["green", "Present"], leave: ["yellow", "On leave"], absent: ["red", "Absent"], off: ["grey", "Weekly off"], unmarked: ["grey", "Not marked"] } as const;
 const joined = (iso: string | null) => (iso ? monthName(iso.slice(0, 7)).replace(/^(\w{3})\w*/, "$1") : "");
@@ -18,23 +18,25 @@ export default function Employees() {
   const { sel, toggle, all } = useSelection();
   const [edit, setEdit] = useState<EmployeeRow | "new" | null>(null), [del, setDel] = useState<EmployeeRow | null>(null);
   const rows = data?.rows ?? [];
+  // The employee page links here with ?edit=<id> to open the edit form.
+  useEffect(() => { const e = new URLSearchParams(window.location.search).get("edit"); const r = e ? data?.rows.find((x) => x.id === e) : undefined; if (r && s.can("hr", "edit")) { setEdit(r); window.history.replaceState(null, "", "/app/employees"); } }, [data]);
   const shown = useMemo(() => rows.filter((r) => (!role || r.role === role) && (!place || r.place === place) && (!q || `${r.name} ${r.phone}`.toLowerCase().includes(q.toLowerCase()))), [rows, role, place, q]);
   const uniq = (k: "role" | "place") => [...new Set(rows.map((r) => r[k]).filter(Boolean))].sort();
   return (
     <>
-      <PageHead title="Employees" sub="People who work with you">{s.can("hr", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>Add employee</Btn>}</PageHead>
+      <PageHead title="Employees" sub="People who work with you" primary={{ label: "Add employee", onClick: () => setEdit("new"), hidden: !s.can("hr", "create") }}
+        more={exportItems(() => exportRows("employees.csv", ["Name", "Role", "Place", "Phone", "Joined", "Basic"], shown.map((r) => [r.name, r.role, r.place, r.phone, r.joinedOn ?? "", r.basic])))} />
       <Err>{error}</Err>
       <div className="kpis">
         <Kpi tone="green" label="Employees" value={data?.total ?? 0} note={`${data?.presentToday ?? 0} present today`} testId="emp-total" />
         <Kpi tone="yellow" label="On leave" value={data?.onLeaveToday ?? 0} note="Today" />
       </div>
-      <XtBar active={(role ? 1 : 0) + (place ? 1 : 0)}>
-        <div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search name or phone" />
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search name or phone" }} active={(role ? 1 : 0) + (place ? 1 : 0)} onClear={() => { setRole(""); setPlace(""); }}
+        filters={<>
           <FSel label="Role" value={role} onChange={setRole} options={[{ v: "", label: "All roles" }, ...uniq("role").map((p) => ({ v: p, label: p }))]} />
-          <FSel label="Place" value={place} onChange={setPlace} options={[{ v: "", label: "All godowns" }, ...uniq("place").map((p) => ({ v: p, label: p }))]} /></div>
-        <ExportPrint onExport={() => exportRows("employees.csv", ["Name", "Role", "Place", "Phone", "Joined", "Basic"], shown.map((r) => [r.name, r.role, r.place, r.phone, r.joinedOn ?? "", r.basic]))} />
-      </XtBar>
-      {shown.length === 0 ? <Card><Empty>No employees yet. Add the people who work with you.</Empty></Card> : (
+          <FSel label="Place" value={place} onChange={setPlace} options={[{ v: "", label: "All godowns" }, ...uniq("place").map((p) => ({ v: p, label: p }))]} />
+        </>} />
+      {!data && !error ? <ListSkel cols={[4,22,14,14,14,12,10]} /> : shown.length === 0 ? <Card><Empty>No employees yet. Add the people who work with you.</Empty></Card> : (
         <Tbl cards min={820} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Role" }, { label: "Place" }, { label: "Phone" }, { label: "Joined" }, { label: "Today" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
@@ -55,12 +57,13 @@ export default function Employees() {
 
 function EmpForm({ row, onClose, onSaved }: { row?: EmployeeRow; onClose: () => void; onSaved: () => void }) {
   const s = useSession();
-  const [f, setF] = useState({ name: row?.name ?? "", role: row?.role ?? "", place: row?.place ?? "", phone: row?.phone ?? "", joinedOn: row?.joinedOn ?? "", basic: String(row?.basic ?? ""), advance: String(row?.advance ?? 0) });
-  const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const [f, setF] = useState({ name: row?.name ?? "", role: row?.role ?? "", place: row?.place ?? "", phone: row?.phone ?? "", joinedOn: row?.joinedOn ?? "", basic: String(row?.basic ?? ""), advance: String(row?.advance ?? 0), weeklyOff: row?.weeklyOff == null ? "" : String(row.weeklyOff), shiftHours: String(row?.shiftHours || ""), breakMin: String(row?.breakMin || "") });
+  const [pin, setPin] = useState(""), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const save = async () => {
+    if (!row && pin && !/^\d{4,6}$/.test(pin)) { setErr("The PIN is 4 to 6 digits."); return; }
     setBusy(true); setErr(undefined);
-    const b = { name: f.name, role: f.role, place: f.place, phone: f.phone, joinedOn: f.joinedOn || null, basic: Number(f.basic) || 0, advance: Number(f.advance) || 0 };
-    try { if (row) await hr.setEmployee(s.team.id, row.id, b); else await hr.addEmployee(s.team.id, b); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+    const b = { name: f.name, role: f.role, place: f.place, phone: f.phone, joinedOn: f.joinedOn || null, weeklyOff: f.weeklyOff === "" ? null : Number(f.weeklyOff), basic: Number(f.basic) || 0, advance: Number(f.advance) || 0, shiftHours: Number(f.shiftHours) || 0, breakMin: Math.floor(Number(f.breakMin)) || 0 };
+    try { if (row) await hr.setEmployee(s.team.id, row.id, b); else { const made = await hr.addEmployee(s.team.id, b) as { id?: string } | undefined; if (pin && made?.id) await hr.setPin(s.team.id, made.id, pin); } onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
     <Modal title={row ? `Edit ${row.name}` : "Add employee"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
@@ -69,9 +72,13 @@ function EmpForm({ row, onClose, onSaved }: { row?: EmployeeRow; onClose: () => 
         <Input label="Role" value={f.role} maxLength={60} placeholder="Salesman" onChange={(e) => setF({ ...f, role: e.target.value })} />
         <Input label="Place" value={f.place} maxLength={80} placeholder="Shop, Surat godown" onChange={(e) => setF({ ...f, place: e.target.value })} />
         <Input label="Phone" type="tel" value={f.phone} maxLength={20} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+        {!row && <Input label="PIN for punching in (4 to 6 digits)" inputMode="numeric" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} hint="Staff need a PIN to punch in from the shop link" />}
         <Input label="Joined" type="date" value={f.joinedOn} onChange={(e) => setF({ ...f, joinedOn: e.target.value })} />
-        <Input label="Basic salary" type="number" min={0} step="1" hint={f.basic ? rs(Number(f.basic)) : undefined} value={f.basic} onChange={(e) => setF({ ...f, basic: e.target.value })} />
+        <Input label="Salary per month" type="number" min={0} step="1" hint={f.basic ? rs(Number(f.basic)) : undefined} value={f.basic} onChange={(e) => setF({ ...f, basic: e.target.value })} />
+        <Sel label="Weekly off" value={f.weeklyOff} onChange={(e) => setF({ ...f, weeklyOff: e.target.value })} hint="A paid day off every week, unless you mark that day"><option value="">None</option>{["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((d, i) => <option key={d} value={i}>{d}</option>)}</Sel>
         <Input label="Advance to cut" type="number" min={0} step="1" value={f.advance} onChange={(e) => setF({ ...f, advance: e.target.value })} />
+        <Input label="Daily hours" type="number" min={0} max={24} step="0.5" placeholder="9" hint="Shift length, for example 9. Leave empty if not fixed." value={f.shiftHours} onChange={(e) => setF({ ...f, shiftHours: e.target.value })} />
+        <Input label="Fixed break (minutes)" type="number" min={0} max={480} step="5" placeholder="60" hint="Taken off automatically. They only punch in and out." value={f.breakMin} onChange={(e) => setF({ ...f, breakMin: e.target.value })} />
       </div>
       <Err>{err}</Err>
     </Modal>

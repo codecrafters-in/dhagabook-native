@@ -1,9 +1,10 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import type { MasterItem, TransferRow } from "@dhagabook/shared";
+import { roundQty, type MasterItem, type TransferRow } from "@dhagabook/shared";
 import { ApiError, settings, stock } from "../../lib/api";
-import { Area, Btn, Chip, Empty, PageHead, SearchBox, Sel, TabsBar, Tbl, SkelRows } from "../../components/ds";
-import { Drop, Modal, ModalActions, PERIODS, Pick, RowMenu, dmy, downloadCsv, qty, range, type Period } from "../../components/acct-ui";
+import { Area, Btn, Chip, Empty, LinkBtn, PageHead, ListToolbar, Sel, TabsBar, Tbl, SkelRows, exportItems } from "../../components/ds";
+import { Drop, Modal, ModalActions, PERIODS, Pick, dmy, downloadCsv, qty, range, type Period } from "../../components/acct-ui";
 import { useDebounced } from "../../components/use-debounced";
 import { ItemBrowser } from "../../components/variant-picker";
 import { useSession } from "../session";
@@ -11,7 +12,7 @@ import { unitOf } from "../../lib/catalog";
 
 type Hit = { variantId: string; sku: string; label: string; qty: number; unit?: string };
 
-function NewTransfer({ godowns, onClose, onDone }: { godowns: MasterItem[]; onClose: () => void; onDone: () => void }) {
+function NewTransfer({ godowns, onClose, onDone, onRefresh }: { godowns: MasterItem[]; onClose: () => void; onDone: () => void; onRefresh?: () => void }) {
   const s = useSession();
   const [from, setFrom] = useState(godowns[0]?.id ?? ""), [to, setTo] = useState(godowns[1]?.id ?? "");
   const [lines, setLines] = useState<{ hit: Hit; q: string }[]>([]);
@@ -25,16 +26,23 @@ function NewTransfer({ godowns, onClose, onDone }: { godowns: MasterItem[]; onCl
     if (hit) setLines((l) => (l.some((x) => x.hit.variantId === hit.variantId) ? l : [...l, { hit, q: String(n) }]));
   }
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
-  async function save() {
+  const [saved, setSaved] = useState<string>();
+  async function save(more = false) {
     if (from === to) return setError("Choose two different godowns");
     const ls = lines.filter((l) => Number(l.q) > 0);
     if (!ls.length) return setError("Add at least one product with a quantity");
     setBusy(true); setError(undefined);
-    try { await stock.post(s.team.id, "transfer", { fromGodownId: from, toGodownId: to, note, inTransit: transit, lines: ls.map((l) => ({ variantId: l.hit.variantId, qty: Math.floor(Number(l.q)) })) }); onDone(); }
+    try { await stock.post(s.team.id, "transfer", { fromGodownId: from, toGodownId: to, note, inTransit: transit, lines: ls.map((l) => ({ variantId: l.hit.variantId, qty: roundQty(Number(l.q)) })) }); if (more) { setSaved(`Transfer saved (${ls.length} product${ls.length === 1 ? "" : "s"}). Add the next one.`); setLines([]); setNote(""); setBusy(false); onRefresh?.(); } else onDone(); }
     catch (e) { setError(e instanceof ApiError ? e.message : "Could not save. Try again."); setBusy(false); }
   }
+  if (godowns.length < 2) return (
+    <Modal title="New transfer" onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Close</Btn><LinkBtn href="/app/settings/godowns">Add a second godown</LinkBtn></>}>
+      <p style={{ margin: 0 }}>A transfer moves stock from one godown or shop to another. You have only one godown so far, so add the second one first.</p>
+    </Modal>
+  );
   return (
-    <Modal title="New transfer" onClose={onClose} wide footer={<ModalActions onCancel={onClose} save="Save transfer" busy={busy} onSave={save} />}>
+    <Modal title="New transfer" onClose={onClose} wide footer={<ModalActions onCancel={onClose} save="Save transfer" busy={busy} onSave={() => void save()} onSaveAgain={() => void save(true)} />}>
+      {saved && <p className="ok" role="status">{saved}</p>}
       <div className="fgrid">
         <Sel label="From godown" value={from} onChange={(e) => setFrom(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
         <Sel label="To godown" value={to} onChange={(e) => setTo(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
@@ -47,7 +55,7 @@ function NewTransfer({ godowns, onClose, onDone }: { godowns: MasterItem[]; onCl
         <Tbl min={360} head={[{ label: "Product" }, { label: `In godown${un}`, right: true }, { label: `Move${un}`, right: true, w: 120 }, { label: "", w: 56 }]}>
           {lines.map((l, i) => (
             <tr key={l.hit.variantId}><td className="b">{l.hit.label}</td><td className="r">{qty(l.hit.qty)}</td>
-              <td className="r"><input className="cnt-in" type="number" min={1} aria-label={`Quantity of ${l.hit.label}`} value={l.q} onChange={(e) => setLines((x) => x.map((y, j) => (j === i ? { ...y, q: e.target.value } : y)))} /></td>
+              <td className="r"><input className="cnt-in" type="number" min={0} step="any" inputMode="decimal" aria-label={`Quantity of ${l.hit.label}`} value={l.q} onChange={(e) => setLines((x) => x.map((y, j) => (j === i ? { ...y, q: e.target.value } : y)))} /></td>
               <td className="act"><button type="button" className="iconbtn" aria-label={`Remove ${l.hit.label}`} onClick={() => setLines((x) => x.filter((_, j) => j !== i))}>×</button></td></tr>
           ))}
         </Tbl>
@@ -76,26 +84,25 @@ export function TransfersView({ openNew }: { openNew?: boolean }) {
   const gopts = [{ id: "", label: "" }, ...godowns.map((g) => ({ id: g.id, label: g.name }))];
   return (
     <>
-      <PageHead title="Transfers" sub="Move stock between godowns and shops">{create && <Btn icon="plus" onClick={() => setAdding(true)}>New transfer</Btn>}</PageHead>
+      <PageHead title="Transfers" sub="Move stock between godowns and shops" primary={{ label: "New transfer", onClick: () => setAdding(true), hidden: !create }} more={exportItems(() => downloadCsv("transfers.csv", [["Transfer", "Date", "From", "To", "Items", "Qty", "Status"], ...(rows ?? []).map((r) => [r.number, r.date, r.from, r.to, r.items, r.qty, r.status === "transit" ? "On the way" : r.status === "cancelled" ? "Cancelled" : "Received"])]))} />
       <TabsBar items={[{ id: "", label: "All" }, { id: "transit", label: "On the way" }, { id: "received", label: "Received" }]} value={tab} onChange={(v) => setTab(v as typeof tab)} />
-      <div className="stk-bar">
-        <div>
-          <SearchBox value={q} onChange={setQ} placeholder="Search transfer" />
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search transfer" }} active={0}
+        filters={<>
           <Drop label="Period" value={period} options={PERIODS} onChange={setPeriod} />
           <Drop label="From godown" value={from} options={gopts.map((o) => ({ ...o, label: o.id ? o.label : "From godown" }))} onChange={setFrom} active={!!from} />
           <Drop label="To godown" value={to} options={gopts.map((o) => ({ ...o, label: o.id ? o.label : "To godown" }))} onChange={setTo} active={!!to} />
-        </div>
-        <Btn kind="secondary" icon="download" onClick={() => downloadCsv("transfers.csv", [["Transfer", "Date", "From", "To", "Items", "Qty", "Status"], ...(rows ?? []).map((r) => [r.number, r.date, r.from, r.to, r.items, r.qty, r.status === "transit" ? "On the way" : "Received"])])}>Export</Btn>
-      </div>
+        </>} />
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl min={760} head={[{ label: "Transfer" }, { label: "Date" }, { label: "From" }, { label: "To" }, { label: "Items", right: true }, { label: "Qty", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
         {!rows ? <SkelRows cols={8} /> : rows.length === 0 ? <tr><td colSpan={8}><Empty>No transfers here yet.</Empty></td></tr> : rows.map((r) => (
-          <tr key={r.id}><td className="b">{r.number}</td><td>{dmy(r.date)}</td><td>{r.from}</td><td>{r.to}</td><td className="r">{r.items}</td><td className="r">{qty(r.qty)}</td>
-            <td><Chip tone={r.status === "transit" ? "yellow" : "green"}>{r.status === "transit" ? "On the way" : "Received"}</Chip></td>
-            <td className="act">{r.status === "transit" && create ? <RowMenu items={[{ label: "Mark as received", onClick: () => void stock.receiveTransfer(s.team.id, r.docId).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not receive.")) }]} /> : null}</td></tr>
+          <tr key={r.id}><td className="b"><Link href={`/app/transfers/${r.docId}`}>{r.number}</Link></td><td>{dmy(r.date)}</td><td>{r.from}</td><td>{r.to}</td><td className="r">{r.items}</td><td className="r">{qty(r.qty)}</td>
+            <td><Chip tone={r.status === "transit" ? "yellow" : r.status === "cancelled" ? "grey" : "green"}>{r.status === "transit" ? "On the way" : r.status === "cancelled" ? "Cancelled" : "Received"}</Chip></td>
+            <td className="r">{r.status === "transit" && create ? <Btn kind="secondary" onClick={() => void stock.receiveTransfer(s.team.id, r.docId).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not receive."))}>Receive</Btn> : null}
+              {r.status === "transit" && s.can("stock", "edit") ? <Btn kind="secondary" onClick={() => { if (window.confirm(`Cancel ${r.number}? The stock goes back to ${r.from}.`)) void stock.cancelTransfer(s.team.id, r.docId).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not cancel.")); }}>Cancel</Btn> : null}
+              {r.status === "received" && create ? <Btn kind="secondary" onClick={() => { if (window.confirm(`Send ${r.number} back? A new transfer from ${r.to} to ${r.from} is made with the same items.`)) void stock.reverseTransfer(s.team.id, r.docId).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not reverse.")); }}>Reverse</Btn> : null}</td></tr>
         ))}
       </Tbl>
-      {adding && godowns.length > 0 && <NewTransfer godowns={godowns} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
+      {adding && godowns.length > 0 && <NewTransfer godowns={godowns} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} onRefresh={() => load()} />}
     </>
   );
 }

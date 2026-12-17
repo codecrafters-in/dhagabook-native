@@ -1,18 +1,23 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
-import type { BomRow, JobWorkRow, PlanRow } from "@dhagabook/shared";
+import { roundQty, type Itc04Row, type BomRow, type JobWorkRow, type PlanRow, type PlanSuggestion } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { AuditService } from "../audit/audit.service";
 import { StockService } from "../stock/stock.service";
+import { UNIT_SQL } from "../common/unit-sql";
 import { insertRow, nextNumber, updateRow } from "../common/rows";
+import { istToday } from "../today";
+import { CompanyService } from "../settings/company.service";
 
+/** A job may come back up to 2% over what went out (measuring tolerance); more than that is a typing slip. */
+const OVER = 1.02;
 const r2 = (n: number) => Math.round(n * 100) / 100;
-/** Stock is counted in whole units: a fractional need (12.4 m) is rounded, never below 1 when something is needed. */
-const units = (x: number) => (x > 0 ? Math.max(1, Math.round(x)) : 0);
+/** Stock keeps up to 3 decimals: a need of 12.5 m is issued as 12.5 m and 0.4 m as 0.4 m, never rounded to whole metres. */
+const units = (x: number) => (x > 0 ? roundQty(x) : 0);
 const VARIANT = (col: string) => `(SELECT p.name || ', ' || concat_ws(' ', c.name, s.name) FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN colours c ON c.id = v.colour_id LEFT JOIN sizes s ON s.id = v.size_id WHERE v.id = ${col})`;
 
 @Injectable()
 export class ProductionService {
-  constructor(private readonly db: Db, private readonly stock: StockService, private readonly audit: AuditService) {}
+  constructor(private readonly db: Db, private readonly stock: StockService, private readonly audit: AuditService, private readonly company: CompanyService) {}
 
   private async variant(id: string | null | undefined) { if (id && !(await this.db.one("SELECT 1 FROM product_variants WHERE id = $1", [id]))) throw new BadRequestException("Unknown product variant"); }
   private async godown(id: string | null | undefined) { if (id && !(await this.db.one("SELECT 1 FROM godowns WHERE id = $1 AND NOT archived", [id]))) throw new BadRequestException("Unknown or archived godown"); }
@@ -23,26 +28,45 @@ export class ProductionService {
     return g.id;
   }
 
+  /** Weighted-average the finished item's cost: what is already in stock at its current cost, plus this batch's cost for `addQty` units. Call it before the stock is posted. */
+  private async addCost(variantId: string, addQty: number, addCost: number) {
+    if (addQty <= 0 || addCost <= 0) return;
+    const r = await this.db.one<{ pid: string; cost: number; onHand: number }>("SELECT p.id AS pid, p.cost::float8 AS cost, coalesce((SELECT sum(l.qty) FROM stock_levels l JOIN product_variants x ON x.id = l.variant_id WHERE x.product_id = p.id), 0)::float8 AS \"onHand\" FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = $1", [variantId]);
+    if (!r) return;
+    const have = Math.max(r.onHand, 0), cost = (have * r.cost + addCost) / (have + addQty);
+    await this.db.q("UPDATE products SET cost = $2 WHERE id = $1", [r.pid, Math.round(cost * 100) / 100]);
+  }
+  private async unitCost(variantId: string): Promise<number> {
+    return (await this.db.one<{ c: number }>("SELECT p.cost::float8 AS c FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = $1", [variantId]))?.c ?? 0;
+  }
+
   // ---------- job work ----------
   async jobWorks(): Promise<JobWorkRow[]> {
-    const r = await this.db.q<Omit<JobWorkRow, "status"> & { cancelled: boolean }>(`SELECT j.id, j.number, j.party_id AS "partyId", p.name AS party, j.work_type AS "workType", j.sent_m::float8 AS "sentM", j.received_m::float8 AS "receivedM", to_char(j.due_date, 'YYYY-MM-DD') AS "dueDate", j.note, to_char(j.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS date,
-        j.godown_id AS "godownId", j.material_variant_id AS "materialVariantId", j.output_variant_id AS "outputVariantId", coalesce(${VARIANT("j.material_variant_id")}, '') AS "materialLabel", coalesce(${VARIANT("j.output_variant_id")}, '') AS "outputLabel",
-        j.issued_qty AS "issuedQty", j.wastage_m::float8 AS "wastageM", j.job_charge::float8 AS "jobCharge", j.cancel_reason AS "cancelReason", j.cancelled_at IS NOT NULL AS cancelled,
-        coalesce((SELECT sum(x.pieces) FROM job_work_receipts x WHERE x.job_work_id = j.id), 0)::int AS "piecesIn"
+    const r = await this.db.q<Omit<JobWorkRow, "status" | "balanceM"> & { cancelled: boolean }>(`SELECT j.id, j.number, j.party_id AS "partyId", p.name AS party, j.work_type AS "workType", j.sent_m::float8 AS "sentM", j.received_m::float8 AS "receivedM", to_char(j.due_date, 'YYYY-MM-DD') AS "dueDate", j.note, to_char(j.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS date,
+        j.godown_id AS "godownId", j.material_variant_id AS "materialVariantId", j.output_variant_id AS "outputVariantId", coalesce(${VARIANT("j.material_variant_id")}, '') AS "materialLabel", coalesce((SELECT ${UNIT_SQL} FROM product_variants mv JOIN products mp ON mp.id = mv.product_id LEFT JOIN units u ON u.id = mp.unit_id WHERE mv.id = j.material_variant_id), 'm') AS "materialUnit", coalesce(${VARIANT("j.output_variant_id")}, '') AS "outputLabel",
+        coalesce((SELECT ${UNIT_SQL} FROM product_variants ov JOIN products op ON op.id = ov.product_id LEFT JOIN units u ON u.id = op.unit_id WHERE ov.id = j.output_variant_id), 'pcs') AS "outputUnit",
+        coalesce((SELECT sum(x.returned_qty) FROM job_work_receipts x WHERE x.job_work_id = j.id), 0)::float8 AS "returnedQty", j.vehicle_no AS "vehicleNo", coalesce(j.challan_no, '') AS "challanNo", j.extra_items AS "extraItems",
+        coalesce((SELECT mp.hsn FROM product_variants mv JOIN products mp ON mp.id = mv.product_id WHERE mv.id = j.material_variant_id), '') AS hsn,
+        coalesce((SELECT mp.cost * j.issued_qty FROM product_variants mv JOIN products mp ON mp.id = mv.product_id WHERE mv.id = j.material_variant_id), 0)::float8 AS value,
+        j.issued_qty::float8 AS "issuedQty", j.wastage_m::float8 AS "wastageM", j.job_charge::float8 AS "jobCharge", j.cancel_reason AS "cancelReason", j.cancelled_at IS NOT NULL AS cancelled,
+        coalesce((SELECT sum(x.pieces) FROM job_work_receipts x WHERE x.job_work_id = j.id), 0)::float8 AS "piecesIn"
       FROM job_works j JOIN parties p ON p.id = j.party_id ORDER BY j.created_at DESC, j.id DESC LIMIT 500`);
-    return r.map(({ cancelled, ...x }) => ({ ...x, status: cancelled ? "cancelled" : x.receivedM <= 0 ? "with_party" : x.receivedM >= x.sentM ? "received" : "part" }));
+    // Everything that has left the worker's hands counts: what came back, what was lost (wastage) and what material was returned. Dyeing shrinks cloth, so a job with wastage still closes.
+    return r.map(({ cancelled, ...x }) => { const balanceM = r2(x.sentM - x.receivedM - x.wastageM - x.returnedQty); return { ...x, balanceM, status: cancelled ? "cancelled" : x.receivedM + x.wastageM + x.returnedQty <= 0 ? "with_party" : balanceM <= 0 ? "received" : "part" } as JobWorkRow; });
   }
   private async party(id: string) { if (!(await this.db.one("SELECT 1 FROM parties WHERE id = $1 AND NOT archived AND is_vendor", [id]))) throw new BadRequestException("Choose an active party marked as a vendor"); }
   async createJobWork(teamId: string, userId: string, b: { partyId: string; sentM: number; receivedM: number; godownId?: string | null; materialVariantId?: string | null; outputVariantId?: string | null } & Record<string, unknown>) {
     await this.party(b.partyId);
-    if (b.receivedM > b.sentM * 1.2) throw new BadRequestException("Received is more than sent");
+    if (b.receivedM > b.sentM * OVER) throw new BadRequestException("Received is more than sent");
     await this.variant(b.materialVariantId); await this.variant(b.outputVariantId); await this.godown(b.godownId);
     if (b.outputVariantId && !b.materialVariantId) throw new BadRequestException("Choose the material that is sent");
     const linked = !!b.materialVariantId;
     if (linked && b.receivedM > 0) throw new BadRequestException("Send first, then record what comes back with Receive");
     const number = await nextNumber(this.db, "job_works", "JW", teamId);
+    // The challan that goes with the goods takes the next number of the Challan series (Rule 55), not the job number.
+    const challanNo = await this.company.next("challan", "gst");
     const issued = linked ? units(b.sentM) : 0, godown = linked ? b.godownId ?? await this.defaultGodown(b.materialVariantId) : b.godownId ?? null;
-    const id = await insertRow(this.db, "job_works", teamId, { ...b, godownId: godown, number, createdBy: userId, issuedQty: issued });
+    const id = await insertRow(this.db, "job_works", teamId, { ...b, godownId: godown, number, challanNo, createdBy: userId, issuedQty: issued });
     if (linked) {
       const doc = await this.stock.postMoves("job_work", userId, godown!, [{ variantId: b.materialVariantId!, qty: -issued }], `Sent to job worker, ${number}`);
       await this.db.q("UPDATE job_works SET issue_doc_id = $2 WHERE id = $1", [id, doc]);
@@ -51,14 +75,14 @@ export class ProductionService {
   }
   private async jw(id: string) {
     return (await this.db.one<{ number: string; sent: number; rec: number; issued: number; cancelled: boolean; godown: string | null; material: string | null; output: string | null; issueDoc: string | null; party: string }>(
-      `SELECT number, sent_m::float8 AS sent, received_m::float8 AS rec, issued_qty AS issued, cancelled_at IS NOT NULL AS cancelled, godown_id AS godown, material_variant_id AS material, output_variant_id AS output, issue_doc_id AS "issueDoc", party_id AS party FROM job_works WHERE id = $1 FOR UPDATE`, [id]))!;
+      `SELECT number, sent_m::float8 AS sent, received_m::float8 AS rec, issued_qty::float8 AS issued, cancelled_at IS NOT NULL AS cancelled, godown_id AS godown, material_variant_id AS material, output_variant_id AS output, issue_doc_id AS "issueDoc", party_id AS party FROM job_works WHERE id = $1 FOR UPDATE`, [id]))!;
   }
   async updateJobWork(id: string, b: { partyId?: string; sentM?: number; receivedM?: number; godownId?: string | null; materialVariantId?: string | null; outputVariantId?: string | null } & Record<string, unknown>) {
     const cur = await this.jw(id);
     if (cur.cancelled) throw new ConflictException("A cancelled job work cannot be edited");
     if (b.partyId && b.partyId !== cur.party) await this.party(b.partyId);
     const sent = b.sentM ?? cur.sent, rec = b.receivedM ?? cur.rec;
-    if (rec > sent * 1.2) throw new BadRequestException("Received is more than sent");
+    if (rec > sent * OVER) throw new BadRequestException("Received is more than sent");
     if (cur.issued > 0) {
       if ((b.sentM !== undefined && b.sentM !== cur.sent) || (b.receivedM !== undefined && b.receivedM !== cur.rec) || (b.godownId !== undefined && b.godownId !== cur.godown) || (b.materialVariantId !== undefined && b.materialVariantId !== cur.material) || (b.outputVariantId !== undefined && b.outputVariantId !== cur.output))
         throw new ConflictException("Stock has moved for this job work. Record what came back with Receive, or cancel it and start again.");
@@ -68,24 +92,53 @@ export class ProductionService {
     }
     await updateRow(this.db, "job_works", id, b);
   }
+  /** ITC-04 style report: for each job (sent in the period), what went out, what came back, what is still with the job worker, and the job charge with its GST and TDS. */
+  async itc04(from: string, to: string): Promise<Itc04Row[]> {
+    return this.db.q<Itc04Row>(
+      `SELECT j.id, j.number, to_char(j.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS date, p.name AS party, p.gstin, j.work_type AS "workType",
+              coalesce((SELECT mp.hsn FROM product_variants mv JOIN products mp ON mp.id = mv.product_id WHERE mv.id = j.material_variant_id), '') AS hsn,
+              coalesce((SELECT ${UNIT_SQL} FROM product_variants mv JOIN products mp ON mp.id = mv.product_id LEFT JOIN units u ON u.id = mp.unit_id WHERE mv.id = j.material_variant_id), 'm') AS unit,
+              j.sent_m::float8 AS sent, j.received_m::float8 AS received, coalesce(r.ret, 0)::float8 AS returned, j.wastage_m::float8 AS wastage,
+              (j.sent_m - j.received_m - j.wastage_m - coalesce(r.ret, 0))::float8 AS balance,
+              (j.cancelled_at IS NULL AND j.sent_m - j.received_m - j.wastage_m - coalesce(r.ret, 0) > 0 AND j.created_at < now() - interval '1 year') AS "overYear",
+              coalesce(r.charge, 0)::float8 AS charge, coalesce(r.gst, 0)::float8 AS gst, coalesce(r.tds, 0)::float8 AS tds
+         FROM job_works j JOIN parties p ON p.id = j.party_id
+         LEFT JOIN LATERAL (SELECT sum(returned_qty) AS ret, sum(job_charge) AS charge, sum(gst_amount) AS gst, sum(tds_amount) AS tds FROM job_work_receipts x WHERE x.job_work_id = j.id) r ON true
+        WHERE j.cancelled_at IS NULL AND (j.created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND $2::date
+        ORDER BY p.name, j.created_at`, [from, to]);
+  }
+
   /** One delivery back: metres, wastage, finished pieces into the godown and leftover material returned; the job charge builds up across deliveries. */
-  async receiveJobWork(teamId: string, userId: string, id: string, b: { receivedM: number; wastageM: number; pieces: number; returnedQty: number; jobCharge: number }) {
+  async receiveJobWork(teamId: string, userId: string, id: string, b: { receivedM: number; wastageM: number; pieces: number; returnedQty: number; jobCharge: number; sac?: string; gstPct?: number; tdsPct?: number }) {
     const cur = await this.jw(id);
     if (cur.cancelled) throw new ConflictException("A cancelled job work cannot receive goods");
-    if (cur.rec + b.receivedM > cur.sent * 1.2) throw new BadRequestException("Received is more than sent");
+    const gone = (await this.db.one<{ w: number; r: number }>("SELECT wastage_m::float8 AS w, coalesce((SELECT sum(returned_qty) FROM job_work_receipts WHERE job_work_id = $1), 0)::float8 AS r FROM job_works WHERE id = $1", [id]))!;
+    const total = cur.rec + gone.w + gone.r + b.receivedM + b.wastageM + b.returnedQty;
+    if (total > cur.sent * OVER) throw new BadRequestException(`That is more than was sent: ${roundQty(cur.sent)} sent, ${roundQty(total - b.receivedM - b.wastageM - b.returnedQty)} already accounted for.`);
     let doc: string | null = null;
     if (cur.issued > 0) {
       if (b.pieces > 0 && !cur.output) throw new BadRequestException("This job work has no finished item set, so pieces cannot be added to stock");
-      const back = (await this.db.one<{ n: number }>("SELECT coalesce(sum(returned_qty), 0)::int AS n FROM job_work_receipts WHERE job_work_id = $1", [id]))!.n;
-      if (back + b.returnedQty > cur.issued) throw new BadRequestException("More material returned than was sent");
+      const back = (await this.db.one<{ n: number }>("SELECT coalesce(sum(returned_qty), 0)::float8 AS n FROM job_work_receipts WHERE job_work_id = $1", [id]))!.n;
+      if (roundQty(back + b.returnedQty) > cur.issued) throw new BadRequestException("More material returned than was sent");
+      if (b.pieces > 0) await this.addCost(cur.output!, b.pieces, r2((await this.unitCost(cur.material!)) * Math.min(b.receivedM + b.wastageM, cur.issued) + b.jobCharge)); // finished pieces cost the cloth they used plus the job charge
       const lines = [...(b.pieces > 0 ? [{ variantId: cur.output!, qty: b.pieces }] : []), ...(b.returnedQty > 0 ? [{ variantId: cur.material!, qty: b.returnedQty }] : [])];
       if (lines.length) doc = await this.stock.postMoves("job_work", userId, cur.godown!, lines, `Received from job worker, ${cur.number}`);
     } else if (b.pieces > 0 || b.returnedQty > 0) throw new BadRequestException("This job work is not linked to stock");
-    await insertRow(this.db, "job_work_receipts", teamId, { jobWorkId: id, receivedM: b.receivedM, wastageM: b.wastageM, pieces: b.pieces, returnedQty: b.returnedQty, jobCharge: b.jobCharge, stockDocId: doc, createdBy: userId });
+    // The job charge is money owed to the vendor: it goes on their ledger as a payable (payable ageing, party balance), to be paid like any bill.
+    // GST is charged on the job charge (5% textile job work, 12% others) and TDS (194C) is held back on the value before GST; the vendor is owed charge + GST - TDS.
+    const gstPct = b.gstPct ?? 0, tdsPct = b.tdsPct ?? 0, gstAmt = r2(b.jobCharge * gstPct / 100), tdsAmt = r2(b.jobCharge * tdsPct / 100);
+    const bill = b.jobCharge > 0 ? await this.db.one<{ id: string }>("INSERT INTO opening_bills (team_id, party_id, book, type, amount, bill_date, ref) VALUES ($1, $2, 'gst', 'payable', $3, $4::date, $5) RETURNING id", [teamId, cur.party, r2(b.jobCharge + gstAmt - tdsAmt), istToday(), `Job work ${cur.number} charge${gstAmt ? ` + GST ${gstPct}%` : ""}${tdsAmt ? ` - TDS ${tdsPct}%` : ""}`]) : null;
+    await insertRow(this.db, "job_work_receipts", teamId, { jobWorkId: id, receivedM: b.receivedM, wastageM: b.wastageM, pieces: b.pieces, returnedQty: b.returnedQty, jobCharge: b.jobCharge, sac: b.sac ?? "9988", gstPct, gstAmount: gstAmt, tdsPct, tdsAmount: tdsAmt, stockDocId: doc, openingBillId: bill?.id ?? null, createdBy: userId });
     await this.db.q("UPDATE job_works SET received_m = received_m + $2, wastage_m = wastage_m + $3, job_charge = job_charge + $4 WHERE id = $1", [id, b.receivedM, b.wastageM, b.jobCharge]);
   }
   /** Take back every stock effect of a job work, newest first. */
   private async reverseJobStock(userId: string, id: string, cur: { number: string; issueDoc: string | null }, why: string) {
+    const bills = (await this.db.q<{ b: string }>("SELECT opening_bill_id AS b FROM job_work_receipts WHERE job_work_id = $1 AND opening_bill_id IS NOT NULL", [id])).map((x) => x.b);
+    if (bills.length) {
+      if (await this.db.one("SELECT 1 FROM payment_allocations WHERE opening_id = ANY($1::uuid[]) LIMIT 1", [bills])) throw new ConflictException(`The job charge of ${cur.number} has already been paid to the vendor. Cancel that payment first.`);
+      await this.db.q("DELETE FROM opening_bills WHERE id = ANY($1::uuid[])", [bills]);
+      await this.db.q("UPDATE job_work_receipts SET opening_bill_id = NULL WHERE job_work_id = $1", [id]);
+    }
     const docs = await this.db.q<{ d: string }>("SELECT stock_doc_id AS d FROM job_work_receipts WHERE job_work_id = $1 AND stock_doc_id IS NOT NULL ORDER BY created_at DESC, id DESC", [id]);
     for (const x of docs) await this.stock.reverseDoc(x.d, userId, `${why}, ${cur.number}`);
     if (cur.issueDoc) await this.stock.reverseDoc(cur.issueDoc, userId, `${why}, ${cur.number}`);
@@ -109,16 +162,20 @@ export class ProductionService {
     const r = await this.db.q<Omit<BomRow, "cost">>(`SELECT id, name, output_qty::float8 AS "outputQty", unit, lines, note, active, output_variant_id AS "outputVariantId" FROM boms ORDER BY created_at DESC, id DESC LIMIT 500`);
     return r.map((x) => ({ ...x, cost: r2(x.lines.reduce((s, l) => s + l.qty * l.rate, 0)) }));
   }
-  private async bomVariants(b: { outputVariantId?: string | null; lines?: { variantId?: string | null }[] }) {
+  private async bomVariants(b: { outputVariantId?: string | null; lines?: { variantId?: string | null; rate?: number }[] }) {
     await this.variant(b.outputVariantId);
-    for (const l of b.lines ?? []) await this.variant(l.variantId);
+    for (const l of b.lines ?? []) {
+      await this.variant(l.variantId);
+      // A component linked to a stock item with no rate typed takes that item's cost, so the cost per batch is never silently zero.
+      if (l.variantId && !(l.rate && l.rate > 0)) l.rate = (await this.db.one<{ cost: number }>("SELECT p.cost::float8 AS cost FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = $1", [l.variantId]))?.cost ?? 0;
+    }
   }
-  async createBom(teamId: string, userId: string, b: { lines: { variantId?: string | null }[]; outputVariantId?: string | null }) {
+  async createBom(teamId: string, userId: string, b: { lines: { variantId?: string | null; rate?: number }[]; outputVariantId?: string | null }) {
     if (!b.lines.length) throw new BadRequestException("Add at least one component");
     await this.bomVariants(b);
     return insertRow(this.db, "boms", teamId, { ...b, createdBy: userId });
   }
-  async updateBom(id: string, b: { lines?: { variantId?: string | null }[]; outputVariantId?: string | null }) {
+  async updateBom(id: string, b: { lines?: { variantId?: string | null; rate?: number }[]; outputVariantId?: string | null }) {
     if (b.lines && !b.lines.length) throw new BadRequestException("Add at least one component");
     await this.bomVariants(b);
     return updateRow(this.db, "boms", id, b);
@@ -136,38 +193,107 @@ export class ProductionService {
         p.godown_id AS "godownId", p.output_variant_id AS "outputVariantId", p.stock_doc_id IS NOT NULL AS "stockPosted", p.cancel_reason AS "cancelReason"
       FROM production_plans p LEFT JOIN boms b ON b.id = p.bom_id ORDER BY p.created_at DESC, p.id DESC LIMIT 500`);
   }
+  /**
+   * Like a reorder rule: every active bill of materials whose finished product is out of stock, or below its alert level, and not already
+   * covered by an open plan. Suggests whole batches to bring stock up to twice the alert level (at least one batch) and checks each material.
+   */
+  async suggestions(): Promise<PlanSuggestion[]> {
+    const rows = await this.db.q<{ bomId: string; bomName: string; outputQty: number; unit: string; lines: { component: string; qty: number; variantId?: string | null }[]; variantId: string; item: string; onHand: number; alertBelow: number; openQty: number }>(
+      `SELECT b.id AS "bomId", b.name AS "bomName", b.output_qty::float8 AS "outputQty", b.unit, b.lines, b.output_variant_id AS "variantId", coalesce(${VARIANT("b.output_variant_id")}, b.name) AS item,
+         coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = b.output_variant_id), 0)::float8 AS "onHand",
+         coalesce(nullif((SELECT a.below FROM stock_alerts a WHERE a.variant_id = b.output_variant_id), 0), (SELECT pr.alert_below FROM product_variants pv JOIN products pr ON pr.id = pv.product_id WHERE pv.id = b.output_variant_id), 0)::float8 AS "alertBelow",
+         coalesce((SELECT sum(p.qty) FROM production_plans p WHERE p.status IN ('planned','in_progress') AND (p.output_variant_id = b.output_variant_id OR (p.output_variant_id IS NULL AND p.bom_id = b.id))), 0)::float8 AS "openQty"
+       FROM boms b WHERE b.active AND b.output_variant_id IS NOT NULL ORDER BY b.created_at DESC, b.id DESC LIMIT 500`);
+    const need = rows.filter((r) => r.onHand <= 0 || (r.alertBelow > 0 && r.onHand < r.alertBelow));
+    const ids = [...new Set(need.flatMap((r) => r.lines.map((l) => l.variantId).filter((x): x is string => !!x)))];
+    const have = new Map((ids.length ? await this.db.q<{ id: string; n: number }>("SELECT variant_id AS id, sum(qty)::float8 AS n FROM stock_levels WHERE variant_id = ANY($1::uuid[]) GROUP BY variant_id", [ids]) : []).map((x) => [x.id, x.n]));
+    const out: PlanSuggestion[] = [];
+    for (const r of need) {
+      const batch = r.outputQty > 0 ? r.outputQty : 1;
+      const target = Math.max(r.alertBelow * 2, batch), gap = roundQty(target - Math.max(r.onHand, 0) - r.openQty);
+      if (gap <= 0) continue;
+      const suggestQty = roundQty(Math.ceil(roundQty(gap / batch)) * batch);
+      const components = r.lines.map((l) => { const n = units((l.qty * suggestQty) / batch), h = l.variantId ? have.get(l.variantId) ?? 0 : -1; return { name: l.component, need: n, have: h, short: h >= 0 && h < n, linked: h >= 0, per: l.qty / batch }; });
+      const linked = components.filter((c) => c.linked);
+      out.push({ bomId: r.bomId, bomName: r.bomName, variantId: r.variantId, item: r.item, unit: r.unit, onHand: r.onHand, alertBelow: r.alertBelow, openQty: r.openQty, reason: r.onHand <= 0 ? "out" : "low", batchQty: batch, suggestQty,
+        canMake: linked.length ? Math.floor(roundQty(Math.min(...linked.map((c) => (c.per > 0 ? c.have / c.per : Infinity))))) : null,
+        components: components.map(({ name, need: n, have: h, short }) => ({ name, need: n, have: Math.max(h, 0), short })) });
+    }
+    return out.sort((a, b) => Number(b.reason === "out") - Number(a.reason === "out") || a.item.localeCompare(b.item));
+  }
   private async bom(id: string | null | undefined) { if (id && !(await this.db.one("SELECT 1 FROM boms WHERE id = $1", [id]))) throw new BadRequestException("Unknown bill of materials"); }
   private dates(s: string | null | undefined, d: string | null | undefined) { if (s && d && d < s) throw new BadRequestException("The due date is before the start date"); }
   async createPlan(teamId: string, userId: string, b: { bomId?: string | null; status?: string; startDate?: string | null; dueDate?: string | null; godownId?: string | null; outputVariantId?: string | null }) {
+    if (b.status === "cancelled") throw new BadRequestException("A new plan cannot start as cancelled. Make it, then cancel it from the list and say why.");
     await this.bom(b.bomId); await this.variant(b.outputVariantId); await this.godown(b.godownId); this.dates(b.startDate, b.dueDate);
     const id = await insertRow(this.db, "production_plans", teamId, { ...b, status: b.status === "done" ? "planned" : b.status, number: await nextNumber(this.db, "production_plans", "PP", teamId), createdBy: userId });
     if (b.status === "done") await this.setStatus(teamId, userId, id, "done");
+    else if (b.status === "in_progress") await this.issueStock(userId, id);
     return id;
   }
-  /** Marking a plan Done uses up the BOM components and adds the finished goods in one stock document; reopening or cancelling puts everything back. */
-  private async makeStock(userId: string, id: string) {
-    const p = (await this.db.one<{ number: string; qty: number; bom_id: string | null; godown_id: string | null; out: string | null; doc: string | null }>("SELECT number, qty::float8 AS qty, bom_id, godown_id, output_variant_id AS out, stock_doc_id AS doc FROM production_plans WHERE id = $1", [id]))!;
-    if (p.doc) return;
-    const bom = p.bom_id ? await this.db.one<{ output_qty: number; lines: { qty: number; variantId?: string | null }[]; out: string | null }>("SELECT output_qty::float8 AS output_qty, lines, output_variant_id AS out FROM boms WHERE id = $1", [p.bom_id]) : null;
-    const out = p.out ?? bom?.out ?? null;
+  /** Starting a plan (In progress) takes the BOM components out of stock at once, so material that is being cut cannot be sold twice. Marking it Done then only adds the finished goods; reopening, cancelling or deleting puts everything back. */
+  private async plan(id: string) {
+    return (await this.db.one<{ number: string; qty: number; bom_id: string | null; godown_id: string | null; out: string | null; doc: string | null; issue: string | null }>("SELECT number, qty::float8 AS qty, bom_id, godown_id, output_variant_id AS out, stock_doc_id AS doc, issue_doc_id AS issue FROM production_plans WHERE id = $1", [id]))!;
+  }
+  private async bomOf(bomId: string | null): Promise<{ output_qty: number; lines: { qty: number; variantId?: string | null }[]; out: string | null } | null> {
+    return bomId ? (await this.db.one<{ output_qty: number; lines: { qty: number; variantId?: string | null }[]; out: string | null }>("SELECT output_qty::float8 AS output_qty, lines, output_variant_id AS out FROM boms WHERE id = $1", [bomId])) ?? null : null;
+  }
+  private materialLines(p: { qty: number }, bom: { output_qty: number; lines: { qty: number; variantId?: string | null }[] } | null | undefined) {
     const lines: { variantId: string; qty: number }[] = [];
     for (const l of bom?.lines ?? []) if (l.variantId) lines.push({ variantId: l.variantId, qty: -units((l.qty * p.qty) / bom!.output_qty) });
-    if (!lines.length && !out) return; // nothing is linked to stock: the plan is only a record
+    return lines;
+  }
+  private async cost(lines: { variantId: string; qty: number }[], out: string | null, qty: number) {
+    if (!out) return;
+    let cost = 0; for (const l of lines) if (l.qty < 0) cost += -l.qty * (await this.unitCost(l.variantId));
+    await this.addCost(out, units(qty), r2(cost)); // the finished item costs what its components cost
+  }
+  /** Idempotent: a plan whose material is already out does nothing. */
+  private async issueStock(userId: string, id: string) {
+    const p = await this.plan(id);
+    if (p.issue || p.doc) return;
+    const lines = this.materialLines(p, await this.bomOf(p.bom_id));
+    if (!lines.length) return;
+    const godown = p.godown_id ?? await this.defaultGodown(lines[0]!.variantId);
+    const doc = await this.stock.postMoves("production", userId, godown, lines, `Material for production ${p.number}`);
+    await this.db.q("UPDATE production_plans SET issue_doc_id = $2, godown_id = $3 WHERE id = $1", [id, doc, godown]);
+  }
+  private async returnIssue(userId: string, id: string, why: string) {
+    const p = await this.plan(id);
+    if (!p.issue) return;
+    await this.stock.reverseDoc(p.issue, userId, `${why}, ${p.number}`);
+    await this.db.q("UPDATE production_plans SET issue_doc_id = NULL WHERE id = $1", [id]);
+  }
+  /** Marking a plan Done adds the finished goods; the components go out now unless starting the plan already took them. */
+  private async makeStock(userId: string, id: string) {
+    const p = await this.plan(id);
+    if (p.doc) return;
+    const bom = await this.bomOf(p.bom_id);
+    const out = p.out ?? bom?.out ?? null;
+    const mat = this.materialLines(p, bom);
+    const lines = p.issue ? [] : [...mat];
+    if (!mat.length && !out) return; // nothing is linked to stock: the plan is only a record
     if (out) lines.push({ variantId: out, qty: units(p.qty) });
-    const godown = p.godown_id ?? await this.defaultGodown(lines.find((l) => l.qty < 0)?.variantId);
+    if (!lines.length) return;
+    const godown = p.godown_id ?? await this.defaultGodown(mat[0]?.variantId);
+    await this.cost(mat, out, p.qty);
     const doc = await this.stock.postMoves("production", userId, godown, lines, `Production ${p.number}`);
     await this.db.q("UPDATE production_plans SET stock_doc_id = $2, godown_id = $3 WHERE id = $1", [id, doc, godown]);
   }
   private async unmakeStock(userId: string, id: string, why: string) {
-    const p = (await this.db.one<{ number: string; doc: string | null }>("SELECT number, stock_doc_id AS doc FROM production_plans WHERE id = $1", [id]))!;
+    const p = await this.plan(id);
     if (!p.doc) return;
     await this.stock.reverseDoc(p.doc, userId, `${why}, ${p.number}`);
     await this.db.q("UPDATE production_plans SET stock_doc_id = NULL WHERE id = $1", [id]);
   }
   private async setStatus(_teamId: string, userId: string, id: string, status: string, patch: object = {}) {
     const cur = (await this.db.one<{ status: string }>("SELECT status FROM production_plans WHERE id = $1 FOR UPDATE", [id]))!;
-    if (cur.status === "done" && status !== "done") await this.unmakeStock(userId, id, status === "cancelled" ? "Plan cancelled" : "Plan reopened");
+    const why = status === "cancelled" ? "Plan cancelled" : "Plan reopened";
+    if (cur.status === "done" && status !== "done") await this.unmakeStock(userId, id, why);
+    // Material stays out only while the plan is in progress or done.
+    if (status === "planned" || status === "cancelled") await this.returnIssue(userId, id, why);
     await updateRow(this.db, "production_plans", id, { ...patch, status });
+    if (status === "in_progress" && cur.status !== "in_progress") await this.issueStock(userId, id);
     if (status === "done" && cur.status !== "done") await this.makeStock(userId, id);
   }
   async updatePlan(teamId: string, userId: string, id: string, b: { bomId?: string | null; status?: string; startDate?: string | null; dueDate?: string | null; godownId?: string | null; outputVariantId?: string | null; qty?: number }) {
@@ -175,8 +301,8 @@ export class ProductionService {
     await this.bom(b.bomId); await this.variant(b.outputVariantId); await this.godown(b.godownId);
     this.dates(b.startDate !== undefined ? b.startDate : cur.s, b.dueDate !== undefined ? b.dueDate : cur.d);
     const next = b.status ?? cur.status;
-    if (cur.status === "done" && next === "done" && ((b.qty !== undefined && b.qty !== cur.qty) || (b.bomId !== undefined && b.bomId !== cur.bom) || (b.godownId !== undefined && b.godownId !== cur.godown) || (b.outputVariantId !== undefined && b.outputVariantId !== cur.out)))
-      throw new ConflictException("This plan is done and its stock is posted. Reopen it before changing the quantity, BOM or godown.");
+    if ((cur.status === "done" || cur.status === "in_progress") && next === cur.status && ((b.qty !== undefined && b.qty !== cur.qty) || (b.bomId !== undefined && b.bomId !== cur.bom) || (b.godownId !== undefined && b.godownId !== cur.godown) || (b.outputVariantId !== undefined && b.outputVariantId !== cur.out)))
+      throw new ConflictException(cur.status === "done" ? "This plan is done and its stock is posted. Reopen it before changing the quantity, BOM or godown." : "The material for this plan is already out of stock. Move it back to Planned before changing the quantity, BOM or godown.");
     const rest: Record<string, unknown> = { ...b };
     delete rest.status;
     await this.setStatus(teamId, userId, id, next, rest);
@@ -190,6 +316,7 @@ export class ProductionService {
   async deletePlan(teamId: string, userId: string, id: string, reason: string) {
     const cur = (await this.db.one<{ number: string; status: string }>("SELECT number, status FROM production_plans WHERE id = $1 FOR UPDATE", [id]))!;
     await this.unmakeStock(userId, id, "Plan deleted");
+    await this.returnIssue(userId, id, "Plan deleted");
     await this.db.q("DELETE FROM production_plans WHERE id = $1", [id]);
     await this.audit.log(teamId, userId, "delete", "production_plan", id, `${cur.number}: ${reason}`);
   }

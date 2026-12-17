@@ -3,12 +3,13 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { ApiError } from "../../lib/api";
 import { downloadCsv } from "../../lib/csv";
 import { todayIso } from "../../lib/dates";
-import { Btn, Ico, Input, Sel, menuPlace, usePop } from "../../components/ds";
+import { Btn, Ico, Input, Sel, menuPlace, registerPageExport, usePop } from "../../components/ds";
 
-export const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+export const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-export const dm = (iso: string | null | undefined) => (iso ? `${iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]}` : "");
+/** Day and month; the year is added when it is not this year, so an old date is never mistaken for a coming one. */
+export const dm = (iso: string | null | undefined) => (iso ? `${iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]}${iso.slice(0, 4) !== todayIso().slice(0, 4) ? ` ${iso.slice(0, 4)}` : ""}` : "");
 export const dmy = (iso: string) => `${iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
 export const monthName = (m: string) => `${FULL[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
 export const monthOpts = (n = 12) => { const d = new Date(); return Array.from({ length: n }, (_, i) => { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth() - i, 1)); const v = x.toISOString().slice(0, 7); return { v, label: monthName(v) }; }); };
@@ -35,15 +36,19 @@ export function XtBar({ active = 0, children }: { active?: number; children: Rea
   const [open, setOpen] = useState(false);
   return (
     <div className={`xt-bar${open ? " fopen" : ""}`}>
-      <button type="button" className="tbtn fil-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Filters{active ? ` (${active})` : ""}{open ? " ▴" : " ▾"}</button>
+      <button type="button" className="tbtn fil-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Filters{active ? <span className="fcount">{active}</span> : null}{open ? " ▴" : " ▾"}</button>
       {children}
     </div>
   );
 }
 
 /** Export and print buttons on the right of a filter bar. */
-export function ExportPrint({ onExport }: { onExport?: () => void }) {
-  return <div className="rt"><Btn kind="secondary" icon="download" onClick={onExport} disabled={!onExport}>Export</Btn><button type="button" className="iconbtn" aria-label="Print" style={{ border: "1px solid var(--ctl)", background: "#fff" }} onClick={() => window.print()}><Ico n="print" size={18} /></button></div>;
+export function ExportPrint({ onExport, local }: { onExport?: () => void; local?: boolean }) {
+  // On phones the page's More menu carries these two actions; the buttons here are for desktop.
+  const ref = useRef<{ fn?: () => void }>({});
+  ref.current.fn = onExport;
+  useEffect(() => { if (local) return; registerPageExport(ref.current); return () => registerPageExport(null); }, [local]);
+  return <div className={local ? "rt" : "rt ep"}><Btn kind="secondary" icon="download" onClick={onExport} disabled={!onExport}>Export</Btn><button type="button" className="iconbtn" aria-label="Print" style={{ border: "1px solid var(--ctl)", background: "#fff" }} onClick={() => window.print()}><Ico n="print" size={18} /></button></div>;
 }
 export const exportRows = (name: string, head: string[], rows: (string | number)[][]) => downloadCsv(name, [head, ...rows]);
 
@@ -75,7 +80,8 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLElement>("input,select,textarea,button:not([aria-label=Close])")?.focus();
+    // On a phone the first field would open the keyboard over the form, so focus only where there is room for a keyboard beside it.
+    if (window.matchMedia?.("(min-width: 701px)").matches) ref.current?.querySelector<HTMLElement>("input,select,textarea,button:not([aria-label=Close])")?.focus();
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("keydown", esc); prev?.focus(); };
@@ -130,8 +136,8 @@ export function useGodowns(tid: string) {
 }
 
 /** Search the catalogue and pick one item (a size and colour of a product). `current` is the label to show for an already chosen id. */
-export function VariantPick({ tid, label, value, current, onChange }: { tid: string; label: string; value: string; current?: string; onChange: (id: string, label: string) => void }) {
-  const [q, setQ] = useState(""), [hits, setHits] = useState<{ variantId: string; label: string }[]>([]);
+export function VariantPick({ tid, label, value, current, onChange }: { tid: string; label: string; value: string; current?: string; onChange: (id: string, label: string, unit?: string) => void }) {
+  const [q, setQ] = useState(""), [hits, setHits] = useState<{ variantId: string; label: string; unit?: string }[]>([]);
   useEffect(() => {
     if (q.trim().length < 2) { setHits([]); return; }
     const ac = new AbortController();
@@ -141,7 +147,7 @@ export function VariantPick({ tid, label, value, current, onChange }: { tid: str
   return (
     <div className="stack" style={{ gap: 6 }}>
       <Input label={`${label} (search)`} value={q} placeholder={value ? `Now: ${current ?? "chosen"}` : "Type a design or size"} onChange={(e) => setQ(e.target.value)} />
-      <Sel label={label} value={value} onChange={(e) => onChange(e.target.value, hits.find((h) => h.variantId === e.target.value)?.label ?? "")}>
+      <Sel label={label} value={value} onChange={(e) => onChange(e.target.value, hits.find((h) => h.variantId === e.target.value)?.label ?? "", hits.find((h) => h.variantId === e.target.value)?.unit)}>
         <option value="">None (not linked to stock)</option>
         {value && !hits.some((h) => h.variantId === value) && <option value={value}>{current || "Chosen item"}</option>}
         {hits.map((h) => <option key={h.variantId} value={h.variantId}>{h.label}</option>)}

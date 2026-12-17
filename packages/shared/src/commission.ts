@@ -8,7 +8,7 @@ export type CommissionScope = (typeof COMMISSION_SCOPES)[number];
 export const CommissionRuleSchema = z.object({ scope: z.enum(COMMISSION_SCOPES), targetId: z.string().uuid(), rate: z.number().min(0).max(100) });
 export const CommissionPayoutSchema = z.object({
   amount: z.number().positive().max(99_999_999), date: date.optional(), mode: z.enum(["cash", "bank", "upi", "cheque"]).default("cash"),
-  reference: z.string().trim().max(60).default(""), note: z.string().trim().max(200).default(""),
+  reference: z.string().trim().max(60).default(""), note: z.string().trim().max(200).default(""), accountId: z.string().uuid().optional(),
 });
 export const CommissionRangeSchema = z.object({ from: date.optional(), to: date.optional() });
 
@@ -20,7 +20,7 @@ export interface CommissionAgentList { rows: CommissionAgentRow[]; agents: numbe
 export interface CommissionRuleRow { id: string; scope: CommissionScope; targetId: string; targetName: string; rate: number }
 export interface CommissionAgentDetail { agent: CommissionAgentRow; rules: CommissionRuleRow[] }
 export interface CommissionStatementRow {
-  date: string; kind: "earned" | "reversed" | "paid"; ref: string; party: string; base: number; rate: number; amount: number; id: string;
+  date: string; kind: "earned" | "reversed" | "paid"; ref: string; party: string; base: number; rate: number; amount: number; id: string; /** The invoice this row came from (null for payouts), so the statement can link to it. */ invoiceId?: string | null;
 }
 export interface CommissionStatement {
   from: string; to: string; opening: number; earned: number; reversed: number; paid: number; due: number; rows: CommissionStatementRow[];

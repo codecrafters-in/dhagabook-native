@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpCode, Post, Req } from "@nestjs/common";
-import { ForgotPasswordSchema, LoginSchema, OtpRequestSchema, OtpVerifySchema, RefreshSchema, ResetPasswordSchema, SignUpSchema } from "@dhagabook/shared";
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Req } from "@nestjs/common";
+import { ForgotPasswordSchema, LoginSchema, ChangePasswordSchema, ProfilePatchSchema, OtpRequestSchema, OtpVerifySchema, RefreshSchema, ResetPasswordSchema, SignUpSchema } from "@dhagabook/shared";
 import { parse } from "../common/zod";
 import { AuthService } from "./auth.service";
 import { Authed, type AuthedRequest } from "./auth.guard";
@@ -9,7 +9,7 @@ export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Post("signup") signUp(@Body() b: unknown) { const x = parse(SignUpSchema, b); return this.auth.signUp(x.email, x.password, x.name); }
-  @Post("login") @HttpCode(200) login(@Body() b: unknown) { const x = parse(LoginSchema, b); return this.auth.login(x.email, x.password, x.device); }
+  @Post("login") @HttpCode(200) login(@Req() r: { ip: string }, @Body() b: unknown) { const x = parse(LoginSchema, b); return this.auth.login(x.email, x.password, x.device, r.ip); }
 
   @Post("otp/request") @HttpCode(204) async otpRequest(@Body() b: unknown) { await this.auth.requestOtp(parse(OtpRequestSchema, b).email, "login"); }
   @Post("otp/verify") @HttpCode(200) otpVerify(@Body() b: unknown) { const x = parse(OtpVerifySchema, b); return this.auth.verifyOtpLogin(x.email, x.code, x.device); }
@@ -24,6 +24,9 @@ export class AuthController {
 
   @Authed() @Post("logout") @HttpCode(204) async logout(@Req() r: AuthedRequest) { await this.auth.logout(r.auth.sid); }
   @Authed() @Post("logout-all") @HttpCode(204) async logoutAll(@Req() r: AuthedRequest) { await this.auth.logoutAll(r.auth.userId); }
+  @Authed() @Delete("sessions/:sid") @HttpCode(204) async revoke(@Req() r: AuthedRequest, @Param("sid", new ParseUUIDPipe()) sid: string) { await this.auth.revokeSession(r.auth.userId, sid); }
+  @Authed() @Post("change-password") @HttpCode(204) async changePassword(@Req() r: AuthedRequest, @Body() b: unknown) { const x = parse(ChangePasswordSchema, b); await this.auth.changePassword(r.auth.userId, r.auth.sid, x.oldPassword, x.newPassword); }
   @Authed() @Get("sessions") sessions(@Req() r: AuthedRequest) { return this.auth.sessions(r.auth.userId, r.auth.sid); }
-  @Authed() @Get("me") me(@Req() r: AuthedRequest) { return { userId: r.auth.userId, email: r.auth.email, emailVerified: r.auth.verified, teamId: r.auth.teamId }; }
+  @Authed() @Get("me") async me(@Req() r: AuthedRequest) { return { userId: r.auth.userId, email: r.auth.email, emailVerified: r.auth.verified, teamId: r.auth.teamId, ...(await this.auth.profile(r.auth.userId)) }; }
+  @Authed() @Patch("me") async updateMe(@Req() r: AuthedRequest, @Body() b: unknown) { const x = parse(ProfilePatchSchema, b); await this.auth.updateProfile(r.auth.userId, x); return this.auth.profile(r.auth.userId); }
 }

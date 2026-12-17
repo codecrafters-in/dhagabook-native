@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { can, type Action, type Module } from "./permissions";
+import type { Role } from "./teams";
 
 /** Per-team preference blocks of the Settings screens. Stored as JSON on team_company.prefs; defaults are the values shown in the design. */
 const bool = z.boolean();
@@ -9,24 +11,23 @@ export const LOGO_MAX_CHARS = 340_000;
 export const PREF_SCHEMAS = {
   branding: z.object({
     logo: z.string().max(LOGO_MAX_CHARS).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/, "Logo must be a PNG, JPEG or WebP image").nullable(), template: z.enum(["classic", "modern", "simple", "photos"]),
-    showPhotos: bool, showUpiQr: bool, showTerms: bool,
-    invoicePaper: str(40), challanPaper: str(40), thermal: str(40), labelSize: str(40), footerNote: str(300),
+    showUpiQr: bool, showTerms: bool,
+    invoicePaper: str(40), challanPaper: str(40), footerNote: str(300),
   }),
   attributes: z.object({ details: z.array(str(40).min(1)).max(40) }),
-  units: z.object({ trackRolls: bool, cutLength: bool }),
+  units: z.object({ trackRolls: bool, cutLength: bool }), // kept so saved data still reads; nothing in the app switches on them
   taxes: z.object({ priceBasedFivePct: bool, showTaxSeparate: bool }),
-  roles: z.object({ hidePurchasePrice: bool, discountCap: bool, approveOldEdits: bool }),
   language: z.object({ appLanguage: str(10), invoiceLanguage: str(40), itemNameAlso: str(40) }),
   printers: z.object({
     list: z.array(z.object({ name: str(60).min(1), useFor: str(60), paper: str(40) })).max(20),
     barcodeType: str(40), labelShow: str(60), perRow: z.number().int().min(1).max(6),
   }),
-  einvoice: z.object({ portalUser: str(60), autoCreate: bool, ewayAbove50k: bool, printQr: bool }),
-  whatsapp: z.object({
-    number: str(30), sendOnConfirm: bool, remindBefore: bool, remindBeforeDays: z.number().int().min(1).max(30),
-    remindOverdue: bool, overdueEveryDays: z.number().int().min(1).max(60), thankAfterPayment: bool,
-  }),
+  whatsapp: z.object({ number: str(30) }),
   backup: z.object({ weeklyEmail: bool }),
+  /** Optional parts of the menu. Off by default: a trader who never manufactures should not see Production. */
+  modules: z.object({ production: bool, staff: bool, crm: bool, eInvoice: bool }),
+  /** Goods value above which an e-way bill is needed: one limit for everyone, and a different one for the seller's own state (some states allow more within the state). */
+  eway: z.object({ limit: z.number().int().min(0).max(1_000_000_000), stateLimits: z.record(z.string().regex(/^\d{2}$/), z.number().int().min(0).max(1_000_000_000)) }),
 } as const;
 export type PrefSection = keyof typeof PREF_SCHEMAS;
 export const PREF_SECTIONS = Object.keys(PREF_SCHEMAS) as PrefSection[];
@@ -34,39 +35,52 @@ export type Prefs = { [K in PrefSection]: z.infer<(typeof PREF_SCHEMAS)[K]> };
 
 export const PREF_DEFAULTS: Prefs = {
   branding: {
-    logo: null, template: "modern", showPhotos: false, showUpiQr: true, showTerms: true,
-    invoicePaper: "A4", challanPaper: "A5 landscape", thermal: "3 inch", labelSize: "50 x 25 mm",
-    footerNote: "Goods once sold will not be taken back. Subject to Surat jurisdiction.",
+    logo: null, template: "modern", showUpiQr: true, showTerms: true,
+    invoicePaper: "A4", challanPaper: "A5", footerNote: "",
   },
   attributes: { details: ["GSM", "Weave", "Count", "Season", "Finish"] },
   units: { trackRolls: true, cutLength: true },
   taxes: { priceBasedFivePct: true, showTaxSeparate: true },
-  roles: { hidePurchasePrice: true, discountCap: true, approveOldEdits: false },
   language: { appLanguage: "en", invoiceLanguage: "English", itemNameAlso: "ગુજરાતી" },
   printers: {
     list: [{ name: "TSC TE244 (USB)", useFor: "Barcode and QR labels", paper: "50 x 25 mm roll" }, { name: "HP LaserJet", useFor: "Invoices and challans", paper: "A4" }, { name: "Thermal 3 inch", useFor: "POS receipts", paper: "3 inch roll" }],
     barcodeType: "Code 128", labelShow: "Name, color, price", perRow: 1,
   },
-  einvoice: { portalUser: "", autoCreate: false, ewayAbove50k: true, printQr: true },
-  whatsapp: { number: "", sendOnConfirm: true, remindBefore: true, remindBeforeDays: 2, remindOverdue: true, overdueEveryDays: 7, thankAfterPayment: true },
-  backup: { weeklyEmail: true },
+  whatsapp: { number: "" },
+  backup: { weeklyEmail: false },
+  modules: { production: false, staff: false, crm: false, eInvoice: false },
+  eway: { limit: 50000, stateLimits: {} },
 };
+/** The e-way bill limit for a seller in this state (two-digit GST state code): the state's own limit when set, else the general one. */
+export const ewayLimitFor = (e: Prefs["eway"] | undefined, sellerState?: string | null): number => (sellerState ? e?.stateLimits?.[sellerState] : undefined) ?? e?.limit ?? 50000;
+
+/** The paper an owner can pick for printed documents. "3 inch" is the narrow counter receipt. */
+export const PAPER_SIZES = ["A4", "A5", "3 inch"] as const;
+export type PaperSize = (typeof PAPER_SIZES)[number];
+/** Saved text such as "A5 landscape" or "3 inch" mapped to the paper that is really printed; anything unknown prints on A4. */
+export const paperOf = (v: string | undefined | null): PaperSize => { const t = (v ?? "").toLowerCase(); return t.includes("3") || t.includes("thermal") ? "3 inch" : t.includes("a5") ? "A5" : "A4"; };
 
 /** Languages offered in Settings > Language (code, native name), in the design's order. */
 export const APP_LANGUAGES = [["en", "English"], ["gu", "ગુજરાતી"], ["hi", "हिन्दी"], ["mr", "मराठी"], ["pa", "ਪੰਜਾਬੀ"], ["bn", "বাংলা"], ["or", "ଓଡ଼ିଆ"], ["te", "తెలుగు"], ["kn", "ಕನ್ನಡ"], ["ta", "தமிழ்"], ["ml", "മലയാളം"]] as const;
 
-/** Settings > Roles and access matrix, as in the design. Columns map to the stored roles: godown keeper = staff, salesman = salesperson. */
-export type Access = "Full" | "Own only" | "View" | "No access";
-export const ROLE_MATRIX_ROLES = ["Owner", "Accountant", "Salesman", "Godown keeper"] as const;
-export const ROLE_MATRIX: { area: string; access: [Access, Access, Access, Access] }[] = [
-  { area: "Sales and invoices", access: ["Full", "Full", "Own only", "No access"] },
-  { area: "Purchase and bills", access: ["Full", "Full", "No access", "View"] },
-  { area: "Stock and products", access: ["Full", "View", "View", "Full"] },
-  { area: "Parties and ledger", access: ["Full", "Full", "Own only", "No access"] },
-  { area: "Payments and expenses", access: ["Full", "Full", "Own only", "No access"] },
-  { area: "GST and reports", access: ["Full", "Full", "No access", "No access"] },
-  { area: "Settings and users", access: ["Full", "No access", "No access", "No access"] },
+/** Settings > Roles and access matrix. Built from the real permission table (ROLE_PERMISSIONS), so what is shown is what the server enforces. */
+export type Access = "Full" | "Add and edit" | "Add only" | "View" | "No access";
+export const ROLE_MATRIX_ROLES: readonly Role[] = ["owner", "manager", "accountant", "salesperson", "staff", "employee"];
+const MATRIX_AREAS: { area: string; modules: readonly Module[] }[] = [
+  { area: "Sales and invoices", modules: ["sales"] }, { area: "Purchase and bills", modules: ["purchase"] }, { area: "Stock", modules: ["stock"] }, { area: "Products", modules: ["products"] },
+  { area: "Parties and ledger", modules: ["parties"] }, { area: "Payments and expenses", modules: ["payments"] }, { area: "GST and reports", modules: ["reports"] },
+  { area: "Production", modules: ["production"] }, { area: "Staff and payroll", modules: ["hr"] }, { area: "Leads and follow-ups", modules: ["crm"] },
+  { area: "Company settings", modules: ["settings"] }, { area: "Lists (sizes, units, godowns, taxes)", modules: ["masters"] }, { area: "Team and roles", modules: ["team"] },
 ];
+export function accessOf(role: Role, modules: readonly Module[]): Access {
+  const has = (a: Action) => modules.every((m) => can(role, m, a));
+  if (!has("view")) return "No access";
+  if (has("delete")) return "Full";
+  if (has("edit")) return "Add and edit";
+  if (has("create")) return "Add only";
+  return "View";
+}
+export const ROLE_MATRIX: { area: string; access: Access[] }[] = MATRIX_AREAS.map((a) => ({ area: a.area, access: ROLE_MATRIX_ROLES.map((r) => accessOf(r, a.modules)) }));
 
 export const UserInviteSchema = z.object({
   name: z.string().trim().min(1).max(80), email: z.string().trim().toLowerCase().email().max(254),

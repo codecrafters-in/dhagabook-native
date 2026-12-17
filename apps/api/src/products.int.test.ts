@@ -339,4 +339,18 @@ describe("who may do what", () => {
     expect(made.status).toBe(201);
     expect((await api.call("DELETE", `${T()}/products/${made.body.id}`, { token: sales.token })).status).toBe(403);
   });
+
+  it("import reuses a list entry spelt another way (Meter/Metre, 44 inch/44) and explains a bad number in plain words", async () => {
+    const T2 = () => `/teams/${o.teamId}`;
+    const sizes = (await api.call<{ name: string }[]>("GET", `${T2()}/masters/sizes`, { token: o.token })).body.length;
+    const units = (await api.call<{ name: string }[]>("GET", `${T2()}/masters/units`, { token: o.token })).body.length;
+    const r = await api.call<ImportResult>("POST", `${T2()}/products/import`, { token: o.token, body: { rows: [
+      { designNo: "KEY-1", name: "Keyed", unit: "Metre", sizes: "44" },
+      { designNo: "KEY-2", name: "Keyed too", unit: "Meter", sizes: "44 inch", mrp: "abc" },
+    ] } });
+    expect(r.status).toBe(200);
+    expect(r.body.errors.find((e) => e.row === 2)?.message ?? "").toMatch(/Retail rate must be a number/);
+    expect((await api.call<{ name: string }[]>("GET", `${T2()}/masters/units`, { token: o.token })).body.length).toBeLessThanOrEqual(units + 1);
+    expect((await api.call<{ name: string }[]>("GET", `${T2()}/masters/sizes`, { token: o.token })).body.length).toBeLessThanOrEqual(sizes + 1);
+  });
 });

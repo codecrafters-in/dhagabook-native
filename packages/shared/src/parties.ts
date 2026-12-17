@@ -32,6 +32,8 @@ export const PartySchema = z.object({
   pincode: z.string().trim().max(10).default(""),
   pricelistId: uuid.nullable().optional(),
   agentId: uuid.nullable().optional(),
+  transporterId: uuid.nullable().optional(),
+  godownId: uuid.nullable().optional(),
   creditDays: z.number().int().min(0).max(365).default(0),
   notes: z.string().trim().max(500).default(""),
   pan: panField.default(""),
@@ -58,7 +60,7 @@ export const PartyListQuerySchema = z.object({
   city: z.string().trim().max(80).optional(),
   agentId: uuid.optional(),
   hasBalance: z.enum(["0", "1"]).optional(),
-  archived: z.enum(["0", "1"]).optional(),
+  archived: z.enum(["0", "1", "only"]).optional(),
   cursor: z.string().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
@@ -81,6 +83,23 @@ export const AccountSchema = z.object({
   openingAmount: z.number().min(-100_000_000_000).max(100_000_000_000).default(0),
   openingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   archived: z.boolean().optional(),
+  /** Saved with the account in the same call. */
+  last4: z.string().trim().regex(/^[0-9]{0,4}$/, "Four digits").default(""),
+  note: z.string().trim().max(60).default(""),
+});
+
+/** A change to an account names only what it changes. Not `AccountSchema.partial()`: zod 4 still fills the defaults (opening 0, book GST) into a partial, so a rename wiped the opening balance. */
+export const AccountPatchSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  openingAmount: z.number().min(-100_000_000_000).max(100_000_000_000).optional(),
+  openingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  archived: z.boolean().optional(),
+  /** Bank details printed on invoices when this is the default bank account. */
+  bankName: z.string().trim().max(80).optional(),
+  accountNo: z.string().trim().regex(/^(\d{6,30})?$/, "Account number is digits only").optional(),
+  ifsc: z.string().trim().toUpperCase().regex(/^([A-Z]{4}0[A-Z0-9]{6})?$/, "IFSC looks like SBIN0001234").optional(),
+  upiId: z.string().trim().max(80).optional(),
+  isDefaultBank: z.boolean().optional(),
 });
 
 export const PartyImportRowSchema = z.object({
@@ -100,21 +119,31 @@ export const PartyImportRowSchema = z.object({
 });
 export const PartyImportSchema = z.object({ rows: z.array(z.unknown()).min(1).max(500) });
 
-export interface OpeningBill { id: string; book: Book; type: "receivable" | "payable"; amount: number; billDate: string; dueDate: string | null; ref: string }
-export interface AgeingRow { partyId: string; name: string; notDue: number; d1_30: number; d31_60: number; d61_90: number; d90: number; total: number }
-export interface AccountInfo { id: string; name: string; kind: "cash" | "bank"; book: Book; openingAmount: number; openingDate: string; archived: boolean }
+export interface OpeningBill { id: string; book: Book; type: "receivable" | "payable"; amount: number; billDate: string; dueDate: string | null; ref: string; /** Received (or paid) against it so far: it cannot be lowered below this. */ settled?: number }
+export interface AgeingRow { partyId: string; name: string; notDue: number; d1_30: number; d31_60: number; d61_90: number; d90: number; total: number; /** The party is archived (hidden from the Customers list); chasing lists leave it out. */ archived?: boolean }
+export interface AccountInfo { id: string; name: string; kind: "cash" | "bank"; book: Book; openingAmount: number; openingDate: string; archived: boolean; bankName: string; accountNo: string; ifsc: string; upiId: string; isDefaultBank: boolean }
 
 export interface PartyListItem { id: string; name: string; kinds: PartyKind[]; phone: string; city: string; gstin: string; archived: boolean }
 /** One row of a Customers / Vendors / Agents / Transporters list. `owes` = they owe us (open bills), `owe` = we owe them. */
 export interface PartyRow extends PartyListItem {
-  agentName: string; creditDays: number; owes: number; owe: number; lastBill: string | null;
+  agentName: string; creditDays: number; owes: number; owe: number; /** Money received from (advIn) or paid to (advOut) this party that is not set against any bill, beyond what they owe. */ advIn?: number; advOut?: number; lastBill: string | null;
   commissionRate: number; commissionBasis: "payment" | "billing"; customers: number; salesMonth: number; commissionDue: number;
+  /** Transporters only: e-way bills made with them this month, the last date a bill was sent through them, and the places they usually deliver to. */
+  ewayMonth?: number; lastUsed?: string | null; destinations?: string;
 }
 export interface PartyPage { items: PartyRow[]; nextCursor: string | null }
 export interface PartyDetail extends PartyListItem {
-  email: string; stateCode: string | null; address: string; pincode: string; pricelistId: string | null; agentId: string | null; creditDays: number; notes: string; openings: OpeningBill[]; receivable: number; payable: number;
+  email: string; stateCode: string | null; address: string; pincode: string; pricelistId: string | null; agentId: string | null; transporterId: string | null; godownId: string | null; creditDays: number; notes: string; openings: OpeningBill[]; receivable: number; payable: number;
   pan: string; contactPerson: string; deliveryAddress: string; creditLimit: number; bankAccountName: string; bankAccountNo: string; bankIfsc: string; commissionRate: number; commissionBasis: "payment" | "billing"; extra: { label: string; value: string }[];
-  pricelistName: string; agentName: string; owes: number; owe: number; lastBill: string | null; lastPayment: { amount: number; date: string } | null;
+  pricelistName: string; agentName: string; owes: number; owe: number; /** Money received from (advIn) or paid to (advOut) this party that is not set against any bill, beyond what they owe. */ advIn?: number; advOut?: number; lastBill: string | null; lastPayment: { amount: number; date: string } | null;
 }
-export interface PartySummary { count: number; business: number; retail: number; owed: number; owedParties: number; overdue: number; overdueParties: number; dueWeek: number; dueWeekBills: number; commissionDue: number; commissionAgents: number; cities: string[] }
+export interface PartySummary { count: number; business: number; retail: number; owed: number; owedParties: number; overdue: number; overdueParties: number; dueWeek: number; dueWeekBills: number; commissionDue: number; commissionAgents: number; cities: string[]; /** Part of `owed` that belongs to archived parties (still owing), and how many. */ archivedOwed?: number; archivedOwedParties?: number; /** Received or paid in advance, not yet set against a bill. */ advances?: number }
 export interface ItemBought { label: string; qty: number; amount: number; last: string }
+
+/** An extra address (ship-to branch) or contact person of a party. */
+export const PartyPlaceSchema = z.object({
+  kind: z.enum(["address", "contact"]), label: z.string().trim().max(60).default(""), contactName: z.string().trim().max(80).default(""), phone: z.string().trim().max(30).default(""),
+  address: z.string().trim().max(300).default(""), city: z.string().trim().max(80).default(""), pincode: z.string().trim().max(10).default(""),
+});
+export type PartyPlaceInput = z.infer<typeof PartyPlaceSchema>;
+export interface PartyPlace extends PartyPlaceInput { id: string }

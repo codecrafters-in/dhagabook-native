@@ -2,10 +2,10 @@
 import { usePager } from "../../components/pager";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { bundlePart, type BundleInfo, type CategoryRow, type ProductListItem } from "@dhagabook/shared";
-import { ApiError, catalog, stock } from "../../lib/api";
+import { type CategoryRow, type ProductListItem } from "@dhagabook/shared";
+import { ApiError, catalog } from "../../lib/api";
 import { plural, qtyText, rs, unitShort } from "../../lib/catalog";
-import { Btn, Empty, Ico, LinkBtn, PageHead, SearchBox, Seg, Tbl, usePop } from "../../components/ds";
+import { Btn, Empty, Ico, LinkBtn, ListToolbar, PageHead, Seg, TabsBar, Tbl, ListSkel, usePop } from "../../components/ds";
 import { Modal, RowMenu } from "../../components/acct-ui";
 import { Photo } from "../../components/photo";
 import { useDebounced } from "../../components/use-debounced";
@@ -36,15 +36,17 @@ export default function Products() {
   const [categoryId, setCategoryId] = useState("");
   const [price, setPrice] = useState("");
   const [stockLevel, setStockLevel] = useState(""), [sort, setSort] = useState("newest");
-  const [view, setView] = useState<"grid" | "list">("grid"), [drafts, setDrafts] = useState(false);
+  const [view, setViewRaw] = useState<"grid" | "list">("grid"), [drafts, setDrafts] = useState(false);
+  // The choice is remembered; on a phone, where one photo card fills the screen, the compact list is the first choice.
+  useEffect(() => { try { const v = localStorage.getItem("dhagabook.products.view"); setViewRaw(v === "grid" || v === "list" ? v : window.innerWidth < 700 ? "list" : "grid"); } catch { /* private mode */ } }, []);
+  const setView = (v: "grid" | "list") => { setViewRaw(v); try { localStorage.setItem("dhagabook.products.view", v); } catch { /* private mode */ } };
   const [cats, setCats] = useState<CategoryRow[]>([]);
   const [items, setItems] = useState<ProductListItem[] | null>(null);
   const [total, setTotal] = useState<number | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const pg = usePager(items ?? [], !!next, () => (next ? run(next) : undefined));
   const [error, setError] = useState<string>();
-  const [picked, setPicked] = useState<string[]>([]);
-  const [bundles, setBundles] = useState<BundleInfo[]>([]);
+  const [picked, setPicked] = useState<string[]>([]), [selecting, setSelecting] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const tid = s.team.id;
   const canParties = s.can("parties", "view");
@@ -65,13 +67,14 @@ export default function Products() {
   }, [tid, dq, categoryId, price, stockLevel, sort, drafts]);
   useEffect(() => { setItems(null); setPicked([]); void run(); return () => abort.current?.abort(); }, [run]);
 
-  useEffect(() => { if (s.can("stock", "view")) void stock.bundles(tid).then((b) => setBundles(b.filter((x) => !x.archived)), () => undefined); }, [tid, s]);
-  const shownBundles = drafts ? [] : bundles.filter((b) => !dq.trim() || `${b.name} ${b.designNo}`.toLowerCase().includes(dq.trim().toLowerCase()));
   const [gone, setGone] = useState<{ ids: string[]; names: string; forever: boolean } | null>(null), [busy, setBusy] = useState(false);
   const canDelete = s.can("products", "delete"), canEdit = s.can("products", "edit");
   const menu = (p: ProductListItem) => [
     { label: "View", href: `/app/products/${p.id}` },
     ...(canEdit && !drafts ? [{ label: "Edit", href: `/app/products/${p.id}` }] : []),
+    ...(s.can("products", "create") && !drafts ? [{ label: "Duplicate", href: `/app/products/new?copy=${p.id}` }, { label: "Print labels", href: "/app/barcode-labels" }] : []),
+    ...(s.can("stock", "create") && !drafts ? [{ label: "Adjust stock", href: `/app/stock?q=${encodeURIComponent(p.designNo)}` }] : []),
+    ...(s.can("purchase", "create") && !drafts ? [{ label: "Order", href: `/app/purchase-orders/new?design=${encodeURIComponent(p.designNo)}` }] : []),
     ...(drafts && canEdit ? [{ label: "Restore", onClick: () => void restore(p) }] : []),
     ...(canDelete ? [{ label: drafts ? "Delete for good" : "Delete", danger: true, onClick: () => setGone({ ids: [p.id], names: p.name, forever: drafts }) }] : []),
   ];
@@ -99,55 +102,57 @@ export default function Products() {
 
   return (
     <>
-      <PageHead title="Products" sub={drafts ? "Products you deleted. Restore one to use it again." : view === "list" ? "List view with photo, stock and rates" : `${total ?? "…"} designs, each with its own colors, sizes and photos`}>
-        {view === "grid" && s.can("products", "create") && <LinkBtn kind="secondary" icon="upload" href="/app/products/import">Import from Excel</LinkBtn>}
-        {view === "grid" && <LinkBtn kind="secondary" icon="barcode" href="/app/barcode-labels">Print labels</LinkBtn>}
-        {s.can("products", "create") && <LinkBtn icon="plus" href="/app/products/new">Add product</LinkBtn>}
-      </PageHead>
-      <div className="frow">
-        <div className="fgroup">
-          <SearchBox value={q} onChange={setQ} placeholder="Search name, code or barcode" width={300} />
+      <PageHead title="Products" sub={drafts ? "Products you deleted. Restore one to use it again." : `${total ?? "…"} designs, each with its own colors, sizes and photos`}
+        primary={{ label: "Add product", href: "/app/products/new", hidden: !s.can("products", "create") }}
+        more={[
+          { label: "Import from Excel", icon: "upload", href: "/app/products/import", keep: true, hidden: !s.can("products", "create") },
+          { label: "Print labels", icon: "barcode", href: "/app/barcode-labels", keep: true },
+          { label: selecting ? "Done selecting" : "Select products", onClick: () => { setSelecting(!selecting); setPicked([]); }, hidden: !canDelete || !items?.length || view !== "grid" },
+          { label: "Export to CSV", icon: "download", onClick: exportCsv, disabled: !items?.length },
+          { label: "Print this list", icon: "print", onClick: () => window.print() },
+        ]} />
+      {s.can("products", "edit") && <TabsBar value={drafts ? "d" : "p"} onChange={(v) => setDrafts(v === "d")} items={[{ id: "p", label: "Products" }, { id: "d", label: "Drafts" }]} />}
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search name, code or barcode" }} active={[categoryId, stockLevel, price].filter(Boolean).length + (sort !== "newest" ? 1 : 0)} onClear={() => { setCategoryId(""); setStockLevel(""); setPrice(""); setSort("newest"); }}
+        filters={<>
           <Filter label={categoryId ? catName(categoryId) : "All categories"} active={!!categoryId}>{radioPop("Category", [["", "All categories"], ...cats.map((c) => [c.id, c.parentId ? `${catName(c.parentId)} / ${c.name}` : c.name] as const)], categoryId, setCategoryId)}</Filter>
           <Filter label="Stock level" active={!!stockLevel}>{radioPop("Stock level", STOCKS, stockLevel, setStockLevel)}</Filter>
           <Filter label={price ? PRICES.find(([id]) => id === price)![1] : "Price"} active={!!price}>{radioPop("Price", PRICES.map(([id, n]) => [id, n] as const), price, setPrice)}</Filter>
-        </div>
-        <div className="fgroup">
-          {view === "list" && <><Btn kind="secondary" icon="download" onClick={exportCsv} disabled={!items?.length}>Export</Btn><button type="button" className="iconbtn bordered" aria-label="Print" onClick={() => window.print()}><Ico n="print" /></button></>}
-          {s.can("products", "edit") && <Seg label="Show" value={drafts ? "d" : "p"} onChange={(v) => setDrafts(v === "d")} items={[{ id: "p", label: "Products" }, { id: "d", label: "Drafts" }]} />}
+          <Filter label={`Sort: ${SORTS.find(([id]) => id === sort)![1]}`} active={sort !== "newest"}>{radioPop("Sort by", SORTS, sort, setSort)}</Filter>
           <Seg label="View" value={view} onChange={setView} items={[{ id: "grid", label: "Photo grid" }, { id: "list", label: "List" }]} />
-          {view === "grid" && <Filter label={`Sort: ${SORTS.find(([id]) => id === sort)![1]}`}>{radioPop("Sort by", SORTS, sort, setSort)}</Filter>}
-        </div>
-      </div>
+        </>} />
       <ErrorText>{error}</ErrorText>
-      {!items ? (
+      {(selecting || (view === "list" && picked.length > 0)) && canDelete && !!items?.length && <div className="selbar" role="status"><span><b>{picked.length}</b> selected</span><button type="button" className="lnk" onClick={() => setPicked(picked.length === items.length ? [] : items.map((p) => p.id))}>{picked.length === items.length ? "Clear selection" : "Select all"}</button><span className="sp" /><Btn kind="danger" disabled={!picked.length} onClick={() => setGone({ ids: picked, names: `${picked.length} product${picked.length === 1 ? "" : "s"}`, forever: drafts })}>{drafts ? "Delete for good" : "Delete"}{picked.length ? ` (${picked.length})` : ""}</Btn></div>}
+      {!items ? (view === "list" ? <ListSkel cols={[4,30,14,14,12,12]} /> :
         <div className="pcg" aria-busy="true">{Array.from({ length: 8 }, (_, i) => <div key={i} className="pcd"><Skeleton h={176} /><div className="pb"><Skeleton w="70%" h={16} /><Skeleton w="40%" h={12} /></div></div>)}</div>
       ) : items.length === 0 ? (
         <div className="card"><Empty>No products found.</Empty></div>
       ) : view === "grid" ? (
         <div className="pcg">
           {pg.view.map((p) => (
-            <div key={p.id} style={{ display: "flex", flexDirection: "column", gap: 8, position: "relative" }}>
-            <div className="pcd-menu"><RowMenu label={`Actions for ${p.name}`} items={menu(p)} /></div>
-            <Link href={`/app/products/${p.id}`} className="pcd">
-              <div className="im">
-                <Photo src={p.thumbUrl} lqip={p.lqip} alt="" ratio="3 / 2" />
-                <span className={`bd${p.lowCount ? " low" : ""}`}>{p.lowCount ? `Low: ${p.lowColour}` : p.stock > 0 ? "In stock" : "Out of stock"}</span>
-              </div>
+            <div key={p.id} className="pcd pcm" data-picked={picked.includes(p.id) || undefined}>
+              <Link href={`/app/products/${p.id}`} className="pim" aria-label={`Open ${p.name}`}>
+                <div className="im">
+                  <Photo src={p.thumbUrl} lqip={p.lqip} alt="" ratio="3 / 2" />
+                  <span className={`bd${p.lowCount ? " low" : ""}`} data-sel={selecting || undefined}>{p.lowCount ? `Low: ${p.lowColour}` : p.stock > 0 ? "In stock" : "Out of stock"}</span>
+                </div>
+              </Link>
+              {selecting && canDelete && <label className="pcd-chk"><input type="checkbox" aria-label={`Select ${p.name}`} checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} /></label>}
               <div className="pb">
-                <strong>{p.name}</strong>
-                <span className="cd">{p.designNo}{p.categoryName ? ` · ${p.categoryName}` : ""}</span>
-                <div className="pr"><span className="pv">{rs(p.priceWholesale || p.mrp)}{unit(p) && <small> per {unit(p)}</small>}</span><span className="pq">{qtyText(p.stock, unit(p))}</span></div>
-                <span className="cd">{opts(p)}</span>
+                <div className="trow"><Link href={`/app/products/${p.id}`} className="ttl">{p.name}</Link><RowMenu label={`Actions for ${p.name}`} items={menu(p)} /></div>
+                <Link href={`/app/products/${p.id}`} className="pdt">
+                  <span className="cd">{p.designNo}{p.categoryName ? ` · ${p.categoryName}` : ""}</span>
+                  <div className="pr"><span className="pv">{rs(p.priceWholesale || p.mrp)}{unit(p) && <small> per {unit(p)}</small>}</span><span className="pq">{qtyText(p.stock, unit(p))}</span></div>
+                  <span className="cd">{opts(p)}</span>
+                </Link>
               </div>
-            </Link>
             </div>
           ))}
         </div>
       ) : (
-        <Tbl cards min={900} head={[{ label: <input type="checkbox" aria-label="Select all" checked={picked.length === items.length} onChange={(e) => setPicked(e.target.checked ? items.map((p) => p.id) : [])} />, w: 44 }, { label: "Product" }, { label: "Code" }, { label: "Category" }, { label: "Wholesale", right: true }, { label: "Retail", right: true }, { label: "Stock", right: true }, { label: "Options" }, { label: <span className="sr">Actions</span>, w: 48 }]}>
+        <Tbl cards compact={{ t: "Product", a: "Wholesale", s: "Code", d: "Category", p: "Stock" }} min={900} head={[...(canDelete ? [{ label: <input type="checkbox" aria-label="Select all" checked={picked.length === items.length} onChange={(e) => setPicked(e.target.checked ? items.map((p) => p.id) : [])} />, w: 44 }] : []), { label: "Product" }, { label: "Code" }, { label: "Category" }, { label: "Wholesale", right: true }, { label: "Retail", right: true }, { label: "Stock", right: true }, { label: "Options" }, { label: <span className="sr">Actions</span>, w: 48 }]}>
           {pg.view.map((p) => (
             <tr key={p.id}>
-              <td><input type="checkbox" aria-label={`Select ${p.name}`} checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} /></td>
+              {canDelete && <td><input type="checkbox" aria-label={`Select ${p.name}`} checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} /></td>}
               <td><Link href={`/app/products/${p.id}`} className="cellp"><span className="thumb"><Photo src={p.thumbUrl} lqip={p.lqip} alt="" /></span><b>{p.name}</b></Link></td>
               <td>{p.designNo}</td><td>{p.categoryName ?? ""}</td>
               <td className="r">{rs(p.priceWholesale)}</td><td className="r">{rs(p.mrp)}</td><td className="r">{qtyText(p.stock, unit(p))}</td><td>{opts(p)}</td>
@@ -156,23 +161,9 @@ export default function Products() {
           ))}
         </Tbl>
       )}
-      {shownBundles.length > 0 && (
-        <section aria-label="Bundles" className="stack" style={{ gap: 10 }}>
-          <div className="sl-bar" style={{ justifyContent: "space-between" }}><strong>Bundles</strong><Link className="btn ghost" href="/app/bundles">Open bundles</Link></div>
-          <div className="pcg">
-            {shownBundles.map((b) => { const per = b.items.reduce((a, i) => a + i.qty, 0); const made = b.onHand.reduce((a, o) => a + o.qty, 0); return (
-              <Link key={b.id} href="/app/bundles" className="pcd"><div className="im"><Photo src={b.thumbUrl} lqip={b.lqip} alt="" ratio="3 / 2" /></div><div className="pb">
-                <strong>{b.name}</strong>
-                <span className="cd">{b.designNo} · {per} per bundle</span>
-                <span className="cd">{b.items.map((i) => `${bundlePart(b, i)} × ${i.qty}`).join(" · ")}</span>
-                <div className="pr"><span className="pq">{made > 0 ? `${made} made` : "None made yet"}</span></div>
-              </div></Link>); })}
-          </div>
-        </section>)}
       {gone && <Modal title={gone.forever ? "Delete for good?" : "Delete this product?"} onClose={() => setGone(null)} footer={<><Btn kind="secondary" onClick={() => setGone(null)}>Keep {gone.ids.length === 1 ? "it" : "them"}</Btn><Btn kind="danger" busy={busy} onClick={() => void confirmDelete()}>{gone.forever ? "Delete for good" : "Delete"}</Btn></>}>
         <p style={{ margin: 0 }}>{gone.forever ? `${gone.names} will be removed for good, with all its colors and sizes. This cannot be undone.` : `${gone.names} moves to Drafts. It disappears from lists, sales and scanning, and you can restore it any time from Products, Drafts.`}</p>
       </Modal>}
-      {picked.length > 0 && canDelete && <p style={{ margin: 0 }}><Btn kind="secondary" onClick={() => setGone({ ids: picked, names: `${picked.length} products`, forever: drafts })}>Delete {picked.length} selected</Btn></p>}
       {picked.length > 0 && <p style={{ margin: 0 }}><LinkBtn kind="secondary" icon="barcode" href={`/app/barcode-labels?products=${picked.join(",")}`}>Print labels for {picked.length} selected</LinkBtn></p>}
       {pg.node}
     </>

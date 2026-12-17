@@ -1,10 +1,10 @@
 "use client";
 import { useMemo, useState } from "react";
 import type { BomRow } from "@dhagabook/shared";
-import { Btn, Card, Chip, Empty, Input, PageHead, SearchBox, TabsBar, Tbl } from "../../components/ds";
+import { Btn, Card, Chip, Empty, Input, PageHead, TabsBar, Tbl, ListSkel, ListToolbar } from "../../components/ds";
 import { production } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { CheckAll, CheckRow, XtBar, Err, ExportPrint, Modal, ReasonDialog, RowMenu, VariantPick, OpenName, Suggest, openOnClick, errMsg, exportRows, rs, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, Err, ExportPrint, Modal, ReasonDialog, RowMenu, VariantPick, OpenName, Suggest, openOnClick, errMsg, exportRows, rs, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "active" | "inactive" | "all";
 type Line = { component: string; qty: string; unit: string; rate: string; variantId: string; label: string };
@@ -18,12 +18,12 @@ export default function Bom() {
   const shown = useMemo(() => (data ?? []).filter((r) => (tab === "all" || (tab === "active") === r.active) && (!q || r.name.toLowerCase().includes(q.toLowerCase()))), [data, tab, q]);
   return (
     <>
-      <PageHead title="Bill of materials" sub="What goes into one batch of a finished item">{s.can("production", "create") && <Btn icon="plus" onClick={() => setEdit("new")}>New bill of materials</Btn>}</PageHead>
+      <PageHead title="Bill of materials" sub="What goes into one batch of a finished item" primary={{ label: "New bill of materials", onClick: () => setEdit("new"), hidden: !s.can("production", "create") }} />
       <Err>{error}</Err>
       <TabsBar items={[{ id: "active", label: "Active" }, { id: "inactive", label: "Inactive" }, { id: "all", label: "All" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      <XtBar active={0}><div className="l"><SearchBox value={q} onChange={setQ} placeholder="Search item" /></div>
-        <ExportPrint onExport={() => exportRows("bom.csv", ["Item", "Makes", "Unit", "Components", "Cost per batch"], shown.map((r) => [r.name, r.outputQty, r.unit, r.lines.length, r.cost]))} /></XtBar>
-      {shown.length === 0 ? <Card><Empty>No bill of materials here yet.</Empty></Card> : (
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search item" }} active={0}
+        actions={<ExportPrint onExport={() => exportRows("bom.csv", ["Item", "Makes", "Unit", "Components", "Cost per batch"], shown.map((r) => [r.name, r.outputQty, r.unit, r.lines.length, r.cost]))} />} />
+      {!data && !error ? <ListSkel cols={[4,24,10,24,14,10]} /> : shown.length === 0 ? <Card><Empty>No bill of materials here yet.</Empty></Card> : (
         <Tbl cards min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Item" }, { label: "Makes", right: true }, { label: "Components" }, { label: "Cost per batch", right: true }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={`clk${sel.has(r.id) ? " sel" : ""}`} onClick={openOnClick(s.can("production", "edit") ? () => setEdit(r) : null)}>
@@ -55,7 +55,7 @@ function BomForm({ row, others, onSwitch, onClose, onSaved }: { row?: BomRow; ot
     try { if (row) await production.setBom(s.team.id, row.id, b); else await production.addBom(s.team.id, b); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
-    <Modal wide title={row ? `Edit ${row.name}` : "New bill of materials"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
+    <Modal wide title={row ? `Edit ${row.name}` : "New bill of materials"} onClose={onClose} footer={<>{err && <span className="err" role="alert" style={{ marginRight: "auto", textAlign: "left" }}>{err}</span>}<Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
       <VariantPick tid={s.team.id} label="Finished product" value={out.id} current={out.label || f.name || "Linked item"} onChange={(id, label) => { setOut({ id, label }); setF((x) => ({ ...x, name: !x.name || x.name === out.label ? label || x.name : x.name })); }} />
       <Suggest label="This product already has a bill of materials, open it instead:" options={others.filter((o) => !!out.id && o.outputVariantId === out.id && o.id !== row?.id).map((o) => ({ text: o.name, onUse: () => onSwitch(o) }))} />
       <div className="fgrid c3">
@@ -65,14 +65,19 @@ function BomForm({ row, others, onSwitch, onClose, onSaved }: { row?: BomRow; ot
       </div>
       <strong style={{ fontSize: 14 }}>Components</strong>
       <p className="sub" style={{ margin: 0 }}>Link each component to a stock item: it is then used up from stock when a plan using this bill is marked Done. {lines.filter((l) => l.component.trim()).length > 0 && `${lines.filter((l) => l.component.trim() && l.variantId).length} of ${lines.filter((l) => l.component.trim()).length} linked.`}</p>
+      {/* Each component is a card: the name takes the full width, qty, unit and rate sit beneath it (no side-by-side squeeze on a phone). */}
       {lines.map((l, i) => (
-        <div key={i} className="fgrid" style={{ gridTemplateColumns: "2fr 1fr 1fr 1fr auto", alignItems: "end" }}>
-          <Input label={`Component ${i + 1}`} value={l.component} onChange={(e) => set(i, "component", e.target.value)} />
-          <Input label={`Qty ${i + 1}`} type="number" min={0} step="0.01" value={l.qty} onChange={(e) => set(i, "qty", e.target.value)} />
-          <Input label={`Unit ${i + 1}`} value={l.unit} onChange={(e) => set(i, "unit", e.target.value)} />
-          <Input label={`Rate ${i + 1}`} type="number" min={0} step="0.01" value={l.rate} onChange={(e) => set(i, "rate", e.target.value)} />
-          <button type="button" className="iconbtn" aria-label={`Remove component ${i + 1}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>×</button>
-          <div style={{ gridColumn: "1 / -1" }}><VariantPick tid={s.team.id} label={`Stock item ${i + 1}`} value={l.variantId} current={l.label || l.component} onChange={(id, label) => link(i, id, label)} /></div>
+        <div key={i} className="bom-line" style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 10, display: "grid", gap: 10 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+            <div style={{ flex: 1, minWidth: 0 }}><Input label="Component" value={l.component} onChange={(e) => set(i, "component", e.target.value)} /></div>
+            <button type="button" className="iconbtn" aria-label={`Remove component ${i + 1}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>×</button>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(96px, 1fr))", gap: 8 }}>
+            <Input label="Qty" type="number" min={0} step="0.01" inputMode="decimal" value={l.qty} onChange={(e) => set(i, "qty", e.target.value)} />
+            <Input label="Unit" value={l.unit} onChange={(e) => set(i, "unit", e.target.value)} />
+            <Input label="Rate" type="number" min={0} step="0.01" inputMode="decimal" value={l.rate} onChange={(e) => set(i, "rate", e.target.value)} />
+          </div>
+          <VariantPick tid={s.team.id} label="Stock item" value={l.variantId} current={l.label || l.component} onChange={(id, label) => link(i, id, label)} />
         </div>
       ))}
       <div><Btn kind="soft" icon="plus" onClick={() => setLines([...lines, { component: "", qty: "", unit: "m", rate: "", variantId: "", label: "" }])}>Add component</Btn></div>

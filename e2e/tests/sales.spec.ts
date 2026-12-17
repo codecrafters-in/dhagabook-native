@@ -13,7 +13,7 @@ const items = [
   { variantId: "v2", sku: "RC-2210-WIN", label: "RC-2210 · 44 inch · Wine", designNo: "RC-2210", name: "Rayon Crepe", colour: "Wine", size: "44 inch", hex: "#8A2E4B", rate: 112, taxPct: 5, stock: 80 },
 ];
 const item = (o: object = {}) => ({ id: "d1", kind: "invoice", book: "gst", number: "INV-0451", status: "confirmed", partyId: "p1", partyName: "Mehta Fabrics", date: "2026-12-07", total: 38760, pairId: null, paid: 0, outstanding: 38760, dueDate: "2027-01-06", validTill: null, qty: 245, agentName: "Rakesh Bhai", fulfil: "to_pack", einv: "pending", note: "", against: null, vendorBillNo: "", ...o });
-const full = (o: object = {}) => ({ ...item(), subtotal: 43145, tax: 2157.25, cgst: 0, sgst: 0, igst: 2157.25, roundOff: -0.25, total: 45302, placeOfSupply: "27", chPercent: null, parentId: null, cancelReason: "", agentId: "ag1", agentCommissionPct: 2, termsDays: 30, transporterId: null, transporterName: "Shree Roadlines", lrNo: "", irn: "", ackNo: "", ackDate: null, vendorBillDate: null, partyGstin: "27ABCDE1234F1Z5", partyAddress: "Fort", partyCity: "Mumbai", partyPhone: "+91 98765 43210", godownId: "g1",
+const full = (o: object = {}) => ({ ...item(), payments: [], subtotal: 43145, tax: 2157.25, cgst: 0, sgst: 0, igst: 2157.25, roundOff: -0.25, total: 45302, placeOfSupply: "27", chPercent: null, parentId: null, cancelReason: "", agentId: "ag1", agentCommissionPct: 2, termsDays: 30, transporterId: null, transporterName: "Shree Roadlines", lrNo: "", irn: "", ackNo: "", ackDate: null, vendorBillDate: null, partyGstin: "27ABCDE1234F1Z5", partyAddress: "Fort", partyCity: "Mumbai", partyPhone: "+91 98765 43210", godownId: "g1",
   lines: [{ id: "l1", variantId: "v1", sku: "CP-1042-IND", label: "x", qty: 120, rate: 148, discPct: 0, taxPct: 5, taxable: 17760, tax: 888, hsn: "5208", designNo: "CP-1042", name: "Cotton Poplin Dobby", colour: "Indigo", size: "58 inch", hex: "#3B4A9E" }], related: [], credited: {}, ...o });
 const summary = { billed: 642300, billedCount: 41, unpaid: 334850, unpaidParties: 4, einvPending: 3, paid: 307450, paidCount: 26, dueWeek: 72000, dueWeekCount: 1, inputGst: 21480 };
 
@@ -287,7 +287,7 @@ test("point of sale: a design with options is one card, and its colours are pick
   await expect(dlg.getByRole("listitem")).toHaveCount(3);
   await expect(dlg.getByRole("button", { name: /Add .* to bill/ })).toBeDisabled();
   await shot(page, "POS-Options");
-  await dlg.getByLabel("Metres of Red S").fill("3");
+  await dlg.getByLabel("Quantity of Red S").fill("3");
   await dlg.getByRole("button", { name: "More Blue S" }).click();
   await dlg.getByRole("button", { name: "More Blue S" }).click();
   await dlg.getByRole("button", { name: "Add 2 options to bill" }).click();
@@ -298,8 +298,14 @@ test("point of sale: a design with options is one card, and its colours are pick
   await page.getByRole("button", { name: "Add Cotton Kurti Cream" }).click();
   await expect(page.getByLabel("Quantity of Cotton Kurti Cream")).toHaveValue("1");
   // Opening the picker again shows what is already on the bill.
-  await page.getByRole("button", { name: /Choose options for Anarkali/ }).click();
-  await expect(page.getByRole("dialog", { name: "Anarkali" }).getByLabel("Metres of Red S")).toHaveValue("3");
+  await page.getByLabel("Discount % of Anarkali Red").fill("5");
+  await page.getByRole("button", { name: "Choose options", exact: true }).click();
+  await expect(dlg.getByLabel("Quantity of Red S")).toHaveValue("3");
+  // Changing the quantity there keeps the discount given on the bill.
+  await dlg.getByLabel("Quantity of Red S").fill("4");
+  await dlg.getByRole("button", { name: "Add 2 options to bill" }).click();
+  await expect(page.getByLabel("Quantity of Anarkali Red")).toHaveValue("4");
+  await expect(page.getByLabel("Discount % of Anarkali Red")).toHaveValue("5");
 });
 
 test("order page: invoice and deliver in one click, then receive payment, without leaving the page", async ({ page }) => {
@@ -393,10 +399,42 @@ test("add from bundle: type how many bundles and every size gets its quantity", 
   await page.getByLabel("Customer", { exact: true }).click();
   await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
   await page.getByRole("button", { name: "Add from bundle" }).click();
+  // Nothing is chosen until a number is given.
+  await expect(page.getByLabel("Number of Indigo set bundles")).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Add bundles", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "More Indigo set" }).click();
+  await expect(page.getByRole("button", { name: "Add 1 bundle (5)" })).toBeEnabled();
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/bundle-${test.info().project.name}.png` });
   await page.getByLabel("Number of Indigo set bundles").fill("3");
   await page.getByRole("button", { name: /^Add 3 bundles/ }).click();
-  await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo")).toHaveValue("6");
-  await expect(page.getByLabel("Quantity of Rayon Crepe Wine")).toHaveValue("9");
+  // One row for the bundle, no row per size.
+  const count = page.getByLabel("Bundles of Indigo set");
+  await expect(count).toHaveValue("3");
+  await expect(page.getByText("Bundle of 5 · 15")).toBeVisible();
+  await expect(page.getByLabel(/^Quantity of /)).toHaveCount(0);
+  if (process.env.SHOT_DIR) await page.locator(".sl-items").screenshot({ path: `${process.env.SHOT_DIR}/bundle-row-${test.info().project.name}.png` });
+  // Two fewer bundles take their sizes along; what is sent holds the sizes and the bundle.
+  await count.fill("2");
+  await page.getByLabel("Rate of Indigo set").fill("100");
+  await expect(page.getByTestId("totals")).toContainText("₹1,000.00");
+  await page.getByRole("button", { name: "Add from bundle" }).click();
+  await page.getByRole("button", { name: "More Indigo set" }).click();
+  await page.getByRole("button", { name: "Add 1 bundle (5)" }).click();
+  await expect(count).toHaveValue("3");
+  await page.getByRole("button", { name: "Remove Indigo set" }).click();
+  await expect(page.getByText(/^No items yet/)).toBeVisible();
+});
+
+test("a saved document and its print show the bundle as one row", async ({ page }) => {
+  await boot(page);
+  const d = full(), l = d.lines[0]!;
+  const lines = ["S", "M"].map((size, i) => ({ ...l, id: `l${i}`, variantId: `v${i}`, size, qty: 4, rate: 100, discPct: 0, taxable: 400 }));
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: { ...d, lines, bundles: [{ id: "b1", name: "Set 111", count: 2, items: [{ variantId: "v0", qty: 2 }, { variantId: "v1", qty: 2 }] }] } }));
+  await page.goto("/app/invoices/d1/print");
+  const rows = page.locator(".sl-inv .tb").first().locator("tbody tr");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Set 111, 2 bundles");
+  await expect(rows).toContainText("800.00");
 });
 
 test("choose products: a size with no stock can get stock right there", async ({ page }) => {
@@ -631,4 +669,77 @@ test("paying the CH bill from the invoice page makes the Cash (CH) account, reco
   await page.getByRole("button", { name: /^Receive ₹/ }).click();
   await expect.poll(() => body).toMatchObject({ book: "ch", accountId: "a9", againstId: "d2" });
   await expect(page.getByRole("button", { name: /Receive payment on CH bill/ })).toHaveCount(0);
+});
+
+test("invoice page: the challan already made is shown instead of the make button; a part challan offers the rest", async ({ page }) => {
+  await boot(page);
+  const doc = full(), total = doc.lines.reduce((a: number, l: { qty: number }) => a + l.qty, 0), first = doc.lines[0]!;
+  const ch = { id: "ch1", number: "CH-0007", date: "2026-12-08", partyId: "p1", partyName: "Mehta Fabrics", docId: "d1", docNumber: "INV-0451", transporterName: null, lrNo: "" };
+  let rows: object[] = [], sent = 0;
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: doc }));
+  await page.route("**/teams/t1/challans/for-doc/d1", (r) => r.fulfill({ json: { rows, left: Object.fromEntries(doc.lines.map((l: { id: string; qty: number }, i: number) => [l.id, sent === total ? 0 : i === 0 ? l.qty - sent : l.qty])) } }));
+  const make = page.getByRole("link", { name: "Make delivery challan" }), rest = page.getByRole("link", { name: "Make challan for the rest" }), made = page.getByRole("link", { name: /CH-0007/ });
+  await page.goto("/app/invoices/d1");
+  await expect(make).toBeVisible();
+  rows = [{ ...ch, status: "open", qty: total }]; sent = total;
+  await page.reload();
+  await expect(made).toHaveAttribute("href", "/app/challans/ch1");
+  await expect(make).toHaveCount(0); await expect(rest).toHaveCount(0);
+  await shot(page, "InvoiceChallanMade");
+  await page.goto("/app/challans/new?doc=d1");
+  await expect(page.getByText(/already on a delivery challan/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Make challan" })).toHaveCount(0);
+  await page.goto("/app/invoices/d1");
+  rows = []; sent = 0;
+  await page.reload();
+  await expect(make).toBeVisible(); await expect(made).toHaveCount(0);
+  rows = [{ ...ch, status: "open", qty: 1 }]; sent = 1;
+  await page.reload();
+  await expect(made).toBeVisible();
+  await rest.click();
+  await expect(page.getByText(/already on a challan 1/).first()).toBeVisible();
+  await expect(page.getByRole("spinbutton", { name: /^Quantity/ }).first()).toHaveValue(String(first.qty - 1));
+});
+
+test("counter receipt: the page is 80 mm wide and as long as the receipt, so it prints on one page", async ({ page }) => {
+  await boot(page);
+  const d = full(), l = d.lines[0]!;
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: { ...d, lines: Array.from({ length: 30 }, (_, i) => ({ ...l, id: `l${i}` })) } }));
+  await page.goto("/app/invoices/d1/print?receipt=1&pos=1");
+  const size = () => page.evaluate(() => Array.from(document.querySelectorAll("style")).map((x) => /size:80mm (\d+)mm/.exec(x.textContent ?? "")?.[1]).find(Boolean));
+  await expect.poll(size).toBeTruthy();
+  const paper = (Number(await size()) * 96) / 25.4;
+  await page.emulateMedia({ media: "print" });
+  const h = (await page.locator(".rcpt-paper").boundingBox())!.height;
+  expect(h + 22).toBeLessThanOrEqual(paper); // 22 px: the 3 mm margins
+  expect(paper - h).toBeLessThan(60);
+});
+
+test("point of sale: each product has its own discount and GST rate, and the whole-bill discount comes on top", async ({ page }) => {
+  await boot(page);
+  let inv: { lines: object[] } | null = null;
+  await page.route("**/teams/t1/parties/search*", (r) => r.fulfill({ json: [{ ...customer, id: "w1", name: "Walk-in customer", gstin: "" }] }));
+  await page.route("**/teams/t1/accounts", (r) => r.fulfill({ json: [] }));
+  await page.route("**/teams/t1/sales/invoices", (r) => { inv = r.request().postDataJSON(); return r.fulfill({ status: 201, json: full() }); });
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
+  await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [{ ...items[0], rate: 1000 }, { ...items[1], rate: 500 }, { ...items[1], variantId: "v3", designNo: "SL-1", name: "Silk Saree", colour: "Gold", rate: 3000, slabLimit: 2500, slabPct: 18 }] }));
+  await page.goto("/app/pos");
+  await page.getByRole("button", { name: "Add Cotton Poplin Dobby Indigo" }).click();
+  await page.getByRole("button", { name: "Add Rayon Crepe Wine" }).click();
+  await page.getByLabel("Discount % of Cotton Poplin Dobby Indigo").fill("10");
+  await page.getByLabel("GST % of Rayon Crepe Wine").selectOption("12");
+  // 1000 less 10% = 900 + 5% = 945; 500 + 12% = 560
+  await expect(page.getByTestId("total")).toHaveText("₹1,505");
+  await page.getByLabel("Discount percent").fill("10");
+  // 810 + 40.50 + 450 + 54 = 1354.50, rounded
+  await expect(page.getByTestId("total")).toHaveText("₹1,355");
+  await page.getByRole("button", { name: "Add Silk Saree Gold" }).click();
+  await expect(page.getByLabel("GST % of Silk Saree Gold")).toHaveValue("18");
+  await expect(page.getByLabel("GST % of Silk Saree Gold")).toBeDisabled();
+  await page.getByLabel("Discount % of Silk Saree Gold").fill("20"); // now 2,160 a piece, under the limit
+  await expect(page.getByLabel("GST % of Silk Saree Gold")).toHaveValue("5");
+  if (process.env.SHOT_DIR) await page.locator("#pos-bill").screenshot({ path: `${process.env.SHOT_DIR}/pos-${test.info().project.name}.png` });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
+  await page.getByRole("button", { name: /^Take payment/ }).click();
+  await expect.poll(() => inv?.lines).toMatchObject([{ variantId: "v1", rate: 1000, taxPct: 5, discPct: 19 }, { variantId: "v2", taxPct: 12, discPct: 10 }, { variantId: "v3", taxPct: 5, discPct: 28 }]);
 });

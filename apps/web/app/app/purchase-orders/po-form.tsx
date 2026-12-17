@@ -1,8 +1,9 @@
 "use client";
+import { useLeaveGuard } from "../../lib/leave-guard";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { computeTotals, r2, type PartyContext, type PartyListItem, type PurchaseOrder, type SalesItem } from "@dhagabook/shared";
-import { ApiError, api, sales } from "../../lib/api";
+import { ApiError, api, sales, settings } from "../../lib/api";
 import { purchaseOrders } from "../../lib/api-purchase";
 import { ItemBrowser, ItemSearch, itemSub } from "../../components/variant-picker";
 import { PartyPicker } from "../../components/party-picker";
@@ -11,38 +12,53 @@ import { useSession } from "../session";
 import { rupee } from "./bits";
 import { todayIso } from "../../lib/dates";
 import { unitOf } from "../../lib/catalog";
+import { QtyInput } from "../../components/qty-input";
 
 interface Line { variantId: string; label: string; sku: string; name: string; colour: string; size: string; designNo: string; hex: string | null; qty: number; rate: number; taxPct: number; unit?: string }
 const today = () => todayIso();
 const fromItem = (i: SalesItem, qty = 1): Line => ({ variantId: i.variantId, label: i.label, sku: i.sku, name: i.name, colour: i.colour, size: i.size, designNo: i.designNo, hex: i.hex, qty, rate: i.rate, taxPct: i.taxPct, unit: i.unit });
 
 /** New or edit purchase order: vendor, dates, godown, items with cost price. The page keeps the vendor account and the order total in view; Place order sends it to the vendor. */
-export function PoForm({ edit }: { edit?: PurchaseOrder }) {
+export function PoForm({ edit, copy, prefillDesign }: { edit?: PurchaseOrder; copy?: PurchaseOrder; prefillDesign?: string }) {
+  const src = edit ?? copy;
   const s = useSession();
   const r = useRouter();
-  const [vendor, setVendor] = useState<{ id: string; name: string } | null>(edit ? { id: edit.partyId, name: edit.partyName } : null);
+  const [vendor, setVendor] = useState<{ id: string; name: string } | null>(src ? { id: src.partyId, name: src.partyName } : null);
   const [ctx, setCtx] = useState<PartyContext | null>(null);
   const [date, setDate] = useState(edit?.date ?? today());
-  const [expected, setExpected] = useState(edit?.expectedDate ?? "");
+  const [expected, setExpected] = useState(edit?.expectedDate ?? new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)); // a week from now unless told otherwise
   const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]);
-  const [godownId, setGodown] = useState(edit?.godownId ?? "");
-  const [note, setNote] = useState(edit?.note ?? "");
-  const [lines, setLines] = useState<Line[]>(edit ? edit.lines.map((l) => ({ variantId: l.variantId, label: l.label, sku: l.sku, name: l.label, colour: "", size: "", designNo: "", hex: null, qty: l.qty, rate: l.rate, taxPct: l.taxPct, unit: l.unit })) : []);
+  const [godownId, setGodown] = useState(src?.godownId ?? "");
+  const [note, setNote] = useState(src?.note ?? "");
+  const [lines, setLines] = useState<Line[]>(src ? src.lines.map((l) => ({ variantId: l.variantId, label: l.label, sku: l.sku, name: l.label, colour: "", size: "", designNo: "", hex: null, qty: l.qty, rate: l.rate, taxPct: l.taxPct, unit: l.unit })) : []);
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const [browse, setBrowse] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const [focusQty, setFocusQty] = useState<string | null>(null);
   useEffect(() => { if (!focusQty) return; const el = document.querySelector<HTMLInputElement>(`[data-q="${focusQty}"]`); el?.focus(); el?.select(); setFocusQty(null); }, [focusQty, lines]);
 
+  // Order from the product list: put that design's variants on the order at the vendor's usual cost (no vendor yet: product cost).
+  useEffect(() => {
+    if (!prefillDesign) return;
+    void sales.items(s.team.id, prefillDesign, undefined, undefined, true).then((items) => {
+      const mine = items.filter((i) => i.designNo === prefillDesign);
+      if (mine.length) setLines((l) => [...l, ...mine.filter((i) => !l.some((x) => x.variantId === i.variantId)).map((i) => fromItem(i))]);
+    }, () => undefined);
+  }, [prefillDesign, s.team.id]);
   useEffect(() => { void api<{ id: string; name: string }[]>(`/teams/${s.team.id}/masters/godowns`, { auth: true }).then((g) => { setGodowns(g); setGodown((c) => c || g[0]?.id || ""); }, () => undefined); }, [s.team.id]);
   useEffect(() => { if (!vendor) { setCtx(null); return; } void sales.context(s.team.id, "bill", vendor.id).then(setCtx, () => setCtx(null)); }, [vendor, s.team.id]);
 
   const add = (i: SalesItem) => setLines((l) => (l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: x.qty + 1 } : x)) : [...l, fromItem(i)]));
   const setQty = (i: SalesItem, n: number) => setLines((l) => (n <= 0 ? l.filter((x) => x.variantId !== i.variantId) : l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: n } : x)) : [...l, fromItem(i, n)]));
   const patch = (id: string, p: Partial<Line>) => setLines((l) => l.map((x) => (x.variantId === id ? { ...x, ...p } : x)));
-  const t = useMemo(() => computeTotals(lines, { book: "gst", intra: true }), [lines]);
+  const [companyState, setCompanyState] = useState<string | null>(null);
+  useEffect(() => { void settings.company(s.team.id).then((c) => setCompanyState(c.gstin ? c.gstin.slice(0, 2) : null), () => undefined); }, [s.team.id]);
+  // Another state means IGST, the shop's own state means CGST and SGST (same rule as the vendor bill).
+  const vState = ctx?.stateCode ?? (ctx?.gstin ? ctx.gstin.slice(0, 2) : null), intra = !vState || !companyState || vState === companyState;
+  const t = useMemo(() => computeTotals(lines, { book: "gst", intra }), [lines, intra]);
   const qty = lines.reduce((a, l) => a + l.qty, 0);
   const ready = !!vendor && lines.length > 0;
+  useLeaveGuard(!edit && lines.length > 0);
   const owe = ctx?.outstanding ?? 0;
 
   async function save(status: "draft" | "sent") {
@@ -71,18 +87,18 @@ export function PoForm({ edit }: { edit?: PurchaseOrder }) {
           </Card>
           <Card title="Items" className="sl-items">
             <ItemSearch purchase partyId={vendor?.id} inputRef={searchRef} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onPick={(i, byKey) => { add(i); if (byKey) setFocusQty(i.variantId); }} />
-            <Tbl min={560} head={[{ label: "Product" }, { label: "Qty", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]}>
+            <Tbl cards min={560} head={[{ label: "Product" }, { label: "Qty", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]}>
               {lines.length === 0 ? <tr><td colSpan={6}><p className="empty">No items yet. Press Choose products or type in the search box above.</p></td></tr> : lines.map((l) => (
                 <tr key={l.variantId}>
                   <td><span className="cellp"><Swatch hex={l.hex ?? "#DDD0B6"} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l) || l.sku}</small></span></span></td>
-                  <td className="r"><input className="q" data-q={l.variantId} aria-label={`Quantity of ${l.sku}`} type="number" min={1} value={l.qty} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} onChange={(e) => patch(l.variantId, { qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) })} /></td>
+                  <td className="r"><QtyInput className="q" data-q={l.variantId} aria-label={`Quantity of ${l.sku}`} value={l.qty} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} onChange={(qty) => patch(l.variantId, { qty })} /></td>
                   <td className="r"><input className="r" aria-label={`Rate of ${l.sku}`} type="number" min={0} step="0.01" value={l.rate} onChange={(e) => patch(l.variantId, { rate: Math.max(0, Number(e.target.value) || 0) })} /></td>
                   <td className="r">{l.taxPct}%</td><td className="r">{rupee(r2(l.qty * l.rate))}</td>
                   <td><button type="button" className="xbtn" aria-label={`Remove ${l.sku}`} onClick={() => setLines(lines.filter((x) => x.variantId !== l.variantId))}><Ico n="close" size={16} /></button></td>
                 </tr>))}
             </Tbl>
             <div className="sl-bar"><Btn icon="layers" onClick={() => setBrowse(true)}>Choose products</Btn></div>
-            <p className="muted" style={{ margin: 0, fontSize: 12 }}>Cost comes from the product. Change it here if the vendor quoted a different rate.</p>
+            <p className="muted" style={{ margin: 0, fontSize: 12 }}>The rate is what this vendor charged last time, or the product cost if you have not bought it from them. Change it here if the vendor quoted a different rate.</p>
           </Card>
           <Card><Area label="Note to the vendor" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Card>
         </div>
@@ -96,9 +112,10 @@ export function PoForm({ edit }: { edit?: PurchaseOrder }) {
             </div>
           </Card>
           {ctx && <Card title={`${ctx.name} account`}><div className="sl-rows"><div className="tr"><span>You owe now</span><strong>{rupee(owe)}</strong></div></div></Card>}
-          <Card title="What happens next"><div className="sl-rows"><span>The order is sent to the vendor. Stock does not change yet.</span><span>When the goods arrive, press Receive and make bill on the order page.</span></div></Card>
+          <Card title="What happens next"><div className="sl-rows"><span>The order is saved, not sent. Send it to the vendor on WhatsApp from the order page. Stock does not change yet.</span><span>When the goods arrive, press Receive and make bill on the order page.</span></div></Card>
         </div>
       </div>
+      {!ready && <p className="sub" role="status" style={{ textAlign: "end", margin: "12px 0 0" }}>{!vendor ? "Choose the vendor to continue." : "Add at least one item to continue."}</p>}
       <div className="ph-a" style={{ justifyContent: "flex-end", marginTop: 20 }}>
         <Btn kind="secondary" disabled={!ready || busy} onClick={() => void save("draft")}>Save as draft</Btn>
         <Btn type="submit" busy={busy} disabled={!ready}>{edit ? "Save order" : "Place order"}</Btn>
