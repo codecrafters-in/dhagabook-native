@@ -3,7 +3,7 @@ import { usePager } from "../../components/pager";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { PurchaseOrderItem } from "@dhagabook/shared";
-import { ApiError, parties } from "../../lib/api";
+import { ApiError } from "../../lib/api";
 import { purchaseOrders } from "../../lib/api-purchase";
 import { downloadCsv } from "../../lib/csv";
 import { Btn, BuyTabs, Empty, ListToolbar, PageHead, exportItems, TabsBar, Tbl, SkelRows } from "../../components/ds";
@@ -56,7 +56,7 @@ export default function PurchaseOrders() {
       <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search order or vendor" }} active={0}
         filters={<>
           <FilterMenu label="Period" value={period} options={PERIODS} onChange={(v) => setPeriod(v as Period)} />
-          <MultiFilter label="All vendors" noun="vendors" value={vendor} options={vendors.map((v) => ({ id: v.id, label: v.name }))} onChange={setVendor} search={(t) => parties.search(s.team.id, t, "vendor").then((r) => r.map((v) => ({ id: v.id, label: v.name })))} />
+          <MultiFilter label="All vendors" value={vendor} options={vendors.map((v) => ({ id: v.id, label: v.name }))} onChange={setVendor} />
         </>} />
                 {canDel && pickedPo.length > 0 && <Btn kind="secondary" onClick={() => setBulk(true)}>Cancel {pickedPo.length} selected</Btn>}
       {error && <p className="err" role="alert">{error}</p>}

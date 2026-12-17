@@ -92,8 +92,8 @@ export function PartyList({ kind }: { kind: PartyKind }) {
       </div>}
       <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search name, phone or GSTIN" }} active={[city, agent, bal, arch].filter(Boolean).length} onClear={() => { setCity(""); setAgent(""); setBal(""); setArch(""); }}
         filters={<>
-          <MultiFilter label="All cities" noun="cities" sep="|" value={city || "all"} options={(sum?.cities ?? []).map((x) => ({ id: x, label: x }))} onChange={(v) => setCity(v === "all" ? "" : v)} />
-          {kind === "customer" && <MultiFilter label="All agents" noun="agents" value={agent || "all"} options={[{ id: "none", label: "Direct (no agent)" }, ...agents.map((a) => ({ id: a.id, label: a.name }))]} onChange={(v) => setAgent(v === "all" ? "" : v)} search={(t) => parties.search(s.team.id, t, "agent").then((r) => r.map((a) => ({ id: a.id, label: a.name })))} />}
+          <MultiFilter label="All cities" sep="|" value={city || "all"} options={(sum?.cities ?? []).map((x) => ({ id: x, label: x }))} onChange={(v) => setCity(v === "all" ? "" : v)} />
+          {kind === "customer" && <MultiFilter label="All agents" value={agent || "all"} options={[{ id: "none", label: "Direct (no agent)" }, ...agents.map((a) => ({ id: a.id, label: a.name }))]} onChange={(v) => setAgent(v === "all" ? "" : v)} />}
           {show && <FilterMenu label="Active" value={arch || "active"} options={[{ id: "active", label: "Active" }, { id: "only", label: "Archived" }]} onChange={(v) => setArch(v === "only" ? "only" : "")} />}
           {show && <FilterMenu label="Has balance" value={bal || "any"} options={[{ id: "any", label: "Has balance" }, { id: "1", label: "Has balance only" }]} onChange={(v) => setBal(v === "1" ? "1" : "")} />}
         </>} />

@@ -3,7 +3,7 @@ import { usePager } from "./pager";
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { SalesDocItem } from "@dhagabook/shared";
-import { ApiError, parties, sales, type DocFilter } from "../lib/api";
+import { ApiError, sales, type DocFilter } from "../lib/api";
 import { downloadCsv } from "../lib/csv";
 import { Btn, Empty, ListToolbar, PageHead, exportItems, TabsBar, Tbl, SkelRows, type SortState } from "./ds";
 import { useDebounced } from "./use-debounced";
@@ -51,14 +51,6 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
   }, [tab, q, period, cFrom, cTo, party, agent, status, path, cfg.tabs]);
   const people = useParties(cfg.who);
   const agents = useParties("agent");
-  // Names of the ticked customers and agents, for the filter chips under the toolbar (also for ones found by typing).
-  const [names, setNames] = useState<Record<string, string>>({ none: "Direct (no agent)" });
-  const noteNames = (o: { id: string; label: string }[]) => setNames((n) => { const m = { ...n }; for (const x of o) m[x.id] = x.label; return m; });
-  useEffect(() => { noteNames(people.map((p) => ({ id: p.id, label: p.name }))); noteNames(agents.map((p) => ({ id: p.id, label: p.name }))); }, [people, agents]);
-  useEffect(() => { // a filter restored from the address bar: look up the names we do not have yet
-    for (const id of [...party.split(","), ...agent.split(",")]) if (id && id !== "all" && id !== "none" && !names[id]) void parties.get(s.team.id, id).then((d) => noteNames([{ id, label: d.name }]), () => undefined);
-  }, [party, agent]);
-  const find = (kind: string) => (q: string) => parties.search(s.team.id, q, kind).then((r) => r.map((p) => ({ id: p.id, label: p.name })));
   const [items, setItems] = useState<SalesDocItem[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState<string>();
@@ -124,8 +116,8 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
         filters={<>
           {!draftsTab && <FilterMenu label="Period" value={period} options={PERIODS_CUSTOM} onChange={(v) => setPeriod(v as Period)} />}
           {period === "custom" && !draftsTab && <span className="flex" style={{ gap: 6 }}><input type="date" aria-label="From date" value={cFrom} max={cTo || undefined} onChange={(e) => setCFrom(e.target.value)} /><input type="date" aria-label="To date" value={cTo} min={cFrom || undefined} onChange={(e) => setCTo(e.target.value)} /></span>}
-          <MultiFilter label={cfg.who === "vendor" ? "All vendors" : "All customers"} noun={cfg.who === "vendor" ? "vendors" : "customers"} value={party} options={people.map((p) => ({ id: p.id, label: p.name }))} onChange={setParty} search={find(cfg.who)} names={names} onSeen={noteNames} />
-          {cfg.agents && <MultiFilter label="All agents" noun="agents" value={agent} options={[{ id: "none", label: "Direct (no agent)" }, ...agents.map((p) => ({ id: p.id, label: p.name }))]} onChange={setAgent} search={find("agent")} names={names} onSeen={noteNames} />}
+          <MultiFilter label={cfg.who === "vendor" ? "All vendors" : "All customers"} value={party} options={people.map((p) => ({ id: p.id, label: p.name }))} onChange={setParty} />
+          {cfg.agents && <MultiFilter label="All agents" value={agent} options={[{ id: "none", label: "Direct (no agent)" }, ...agents.map((p) => ({ id: p.id, label: p.name }))]} onChange={setAgent} />}
           {cfg.status && <FilterMenu label={cfg.allStatus ?? "All status"} value={status} options={[{ id: "all", label: cfg.allStatus ?? "All status" }, ...cfg.status.map((x) => ({ id: x.id, label: x.label }))]} onChange={setStatus} />}
         </>} />
       {sel.size > 0 && (pickedDocs.length > 0 || payable.length > 0) && <div className="selbar" role="status" aria-label="Selected rows">

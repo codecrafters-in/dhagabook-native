@@ -16,7 +16,7 @@ import { addDays, fmtDay, rs, rs2, useParties, ymd } from "./sales-bits";
 import { useSession } from "../app/session";
 import { useEwayLimit } from "./eway-limit";
 
-export type FormKind = "invoice" | "bill" | "quotation" | "order";
+type FormKind = "invoice" | "bill" | "quotation" | "order";
 interface Line { cessPct?: number; slabLimit?: number | null; slabPct?: number | null; committed?: number; unit?: string; variantId: string; name: string; designNo: string; colour: string; size: string; hex: string | null; sku: string; qty: number; rate: number; disc: number; taxPct: number; stock: number | null; service?: boolean; thumbUrl?: string | null; priceSource?: string }
 const fromItem = (i: SalesItem): Line => ({ slabLimit: i.slabLimit, slabPct: i.slabPct, unit: i.unit, variantId: i.variantId, name: i.name, designNo: i.designNo, colour: i.colour, size: i.size, hex: i.hex, sku: i.sku, qty: 1, rate: i.rate, disc: 0, taxPct: i.taxPct, stock: i.service ? null : i.stock, committed: i.committed, service: i.service, thumbUrl: i.thumbUrl, priceSource: i.priceSource });
 const fromDoc = (l: SalesDoc["lines"][number]): Line => ({ unit: l.unit, variantId: l.variantId, name: l.name, designNo: l.designNo, colour: l.colour, size: l.size, hex: l.hex, sku: l.sku, qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, stock: null });
