@@ -174,14 +174,19 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
 
   const add = (i: SalesItem, n = 1) => { setLines((l) => (l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: x.qty + n } : x)) : [...l, { ...fromItem(i), qty: n }])); };
   const patch = (id: string, p: Partial<Line>) => setLines((l) => l.map((x) => (x.variantId === id ? { ...x, ...p } : x)));
-  const addBundle = async (b: BundleInfo, n: number) => {
-    const p = await catalog.get(s.team.id, b.productId);
-    const items = await sales.items(s.team.id, p.designNo, party?.id, undefined, isBill);
-    for (const it of b.items) {
-      const v = p.variants.find((x) => x.sizeId === it.sizeId && (x.colourId ?? null) === (it.colourId ?? null));
-      const f = v && items.find((x) => x.variantId === v.id);
-      if (f) setLines((l) => (l.some((x) => x.variantId === f.variantId) ? l.map((x) => (x.variantId === f.variantId ? { ...x, qty: x.qty + it.qty * n } : x)) : [...l, { ...fromItem(f), qty: it.qty * n }]));
+  /** Everything is looked up first and added in one go, so a failed lookup leaves the document as it was. */
+  const addBundles = async (picked: { b: BundleInfo; n: number }[]) => {
+    const found: { item: SalesItem; qty: number }[] = [];
+    for (const { b, n } of picked) {
+      const p = await catalog.get(s.team.id, b.productId);
+      const items = await sales.items(s.team.id, p.designNo, party?.id, undefined, isBill);
+      for (const it of b.items) {
+        const v = p.variants.find((x) => x.sizeId === it.sizeId && (x.colourId ?? null) === (it.colourId ?? null));
+        const f = v && items.find((x) => x.variantId === v.id);
+        if (f) found.push({ item: f, qty: it.qty * n });
+      }
     }
+    setLines((l) => found.reduce((a, f) => (a.some((x) => x.variantId === f.item.variantId) ? a.map((x) => (x.variantId === f.item.variantId ? { ...x, qty: x.qty + f.qty } : x)) : [...a, { ...fromItem(f.item), qty: f.qty }]), l));
     setBundles(false);
   };
 
@@ -419,7 +424,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           </div>
         </Modal>)}
       {browse && <ItemBrowser partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={(i, n) => setLines((l) => (n <= 0 ? l.filter((x) => x.variantId !== i.variantId) : l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: n } : x)) : [...l, { ...fromItem(i), qty: n }]))} onClose={() => setBrowse(false)} />}
-      {bundles && <BundleDialog onClose={() => setBundles(false)} onPick={(b, n) => void addBundle(b, n)} />}
+      {bundles && <BundleDialog onClose={() => setBundles(false)} onAdd={addBundles} />}
       {isBill && <Link className="btn ghost lbl-phone" href="/app/barcode-labels">Print labels for these rolls</Link>}
     </>
   );
@@ -448,25 +453,30 @@ function ScanBar({ partyId, purchase, qtyOf, onFound }: { partyId?: string; purc
   );
 }
 
-function BundleDialog({ onClose, onPick }: { onClose: () => void; onPick: (b: BundleInfo, count: number) => void }) {
+function BundleDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (picked: { b: BundleInfo; n: number }[]) => Promise<void> }) {
   const s = useSession();
   const [list, setList] = useState<BundleInfo[] | null>(null);
-  const [count, setCount] = useState<Record<string, number>>({});
+  const [count, setCount] = useState<Record<string, number>>({}), [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
   useEffect(() => { void stock.bundles(s.team.id).then((b) => setList(b.filter((x) => !x.archived)), () => setList([])); }, [s.team.id]);
+  const per = (b: BundleInfo) => b.items.reduce((a, i) => a + i.qty, 0);
+  const picked = (list ?? []).map((b) => ({ b, n: count[b.id] ?? 0 })).filter((x) => x.n > 0);
+  const n = picked.reduce((a, x) => a + x.n, 0), qty = picked.reduce((a, x) => a + x.n * per(x.b), 0);
+  const set = (id: string, v: number) => setCount((c) => ({ ...c, [id]: Math.max(0, Math.floor(v)) }));
+  const add = async () => { setBusy(true); setErr(undefined); try { await onAdd(picked); } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not add the bundles."); setBusy(false); } };
   return (
-    <Modal title="Add from bundle" onClose={onClose}>
+    <Modal title="Add from bundle" onClose={onClose} foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} disabled={n === 0} onClick={() => void add()}>{n === 0 ? "Add bundles" : `Add ${n} bundle${n > 1 ? "s" : ""} (${qty})`}</Btn></>}>
+      {err && <p className="err" role="alert">{err}</p>}
       {list === null ? <SkelBlock lines={3} /> : list.length === 0 ? <p className="empty">No bundles yet. Make one under Inventory, Bundles.</p>
         : list.map((b) => {
-          const n = count[b.id] ?? 1; const per = b.items.reduce((a, i) => a + i.qty, 0); const have = b.onHand.reduce((a, o) => a + o.qty, 0);
+          const c = count[b.id] ?? 0, have = b.onHand.reduce((a, o) => a + o.qty, 0);
           return (
             <div key={b.id} className="bd-row">
-              <span className="two"><strong>{b.name}</strong><small>{b.items.map((i) => `${bundlePart(b, i)} × ${i.qty}`).join(" · ")} · {per} per bundle{have > 0 ? ` · ${have} made` : ""}</small></span>
-              <span className="ib-step">
-                <button type="button" aria-label={`Fewer ${b.name}`} onClick={() => setCount({ ...count, [b.id]: Math.max(1, n - 1) })}>−</button>
-                <input type="number" min={1} aria-label={`Number of ${b.name} bundles`} value={n} onChange={(e) => setCount({ ...count, [b.id]: Math.max(1, Math.floor(Number(e.target.value) || 1)) })} />
-                <button type="button" aria-label={`More ${b.name}`} onClick={() => setCount({ ...count, [b.id]: n + 1 })}>+</button>
+              <span className="two"><strong>{b.name}</strong><small>{b.items.map((i) => `${bundlePart(b, i)} × ${i.qty}`).join(" · ")} · {per(b)} per bundle{have > 0 ? ` · ${have} made` : ""}</small></span>
+              <span className="stepper">
+                <button type="button" aria-label={`Fewer ${b.name}`} disabled={c === 0} onClick={() => set(b.id, c - 1)}>−</button>
+                <input type="number" inputMode="numeric" min={0} placeholder="0" aria-label={`Number of ${b.name} bundles`} value={c || ""} onChange={(e) => set(b.id, Number(e.target.value) || 0)} />
+                <button type="button" aria-label={`More ${b.name}`} onClick={() => set(b.id, c + 1)}>+</button>
               </span>
-              <button type="button" className="btn" onClick={() => onPick(b, n)}>Add {n} bundle{n > 1 ? "s" : ""} ({per * n})</button>
             </div>);
         })}
     </Modal>

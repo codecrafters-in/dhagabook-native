@@ -1067,7 +1067,7 @@ button{font-family:inherit}
 .chip2.add{border-style:dashed;color:var(--g);font-weight:600}
 .chip-add{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}.chip-add input[type=text],.chip-add input:not([type]){flex:1;min-width:180px;height:44px;border:1px solid var(--ctl);border-radius:12px;padding:0 12px;font:inherit}
 .chip-add input[type=color]{width:44px;height:44px;border:1px solid var(--ctl);border-radius:12px;padding:2px;background:#fff}
-.bd-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}.bd-row .two{flex:1;min-width:200px;display:flex;flex-direction:column}.bd-row small{color:var(--mut);font-size:12px}
+.bd-row{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}.bd-row:first-child{border-top:0}.bd-row .stepper{flex:none}.bd-row .two{flex:1;min-width:0;display:flex;flex-direction:column}.bd-row small{color:var(--mut);font-size:12px}
 .ib-r{flex-wrap:wrap}.ib-stk{border:0;cursor:pointer;font:inherit;font-size:12px}.ib-adj{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 0 6px}.ib-adj input,.ib-adj select{height:36px;border:1px solid var(--ctl);border-radius:10px;padding:0 10px;font:inherit}.ib-adj .btn{height:36px;min-height:36px}
 .ib-stk:not(.red)::after{content:" ✎";opacity:.6}.ib-stk.bare{background:none;padding:0;color:inherit;text-decoration:underline dotted;text-underline-offset:3px}
 .auth-main{display:grid;place-items:center;padding:24px;background:var(--bg)}.auth-main .card{box-shadow:0 8px 30px rgba(11,107,82,.08);padding:32px}
@@ -1134,9 +1134,9 @@ tr.rowlink:hover td{background:var(--g-t)}
 .optlist .ol-name{display:flex;flex-direction:column;min-width:0;flex:1}.optlist .ol-name small{color:var(--mut);font-size:12px}
 .optlist .ol-empty{justify-content:center;color:var(--mut)}
 .stepper{display:inline-flex;align-items:center;gap:6px}
-.stepper button{width:40px;height:40px;border-radius:10px;border:1px solid var(--ctl);background:#fff;font-size:20px;cursor:pointer}
+.stepper button{padding:0;color:var(--g);width:40px;height:40px;border-radius:10px;border:1px solid var(--ctl);background:#fff;font-size:20px;cursor:pointer}
 .stepper button:disabled{opacity:.4;cursor:default}
-.stepper input{width:64px;height:40px;text-align:center;border:1px solid var(--ctl);border-radius:10px;font:600 15px Inter,system-ui,sans-serif}
+.stepper input::-webkit-inner-spin-button,.stepper input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}.stepper input{-moz-appearance:textfield;color:var(--ink);width:64px;height:40px;text-align:center;border:1px solid var(--ctl);border-radius:10px;font:600 15px Inter,system-ui,sans-serif}
 
 /* WhatsApp ticks */
 .wa-ticks{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--mut)}

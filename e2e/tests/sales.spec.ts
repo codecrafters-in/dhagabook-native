@@ -399,6 +399,12 @@ test("add from bundle: type how many bundles and every size gets its quantity", 
   await page.getByLabel("Customer", { exact: true }).click();
   await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
   await page.getByRole("button", { name: "Add from bundle" }).click();
+  // Nothing is chosen until a number is given.
+  await expect(page.getByLabel("Number of Indigo set bundles")).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Add bundles", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "More Indigo set" }).click();
+  await expect(page.getByRole("button", { name: "Add 1 bundle (5)" })).toBeEnabled();
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/bundle-${test.info().project.name}.png` });
   await page.getByLabel("Number of Indigo set bundles").fill("3");
   await page.getByRole("button", { name: /^Add 3 bundles/ }).click();
   await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo")).toHaveValue("6");
