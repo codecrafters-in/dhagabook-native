@@ -159,7 +159,7 @@ export class PurchaseOrdersService {
     const where = ["TRUE"]; const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
     if (f.status) where.push(`o.status = ${arg(f.status)}`);
-    if (f.partyId) where.push(`o.party_id = ${arg(f.partyId)}::uuid`);
+    if (f.partyId) where.push(`o.party_id = ANY(${arg(f.partyId.split(","))}::uuid[])`);
     if (f.from) where.push(`o.po_date >= ${arg(f.from)}::date`);
     if (f.to) where.push(`o.po_date <= ${arg(f.to)}::date`);
     if (f.q) { const n = arg(`%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); where.push(`(o.number ILIKE ${n} OR p.name ILIKE ${n})`); }

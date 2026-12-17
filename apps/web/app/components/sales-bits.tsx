@@ -44,6 +44,8 @@ export function MultiFilter({ label, value, options, onChange, noun, search, nam
   const [find, setFind] = useState(""), [remote, setRemote] = useState<{ id: string; label: string }[] | null>(null), [busy, setBusy] = useState(false);
   const picked = value === "all" || !value ? [] : value.split(",");
   const set = (ids: string[]) => onChange(ids.length === 0 ? "all" : ids.join(","));
+  const [known, setKnown] = useState<Record<string, string>>({}); // every name this filter has seen, so a ticked one keeps its name when the search moves on
+  useEffect(() => { setKnown((k) => { const m = { ...k }; for (const o of [...options, ...(remote ?? [])]) m[o.id] = o.label; return m; }); }, [options, remote]);
   // With a server search every party can be found by typing, not only the first few the page loaded.
   useEffect(() => {
     if (!open || !search || !find.trim()) { setRemote(null); return; }
@@ -53,7 +55,7 @@ export function MultiFilter({ label, value, options, onChange, noun, search, nam
   }, [find, open]);
   const q = find.trim().toLowerCase();
   const base = remote ?? options.filter((o) => !q || o.label.toLowerCase().includes(q));
-  const label0 = (id: string) => options.find((o) => o.id === id)?.label ?? names?.[id] ?? "";
+  const label0 = (id: string) => options.find((o) => o.id === id)?.label ?? names?.[id] ?? known[id] ?? "";
   const chosen = picked.map((id) => ({ id, label: label0(id) || "…" }));
   // Ticked ones stay on top of the list, even when the search no longer shows them.
   const shown = [...chosen.filter((c) => !q || c.label.toLowerCase().includes(q) || !remote), ...base.filter((o) => !picked.includes(o.id))].filter((o, i, a) => a.findIndex((x) => x.id === o.id) === i);

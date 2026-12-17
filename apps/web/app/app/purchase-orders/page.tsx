@@ -3,13 +3,14 @@ import { usePager } from "../../components/pager";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { PurchaseOrderItem } from "@dhagabook/shared";
-import { ApiError } from "../../lib/api";
+import { ApiError, parties } from "../../lib/api";
 import { purchaseOrders } from "../../lib/api-purchase";
 import { downloadCsv } from "../../lib/csv";
 import { Btn, BuyTabs, Empty, ListToolbar, PageHead, exportItems, TabsBar, Tbl, SkelRows } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
 import { BulkDelete } from "../../components/delete-flow";
+import { MultiFilter } from "../../components/sales-bits";
 import { FilterMenu, PERIODS, RowMenu, StatusChip, fmtDay, periodRange, useVendors, type Period, rupee } from "./bits";
 
 const TABS = [{ id: "all", label: "All" }, { id: "sent", label: "Ordered" }, { id: "part_received", label: "Part received" }, { id: "received", label: "Received" }, { id: "draft", label: "Drafts" }, { id: "cancelled", label: "Cancelled" }];
@@ -55,7 +56,7 @@ export default function PurchaseOrders() {
       <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search order or vendor" }} active={0}
         filters={<>
           <FilterMenu label="Period" value={period} options={PERIODS} onChange={(v) => setPeriod(v as Period)} />
-          <FilterMenu label="All vendors" value={vendor} options={[{ id: "all", label: "All vendors" }, ...vendors.map((v) => ({ id: v.id, label: v.name }))]} onChange={setVendor} />
+          <MultiFilter label="All vendors" noun="vendors" value={vendor} options={vendors.map((v) => ({ id: v.id, label: v.name }))} onChange={setVendor} search={(t) => parties.search(s.team.id, t, "vendor").then((r) => r.map((v) => ({ id: v.id, label: v.name })))} />
         </>} />
                 {canDel && pickedPo.length > 0 && <Btn kind="secondary" onClick={() => setBulk(true)}>Cancel {pickedPo.length} selected</Btn>}
       {error && <p className="err" role="alert">{error}</p>}

@@ -3,13 +3,14 @@ import { usePager } from "../../components/pager";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { SalesDocItem } from "@dhagabook/shared";
-import { ApiError } from "../../lib/api";
+import { ApiError, parties } from "../../lib/api";
 import { debitNotes } from "../../lib/api-purchase";
 import { downloadCsv } from "../../lib/csv";
 import { BuyTabs, Empty, ListToolbar, PageHead, exportItems, Tbl, SkelRows } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
 import { useSession } from "../session";
 import { CancelDialog } from "../../components/cancel-dialog";
+import { MultiFilter } from "../../components/sales-bits";
 import { FilterMenu, PERIODS, RowMenu, fmtDay, periodRange, useVendors, type Period, rupee } from "../purchase-orders/bits";
 
 export default function DebitNotes() {
@@ -43,7 +44,7 @@ export default function DebitNotes() {
       <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search debit note" }} active={0}
         filters={<>
           <FilterMenu label="Period" value={period} options={PERIODS} onChange={(v) => setPeriod(v as Period)} />
-          <FilterMenu label="All vendors" value={vendor} options={[{ id: "all", label: "All vendors" }, ...vendors.map((v) => ({ id: v.id, label: v.name }))]} onChange={setVendor} />
+          <MultiFilter label="All vendors" noun="vendors" value={vendor} options={vendors.map((v) => ({ id: v.id, label: v.name }))} onChange={setVendor} search={(t) => parties.search(s.team.id, t, "vendor").then((r) => r.map((v) => ({ id: v.id, label: v.name })))} />
         </>} />
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl cards compact={{ t: "Vendor", a: "Amount", s: "Debit note", d: "Date", u: "Against" }} min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Debit note" }, { label: "Date" }, { label: "Vendor" }, { label: "Against" }, { label: "Reason" }, { label: "Amount", right: true }, { label: "", w: 56 }]}>

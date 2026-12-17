@@ -59,8 +59,6 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
     for (const id of [...party.split(","), ...agent.split(",")]) if (id && id !== "all" && id !== "none" && !names[id]) void parties.get(s.team.id, id).then((d) => noteNames([{ id, label: d.name }]), () => undefined);
   }, [party, agent]);
   const find = (kind: string) => (q: string) => parties.search(s.team.id, q, kind).then((r) => r.map((p) => ({ id: p.id, label: p.name })));
-  const ids = (v: string) => (v === "all" || !v ? [] : v.split(","));
-  const drop = (v: string, id: string) => { const r = ids(v).filter((x) => x !== id); return r.length ? r.join(",") : "all"; };
   const [items, setItems] = useState<SalesDocItem[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState<string>();
@@ -130,13 +128,6 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
           {cfg.agents && <MultiFilter label="All agents" noun="agents" value={agent} options={[{ id: "none", label: "Direct (no agent)" }, ...agents.map((p) => ({ id: p.id, label: p.name }))]} onChange={setAgent} search={find("agent")} names={names} onSeen={noteNames} />}
           {cfg.status && <FilterMenu label={cfg.allStatus ?? "All status"} value={status} options={[{ id: "all", label: cfg.allStatus ?? "All status" }, ...cfg.status.map((x) => ({ id: x.id, label: x.label }))]} onChange={setStatus} />}
         </>} />
-      {(ids(party).length > 0 || ids(agent).length > 0) && (
-        <div className="fchips" aria-label="Filters in use">
-          {ids(party).map((id) => <button type="button" key={`p${id}`} className="fchip" aria-label={`Remove ${names[id] ?? "filter"}`} onClick={() => setParty(drop(party, id))}><small>{cfg.who === "vendor" ? "Vendor" : "Customer"}</small>{names[id] ?? "…"}<span aria-hidden>×</span></button>)}
-          {ids(agent).map((id) => <button type="button" key={`a${id}`} className="fchip" aria-label={`Remove ${names[id] ?? "filter"}`} onClick={() => setAgent(drop(agent, id))}><small>Agent</small>{names[id] ?? "…"}<span aria-hidden>×</span></button>)}
-          <button type="button" className="lnk" onClick={() => { setParty("all"); setAgent("all"); }}>Clear customer and agent filters</button>
-        </div>
-      )}
       {sel.size > 0 && (pickedDocs.length > 0 || payable.length > 0) && <div className="selbar" role="status" aria-label="Selected rows">
         <span><b>{sel.size}</b> selected</span>
         {pickedDocs.length > 0 && !draftsTab && cfg.newHref && <Btn kind="secondary" onClick={() => router.push(`${cfg.newHref!.replace(/\/new$/, "")}/${pickedDocs[0]!.id}/print?ids=${pickedDocs.map((x) => x.id).join(",")}`)}>Print or PDF of {pickedDocs.length}</Btn>}
