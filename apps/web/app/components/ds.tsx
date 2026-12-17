@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { ICONS, type IconName } from "./icons";
+import { cameFrom } from "../lib/nav-trail";
 import { useI18n } from "../lib/i18n";
 
 /** Design-system building blocks. Class names map 1:1 to globals.css; sizes and colours come from the design canvas. */
@@ -62,13 +63,19 @@ export function PageHead({ title, sub, crumbs, children, primary, more }: { titl
   // The browser tab says which page this is, not just the product name.
   useEffect(() => { if (typeof shown === "string" && shown) document.title = `${shown} - Dhagabook`; }, [shown]);
   const reg = usePageExport();
+  const path = usePathname(), router = useRouter();
+  const parent = crumbs ? crumbs.map((c) => c.href).filter(Boolean).pop() : undefined; // the crumb just above this page
   const items = [...(more ?? []), ...(!more?.some((i) => i.label === "Print this list" || i.label === "Print this page") && reg ? exportItems(() => reg.fn?.()).map((i) => ({ ...i, phone: true })) : [])].filter((i) => !i.hidden);
   const pr = primary && !primary.hidden ? primary : undefined;
   const v2 = !!primary || items.length > 0;
   return (
     <div className={`ph${v2 ? " v2" : ""}`}>
       <div className="ph-t">
-        {crumbs && <nav className="crumbs" aria-label="Breadcrumb">{crumbs.map((c, i) => <span key={i}>{c.href ? <Link href={c.href}>{c.label}</Link> : c.label}{i < crumbs.length - 1 && " / "}</span>)}</nav>}
+        {crumbs && <nav className="crumbs" aria-label="Breadcrumb">{crumbs.map((c, i) => <span key={i}>{c.href ? <Link href={c.href} onClick={(e) => { // the parent crumb goes back to where you came from (the order, the invoice, a report), not always to the list
+          if (c.href !== parent || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+          const prev = cameFrom(path);
+          if (prev && prev.startsWith("/app") && prev !== c.href) { e.preventDefault(); router.back(); }
+        }}>{c.label}</Link> : c.label}{i < crumbs.length - 1 && " / "}</span>)}</nav>}
         <h1>{shown}</h1>
         {sub && <span className="sub">{sub}</span>}
       </div>

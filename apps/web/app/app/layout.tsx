@@ -10,6 +10,7 @@ import { BottomNav, QuietSwitch, Sidebar, Topbar } from "../components/shell";
 import { PrintMeta } from "../components/print";
 import { Setup } from "../components/setup";
 import { useI18n, type Lang } from "../lib/i18n";
+import { noteVisit } from "../lib/nav-trail";
 
 type Raw = { userId: string; email: string; emailVerified: boolean; teamId: string | null; list: TeamSummary[]; language?: Lang; avatar?: string | null };
 
@@ -17,6 +18,7 @@ type Raw = { userId: string; email: string; emailVerified: boolean; teamId: stri
 export default function Shell({ children }: { children: ReactNode }) {
   const r = useRouter();
   const path = usePathname();
+  useEffect(() => { noteVisit(path); }, [path]);
   const [raw, setRaw] = useState<Raw | null>(null);
   const [name, setName] = useState("");
   const [menu, setMenu] = useState(false);
