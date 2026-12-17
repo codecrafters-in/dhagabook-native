@@ -1785,15 +1785,3 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .po-doc .po-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:flex-start}.po-doc .po-words{display:flex;flex-direction:column;gap:2px;flex:1;min-width:220px;color:var(--ink2)}.po-doc .po-words strong{color:var(--ink)}
 .po-doc .po-sign{display:flex;justify-content:space-between;align-items:flex-end;margin-top:18px;gap:16px;font-size:12px}.po-doc .po-sign span:first-child{border-top:1px solid var(--ink2);padding-top:4px;min-width:180px}.po-doc .po-sign span:last-child{text-align:end}
 @media print{.po-doc{font-size:12px}.po-doc .po-tb th,.po-doc .po-tb td{padding:5px 8px}.po-doc .po-title dl,.po-doc .po-parties>div{break-inside:avoid}}
-/* More menu: roomier, icons in soft tiles, destructive actions last behind a line, keyboard friendly */
-.more-btn[aria-expanded=true]{background:var(--g-t);border-color:var(--g);color:var(--g)}
-.more-pop{min-width:240px;padding:8px;border-radius:14px;box-shadow:0 16px 40px rgba(22,48,42,.18);transform-origin:top right;animation:more-in .12s ease-out}
-@keyframes more-in{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
-.more-pop .pi,.more-pop a{gap:12px;padding:6px 10px;font-weight:500}
-.more-pop .mi{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--g-t);color:var(--g);flex:none}
-.more-pop .mi.red{background:#FADDE1;color:var(--red)}
-.more-pop .pi:hover .mi,.more-pop a:hover .mi{background:#fff}
-.more-pop .pi:focus-visible,.more-pop a:focus-visible{outline:2px solid var(--g);outline-offset:-2px;background:var(--g-t)}
-.more-pop .pi.danger{color:var(--red)}.more-pop .pi.danger:hover{background:#FDF0F2}
-.more-pop hr{margin:6px 4px}
-@media(prefers-reduced-motion:reduce){.more-pop{animation:none}}
