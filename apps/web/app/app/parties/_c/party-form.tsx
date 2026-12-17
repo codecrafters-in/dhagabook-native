@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useLeaveGuard } from "../../../lib/leave-guard";
-import { GST_STATES, GSTIN_MESSAGES, PARTY_KINDS, gstinProblem, type PartyDetail, type PartyKind, type PartyRow } from "@dhagabook/shared";
+import { GST_STATES, GSTIN_MESSAGES, gstinProblem, type PartyDetail, type PartyKind, type PartyRow } from "@dhagabook/shared";
 import { ApiError, catalog, parties, settings } from "../../../lib/api";
 import { Btn, Card, Input, LinkBtn, PageHead, Sel } from "../../../components/ds";
 import { useSession } from "../../session";
@@ -80,16 +80,12 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
   const isAgent = kinds.includes("agent");
   return (
     <form onSubmit={(e) => { e.preventDefault(); void save(); }} style={{ display: "contents" }}>
-      <PageHead title={id ? "Edit party" : "Add party"} sub="Name and phone are enough to start" crumbs={[{ href: "/app/customers", label: "Parties" }, { label: id ? "Edit" : "New" }]}>
+      <PageHead title={id ? "Edit party" : `Add ${LABEL[firstKind ?? "customer"].toLowerCase()}`} sub="Name and phone are enough to start" crumbs={[{ href: "/app/customers", label: "Parties" }, { label: id ? "Edit" : "New" }]}>
         <span className="hide-sm ph-desk">
         <LinkBtn kind="secondary" href={back}>Cancel</LinkBtn>{!id && <Btn type="submit" kind="secondary" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = true; }}>Save and add another</Btn>}<Btn type="submit" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = false; }}>Save party</Btn></span>
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}
       {dup && <Card><p style={{ margin: 0 }} role="alert">{dup}</p><div><Btn kind="secondary" onClick={() => void save(true)}>Save anyway</Btn></div></Card>}
-      <Card title="This party is a">
-        <div className="pills" role="group" aria-label="This party is a">{PARTY_KINDS.map((k) => <button type="button" key={k} aria-pressed={kinds.includes(k)} onClick={() => setKinds(kinds.includes(k) ? kinds.filter((x) => x !== k) : [...kinds, k])}>{LABEL[k]}</button>)}</div>
-        <p className="sub" style={{ margin: 0 }}>One party can be more than one. A customer can also be your agent.</p>
-      </Card>
       <Card title="Business details">
         <div className="fgrid">
           <Input label="Business name" required value={f.name} onChange={set("name")} maxLength={120} />
