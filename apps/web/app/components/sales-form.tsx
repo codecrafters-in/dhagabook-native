@@ -126,7 +126,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
     })();
   }, [draftId, fromId, editId]);
 
-  // A new, unsaved document survives Back, reload and a closed tab (kept in this browser tab only).
+  // A new, unsaved document survives a reload or closed tab (kept in this browser tab only), not leaving the page.
   const stash = `dhagabook.form.${s.team.id}.${kind}`, fresh = !(draftId || fromId || editId), restored = useRef(false);
   useEffect(() => {
     if (!fresh) { restored.current = true; return; }
@@ -139,6 +139,8 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
       }
     } catch { /* an unreadable copy is ignored */ }
     restored.current = true;
+    // Leaving this page inside the app drops the unsaved copy, so the next New starts blank. A reload or closed tab keeps it.
+    return () => { if (fresh) try { sessionStorage.removeItem(stash); } catch { /* ignore */ } };
   }, []);
   useEffect(() => {
     if (!fresh || !restored.current) return;
