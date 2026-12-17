@@ -20,7 +20,7 @@ export default function PurchaseOrderView() {
   const s = useSession();
   const router = useRouter();
   const [po, setPo] = useState<PurchaseOrder | null>(null);
-  const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>(), [busy, setBusy] = useState(false), [notice, setNotice] = useState<string>();
   const [mode, setMode] = useState<Mode>("");
   const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]);
   const [godownId, setGodown] = useState("");
@@ -94,7 +94,11 @@ export default function PurchaseOrderView() {
           { label: "Edit", icon: "edit", href: `/app/purchase-orders/${po.id}/edit`, keep: true, hidden: !(canEdit && (po.status === "draft" || po.status === "sent")) },
           { label: "Print", icon: "print", href: `/app/purchase-orders/${po.id}/print?auto=1`, keep: true },
           { label: "Download PDF", icon: "download", keep: true, onClick: () => void paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]).then((b) => downloadBlob(b, `${po.number.replace(/[^\w.-]+/g, "-")}.pdf`), () => setError("Could not make the PDF. Try Print, then Save as PDF.")) },
+          { label: "Email vendor", icon: "share", href: `mailto:${vendor?.email ?? ""}?subject=${encodeURIComponent(`Purchase order ${po.number}`)}&body=${encodeURIComponent(msg)}`, hidden: po.status === "cancelled" || !vendor?.email },
+          { label: "Copy message", icon: "chat", onClick: () => void navigator.clipboard.writeText(msg).then(() => setNotice("Message copied. Paste it in WhatsApp, SMS or email."), () => setError("Could not copy. Select the text and copy it yourself.")), hidden: po.status === "cancelled" },
+          { label: "Duplicate order", icon: "receipt", href: `/app/purchase-orders/new?copy=${po.id}`, hidden: !canCreate },
         ]} />
+      {notice && <p className="ok" role="status">{notice}</p>}
       {error && <p className="err" role="alert">{error}</p>}
       {mode === "receive" && (
         <Card title="Receive goods" sub="Scan each roll or piece as it comes out of the parcel, or type the metres received. Stock goes up now. Tick the box below only if the vendor bill has arrived.">
