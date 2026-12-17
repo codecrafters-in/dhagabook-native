@@ -39,11 +39,11 @@ export function FilterMenu({ label, value, options, onChange }: { label: string;
  * A toolbar filter where several choices can be ticked (many customers, many agents). `value` is "all" or the ticked ids joined by commas.
  * Type to find, tick as many as you like, "Select shown" / "Clear" act on what the search shows.
  */
-export function MultiFilter({ label, value, options, onChange, noun, search, names, onSeen }: { label: string; value: string; options: { id: string; label: string }[]; onChange: (v: string) => void; noun: string; search?: (q: string) => Promise<{ id: string; label: string }[]>; names?: Record<string, string>; onSeen?: (o: { id: string; label: string }[]) => void }) {
+export function MultiFilter({ label, value, options, onChange, noun, search, names, onSeen, sep = "," }: { sep?: string; label: string; value: string; options: { id: string; label: string }[]; onChange: (v: string) => void; noun: string; search?: (q: string) => Promise<{ id: string; label: string }[]>; names?: Record<string, string>; onSeen?: (o: { id: string; label: string }[]) => void }) {
   const { open, setOpen, ref } = usePop();
   const [find, setFind] = useState(""), [remote, setRemote] = useState<{ id: string; label: string }[] | null>(null), [busy, setBusy] = useState(false);
-  const picked = value === "all" || !value ? [] : value.split(",");
-  const set = (ids: string[]) => onChange(ids.length === 0 ? "all" : ids.join(","));
+  const picked = value === "all" || !value ? [] : value.split(sep);
+  const set = (ids: string[]) => onChange(ids.length === 0 ? "all" : ids.join(sep));
   const [known, setKnown] = useState<Record<string, string>>({}); // every name this filter has seen, so a ticked one keeps its name when the search moves on
   useEffect(() => { setKnown((k) => { const m = { ...k }; for (const o of [...options, ...(remote ?? [])]) m[o.id] = o.label; return m; }); }, [options, remote]);
   // With a server search every party can be found by typing, not only the first few the page loaded.

@@ -59,8 +59,8 @@ export class PartiesService {
       try { c = z.object({ t: z.string(), id: z.string().uuid() }).parse(JSON.parse(Buffer.from(f.cursor, "base64url").toString())); } catch { throw new BadRequestException("Bad cursor"); }
       where.push(`(p.created_at, p.id) < (${arg(c.t)}::timestamptz, ${arg(c.id)}::uuid)`);
     }
-    if (f.city) where.push(`lower(p.city) = lower(${arg(f.city)})`);
-    if (f.agentId) where.push(`p.agent_id = ${arg(f.agentId)}::uuid`);
+    if (f.city) where.push(`lower(p.city) = ANY(${arg(f.city.split("|").map((x) => x.trim().toLowerCase()))}::text[])`);
+    if (f.agentId) { const ids = f.agentId.split(","), real = ids.filter((x) => x !== "none"); where.push(ids.includes("none") ? (real.length ? `(p.agent_id IS NULL OR p.agent_id = ANY(${arg(real)}::uuid[]))` : "p.agent_id IS NULL") : `p.agent_id = ANY(${arg(real)}::uuid[])`); }
     if (f.hasBalance === "1") where.push("(coalesce(bal.owes, 0) + coalesce(bal.owe, 0)) > 0");
     const rows = await this.db.q<PartyRow & { createdAt: string }>(
       `WITH ${BAL}

@@ -239,7 +239,7 @@ export function usePop() {
     if (!open) return;
     const away = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    const t0 = Date.now(), close = () => { if (Date.now() - t0 > 300) setOpen(false); }; // a scroll right after opening is the page making room, not the user leaving
+    const t0 = Date.now(), close = (e: Event) => { if (ref.current && e.target instanceof Node && ref.current.contains(e.target)) return; if (Date.now() - t0 > 300) setOpen(false); }; // scrolling the list inside the menu keeps it open // a scroll right after opening is the page making room, not the user leaving
     document.addEventListener("mousedown", away); document.addEventListener("keydown", esc); window.addEventListener("scroll", close, true); window.addEventListener("resize", close);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); };
   }, [open]);

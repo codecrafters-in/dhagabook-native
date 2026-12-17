@@ -57,8 +57,10 @@ export const PartyPatchSchema = z.object(patchShape).partial().extend({ archived
 export const PartyListQuerySchema = z.object({
   q: z.string().trim().max(60).optional(),
   kind: z.enum(PARTY_KINDS).optional(),
-  city: z.string().trim().max(80).optional(),
-  agentId: uuid.optional(),
+  /** One city, or several separated by "|". */
+  city: z.string().trim().max(1000).optional(),
+  /** One agent id, or several separated by commas; `none` is customers with no agent. */
+  agentId: z.string().max(2000).refine((v) => { const p = v.split(","); return p.length <= 50 && p.every((x) => x === "none" || uuid.safeParse(x).success); }, "Not a valid list of ids").optional(),
   hasBalance: z.enum(["0", "1"]).optional(),
   archived: z.enum(["0", "1", "only"]).optional(),
   cursor: z.string().max(200).optional(),
