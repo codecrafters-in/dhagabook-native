@@ -1795,3 +1795,8 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .fchip{display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:0 10px 0 12px;border:1px solid var(--g);background:var(--g-t);color:var(--g);border-radius:999px;font:600 13px Inter,system-ui,sans-serif;cursor:pointer}
 .fchip small{font-weight:500;color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
 .fchip span{font-size:16px;line-height:1}.fchip:hover{background:#fff}
+/* Multi-select list: no tick boxes, the ticked rows are filled; the list scrolls on its own under a fixed search box */
+.mf-pop{display:flex;flex-direction:column;max-height:min(70vh,420px);overflow:hidden;padding-bottom:0}
+.mf-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:2px 0 8px;display:flex;flex-direction:column;gap:2px}
+.mf-row{width:100%;text-align:start;flex:none;min-height:40px;height:auto;padding:8px 12px;line-height:1.3;white-space:normal}
+.mf-row.on{background:var(--g-t);color:var(--g);font-weight:600}

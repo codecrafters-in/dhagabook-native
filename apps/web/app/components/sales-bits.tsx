@@ -67,9 +67,11 @@ export function MultiFilter({ label, value, options, onChange, noun, search, nam
         <div className="pop sl-pop mf-pop" role="listbox" aria-multiselectable="true" aria-label={label}>
           <input className="pop-find" type="search" autoFocus placeholder={`Type to find ${noun}`} aria-label={`Find in ${label}`} value={find} onChange={(e) => setFind(e.target.value)} />
           <div className="mf-bar"><button type="button" onClick={() => set([...new Set([...picked, ...shown.map((o) => o.id)])])} disabled={shown.length === 0 || shown.length > 200}>Select {q ? "shown" : "all"}</button><button type="button" onClick={() => set([])} disabled={picked.length === 0}>Clear{picked.length ? ` (${picked.length})` : ""}</button></div>
-          {busy && <span className="sub" style={{ padding: "6px 12px" }}>Searching…</span>}
-          {!busy && shown.length === 0 && <span className="sub" style={{ padding: "6px 12px" }}>No match</span>}
-          {shown.map((o) => <label key={o.id} role="option" aria-selected={picked.includes(o.id)} className={`pi mf-row${picked.includes(o.id) ? " cur" : ""}`}><input type="checkbox" checked={picked.includes(o.id)} onChange={() => toggle(o.id)} /><span>{o.label}</span></label>)}
+          <div className="mf-list">
+            {busy && <span className="sub" style={{ padding: "6px 12px" }}>Searching…</span>}
+            {!busy && shown.length === 0 && <span className="sub" style={{ padding: "6px 12px" }}>No match</span>}
+            {shown.map((o) => <button key={o.id} type="button" role="option" aria-selected={picked.includes(o.id)} className={`pi mf-row${picked.includes(o.id) ? " on" : ""}`} onClick={() => toggle(o.id)}>{o.label}</button>)}
+          </div>
         </div>
       )}
     </div>
