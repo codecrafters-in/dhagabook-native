@@ -16,12 +16,13 @@ export function QuickPay({ d, onClose, onDone, refund }: { d: SalesDoc; onClose:
   const [accounts, setAccounts] = useState<AccountInfo[]>([]);
   const [accountId, setAccountId] = useState(""), [mode, setMode] = useState<string>("cash");
   const [amount, setAmount] = useState(String(back ? refund : d.outstanding || d.total)), [reference, setReference] = useState("");
-  const [date, setDate] = useState(ymd(new Date())), [pct, setPct] = useState("");
+  const [date, setDate] = useState(ymd(new Date())), [pct, setPct] = useState(""), [roundUp, setRoundUp] = useState(false);
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const key = useRef(crypto.randomUUID());
   const [others, setOthers] = useState<OpenBill[]>([]), [rest, setRest] = useState<"advance" | "oldest">("advance"), [okAdvance, setOkAdvance] = useState(false), [done, setDone] = useState<PaymentInfo | null>(null);
   useEffect(() => { if (!back) void payments.openBills(s.team.id, d.partyId, d.book, bill ? "payment" : "receipt").then((b) => setOthers(b.filter((x) => x.id !== d.id)), () => undefined); }, [s.team.id, d.partyId, d.book, d.id, bill, back]);
-  const n0 = Number(amount) || 0, mine = r2(d.outstanding), over = back ? 0 : r2(Math.max(0, n0 - mine));
+  // Round off: paise in the amount go up to the next rupee; the few paise extra stay as advance.
+  const typedAmt = Number(amount) || 0, hasPaise = typedAmt > 0 && r2(typedAmt % 1) > 0, n0 = roundUp && hasPaise ? Math.ceil(typedAmt) : typedAmt, roundExtra = r2(n0 - typedAmt), mine = r2(d.outstanding), over = back ? 0 : r2(Math.max(0, n0 - mine));
   const otherDues = r2(others.reduce((a, b) => a + b.outstanding, 0));
   const advance = rest === "oldest" ? r2(Math.max(0, over - otherDues)) : over; // what ends up as an advance
   const toOthers = r2(over - advance);
@@ -39,10 +40,10 @@ export function QuickPay({ d, onClose, onDone, refund }: { d: SalesDoc; onClose:
   const pickMode = (m: string) => { setMode(m); const want = m === "cash" ? "cash" : "bank"; const a = accounts.find((x) => x.kind === want); if (a) setAccountId(a.id); };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const n = Number(amount);
+    const n = n0;
     if (!(n > 0)) return setError("Enter an amount.");
     if (!accountId) return setError("Choose where the money goes. Add a cash or bank account under Cash and bank first.");
-    if (over > 0 && advance > 0 && !okAdvance) return setError(`Tick the box to keep ${rs(advance)} as an advance, or lower the amount.`);
+    if (over > 0 && advance > 0 && !okAdvance && !(roundExtra > 0 && advance <= roundExtra)) return setError(`Tick the box to keep ${rs(advance)} as an advance, or lower the amount.`);
     setBusy(true); setError(undefined);
     try {
       const r = await payments.create(s.team.id, { kind: out ? "payment" : "receipt", mode, partyId: d.partyId, accountId, book: d.book, amount: n, reference, date, ...(back ? { refund: true, note: `Refund against ${d.number}` } : { againstId: d.id, rest }) }, key.current);
@@ -79,7 +80,8 @@ export function QuickPay({ d, onClose, onDone, refund }: { d: SalesDoc; onClose:
             <Input label="Date" type="date" icon="calendar" max={ymd(new Date())} value={date} onChange={(e) => setDate(e.target.value || ymd(new Date()))} />
             {mode !== "cash" && <Input label="Reference (UTR or cheque no)" value={reference} maxLength={60} onChange={(e) => setReference(e.target.value)} />}
           </div>
-          {over > 0 && (
+          {hasPaise && !back && <label className="chk"><input type="checkbox" checked={roundUp} onChange={(e) => setRoundUp(e.target.checked)} />Round off: take {rs(Math.ceil(typedAmt))} instead of {rs(typedAmt)}{roundUp && roundExtra > 0 ? ` (${rs(roundExtra)} extra is kept as advance)` : ""}</label>}
+          {over > 0 && !(roundExtra > 0 && advance <= roundExtra) && (
             <div className="warnbox" role="status">
               <b>{rs(over)} is more than this {bill ? "bill" : "invoice"} ({rs(mine)})</b>
               <div className="qp-modes" role="radiogroup" aria-label="What to do with the extra" style={{ marginTop: 8 }}>
@@ -92,7 +94,7 @@ export function QuickPay({ d, onClose, onDone, refund }: { d: SalesDoc; onClose:
           )}
           {error && <p className="err" role="alert">{error}</p>}
         </div>
-        <div className="mdl-f"><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn type="submit" busy={busy}>{back ? "Refund" : bill ? "Record payment" : "Receive"} {rs(Number(amount) || 0)}</Btn></div>
+        <div className="mdl-f"><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn type="submit" busy={busy}>{back ? "Refund" : bill ? "Record payment" : "Receive"} {rs(n0)}</Btn></div>
       </form>
     </div>
   );
