@@ -31,6 +31,7 @@ export function PoPaper({ po, co, vendor }: { po: PurchaseOrder; co: Company | n
   const unit = unitOf(po.lines), u = unit ? ` (${unit})` : "";
   const showRecv = po.lines.some((l) => l.receivedQty > 0);
   const name = co?.legalName || team, qtyTotal = po.lines.reduce((a, l) => a + l.qty, 0);
+  const roundOff = Math.round((po.total - po.subtotal - po.tax) * 100) / 100; // the total is rounded to a whole rupee
   const terms = vendor?.creditDays ? `Net ${vendor.creditDays} days` : "Immediate";
   const cAddr = [co?.address, [co?.city, co?.state].filter(Boolean).join(", "), co?.pincode].filter(Boolean).join(", ");
   return (
@@ -62,6 +63,7 @@ export function PoPaper({ po, co, vendor }: { po: PurchaseOrder; co: Company | n
           {inter
             ? <div className="tr"><span>IGST{rates.length === 1 ? ` ${rates[0]}%` : ""}</span><span>{n2(po.tax)}</span></div>
             : <><div className="tr"><span>CGST{rates.length === 1 ? ` ${(rates[0] ?? 0) / 2}%` : ""}</span><span>{n2(po.tax / 2)}</span></div><div className="tr"><span>SGST{rates.length === 1 ? ` ${(rates[0] ?? 0) / 2}%` : ""}</span><span>{n2(po.tax - po.tax / 2)}</span></div></>}
+          {roundOff !== 0 && <div className="tr"><span>Round off</span><span>{roundOff > 0 ? "+" : "-"}{n2(Math.abs(roundOff))}</span></div>}
           <div className="grand"><strong>Total</strong><strong data-testid="total">{rupee(po.total)}</strong></div>
         </div>
       </div>
