@@ -45,6 +45,31 @@ describe("GST invoice (S6-AT-01, BC1)", () => {
   });
 });
 
+describe("bundles on a document", () => {
+  const set = (count: number) => ({ id: "11111111-1111-4111-8111-111111111111", name: "Set 111", count, items: [{ variantId: vS, qty: 2 }, { variantId: vM, qty: 1 }] });
+  it("stay with the order, its edits and its part and final invoices, while stock moves by size", async () => {
+    const before = await stockOf(vS);
+    const q = (await post<SalesDoc>("/sales/docs", { kind: "quotation", partyId: party, lines: [line(vS, 6), line(vM, 3)], bundles: [set(3)] })).body;
+    expect(q.bundles).toMatchObject([{ name: "Set 111", count: 3 }]);
+    const ord = (await post<SalesDoc>(`/sales/docs/${q.id}/convert`, {})).body;
+    expect(ord.bundles).toMatchObject([{ count: 3 }]);
+    // An app that does not know bundles edits the order: the bundle follows the lines.
+    const ed = await api.call<SalesDoc>("PUT", `${T()}/sales/docs/${ord.id}`, { token: o.token, body: { partyId: party, lines: [line(vS, 4), line(vM, 2)] } });
+    expect(ed.body.bundles).toMatchObject([{ count: 2 }]);
+    const part = (await post<SalesDoc>(`/sales/docs/${ord.id}/convert`, { godownId: godown, lines: [{ variantId: vS, qty: 2 }, { variantId: vM, qty: 1 }] })).body;
+    expect(part.bundles).toMatchObject([{ count: 1 }]);
+    const rest = (await post<SalesDoc>(`/sales/docs/${ord.id}/convert`, { godownId: godown })).body;
+    expect(rest.bundles).toMatchObject([{ count: 1 }]);
+    expect(await stockOf(vS)).toBe(before - 4);
+  });
+  it("a draft keeps its bundles and gives them to the invoice; a bundle without its goods is left out", async () => {
+    const d = (await post("/sales/drafts", { kind: "invoice", ...inv([line(vS, 2), line(vM, 1)]), bundles: [set(1)] })).body;
+    expect(d.bundles).toMatchObject([{ count: 1 }]);
+    expect((await post<SalesDoc>(`/sales/drafts/${d.id}/confirm`, {}, o, { "idempotency-key": key() })).body.bundles).toMatchObject([{ count: 1 }]);
+    expect((await post<SalesDoc>("/sales/invoices", inv([line(vS, 1)], { bundles: [set(1)] }), o, { "idempotency-key": key() })).body.bundles).toEqual([]);
+  });
+});
+
 describe("split order (S6-AT-02, S6-TC-01, BC3)", () => {
   it("60/40 on ₹10,000: GST ₹6,000 + tax, CH ₹4,000 with no tax; stock taken once; the pair is linked", async () => {
     const before = await stockOf(vS);

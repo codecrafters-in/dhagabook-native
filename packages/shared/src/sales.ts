@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DocBundleSchema, type DocBundle } from "./doc-bundles";
 import { qtyNum } from "./qty";
 
 const uuid = z.string().uuid();
@@ -35,6 +36,8 @@ export const DocExtraSchema = z.object({
   transporterId: uuid.nullable().optional(), lrNo: z.string().trim().max(40).default(""),
   /** Kind of supply for GSTR-1 (invoices) and tax payable by the buyer on reverse charge (vendor bills). */
   supplyType: z.enum(["regular", "sez_with_tax", "sez_without_tax", "export_with_tax", "export_without_tax", "deemed_export"]).optional(), reverseCharge: z.boolean().optional(),
+  /** Bundles chosen on the document, shown as one row each. Left out on an edit = unchanged. */
+  bundles: z.array(DocBundleSchema).max(50).optional(),
 });
 export const SalesDocSchema = z.object({
   kind: z.enum(["quotation", "order"]),
@@ -116,7 +119,7 @@ export interface SalesDocPage { items: SalesDocItem[]; nextCursor: string | null
 export const SUPPLY_TYPES: Record<string, string> = { regular: "Regular sale", sez_with_tax: "SEZ, with tax", sez_without_tax: "SEZ, without tax", export_with_tax: "Export, with tax", export_without_tax: "Export, without tax (under bond)", deemed_export: "Deemed export" };
 export interface SalesDoc extends SalesDocItem, Totals {
   /** Free-text charges on the bill (freight, packing), and the TCS rate that produced the TCS in the totals. */
-  charges: Charge[]; tcsPct: number;
+  charges: Charge[]; tcsPct: number; bundles?: DocBundle[];
   taxWarning: string | null; placeOfSupply: string | null; chPercent: number | null; parentId: string | null; cancelReason: string; lines: SalesLine[];
   supplyType?: string; reverseCharge?: boolean; agentId: string | null; agentCommissionPct: number; termsDays: number | null; transporterId: string | null; transporterName: string | null; lrNo: string; vehicleNo?: string; dispatchedOn?: string | null; bales?: number; freightTerms?: string;
   irn: string; /** Signed QR text from the portal, when it was entered. */ irnQr?: string; ackNo: string; ackDate: string | null; vendorBillDate: string | null; partyGstin: string; partyAddress: string; partyCity: string; /** The customer's delivery address when it differs from the billing address (printed as SHIP TO). */ partyDelivery?: string; partyPhone: string; godownId: string | null; related: Pick<SalesDocItem, "id" | "kind" | "book" | "number" | "status" | "total">[]; credited: Record<string, number>; /** Receipts (or payments, for a bill) that settled part of this document. */ payments: { id: string; number: string; amount: number; date: string; mode: string }[] }

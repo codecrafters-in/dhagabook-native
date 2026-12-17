@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { DOC_TEMPLATE, fillDocTemplateVars, fillTemplate, templateVarProblems, GST_STATES, paperOf, r2, splitAmount, whatsappLink, whatsappNumber, type WhatsappTemplate, type Company, type DocKind, type EWayBillRow, type Prefs, type SalesDoc } from "@dhagabook/shared";
+import { DOC_TEMPLATE, fillDocTemplateVars, fillTemplate, templateVarProblems, GST_STATES, paperOf, paperRows, r2, splitAmount, whatsappLink, whatsappNumber, type WhatsappTemplate, type Company, type DocKind, type EWayBillRow, type Prefs, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, audit, sales, settings, whatsapp } from "../lib/api";
 import { Btn, Card, Chip, LinkBtn, PageHead, Sel, Input, Area, Ico, SkelBlock } from "./ds";
 import { CancelDialog } from "./cancel-dialog";
@@ -26,6 +26,7 @@ const NAME: Record<DocKind, [string, string, string]> = {
 const PAPER: Record<DocKind, string> = { invoice: "TAX INVOICE", quotation: "QUOTATION", order: "SALES ORDER", credit_note: "CREDIT NOTE", bill: "VENDOR BILL", debit_note: "DEBIT NOTE" };
 const n2 = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+const bundleText = (b: { name: string; count: number }) => `${b.name}, ${b.count} bundle${b.count > 1 ? "s" : ""}`;
 const pdfName = (d: SalesDoc) => `${d.number.replace(/[^\w.-]+/g, "-")}.pdf`;
 /** The PDF of what is drawn on this page, one page set per paper (GST, then CH on the print page). */
 const pagePdf = () => paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]);
@@ -40,7 +41,7 @@ function Receipt({ d, co }: { d: SalesDoc; co: Company | null }) {
     <div className="sl-inv rcpt-paper" style={{ gap: 6, fontSize: 12, padding: 6, border: 0 }}>
       <div style={{ textAlign: "center" }}><strong style={{ fontSize: 14 }}>{co?.legalName || ""}</strong>{co?.address ? <div>{co.address}{co.city ? `, ${co.city}` : ""}</div> : null}{co?.gstin ? <div>GSTIN {co.gstin}</div> : null}</div>
       <div style={{ borderTop: "1px dashed #000", borderBottom: "1px dashed #000", padding: "4px 0" }}>{row(d.number, fmtDay(d.date, true))}{d.partyName && !/^walk-in/i.test(d.partyName) ? <div>{d.partyName}</div> : null}</div>
-      {d.lines.map((l) => <div key={l.id}><div>{[l.name, l.colour, l.size].filter(Boolean).join(" ")}</div>{row(`${l.qty}${l.unit ? ` ${l.unit}` : ""} x ${rs2(l.rate)}${l.discPct > 0 ? ` less ${l.discPct}%` : ""}${mixed ? ` · GST ${l.taxPct}%` : ""}`, rs2(r2(l.taxable)))}</div>)}
+      {paperRows(d.lines, d.bundles).map((x) => <div key={x.key}><div>{x.bundle ? bundleText(x.bundle) : [x.line.name, x.line.colour, x.line.size].filter(Boolean).join(" ")}</div>{row(`${x.qty}${x.unit ? ` ${x.unit}` : ""} x ${rs2(x.rate)}${x.disc !== "0" ? ` less ${x.disc}%` : ""}${mixed ? ` · GST ${x.tax}%` : ""}`, rs2(r2(x.taxable)))}</div>)}
       {(d.charges ?? []).map((c, i) => <div key={`c${i}`}>{row(`${c.label}${c.sac ? ` (SAC ${c.sac})` : ""}`, rs2(c.amount))}</div>)}
       <div style={{ borderTop: "1px dashed #000", paddingTop: 4 }}>{row("Items", rs2(d.subtotal))}{d.tax > 0 && row("GST", rs2(d.tax))}{d.cess > 0 && row("Cess", rs2(d.cess))}{d.tcs > 0 && row("TCS", rs2(d.tcs))}{d.roundOff !== 0 && row("Round off", rs2(d.roundOff))}{row("TOTAL", rs2(d.total), true)}</div>
       {d.outstanding <= 0 ? <div>Paid in full{modes ? ` (${modes})` : ""}</div> : <div>{d.paid > 0 && row("Received", rs2(d.paid))}{row("Balance due", rs2(d.outstanding), true)}</div>}
@@ -85,7 +86,7 @@ function Paper({ d, co, br }: { d: SalesDoc; co: Company | null; br: Prefs["bran
       <div className="tw" tabIndex={0}>
         <table className="tb" style={{ minWidth: 520 }}>
           <thead><tr><th>Item</th><th className="hsn-c">HSN</th><th className="r">Qty{unitOf(d.lines) ? ` (${unitOf(d.lines)})` : ""}</th><th className="r">Rate</th>{disc && <th className="r">Disc</th>}{showGst && <th className="r">GST</th>}<th className="r">Amount</th></tr></thead>
-          <tbody>{d.lines.map((l) => <tr key={l.id}><td>{[l.name, [l.colour, l.size].filter(Boolean).join(" ")].filter(Boolean).join(", ")}{l.hsn && <small className="hsn-sm">HSN {l.hsn}</small>}</td><td className="hsn-c">{l.hsn}</td><td className="r">{l.qty}{!unitOf(d.lines) && l.unit ? ` ${l.unit}` : ""}</td><td className="r">{n2(l.rate)}</td>{disc && <td className="r">{l.discPct}%</td>}{showGst && <td className="r">{l.taxPct}%</td>}<td className="r">{n2(l.taxable)}</td></tr>)}</tbody>
+          <tbody>{paperRows(d.lines, d.bundles).map((x) => <tr key={x.key}><td>{x.bundle ? bundleText(x.bundle) : [x.line.name, [x.line.colour, x.line.size].filter(Boolean).join(" ")].filter(Boolean).join(", ")}{x.hsn && <small className="hsn-sm">HSN {x.hsn}</small>}</td><td className="hsn-c">{x.hsn}</td><td className="r">{x.qty}{!unitOf(d.lines) && x.unit ? ` ${x.unit}` : ""}</td><td className="r">{n2(x.rate)}</td>{disc && <td className="r">{x.disc}%</td>}{showGst && <td className="r">{x.tax}%</td>}<td className="r">{n2(x.taxable)}</td></tr>)}</tbody>
         </table>
       </div>
       {showGst && d.kind !== "quotation" && d.kind !== "order" && d.lines.some((l) => l.hsn) && (() => {

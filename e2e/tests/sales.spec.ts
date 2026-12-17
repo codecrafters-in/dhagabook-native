@@ -407,8 +407,34 @@ test("add from bundle: type how many bundles and every size gets its quantity", 
   if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/bundle-${test.info().project.name}.png` });
   await page.getByLabel("Number of Indigo set bundles").fill("3");
   await page.getByRole("button", { name: /^Add 3 bundles/ }).click();
-  await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo")).toHaveValue("6");
-  await expect(page.getByLabel("Quantity of Rayon Crepe Wine")).toHaveValue("9");
+  // One row for the bundle, no row per size.
+  const count = page.getByLabel("Bundles of Indigo set");
+  await expect(count).toHaveValue("3");
+  await expect(page.getByText("Bundle of 5 · 15")).toBeVisible();
+  await expect(page.getByLabel(/^Quantity of /)).toHaveCount(0);
+  if (process.env.SHOT_DIR) await page.locator(".sl-items").screenshot({ path: `${process.env.SHOT_DIR}/bundle-row-${test.info().project.name}.png` });
+  // Two fewer bundles take their sizes along; what is sent holds the sizes and the bundle.
+  await count.fill("2");
+  await page.getByLabel("Rate of Indigo set").fill("100");
+  await expect(page.getByTestId("totals")).toContainText("₹1,000.00");
+  await page.getByRole("button", { name: "Add from bundle" }).click();
+  await page.getByRole("button", { name: "More Indigo set" }).click();
+  await page.getByRole("button", { name: "Add 1 bundle (5)" }).click();
+  await expect(count).toHaveValue("3");
+  await page.getByRole("button", { name: "Remove Indigo set" }).click();
+  await expect(page.getByText(/^No items yet/)).toBeVisible();
+});
+
+test("a saved document and its print show the bundle as one row", async ({ page }) => {
+  await boot(page);
+  const d = full(), l = d.lines[0]!;
+  const lines = ["S", "M"].map((size, i) => ({ ...l, id: `l${i}`, variantId: `v${i}`, size, qty: 4, rate: 100, discPct: 0, taxable: 400 }));
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: { ...d, lines, bundles: [{ id: "b1", name: "Set 111", count: 2, items: [{ variantId: "v0", qty: 2 }, { variantId: "v1", qty: 2 }] }] } }));
+  await page.goto("/app/invoices/d1/print");
+  const rows = page.locator(".sl-inv .tb").first().locator("tbody tr");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Set 111, 2 bundles");
+  await expect(rows).toContainText("800.00");
 });
 
 test("choose products: a size with no stock can get stock right there", async ({ page }) => {

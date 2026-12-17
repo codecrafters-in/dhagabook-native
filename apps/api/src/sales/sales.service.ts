@@ -4,7 +4,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import { CONFIG, type AppConfig } from "../config";
 import { signImage } from "../catalog/images";
 import { z } from "zod";
-import { InvoiceSchema, BillSchema, computeTotals, fmtQty, roundQty, lineCess, lineTax, lineTaxable, r2, splitAmount, type Charge, type CalcLine, type DocKind, type DocSummary, type DraftInfo, type DraftInput, type PartyContext, type SalesDoc, type SalesDocItem, type SalesDocPage, type SalesItem } from "@dhagabook/shared";
+import { InvoiceSchema, BillSchema, computeTotals, fitBundles, type DocBundle, fmtQty, roundQty, lineCess, lineTax, lineTaxable, r2, splitAmount, type Charge, type CalcLine, type DocKind, type DocSummary, type DraftInfo, type DraftInput, type PartyContext, type SalesDoc, type SalesDocItem, type SalesDocPage, type SalesItem } from "@dhagabook/shared";
 import { parse } from "../common/zod";
 import { Db } from "../db/db.service";
 import { CompanyService } from "../settings/company.service";
@@ -22,7 +22,7 @@ interface InLine { variantId: string; qty: number; rate: number; taxPct: number;
 const chargeLines = (charges: Charge[], book: Book): CalcLine[] => charges.map((c) => ({ qty: 1, rate: c.amount, taxPct: book === "ch" ? 0 : c.taxPct, cessPct: book === "ch" ? 0 : c.cessPct }));
 type Book = "gst" | "ch";
 /** Header fields that ride along with a document (all optional so older callers keep working). */
-export interface Extra { charges?: Charge[]; tcsPct?: number; agentId?: string | null; agentCommissionPct?: number; termsDays?: number; placeOfSupply?: string | null; transporterId?: string | null; lrNo?: string; validTill?: string | null; vendorBillNo?: string; vendorBillDate?: string | null; purchaseOrderId?: string | null; supplyType?: string; reverseCharge?: boolean }
+export interface Extra { bundles?: DocBundle[]; charges?: Charge[]; tcsPct?: number; agentId?: string | null; agentCommissionPct?: number; termsDays?: number; placeOfSupply?: string | null; transporterId?: string | null; lrNo?: string; validTill?: string | null; vendorBillNo?: string; vendorBillDate?: string | null; purchaseOrderId?: string | null; supplyType?: string; reverseCharge?: boolean }
 /** Net of credit/debit notes, then payments received or made. Used by the list, the summary and the party context. */
 const NET = `(d.total - coalesce((SELECT sum(c.total) FROM sales_docs c WHERE c.parent_id = d.id AND c.kind IN ('credit_note','debit_note') AND c.status <> 'cancelled'), 0))`;
 const PAID = `coalesce((SELECT sum(a.amount) FROM payment_allocations a JOIN payments pm ON pm.id = a.payment_id WHERE a.invoice_id = d.id AND pm.status = 'confirmed'), 0)`;
@@ -106,6 +106,8 @@ export class SalesService {
       await this.db.q(`INSERT INTO sales_lines (team_id, doc_id, book, variant_id, qty, rate, tax_pct, taxable, tax, sort, disc_pct, cess_pct, cess) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
         [ctx.teamId, id, d.book, l.variantId, l.qty, l.rate, d.book === "ch" ? 0 : l.taxPct, lineTaxable(l), d.book === "ch" ? 0 : lineTax(l, d.intra), i++, l.discPct ?? 0, d.book === "ch" ? 0 : (l.cessPct ?? 0), d.book === "ch" ? 0 : lineCess(l)]);
     }
+    const bundles = fitBundles(x.bundles, d.lines);
+    if (bundles.length) await this.db.q("UPDATE sales_docs SET bundles = $2::jsonb WHERE id = $1", [id, JSON.stringify(bundles)]);
     if (charges.length || tcsPct || t.cess) await this.db.q("UPDATE sales_docs SET cess = $2, tcs_pct = $3, tcs = $4, charges = $5::jsonb WHERE id = $1", [id, t.cess, tcsPct, t.tcs, JSON.stringify(charges)]);
     return id;
   }
@@ -138,6 +140,9 @@ export class SalesService {
     await this.db.q("DELETE FROM sales_lines WHERE doc_id = $1", [id]);
     let i = 0;
     for (const l of b.lines) await this.db.q(`INSERT INTO sales_lines (team_id, doc_id, book, variant_id, qty, rate, tax_pct, taxable, tax, sort, disc_pct, cess_pct, cess) VALUES ($1,$2,'gst',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [ctx.teamId, id, l.variantId, l.qty, l.rate, l.taxPct, lineTaxable(l), lineTax(l, intra), i++, l.discPct ?? 0, l.cessPct ?? 0, lineCess(l)]);
+    // An app that does not send bundles leaves them as they are, less what the new lines no longer hold.
+    const bundles = b.bundles ?? (await this.db.one<{ bundles: DocBundle[] }>("SELECT bundles FROM sales_docs WHERE id = $1", [id]))!.bundles;
+    await this.db.q("UPDATE sales_docs SET bundles = $2::jsonb WHERE id = $1", [id, JSON.stringify(fitBundles(bundles, b.lines))]);
     return this.get(id, ctx);
   }
 
@@ -269,11 +274,11 @@ export class SalesService {
       const seen = await this.db.one<{ id: string }>("SELECT id FROM sales_docs WHERE idem_key = $1", [key]);
       if (seen) return this.get(seen.id, ctx);
     }
-    const d = await this.db.one<{ kind: DocKind; status: string; party_id: string; note: string; ch_percent: number; agent_id: string | null; agent_commission_pct: number; terms_days: number | null; transporter_id: string | null; lr_no: string; place: string | null }>(
-      "SELECT kind, status, party_id, note, ch_percent::float8, agent_id, agent_commission_pct::float8, terms_days, transporter_id, lr_no, place_of_supply AS place FROM sales_docs WHERE id = $1 FOR UPDATE", [id]);
+    const d = await this.db.one<{ kind: DocKind; status: string; party_id: string; note: string; ch_percent: number; agent_id: string | null; agent_commission_pct: number; terms_days: number | null; transporter_id: string | null; lr_no: string; place: string | null; bundles: DocBundle[] }>(
+      "SELECT kind, status, party_id, note, ch_percent::float8, agent_id, agent_commission_pct::float8, terms_days, transporter_id, lr_no, place_of_supply AS place, bundles FROM sales_docs WHERE id = $1 FOR UPDATE", [id]);
     if (!d) throw new NotFoundException();
     const lines = await this.db.q<InLine>(`SELECT variant_id AS "variantId", qty::float8 AS qty, rate::float8 AS rate, tax_pct::float8 AS "taxPct", disc_pct::float8 AS "discPct" FROM sales_lines WHERE doc_id = $1 ORDER BY sort`, [id]);
-    const x: Extra = { agentId: d.agent_id, agentCommissionPct: d.agent_id ? d.agent_commission_pct : undefined, termsDays: d.terms_days ?? undefined, transporterId: d.transporter_id, lrNo: d.lr_no, placeOfSupply: d.place };
+    const x: Extra = { agentId: d.agent_id, agentCommissionPct: d.agent_id ? d.agent_commission_pct : undefined, termsDays: d.terms_days ?? undefined, transporterId: d.transporter_id, lrNo: d.lr_no, placeOfSupply: d.place, bundles: d.bundles };
     if (d.kind === "quotation" && d.status === "draft") {
       const party = await this.party(d.party_id);
       const { intra, place } = await this.intra(party, d.place);
@@ -574,8 +579,8 @@ export class SalesService {
   }
 
   async get(id: string, ctx?: Ctx): Promise<SalesDoc> {
-    const d = await this.db.one<SalesDocItem & { cess: number; tcs: number; tcsPct: number; charges: Charge[]; subtotal: number; cgst: number; sgst: number; igst: number; roundOff: number; placeOfSupply: string | null; chPercent: number; parentId: string | null; cancelReason: string; agentId: string | null; agentCommissionPct: number; termsDays: number | null; transporterId: string | null; transporterName: string | null; lrNo: string; vendorBillDate: string | null; partyGstin: string; partyAddress: string; partyCity: string; partyPhone: string; partyDelivery: string; godownId: string | null }>(
-      `SELECT ${SEL}, d.subtotal::float8, d.cgst::float8, d.sgst::float8, d.igst::float8, d.cess::float8, d.tcs::float8, d.tcs_pct::float8 AS "tcsPct", d.charges, d.round_off::float8 AS "roundOff", d.place_of_supply AS "placeOfSupply",
+    const d = await this.db.one<SalesDocItem & { cess: number; tcs: number; tcsPct: number; charges: Charge[]; bundles: DocBundle[]; subtotal: number; cgst: number; sgst: number; igst: number; roundOff: number; placeOfSupply: string | null; chPercent: number; parentId: string | null; cancelReason: string; agentId: string | null; agentCommissionPct: number; termsDays: number | null; transporterId: string | null; transporterName: string | null; lrNo: string; vendorBillDate: string | null; partyGstin: string; partyAddress: string; partyCity: string; partyPhone: string; partyDelivery: string; godownId: string | null }>(
+      `SELECT ${SEL}, d.subtotal::float8, d.cgst::float8, d.sgst::float8, d.igst::float8, d.cess::float8, d.tcs::float8, d.tcs_pct::float8 AS "tcsPct", d.charges, d.bundles, d.round_off::float8 AS "roundOff", d.place_of_supply AS "placeOfSupply",
               d.ch_percent::float8 AS "chPercent", d.parent_id AS "parentId", d.cancel_reason AS "cancelReason", d.agent_id AS "agentId", d.agent_commission_pct::float8 AS "agentCommissionPct", d.terms_days AS "termsDays",
               d.transporter_id AS "transporterId", tr.name AS "transporterName", d.lr_no AS "lrNo", d.vehicle_no AS "vehicleNo", d.bales::int AS bales, d.freight_terms AS "freightTerms", to_char(d.dispatched_on, 'YYYY-MM-DD') AS "dispatchedOn", to_char(d.vendor_bill_date, 'YYYY-MM-DD') AS "vendorBillDate",
               p.gstin AS "partyGstin", p.address AS "partyAddress", p.city AS "partyCity", p.phone AS "partyPhone", CASE WHEN p.delivery_address <> '' AND p.delivery_address <> concat_ws(', ', nullif(p.address, ''), nullif(p.city, '')) THEN p.delivery_address ELSE '' END AS "partyDelivery", d.godown_id AS "godownId"

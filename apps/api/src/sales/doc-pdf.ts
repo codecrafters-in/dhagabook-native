@@ -1,5 +1,5 @@
 import { jsPDF } from "jspdf";
-import type { Company, SalesDoc } from "@dhagabook/shared";
+import { paperRows, type Company, type SalesDoc } from "@dhagabook/shared";
 
 const TITLE: Record<string, string> = { invoice: "TAX INVOICE", bill: "PURCHASE BILL", quotation: "QUOTATION", order: "SALES ORDER", credit_note: "CREDIT NOTE", debit_note: "DEBIT NOTE" };
 const money = (n: number): string => `Rs. ${new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)}`;
@@ -73,14 +73,15 @@ export function docPdf(d: SalesDoc, co: Company): Buffer {
 
   // Items.
   head();
-  d.lines.forEach((l, i) => {
-    const label = [l.name || l.label, [l.colour, l.size].filter(Boolean).join(" "), l.designNo].filter(Boolean).join(" - ");
+  paperRows(d.lines, d.bundles).forEach((x, i) => {
+    const l = x.line;
+    const label = x.bundle ? `${x.bundle.name} - ${x.bundle.count} bundle${x.bundle.count > 1 ? "s" : ""}` : [l.name || l.label, [l.colour, l.size].filter(Boolean).join(" "), l.designNo].filter(Boolean).join(" - ");
     const rows = wrap(label, 74);
     room(rows.length * 4 + 3);
     text(String(i + 1), cols.n, 8.5); rows.forEach((r, k) => { const keep = y; y += k * 4; text(r, cols.item, 8.5); y = keep; });
-    text(l.hsn || "", cols.hsn, 8.5); text(`${qty(l.qty)}${l.unit ? ` ${l.unit}` : ""}`, cols.qty, 8.5, { align: "right" });
-    text(qty(l.rate), cols.rate, 8.5, { align: "right" }); text(l.discPct ? String(l.discPct) : "", cols.disc, 8.5, { align: "right" });
-    text(String(l.taxPct), cols.tax, 8.5, { align: "right" }); text(qty(l.taxable), cols.amt, 8.5, { align: "right" });
+    text(x.hsn, cols.hsn, 8.5); text(`${qty(x.qty)}${x.unit ? ` ${x.unit}` : ""}`, cols.qty, 8.5, { align: "right" });
+    text(qty(x.rate), cols.rate, 8.5, { align: "right" }); text(x.disc === "0" ? "" : x.disc, cols.disc, 8.5, { align: "right" });
+    text(x.tax, cols.tax, 8.5, { align: "right" }); text(qty(x.taxable), cols.amt, 8.5, { align: "right" });
     y += rows.length * 4 + 1.5;
   });
   rule(); y += 5;

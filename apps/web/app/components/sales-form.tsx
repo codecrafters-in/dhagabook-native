@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { GST_STATES, SUPPLY_TYPES, bundlePart, computeTotals, r2, splitAmount, stateOfGstin, type BundleInfo, type PartyContext, type PartyListItem, type PurchaseOrderItem, type SalesDoc, type SalesItem } from "@dhagabook/shared";
+import { GST_STATES, SUPPLY_TYPES, bundledQty, bundlePart, computeTotals, fitBundles, r2, roundQty, type DocBundle, splitAmount, stateOfGstin, type BundleInfo, type PartyContext, type PartyListItem, type PurchaseOrderItem, type SalesDoc, type SalesItem } from "@dhagabook/shared";
 import { ApiError, api, catalog, parties, payments, sales, settings, stock } from "../lib/api";
 import { Area, Btn, Card, Chip, Ico, Input, PageHead, Sel, Tbl, SkelBlock } from "./ds";
 import { PartyPicker } from "./party-picker";
@@ -46,6 +46,9 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const [ctx, setCtx] = useState<PartyContext | null>(null);
   const [archivedAgent, setArchivedAgent] = useState<string | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
+  // Bundles show as one row each; their goods stay in `lines` by size, for stock and GST. A bundle whose goods were lowered elsewhere follows by itself.
+  const [rawPacks, setPacks] = useState<DocBundle[]>([]);
+  const packs = useMemo(() => fitBundles(rawPacks, lines), [rawPacks, lines]), packed = useMemo(() => bundledQty(packs), [packs]);
   useLeaveGuard(lines.length > 0);
   const [date, setDate] = useState(today);
   const [more, setMore] = useState(false);
@@ -103,12 +106,12 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
           const d = await sales.drafts.get(s.team.id, dk, draftId);
           setDate(d.date ?? today); setNote(d.note); setAgentId(d.agentId ?? ""); setTerms(String(d.termsDays ?? 0)); setPlace(d.placeOfSupply ?? ""); setTransporter(d.transporterId ?? ""); setLr(d.lrNo);
           setGodown(d.godownId ?? ""); setVbn(d.vendorBillNo); setCh(d.chPercent); setChBook(d.book === "ch");
-          setLines(await hydrate(d.lines));
+          setLines(await hydrate(d.lines)); setPacks(d.bundles ?? []);
           await pickParty({ id: d.partyId, name: d.partyName }, true);
           if (d.termsDays != null) setDueDate(addDays(d.date ?? today, d.termsDays));
         } else if (fromId || editId) {
           const d = await (kind === "bill" ? sales.getBill : sales.get)(s.team.id, (fromId ?? editId)!);
-          setNote(d.note); setLines(d.lines.map(fromDoc)); setAgentId(d.agentId ?? ""); setTerms(String(d.termsDays ?? 0)); setPlace(d.placeOfSupply ?? ""); setTransporter(d.transporterId ?? ""); setLr(d.lrNo);
+          setNote(d.note); setLines(d.lines.map(fromDoc)); setPacks(d.bundles ?? []); setAgentId(d.agentId ?? ""); setTerms(String(d.termsDays ?? 0)); setPlace(d.placeOfSupply ?? ""); setTransporter(d.transporterId ?? ""); setLr(d.lrNo);
           if (editId) { setOwnNo(d.number); setDate(d.date); if (d.validTill) setValidTill(d.validTill); setCh(d.chPercent ?? 0); }
           await pickParty({ id: d.partyId, name: d.partyName }, true);
         }
@@ -121,9 +124,9 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   useEffect(() => {
     if (!fresh) { restored.current = true; return; }
     try {
-      const raw = sessionStorage.getItem(stash), v = raw ? JSON.parse(raw) as { party: Pick<PartyListItem, "id" | "name"> | null; lines: Line[]; note: string; transporterId: string; lrNo: string; vendorBillNo: string } : null;
+      const raw = sessionStorage.getItem(stash), v = raw ? JSON.parse(raw) as { party: Pick<PartyListItem, "id" | "name"> | null; lines: Line[]; packs?: DocBundle[]; note: string; transporterId: string; lrNo: string; vendorBillNo: string } : null;
       if (v && !new URLSearchParams(window.location.search).get("partyId")) {
-        if (v.lines?.length) setLines(v.lines);
+        if (v.lines?.length) { setLines(v.lines); setPacks(v.packs ?? []); }
         setNote(v.note ?? ""); setTransporter(v.transporterId ?? ""); setLr(v.lrNo ?? ""); setVbn(v.vendorBillNo ?? "");
         if (v.party) void pickParty(v.party);
       }
@@ -132,8 +135,8 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   }, []);
   useEffect(() => {
     if (!fresh || !restored.current) return;
-    try { if (party || lines.length) sessionStorage.setItem(stash, JSON.stringify({ party, lines, note, transporterId, lrNo, vendorBillNo })); else sessionStorage.removeItem(stash); } catch { /* storage full or blocked */ }
-  }, [fresh, stash, party, lines, note, transporterId, lrNo, vendorBillNo]);
+    try { if (party || lines.length) sessionStorage.setItem(stash, JSON.stringify({ party, lines, packs, note, transporterId, lrNo, vendorBillNo })); else sessionStorage.removeItem(stash); } catch { /* storage full or blocked */ }
+  }, [fresh, stash, party, lines, packs, note, transporterId, lrNo, vendorBillNo]);
 
   // Opened from a customer or vendor page (?partyId=): that party is already chosen, with his agent, terms and place of supply.
   useEffect(() => {
@@ -162,7 +165,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
     if (!id) return;
     const po = await api<{ lines: { variantId: string; qty: number; billedQty: number; rate: number; taxPct: number }[]; godownId: string | null }>(`/teams/${s.team.id}/purchase/orders/${id}`, { auth: true });
     const rest = po.lines.filter((l) => l.qty > l.billedQty).map((l) => ({ variantId: l.variantId, qty: l.qty - l.billedQty, rate: l.rate, discPct: 0, taxPct: l.taxPct }));
-    setLines(await hydrate(rest)); if (po.godownId) setGodown(po.godownId);
+    setLines(await hydrate(rest)); setPacks([]); if (po.godownId) setGodown(po.godownId);
   };
 
   // Agent commission rate for the hint (the customer's own agent comes with the context).
@@ -176,18 +179,30 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const patch = (id: string, p: Partial<Line>) => setLines((l) => l.map((x) => (x.variantId === id ? { ...x, ...p } : x)));
   /** Everything is looked up first and added in one go, so a failed lookup leaves the document as it was. */
   const addBundles = async (picked: { b: BundleInfo; n: number }[]) => {
-    const found: { item: SalesItem; qty: number }[] = [];
+    const found: { item: SalesItem; qty: number }[] = [], made: DocBundle[] = [];
     for (const { b, n } of picked) {
       const p = await catalog.get(s.team.id, b.productId);
       const items = await sales.items(s.team.id, p.designNo, party?.id, undefined, isBill);
       for (const it of b.items) {
         const v = p.variants.find((x) => x.sizeId === it.sizeId && (x.colourId ?? null) === (it.colourId ?? null));
         const f = v && items.find((x) => x.variantId === v.id);
-        if (f) found.push({ item: f, qty: it.qty * n });
+        // A bundle goes on the document whole or not at all, so its row never stands for fewer goods than its name says.
+        if (!f) throw new Error(`${bundlePart(b, it)} of ${b.name} is not for sale any more. Change the bundle under Inventory, Bundles.`);
+        found.push({ item: f, qty: it.qty * n });
       }
+      made.push({ id: b.id, name: b.name, count: n, items: found.slice(-b.items.length).map((x) => ({ variantId: x.item.variantId, qty: roundQty(x.qty / n) })) });
     }
     setLines((l) => found.reduce((a, f) => (a.some((x) => x.variantId === f.item.variantId) ? a.map((x) => (x.variantId === f.item.variantId ? { ...x, qty: x.qty + f.qty } : x)) : [...a, { ...fromItem(f.item), qty: f.qty }]), l));
+    // The same bundle again raises its count, unless the bundle itself was changed in between.
+    const same = (a: DocBundle, b: DocBundle) => a.id === b.id && JSON.stringify(a.items) === JSON.stringify(b.items);
+    setPacks(made.reduce((a, m) => (a.some((x) => same(x, m)) ? a.map((x) => (same(x, m) ? { ...x, count: x.count + m.count } : x)) : [...a, m]), packs));
     setBundles(false);
+  };
+  /** Changes how many of one bundle are on the document (0 removes it) and moves its sizes along. Loose pieces of the same sizes stay. */
+  const setPack = (i: number, count: number) => {
+    const b = packs[i]!, diff = bundledQty([{ ...b, count: 1 }]), by = count - b.count;
+    setLines((l) => l.map((x) => (diff.has(x.variantId) ? { ...x, qty: roundQty(x.qty + diff.get(x.variantId)! * by) } : x)).filter((x) => !diff.has(x.variantId) || x.qty > 0));
+    setPacks(count > 0 ? packs.map((x, k) => (k === i ? { ...x, count } : x)) : packs.filter((_, k) => k !== i));
   };
 
   const book: "gst" | "ch" = chBook ? "ch" : "gst";
@@ -219,7 +234,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const overStock = lines.filter((l) => !isBill && l.stock != null && l.qty > l.stock).length;
 
   const body = () => ({
-    partyId: party!.id, date, note, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, rate: l.rate, taxPct: book === "ch" ? 0 : tp(l), discPct: eff(l.disc), cessPct: book === "ch" ? 0 : (l.cessPct ?? 0) })),
+    partyId: party!.id, date, note, bundles: packs, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, rate: l.rate, taxPct: book === "ch" ? 0 : tp(l), discPct: eff(l.disc), cessPct: book === "ch" ? 0 : (l.cessPct ?? 0) })),
     ...(kind === "invoice" || isBill ? { charges: book === "gst" ? charges.filter((c) => c.label.trim() && c.amount > 0).map((c) => ({ label: c.label.trim(), sac: c.sac.trim(), amount: c.amount, taxPct: c.taxPct })) : [], tcsPct: book === "gst" ? tcsPct : 0 } : {}),
     ...(kind === "quotation" || kind === "order" ? { chPercent: s.team.ch ? chPercent : 0 } : { book, chPercent: book === "gst" ? chPercent : 0, godownId: godownId || undefined }),
     agentId: agentId || null, ...(agentId && agentPct != null ? { agentCommissionPct: agentPct } : {}), termsDays: isBill ? Math.max(0, Math.round((Date.parse(dueDate) - Date.parse(date)) / 86400000)) : termsDays, placeOfSupply: place || null,
@@ -273,16 +288,34 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
     <Card title="Items" className="sl-items">
       <ItemSearch partyId={party?.id} purchase={isBill} inputRef={searchRef} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onPick={(i, byKey) => { add(i); if (byKey) setFocusQty(i.variantId); }} />
       <Tbl cards min={isBill ? 520 : 560} head={head}>
-        {lines.length === 0 ? <tr><td colSpan={head.length}><p className="empty">No items yet. Press Choose products or type in the search box above.</p></td></tr> : lines.map((l) => (
+        {lines.length === 0 ? <tr><td colSpan={head.length}><p className="empty">No items yet. Press Choose products or type in the search box above.</p></td></tr> : packs.map((b, i) => {
+          const one = bundledQty([{ ...b, count: 1 }]), ls = lines.filter((l) => one.has(l.variantId)), per = [...one.values()].reduce((a, q) => a + q, 0);
+          const same = (f: (l: Line) => number) => (new Set(ls.map(f)).size === 1 ? f(ls[0]!) : null);
+          const all = (p: Partial<Line>) => setLines((l) => l.map((x) => (one.has(x.variantId) ? { ...x, ...p } : x)));
+          const box = (label: string, v: number | null, set: (n: number) => void, max?: number, cls = "r") => <input className={cls} aria-label={`${label} of ${b.name}`} type="number" inputMode="decimal" min={0} max={max} step="any" value={v ?? ""} placeholder={v == null ? "Mixed" : undefined} onChange={(e) => set(Math.min(max ?? Infinity, Math.max(0, Number(e.target.value) || 0)))} />;
+          const short = isBill ? [] : ls.filter((l) => l.stock != null && l.qty > l.stock);
+          return (
+            <tr key={`b${b.id}${i}`}>
+              <td><span className="cellp"><Thumb src={ls[0]?.thumbUrl ?? null} hex={ls[0]?.hex ?? null} name={b.name} size={40} /><span className="two"><strong>{b.name}</strong><small>Bundle of {per.toLocaleString("en-IN")} · {uq(roundQty(per * b.count))} in all</small>{short.length > 0 && <small className="err">Not enough stock: {short.map((l) => `${[l.colour, l.size].filter(Boolean).join(" ")} has ${l.stock}`).join(", ")}</small>}</span></span></td>
+              <td className="r"><QtyInput className="q" min={1} aria-label={`Bundles of ${b.name}`} value={b.count} onChange={(n) => setPack(i, Math.floor(n))} /><small className="hint">bundle{b.count > 1 ? "s" : ""}</small></td>
+              <td className="r">{box(isBill ? "Cost" : "Rate", same((l) => l.rate), (rate) => all({ rate }))}<small className="hint">per piece</small></td>
+              {!isBill && <td className="r">{box("Discount %", same((l) => l.disc), (disc) => all({ disc }), 100, "d")}</td>}
+              <td className="r">{book === "ch" ? 0 : [...new Set(ls.map((l) => tp(l)))].join(" / ")}%</td>
+              <td className="r">{book === "ch" ? "–" : box("Cess percent", same((l) => l.cessPct ?? 0), (cessPct) => all({ cessPct }), 100)}</td>
+              <td className="r">{rs2(ls.reduce((a, l) => r2(a + computeTotals([{ qty: one.get(l.variantId)! * b.count, rate: l.rate, taxPct: 0, discPct: l.disc }], { book: "ch", intra }).subtotal), 0))}</td>
+              <td><button type="button" className="xbtn" aria-label={`Remove ${b.name}`} onClick={() => setPack(i, 0)}><Ico n="close" size={16} /></button></td>
+            </tr>);
+        })}
+        {lines.map((l) => ({ ...l, inPack: packed.get(l.variantId) ?? 0 })).filter((l) => !l.inPack || l.qty > l.inPack).map((l) => (
           <tr key={l.variantId}>
             <td><span className="cellp"><Thumb src={l.thumbUrl ?? null} hex={l.hex} name={l.colour} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l)}</small>{!isBill && l.stock != null && l.qty > l.stock && <small className="err">Only {l.stock} in stock</small>}{!isBill && !!l.committed && <small className="muted">{l.committed} promised to open orders</small>}{l.stock != null && !isBill && <StockPill variantId={l.variantId} label={`${l.name} ${l.colour} ${l.size}`} stock={l.stock} onChange={(n) => patch(l.variantId, { stock: n })} />}</span></span></td>
-            <td className="r"><QtyInput className="q" data-q={l.variantId} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} aria-label={`Quantity of ${l.name} ${l.colour}`} value={l.qty} onChange={(qty) => patch(l.variantId, { qty })} /></td>
+            <td className="r"><QtyInput className="q" data-q={l.variantId} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} aria-label={`Quantity of ${l.name} ${l.colour}`} value={roundQty(l.qty - l.inPack)} onChange={(qty) => patch(l.variantId, { qty: roundQty(qty + l.inPack) })} /></td>
             <td className="r"><input className="r" aria-label={`${isBill ? "Cost" : "Rate"} of ${l.name} ${l.colour}`} type="number" inputMode="decimal" min={0} step="any" value={l.rate} onChange={(e) => patch(l.variantId, { rate: Math.max(0, Number(e.target.value) || 0) })} />{!isBill && l.priceSource && <small className="hint" title="The price this rate came from">{l.priceSource} price</small>}</td>
             {!isBill && <td className="r"><input className="d" aria-label={`Discount % of ${l.name} ${l.colour}`} type="number" inputMode="decimal" min={0} max={100} step="any" value={l.disc} onChange={(e) => patch(l.variantId, { disc: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} /></td>}
             <td className="r">{book === "ch" ? 0 : tp(l)}%</td>
             <td className="r">{book === "ch" ? "–" : <input className="r" aria-label={`Cess percent of ${l.name} ${l.colour}`} type="number" inputMode="decimal" min={0} max={100} step="any" value={l.cessPct ?? 0} onChange={(e) => patch(l.variantId, { cessPct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} style={{ width: 64 }} />}</td>
-            <td className="r">{rs2(computeTotals([{ qty: l.qty, rate: l.rate, taxPct: 0, discPct: l.disc }], { book: "ch", intra }).subtotal)}</td>
-            <td><button type="button" className="xbtn" aria-label={`Remove ${l.name} ${l.colour}`} onClick={() => setLines(lines.filter((x) => x.variantId !== l.variantId))}><Ico n="close" size={16} /></button></td>
+            <td className="r">{rs2(computeTotals([{ qty: roundQty(l.qty - l.inPack), rate: l.rate, taxPct: 0, discPct: l.disc }], { book: "ch", intra }).subtotal)}</td>
+            <td><button type="button" className="xbtn" aria-label={`Remove ${l.name} ${l.colour}`} onClick={() => (l.inPack ? patch(l.variantId, { qty: l.inPack }) : setLines(lines.filter((x) => x.variantId !== l.variantId)))}><Ico n="close" size={16} /></button></td>
           </tr>))}
       </Tbl>
       <ScanBar partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onFound={add} />
@@ -462,7 +495,7 @@ function BundleDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (picked:
   const picked = (list ?? []).map((b) => ({ b, n: count[b.id] ?? 0 })).filter((x) => x.n > 0);
   const n = picked.reduce((a, x) => a + x.n, 0), qty = picked.reduce((a, x) => a + x.n * per(x.b), 0);
   const set = (id: string, v: number) => setCount((c) => ({ ...c, [id]: Math.max(0, Math.floor(v)) }));
-  const add = async () => { setBusy(true); setErr(undefined); try { await onAdd(picked); } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not add the bundles."); setBusy(false); } };
+  const add = async () => { setBusy(true); setErr(undefined); try { await onAdd(picked); } catch (e) { setErr(e instanceof Error && e.message ? e.message : "Could not add the bundles."); setBusy(false); } };
   return (
     <Modal title="Add from bundle" onClose={onClose} foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} disabled={n === 0} onClick={() => void add()}>{n === 0 ? "Add bundles" : `Add ${n} bundle${n > 1 ? "s" : ""} (${qty})`}</Btn></>}>
       {err && <p className="err" role="alert">{err}</p>}

@@ -20,3 +20,4 @@ export * from "./reports";
 export * from "./commission";
 export * from "./whatsapp";
 export * from "./qty";
+export * from "./doc-bundles";
