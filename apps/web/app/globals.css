@@ -1762,7 +1762,6 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
  .ltb .fil .fpop{position:static;width:100%!important;max-width:none;margin-top:6px;box-shadow:none}
  .ltb-x{display:none}
 }
-@media screen and (max-width:700px){.pills.strip{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.pills.strip::-webkit-scrollbar{display:none}.pills.strip button{flex:none}}
 @media screen and (max-width:700px){.ep{display:none!important}}
 @media screen and (max-width:700px){.ph.v2 .ph-pri{min-height:44px;padding:0 14px;white-space:nowrap}.ph.v2 .ph-a{gap:8px}.ph.v2 .ph-t .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 @media screen and (min-width:701px){.ph-desk{display:contents}}

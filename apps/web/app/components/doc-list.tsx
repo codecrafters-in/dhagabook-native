@@ -24,8 +24,6 @@ export interface ListCfg {
 }
 
 /** The list screen every sales and purchase document shares: tiles, tabs, search, filters, table, row menu. */
-/** The sales stages, one tap apart on every sales list (and on a phone, where the menu is three taps deep). */
-const SALES_NAV = [{ kind: "quotation", label: "Quotes", href: "/app/sales-docs?type=quote" }, { kind: "order", label: "Orders", href: "/app/sales-docs?type=order" }, { kind: "invoice", label: "Invoices", href: "/app/sales-docs?type=invoice" }, { kind: "credit_note", label: "Returns", href: "/app/credit-notes" }, { kind: "pos", label: "POS", href: "/app/pos" }] as const;
 export function DocList(props: { cfg: ListCfg; renderMenu: (d: SalesDocItem, reload: () => void) => ReactNode }) { return <Suspense><DocListInner {...props} /></Suspense>; }
 
 /** What each heading sorts by, picked from the heading's own name. Only the rows already loaded are re-ordered. */
@@ -112,7 +110,6 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
       <PageHead title={cfg.title} sub={cfg.sub} primary={cfg.newHref ? { label: cfg.newLabel ?? "New", href: cfg.newHref, hidden: !cfg.canCreate } : undefined} more={exportItems(rows.length ? () => void exportCsv() : undefined)}>
         {cfg.extra}
       </PageHead>
-      {SALES_NAV.some((x) => x.kind === cfg.kind) && <div className="pills strip" role="group" aria-label="Sales documents">{SALES_NAV.map((x) => <button type="button" key={x.href} aria-pressed={x.kind === cfg.kind} onClick={() => router.push(x.href)}>{x.label}</button>)}</div>}
       {cfg.kpis}
       {cfg.tabs && <TabsBar items={cfg.tabs} value={tab} onChange={setTab} />}
       <ListToolbar search={{ value: q, onChange: setQ, placeholder: cfg.searchPh }} active={nFil} onClear={() => { setPeriod("month"); setCFrom(""); setCTo(""); setParty("all"); setAgent("all"); setStatus("all"); }}
