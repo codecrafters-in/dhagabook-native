@@ -33,13 +33,14 @@ const pagePdf = () => paperToPdf([...document.querySelectorAll<HTMLElement>(".sl
 /** The printed document: company, party, items, tax, totals. Also used on the print page. */
 /** The counter receipt (80 mm): shop, number and date, one line per item, totals, how it was paid. No A4 layout squeezed narrow. */
 function Receipt({ d, co }: { d: SalesDoc; co: Company | null }) {
+  const mixed = new Set(d.lines.map((l) => l.taxPct)).size > 1; // different GST rates on one bill: say which is which
   const modes = [...new Set((d.payments ?? []).map((p) => p.mode))].join(", ");
   const row = (a: string, b: string, bold = false) => <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontWeight: bold ? 700 : 400 }}><span>{a}</span><span>{b}</span></div>;
   return (
     <div className="sl-inv rcpt-paper" style={{ gap: 6, fontSize: 12, padding: 6, border: 0 }}>
       <div style={{ textAlign: "center" }}><strong style={{ fontSize: 14 }}>{co?.legalName || ""}</strong>{co?.address ? <div>{co.address}{co.city ? `, ${co.city}` : ""}</div> : null}{co?.gstin ? <div>GSTIN {co.gstin}</div> : null}</div>
       <div style={{ borderTop: "1px dashed #000", borderBottom: "1px dashed #000", padding: "4px 0" }}>{row(d.number, fmtDay(d.date, true))}{d.partyName && !/^walk-in/i.test(d.partyName) ? <div>{d.partyName}</div> : null}</div>
-      {d.lines.map((l) => <div key={l.id}><div>{[l.name, l.colour, l.size].filter(Boolean).join(" ")}</div>{row(`${l.qty}${l.unit ? ` ${l.unit}` : ""} x ${rs2(l.rate)}`, rs2(r2(l.taxable)))}</div>)}
+      {d.lines.map((l) => <div key={l.id}><div>{[l.name, l.colour, l.size].filter(Boolean).join(" ")}</div>{row(`${l.qty}${l.unit ? ` ${l.unit}` : ""} x ${rs2(l.rate)}${l.discPct > 0 ? ` less ${l.discPct}%` : ""}${mixed ? ` · GST ${l.taxPct}%` : ""}`, rs2(r2(l.taxable)))}</div>)}
       {(d.charges ?? []).map((c, i) => <div key={`c${i}`}>{row(`${c.label}${c.sac ? ` (SAC ${c.sac})` : ""}`, rs2(c.amount))}</div>)}
       <div style={{ borderTop: "1px dashed #000", paddingTop: 4 }}>{row("Items", rs2(d.subtotal))}{d.tax > 0 && row("GST", rs2(d.tax))}{d.cess > 0 && row("Cess", rs2(d.cess))}{d.tcs > 0 && row("TCS", rs2(d.tcs))}{d.roundOff !== 0 && row("Round off", rs2(d.roundOff))}{row("TOTAL", rs2(d.total), true)}</div>
       {d.outstanding <= 0 ? <div>Paid in full{modes ? ` (${modes})` : ""}</div> : <div>{d.paid > 0 && row("Received", rs2(d.paid))}{row("Balance due", rs2(d.outstanding), true)}</div>}

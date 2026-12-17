@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { computeTotals, roundQty, type AccountInfo, type MasterItem, type SalesItem } from "@dhagabook/shared";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { GST_SLABS, computeTotals, lineTaxable, roundQty, type AccountInfo, type MasterItem, type SalesItem } from "@dhagabook/shared";
 import { ApiError, imgSrc, parties, payments, sales, settings } from "../../lib/api";
 import { Btn, Card, Empty, Ico, PageHead, SearchBox, Swatch, SkelBlock } from "../../components/ds";
 import { useDebounced } from "../../components/use-debounced";
@@ -12,7 +12,8 @@ import { unitOf } from "../../lib/catalog";
 import { QtyInput } from "../../components/qty-input";
 import { PartyPicker } from "../../components/party-picker";
 
-interface Row { item: SalesItem; qty: number }
+/** One product on the bill. `disc` is its own discount %, `tax` the GST % chosen here instead of the product's own rate. */
+interface Row { item: SalesItem; qty: number; disc?: string; tax?: number }
 /** One card per design: the colours and sizes of Anarkali are options inside it, not separate cards. */
 interface Design { key: string; name: string; designNo: string; items: SalesItem[]; thumb: string | null; lo: number; hi: number; stock: number }
 const group = (l: SalesItem[]): Design[] => {
@@ -57,7 +58,7 @@ export default function Pos() {
     try {
       const d = await sales.drafts.get(s.team.id, "invoice", id), all = await sales.items(s.team.id, "");
       const next: Row[] = [], lost: string[] = [];
-      for (const l of d.lines) { const it = all.find((i) => i.variantId === l.variantId); if (it) next.push({ item: { ...it, rate: l.rate, taxPct: l.taxPct }, qty: l.qty }); else lost.push("a product"); }
+      for (const l of d.lines) { const it = all.find((i) => i.variantId === l.variantId); if (it) next.push({ item: { ...it, rate: l.rate }, qty: l.qty, disc: l.discPct ? String(l.discPct) : "", tax: l.taxPct }); else lost.push("a product"); }
       if (lost.length) return setErr("This held bill has products that are no longer available, so it cannot be opened here. Open it under Invoices, Draft.");
       setRows(next); setDisc(""); setOk("Held bill opened. Take payment to finish it.");
       await sales.drafts.remove(s.team.id, "invoice", id); setHeld((h) => h.filter((x) => x.id !== id));
@@ -91,9 +92,15 @@ export default function Pos() {
   const add = (i: SalesItem) => setRows((c) => (c.some((x) => x.item.variantId === i.variantId) ? c.map((x) => (x.item.variantId === i.variantId ? { ...x, qty: x.qty + 1 } : x)) : [...c, { item: i, qty: 1 }]));
   const [disc, setDisc] = useState(""), [given, setGiven] = useState("");
   const dp = Math.min(100, Math.max(0, Number(disc) || 0));
-  const lines = rows.map((x) => ({ qty: x.qty, rate: x.item.rate, taxPct: x.item.taxPct, discPct: dp }));
+  // A product's own discount comes off first, then the discount on the whole bill.
+  const eff = (x: Row) => { const d = Math.min(100, Math.max(0, Number(x.disc) || 0)); return dp > 0 ? Math.round((100 - ((100 - d) * (100 - dp)) / 100) * 100) / 100 : d; };
+  /** A product with a price slab is always taxed at the higher rate above its limit, as on the server. */
+  const slab = (x: Row) => x.item.slabLimit != null && x.item.slabPct != null && x.item.rate * (1 - eff(x) / 100) > x.item.slabLimit;
+  const tax = (x: Row) => (slab(x) ? x.item.slabPct! : x.tax ?? x.item.taxPct);
+  const setRow = (id: string, p: Partial<Row>) => setRows((r) => r.map((y) => (y.item.variantId === id ? { ...y, ...p } : y)));
+  const lines = rows.map((x) => ({ qty: x.qty, rate: x.item.rate, taxPct: tax(x), discPct: eff(x) }));
   const t = useMemo(() => computeTotals(lines, { book: "gst", intra: true }), [rows, dp]);
-  const rateTxt = [...new Set(rows.map((x) => x.item.taxPct))];
+  const rateTxt = [...new Set(lines.map((x) => x.taxPct))];
   const account = accounts.find((a) => (method === "Cash" ? a.kind === "cash" : a.kind === "bank")) ?? accounts[0];
 
   async function pay() {
@@ -101,7 +108,7 @@ export default function Pos() {
     if (!godownId) return setErr("No godown is set up. Add one in Settings.");
     setBusy(true); setErr(undefined);
     try {
-      const d = await sales.invoice(s.team.id, { partyId: walkin.id, godownId, book: "gst", note: `Counter sale, ${method}`, termsDays: 0, lines: rows.map((x, n) => ({ variantId: x.item.variantId, qty: x.qty, rate: lines[n]!.rate, taxPct: x.item.taxPct, discPct: dp })) }, key.current);
+      const d = await sales.invoice(s.team.id, { partyId: walkin.id, godownId, book: "gst", note: `Counter sale, ${method}`, termsDays: 0, lines: rows.map((x, n) => ({ variantId: x.item.variantId, qty: x.qty, rate: lines[n]!.rate, taxPct: lines[n]!.taxPct, discPct: lines[n]!.discPct })) }, key.current);
       let received = false, payErr = "";
       if (!onCredit && account && s.can("payments", "create")) {
         const part = Math.min(d.total, Math.max(0, Number(secondAmt) || 0)), acc2 = accounts.find((a) => (second === "Cash" ? a.kind === "cash" : a.kind === "bank")) ?? account;
@@ -117,7 +124,7 @@ export default function Pos() {
   }
   async function hold() {
     if (!walkin0 || !rows.length) return;
-    try { await sales.drafts.save(s.team.id, "invoice", { kind: "invoice", partyId: walkin0.id, godownId: godownId || null, note: "Held at the counter", lines: rows.map((x, n) => ({ variantId: x.item.variantId, qty: x.qty, rate: lines[n]!.rate, taxPct: x.item.taxPct, discPct: 0 })) }); setRows([]); setOk("Bill held. Open it again from Held bills on this page."); void loadHeld(walkin0.id); } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not hold the bill."); }
+    try { await sales.drafts.save(s.team.id, "invoice", { kind: "invoice", partyId: walkin0.id, godownId: godownId || null, note: "Held at the counter", lines: rows.map((x, n) => ({ variantId: x.item.variantId, qty: x.qty, rate: lines[n]!.rate, taxPct: lines[n]!.taxPct, discPct: lines[n]!.discPct })) }); setRows([]); setOk("Bill held. Open it again from Held bills on this page."); void loadHeld(walkin0.id); } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not hold the bill."); }
   }
 
   return (
@@ -148,13 +155,17 @@ export default function Pos() {
             {named && <label className="chk"><input type="checkbox" checked={onCredit} onChange={(e) => setOnCredit(e.target.checked)} />Pay later (put it on {named.name}'s account)</label>}
             {named && <Btn kind="ghost" onClick={() => { setNamed(null); setOnCredit(false); }}>Back to walk-in customer</Btn>}
             <div className="tw"><table className="tb" style={{ minWidth: 0 }}><thead><tr><th>Item</th><th className="r">Qty</th><th className="r">Amount</th><th /></tr></thead><tbody>
-              {rows.length === 0 ? <tr><td colSpan={4}><Empty>Tap a product to add it.</Empty></td></tr> : rows.map((x) => (
-                <tr key={x.item.variantId}><td>{x.item.name}<br /><small className="muted">{x.item.colour}</small></td>
-                  <td className="r"><QtyInput aria-label={`Quantity of ${x.item.name} ${x.item.colour}`} value={x.qty} style={{ width: 72, minHeight: 36, textAlign: "end" }} onChange={(qty) => setRows((r) => r.map((y) => (y.item.variantId === x.item.variantId ? { ...y, qty } : y)))} /></td>
-                  <td className="r">{rs2(x.qty * x.item.rate)}</td><td><button type="button" className="iconbtn" aria-label={`Remove ${x.item.name} ${x.item.colour}`} onClick={() => setRows(rows.filter((y) => y !== x))}><Ico n="close" size={16} /></button></td></tr>))}
+              {rows.length === 0 ? <tr><td colSpan={4}><Empty>Tap a product to add it.</Empty></td></tr> : rows.map((x, n) => { const nm = `${x.item.name} ${x.item.colour}`; return (<Fragment key={x.item.variantId}>
+                <tr className="pos-it"><td>{x.item.name}<br /><small className="muted">{x.item.colour}</small></td>
+                  <td className="r"><QtyInput aria-label={`Quantity of ${x.item.name} ${x.item.colour}`} value={x.qty} style={{ width: 72, minHeight: 36, textAlign: "end" }} onChange={(qty) => setRow(x.item.variantId, { qty })} /></td>
+                  <td className="r">{rs2(lineTaxable(lines[n]!))}{lines[n]!.discPct > 0 && <><br /><s className="muted" style={{ fontSize: 12 }}>{rs2(x.qty * x.item.rate)}</s></>}</td><td><button type="button" className="iconbtn" aria-label={`Remove ${x.item.name} ${x.item.colour}`} onClick={() => setRows(rows.filter((y) => y !== x))}><Ico n="close" size={16} /></button></td></tr>
+                <tr className="pos-adj"><td colSpan={4}><div>
+                  <label>Discount %<input type="number" inputMode="decimal" min={0} max={100} step="any" placeholder="0" aria-label={`Discount % of ${nm}`} value={x.disc ?? ""} onChange={(e) => setRow(x.item.variantId, { disc: Number(e.target.value) > 100 ? "100" : e.target.value })} /></label>
+                  <label>GST<select aria-label={`GST % of ${nm}`} value={tax(x)} disabled={slab(x)} title={slab(x) ? "Set by the price limit on this product" : undefined} onChange={(e) => setRow(x.item.variantId, { tax: Number(e.target.value) })}>{[...new Set([...GST_SLABS, tax(x)])].sort((a, b) => a - b).map((g) => <option key={g} value={g}>{g}%</option>)}</select></label>
+                </div></td></tr></Fragment>); })}
             </tbody></table></div>
             <div className="sl-rows"><div className="tr"><span>Items (before GST)</span><strong>{rs2(t.subtotal)}</strong></div><div className="tr"><span>GST {rateTxt.length === 1 ? `${rateTxt[0]}% ` : ""}added on top</span><strong>{rs2(t.tax)}</strong></div><div className="tr"><strong>To pay</strong><strong data-testid="total" style={{ fontSize: 24 }}>{rs(t.total)}</strong></div></div>
-            <label className="fld">Discount %<span className="box"><input type="number" inputMode="decimal" min={0} max={100} step="any" value={disc} aria-label="Discount percent" placeholder="0" onChange={(e) => setDisc(e.target.value)} /></span></label>
+            <label className="fld">Discount on the whole bill %<span className="box"><input type="number" inputMode="decimal" min={0} max={100} step="any" value={disc} aria-label="Discount percent" placeholder="0" onChange={(e) => setDisc(e.target.value)} /></span></label>
             <div className="sl-pay" role="group" aria-label="Payment method">{(["Cash", "UPI", "Card"] as Method[]).map((m) => <button type="button" key={m} className={`btn ${method === m ? "primary" : "secondary"}`} aria-pressed={method === m} onClick={() => setMethod(m)}>{m}</button>)}</div>
             {method === "Cash" && rows.length > 0 && <>
               <label className="fld">Cash given<span className="box"><input type="number" inputMode="decimal" min={0} step="any" value={given} aria-label="Cash given" placeholder={String(t.total)} onChange={(e) => setGiven(e.target.value)} /></span></label>
@@ -167,7 +178,7 @@ export default function Pos() {
         </Card></div>
       </div>
       {rows.length > 0 && <div className="pos-bar" role="region" aria-label="Bill total"><span><b>{rows.length} {rows.length === 1 ? "item" : "items"}</b><small>{rs2(t.total)} to pay</small></span><Btn onClick={() => document.getElementById("pos-bill")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Review and pay</Btn></div>}
-      {pick && <OptionPicker d={pick} have={rows} onClose={() => setPick(null)} onApply={(chosen) => { try { if (chosen[0]) localStorage.setItem(lastKey(pick), chosen[chosen.length - 1]!.item.variantId); } catch { /* ignore */ } setRows((cur) => { const rest = cur.filter((x) => !pick.items.some((i) => i.variantId === x.item.variantId)); return [...rest, ...chosen]; }); setPick(null); }} />}
+      {pick && <OptionPicker d={pick} have={rows} onClose={() => setPick(null)} onApply={(chosen) => { try { if (chosen[0]) localStorage.setItem(lastKey(pick), chosen[chosen.length - 1]!.item.variantId); } catch { /* ignore */ } setRows((cur) => { const rest = cur.filter((x) => !pick.items.some((i) => i.variantId === x.item.variantId)); return [...rest, ...chosen.map((x) => { const was = cur.find((y) => y.item.variantId === x.item.variantId); return was ? { ...was, qty: x.qty } : x; })]; }); setPick(null); }} />}
     </>
   );
 }

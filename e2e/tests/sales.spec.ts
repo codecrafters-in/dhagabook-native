@@ -287,7 +287,7 @@ test("point of sale: a design with options is one card, and its colours are pick
   await expect(dlg.getByRole("listitem")).toHaveCount(3);
   await expect(dlg.getByRole("button", { name: /Add .* to bill/ })).toBeDisabled();
   await shot(page, "POS-Options");
-  await dlg.getByLabel("Metres of Red S").fill("3");
+  await dlg.getByLabel("Quantity of Red S").fill("3");
   await dlg.getByRole("button", { name: "More Blue S" }).click();
   await dlg.getByRole("button", { name: "More Blue S" }).click();
   await dlg.getByRole("button", { name: "Add 2 options to bill" }).click();
@@ -298,8 +298,14 @@ test("point of sale: a design with options is one card, and its colours are pick
   await page.getByRole("button", { name: "Add Cotton Kurti Cream" }).click();
   await expect(page.getByLabel("Quantity of Cotton Kurti Cream")).toHaveValue("1");
   // Opening the picker again shows what is already on the bill.
-  await page.getByRole("button", { name: /Choose options for Anarkali/ }).click();
-  await expect(page.getByRole("dialog", { name: "Anarkali" }).getByLabel("Metres of Red S")).toHaveValue("3");
+  await page.getByLabel("Discount % of Anarkali Red").fill("5");
+  await page.getByRole("button", { name: "Choose options", exact: true }).click();
+  await expect(dlg.getByLabel("Quantity of Red S")).toHaveValue("3");
+  // Changing the quantity there keeps the discount given on the bill.
+  await dlg.getByLabel("Quantity of Red S").fill("4");
+  await dlg.getByRole("button", { name: "Add 2 options to bill" }).click();
+  await expect(page.getByLabel("Quantity of Anarkali Red")).toHaveValue("4");
+  await expect(page.getByLabel("Discount % of Anarkali Red")).toHaveValue("5");
 });
 
 test("order page: invoice and deliver in one click, then receive payment, without leaving the page", async ({ page }) => {
@@ -675,4 +681,33 @@ test("counter receipt: the page is 80 mm wide and as long as the receipt, so it 
   const h = (await page.locator(".rcpt-paper").boundingBox())!.height;
   expect(h + 22).toBeLessThanOrEqual(paper); // 22 px: the 3 mm margins
   expect(paper - h).toBeLessThan(60);
+});
+
+test("point of sale: each product has its own discount and GST rate, and the whole-bill discount comes on top", async ({ page }) => {
+  await boot(page);
+  let inv: { lines: object[] } | null = null;
+  await page.route("**/teams/t1/parties/search*", (r) => r.fulfill({ json: [{ ...customer, id: "w1", name: "Walk-in customer", gstin: "" }] }));
+  await page.route("**/teams/t1/accounts", (r) => r.fulfill({ json: [] }));
+  await page.route("**/teams/t1/sales/invoices", (r) => { inv = r.request().postDataJSON(); return r.fulfill({ status: 201, json: full() }); });
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
+  await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [{ ...items[0], rate: 1000 }, { ...items[1], rate: 500 }, { ...items[1], variantId: "v3", designNo: "SL-1", name: "Silk Saree", colour: "Gold", rate: 3000, slabLimit: 2500, slabPct: 18 }] }));
+  await page.goto("/app/pos");
+  await page.getByRole("button", { name: "Add Cotton Poplin Dobby Indigo" }).click();
+  await page.getByRole("button", { name: "Add Rayon Crepe Wine" }).click();
+  await page.getByLabel("Discount % of Cotton Poplin Dobby Indigo").fill("10");
+  await page.getByLabel("GST % of Rayon Crepe Wine").selectOption("12");
+  // 1000 less 10% = 900 + 5% = 945; 500 + 12% = 560
+  await expect(page.getByTestId("total")).toHaveText("₹1,505");
+  await page.getByLabel("Discount percent").fill("10");
+  // 810 + 40.50 + 450 + 54 = 1354.50, rounded
+  await expect(page.getByTestId("total")).toHaveText("₹1,355");
+  await page.getByRole("button", { name: "Add Silk Saree Gold" }).click();
+  await expect(page.getByLabel("GST % of Silk Saree Gold")).toHaveValue("18");
+  await expect(page.getByLabel("GST % of Silk Saree Gold")).toBeDisabled();
+  await page.getByLabel("Discount % of Silk Saree Gold").fill("20"); // now 2,160 a piece, under the limit
+  await expect(page.getByLabel("GST % of Silk Saree Gold")).toHaveValue("5");
+  if (process.env.SHOT_DIR) await page.locator("#pos-bill").screenshot({ path: `${process.env.SHOT_DIR}/pos-${test.info().project.name}.png` });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
+  await page.getByRole("button", { name: /^Take payment/ }).click();
+  await expect.poll(() => inv?.lines).toMatchObject([{ variantId: "v1", rate: 1000, taxPct: 5, discPct: 19 }, { variantId: "v2", taxPct: 12, discPct: 10 }, { variantId: "v3", taxPct: 5, discPct: 28 }]);
 });
