@@ -21,7 +21,7 @@ function PaymentModal({ kind, presetParty, onClose, onDone, onRefresh }: { kind:
   const [party, setParty] = useState<PartyListItem | null>(null), [book, setBook] = useState<"gst" | "ch">("gst");
   const [accounts, setAccounts] = useState<AccountBalance[]>([]), [accountId, setAccount] = useState("");
   const [amount, setAmount] = useState(""), [mode, setMode] = useState<string>(() => remembered(s.team.id, kind) ?? "cash"), [date, setDate] = useState(today()), [ref, setRef] = useState("");
-  const [ded, setDed] = useState(false), [deduction, setDeduction] = useState(""), [dkind, setDkind] = useState("kasar");
+  const [roundUp, setRoundUp] = useState(false), [ded, setDed] = useState(false), [deduction, setDeduction] = useState(""), [dkind, setDkind] = useState("kasar");
   const [bills, setBills] = useState<OpenBill[]>([]), [loadingBills, setLoadingBills] = useState(false), typed = useRef(false), modeSet = useRef(!!remembered(s.team.id, kind));
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false), [okAdvance, setOkAdvance] = useState(false);
   const key = useRef(crypto.randomUUID()), [again, setAgain] = useState(0), [saved, setSaved] = useState<string>();
@@ -40,7 +40,9 @@ function PaymentModal({ kind, presetParty, onClose, onDone, onRefresh }: { kind:
   const owes = r2(bills.reduce((a, b) => a + b.outstanding, 0));
   // The amount starts as what the party owes (the oldest bill is settled first); typing replaces it.
   useEffect(() => { if (party && !loadingBills && !typed.current) setAmount(owes > 0 ? String(owes) : ""); }, [party, loadingBills, owes]);
-  const settle = r2((Number(amount) || 0) + (ded ? Number(deduction) || 0 : 0));
+  // Round off: paise in the amount are rounded up to the next rupee; the few paise extra stay with the party as advance.
+  const typedAmt = Number(amount) || 0, hasPaise = typedAmt > 0 && r2(typedAmt % 1) > 0, amt = roundUp && hasPaise ? Math.ceil(typedAmt) : typedAmt, roundExtra = r2(amt - typedAmt);
+  const settle = r2(amt + (ded ? Number(deduction) || 0 : 0));
   const plan = useMemo(() => { let left = settle; const rows = bills.map((b) => { const a = Math.min(left, b.outstanding); left = r2(left - a); return { ...b, pay: r2(a) }; }); return { rows, advance: left > 0 ? left : 0 }; }, [bills, settle]);
   // A message about the last Save goes away as soon as the person changes what it was about.
   useEffect(() => { setError(undefined); }, [party, amount, date, deduction, okAdvance, accountId]);
@@ -48,12 +50,12 @@ function PaymentModal({ kind, presetParty, onClose, onDone, onRefresh }: { kind:
   async function save(more = false) {
     if (!party) return setError(`Choose ${receipt ? "a customer" : "a vendor"}`);
     if (settle <= 0) return setError("Enter an amount");
-    if (plan.advance > 0 && owes > 0 && !okAdvance) return setError(`This is ${rs(plan.advance)} more than ${receipt ? "the customer owes" : "you owe"}. Tick the box to keep the extra as an advance, or lower the amount.`);
+    if (plan.advance > 0 && owes > 0 && !okAdvance && !(roundExtra > 0 && plan.advance <= roundExtra)) return setError(`This is ${rs(plan.advance)} more than ${receipt ? "the customer owes" : "you owe"}. Tick the box to keep the extra as an advance, or lower the amount.`);
     setBusy(true); setError(undefined);
     try {
       try { localStorage.setItem(modeKey(s.team.id, kind), mode); } catch { /* private mode: nothing to remember */ }
-      await payments.create(s.team.id, { kind, partyId: party.id, accountId, book, mode, reference: ref, amount: Number(amount) || 0, deduction: ded ? Number(deduction) || 0 : 0, deductionKind: ded && Number(deduction) > 0 ? dkind : undefined, date, note: "" }, key.current);
-      if (more) { setSaved(`${rs(Number(amount) || 0)} saved for ${party.name}. Add the next one.`); key.current = crypto.randomUUID(); typed.current = false; setAmount(""); setRef(""); setDeduction(""); setDed(false); setOkAdvance(false); setAgain((n) => n + 1); setBusy(false); onRefresh?.(); return; }
+      await payments.create(s.team.id, { kind, partyId: party.id, accountId, book, mode, reference: ref, amount: amt, deduction: ded ? Number(deduction) || 0 : 0, deductionKind: ded && Number(deduction) > 0 ? dkind : undefined, date, note: "" }, key.current);
+      if (more) { setSaved(`${rs(amt)} saved for ${party.name}. Add the next one.`); key.current = crypto.randomUUID(); typed.current = false; setAmount(""); setRef(""); setDeduction(""); setDed(false); setRoundUp(false); setOkAdvance(false); setAgain((n) => n + 1); setBusy(false); onRefresh?.(); return; }
       onDone();
     } catch (x) { setError(x instanceof ApiError ? x.message : "Could not reach the server. Press Save again: it will not record the payment twice."); setBusy(false); }
   }
@@ -70,6 +72,7 @@ function PaymentModal({ kind, presetParty, onClose, onDone, onRefresh }: { kind:
         <Input label="Reference" value={ref} maxLength={60} onChange={(e) => setRef(e.target.value)} placeholder={mode === "cheque" ? "Cheque number" : "UTR 4021XXXXXXXX"} />
         <Sel label={receipt ? "Deposit to" : "Pay from"} value={accountId} onChange={(e) => setAccount(e.target.value)}>{mine.map((a) => <option key={a.id} value={a.id}>{acc(a)}</option>)}</Sel>
       </div>
+      {hasPaise && <label className="chk"><input type="checkbox" checked={roundUp} onChange={(e) => setRoundUp(e.target.checked)} />Round off: take {rs(Math.ceil(typedAmt))} instead of {rs(typedAmt)}{roundUp && roundExtra > 0 ? ` (${rs(roundExtra)} extra is kept as advance)` : ""}</label>}
       <label className="chk"><input type="checkbox" checked={ded} onChange={(e) => setDed(e.target.checked)} />Add a deduction (kasar, vatav or discount)</label>
       {ded && <div className="fgrid"><Input label="Deduction" type="number" min={0} step="0.01" value={deduction} onChange={(e) => setDeduction(e.target.value)} /><Sel label="Kind" value={dkind} onChange={(e) => setDkind(e.target.value)}>{DEDUCTION_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}</Sel></div>}
       {party && (
