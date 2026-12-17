@@ -82,6 +82,7 @@ export function PoForm({ edit, copy, prefillDesign }: { edit?: PurchaseOrder; co
               <PartyPicker label="Vendor" kind="vendor" value={vendor?.name} hint={ctx ? (ctx.gstin ? "GST registered vendor" : "Vendor") : undefined} onPick={(p: PartyListItem) => setVendor({ id: p.id, name: p.name })} />
               <Input label="Order date" type="date" icon="calendar" value={date} onChange={(e) => setDate(e.target.value || today())} />
               <Input label="Expected date" type="date" icon="calendar" value={expected} min={date} onChange={(e) => setExpected(e.target.value)} />
+              {ctx && <Input label="Payment terms" readOnly value={ctx.creditDays > 0 ? `Net ${ctx.creditDays}` : "Immediate"} hint="From the vendor's account. The bill gets the same terms." />}
               {godowns.length > 1 ? <Sel label="Goods arrive in" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel> : <Input label="Goods arrive in" readOnly value={godowns[0]?.name ?? ""} />}
             </div>
           </Card>
