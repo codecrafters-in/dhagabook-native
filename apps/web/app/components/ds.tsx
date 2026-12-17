@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { ICONS, type IconName } from "./icons";
 import { useI18n } from "../lib/i18n";
 
@@ -33,18 +33,27 @@ export const exportItems = (onExport?: () => void, disabled?: boolean): MoreItem
 export function MoreMenu({ items, label = "More actions" }: { items: MoreItem[]; label?: string }) {
   const p = usePop();
   const [at, setAt] = useState<CSSProperties>();
-  const shown = items.filter((i) => !i.hidden);
+  const shown = [...items.filter((i) => !i.hidden && !i.danger), ...items.filter((i) => !i.hidden && i.danger)];
   if (!shown.length) return null;
   const onlyKept = shown.every((i) => i.keep || i.phone);
   return (
     <div ref={p.ref} className={`more-w${onlyKept ? " hide-lg" : ""}`}>
       <button type="button" className="btn secondary more-btn" aria-label={label} aria-haspopup="menu" aria-expanded={p.open} onClick={(e) => { setAt(menuPlace(e.currentTarget, shown.length)); p.setOpen(!p.open); }}><Ico n="more" size={20} /><span className="more-t">More</span></button>
-      {p.open && <div className="pop r rowpop more-pop" role="menu" style={at}>{shown.map((i) => {
+      {p.open && <div className="pop r rowpop more-pop" role="menu" style={at} onKeyDown={(e) => {
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") return;
+        e.preventDefault();
+        const els = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=menuitem]:not([disabled])")].filter((x) => x.offsetParent !== null);
+        const at0 = els.indexOf(document.activeElement as HTMLElement);
+        const n = e.key === "Home" ? 0 : e.key === "End" ? els.length - 1 : e.key === "ArrowDown" ? (at0 + 1) % els.length : (at0 - 1 + els.length) % els.length;
+        els[n]?.focus();
+      }}>{shown.map((i, k) => {
         const cls = i.keep || i.phone ? "sm-only" : undefined;
-        const inner = <>{i.icon && <Ico n={i.icon} size={18} />}{i.label}</>;
-        return i.href
-          ? <Link key={i.label} role="menuitem" href={i.href} className={cls} onClick={() => p.setOpen(false)}>{inner}</Link>
-          : <button type="button" role="menuitem" key={i.label} disabled={i.disabled} className={`pi${cls ? " " + cls : ""}`} style={i.danger ? { color: "var(--red)" } : undefined} onClick={() => { p.setOpen(false); i.onClick?.(); }}>{inner}</button>;
+        const inner = <>{i.icon && <span className={`mi${i.danger ? " red" : ""}`}><Ico n={i.icon} size={18} /></span>}{i.label}</>;
+        // Destructive actions go last, set apart by a line.
+        const sep = i.danger && k > 0 && !shown[k - 1]!.danger ? <hr key={`${i.label}-sep`} /> : null;
+        return <Fragment key={i.label}>{sep}{i.href
+          ? <Link role="menuitem" href={i.href} className={cls} onClick={() => p.setOpen(false)}>{inner}</Link>
+          : <button type="button" role="menuitem" disabled={i.disabled} className={`pi${cls ? " " + cls : ""}${i.danger ? " danger" : ""}`} onClick={() => { p.setOpen(false); i.onClick?.(); }}>{inner}</button>}</Fragment>;
       })}</div>}
     </div>
   );
