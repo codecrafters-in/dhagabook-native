@@ -28,7 +28,7 @@ export default function Gstr2bPage() {
       <div className="pr-filters">
         {period.picker}
         {s.team.ch && <Sel aria-label="Book" value={book} onChange={(e) => setBook(e.target.value)}><option value="gst">GST</option><option value="ch">CH</option><option value="both">Both</option></Sel>}
-        <label className="btn" style={{ display: "inline-block" }}>{busy ? "Comparing…" : "Upload GSTR-2B file"}<input type="file" accept=".json,.csv,application/json,text/csv" hidden disabled={busy} onChange={(e) => void pick(e)} /></label>
+        <label className="btn">{busy ? "Comparing…" : "Upload GSTR-2B file"}<input type="file" accept=".json,.csv,application/json,text/csv" hidden disabled={busy} onChange={(e) => void pick(e)} /></label>
       </div>
       <p className="hint">Download GSTR-2B (JSON) from the GST portal for the month, pick the same dates above, and upload it. Vendor bills are matched on the supplier GSTIN and the supplier's invoice number.</p>
       {error && <p className="err" role="alert">{error}</p>}

@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, attachments, type AttachKind } from "../lib/api";
-import { Btn, Card } from "./ds";
+import { Btn, Card, Input } from "./ds";
 
 type Data = Awaited<ReturnType<typeof attachments.list>>;
 const MAX = 2 * 1024 * 1024;
@@ -35,12 +35,12 @@ export function Attachments({ tid, kind, entityId, canEdit = true, title = "File
       {d.files.length > 0 && <div className="sl-rows">{d.files.map((f) => (
         <div className="tr" key={f.id}><span><button type="button" className="lnk" onClick={() => void open(f.id)}>{f.name}</button><small className="sub" style={{ display: "block" }}>{(f.size / 1024).toFixed(0)} KB · {f.who ?? "—"} · {new Date(f.at).toLocaleDateString("en-IN")}</small></span>
           {canEdit && <Btn kind="secondary" disabled={busy} onClick={() => void run(() => attachments.remove(tid, f.id))}>Remove</Btn>}</div>))}</div>}
-      {canEdit && d.files.length < 5 && <label className="btn secondary" style={{ display: "inline-block", marginTop: 8 }}>Add photo or PDF<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" capture={undefined} hidden disabled={busy} onChange={(e) => void pick(e)} /></label>}
-      {d.notes.length > 0 && <div className="sl-rows" style={{ marginTop: 10 }}>{d.notes.map((n) => (
+      {canEdit && d.files.length < 5 && <label className="btn secondary">Add photo or PDF<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" capture={undefined} hidden disabled={busy} onChange={(e) => void pick(e)} /></label>}
+      {d.notes.length > 0 && <div className="sl-rows">{d.notes.map((n) => (
         <div className="tr" key={n.id}><span>{n.body}<small className="sub" style={{ display: "block" }}>{n.who ?? "—"} · {new Date(n.at).toLocaleString("en-IN")}</small></span>
           {canEdit && <Btn kind="secondary" disabled={busy} onClick={() => void run(() => attachments.removeNote(tid, n.id))}>Delete</Btn>}</div>))}</div>}
-      {canEdit && <form style={{ display: "flex", gap: 8, marginTop: 10 }} onSubmit={(e) => { e.preventDefault(); if (note.trim()) void run(async () => { await attachments.addNote(tid, { kind, entityId, body: note.trim() }); setNote(""); }); }}>
-        <input className="inp" style={{ flex: 1 }} placeholder="Add a private note" maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
+      {canEdit && <form style={{ display: "flex", alignItems: "center", gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (note.trim()) void run(async () => { await attachments.addNote(tid, { kind, entityId, body: note.trim() }); setNote(""); }); }}>
+        <div style={{ flex: 1, minWidth: 0 }}><Input aria-label="Add a private note" placeholder="Add a private note" maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} /></div>
         <Btn type="submit" kind="secondary" disabled={busy || !note.trim()}>Add note</Btn></form>}
       {err && <p className="err" role="alert">{err}</p>}
     </Card>
