@@ -7,7 +7,7 @@ import { ApiError, sales, type DocFilter } from "../lib/api";
 import { downloadCsv } from "../lib/csv";
 import { Btn, Empty, ListToolbar, PageHead, exportItems, TabsBar, Tbl, SkelRows, type SortState } from "./ds";
 import { useDebounced } from "./use-debounced";
-import { FilterMenu, PERIODS_CUSTOM, periodRange, useParties, type Period } from "./sales-bits";
+import { FilterMenu, MultiFilter, PERIODS_CUSTOM, periodRange, useParties, type Period } from "./sales-bits";
 import { useSession } from "../app/session";
 import { BulkDelete } from "./delete-flow";
 import { BulkPay } from "./bulk-pay";
@@ -116,8 +116,8 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
         filters={<>
           {!draftsTab && <FilterMenu label="Period" value={period} options={PERIODS_CUSTOM} onChange={(v) => setPeriod(v as Period)} />}
           {period === "custom" && !draftsTab && <span className="flex" style={{ gap: 6 }}><input type="date" aria-label="From date" value={cFrom} max={cTo || undefined} onChange={(e) => setCFrom(e.target.value)} /><input type="date" aria-label="To date" value={cTo} min={cFrom || undefined} onChange={(e) => setCTo(e.target.value)} /></span>}
-          <FilterMenu label={cfg.who === "vendor" ? "All vendors" : "All customers"} value={party} options={[{ id: "all", label: cfg.who === "vendor" ? "All vendors" : "All customers" }, ...people.map((p) => ({ id: p.id, label: p.name }))]} onChange={setParty} />
-          {cfg.agents && <FilterMenu label="All agents" value={agent} options={[{ id: "all", label: "All agents" }, { id: "none", label: "Direct" }, ...agents.map((p) => ({ id: p.id, label: p.name }))]} onChange={setAgent} />}
+          <MultiFilter label={cfg.who === "vendor" ? "All vendors" : "All customers"} noun={cfg.who === "vendor" ? "vendors" : "customers"} value={party} options={people.map((p) => ({ id: p.id, label: p.name }))} onChange={setParty} />
+          {cfg.agents && <MultiFilter label="All agents" noun="agents" value={agent} options={[{ id: "none", label: "Direct (no agent)" }, ...agents.map((p) => ({ id: p.id, label: p.name }))]} onChange={setAgent} />}
           {cfg.status && <FilterMenu label={cfg.allStatus ?? "All status"} value={status} options={[{ id: "all", label: cfg.allStatus ?? "All status" }, ...cfg.status.map((x) => ({ id: x.id, label: x.label }))]} onChange={setStatus} />}
         </>} />
       {sel.size > 0 && (pickedDocs.length > 0 || payable.length > 0) && <div className="selbar" role="status" aria-label="Selected rows">

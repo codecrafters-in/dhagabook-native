@@ -510,9 +510,9 @@ export class SalesService {
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
     if (f.kind) where.push(`d.kind = ${arg(f.kind)}`);
     if (f.status) where.push(`d.status = ${arg(f.status)}`);
-    if (f.partyId) where.push(`d.party_id = ${arg(f.partyId)}::uuid`);
+    if (f.partyId) where.push(`d.party_id = ANY(${arg(f.partyId.split(","))}::uuid[])`);
     if (f.transporterId) where.push(`d.transporter_id = ${arg(f.transporterId)}::uuid`);
-    if (f.agentId) where.push(f.agentId === "none" ? "d.agent_id IS NULL" : `d.agent_id = ${arg(f.agentId)}::uuid`);
+    if (f.agentId) { const ids = f.agentId.split(","), real = ids.filter((x) => x !== "none"); where.push(ids.includes("none") ? (real.length ? `(d.agent_id IS NULL OR d.agent_id = ANY(${arg(real)}::uuid[]))` : "d.agent_id IS NULL") : `d.agent_id = ANY(${arg(real)}::uuid[])`); }
     if (f.book) where.push(`d.book = ${arg(f.book)}`);
     if (f.from) where.push(`d.doc_date >= ${arg(f.from)}::date`);
     if (f.to) where.push(`d.doc_date <= ${arg(f.to)}::date`);
@@ -676,7 +676,7 @@ export class SalesService {
 
   private async listDrafts(kind: "invoice" | "bill", q: string | undefined, limit: number, partyId?: string): Promise<SalesDocPage> {
     const args: unknown[] = [kind]; const where = ["d.kind = $1"];
-    if (partyId) { args.push(partyId); where.push(`d.party_id = $${args.length}::uuid`); }
+    if (partyId) { args.push(partyId.split(",")); where.push(`d.party_id = ANY($${args.length}::uuid[])`); }
     if (q) { args.push(`%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); where.push(`p.name ILIKE $${args.length}`); }
     const rows = await this.db.q<{ id: string; book: "gst" | "ch"; partyId: string; partyName: string; date: string; total: number; note: string; vendorBillNo: string; qty: number }>(
       `SELECT d.id, CASE WHEN d.payload->>'book' = 'ch' THEN 'ch' ELSE 'gst' END AS book, d.party_id AS "partyId", coalesce(p.name, '') AS "partyName", to_char(d.doc_date, 'YYYY-MM-DD') AS date, d.total::float8 AS total,

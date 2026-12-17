@@ -10,9 +10,11 @@ import { SalesService, type Ctx } from "./sales.service";
 
 const uuid = new ParseUUIDPipe();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** One id, or several separated by commas (a multi-select filter). `none` stands for no agent. */
+const idList = (allowNone: boolean) => z.string().max(2000).refine((v) => { const p = v.split(","); return p.length <= 50 && p.every((x) => z.string().uuid().safeParse(x).success || (allowNone && x === "none")); }, "Not a valid list of ids");
 const ListQuery = z.object({
   kind: z.enum(["quotation", "order", "invoice", "credit_note", "bill", "debit_note"]).optional(), status: z.string().max(20).optional(), state: z.enum(["open", "won", "expired", "to_pack", "ready", "delivered"]).optional(),
-  partyId: z.string().uuid().optional(), transporterId: z.string().uuid().optional(), agentId: z.union([z.string().uuid(), z.literal("none")]).optional(), q: z.string().trim().max(60).optional(), from: day.optional(), to: day.optional(),
+  partyId: idList(false).optional(), transporterId: z.string().uuid().optional(), agentId: idList(true).optional(), q: z.string().trim().max(60).optional(), from: day.optional(), to: day.optional(),
   book: z.enum(["gst", "ch"]).optional(), pay: z.enum(["unpaid", "paid", "part", "overdue"]).optional(), einv: z.literal("pending").optional(), cursor: z.string().max(500).optional(), limit: z.coerce.number().int().min(1).max(100).default(30),
 });
 const PurchaseListQuery = ListQuery.extend({ kind: z.enum(["bill", "debit_note"]).default("bill") });

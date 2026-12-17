@@ -1785,3 +1785,8 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .po-doc .po-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:flex-start}.po-doc .po-words{display:flex;flex-direction:column;gap:2px;flex:1;min-width:220px;color:var(--ink2)}.po-doc .po-words strong{color:var(--ink)}
 .po-doc .po-sign{display:flex;justify-content:space-between;align-items:flex-end;margin-top:18px;gap:16px;font-size:12px}.po-doc .po-sign span:first-child{border-top:1px solid var(--ink2);padding-top:4px;min-width:180px}.po-doc .po-sign span:last-child{text-align:end}
 @media print{.po-doc{font-size:12px}.po-doc .po-tb th,.po-doc .po-tb td{padding:5px 8px}.po-doc .po-title dl,.po-doc .po-parties>div{break-inside:avoid}}
+/* Multi-select list filter (customers, agents) */
+.tbtn.on{background:var(--g-t);border-color:var(--g);color:var(--g)}
+.mf-pop{min-width:260px}
+.mf-bar{display:flex;justify-content:space-between;padding:2px 12px 6px}.mf-bar button{border:0;background:none;color:var(--g);font:600 12px Inter,system-ui,sans-serif;cursor:pointer;padding:4px 0}.mf-bar button:disabled{color:var(--mut);cursor:default}
+.mf-row{display:flex;align-items:center;gap:10px;cursor:pointer}.mf-row input{width:18px;height:18px;accent-color:var(--g);flex:none}

@@ -35,6 +35,34 @@ export function FilterMenu({ label, value, options, onChange }: { label: string;
   );
 }
 
+/**
+ * A toolbar filter where several choices can be ticked (many customers, many agents). `value` is "all" or the ticked ids joined by commas.
+ * Type to find, tick as many as you like, "Select shown" / "Clear" act on what the search shows.
+ */
+export function MultiFilter({ label, value, options, onChange, noun }: { label: string; value: string; options: { id: string; label: string }[]; onChange: (v: string) => void; noun: string }) {
+  const { open, setOpen, ref } = usePop();
+  const [find, setFind] = useState("");
+  const picked = value === "all" || !value ? [] : value.split(",");
+  const set = (ids: string[]) => onChange(ids.length === 0 ? "all" : ids.join(","));
+  const q = find.trim().toLowerCase(), shown = options.filter((o) => !q || o.label.toLowerCase().includes(q));
+  const names = picked.map((id) => options.find((o) => o.id === id)?.label ?? "").filter(Boolean);
+  const text = picked.length === 0 ? label : picked.length === 1 ? (names[0] ?? label) : `${names[0] ?? ""} +${picked.length - 1}`;
+  const toggle = (id: string) => set(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
+  return (
+    <div className="po-menu" ref={ref}>
+      <button type="button" className={`tbtn${picked.length ? " on" : ""}`} aria-haspopup="listbox" aria-expanded={open} onClick={() => { setOpen(!open); setFind(""); }}>{text}<Ico n="chevron" size={16} /></button>
+      {open && (
+        <div className="pop sl-pop mf-pop" role="listbox" aria-multiselectable="true" aria-label={label}>
+          <input className="pop-find" type="search" autoFocus placeholder={`Type to find ${noun}`} aria-label={`Find in ${label}`} value={find} onChange={(e) => setFind(e.target.value)} />
+          <div className="mf-bar"><button type="button" onClick={() => set([...new Set([...picked, ...shown.map((o) => o.id)])])} disabled={shown.length === 0}>Select {q ? "shown" : "all"}</button><button type="button" onClick={() => set([])} disabled={picked.length === 0}>Clear{picked.length ? ` (${picked.length})` : ""}</button></div>
+          {shown.length === 0 && <span className="sub" style={{ padding: "6px 12px" }}>No match</span>}
+          {shown.map((o) => <label key={o.id} role="option" aria-selected={picked.includes(o.id)} className={`pi mf-row${picked.includes(o.id) ? " cur" : ""}`}><input type="checkbox" checked={picked.includes(o.id)} onChange={() => toggle(o.id)} /><span>{o.label}</span></label>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** The kebab button of a table row. Items are links or buttons; a "-" item draws a divider. */
 export function RowMenu({ items }: { items: ({ label: string; href?: string; onClick?: () => void; danger?: boolean } | false | "-")[] }) {
   const { open, setOpen, ref } = usePop();
