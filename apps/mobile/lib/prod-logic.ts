@@ -50,9 +50,9 @@ export function bomPayload(f: { name: string; outputQty: string; unit: string; n
     outputVariantId: outputVariantId || null };
 }
 
-/** Challan lines: quantity left to send is what is on the document less what is already dispatched; zero lines are left out. */
-export function challanLines(lines: { id: string; variantId: string; qty: number; dispatchedQty?: number }[], qty: Record<string, string>, pcs: Record<string, string>) {
-  return lines.map((l) => ({ variantId: l.variantId, qty: num(qty[l.id] ?? String(Math.max(0, l.qty - (l.dispatchedQty ?? 0)))), pieces: pcs[l.id] ?? "" })).filter((l) => l.qty > 0);
+/** Challan lines: the quantity offered is what no earlier challan has taken (`left`, by line id); zero lines are left out. */
+export function challanLines(lines: { id: string; variantId: string; qty: number }[], left: Record<string, number>, qty: Record<string, string>, pcs: Record<string, string>) {
+  return lines.map((l) => ({ variantId: l.variantId, qty: num(qty[l.id] ?? String(left[l.id] ?? l.qty)), pieces: pcs[l.id] ?? "" })).filter((l) => l.qty > 0);
 }
 
 /** Plain text of the challan for sharing (web prints the page; a phone shares text). */

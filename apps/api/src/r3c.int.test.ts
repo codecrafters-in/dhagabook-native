@@ -91,9 +91,42 @@ describe("delivery challan", () => {
     expect(r.body).toMatchObject({ docNumber: ord.number, qty: 10, status: "open" });
     expect((await call("POST", "/challans", { partyId: other, docId: ord.id, lines: [{ variantId: v, qty: 1 }] })).status).toBe(400);
     expect((await call("GET", "/challans")).body.some((x: { id: string }) => x.id === r.body.id)).toBe(true);
-    expect((await call("GET", `/challans?doc=${ord.id}`)).body.map((x: { id: string }) => x.id)).toEqual([r.body.id]);
-    expect((await call("GET", `/challans?doc=${r.body.id}`)).body).toEqual([]);
     expect((await call("POST", `/challans/${r.body.id}/cancel`)).body.status).toBe("cancelled");
+  });
+
+  const cover = async (id: string) => { const r = await call("GET", `/challans/for-doc/${id}`); expect(r.status, JSON.stringify(r.body)).toBe(200); return { made: r.body.rows.map((x: { number: string }) => x.number), left: Object.values(r.body.left) }; };
+  const challan = async (partyId: string, docId: string, qty: number) => (await call("POST", "/challans", { partyId, docId, lines: [{ variantId: v, qty }] })).body;
+
+  it("an order and its invoice share challans, whichever one the challan was made from", async () => {
+    const c = (await call("POST", "/parties", { name: "Chal Share", kinds: ["customer"], phone: "9100000059" })).body.id;
+    const ord = (await call("POST", "/sales/docs", { kind: "order", partyId: c, lines: [line(10)] })).body;
+    const inv = (await call("POST", `/sales/docs/${ord.id}/convert`, { godownId: godown })).body;
+    expect(await cover(ord.id)).toEqual({ made: [], left: [10] }); // invoiced in full, yet nothing is on a challan
+    const a = await challan(c, inv.id, 4);
+    expect(await cover(ord.id)).toEqual({ made: [a.number], left: [6] });
+    expect(await cover(inv.id)).toEqual({ made: [a.number], left: [6] });
+    const b = await challan(c, ord.id, 6);
+    expect(await cover(ord.id)).toEqual({ made: [a.number, b.number], left: [0] });
+    expect(await cover(inv.id)).toEqual({ made: [a.number, b.number], left: [0] });
+    await call("POST", `/challans/${b.id}/cancel`);
+    expect(await cover(inv.id)).toEqual({ made: [a.number], left: [6] });
+    expect((await call("GET", `/challans/for-doc/${c}`)).status).toBe(404);
+  });
+
+  it("part invoices keep their own challans, and both bills of a split sale count as one", async () => {
+    const c = (await call("POST", "/parties", { name: "Chal Part", kinds: ["customer"], phone: "9100000060" })).body.id;
+    const ord = (await call("POST", "/sales/docs", { kind: "order", partyId: c, lines: [line(10)] })).body;
+    const i1 = (await call("POST", `/sales/docs/${ord.id}/convert`, { godownId: godown, lines: [{ variantId: v, qty: 4 }] })).body;
+    const i2 = (await call("POST", `/sales/docs/${ord.id}/convert`, { godownId: godown })).body;
+    const a = await challan(c, i1.id, 4);
+    expect(await cover(i1.id)).toEqual({ made: [a.number], left: [0] });
+    expect(await cover(i2.id)).toEqual({ made: [], left: [6] });
+    expect(await cover(ord.id)).toEqual({ made: [a.number], left: [6] });
+    const split = (await call("POST", "/sales/invoices", { partyId: c, godownId: godown, chPercent: 40, lines: [line(8)] })).body;
+    expect(split.pairId).toBeTruthy();
+    const s = await challan(c, split.id, 6);
+    expect((await cover(split.id)).left).toEqual([2]);
+    expect(await cover(split.pairId)).toEqual({ made: [s.number], left: [2] });
   });
 });
 

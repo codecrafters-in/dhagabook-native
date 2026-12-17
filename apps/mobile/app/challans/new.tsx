@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
-import type { ChallanDoc, PartyListItem, SalesDoc, SalesDocPage } from "@dhagabook/shared";
+import type { ChallanCover, ChallanDoc, PartyListItem, SalesDoc, SalesDocPage } from "@dhagabook/shared";
 import { api } from "../../lib/client";
 import { friendlyError } from "../../lib/errors";
 import { useDebounced, useLoad } from "../../lib/hooks";
@@ -34,20 +34,22 @@ function Pick() {
 }
 
 function Make({ id }: { id: string }) {
-  const load = useLoad(() => api.get<SalesDoc>(`/sales/docs/${id}`), [id]);
+  const load = useLoad(async () => { const [d, cover] = await Promise.all([api.get<SalesDoc>(`/sales/docs/${id}`), api.get<ChallanCover>(`/challans/for-doc/${id}`)]); return { d, cover }; }, [id]);
   const trans = useLoad(() => api.get<{ items: PartyListItem[] }>("/parties", { kind: "transporter", limit: 100 }).then((p) => p.items).catch(() => [] as PartyListItem[]));
-  return <Async load={load}>{(d) => <Form d={d} trans={trans.data ?? []} />}</Async>;
+  return <Async load={load}>{({ d, cover }) => cover.rows.length > 0 && Object.values(cover.left).every((n) => n <= 0) ? (
+    <Card title={`All the goods on ${d.number} are on a challan`}>{cover.rows.map((c, i) => <Row key={c.id} first={i === 0} href={`/challans/${c.id}`} title={c.number} sub={shortDate(c.date)} />)}</Card>
+  ) : <Form d={d} left={cover.left} trans={trans.data ?? []} />}</Async>;
 }
 
-function Form({ d, trans }: { d: SalesDoc; trans: PartyListItem[] }) {
+function Form({ d, left, trans }: { d: SalesDoc; left: Record<string, number>; trans: PartyListItem[] }) {
   const [qty, setQty] = useState<Record<string, string>>({});
   const [pcs, setPcs] = useState<Record<string, string>>({});
   const [f, setF] = useState({ transporterId: d.transporterId ?? "", lrNo: d.lrNo ?? "", vehicleNo: d.vehicleNo ?? "", reason: "Supply of goods", note: "" });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => { setErr(""); }, [qty]);
-  const lines = challanLines(d.lines, qty, pcs);
-  const val = (l: SalesDoc["lines"][number]) => qty[l.id] ?? String(Math.max(0, l.qty - (l.dispatchedQty ?? 0)));
+  const lines = challanLines(d.lines, left, qty, pcs);
+  const val = (l: SalesDoc["lines"][number]) => qty[l.id] ?? String(left[l.id] ?? l.qty);
   async function save() {
     setBusy(true); setErr("");
     try {
@@ -62,7 +64,7 @@ function Form({ d, trans }: { d: SalesDoc; trans: PartyListItem[] }) {
         {d.lines.map((l, i) => (
           <View key={l.id} style={{ gap: 8, paddingTop: i === 0 ? 0 : 10, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: t.line }}>
             <Txt size={14} weight="600">{l.name} {[l.colour, l.size].filter(Boolean).join(" ")}</Txt>
-            <Txt size={12} tone={t.muted}>On the document {l.qty}{l.dispatchedQty ? ` · already sent ${l.dispatchedQty}` : ""}</Txt>
+            <Txt size={12} tone={t.muted}>On the document {l.qty}{(left[l.id] ?? l.qty) < l.qty ? ` · already on a challan ${Math.round((l.qty - left[l.id]!) * 1000) / 1000}` : ""}</Txt>
             <View style={{ flexDirection: "row", gap: 8 }}>
               <View style={{ flex: 1 }}><Field label="Quantity" value={val(l)} onChangeText={(v) => setQty({ ...qty, [l.id]: v })} keyboardType="decimal-pad" /></View>
               <View style={{ flex: 1.4 }}><Field label="Thaan numbers" value={pcs[l.id] ?? ""} onChangeText={(v) => setPcs({ ...pcs, [l.id]: v })} /></View>

@@ -1,5 +1,5 @@
 import type { Lang } from "./i18n";
-import type { CashFlow, ChallanDoc, ChallanInput, ChallanRow, Prefs } from "@dhagabook/shared";
+import type { CashFlow, ChallanCover, ChallanDoc, ChallanInput, ChallanRow, Prefs } from "@dhagabook/shared";
 import type { DeleteBlocker, PendingInvite, ProfitLoss, Register, UndoPlan, DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 import type { BooksState, WhatsappUsage, WhatsappLog, WhatsappHealth, WhatsappAudienceEstimate, WhatsappBroadcast, WhatsappBroadcastDetail, AutoEvent, WhatsappAutoRule, WhatsappAutoRun, WhatsappAutoState, WhatsappConversation, WhatsappStatus, WhatsappTemplate, WhatsappThread } from "@dhagabook/shared";
@@ -242,8 +242,8 @@ export interface PartyInput {
 }
 export const challans = {
   list: (tid: string) => api<ChallanRow[]>(`/teams/${tid}/challans`, { auth: true }),
-  /** Challans made from one order or invoice that are not cancelled. */
-  forDoc: (tid: string, docId: string) => api<ChallanRow[]>(`/teams/${tid}/challans?doc=${docId}`, { auth: true }).then((l) => l.filter((c) => c.docId === docId && c.status === "open")),
+  /** Challans already made for the goods of one order or invoice, and what is left to send. */
+  forDoc: (tid: string, docId: string) => api<ChallanCover>(`/teams/${tid}/challans/for-doc/${docId}`, { auth: true }),
   get: (tid: string, id: string) => api<ChallanDoc>(`/teams/${tid}/challans/${id}`, { auth: true }),
   create: (tid: string, body: ChallanInput) => api<ChallanDoc>(`/teams/${tid}/challans`, { body, auth: true }),
   cancel: (tid: string, id: string) => api<ChallanDoc>(`/teams/${tid}/challans/${id}/cancel`, { body: {}, auth: true }),

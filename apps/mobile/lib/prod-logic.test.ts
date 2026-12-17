@@ -17,7 +17,7 @@ describe("job work", () => {
 });
 describe("bom and challan payloads", () => {
   it("drops empty components", () => { const p = bomPayload({ name: " A ", outputQty: "2", unit: "pcs", note: "" }, [{ ...blankLine(), component: "Cloth", qty: "3" }, blankLine()], ""); expect(p.lines).toHaveLength(1); expect(p.lines[0]?.rate).toBe(0); expect(p.outputVariantId).toBeNull(); });
-  it("challan defaults to the balance and skips zero", () => expect(challanLines([{ id: "a", variantId: "v1", qty: 10, dispatchedQty: 4 }, { id: "b", variantId: "v2", qty: 5, dispatchedQty: 5 }], {}, {})).toEqual([{ variantId: "v1", qty: 6, pieces: "" }]));
+  it("challan defaults to the balance and skips zero", () => expect(challanLines([{ id: "a", variantId: "v1", qty: 10 }, { id: "b", variantId: "v2", qty: 5 }], { a: 6, b: 0 }, {}, {})).toEqual([{ variantId: "v1", qty: 6, pieces: "" }]));
 });
 import { challanText } from "./prod-logic";
 describe("challanText", () => it("lists items and dispatch", () => {

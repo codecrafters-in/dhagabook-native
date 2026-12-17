@@ -140,4 +140,6 @@ export const ChallanSchema = z.object({
 });
 export type ChallanInput = z.infer<typeof ChallanSchema>;
 export interface ChallanRow { id: string; number: string; date: string; partyId: string; partyName: string; docId: string | null; docNumber: string | null; status: "open" | "cancelled"; qty: number; transporterName: string | null; lrNo: string }
+/** What an order or invoice already has on challans: the open challans for its goods, and the quantity still left to send per line id. */
+export interface ChallanCover { rows: ChallanRow[]; left: Record<string, number> }
 export interface ChallanDoc extends ChallanRow { transporterId: string | null; vehicleNo: string; reason: string; note: string; partyAddress: string; partyDelivery?: string; partyGstin: string; lines: { id: string; variantId: string; label: string; unit: string; qty: number; pieces: string }[] }
