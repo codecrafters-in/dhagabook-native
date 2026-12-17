@@ -13,6 +13,15 @@ export function OpeningBills({ tid, party, canEdit, canDelete, onChanged }: { ti
   const [open, setOpen] = useState(false), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const [f, setF] = useState({ ref: "", billDate: "", dueDate: "", amount: "", type: vendorOnly ? "payable" : "receivable" });
   if (!canEdit && party.openings.length === 0) return null;
+  /** Opening the form fills in what is pending: the side this party owes on, the amount still due, and the next bill number (all editable). */
+  const startAdd = () => {
+    if (open) return setOpen(false);
+    const payable = party.owe > 0 && party.owes <= 0 ? true : party.owes > 0 && party.owe <= 0 ? false : vendorOnly;
+    const due = Math.round((payable ? party.owe : party.owes) * 100) / 100;
+    const today = new Date(); const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    setF((x) => ({ ...x, type: payable ? "payable" : "receivable", amount: x.amount || (due > 0 ? String(due) : ""), ref: x.ref || `OB-${party.openings.length + 1}`, billDate: x.billDate || iso }));
+    setErr(undefined); setOpen(true);
+  };
   async function save() {
     if (!(Number(f.amount) > 0)) return setErr("Enter the amount");
     if (!f.billDate) return setErr("Enter the bill date");
@@ -22,7 +31,7 @@ export function OpeningBills({ tid, party, canEdit, canDelete, onChanged }: { ti
     catch (e) { setErr(e instanceof ApiError ? e.message : "Could not save."); } finally { setBusy(false); }
   }
   return (
-    <Card title="Old bills (opening balance)" sub="Unpaid bills from before you started. Each keeps its own date so ageing is right." action={canEdit ? <Btn kind="secondary" onClick={() => setOpen(!open)}>Add old bill</Btn> : undefined}>
+    <Card title="Old bills (opening balance)" sub="Unpaid bills from before you started. Each keeps its own date so ageing is right." action={canEdit ? <Btn kind="secondary" onClick={startAdd}>Add old bill</Btn> : undefined}>
       {open && (
         <div style={{ marginBottom: 12 }}>
           <div className="fgrid">
