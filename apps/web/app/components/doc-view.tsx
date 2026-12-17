@@ -391,12 +391,24 @@ function PrintInner() {
       setDocs(pair ? (d.book === "gst" ? [d, pair] : [pair, d]) : [d]);
     })();
   }, [s.team.id, s.team.ch, id, q]);
-  useEffect(() => { if (docs && auto) { const t = setTimeout(() => window.print(), 400); return () => clearTimeout(t); } }, [docs, auto]);
-  if (!docs) return <SkelBlock />;
   // The paper chosen in Settings > Logo and print look: A4, A5, or the narrow 3 inch counter receipt (also ?receipt=1).
   const size = paperOf(br?.invoicePaper), narrow = rcpt || size === "3 inch";
+  const root = useRef<HTMLDivElement>(null), [roll, setRoll] = useState(0); // the receipt page length in mm: the tallest receipt plus its margins
+  useEffect(() => {
+    if (!docs || !narrow) return;
+    let live = true;
+    void document.fonts.ready.then(() => {
+      const h = Math.max(0, ...[...(root.current?.querySelectorAll<HTMLElement>(".print-page") ?? [])].map((x) => x.getBoundingClientRect().height));
+      if (live) setRoll(Math.max(90, Math.ceil((h * 25.4) / 96) + 10)); // never shorter than it is wide, or printers turn it sideways
+    });
+    return () => { live = false; };
+  }, [docs, narrow, co]);
+  const ready = !!docs && (!narrow || roll > 0);
+  useEffect(() => { if (ready && auto) { const t = setTimeout(() => window.print(), 400); return () => clearTimeout(t); } }, [ready, auto]);
+  if (!docs) return <SkelBlock />;
   return (
-    <div className={`print-root${narrow ? " rcpt" : ""}`}>
+    <div ref={root} className={`print-root${narrow ? " rcpt" : ""}`}>
+      {narrow && roll > 0 && <style>{`@page{size:80mm ${roll}mm;margin:3mm;@bottom-right{content:none}}`}</style>}
       {size === "A5" && !narrow && <style>{"@page{size:A5;margin:8mm}"}</style>}
       <p className="no-print" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><Btn onClick={() => window.print()} icon="print">Print</Btn><Btn kind="secondary" onClick={() => void paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]).then((b) => downloadBlob(b, pdfName(docs[0]!)))}>Download PDF</Btn>{q.get("pos") === "1" && <Link className="btn" href="/app/pos">Next bill</Link>}<a className="btn secondary" href={rcpt ? "?" : "?receipt=1"}>{rcpt ? "Full page (A4)" : "Receipt (80 mm)"}</a></p>
       {docs.map((d) => <div key={d.id} className="print-page">{narrow && d.kind === "invoice" ? <Receipt d={d} co={co} /> : <Paper d={d} co={co} br={br} />}</div>)}

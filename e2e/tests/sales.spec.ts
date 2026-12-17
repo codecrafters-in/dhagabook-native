@@ -662,3 +662,17 @@ test("invoice page: the challan already made is shown instead of the make button
   await expect(page.getByText(/already on a challan 1/).first()).toBeVisible();
   await expect(page.getByRole("spinbutton", { name: /^Quantity/ }).first()).toHaveValue(String(first.qty - 1));
 });
+
+test("counter receipt: the page is 80 mm wide and as long as the receipt, so it prints on one page", async ({ page }) => {
+  await boot(page);
+  const d = full(), l = d.lines[0]!;
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: { ...d, lines: Array.from({ length: 30 }, (_, i) => ({ ...l, id: `l${i}` })) } }));
+  await page.goto("/app/invoices/d1/print?receipt=1&pos=1");
+  const size = () => page.evaluate(() => Array.from(document.querySelectorAll("style")).map((x) => /size:80mm (\d+)mm/.exec(x.textContent ?? "")?.[1]).find(Boolean));
+  await expect.poll(size).toBeTruthy();
+  const paper = (Number(await size()) * 96) / 25.4;
+  await page.emulateMedia({ media: "print" });
+  const h = (await page.locator(".rcpt-paper").boundingBox())!.height;
+  expect(h + 22).toBeLessThanOrEqual(paper); // 22 px: the 3 mm margins
+  expect(paper - h).toBeLessThan(60);
+});
