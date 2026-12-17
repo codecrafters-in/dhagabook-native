@@ -39,14 +39,26 @@ export function FilterMenu({ label, value, options, onChange }: { label: string;
  * A toolbar filter where several choices can be ticked (many customers, many agents). `value` is "all" or the ticked ids joined by commas.
  * Type to find, tick as many as you like, "Select shown" / "Clear" act on what the search shows.
  */
-export function MultiFilter({ label, value, options, onChange, noun }: { label: string; value: string; options: { id: string; label: string }[]; onChange: (v: string) => void; noun: string }) {
+export function MultiFilter({ label, value, options, onChange, noun, search, names, onSeen }: { label: string; value: string; options: { id: string; label: string }[]; onChange: (v: string) => void; noun: string; search?: (q: string) => Promise<{ id: string; label: string }[]>; names?: Record<string, string>; onSeen?: (o: { id: string; label: string }[]) => void }) {
   const { open, setOpen, ref } = usePop();
-  const [find, setFind] = useState("");
+  const [find, setFind] = useState(""), [remote, setRemote] = useState<{ id: string; label: string }[] | null>(null), [busy, setBusy] = useState(false);
   const picked = value === "all" || !value ? [] : value.split(",");
   const set = (ids: string[]) => onChange(ids.length === 0 ? "all" : ids.join(","));
-  const q = find.trim().toLowerCase(), shown = options.filter((o) => !q || o.label.toLowerCase().includes(q));
-  const names = picked.map((id) => options.find((o) => o.id === id)?.label ?? "").filter(Boolean);
-  const text = picked.length === 0 ? label : picked.length === 1 ? (names[0] ?? label) : `${names[0] ?? ""} +${picked.length - 1}`;
+  // With a server search every party can be found by typing, not only the first few the page loaded.
+  useEffect(() => {
+    if (!open || !search || !find.trim()) { setRemote(null); return; }
+    setBusy(true);
+    const t = setTimeout(() => { void search(find.trim()).then((r) => { setRemote(r); onSeen?.(r); setBusy(false); }, () => { setRemote([]); setBusy(false); }); }, 250);
+    return () => clearTimeout(t);
+  }, [find, open]);
+  const q = find.trim().toLowerCase();
+  const base = remote ?? options.filter((o) => !q || o.label.toLowerCase().includes(q));
+  const label0 = (id: string) => options.find((o) => o.id === id)?.label ?? names?.[id] ?? "";
+  const chosen = picked.map((id) => ({ id, label: label0(id) || "…" }));
+  // Ticked ones stay on top of the list, even when the search no longer shows them.
+  const shown = [...chosen.filter((c) => !q || c.label.toLowerCase().includes(q) || !remote), ...base.filter((o) => !picked.includes(o.id))].filter((o, i, a) => a.findIndex((x) => x.id === o.id) === i);
+  const first = label0(picked[0] ?? "");
+  const text = picked.length === 0 ? label : picked.length === 1 ? (first || label) : `${first || noun} +${picked.length - 1}`;
   const toggle = (id: string) => set(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
   return (
     <div className="po-menu" ref={ref}>
@@ -54,8 +66,9 @@ export function MultiFilter({ label, value, options, onChange, noun }: { label: 
       {open && (
         <div className="pop sl-pop mf-pop" role="listbox" aria-multiselectable="true" aria-label={label}>
           <input className="pop-find" type="search" autoFocus placeholder={`Type to find ${noun}`} aria-label={`Find in ${label}`} value={find} onChange={(e) => setFind(e.target.value)} />
-          <div className="mf-bar"><button type="button" onClick={() => set([...new Set([...picked, ...shown.map((o) => o.id)])])} disabled={shown.length === 0}>Select {q ? "shown" : "all"}</button><button type="button" onClick={() => set([])} disabled={picked.length === 0}>Clear{picked.length ? ` (${picked.length})` : ""}</button></div>
-          {shown.length === 0 && <span className="sub" style={{ padding: "6px 12px" }}>No match</span>}
+          <div className="mf-bar"><button type="button" onClick={() => set([...new Set([...picked, ...shown.map((o) => o.id)])])} disabled={shown.length === 0 || shown.length > 200}>Select {q ? "shown" : "all"}</button><button type="button" onClick={() => set([])} disabled={picked.length === 0}>Clear{picked.length ? ` (${picked.length})` : ""}</button></div>
+          {busy && <span className="sub" style={{ padding: "6px 12px" }}>Searching…</span>}
+          {!busy && shown.length === 0 && <span className="sub" style={{ padding: "6px 12px" }}>No match</span>}
           {shown.map((o) => <label key={o.id} role="option" aria-selected={picked.includes(o.id)} className={`pi mf-row${picked.includes(o.id) ? " cur" : ""}`}><input type="checkbox" checked={picked.includes(o.id)} onChange={() => toggle(o.id)} /><span>{o.label}</span></label>)}
         </div>
       )}
