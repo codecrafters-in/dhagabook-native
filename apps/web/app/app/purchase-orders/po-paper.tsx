@@ -5,6 +5,22 @@ import { useSession } from "../session";
 import { unitOf } from "../../lib/catalog";
 
 const n2 = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+const below100 = (n: number) => (n < 20 ? ONES[n]! : `${TENS[Math.floor(n / 10)]}${n % 10 ? ` ${ONES[n % 10]}` : ""}`);
+const below1000 = (n: number) => (n >= 100 ? `${ONES[Math.floor(n / 100)]} Hundred${n % 100 ? ` ${below100(n % 100)}` : ""}` : below100(n));
+/** 1,23,456 style (lakh, crore) amount in words: "Rupees One Lakh Twenty Three Thousand ... and Fifty Paise Only". */
+function inWords(total: number): string {
+  const rupees = Math.floor(total + 1e-9), paise = Math.round((total - rupees) * 100);
+  const parts: string[] = [];
+  const crore = Math.floor(rupees / 1e7), lakh = Math.floor((rupees % 1e7) / 1e5), thou = Math.floor((rupees % 1e5) / 1e3), rest = rupees % 1e3;
+  if (crore) parts.push(`${below1000(crore)} Crore`);
+  if (lakh) parts.push(`${below100(lakh)} Lakh`);
+  if (thou) parts.push(`${below100(thou)} Thousand`);
+  if (rest) parts.push(below1000(rest));
+  const r = parts.join(" ") || "Zero";
+  return `Rupees ${r}${paise ? ` and ${below100(paise)} Paise` : ""} Only`;
+}
 
 /** The purchase order as it is printed or sent to the vendor. Also the document shown on the order page. */
 export function PoPaper({ po, co, vendor }: { po: PurchaseOrder; co: Company | null; vendor: PartyDetail | null }) {
@@ -12,24 +28,35 @@ export function PoPaper({ po, co, vendor }: { po: PurchaseOrder; co: Company | n
   const vState = vendor?.stateCode ?? (vendor?.gstin ? vendor.gstin.slice(0, 2) : null), cState = co?.gstin ? co.gstin.slice(0, 2) : null;
   const inter = !!vState && !!cState && vState !== cState;
   const rates = [...new Set(po.lines.map((l) => l.taxPct))];
+  const unit = unitOf(po.lines), u = unit ? ` (${unit})` : "";
+  const showRecv = po.lines.some((l) => l.receivedQty > 0);
+  const name = co?.legalName || team, qtyTotal = po.lines.reduce((a, l) => a + l.qty, 0);
+  const terms = vendor?.creditDays ? `Net ${vendor.creditDays} days` : "Immediate";
+  const cAddr = [co?.address, [co?.city, co?.state].filter(Boolean).join(", "), co?.pincode].filter(Boolean).join(", ");
   return (
-    <div className="sl-inv">
-      <div className="top">
-        <div className="col2"><strong>{co?.legalName || team}</strong><span>{[co?.address, co?.city, co?.state, co?.pincode].filter(Boolean).join(", ")}</span><span>{[co?.gstin && `GSTIN ${co.gstin}`, co?.phone && `Phone ${co.phone}`].filter(Boolean).join(" · ")}</span></div>
-        <div className="col2 r"><strong>PURCHASE ORDER</strong><span>{po.number} · {fmtDay(po.date)}</span>{po.expectedDate && <span>Expected {fmtDay(po.expectedDate)}</span>}</div>
+    <div className="sl-inv po-doc">
+      <div className="po-head">
+        <div className="po-co"><strong>{name}</strong><span>{cAddr}</span><span>{[co?.gstin && `GSTIN ${co.gstin}`, co?.phone && `Phone ${co.phone}`].filter(Boolean).join("  ·  ")}</span></div>
+        <div className="po-title"><strong>PURCHASE ORDER</strong>
+          <dl><dt>PO No</dt><dd>{po.number}</dd><dt>Date</dt><dd>{fmtDay(po.date)}</dd>{po.expectedDate && <><dt>Expected</dt><dd>{fmtDay(po.expectedDate)}</dd></>}<dt>Payment terms</dt><dd>{terms}</dd></dl>
+        </div>
       </div>
-      <div className="two2">
-        <div className="col2"><span className="k">VENDOR</span><strong>{po.partyName}</strong><span>{[vendor?.address, vendor?.city].filter(Boolean).join(", ")}</span>{vendor?.gstin && <span>GSTIN {vendor.gstin}</span>}{vendor?.phone && <span>Phone {vendor.phone}</span>}</div>
-        <div className="col2"><span className="k">DELIVER TO</span><strong>{co?.legalName || team}</strong><span>{[co?.address, co?.city, co?.pincode].filter(Boolean).join(", ")}</span></div>
+      <div className="po-parties">
+        <div><span className="k">VENDOR</span><strong>{po.partyName}</strong><span>{[vendor?.address, vendor?.city, vendor?.pincode].filter(Boolean).join(", ")}</span>{vendor?.gstin && <span>GSTIN {vendor.gstin}</span>}{vendor?.phone && <span>Phone {vendor.phone}</span>}</div>
+        <div><span className="k">DELIVER TO</span><strong>{name}</strong><span>{cAddr}</span>{co?.gstin && <span>GSTIN {co.gstin}</span>}</div>
       </div>
       <div className="tw" tabIndex={0}>
-        <table className="tb" style={{ minWidth: 600 }}>
-          <thead><tr><th>Item</th><th>HSN</th><th className="r">Ordered{unitOf(po.lines) ? ` (${unitOf(po.lines)})` : ""}</th><th className="r">Received{unitOf(po.lines) ? ` (${unitOf(po.lines)})` : ""}</th><th className="r">Rate</th><th className="r">Amount</th><th className="r">GST</th></tr></thead>
-          <tbody>{po.lines.map((l) => <tr key={l.id}><td>{l.label}</td><td>{l.hsn}</td><td className="r">{l.qty}</td><td className="r">{l.receivedQty}</td><td className="r">{n2(l.rate)}</td><td className="r">{n2(l.taxable)}</td><td className="r">{l.taxPct}%</td></tr>)}</tbody>
+        <table className="tb po-tb" style={{ minWidth: 640 }}>
+          <thead><tr><th className="n">#</th><th>Item</th><th>HSN</th><th className="r">Qty{u}</th>{showRecv && <th className="r">Received{u}</th>}<th className="r">Rate</th><th className="r">GST</th><th className="r">Amount</th></tr></thead>
+          <tbody>{po.lines.map((l, i) => <tr key={l.id}><td className="n">{i + 1}</td><td>{l.label}</td><td>{l.hsn}</td><td className="r">{l.qty}</td>{showRecv && <td className="r">{l.receivedQty}</td>}<td className="r">{n2(l.rate)}</td><td className="r">{l.taxPct}%</td><td className="r">{n2(l.taxable)}</td></tr>)}</tbody>
+          <tfoot><tr><td /><td colSpan={2}><strong>Total quantity</strong></td><td className="r"><strong>{qtyTotal}</strong></td>{showRecv && <td />}<td colSpan={3} /></tr></tfoot>
         </table>
       </div>
-      <div className="top" style={{ alignItems: "flex-end" }}>
-        <div className="col2">{po.note && <><strong>Note</strong><span>{po.note}</span></>}</div>
+      <div className="po-foot">
+        <div className="po-words"><span className="k">AMOUNT IN WORDS</span><strong>{inWords(po.total)}</strong>
+          {po.note && <><span className="k" style={{ marginTop: 10 }}>NOTES</span><span>{po.note}</span></>}
+          <span className="k" style={{ marginTop: 10 }}>TERMS</span><span>Please quote the PO number on your bill and challan. Goods are accepted after checking quantity and quality.</span>
+        </div>
         <div className="sl-tot">
           <div className="tr"><span>Taxable value</span><span>{n2(po.subtotal)}</span></div>
           {inter
@@ -39,7 +66,7 @@ export function PoPaper({ po, co, vendor }: { po: PurchaseOrder; co: Company | n
         </div>
       </div>
       {po.status === "cancelled" && <p className="muted" style={{ margin: 0 }}>Cancelled: {po.cancelReason}</p>}
-      <div className="top"><span /><span style={{ fontSize: 13, textAlign: "end" }}>For {co?.legalName || "your company"}<br /><br />Authorised signatory</span></div>
+      <div className="po-sign"><span>Vendor acknowledgement</span><span>For {name}<br /><br /><br />Authorised signatory</span></div>
     </div>
   );
 }
