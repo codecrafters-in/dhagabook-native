@@ -16,15 +16,16 @@ const LINK: Record<string, string> = { Receipt: "/app/payments", Payment: "/app/
 
 export default function DayBook() {
   const s = useSession();
-  const [from, setFrom] = useState(today()), [to, setTo] = useState(today()), [type, setType] = useState(""), [q, setQ] = useState("");
+  const [from, setFrom] = useState(today()), [to, setTo] = useState(today()), [type, setType] = useState(""), [acc, setAcc] = useState(""), [q, setQ] = useState("");
   const [d, setD] = useState<DayEntries | null>(null), [error, setError] = useState<string>();
   useEffect(() => { setD(null); payments.dayEntries(s.team.id, from, to, "").then((r) => { setD(r); setError(undefined); }, (e) => setError(e instanceof ApiError ? e.message : "Could not load the day book.")); }, [s.team.id, from, to]);
   const t = q.trim().toLowerCase();
-  const rows = (d?.rows ?? []).filter((r) => (!type || r.type === type) && (!t || `${r.ref} ${r.party}`.toLowerCase().includes(t)));
+  const rows = (d?.rows ?? []).filter((r) => (!type || r.type === type) && (!acc || r.accountId === acc) && (!t || `${r.ref} ${r.party}`.toLowerCase().includes(t)));
+  const accounts = [...new Map((d?.rows ?? []).map((r) => [r.accountId, { id: r.accountId, label: r.account }])).values()];
   const open = useRowOpen();
   const pg = usePager(rows, false, () => undefined);
   const range = from !== to, nm = (r: DayEntries["rows"][number]) => `${range ? `${longDate(r.date)} ` : ""}${r.time}`;
-  const real = rows.filter((r) => r.type !== "Transfer"), tin = real.reduce((a, r) => a + r.inAmt, 0), tout = real.reduce((a, r) => a + r.outAmt, 0);
+  const real = acc ? rows : rows.filter((r) => r.type !== "Transfer"), tin = real.reduce((a, r) => a + r.inAmt, 0), tout = real.reduce((a, r) => a + r.outAmt, 0);
   return (
     <>
       <PageHead title="Day book" sub="Money received, paid and moved, in time order. Sales and purchase bills are in their own lists." more={exportItems(() => downloadCsv(`day-book-${from}${range ? `-to-${to}` : ""}.csv`, [["Date", "Time", "Entry", "Party", "Type", "Account", "In", "Out"], ...rows.map((r) => [r.date, r.time, r.ref, r.party, r.type, r.account, r.inAmt || "", r.outAmt || ""])]))} />
@@ -33,6 +34,7 @@ export default function DayBook() {
           <label className="datebtn"><span className="sr">From date</span><input type="date" aria-label="From date" value={from} max={to} onChange={(e) => { if (e.target.value) { setFrom(e.target.value); if (e.target.value > to) setTo(e.target.value); } }} /></label>
           <label className="datebtn"><span className="sr">To date</span><input type="date" aria-label="To date" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value < from ? from : e.target.value)} /></label>
           <Drop label="All entry types" value={type} options={[{ id: "", label: "All entry types" }, ...TYPES.map((x) => ({ id: x, label: x }))]} onChange={setType} active={!!type} />
+          <Drop label="All accounts" value={acc} options={[{ id: "", label: "All accounts" }, ...accounts]} onChange={setAcc} active={!!acc} />
         </>} />
       {error && <p className="err" role="alert">{error}</p>}
       <div className="kpis db-kpis"><div className="kpi"><span>Money in</span><b>{rs(tin)}</b></div><div className="kpi"><span>Money out</span><b>{rs(tout)}</b></div><div className="kpi"><span>Net</span><b>{rs(tin - tout)}</b></div></div>
@@ -46,7 +48,7 @@ export default function DayBook() {
         })}
       </Tbl>
       {pg.node}</div>
-      {rows.length > 0 && <RSheet company={s.team.name} title="Day book" period={`${range ? `${longDate(from)} to ${longDate(to)}` : longDate(from)}${type ? ` · ${type}` : ""}${q.trim() ? ` · Search: ${q.trim()}` : ""} · ${rows.length} ${rows.length === 1 ? "entry" : "entries"}`} head={[{ label: range ? "Date and time" : "Time" }, { label: "Entry" }, { label: "Party" }, { label: "Type" }, { label: "Account" }, { label: "In", right: true }, { label: "Out", right: true }]}
+      {rows.length > 0 && <RSheet company={s.team.name} title="Day book" period={`${range ? `${longDate(from)} to ${longDate(to)}` : longDate(from)}${type ? ` · ${type}` : ""}${acc ? ` · ${accounts.find((a) => a.id === acc)?.label ?? ""}` : ""}${q.trim() ? ` · Search: ${q.trim()}` : ""} · ${rows.length} ${rows.length === 1 ? "entry" : "entries"}`} head={[{ label: range ? "Date and time" : "Time" }, { label: "Entry" }, { label: "Party" }, { label: "Type" }, { label: "Account" }, { label: "In", right: true }, { label: "Out", right: true }]}
         rows={rows.map((r) => [nm(r), r.ref, r.party, r.type, r.account, r.inAmt ? rs(r.inAmt) : "", r.outAmt ? rs(r.outAmt) : ""])} foot={[`Total of all ${real.length} ${real.length === 1 ? "entry" : "entries"}`, "", "", "", "", rs(tin), rs(tout)]} />}
     </>
   );

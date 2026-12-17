@@ -16,7 +16,7 @@ export function QuickPay({ d, onClose, onDone, refund }: { d: SalesDoc; onClose:
   const [accounts, setAccounts] = useState<AccountInfo[]>([]);
   const [accountId, setAccountId] = useState(""), [mode, setMode] = useState<string>("cash");
   const [amount, setAmount] = useState(String(back ? refund : d.outstanding || d.total)), [reference, setReference] = useState("");
-  const [date, setDate] = useState(ymd(new Date()));
+  const [date, setDate] = useState(ymd(new Date())), [pct, setPct] = useState("");
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
   const key = useRef(crypto.randomUUID());
   const [others, setOthers] = useState<OpenBill[]>([]), [rest, setRest] = useState<"advance" | "oldest">("advance"), [okAdvance, setOkAdvance] = useState(false), [done, setDone] = useState<PaymentInfo | null>(null);
@@ -71,7 +71,8 @@ export function QuickPay({ d, onClose, onDone, refund }: { d: SalesDoc; onClose:
         <div className="mdl-b">
           <p style={{ margin: 0 }} className="muted">{back ? `${d.number} · up to ${rs(refund)} can be ${out ? "given back" : "taken back"}` : `${d.number} · ${rs(d.outstanding)} still to ${bill ? "pay" : "receive"}`}</p>
           <div className="fgrid">
-            <Input label="Amount" type="number" min={1} step="0.01" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <Input label="Amount" type="number" min={1} step="0.01" autoFocus value={amount} onChange={(e) => { setAmount(e.target.value); setPct(""); }} />
+            {!back && <Input label={`Percent of this ${bill ? "bill" : "invoice"}`} type="number" min={0} max={100} step="any" placeholder="%" value={pct} onChange={(e) => { const v = e.target.value; setPct(v); const p = Math.min(100, Math.max(0, Number(v) || 0)); if (p > 0) setAmount(String(r2(Math.min(d.outstanding, (d.total * p) / 100)))); }} />}
             <div className="fld span2" role="radiogroup" aria-label="How"><span>How</span>
               <div className="qp-modes">{MODES.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={mode === k} className={mode === k ? "on" : ""} onClick={() => pickMode(k)}>{l}</button>)}</div></div>
             <Sel label={out ? "Paid from" : "Into"} value={accountId} onChange={(e) => setAccountId(e.target.value)}>{accounts.length === 0 && <option value="">No account</option>}{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>

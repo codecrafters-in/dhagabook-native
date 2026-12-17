@@ -1765,3 +1765,7 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 @media screen and (max-width:700px){.ep{display:none!important}}
 @media screen and (max-width:700px){.ph.v2 .ph-pri{min-height:44px;padding:0 14px;white-space:nowrap}.ph.v2 .ph-a{gap:8px}.ph.v2 .ph-t .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 @media screen and (min-width:701px){.ph-desk{display:contents}}
+.payl{display:flex;flex-direction:column;gap:8px;padding:4px 2px}.payl-r{display:flex;gap:8px;align-items:center}
+.payl-r select,.payl-r input{min-width:0;height:44px;border:1px solid var(--ctl);border-radius:12px;padding:0 10px;background:#fff;font:400 14px Inter,system-ui,sans-serif;color:var(--ink)}
+.payl-r select{flex:1}.payl-r>input{flex:1.2;width:0;text-align:right}.payl-p{display:flex;align-items:center;gap:4px}.payl-p input{width:72px;text-align:right}
+.payl-f{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.payl-f .btn{min-height:40px;padding:0 14px}

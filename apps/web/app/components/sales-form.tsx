@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { GST_STATES, SUPPLY_TYPES, bundlePart, computeTotals, splitAmount, stateOfGstin, type BundleInfo, type PartyContext, type PartyListItem, type PurchaseOrderItem, type SalesDoc, type SalesItem } from "@dhagabook/shared";
+import { GST_STATES, SUPPLY_TYPES, bundlePart, computeTotals, r2, splitAmount, stateOfGstin, type BundleInfo, type PartyContext, type PartyListItem, type PurchaseOrderItem, type SalesDoc, type SalesItem } from "@dhagabook/shared";
 import { ApiError, api, catalog, parties, payments, sales, settings, stock } from "../lib/api";
 import { Area, Btn, Card, Chip, Ico, Input, PageHead, Sel, Tbl, SkelBlock } from "./ds";
 import { PartyPicker } from "./party-picker";
@@ -10,6 +10,7 @@ import { StockPill } from "./stock-quick";
 import { QtyInput } from "./qty-input";
 import { unitOf } from "../lib/catalog";
 import { useLeaveGuard } from "../lib/leave-guard";
+import { PayLines, newPayLine, payTotal, type PayLine } from "./pay-lines";
 import { ItemBrowser, ItemSearch, Thumb, itemSub } from "./variant-picker";
 import { addDays, fmtDay, rs, rs2, useParties, ymd } from "./sales-bits";
 import { useSession } from "../app/session";
@@ -61,7 +62,7 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
   const [charges, setCharges] = useState<{ label: string; sac: string; amount: number; taxPct: number }[]>([]), [tcsPct, setTcsPct] = useState(0);
   const [billDisc, setBillDisc] = useState(0), [supplyType, setSupplyType] = useState("regular"), [rcm, setRcm] = useState(false);
   const eff = (d: number) => (billDisc > 0 ? Math.round((100 - (100 - d) * (100 - billDisc) / 100) * 100) / 100 : d); // a bill discount is spread over every line, so tax, HSN and the returns stay consistent
-  const [recv, setRecv] = useState(""), [recvMode, setRecvMode] = useState("cash");
+  const [recv, setRecv] = useState<PayLine[]>(() => [newPayLine()]);
   const [overOk, setOverOk] = useState(false);
   const [browse, setBrowse] = useState(false), [bundles, setBundles] = useState(false);
   const key = useRef(crypto.randomUUID());
@@ -238,20 +239,27 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
       else if (editId) d = await sales.updateDoc(s.team.id, editId, body());
       else d = await sales.createDoc(s.team.id, { ...body(), kind });
       try { sessionStorage.removeItem(stash); } catch { /* ignore */ }
-      const got = kind === "invoice" || kind === "bill" ? Math.min(Number(recv) || 0, d.total) : 0;
-      if (got > 0 && s.can("payments", "create")) {
-        const accts = await parties.accounts(s.team.id).catch(() => []);
-        const acc = accts.find((a) => a.book === d.book && (recvMode === "cash" ? a.kind === "cash" : a.kind === "bank")) ?? accts.find((a) => a.book === d.book);
-        if (acc) {
-          try { await payments.create(s.team.id, { kind: kind === "bill" ? "payment" : "receipt", mode: recvMode, partyId: d.partyId, accountId: acc.id, amount: got, book: d.book, againstId: d.id, note: `${d.number} (${kind === "bill" ? "paid" : "received"} at billing)` }, crypto.randomUUID()); }
-          catch (x) { r.push(`${kind === "bill" ? "/app/vendor-bills" : "/app/invoices"}/${d.id}?error=${encodeURIComponent(`${d.number} is saved, but the payment of ${rs(got)} was not recorded (${x instanceof ApiError ? x.message : "could not reach the server"}). Use ${kind === "bill" ? "Pay vendor" : "Receive payment"} here.`)}`); return; }
+      if ((kind === "invoice" || kind === "bill") && payTotal(recv) > 0 && s.can("payments", "create")) {
+        const accts = (await parties.accounts(s.team.id).catch(() => [])).filter((a) => !a.archived && a.book === d.book);
+        let room = d.total; const missed: string[] = [];
+        for (const x of recv) {
+          const amount = r2(Math.min(Number(x.amount) || 0, room));
+          if (!(amount > 0)) continue;
+          room = r2(room - amount);
+          // Cash goes to a cash account and everything else to a bank account, so the cash in hand stays right.
+          const want = x.mode === "cash" ? "cash" : "bank", acc = accts.find((a) => a.kind === want);
+          if (!acc) { missed.push(`${rs(amount)} (add a ${want} account in Cash and bank first)`); continue; }
+          try { await payments.create(s.team.id, { kind: kind === "bill" ? "payment" : "receipt", mode: x.mode, partyId: d.partyId, accountId: acc.id, amount, book: d.book, againstId: d.id, note: `${d.number} (${kind === "bill" ? "paid" : "received"} at billing)` }, crypto.randomUUID()); }
+          catch (e) { missed.push(`${rs(amount)} (${e instanceof ApiError ? e.message : "could not reach the server"})`); }
         }
+        if (missed.length) { r.push(`${kind === "bill" ? "/app/vendor-bills" : "/app/invoices"}/${d.id}?error=${encodeURIComponent(`${d.number} is saved, but this payment was not recorded: ${missed.join(", ")}. Use ${kind === "bill" ? "Pay vendor" : "Receive payment"} here.`)}`); return; }
       }
       r.push(`${kind === "bill" ? "/app/vendor-bills" : kind === "invoice" ? "/app/invoices" : kind === "order" ? "/app/sales-orders" : "/app/quotations"}/${d.id}${after ? `?${after}=1` : ""}`);
     } catch (e) { fail(e); }
   }
 
   const canSave = kind === "bill" ? s.can("purchase", "create") : s.can("sales", "create");
+  const cannotConfirm = (overCredit > 0 && !overOk) || payTotal(recv) > calc.t.total;
   const confirmLabel = kind === "invoice" ? "Confirm invoice" : kind === "bill" ? "Confirm bill" : editId ? "Save changes" : kind === "order" ? "Save order" : "Save quotation";
   const head = isBill
     ? [{ label: "Product" }, { label: unit ? `Qty (${unit})` : "Qty", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Cess %", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]
@@ -400,13 +408,13 @@ export function SalesForm({ kind, draftId, fromId, editId }: { kind: FormKind; d
       </div>
 
       {confirm && (
-        <Modal title={kind === "bill" ? "Confirm bill" : confirmLabel} onClose={() => { setConfirm(false); setOverOk(false); }} foot={<><Btn kind="secondary" onClick={() => { setConfirm(false); setOverOk(false); }}>Go back</Btn><Btn kind="secondary" busy={busy} disabled={overCredit > 0 && !overOk} onClick={() => void go("print")}>Confirm and print</Btn>{kind === "invoice" && <Btn kind="secondary" busy={busy} disabled={overCredit > 0 && !overOk} onClick={() => void go("share")}>Confirm and share</Btn>}{kind === "invoice" && s.can("payments", "create") && !(Number(recv) > 0) && <Btn kind="secondary" busy={busy} disabled={overCredit > 0 && !overOk} onClick={() => void go("pay")}>Confirm and receive payment</Btn>}<Btn busy={busy} disabled={overCredit > 0 && !overOk} onClick={() => void go()}>{overCredit > 0 ? "Confirm anyway" : "Confirm"}</Btn></>}>
+        <Modal title={kind === "bill" ? "Confirm bill" : confirmLabel} onClose={() => { setConfirm(false); setOverOk(false); }} foot={<><Btn kind="secondary" onClick={() => { setConfirm(false); setOverOk(false); }}>Go back</Btn><Btn kind="secondary" busy={busy} disabled={cannotConfirm} onClick={() => void go("print")}>Confirm and print</Btn>{kind === "invoice" && <Btn kind="secondary" busy={busy} disabled={cannotConfirm} onClick={() => void go("share")}>Confirm and share</Btn>}{kind === "invoice" && s.can("payments", "create") && !(payTotal(recv) > 0) && <Btn kind="secondary" busy={busy} disabled={cannotConfirm} onClick={() => void go("pay")}>Confirm and receive payment</Btn>}<Btn busy={busy} disabled={cannotConfirm} onClick={() => void go()}>{overCredit > 0 ? "Confirm anyway" : "Confirm"}</Btn></>}>
           <p style={{ margin: 0 }}>{kind === "invoice" ? <>This makes the invoice final. Stock goes down by {uq(calc.qty)}.{hasGstin ? " The e-invoice (IRN) is not made by this app yet: make it on the GST portal." : ""}</> : <>This makes the bill final. Stock goes up by {calc.qty.toLocaleString("en-IN")} m.</>}</p>
           <div className="sl-rows">
             <div className="tr" style={{ background: "#DDF0E6", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Stock rises" : "Stock reduces"}</strong><span>{uq(calc.qty)} across {lines.length} product{lines.length === 1 ? "" : "s"}</span></div>
             {kind === "invoice" && <div className="tr" style={{ background: "#FBF0C9", padding: "12px 14px", borderRadius: 10 }}><strong>e-Invoice (IRN and QR)</strong><span>{hasGstin ? "Not made by this app yet: use the GST portal" : "Not needed for this customer"}</span></div>}
             {ctx && <div className="tr" style={{ background: "#E1EFF8", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Vendor balance" : "Customer balance"}</strong><span>{rs(ctx.outstanding)} becomes {rs(after)}{ctx.outstanding < 0 ? " (negative is credit in their favour)" : ""}</span></div>}
-            {(kind === "invoice" || kind === "bill") && s.can("payments", "create") && <div className="tr" style={{ padding: "4px 2px", gap: 10, alignItems: "center" }}><strong>{kind === "bill" ? "Paid now" : "Received now"}</strong><span style={{ display: "flex", gap: 8 }}><input type="number" inputMode="decimal" min={0} step="any" value={recv} placeholder="0" aria-label={kind === "bill" ? "Amount paid now" : "Amount received now"} onChange={(e) => setRecv(e.target.value)} style={{ width: 110 }} /><select value={recvMode} aria-label="Received by" onChange={(e) => setRecvMode(e.target.value)}><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank">Bank</option></select></span></div>}
+            {(kind === "invoice" || kind === "bill") && s.can("payments", "create") && <PayLines lines={recv} total={calc.t.total} paying={kind === "bill"} onChange={setRecv} />}
             {overCredit > 0 && <label className="tr" style={{ background: "#F9DDDD", padding: "12px 14px", borderRadius: 10, gap: 10, alignItems: "flex-start" }}><input type="checkbox" checked={overOk} onChange={(e) => setOverOk(e.target.checked)} style={{ marginTop: 3 }} /><span><strong>Over the credit limit by {rs(overCredit)}.</strong> Tick to confirm anyway.</span></label>}
           </div>
         </Modal>)}
