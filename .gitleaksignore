@@ -1,0 +1,2 @@
+# False positive: an idempotency-key string in a test, not a secret.
+6d87dba81268ae594744b0071a9898224ebf3784:apps/api/src/gst-nil.int.test.ts:generic-api-key:71
