@@ -13,7 +13,7 @@ import { DeleteParty } from "../../../components/delete-party";
 import { BulkDelete } from "../../../components/delete-flow";
 import { useSession } from "../../session";
 import { maskGstin, rupee, shortDate } from "./fmt";
-import { MultiFilter } from "../../../components/sales-bits";
+import { FilterMenu, MultiFilter } from "../../../components/sales-bits";
 
 const CFG: Record<PartyKind, { title: string; sub: string; one: string; head: string; owed: string }> = {
   customer: { title: "Customers", sub: "Business and retail customers", one: "customer", head: "Customer", owed: "Owes you" },
@@ -94,8 +94,8 @@ export function PartyList({ kind }: { kind: PartyKind }) {
         filters={<>
           <MultiFilter label="All cities" noun="cities" sep="|" value={city || "all"} options={(sum?.cities ?? []).map((x) => ({ id: x, label: x }))} onChange={(v) => setCity(v === "all" ? "" : v)} />
           {kind === "customer" && <MultiFilter label="All agents" noun="agents" value={agent || "all"} options={[{ id: "none", label: "Direct (no agent)" }, ...agents.map((a) => ({ id: a.id, label: a.name }))]} onChange={(v) => setAgent(v === "all" ? "" : v)} search={(t) => parties.search(s.team.id, t, "agent").then((r) => r.map((a) => ({ id: a.id, label: a.name })))} />}
-          {show && <Sel aria-label="Active or archived" value={arch} onChange={(e) => setArch(e.target.value)}><option value="">Active</option><option value="only">Archived</option></Sel>}
-          {show && <Sel aria-label="Has balance" value={bal} onChange={(e) => setBal(e.target.value)}><option value="">Has balance</option><option value="1">Has balance only</option></Sel>}
+          {show && <FilterMenu label="Active" value={arch || "active"} options={[{ id: "active", label: "Active" }, { id: "only", label: "Archived" }]} onChange={(v) => setArch(v === "only" ? "only" : "")} />}
+          {show && <FilterMenu label="Has balance" value={bal || "any"} options={[{ id: "any", label: "Has balance" }, { id: "1", label: "Has balance only" }]} onChange={(v) => setBal(v === "1" ? "1" : "")} />}
         </>} />
       {bulkMsg && <p className="ok" role="status">{bulkMsg}</p>}
       {pick.length > 0 && <div className="selbar sel-sticky" role="status" aria-label="Selected rows">
