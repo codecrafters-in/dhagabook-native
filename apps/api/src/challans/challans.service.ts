@@ -8,10 +8,12 @@ import { istToday } from "../today";
 export class ChallansService {
   constructor(private readonly db: Db, private readonly company: CompanyService) {}
 
-  list(): Promise<ChallanRow[]> {
+  /** All challans, or only the ones made from one order or invoice. */
+  list(docId?: string): Promise<ChallanRow[]> {
     return this.db.q<ChallanRow>(`SELECT c.id, c.number, to_char(c.challan_date, 'YYYY-MM-DD') AS date, c.party_id AS "partyId", p.name AS "partyName", c.doc_id AS "docId", d.number AS "docNumber", c.status,
         coalesce((SELECT sum(l.qty) FROM delivery_challan_lines l WHERE l.challan_id = c.id), 0)::float8 AS qty, t.name AS "transporterName", c.lr_no AS "lrNo"
-      FROM delivery_challans c JOIN parties p ON p.id = c.party_id LEFT JOIN sales_docs d ON d.id = c.doc_id LEFT JOIN parties t ON t.id = c.transporter_id ORDER BY c.created_at DESC LIMIT 500`);
+      FROM delivery_challans c JOIN parties p ON p.id = c.party_id LEFT JOIN sales_docs d ON d.id = c.doc_id LEFT JOIN parties t ON t.id = c.transporter_id
+      WHERE ($1::uuid IS NULL OR c.doc_id = $1) ORDER BY c.created_at DESC LIMIT 500`, [docId ?? null]);
   }
 
   async get(id: string): Promise<ChallanDoc> {

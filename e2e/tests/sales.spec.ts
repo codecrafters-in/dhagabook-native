@@ -13,7 +13,7 @@ const items = [
   { variantId: "v2", sku: "RC-2210-WIN", label: "RC-2210 · 44 inch · Wine", designNo: "RC-2210", name: "Rayon Crepe", colour: "Wine", size: "44 inch", hex: "#8A2E4B", rate: 112, taxPct: 5, stock: 80 },
 ];
 const item = (o: object = {}) => ({ id: "d1", kind: "invoice", book: "gst", number: "INV-0451", status: "confirmed", partyId: "p1", partyName: "Mehta Fabrics", date: "2026-12-07", total: 38760, pairId: null, paid: 0, outstanding: 38760, dueDate: "2027-01-06", validTill: null, qty: 245, agentName: "Rakesh Bhai", fulfil: "to_pack", einv: "pending", note: "", against: null, vendorBillNo: "", ...o });
-const full = (o: object = {}) => ({ ...item(), subtotal: 43145, tax: 2157.25, cgst: 0, sgst: 0, igst: 2157.25, roundOff: -0.25, total: 45302, placeOfSupply: "27", chPercent: null, parentId: null, cancelReason: "", agentId: "ag1", agentCommissionPct: 2, termsDays: 30, transporterId: null, transporterName: "Shree Roadlines", lrNo: "", irn: "", ackNo: "", ackDate: null, vendorBillDate: null, partyGstin: "27ABCDE1234F1Z5", partyAddress: "Fort", partyCity: "Mumbai", partyPhone: "+91 98765 43210", godownId: "g1",
+const full = (o: object = {}) => ({ ...item(), payments: [], subtotal: 43145, tax: 2157.25, cgst: 0, sgst: 0, igst: 2157.25, roundOff: -0.25, total: 45302, placeOfSupply: "27", chPercent: null, parentId: null, cancelReason: "", agentId: "ag1", agentCommissionPct: 2, termsDays: 30, transporterId: null, transporterName: "Shree Roadlines", lrNo: "", irn: "", ackNo: "", ackDate: null, vendorBillDate: null, partyGstin: "27ABCDE1234F1Z5", partyAddress: "Fort", partyCity: "Mumbai", partyPhone: "+91 98765 43210", godownId: "g1",
   lines: [{ id: "l1", variantId: "v1", sku: "CP-1042-IND", label: "x", qty: 120, rate: 148, discPct: 0, taxPct: 5, taxable: 17760, tax: 888, hsn: "5208", designNo: "CP-1042", name: "Cotton Poplin Dobby", colour: "Indigo", size: "58 inch", hex: "#3B4A9E" }], related: [], credited: {}, ...o });
 const summary = { billed: 642300, billedCount: 41, unpaid: 334850, unpaidParties: 4, einvPending: 3, paid: 307450, paidCount: 26, dueWeek: 72000, dueWeekCount: 1, inputGst: 21480 };
 
@@ -631,4 +631,31 @@ test("paying the CH bill from the invoice page makes the Cash (CH) account, reco
   await page.getByRole("button", { name: /^Receive ₹/ }).click();
   await expect.poll(() => body).toMatchObject({ book: "ch", accountId: "a9", againstId: "d2" });
   await expect(page.getByRole("button", { name: /Receive payment on CH bill/ })).toHaveCount(0);
+});
+
+test("invoice page: the challan already made is shown instead of the make button; a part challan offers the rest", async ({ page }) => {
+  await boot(page);
+  const doc = full(), total = doc.lines.reduce((a: number, l: { qty: number }) => a + l.qty, 0), first = doc.lines[0]!;
+  const ch = { id: "ch1", number: "CH-0007", date: "2026-12-08", partyId: "p1", partyName: "Mehta Fabrics", docId: "d1", docNumber: "INV-0451", transporterName: null, lrNo: "" };
+  let rows: object[] = [];
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: doc }));
+  await page.route("**/teams/t1/challans?doc=d1", (r) => r.fulfill({ json: rows }));
+  await page.route("**/teams/t1/challans/ch1", (r) => r.fulfill({ json: { ...ch, status: "open", qty: 1, lines: [{ id: "cl1", variantId: first.variantId, label: "x", unit: "", qty: 1, pieces: "" }] } }));
+  const make = page.getByRole("link", { name: "Make delivery challan" }), rest = page.getByRole("link", { name: "Make challan for the rest" }), made = page.getByRole("link", { name: /CH-0007/ });
+  await page.goto("/app/invoices/d1");
+  await expect(make).toBeVisible();
+  rows = [{ ...ch, status: "open", qty: total }];
+  await page.reload();
+  await expect(made).toHaveAttribute("href", "/app/challans/ch1");
+  await expect(make).toHaveCount(0); await expect(rest).toHaveCount(0);
+  await shot(page, "InvoiceChallanMade");
+  rows = [{ ...ch, status: "cancelled", qty: total }];
+  await page.reload();
+  await expect(make).toBeVisible(); await expect(made).toHaveCount(0);
+  rows = [{ ...ch, status: "open", qty: 1 }];
+  await page.reload();
+  await expect(made).toBeVisible();
+  await rest.click();
+  await expect(page.getByText(/already on a challan 1/).first()).toBeVisible();
+  await expect(page.getByRole("spinbutton", { name: /^Quantity/ }).first()).toHaveValue(String(first.qty - 1));
 });

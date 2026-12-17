@@ -17,6 +17,7 @@ import { useSession } from "../app/session";
 import { Attachments } from "./attachments";
 import { DispatchEdit } from "./dispatch-edit";
 import { OrderDispatch } from "./order-dispatch";
+import { DocChallans } from "./doc-challans";
 
 const NAME: Record<DocKind, [string, string, string]> = {
   invoice: ["Invoice", "Invoices", "/app/invoices"], quotation: ["Quotation", "Quotations", "/app/quotations"], order: ["Sales order", "Sales orders", "/app/sales-orders"],
@@ -353,7 +354,7 @@ function Inner({ kind }: { kind: DocKind }) {
             {!d.transporterName && d.lrNo && <div className="tr"><span>LR number</span><strong>{d.lrNo}</strong></div>}
             {d.vehicleNo && <div className="tr"><span>Vehicle</span><strong>{d.vehicleNo}</strong></div>}
             {d.dispatchedOn && <div className="tr"><span>Sent on</span><strong>{fmtDay(d.dispatchedOn, true)}</strong></div>}
-            {(d.kind === "order" || d.kind === "invoice") && d.status !== "cancelled" && d.status !== "draft" && s.can("sales", "create") && <Link className="btn secondary sm" href={`/app/challans/new?doc=${d.id}`}>Make delivery challan</Link>}
+            {(d.kind === "order" || d.kind === "invoice") && d.status !== "draft" && <DocChallans key={d.id} d={d} />}
             <DispatchEdit key={`${d.id}:${d.lrNo}:${d.vehicleNo}:${d.transporterId}`} d={d} onSaved={() => void load()} />
           </div></Card>
           {d.related.length > 0 && <Card title="Linked documents"><div className="sl-rows">{d.related.map((x) => <div className="tr" key={x.id}><Link href={`${NAME[x.kind][2]}/${x.id}`}>{NAME[x.kind][0]} {x.number}{x.status === "cancelled" ? " (cancelled)" : ""}</Link><span>{rs(x.total)}</span></div>)}</div></Card>}

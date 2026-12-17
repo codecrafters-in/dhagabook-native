@@ -91,6 +91,8 @@ describe("delivery challan", () => {
     expect(r.body).toMatchObject({ docNumber: ord.number, qty: 10, status: "open" });
     expect((await call("POST", "/challans", { partyId: other, docId: ord.id, lines: [{ variantId: v, qty: 1 }] })).status).toBe(400);
     expect((await call("GET", "/challans")).body.some((x: { id: string }) => x.id === r.body.id)).toBe(true);
+    expect((await call("GET", `/challans?doc=${ord.id}`)).body.map((x: { id: string }) => x.id)).toEqual([r.body.id]);
+    expect((await call("GET", `/challans?doc=${r.body.id}`)).body).toEqual([]);
     expect((await call("POST", `/challans/${r.body.id}/cancel`)).body.status).toBe("cancelled");
   });
 });

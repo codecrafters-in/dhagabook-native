@@ -12,14 +12,20 @@ export default function NewChallan() {
   const s = useSession(), r = useRouter(), doc = useSearchParams().get("doc");
   const [d, setD] = useState<SalesDoc | null>(null), [qty, setQty] = useState<Record<string, string>>({}), [pcs, setPcs] = useState<Record<string, string>>({});
   const [f, setF] = useState({ transporterId: "", lrNo: "", vehicleNo: "", reason: "Supply of goods", note: "" });
-  const [trans, setTrans] = useState<{ id: string; name: string }[]>([]), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState<Record<string, number>>({}), [trans, setTrans] = useState<{ id: string; name: string }[]>([]), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!doc) return;
-    void sales.get(s.team.id, doc).then((x) => { setD(x); setF((o) => ({ ...o, transporterId: x.transporterId ?? "", lrNo: x.lrNo ?? "", vehicleNo: x.vehicleNo ?? "" })); }, (e) => setErr(e instanceof ApiError ? e.message : "Could not load."));
+    // Goods already on earlier challans of this document are taken off the suggested quantity.
+    const earlier = challans.forDoc(s.team.id, doc).then((l) => Promise.all(l.map((c) => challans.get(s.team.id, c.id)))).catch(() => []);
+    void Promise.all([sales.get(s.team.id, doc), earlier]).then(([x, made]) => {
+      const pool: Record<string, number> = {}, by: Record<string, number> = {};
+      for (const l of made.flatMap((c) => c.lines)) pool[l.variantId] = (pool[l.variantId] ?? 0) + l.qty;
+      for (const l of x.lines) { const n = Math.min(l.qty, pool[l.variantId] ?? 0); by[l.id] = n; pool[l.variantId] = (pool[l.variantId] ?? 0) - n; }
+      setSent(by); setD(x); setF((o) => ({ ...o, transporterId: x.transporterId ?? "", lrNo: x.lrNo ?? "", vehicleNo: x.vehicleNo ?? "" })); }, (e) => setErr(e instanceof ApiError ? e.message : "Could not load."));
     void parties.list(s.team.id, { kind: "transporter" }).then((p) => setTrans(p.items), () => undefined);
   }, [doc, s.team.id]);
   if (!doc) return <Card><p>Open a sales order or invoice and choose Make delivery challan.</p></Card>;
-  const val = (l: SalesDoc["lines"][number]) => qty[l.id] ?? String(Math.max(0, l.qty - (l.dispatchedQty ?? 0)));
+  const val = (l: SalesDoc["lines"][number]) => qty[l.id] ?? String(Math.max(0, Math.round((l.qty - Math.max(l.dispatchedQty ?? 0, sent[l.id] ?? 0)) * 1000) / 1000));
   const lines = (d?.lines ?? []).map((l) => ({ variantId: l.variantId, qty: Number(val(l)) || 0, pieces: pcs[l.id] ?? "" })).filter((l) => l.qty > 0);
   const save = async () => {
     if (!d) return; setBusy(true); setErr(undefined);
@@ -35,7 +41,7 @@ export default function NewChallan() {
           <div className="sl-rows">
             {d.lines.map((l) => (
               <div className="tr" key={l.id} style={{ gap: 8, alignItems: "center" }}>
-                <span style={{ flex: 1 }}>{l.name} {[l.colour, l.size].filter(Boolean).join(" ")}<small className="muted" style={{ display: "block" }}>On the document {l.qty}</small></span>
+                <span style={{ flex: 1 }}>{l.name} {[l.colour, l.size].filter(Boolean).join(" ")}<small className="muted" style={{ display: "block" }}>On the document {l.qty}{sent[l.id] ? ` · already on a challan ${sent[l.id]}` : ""}</small></span>
                 <input aria-label={`Quantity: ${l.name}`} type="number" min={0} step="any" style={{ width: 90 }} value={val(l)} onChange={(e) => setQty({ ...qty, [l.id]: e.target.value })} />
                 <input aria-label={`Thaan numbers: ${l.name}`} placeholder="Thaan numbers" style={{ width: 140 }} value={pcs[l.id] ?? ""} onChange={(e) => setPcs({ ...pcs, [l.id]: e.target.value })} />
               </div>

@@ -242,6 +242,8 @@ export interface PartyInput {
 }
 export const challans = {
   list: (tid: string) => api<ChallanRow[]>(`/teams/${tid}/challans`, { auth: true }),
+  /** Challans made from one order or invoice that are not cancelled. */
+  forDoc: (tid: string, docId: string) => api<ChallanRow[]>(`/teams/${tid}/challans?doc=${docId}`, { auth: true }).then((l) => l.filter((c) => c.docId === docId && c.status === "open")),
   get: (tid: string, id: string) => api<ChallanDoc>(`/teams/${tid}/challans/${id}`, { auth: true }),
   create: (tid: string, body: ChallanInput) => api<ChallanDoc>(`/teams/${tid}/challans`, { body, auth: true }),
   cancel: (tid: string, id: string) => api<ChallanDoc>(`/teams/${tid}/challans/${id}/cancel`, { body: {}, auth: true }),
