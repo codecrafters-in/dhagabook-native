@@ -77,7 +77,7 @@ export default function StockCount() {
       {cnt === undefined ? <SkelBlock /> : !cnt ? (
         <>
         <Card title="Start a count" sub="Pick the godown. Each godown can have its own count open at the same time. The system stock is frozen as the starting point.">
-          {edit ? <div className="flex"><Sel label="Godown" value={g} onChange={(e) => setG(e.target.value)}>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}{list.some((c) => c.status === "open" && c.godownId === x.id) ? " (count open)" : ""}</option>)}</Sel><Btn busy={busy} disabled={!g} onClick={start}>{list.some((c) => c.status === "open" && c.godownId === g) ? "Continue count" : "Start count"}</Btn></div> : <Empty>You can view counts but not start one.</Empty>}
+          {edit ? <div className="flex fld-row"><Sel label="Godown" value={g} onChange={(e) => setG(e.target.value)}>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}{list.some((c) => c.status === "open" && c.godownId === x.id) ? " (count open)" : ""}</option>)}</Sel><Btn busy={busy} disabled={!g} onClick={start}>{list.some((c) => c.status === "open" && c.godownId === g) ? "Continue count" : "Start count"}</Btn></div> : <Empty>You can view counts but not start one.</Empty>}
         </Card>
         <Card title="Counts">
           {list.length === 0 ? <Empty>No counts yet.</Empty> : <Tbl cards min={520} head={[{ label: "Count" }, { label: "Godown" }, { label: "Started" }, { label: "Counted", right: true }, { label: "Status" }, { label: "" }]}>
