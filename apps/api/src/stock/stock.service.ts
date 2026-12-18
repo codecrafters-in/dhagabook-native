@@ -531,7 +531,7 @@ export class StockService {
   async bundles(): Promise<BundleInfo[]> {
     const rows = await this.db.q<Omit<BundleInfo, "imageUrl" | "thumbUrl" | "lqip"> & { imageId: string | null; lqip: string | null }>(
       `SELECT b.id, b.product_id AS "productId", p.design_no AS "designNo", b.colour_id AS "colourId", b.name, b.archived, b.set_id AS "setId",
-         coalesce((SELECT json_agg(json_build_object('productId', coalesce(i.product_id, b.product_id), 'piece', pp.name, 'sizeId', i.size_id, 'size', s.name, 'colourId', coalesce(i.colour_id, b.colour_id), 'colour', coalesce(ic.name, ''), 'qty', i.qty) ORDER BY s.sort, ic.name) FROM bundle_items i JOIN sizes s ON s.id = i.size_id JOIN products pp ON pp.id = coalesce(i.product_id, b.product_id) LEFT JOIN colours ic ON ic.id = coalesce(i.colour_id, b.colour_id) WHERE i.bundle_id = b.id), '[]') AS items,
+         coalesce((SELECT json_agg(json_build_object('productId', coalesce(i.product_id, b.product_id), 'piece', pp.name, 'price', pp.mrp::float, 'sizeId', i.size_id, 'size', s.name, 'colourId', coalesce(i.colour_id, b.colour_id), 'colour', coalesce(ic.name, ''), 'qty', i.qty) ORDER BY s.sort, ic.name) FROM bundle_items i JOIN sizes s ON s.id = i.size_id JOIN products pp ON pp.id = coalesce(i.product_id, b.product_id) LEFT JOIN colours ic ON ic.id = coalesce(i.colour_id, b.colour_id) WHERE i.bundle_id = b.id), '[]') AS items,
          coalesce((SELECT json_agg(json_build_object('godownId', bl.godown_id, 'qty', bl.qty)) FROM bundle_levels bl WHERE bl.bundle_id = b.id AND bl.qty <> 0), '[]') AS "onHand",
          bi.id AS "imageId", bi.lqip
        FROM bundles b JOIN products p ON p.id = b.product_id LEFT JOIN bundle_images bi ON bi.team_id = b.team_id AND bi.bundle_id = b.id ORDER BY b.name`);

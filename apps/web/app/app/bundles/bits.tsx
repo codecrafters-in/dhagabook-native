@@ -15,6 +15,9 @@ export const contents = (b: BundleInfo): string => {
   return `${cols.join(", ")}${cols.length ? " · " : ""}${sz.join(", ")} · ${b.items.reduce((a, i) => a + i.qty, 0)} pcs`;
 };
 
+/** What one bundle costs a buyer: each piece at its list price. */
+export const bundlePrice = (b: BundleInfo): number => Math.round(b.items.reduce((a, i) => a + i.price * i.qty, 0) * 100) / 100;
+
 /** Make or open bundles of one bundle: how many, which godown, and what stock each piece has. */
 export function Move({ b, kind, godowns, onClose, onDone }: { b: BundleInfo; kind: "make" | "open"; godowns: MasterItem[]; onClose: () => void; onDone: (m: string) => void }) {
   const s = useSession();
