@@ -278,6 +278,14 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
   );
 }
 
+const isStd = (n: string | null | undefined) => (n ?? "").trim().toLowerCase() === "standard";
+/** When a real color or width is added, the plain "No color" / "Standard" placeholder variants with no stock are archived so they stop showing up on bills and lists. */
+async function dropPlaceholders(tid: string, variants: VariantInfo[]): Promise<void> {
+  const live = variants.filter((v) => !v.archived);
+  const realC = live.some((v) => v.colourId), realW = live.some((v) => !isStd(v.size));
+  for (const v of live) if (v.stock === 0 && ((realC && !v.colourId) || (realW && isStd(v.size)))) await catalog.updateVariant(tid, v.id, { archived: true }).catch(() => undefined);
+}
+
 function Chips({ label, items, picked, onChange, swatch, onAdd }: { label: string; items: MasterItem[]; picked: string[]; onChange: (v: string[]) => void; swatch?: boolean; onAdd?: (name: string, hex: string) => Promise<void> }) {
   const [adding, setAdding] = useState(false), [name, setName] = useState(""), [hex, setHex] = useState("#2E8B7A"), [touched, setTouched] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
   const add = async () => {
@@ -306,8 +314,15 @@ function Chips({ label, items, picked, onChange, swatch, onAdd }: { label: strin
 /** Colour x width stock grid with Low badges and totals, exactly as in the design. */
 function Matrix({ p, short, canCreate, onStock, onColor, onWidth }: { p: ProductDetail; short: string; canCreate: boolean; onStock: () => void; onColor: () => void; onWidth: () => void }) {
   const vs = p.variants.filter((v) => !v.archived);
-  const widths = [...new Map(vs.map((v) => [v.sizeId, v.size])).entries()];
-  const colours = [...new Map(vs.map((v) => [v.colourId ?? "", { name: v.colour ?? "No color", hex: v.colourHex }])).entries()];
+  const stockOf = (f: (v: VariantInfo) => boolean) => vs.filter(f).reduce((n, v) => n + v.stock, 0);
+  // The plain "Standard" width and the "No color" row are only placeholders: they are hidden once a real width or color exists and they hold no stock.
+  const realW = vs.some((v) => !isStd(v.size)), realC = vs.some((v) => v.colourId);
+  const hideW = (v: VariantInfo) => realW && isStd(v.size) && stockOf((x) => x.sizeId === v.sizeId) === 0;
+  const hideC = (v: VariantInfo) => realC && !v.colourId && stockOf((x) => !x.colourId) === 0;
+  const shown = vs.filter((v) => !hideW(v) && !hideC(v));
+  const widths = [...new Map(shown.map((v) => [v.sizeId, v.size])).entries()];
+  const colours = [...new Map(shown.map((v) => [v.colourId ?? "", { name: v.colour ?? "No color", hex: v.colourHex }])).entries()];
+  const onlyStd = widths.length === 1 && isStd(widths[0]![1]); // nothing but the placeholder: call the column plain "Stock"
   const cell = (c: string, w: string): VariantInfo | undefined => vs.find((v) => (v.colourId ?? "") === c && v.sizeId === w);
   const unitName = short === "m" ? "meters" : (p.unitName ?? short).toLowerCase();
   const total = (list: VariantInfo[]) => list.reduce((n, v) => n + v.stock, 0);
@@ -316,13 +331,13 @@ function Matrix({ p, short, canCreate, onStock, onColor, onWidth }: { p: Product
     <Card title={`Colors and sizes, stock in ${unitName}`} sub={p.stock > 0 ? `Every color and width has its own stock. Total ${qtyText(p.stock, short)} in ${p.godowns.join(" and ")}.` : "Every color and width has its own stock. No stock yet."}>
       {canCreate && <div className="ph-a"><Btn kind="soft" icon="plus" onClick={onColor}>Add color</Btn><Btn kind="secondary" icon="plus" onClick={onWidth}>Add width</Btn></div>}
       {vs.length === 0 ? <Empty>No colors or widths yet.</Empty> : (
-        <Tbl min={420} head={[{ label: "Color" }, ...widths.map(([, n]) => ({ label: n, right: true })), { label: "Total", right: true }]}
-          foot={<tfoot><tr><td>All colors</td>{widths.map(([w]) => <td key={w} className="r">{total(vs.filter((v) => v.sizeId === w)).toLocaleString("en-IN")}</td>)}<td className="r">{total(vs).toLocaleString("en-IN")}</td></tr></tfoot>}>
+        <Tbl min={420} head={[{ label: "Color" }, ...widths.map(([, n]) => ({ label: onlyStd ? "Stock" : n, right: true })), ...(onlyStd ? [] : [{ label: "Total", right: true }])]}
+          foot={<tfoot><tr><td>All colors</td>{widths.map(([w]) => <td key={w} className="r">{total(shown.filter((v) => v.sizeId === w)).toLocaleString("en-IN")}</td>)}{!onlyStd && <td className="r">{total(shown).toLocaleString("en-IN")}</td>}</tr></tfoot>}>
           {colours.map(([c, info]) => (
             <tr key={c}>
               <td><span className="cellp"><Swatch hex={info.hex ?? "#DCE8E1"} size={34} /><b>{info.name}</b></span></td>
               {widths.map(([w]) => { const v = cell(c, w); return <td key={w} className="r">{!v ? "–" : <StockPill bare variantId={v.id} label={`${info.name} - ${widths.find(([id]) => id === w)?.[1] ?? ""}`} stock={v.stock} text={low(v) ? `Low ${v.stock}` : undefined} onChange={onStock} />}</td>; })}
-              <td className="r">{total(vs.filter((v) => (v.colourId ?? "") === c)).toLocaleString("en-IN")}</td>
+              {!onlyStd && <td className="r">{total(shown.filter((v) => (v.colourId ?? "") === c)).toLocaleString("en-IN")}</td>}
             </tr>
           ))}
         </Tbl>
@@ -497,7 +512,11 @@ function AddColor({ p, m, short, tid, canStock, onClose, onDone }: { p: ProductD
   const [open, setOpen] = useState<Record<string, string>>({});
   const [godown, setGodown] = useState(m.godowns[0]?.id ?? "");
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
-  const widths = [...new Map(p.variants.filter((v) => !v.archived).map((v) => [v.sizeId, v.size])).entries()];
+  const live = p.variants.filter((v) => !v.archived);
+  const real = [...new Map(live.filter((v) => !isStd(v.size)).map((v) => [v.sizeId, v.size])).entries()]; // the plain "Standard" placeholder is not a real width
+  const [sizeList, setSizeList] = useState<MasterItem[]>(m.sizes), [pickW, setPickW] = useState<string[]>(real.map(([id]) => id));
+  // Opening stock is asked for the widths this color will have: the ones picked here, or Standard when the product has none.
+  const widths: [string, string][] = pickW.length ? pickW.map((id) => [id, sizeList.find((x) => x.id === id)?.name ?? ""] as [string, string]) : (live.some((v) => isStd(v.size)) ? [...new Map(live.filter((v) => isStd(v.size)).map((v) => [v.sizeId, v.size])).entries()] : []);
   const preview = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
   useEffect(() => { if (!godown && m.godowns[0]) setGodown(m.godowns[0].id); }, [m.godowns, godown]);
@@ -509,7 +528,8 @@ function AddColor({ p, m, short, tid, canStock, onClose, onDone }: { p: ProductD
     try {
       const existing = m.colours.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
       const colourId = existing?.id ?? (await settings.addMaster(tid, "colours", { name: name.trim(), hex })).id;
-      const res = await catalog.addToMatrix(tid, p.id, { colourIds: [colourId], colourCode: code.trim() || undefined });
+      const res = await catalog.addToMatrix(tid, p.id, { colourIds: [colourId], sizeIds: pickW, colourCode: code.trim() || undefined });
+      await dropPlaceholders(tid, res.variants);
       const lines = res.variants.filter((v) => v.colourId === colourId && Number(open[v.sizeId]) > 0).map((v) => ({ variantId: v.id, qty: roundQty(Number(open[v.sizeId])) }));
       if (lines.length && canStock && godown) await stock.post(tid, "adjust", { godownId: godown, note: `Opening stock, ${name.trim()}`, lines });
       if (photo) await catalog.uploadImage(tid, p.id, photo, undefined, colourId);
@@ -520,6 +540,7 @@ function AddColor({ p, m, short, tid, canStock, onClose, onDone }: { p: ProductD
     <Modal title="Add a color" onClose={onClose} foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void submit()}>Add color</Btn></>}>
       <div className="fgrid"><Input label="Color name" value={name} maxLength={60} onChange={(e) => { setName(e.target.value); const g = touched ? null : colourHex(e.target.value); if (g) setHex(g); }} /><Input label="Short code" value={code} maxLength={10} onChange={(e) => setCode(e.target.value)} />
         <Fld label="Barcode"><input readOnly aria-label="Barcode" value={`Auto, ${slug(p.designNo)}-${widths[0] ? slug(widths[0][1]) + "-" : ""}${suffix}`} /></Fld></div>
+      <Chips label="Widths for this color" items={sizeList} picked={pickW} onChange={setPickW} onAdd={async (n) => { const have = sizeList.find((x) => x.name.toLowerCase() === n.toLowerCase()); const it = have ?? (await settings.addMaster(tid, "sizes", { name: n })); if (!have) setSizeList((o) => [...o, it]); setPickW((o) => (o.includes(it.id) ? o : [...o, it.id])); }} />
       <div className="chiprow">
         <span className="chipprev" style={preview ? { backgroundImage: `url(${preview})` } : { background: hex }} aria-hidden="true" />
         <div className="chipcol">
@@ -548,7 +569,8 @@ function AddWidth({ p, m, tid, onClose, onDone }: { p: ProductDetail; m: Masters
     try {
       const id = name.trim() ? (m.sizes.find((s) => s.name.toLowerCase() === name.trim().toLowerCase())?.id ?? (await settings.addMaster(tid, "sizes", { name: name.trim() })).id) : pick;
       if (!id) throw new ApiError(400, "Choose a width or type a new one.");
-      await catalog.addToMatrix(tid, p.id, { sizeIds: [id] });
+      const res = await catalog.addToMatrix(tid, p.id, { sizeIds: [id] });
+      await dropPlaceholders(tid, res.variants);
       await onDone();
     } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not add the width."); setBusy(false); }
   };
