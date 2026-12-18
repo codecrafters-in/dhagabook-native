@@ -392,7 +392,7 @@ async function dropPlaceholders(tid: string, variants: VariantInfo[]): Promise<v
   for (const v of live) if (v.stock === 0 && ((realC && !v.colourId) || (realW && isStd(v.size)))) await catalog.updateVariant(tid, v.id, { archived: true }).catch(() => undefined);
 }
 
-function Chips({ label, items, picked, onChange, swatch, onAdd }: { label: string; items: MasterItem[]; picked: string[]; onChange: (v: string[]) => void; swatch?: boolean; onAdd?: (name: string, hex: string) => Promise<void> }) {
+export function Chips({ label, items, picked, onChange, swatch, onAdd }: { label: string; items: MasterItem[]; picked: string[]; onChange: (v: string[]) => void; swatch?: boolean; onAdd?: (name: string, hex: string) => Promise<void> }) {
   const [adding, setAdding] = useState(false), [name, setName] = useState(""), [hex, setHex] = useState("#2E8B7A"), [touched, setTouched] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
   const add = async () => {
     if (!name.trim() || !onAdd) return;

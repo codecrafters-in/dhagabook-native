@@ -1,0 +1,89 @@
+"use client";
+import { useEffect, useState } from "react";
+import { type MasterItem, type ProductDetail } from "@dhagabook/shared";
+import { catalog, settings, stock } from "../../lib/api";
+import { Input } from "../../components/ds";
+import { Modal, ModalActions, Pick } from "../../components/acct-ui";
+import { Chips } from "../products/product-form";
+import { useSession } from "../session";
+import { fail } from "./bits";
+
+type Row = { key: number; prod: ProductDetail | null; text: string; qty: string; price: string };
+
+/**
+ * A set like in Dhagabook: its colours and sizes (given to every piece), then the pieces (an existing design, or just type a new name
+ * and it is made with those colours and sizes), then how the bundles are made. One step, bundles come out by themselves.
+ */
+export function NewSet({ onClose, onDone }: { onClose: () => void; onDone: (m: string, setName: string) => void }) {
+  const s = useSession();
+  const [name, setName] = useState(""), [rule, setRule] = useState<"per_colour" | "per_size" | "none">("per_colour"), [each, setEach] = useState("1");
+  const [sizes, setSizes] = useState<MasterItem[]>([]), [colours, setColours] = useState<MasterItem[]>([]), [pickW, setPickW] = useState<string[]>([]), [pickC, setPickC] = useState<string[]>([]);
+  const [rows, setRows] = useState<Row[]>([{ key: 1, prod: null, text: "", qty: "1", price: "" }, { key: 2, prod: null, text: "", qty: "1", price: "" }]);
+  const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
+  useEffect(() => { void settings.masters(s.team.id, "sizes").then(setSizes, () => undefined); void settings.masters(s.team.id, "colours").then(setColours, () => undefined); }, [s.team.id]);
+  const patch = (k: number, p: Partial<Row>) => setRows((o) => o.map((r) => (r.key === k ? { ...r, ...p } : r)));
+  const addMaster = async (kind: "sizes" | "colours", n: string, hex: string) => {
+    const list = kind === "sizes" ? sizes : colours;
+    const have = list.find((x) => x.name.toLowerCase() === n.toLowerCase());
+    const it = have ?? (await settings.addMaster(s.team.id, kind, kind === "colours" ? { name: n, hex } : { name: n }));
+    if (kind === "sizes") { if (!have) setSizes((o) => [...o, it]); setPickW((o) => (o.includes(it.id) ? o : [...o, it.id])); } else { if (!have) setColours((o) => [...o, it]); setPickC((o) => (o.includes(it.id) ? o : [...o, it.id])); }
+  };
+  const used = rows.filter((r) => r.prod || r.text.trim());
+  const nC = Math.max(1, pickC.length), nS = pickW.length;
+  const n = Math.max(1, Math.floor(Number(each)) || 1);
+  const perSet = used.reduce((a, r) => a + Math.max(1, Math.floor(Number(r.qty)) || 1), 0);
+  const made = rule === "per_colour" ? nC : rule === "per_size" ? nS : 0;
+  const per = rule === "per_colour" ? nS * perSet * n : rule === "per_size" ? nC * perSet * n : 0;
+  async function save() {
+    if (!name.trim()) return setError("Enter the set name");
+    if (!pickW.length) return setError("Pick at least one size (or width) for the set");
+    if (!used.length) return setError("Add at least one piece");
+    setBusy(true); setError(undefined);
+    try {
+      const pieces: { productId: string; qty: number; price: number }[] = [];
+      for (const r of used) {
+        let id = r.prod?.id;
+        if (r.prod) { // an existing piece gets the set's colours and sizes it does not have yet
+          const have = new Set(r.prod.variants.filter((v) => !v.archived).map((v) => `${v.colourId ?? ""}|${v.sizeId}`));
+          const lack = pickW.some((w) => (pickC.length ? pickC : [""]).some((c) => !have.has(`${c}|${w}`)));
+          if (lack) await catalog.addToMatrix(s.team.id, r.prod.id, { colourIds: pickC, sizeIds: pickW });
+        } else {
+          const t = r.text.trim();
+          id = (await catalog.create(s.team.id, { designNo: t, name: t, sizeIds: pickW, colourIds: pickC, mrp: Number(r.price) || 0 })).id;
+        }
+        pieces.push({ productId: id!, qty: Math.max(1, Math.floor(Number(r.qty)) || 1), price: Number(r.price) || 0 });
+      }
+      await stock.createSet(s.team.id, { name: name.trim(), rule, qtyEach: n, colourIds: pickC, sizeIds: pickW, pieces });
+      onDone(rule === "none" ? `Set ${name.trim()} added.` : `Set ${name.trim()} added with ${made} ${made === 1 ? "bundle" : "bundles"}.`, name.trim());
+    } catch (e) { setError(fail(e)); setBusy(false); }
+  }
+  return (
+    <Modal title="New set" wide onClose={onClose} footer={<ModalActions onCancel={onClose} save="Create set and bundles" busy={busy} onSave={save} />}>
+      <Input label="Set name" value={name} maxLength={70} autoFocus onChange={(e) => setName(e.target.value)} />
+      <Chips label="Sizes of the set (given to every piece)" items={sizes} picked={pickW} onChange={setPickW} onAdd={(t) => addMaster("sizes", t, "")} />
+      <Chips label="Colors of the set (optional)" items={colours} picked={pickC} onChange={setPickC} swatch onAdd={(t, h) => addMaster("colours", t, h)} />
+      <div className="nsp">
+        <strong>Pieces in the set</strong>
+        <span className="sub">Pick a design you have, or type a new name (like Kurta 777) and it is made with the colors and sizes above.</span>
+        {rows.map((r, i) => (
+          <div className="nsp-r" key={r.key}>
+            <Pick label={`Piece ${i + 1}`} value={r.prod ? `${r.prod.designNo} · ${r.prod.name}` : r.text} placeholder="Kurta, Bottom, Dupatta…" onText={(t) => patch(r.key, { prod: null, text: t })}
+              load={async (t, sig) => (await catalog.list(s.team.id, { q: t.trim() }, sig)).items.filter((x) => !rows.some((o) => o.prod?.id === x.id)).slice(0, 8)} text={(p) => `${p.designNo} · ${p.name}`}
+              onPick={async (p) => { const d = await catalog.get(s.team.id, p.id); patch(r.key, { prod: d, text: "", price: r.price || String(d.mrp || d.priceWholesale || "") }); }} />
+            <Input label="Qty per set" type="number" min={1} value={r.qty} onChange={(e) => patch(r.key, { qty: e.target.value })} />
+            <Input label="Price" type="number" min={0} value={r.price} onChange={(e) => patch(r.key, { price: e.target.value })} />
+            {rows.length > 1 && <button type="button" className="iconbtn nsp-x" aria-label={`Remove piece ${i + 1}`} onClick={() => setRows((o) => o.filter((x) => x.key !== r.key))}>×</button>}
+          </div>))}
+        {rows.length < 12 && <button type="button" className="lnk" onClick={() => setRows((o) => [...o, { key: Math.max(...o.map((x) => x.key)) + 1, prod: null, text: "", qty: "1", price: "" }])}>+ Add another piece</button>}
+      </div>
+      <div className="pills" role="group" aria-label="Bundles of this set">
+        <button type="button" aria-pressed={rule === "per_colour"} onClick={() => setRule("per_colour")}>One colour, all sizes</button>
+        <button type="button" aria-pressed={rule === "per_size"} onClick={() => setRule("per_size")}>One size, all colours</button>
+        <button type="button" aria-pressed={rule === "none"} onClick={() => setRule("none")}>No bundle</button>
+      </div>
+      {rule !== "none" && <Input label="Sets of each in one bundle" type="number" min={1} value={each} onChange={(e) => setEach(e.target.value)} />}
+      {used.length > 0 && pickW.length > 0 && <p className="muted" style={{ margin: 0 }}>{rule === "none" ? "No bundles will be made now. You can build a custom bundle from the set later." : `Makes ${made} ${made === 1 ? "bundle" : "bundles"}, each with ${per} pieces (${used.length} ${used.length === 1 ? "piece" : "pieces"} × ${rule === "per_colour" ? `${nS} sizes` : `${nC} colours`} × ${n} ${n === 1 ? "set" : "sets"}).`}</p>}
+      {error && <p className="err" role="alert">{error}</p>}
+    </Modal>
+  );
+}

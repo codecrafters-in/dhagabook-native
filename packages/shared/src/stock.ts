@@ -30,10 +30,13 @@ export const BundleSchema = z.object({
   items: z.array(z.object({ sizeId: uuid, colourId: uuid.nullable().optional(), qty: z.number().int().min(1).max(1000) })).min(1, "Add at least one size").max(40),
 });
 export const SetSchema = z.object({
+  colourIds: z.array(uuid).max(60).optional(), sizeIds: z.array(uuid).max(60).optional(),
   name: z.string().trim().min(1).max(80), rule: z.enum(["per_colour", "per_size", "none"]), qtyEach: z.number().int().min(1).max(1000),
   pieces: z.array(z.object({ productId: uuid, qty: z.number().int().min(1).max(100), price: z.number().min(0).max(10_000_000).optional() })).min(1, "Add at least one piece").max(12),
 });
-export interface SetInfo { id: string; name: string; rule: "per_colour" | "per_size" | "none"; qtyEach: number; archived: boolean; bundles: number; made: number; pieces: { productId: string; designNo: string; name: string; qty: number; price: number }[] }
+export const CustomBundleSchema = z.object({ name: z.string().trim().min(1).max(80), cells: z.array(z.object({ colourId: uuid.nullable(), sizeId: uuid, sets: z.number().int().min(1).max(1000) })).min(1, "Choose at least one colour and size").max(200) });
+export const SetOverrideSchema = z.object({ colourId: uuid.nullable(), sizeId: uuid, pieceProductId: uuid, useProductId: uuid });
+export interface SetInfo { colours: { id: string; name: string; hex: string | null }[]; sizes: { id: string; name: string }[]; overrides: { id: string; colourId: string | null; colour: string; sizeId: string; size: string; pieceProductId: string; piece: string; useProductId: string; use: string }[]; id: string; name: string; rule: "per_colour" | "per_size" | "none"; qtyEach: number; archived: boolean; bundles: number; made: number; pieces: { productId: string; designNo: string; name: string; qty: number; price: number }[] }
 export const BundleMoveSchema = z.object({ godownId: uuid, count: z.number().int().min(1).max(1_000_000), note });
 
 export interface StockLevelRow { variantId: string; godownId: string; qty: number; sku: string; designNo: string; name: string; size: string; colour: string | null }

@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
-import { AdjustSchema, AlertSchema, BundleMoveSchema, BundleSchema, SetSchema, CountLineSchema, CountSchema, CountScanSchema, CountStartSchema, RollPatchSchema, RollSchema, StockSettingsSchema, TransferReceiveSchema, TransferSchema } from "@dhagabook/shared";
+import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
+import { AdjustSchema, AlertSchema, BundleMoveSchema, BundleSchema, SetSchema, CustomBundleSchema, SetOverrideSchema, CountLineSchema, CountSchema, CountScanSchema, CountStartSchema, RollPatchSchema, RollSchema, StockSettingsSchema, TransferReceiveSchema, TransferSchema } from "@dhagabook/shared";
 import { z } from "zod";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
@@ -63,6 +63,9 @@ export class StockController {
     if (typeof (b as { archived?: unknown } | null)?.archived !== "boolean") throw new NotFoundException();
     return this.stock.archiveSet(id, (b as { archived: boolean }).archived);
   }
+  @TenantResource() @Can("stock", "create") @Post("sets/:setId/custom") @HttpCode(201) customBundle(@Param("setId", uuid) id: string, @Body() b: unknown) { return this.stock.customBundle(id, parse(CustomBundleSchema, b)); }
+  @TenantResource() @Can("stock", "edit") @Post("sets/:setId/overrides") @HttpCode(201) addOverride(@Param("setId", uuid) id: string, @Body() b: unknown) { return this.stock.addOverride(id, parse(SetOverrideSchema, b)); }
+  @TenantResource() @Can("stock", "edit") @Delete("sets/:setId/overrides/:oid") removeOverride(@Param("setId", uuid) id: string, @Param("oid", uuid) oid: string) { return this.stock.removeOverride(id, oid); }
   @TenantResource() @Can("stock", "view") @Get("bundles") bundles() { return this.stock.bundles(); }
   @TenantResource() @Can("stock", "create") @Post("bundles") createBundle(@Body() b: unknown) { return this.stock.createBundle(parse(BundleSchema, b)); }
   @TenantResource() @Can("stock", "edit") @Patch("bundles/:bundleId") archive(@Param("bundleId", uuid) id: string, @Body() b: unknown) {

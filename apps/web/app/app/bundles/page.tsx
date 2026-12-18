@@ -1,66 +1,17 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { StockPill } from "../../components/stock-quick";
 import { bundlePart, type BundleInfo, type MasterItem, type ProductDetail, type SetInfo } from "@dhagabook/shared";
-import { ApiError, catalog, settings, stock } from "../../lib/api";
+import { catalog, settings, stock } from "../../lib/api";
 import { Btn, Empty, Ico, Input, PageHead, Sel, Seg, TabsBar, Tbl, SkelRows, SkelBlock, ListToolbar, exportItems } from "../../components/ds";
 import { Photo } from "../../components/photo";
 import { Drop, Modal, ModalActions, Pick, RowMenu, downloadCsv } from "../../components/acct-ui";
 import { useSession } from "../session";
+import { Move, contents, fail } from "./bits";
+import { NewSet } from "./new-set";
 
 type Tab = "set" | "bundle" | "drafts";
-const fail = (e: unknown, d = "Something went wrong.") => (e instanceof ApiError ? e.message : d);
-
-type PieceRow = { key: number; prod: ProductDetail | null; qty: string; price: string };
-/** A set is its pieces (kurta, bottom, dupatta...) with a quantity each. One step: pieces, how bundles are made, done. */
-function NewSet({ onClose, onDone }: { onClose: () => void; onDone: (m: string, setName: string) => void }) {
-  const s = useSession();
-  const [name, setName] = useState(""), [rule, setRule] = useState<"per_colour" | "per_size" | "none">("per_colour"), [each, setEach] = useState("1");
-  const [rows, setRows] = useState<PieceRow[]>([{ key: 1, prod: null, qty: "1", price: "" }, { key: 2, prod: null, qty: "1", price: "" }]);
-  const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
-  const patch = (k: number, p: Partial<PieceRow>) => setRows((o) => o.map((r) => (r.key === k ? { ...r, ...p } : r)));
-  const picked = rows.filter((r) => r.prod);
-  const first = (picked[0]?.prod?.variants ?? []).filter((v) => !v.archived);
-  const nCol = new Set(first.map((v) => v.colourId ?? "")).size, nSize = new Set(first.map((v) => v.sizeId)).size;
-  const n = Math.max(1, Math.floor(Number(each)) || 1);
-  const perSet = picked.reduce((a, r) => a + Math.max(1, Math.floor(Number(r.qty)) || 1), 0);
-  const made = rule === "per_colour" ? nCol : rule === "per_size" ? nSize : 0;
-  const per = rule === "per_colour" ? nSize * perSet * n : rule === "per_size" ? nCol * perSet * n : 0;
-  async function save() {
-    if (!name.trim()) return setError("Enter the set name");
-    if (!picked.length) return setError("Choose at least one piece");
-    setBusy(true); setError(undefined);
-    try {
-      await stock.createSet(s.team.id, { name: name.trim(), rule, qtyEach: n, pieces: picked.map((r) => ({ productId: r.prod!.id, qty: Math.max(1, Math.floor(Number(r.qty)) || 1), price: Number(r.price) || 0 })) });
-      onDone(rule === "none" ? `Set ${name.trim()} added.` : `Set ${name.trim()} added with ${made} ${made === 1 ? "bundle" : "bundles"}.`, name.trim());
-    } catch (e) { setError(fail(e)); setBusy(false); }
-  }
-  return (
-    <Modal title="New set" onClose={onClose} footer={<ModalActions onCancel={onClose} save="Create set and bundles" busy={busy} onSave={save} />}>
-      <Input label="Set name" value={name} maxLength={70} autoFocus onChange={(e) => setName(e.target.value)} />
-      <div className="nsp">
-        <strong>Pieces in the set</strong>
-        {rows.map((r, i) => (
-          <div className="nsp-r" key={r.key}>
-            <Pick label={`Piece ${i + 1}`} value={r.prod ? `${r.prod.designNo} · ${r.prod.name}` : ""} placeholder="Search kurta, bottom, dupatta…" load={async (t, sig) => (await catalog.list(s.team.id, { q: t.trim() }, sig)).items.filter((x) => !rows.some((o) => o.prod?.id === x.id)).slice(0, 8)} text={(p) => `${p.designNo} · ${p.name}`}
-              onPick={async (p) => { const d = await catalog.get(s.team.id, p.id); patch(r.key, { prod: d, price: r.price || String(d.mrp || d.priceWholesale || "") }); if (!name.trim() && i === 0) setName(`Set ${d.designNo}`); }} />
-            <Input label="Qty per set" type="number" min={1} value={r.qty} onChange={(e) => patch(r.key, { qty: e.target.value })} />
-            <Input label="Price" type="number" min={0} value={r.price} onChange={(e) => patch(r.key, { price: e.target.value })} />
-            {rows.length > 1 && <button type="button" className="iconbtn nsp-x" aria-label={`Remove piece ${i + 1}`} onClick={() => setRows((o) => o.filter((x) => x.key !== r.key))}><Ico n="close" size={18} /></button>}
-          </div>))}
-        {rows.length < 12 && <button type="button" className="lnk" onClick={() => setRows((o) => [...o, { key: Math.max(...o.map((x) => x.key)) + 1, prod: null, qty: "1", price: "" }])}>+ Add another piece</button>}
-      </div>
-      <div className="pills" role="group" aria-label="Bundles of this set">
-        <button type="button" aria-pressed={rule === "per_colour"} onClick={() => setRule("per_colour")}>One colour, all sizes</button>
-        <button type="button" aria-pressed={rule === "per_size"} onClick={() => setRule("per_size")}>One size, all colours</button>
-        <button type="button" aria-pressed={rule === "none"} onClick={() => setRule("none")}>No bundle</button>
-      </div>
-      {rule !== "none" && <Input label="Sets of each in one bundle" type="number" min={1} value={each} onChange={(e) => setEach(e.target.value)} />}
-      {picked.length > 0 && <p className="muted" style={{ margin: 0 }}>{rule === "none" ? "No bundles will be made now. You can make a bundle by hand later." : `Makes ${made} ${made === 1 ? "bundle" : "bundles"}, each with ${per} pieces (${picked.length} ${picked.length === 1 ? "piece" : "pieces"} × ${rule === "per_colour" ? `${nSize} sizes` : `${nCol} colours`} × ${n} ${n === 1 ? "set" : "sets"}).`}</p>}
-      {error && <p className="err" role="alert">{error}</p>}
-    </Modal>
-  );
-}
 
 type BKind = "colour" | "size" | "mix";
 function MakeBundle({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
@@ -105,31 +56,8 @@ function MakeBundle({ onClose, onDone }: { onClose: () => void; onDone: () => vo
   );
 }
 
-function Move({ b, kind, godowns, onClose, onDone }: { b: BundleInfo; kind: "make" | "open"; godowns: MasterItem[]; onClose: () => void; onDone: (m: string) => void }) {
-  const s = useSession();
-  const [g, setG] = useState(godowns[0]?.id ?? ""), [n, setN] = useState("1"), [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
-  const [have, setHave] = useState<Record<string, { id: string; stock: number }>>({});
-  useEffect(() => {
-    if (kind !== "make") return;
-    void Promise.all([...new Set(b.items.map((i) => i.productId))].map((id) => catalog.get(s.team.id, id))).then((ps) => setHave(Object.fromEntries(b.items.map((it, n) => { const v = ps.find((p) => p.id === it.productId)?.variants.find((x) => x.sizeId === it.sizeId && (x.colourId ?? null) === (it.colourId ?? null) && !x.archived); return [String(n), { id: v?.id ?? "", stock: v?.stock ?? 0 }]; }))), () => undefined);
-  }, [kind, b, s.team.id]);
-  const count = Math.max(1, Math.floor(Number(n)) || 1);
-  async function save() { setBusy(true); try { await stock.bundleMove(s.team.id, b.id, kind, { godownId: g, count: Math.floor(Number(n)) }); onDone(`${kind === "make" ? "Made" : "Opened"} ${n} × ${b.name}.`); } catch (e) { setError(fail(e)); setBusy(false); } }
-  return (
-    <Modal title={`${kind === "make" ? "Make" : "Open"} ${b.name}`} onClose={onClose} footer={<ModalActions onCancel={onClose} save={kind === "make" ? "Make" : "Open"} busy={busy} onSave={save} />}>
-      <Sel label="Godown" value={g} onChange={(e) => setG(e.target.value)}>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel>
-      <Input label="Number of bundles" type="number" min={1} value={n} onChange={(e) => setN(e.target.value)} />
-      {kind === "make" && b.items.map((it, k) => { const h = have[String(k)]; if (!h?.id) return null; const need = it.qty * count; return (
-        <p key={k} style={{ margin: 0, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span>{bundlePart(b, it)}: needs {need}</span>
-          <StockPill variantId={h.id} label={`${b.name} ${bundlePart(b, it)}`} stock={h.stock} onChange={(v) => setHave((x) => ({ ...x, [String(k)]: { id: h.id, stock: v } }))} />
-          {h.stock < need && <span className="err">short by {need - h.stock}</span>}</p>); })}
-      {error && <p className="err" role="alert">{error}</p>}
-    </Modal>
-  );
-}
-
 export default function Bundles() {
-  const s = useSession();
+  const s = useSession(), router = useRouter();
   const [tab, setTab] = useState<Tab>("set");
   const [godowns, setGodowns] = useState<MasterItem[]>([]);
   const [view, setView] = useState<"grid" | "list">("grid"), [q, setQ] = useState(""), [gf, setGf] = useState("");
@@ -150,7 +78,6 @@ export default function Bundles() {
   }, [bundles, prods, s.team.id]);
   const pieceOf = (_b: BundleInfo, i: BundleInfo["items"][number]) => prods[i.productId]?.variants.find((v) => v.sizeId === i.sizeId && (v.colourId ?? null) === (i.colourId ?? null) && !v.archived);
   const setPiece = (_b: BundleInfo, id: string, n: number) => setProds((x) => Object.fromEntries(Object.entries(x).map(([k, d]) => [k, d.variants.some((v) => v.id === id) ? { ...d, variants: d.variants.map((v) => (v.id === id ? { ...v, stock: n } : v)) } : d])));
-  const contents = (b: BundleInfo) => { const cols = [...new Set(b.items.map((i) => i.colour).filter(Boolean))], sz = [...new Set(b.items.map((i) => i.size))]; return `${cols.join(", ")}${cols.length ? " · " : ""}${sz.join(", ")} · ${b.items.reduce((a, i) => a + i.qty, 0)} pcs`; };
   const gname = (id: string) => godowns.find((g) => g.id === id)?.name ?? "";
   const t = q.trim().toLowerCase();
   const shownBundles = (bundles ?? []).filter((b) => !b.archived && tab !== "drafts" && (!t || `${b.name} ${b.designNo}`.toLowerCase().includes(t)) && (!gf || b.onHand.some((o) => o.godownId === gf)));
@@ -192,11 +119,11 @@ export default function Bundles() {
       ) : tab === "set" ? (
         <Tbl cards min={640} head={[{ label: "Set" }, { label: "Pieces" }, { label: "Bundles" }, { label: "Made", right: true }, { label: "", w: 56 }]}>
           {!sets ? <SkelRows cols={5} /> : shownSets.length === 0 ? <tr><td colSpan={5}><Empty>No sets yet. Press New set: add the pieces and the bundles are made for you.</Empty></td></tr> : shownSets.map((x) => (
-            <tr key={x.id} style={x.bundles > 0 ? { cursor: "pointer" } : undefined} onClick={(e) => { if (x.bundles > 0 && !(e.target as HTMLElement).closest("button,a")) { setQ(x.name); setTab("bundle"); } }}><td className="b">{x.name}</td>
+            <tr key={x.id} style={{ cursor: "pointer" }} onClick={(e) => { if (!(e.target as HTMLElement).closest("button,a")) router.push(`/app/bundles/sets/${x.id}`); }}><td className="b">{x.name}</td>
               <td>{x.pieces.map((p) => `${p.name}${p.qty > 1 ? ` ×${p.qty}` : ""}`).join(" + ")}</td>
               <td>{x.rule === "per_colour" ? `${x.bundles} · one colour, all sizes` : x.rule === "per_size" ? `${x.bundles} · one size, all colours` : "No bundle"}{x.rule !== "none" && x.qtyEach > 1 ? ` · ${x.qtyEach} sets each` : ""}</td>
               <td className="r">{x.made}</td>
-              <td className="act">{(create || edit) && <RowMenu items={[...(x.bundles > 0 ? [{ label: "See bundles", onClick: () => { setQ(x.name); setTab("bundle"); } }] : []), ...(edit ? [{ label: "Move to Drafts", danger: true, onClick: () => setGoneSet(x) }] : [])]} />}</td></tr>
+              <td className="act">{(create || edit) && <RowMenu items={[{ label: "Open set", onClick: () => router.push(`/app/bundles/sets/${x.id}`) }, ...(x.bundles > 0 ? [{ label: "See its bundles", onClick: () => { setQ(x.name); setTab("bundle"); } }] : []), ...(edit ? [{ label: "Move to Drafts", danger: true, onClick: () => setGoneSet(x) }] : [])]} />}</td></tr>
           ))}
         </Tbl>
       ) : tab === "bundle" && view === "grid" ? (
@@ -227,7 +154,7 @@ export default function Bundles() {
           ))}
         </Tbl>
       ) : null}
-      {newSet && <NewSet onClose={() => setNewSet(false)} onDone={(m, nm) => { setNewSet(false); setDone(m); setQ(nm); setTab(sets !== null ? "bundle" : "set"); load(); }} />}
+      {newSet && <NewSet onClose={() => setNewSet(false)} onDone={(m, nm) => { setNewSet(false); setDone(m); load(); const id = nm; void stock.sets(s.team.id).then((l) => { const f = l.find((x) => x.name === id); if (f) router.push(`/app/bundles/sets/${f.id}`); }); }} />}
       {goneSet && <Modal title="Move this set to Drafts?" onClose={() => setGoneSet(null)} footer={<><Btn kind="secondary" onClick={() => setGoneSet(null)}>Keep it</Btn><Btn kind="danger" busy={busy} onClick={() => { setBusy(true); void stock.archiveSet(s.team.id, goneSet.id, true).then(() => { setDone(`${goneSet.name} moved to Drafts.`); setGoneSet(null); load(); }, (e) => { setError(fail(e)); setGoneSet(null); }).finally(() => setBusy(false)); }}>Delete</Btn></>}><p style={{ margin: 0 }}>{goneSet.name} and its {goneSet.bundles} {goneSet.bundles === 1 ? "bundle" : "bundles"} will move to Drafts. You can restore them from the Drafts tab. The pieces already in stock stay as they are.</p></Modal>}
       {make && <MakeBundle onClose={() => setMake(false)} onDone={() => { setMake(false); setTab("bundle"); load(); }} />}
       {move && <Move b={move.b} kind={move.kind} godowns={godowns} onClose={() => setMove(null)} onDone={(m) => { setMove(null); setDone(m); setProds({}); load(); }} />}
