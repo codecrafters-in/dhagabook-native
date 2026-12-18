@@ -530,8 +530,8 @@ export class StockService {
   // ---- bundles ----
   async bundles(): Promise<BundleInfo[]> {
     const rows = await this.db.q<Omit<BundleInfo, "imageUrl" | "thumbUrl" | "lqip"> & { imageId: string | null; lqip: string | null }>(
-      `SELECT b.id, b.product_id AS "productId", p.design_no AS "designNo", b.colour_id AS "colourId", b.name, b.archived,
-         coalesce((SELECT json_agg(json_build_object('sizeId', i.size_id, 'size', s.name, 'colourId', coalesce(i.colour_id, b.colour_id), 'colour', coalesce(ic.name, ''), 'qty', i.qty) ORDER BY s.sort, ic.name) FROM bundle_items i JOIN sizes s ON s.id = i.size_id LEFT JOIN colours ic ON ic.id = coalesce(i.colour_id, b.colour_id) WHERE i.bundle_id = b.id), '[]') AS items,
+      `SELECT b.id, b.product_id AS "productId", p.design_no AS "designNo", b.colour_id AS "colourId", b.name, b.archived, b.set_id AS "setId",
+         coalesce((SELECT json_agg(json_build_object('productId', coalesce(i.product_id, b.product_id), 'piece', pp.name, 'sizeId', i.size_id, 'size', s.name, 'colourId', coalesce(i.colour_id, b.colour_id), 'colour', coalesce(ic.name, ''), 'qty', i.qty) ORDER BY s.sort, ic.name) FROM bundle_items i JOIN sizes s ON s.id = i.size_id JOIN products pp ON pp.id = coalesce(i.product_id, b.product_id) LEFT JOIN colours ic ON ic.id = coalesce(i.colour_id, b.colour_id) WHERE i.bundle_id = b.id), '[]') AS items,
          coalesce((SELECT json_agg(json_build_object('godownId', bl.godown_id, 'qty', bl.qty)) FROM bundle_levels bl WHERE bl.bundle_id = b.id AND bl.qty <> 0), '[]') AS "onHand",
          bi.id AS "imageId", bi.lqip
        FROM bundles b JOIN products p ON p.id = b.product_id LEFT JOIN bundle_images bi ON bi.team_id = b.team_id AND bi.bundle_id = b.id ORDER BY b.name`);
@@ -550,49 +550,61 @@ export class StockService {
 
   async sets(): Promise<SetInfo[]> {
     return this.db.q<SetInfo>(
-      `SELECT s.id, s.product_id AS "productId", p.design_no AS "designNo", s.name, s.rule, s.qty_each AS "qtyEach",
-         (SELECT count(*)::int FROM bundles b WHERE b.set_id = s.id AND NOT b.archived) AS bundles,
-         coalesce((SELECT sum(bl.qty)::int FROM bundle_levels bl JOIN bundles b ON b.id = bl.bundle_id WHERE b.set_id = s.id AND NOT b.archived), 0) AS made
-       FROM bundle_sets s JOIN products p ON p.id = s.product_id WHERE NOT s.archived ORDER BY s.name`);
+      `SELECT s.id, s.name, s.rule, s.qty_each AS "qtyEach", s.archived,
+         (SELECT count(*)::int FROM bundles b WHERE b.set_id = s.id AND b.archived = s.archived) AS bundles,
+         coalesce((SELECT sum(bl.qty)::int FROM bundle_levels bl JOIN bundles b ON b.id = bl.bundle_id WHERE b.set_id = s.id), 0) AS made,
+         coalesce((SELECT json_agg(json_build_object('productId', sp.product_id, 'designNo', p.design_no, 'name', p.name, 'qty', sp.qty, 'price', sp.price::float) ORDER BY sp.sort) FROM bundle_set_pieces sp JOIN products p ON p.id = sp.product_id WHERE sp.set_id = s.id), '[]') AS pieces
+       FROM bundle_sets s ORDER BY s.name`);
   }
 
-  /** A new set makes its bundles by itself: one per colour (all sizes) or one per size (all colours), each holding "qtyEach" of every piece. */
-  async createSet(b: { productId: string; name: string; rule: "per_colour" | "per_size" | "none"; qtyEach: number }): Promise<SetInfo[]> {
-    const vs = await this.db.q<{ sizeId: string; size: string; colourId: string | null; colour: string | null }>(
-      `SELECT v.size_id AS "sizeId", s.name AS size, v.colour_id AS "colourId", c.name AS colour FROM product_variants v JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id
-       WHERE v.product_id = $1 AND NOT v.archived ORDER BY s.sort, c.name`, [b.productId]);
-    if (!vs.length) throw new BadRequestException("This design has no colors or sizes yet. Add them to the product first");
-    let set: { id: string } | null | undefined;
-    try { set = await this.db.one<{ id: string }>("INSERT INTO bundle_sets (team_id, product_id, name, rule, qty_each) VALUES (app_tid(), $1, $2, $3, $4) RETURNING id", [b.productId, b.name, b.rule, b.qtyEach]); }
-    catch (e) { if ((e as { code?: string }).code === "23505") throw new BadRequestException("A set with this name already exists"); if ((e as { code?: string }).code === "23503") throw new BadRequestException("Unknown design"); throw e; }
-    const specs: { name: string; colourId: string | null; items: { sizeId: string; colourId: string | null; qty: number }[] }[] = [];
-    if (b.rule === "per_colour") {
-      for (const cid of [...new Set(vs.map((v) => v.colourId))]) {
-        const rows = vs.filter((v) => v.colourId === cid);
-        specs.push({ name: `${b.name} Bundle - ${rows[0]!.colour ?? "all"}, all sizes`, colourId: cid, items: rows.map((r) => ({ sizeId: r.sizeId, colourId: null, qty: b.qtyEach })) });
-      }
-    } else if (b.rule === "per_size") {
-      for (const sid of [...new Set(vs.map((v) => v.sizeId))]) {
-        const rows = vs.filter((v) => v.sizeId === sid);
-        specs.push({ name: `${b.name} Bundle - Size ${rows[0]!.size}, ${rows.some((r) => r.colourId) ? "all colours" : "all"}`, colourId: null, items: rows.map((r) => ({ sizeId: sid, colourId: r.colourId, qty: b.qtyEach })) });
-      }
+  /** A new set makes its bundles by itself: one per colour (all sizes) or one per size (all colours). Every bundle holds "qtyEach" sets, so each piece x its quantity per set x qtyEach. */
+  async createSet(b: { name: string; rule: "per_colour" | "per_size" | "none"; qtyEach: number; pieces: { productId: string; qty: number; price?: number }[] }): Promise<SetInfo[]> {
+    const ids = b.pieces.map((p) => p.productId);
+    if (new Set(ids).size !== ids.length) throw new BadRequestException("A piece is listed twice");
+    const vs = await this.db.q<{ productId: string; sizeId: string; size: string; colourId: string | null; colour: string | null }>(
+      `SELECT v.product_id AS "productId", v.size_id AS "sizeId", s.name AS size, v.colour_id AS "colourId", c.name AS colour FROM product_variants v JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id
+       WHERE v.product_id = ANY($1::uuid[]) AND NOT v.archived ORDER BY s.sort, c.name`, [ids]);
+    const names = new Map((await this.db.q<{ id: string; design_no: string; name: string }>("SELECT id, design_no, name FROM products WHERE id = ANY($1::uuid[])", [ids])).map((r) => [r.id, `${r.design_no} ${r.name}`]));
+    if (names.size !== ids.length) throw new BadRequestException("Unknown design");
+    // Each colour and size of the first piece must exist for every other piece too (a piece with no colours fits every colour).
+    const combos = vs.filter((v) => v.productId === ids[0]);
+    if (!combos.length) throw new BadRequestException(`${names.get(ids[0]!)} has no colors or sizes yet. Add them to the product first`);
+    const pick = (pid: string, c: (typeof combos)[number]) => { const mine = vs.filter((v) => v.productId === pid); return mine.find((v) => v.sizeId === c.sizeId && v.colourId === c.colourId) ?? (mine.every((v) => !v.colourId) ? mine.find((v) => v.sizeId === c.sizeId) : undefined); };
+    const rows = combos.map((c) => ({ c, parts: b.pieces.map((p) => ({ p, v: pick(p.productId, c) })) }));
+    if (b.rule !== "none") {
+      const bad = rows.flatMap((r) => r.parts.filter((x) => !x.v).map((x) => `${names.get(x.p.productId)} (${r.c.colour ?? "no colour"} ${r.c.size})`));
+      if (bad.length) throw new BadRequestException(`No variant for ${[...new Set(bad)].slice(0, 4).join(", ")}${bad.length > 4 ? " and more" : ""}. Add it to the product first`);
     }
-    for (const sp of specs.slice(0, 60)) await this.createBundle({ productId: b.productId, colourId: sp.colourId, name: sp.name, items: sp.items.slice(0, 40) }, set!.id);
+    if (await this.db.one("SELECT 1 FROM bundle_sets WHERE lower(name) = lower($1)", [b.name])) throw new BadRequestException("A set with this name already exists (look in Drafts too)");
+    let set: { id: string } | null | undefined;
+    try { set = await this.db.one<{ id: string }>("INSERT INTO bundle_sets (team_id, product_id, name, rule, qty_each) VALUES (app_tid(), $1, $2, $3, $4) RETURNING id", [ids[0], b.name, b.rule, b.qtyEach]); }
+    catch (e) { if ((e as { code?: string }).code === "23505") throw new BadRequestException("A set with this name already exists"); throw e; }
+    for (const [n, p] of b.pieces.entries()) await this.db.q("INSERT INTO bundle_set_pieces (team_id, set_id, product_id, qty, price, sort) VALUES (app_tid(), $1, $2, $3, $4, $5)", [set!.id, p.productId, p.qty, p.price ?? 0, n]);
+    const itemsOf = (rs: typeof rows) => rs.flatMap((r) => r.parts.filter((x) => x.v).map((x) => ({ productId: x.p.productId, sizeId: x.v!.sizeId, colourId: x.v!.colourId, qty: x.p.qty * b.qtyEach })));
+    const groups = new Map<string, typeof rows>();
+    if (b.rule !== "none") for (const r of rows) { const k = b.rule === "per_colour" ? r.c.colourId ?? "" : r.c.sizeId; groups.set(k, [...(groups.get(k) ?? []), r]); }
+    for (const [, rs] of [...groups].slice(0, 60)) {
+      const f = rs[0]!.c;
+      const name = b.rule === "per_colour" ? `${b.name} - ${f.colour ?? "all"}, all sizes` : `${b.name} - Size ${f.size}, ${rs.some((r) => r.c.colourId) ? "all colours" : "all"}`;
+      await this.createBundle({ productId: ids[0]!, colourId: null, name, items: itemsOf(rs).slice(0, 120) }, set!.id);
+    }
     return this.sets();
   }
 
+  /** Deleting a set (or a bundle) only moves it to Drafts; restoring brings it back. */
   async archiveSet(id: string, archived: boolean): Promise<SetInfo[]> {
-    if (!(await this.db.one("UPDATE bundle_sets SET archived = $2 WHERE id = $1 RETURNING id", [id, archived]))) throw new NotFoundException("Set not found");
+    try { if (!(await this.db.one("UPDATE bundle_sets SET archived = $2 WHERE id = $1 RETURNING id", [id, archived]))) throw new NotFoundException("Set not found"); }
+    catch (e) { if ((e as { code?: string }).code === "23505") throw new BadRequestException("Another set already has this name. Rename that one first"); throw e; }
     await this.db.q("UPDATE bundles SET archived = $2 WHERE set_id = $1", [id, archived]);
     return this.sets();
   }
 
-  async createBundle(b: { productId: string; colourId?: string | null; name: string; items: { sizeId: string; colourId?: string | null; qty: number }[] }, setId: string | null = null): Promise<BundleInfo[]> {
-    const keys = new Set(b.items.map((i) => `${i.sizeId}|${i.colourId ?? ""}`));
+  async createBundle(b: { productId: string; colourId?: string | null; name: string; items: { productId?: string; sizeId: string; colourId?: string | null; qty: number }[] }, setId: string | null = null): Promise<BundleInfo[]> {
+    const keys = new Set(b.items.map((i) => `${i.productId ?? ""}|${i.sizeId}|${i.colourId ?? ""}`));
     if (keys.size !== b.items.length) throw new BadRequestException("A size is listed twice");
     try {
       const r = await this.db.one<{ id: string }>("INSERT INTO bundles (team_id, product_id, colour_id, name, set_id) VALUES (app_tid(), $1, $2, $3, $4) RETURNING id", [b.productId, b.colourId ?? null, b.name, setId]);
-      for (const i of b.items) await this.db.q("INSERT INTO bundle_items (team_id, bundle_id, size_id, colour_id, qty) VALUES (app_tid(), $1, $2, $3, $4)", [r!.id, i.sizeId, i.colourId ?? null, i.qty]);
+      for (const i of b.items) await this.db.q("INSERT INTO bundle_items (team_id, bundle_id, size_id, colour_id, qty, product_id) VALUES (app_tid(), $1, $2, $3, $4, $5)", [r!.id, i.sizeId, i.colourId ?? null, i.qty, i.productId ?? null]);
     } catch (e) {
       const err = e as { code?: string; constraint?: string };
       if (err.code === "23505") throw new BadRequestException("A bundle with this name already exists");
@@ -602,7 +614,7 @@ export class StockService {
     // Every size in the bundle must exist as a variant of the design (and colour), or the bundle could never be made.
     const missing = await this.db.q<{ n: string }>(
       `SELECT s.name AS n FROM bundle_items i JOIN bundles bu ON bu.id = i.bundle_id JOIN sizes s ON s.id = i.size_id
-       WHERE bu.name = $1 AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = bu.product_id AND v.size_id = i.size_id AND v.colour_id IS NOT DISTINCT FROM coalesce(i.colour_id, bu.colour_id) AND NOT v.archived)`, [b.name]);
+       WHERE bu.name = $1 AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = coalesce(i.product_id, bu.product_id) AND v.size_id = i.size_id AND v.colour_id IS NOT DISTINCT FROM coalesce(i.colour_id, bu.colour_id) AND NOT v.archived)`, [b.name]);
     if (missing.length) throw new BadRequestException(`The design has no variant for size ${missing.map((m) => m.n).join(", ")}`);
     return this.bundles();
   }
@@ -622,7 +634,7 @@ export class StockService {
     const neg = await this.allowNegative();
     const parts = await this.db.q<{ variantId: string; qty: number; sku: string }>(
       `SELECT v.id AS "variantId", i.qty, v.sku FROM bundle_items i JOIN bundles bu ON bu.id = i.bundle_id
-       JOIN product_variants v ON v.product_id = bu.product_id AND v.size_id = i.size_id AND v.colour_id IS NOT DISTINCT FROM coalesce(i.colour_id, bu.colour_id) WHERE i.bundle_id = $1 ORDER BY v.id`, [bundleId]);
+       JOIN product_variants v ON v.product_id = coalesce(i.product_id, bu.product_id) AND v.size_id = i.size_id AND v.colour_id IS NOT DISTINCT FROM coalesce(i.colour_id, bu.colour_id) WHERE i.bundle_id = $1 ORDER BY v.id`, [bundleId]);
     if (!parts.length) throw new BadRequestException("This bundle has no pieces defined");
     const doc = await this.newDoc(kind, userId, kind === "make" ? b.godownId : null, kind === "make" ? null : b.godownId, b.note);
     const sign = kind === "make" ? -1 : 1;

@@ -1840,3 +1840,8 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .kpi-btn{border:0;font:inherit;text-align:start;width:100%;cursor:pointer;transition:transform .12s,box-shadow .12s}
 .kpi-btn:hover{box-shadow:0 0 0 3px #CFE8DC}.kpi-btn:active{transform:scale(.99)}
 .kpi-btn.on{box-shadow:0 0 0 2px var(--g)}.kpi-btn:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+/* New set: pieces as rows */
+.nsp{display:flex;flex-direction:column;gap:10px}
+.nsp-r{display:grid;grid-template-columns:minmax(0,1fr) 92px 110px 36px;gap:10px;align-items:end}
+.nsp-r .nsp-x{align-self:end;margin-bottom:4px}
+@media(max-width:560px){.nsp-r{grid-template-columns:1fr 1fr}.nsp-r>*:first-child{grid-column:1/-1}}

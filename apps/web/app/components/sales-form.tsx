@@ -191,11 +191,12 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   const addBundles = async (picked: { b: BundleInfo; n: number }[]) => {
     const found: { item: SalesItem; qty: number }[] = [], made: DocBundle[] = [];
     for (const { b, n } of picked) {
-      const p = await catalog.get(s.team.id, b.productId);
-      const items = await sales.items(s.team.id, p.designNo, party?.id, undefined, isBill);
+      const src = new Map<string, { p: Awaited<ReturnType<typeof catalog.get>>; items: SalesItem[] }>();
+      for (const pid of new Set(b.items.map((i) => i.productId))) { const p = await catalog.get(s.team.id, pid); src.set(pid, { p, items: await sales.items(s.team.id, p.designNo, party?.id, undefined, isBill) }); }
       for (const it of b.items) {
-        const v = p.variants.find((x) => x.sizeId === it.sizeId && (x.colourId ?? null) === (it.colourId ?? null));
-        const f = v && items.find((x) => x.variantId === v.id);
+        const sp = src.get(it.productId)!;
+        const v = sp.p.variants.find((x) => x.sizeId === it.sizeId && (x.colourId ?? null) === (it.colourId ?? null));
+        const f = v && sp.items.find((x) => x.variantId === v.id);
         // A bundle goes on the document whole or not at all, so its row never stands for fewer goods than its name says.
         if (!f) throw new Error(`${bundlePart(b, it)} of ${b.name} is not for sale any more. Change the bundle under Inventory, Bundles.`);
         found.push({ item: f, qty: it.qty * n });

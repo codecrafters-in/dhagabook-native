@@ -29,8 +29,11 @@ export const BundleSchema = z.object({
   productId: uuid, colourId: uuid.nullable().optional(), name: z.string().trim().min(1).max(80),
   items: z.array(z.object({ sizeId: uuid, colourId: uuid.nullable().optional(), qty: z.number().int().min(1).max(1000) })).min(1, "Add at least one size").max(40),
 });
-export const SetSchema = z.object({ productId: uuid, name: z.string().trim().min(1).max(80), rule: z.enum(["per_colour", "per_size", "none"]), qtyEach: z.number().int().min(1).max(1000) });
-export interface SetInfo { id: string; productId: string; designNo: string; name: string; rule: "per_colour" | "per_size" | "none"; qtyEach: number; bundles: number; made: number }
+export const SetSchema = z.object({
+  name: z.string().trim().min(1).max(80), rule: z.enum(["per_colour", "per_size", "none"]), qtyEach: z.number().int().min(1).max(1000),
+  pieces: z.array(z.object({ productId: uuid, qty: z.number().int().min(1).max(100), price: z.number().min(0).max(10_000_000).optional() })).min(1, "Add at least one piece").max(12),
+});
+export interface SetInfo { id: string; name: string; rule: "per_colour" | "per_size" | "none"; qtyEach: number; archived: boolean; bundles: number; made: number; pieces: { productId: string; designNo: string; name: string; qty: number; price: number }[] }
 export const BundleMoveSchema = z.object({ godownId: uuid, count: z.number().int().min(1).max(1_000_000), note });
 
 export interface StockLevelRow { variantId: string; godownId: string; qty: number; sku: string; designNo: string; name: string; size: string; colour: string | null }
@@ -39,7 +42,7 @@ export interface StockSummaryRow { godownId: string; godown: string; pieces: num
 export interface StockMoveRow { id: string; docId: string; kind: string; variantId: string | null; bundleId: string | null; godownId: string; qty: number; expected: number | null; createdAt: string; label: string; note?: string; /** Total stock of this item after the movement, all godowns (history only). */ balance?: number; /** The invoice or bill that made this movement, when there is one. */ docNo?: string | null; docId2?: string | null; docKind?: string | null }
 export interface StockDoc { id: string; kind: "adjust" | "transfer" | "count" | "make" | "open" | "sale" | "return" | "purchase" | "purchase_return" | "production" | "job_work"; fromGodownId: string | null; toGodownId: string | null; note: string; createdAt: string; moves: StockMoveRow[] }
 export interface StockDocItem { id: string; kind: StockDoc["kind"]; fromGodownId: string | null; toGodownId: string | null; note: string; createdAt: string; lines: number }
-export interface BundleInfo { id: string; productId: string; designNo: string; colourId: string | null; name: string; archived: boolean; items: { sizeId: string; size: string; colourId: string | null; colour: string; qty: number }[]; onHand: { godownId: string; qty: number }[]; imageUrl: string | null; thumbUrl: string | null; lqip: string | null }
+export interface BundleInfo { id: string; productId: string; designNo: string; colourId: string | null; name: string; archived: boolean; setId?: string | null; items: { productId: string; piece: string; sizeId: string; size: string; colourId: string | null; colour: string; qty: number }[]; onHand: { godownId: string; qty: number }[]; imageUrl: string | null; thumbUrl: string | null; lqip: string | null }
 
 // ---- stock screens ----
 export const AlertSchema = z.object({ below: qtyNum(0) });
@@ -65,4 +68,4 @@ export interface CountDetail extends CountSummary { lines: CountLine[] }
 
 /** What a bundle piece is called in a list: its size, or its colour when the bundle is one size across colours. */
 export const bundlePart = (b: Pick<BundleInfo, "items">, i: BundleInfo["items"][number]): string =>
-  new Set(b.items.map((x) => x.colourId)).size > 1 ? (new Set(b.items.map((x) => x.sizeId)).size > 1 ? `${i.colour} ${i.size}` : i.colour) : i.size;
+  (new Set(b.items.map((x) => x.productId)).size > 1 ? `${i.piece} ` : "") + (new Set(b.items.map((x) => x.colourId)).size > 1 ? (new Set(b.items.map((x) => x.sizeId)).size > 1 ? `${i.colour} ${i.size}` : i.colour) : i.size);
