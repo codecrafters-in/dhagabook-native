@@ -627,8 +627,9 @@ function AddAttributes({ p, m, tid, canStock, onClose, onDone }: { p: ProductDet
   };
   return (
     <Modal title="Add colors and widths" width={760} onClose={onClose} foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} disabled={none} onClick={() => void save()}>Add</Btn></>}>
-      <Chips label="Widths" items={sizes} picked={pickW} onChange={setPickW} onAdd={(n) => addMaster("sizes", n, "")} />
-      <Chips label="Colors" items={colours} picked={pickC} onChange={setPickC} swatch onAdd={(n, h) => addMaster("colours", n, h)} />
+      {(haveW.length > 0 || haveC.length > 0) && <p className="sub" style={{ margin: 0 }}>Already in this product: {[haveW.length ? `widths ${haveW.map((w) => w.name).join(", ")}` : "", haveC.length ? `colors ${haveC.map((c) => c.name).join(", ")}` : ""].filter(Boolean).join(" · ")}. They are included automatically, pick only the new ones.</p>}
+      <Chips label="New widths" items={sizes.filter((x) => !haveW.some((w) => w.id === x.id))} picked={pickW} onChange={setPickW} onAdd={(n) => addMaster("sizes", n, "")} />
+      <Chips label="New colors" items={colours.filter((x) => !haveC.some((c) => c.id === x.id))} picked={pickC} onChange={setPickC} swatch onAdd={(n, h) => addMaster("colours", n, h)} />
       <p className="sub" style={{ margin: 0 }}>{none ? "Pick the widths and colors to add. Ones this product already has are kept as they are." : `Adds ${[pickW.length ? plural(pickW.length, "width") : "", pickC.length ? plural(pickC.length, "color") : ""].filter(Boolean).join(" and ")}. Each one gets its own SKU and barcode.`}</p>
       {canStock && !none && <OpeningGrid colours={gridC.length ? gridC : [{ id: "", name: "All", hex: null }]} widths={gridW} vals={vals} setVals={setVals} godowns={m.godowns} godown={godown} setGodown={setGodown} unitName={unitWord("", p.unitName ?? "")} />}
       {err && <p className="err" role="alert">{err}</p>}
