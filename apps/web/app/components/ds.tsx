@@ -133,8 +133,10 @@ export function Card({ title, sub, action, children, className, tone }: { title?
   );
 }
 
-export function Kpi({ tone, label, value, note, testId }: { tone: "green" | "blue" | "orange" | "purple" | "red" | "yellow"; label: string; value: ReactNode; note?: ReactNode; testId?: string }) {
-  return <div className={`kpi ${tone}`} data-testid={testId}><span className="k-l">{label}</span><span className="k-v">{value}</span>{note && <span className="k-n">{note}</span>}</div>;
+export function Kpi({ tone, label, value, note, testId, onClick, active }: { tone: "green" | "blue" | "orange" | "purple" | "red" | "yellow"; label: string; value: ReactNode; note?: ReactNode; testId?: string; /** Makes the whole card touchable. */ onClick?: () => void; active?: boolean }) {
+  const inner = <><span className="k-l">{label}</span><span className="k-v">{value}</span>{note && <span className="k-n">{note}</span>}</>;
+  if (onClick) return <button type="button" className={`kpi ${tone} kpi-btn${active ? " on" : ""}`} data-testid={testId} aria-pressed={active} onClick={onClick}>{inner}</button>;
+  return <div className={`kpi ${tone}`} data-testid={testId}>{inner}</div>;
 }
 
 export function Chip({ tone = "green", children }: { tone?: "green" | "yellow" | "red" | "grey" | "blue" | "purple"; children: ReactNode }) { return <span className={`pill ${tone}`}>{children}</span>; }

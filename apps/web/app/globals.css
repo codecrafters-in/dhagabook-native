@@ -1835,3 +1835,8 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 /* A field with a button beside it: the button lines up with the input (not the label) and has the same height */
 .fld-row{align-items:flex-end}.fld-row>.btn,.fld-row>button.btn{min-height:44px;height:44px;margin-bottom:0}
 .fld-row>.fld{min-width:200px}
+/* Stock: header sits centred with a gap above the tiles; summary tiles that filter are fully touchable */
+.stk-page .ph{align-items:center;margin-bottom:14px}
+.kpi-btn{border:0;font:inherit;text-align:start;width:100%;cursor:pointer;transition:transform .12s,box-shadow .12s}
+.kpi-btn:hover{box-shadow:0 0 0 3px #CFE8DC}.kpi-btn:active{transform:scale(.99)}
+.kpi-btn.on{box-shadow:0 0 0 2px var(--g)}.kpi-btn:focus-visible{outline:2px solid var(--g);outline-offset:2px}
