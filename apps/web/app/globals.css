@@ -1814,3 +1814,8 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .pd-top>.pd-col:first-child .fgrid.c3{grid-template-columns:repeat(2,minmax(0,1fr))}
 .dsel-new{display:block;width:100%;text-align:start;border:0;border-top:1px solid var(--line);background:none;padding:12px;color:var(--g);font:600 14px Inter,system-ui,sans-serif;cursor:pointer;border-radius:0 0 12px 12px}.dsel-new:hover{background:var(--g-t)}
 .dsel-add{display:flex;flex-wrap:wrap;gap:8px;padding:10px;border-top:1px solid var(--line)}.dsel-add input{flex:1;min-width:0;height:40px;border:1px solid var(--ctl);border-radius:10px;padding:0 10px;font:inherit}.dsel-add .btn{min-height:40px}.dsel-add .err{flex-basis:100%;margin:0}
+/* Add stock to every color and width at once */
+.bs-fill{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}.bs-fill .fld{flex:1;min-width:220px}.bs-fill .btn{min-height:44px}
+.bs-wrap{overflow:auto;max-height:min(46vh,380px);border:1px solid var(--line);border-radius:12px}
+.bs-tb th,.bs-tb td{padding:8px 12px}.bs-tb thead th{position:sticky;top:0;background:var(--g-t);z-index:1}
+.bs-in{width:96px;height:40px;border:1px solid var(--ctl);border-radius:10px;padding:0 10px;text-align:end;font:inherit}.bs-in:focus{outline:0;border-color:var(--g);box-shadow:0 0 0 3px #CFE8DC}

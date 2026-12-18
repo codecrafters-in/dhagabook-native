@@ -220,7 +220,7 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
       <div className="fgrid c3">{money("wholesale", "Wholesale")}{money("retail", "Retail")}{money("cost", "Purchase cost")}{money("lowest", "Lowest allowed")}</div>
     </Card>
   );
-  const matrix = id ? <Matrix p={p!} short={short} canCreate={canCreate} onStock={() => void run(async () => undefined)} onColor={() => setModal("color")} onWidth={() => setModal("width")} /> : (
+  const matrix = id ? <Matrix p={p!} short={short} canCreate={canCreate} godowns={m.godowns} tid={tid} onStock={() => void run(async () => undefined)} onColor={() => setModal("color")} onWidth={() => setModal("width")} /> : (
     <Card title="Colors and sizes" sub="Pick the widths and colors this product comes in. Each one gets its own stock, SKU and barcode.">
       <Chips label="Widths" items={m.sizes} picked={newSizes} onChange={setNewSizes} onAdd={(n) => addCustom("sizes", n, "")} />
       <Chips label="Colors (optional)" items={m.colours} picked={newColours} onChange={setNewColours} swatch onAdd={(n, h) => addCustom("colours", n, h)} />
@@ -278,6 +278,51 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
   );
 }
 
+/** Add stock to every color and width in one go: type each number in the grid, or give one number and press Fill all. One stock entry is made. */
+function BulkStock({ tid, p, shown, widths, colours, godowns, short, unitName, onClose, onDone }: { tid: string; p: ProductDetail; shown: VariantInfo[]; widths: [string, string][]; colours: [string, { name: string; hex: string | null }][]; godowns: MasterItem[]; short: string; unitName: string; onClose: () => void; onDone: () => void }) {
+  const [vals, setVals] = useState<Record<string, string>>({}), [all, setAll] = useState(""), [g, setG] = useState(godowns[0]?.id ?? ""), [newG, setNewG] = useState("Main godown");
+  const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const cellOf = (c: string, w: string) => shown.find((v) => (v.colourId ?? "") === c && v.sizeId === w);
+  const n = (id: string) => roundQty(Number(vals[id]) || 0);
+  const total = shown.reduce((a, v) => a + n(v.id), 0), filled = shown.filter((v) => n(v.id) > 0).length;
+  const fillAll = () => { const q = qtyDigits(all); if (!(Number(q) > 0)) return setErr("Type the number to fill first."); setErr(undefined); setVals(Object.fromEntries(shown.map((v) => [v.id, q]))); };
+  const fillRow = (c: string) => { const q = qtyDigits(all); if (!(Number(q) > 0)) return setErr("Type the number to fill first."); setErr(undefined); setVals((o) => ({ ...o, ...Object.fromEntries(shown.filter((v) => (v.colourId ?? "") === c).map((v) => [v.id, q])) })); };
+  const save = async () => {
+    const lines = shown.filter((v) => n(v.id) > 0).map((v) => ({ variantId: v.id, qty: n(v.id) }));
+    if (!lines.length) return setErr("Type the stock for at least one color and width.");
+    setBusy(true); setErr(undefined);
+    try {
+      let gid = g;
+      if (!gid) gid = (await settings.addMaster(tid, "godowns", { name: newG.trim() || "Main godown" })).id;
+      await stock.post(tid, "adjust", { godownId: gid, reason: "Opening stock", note: `Stock added for ${p.name}`, lines });
+      onDone();
+    } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not add the stock."); setBusy(false); }
+  };
+  return (
+    <Modal title={`Add stock, ${p.name}`} width={760} onClose={onClose} foot={<><span className="muted" style={{ marginInlineEnd: "auto", alignSelf: "center" }}>{filled ? `${total.toLocaleString("en-IN")} ${short === "m" ? "m" : unitName} across ${filled}` : "Nothing typed yet"}</span><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} disabled={!filled} onClick={() => void save()}>Add stock</Btn></>}>
+      <div className="bs-fill">
+        <Input label={`Same number for every color and width (${unitName})`} inputMode="decimal" value={all} placeholder="For example 50" onChange={(e) => setAll(qtyDigits(e.target.value))} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); fillAll(); } }} />
+        <Btn kind="soft" onClick={fillAll}>Fill all</Btn>
+        <Btn kind="secondary" onClick={() => { setVals({}); setErr(undefined); }}>Clear</Btn>
+      </div>
+      {godowns.length > 1 && <Sel label="Godown" value={g} onChange={(e) => setG(e.target.value)}>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel>}
+      {godowns.length === 0 && <Input label="Godown (first time)" value={newG} maxLength={60} onChange={(e) => setNewG(e.target.value)} />}
+      <div className="bs-wrap"><table className="tb bs-tb">
+        <thead><tr><th>Color</th>{widths.map(([w, label]) => <th key={w} className="r">{isStd(label) && widths.length === 1 ? "Stock to add" : label}</th>)}<th className="r"><span className="sr">Fill row</span></th></tr></thead>
+        <tbody>{colours.map(([c, info]) => (
+          <tr key={c}>
+            <td><span className="cellp"><Swatch hex={info.hex ?? "#DCE8E1"} size={28} /><b>{info.name}</b></span></td>
+            {widths.map(([w, label]) => { const v = cellOf(c, w); return <td key={w} className="r">{v ? <input className="bs-in" inputMode="decimal" aria-label={`${info.name} ${label} stock to add`} placeholder="0" value={vals[v.id] ?? ""} onChange={(e) => setVals((o) => ({ ...o, [v.id]: qtyDigits(e.target.value) }))} /> : "–"}</td>; })}
+            <td className="r"><button type="button" className="lnk" onClick={() => fillRow(c)} aria-label={`Fill ${info.name} with the number above`}>Fill row</button></td>
+          </tr>))}
+        </tbody>
+      </table></div>
+      <p className="sub" style={{ margin: 0 }}>Leave a box empty to add nothing there. The numbers are added to the stock you already have.</p>
+      {err && <p className="err" role="alert">{err}</p>}
+    </Modal>
+  );
+}
+
 const isStd = (n: string | null | undefined) => (n ?? "").trim().toLowerCase() === "standard";
 /** When a real color or width is added, the plain "No color" / "Standard" placeholder variants with no stock are archived so they stop showing up on bills and lists. */
 async function dropPlaceholders(tid: string, variants: VariantInfo[]): Promise<void> {
@@ -312,7 +357,7 @@ function Chips({ label, items, picked, onChange, swatch, onAdd }: { label: strin
 }
 
 /** Colour x width stock grid with Low badges and totals, exactly as in the design. */
-function Matrix({ p, short, canCreate, onStock, onColor, onWidth }: { p: ProductDetail; short: string; canCreate: boolean; onStock: () => void; onColor: () => void; onWidth: () => void }) {
+function Matrix({ p, short, canCreate, godowns, tid, onStock, onColor, onWidth }: { p: ProductDetail; short: string; canCreate: boolean; godowns: MasterItem[]; tid: string; onStock: () => void; onColor: () => void; onWidth: () => void }) {
   const vs = p.variants.filter((v) => !v.archived);
   const stockOf = (f: (v: VariantInfo) => boolean) => vs.filter(f).reduce((n, v) => n + v.stock, 0);
   // The plain "Standard" width and the "No color" row are only placeholders: they are hidden once a real width or color exists and they hold no stock.
@@ -324,12 +369,13 @@ function Matrix({ p, short, canCreate, onStock, onColor, onWidth }: { p: Product
   const colours = [...new Map(shown.map((v) => [v.colourId ?? "", { name: v.colour ?? "No color", hex: v.colourHex }])).entries()];
   const onlyStd = widths.length === 1 && isStd(widths[0]![1]); // nothing but the placeholder: call the column plain "Stock"
   const cell = (c: string, w: string): VariantInfo | undefined => vs.find((v) => (v.colourId ?? "") === c && v.sizeId === w);
+  const s = useSession(), [bulk, setBulk] = useState(false);
   const unitName = short === "m" ? "meters" : (p.unitName ?? short).toLowerCase();
   const total = (list: VariantInfo[]) => list.reduce((n, v) => n + v.stock, 0);
   const low = (v: VariantInfo) => p.alertBelow > 0 && v.stock < p.alertBelow;
   return (
     <Card title={`Colors and sizes, stock in ${unitName}`} sub={p.stock > 0 ? `Every color and width has its own stock. Total ${qtyText(p.stock, short)} in ${p.godowns.join(" and ")}.` : "Every color and width has its own stock. No stock yet."}>
-      {canCreate && <div className="ph-a"><Btn kind="soft" icon="plus" onClick={onColor}>Add color</Btn><Btn kind="secondary" icon="plus" onClick={onWidth}>Add width</Btn></div>}
+      {canCreate && <div className="ph-a"><Btn kind="soft" icon="plus" onClick={onColor}>Add color</Btn><Btn kind="secondary" icon="plus" onClick={onWidth}>Add width</Btn>{s.can("stock", "create") && shown.length > 0 && <Btn kind="secondary" icon="box" onClick={() => setBulk(true)}>Add stock to all</Btn>}</div>}
       {vs.length === 0 ? <Empty>No colors or widths yet.</Empty> : (
         <Tbl min={420} head={[{ label: "Color" }, ...widths.map(([, n]) => ({ label: onlyStd ? "Stock" : n, right: true })), ...(onlyStd ? [] : [{ label: "Total", right: true }])]}
           foot={<tfoot><tr><td>All colors</td>{widths.map(([w]) => <td key={w} className="r">{total(shown.filter((v) => v.sizeId === w)).toLocaleString("en-IN")}</td>)}{!onlyStd && <td className="r">{total(shown).toLocaleString("en-IN")}</td>}</tr></tfoot>}>
@@ -342,6 +388,7 @@ function Matrix({ p, short, canCreate, onStock, onColor, onWidth }: { p: Product
           ))}
         </Tbl>
       )}
+      {bulk && <BulkStock tid={tid} p={p} shown={shown} widths={widths} colours={colours} godowns={godowns} short={short} unitName={unitName} onClose={() => setBulk(false)} onDone={() => { setBulk(false); onStock(); }} />}
       <span className="sub">{p.alertBelow > 0 ? `Rows marked Low are under ${qtyText(p.alertBelow, short)}, the alert level for this product.` : "Set Alert below to see Low marks here."}</span>
     </Card>
   );
