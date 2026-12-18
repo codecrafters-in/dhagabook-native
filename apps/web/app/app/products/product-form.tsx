@@ -225,7 +225,7 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
     <Card title="Colors and sizes" sub="Pick the widths and colors this product comes in. Each one gets its own stock, SKU and barcode.">
       <Chips label="Widths" items={m.sizes} picked={newSizes} onChange={setNewSizes} onAdd={(n) => addCustom("sizes", n, "")} />
       <Chips label="Colors (optional)" items={m.colours} picked={newColours} onChange={setNewColours} swatch onAdd={(n, h) => addCustom("colours", n, h)} />
-      {!f.isService && (newSizes.length > 0 || newColours.length > 0) && <OpeningGrid colours={newColours.length ? m.colours.filter((c) => newColours.includes(c.id)).map((c) => ({ id: c.id, name: c.name, hex: (c.hex as string | null) ?? null })) : [{ id: "", name: "All", hex: null }]} widths={m.sizes.filter((x) => newSizes.includes(x.id)).map((x) => ({ id: x.id, name: x.name }))} vals={openVals} setVals={setOpenVals} godowns={m.godowns} godown={openGodown} setGodown={setOpenGodown} unitName={unitWord(short, unit?.name ?? "")} disabled={!canEdit} />}
+      {!f.isService && (newSizes.length > 0 || newColours.length > 0) && <NewStock colours={newColours.length ? m.colours.filter((c) => newColours.includes(c.id)).map((c) => ({ id: c.id, name: c.name, hex: (c.hex as string | null) ?? null })) : [{ id: "", name: "All", hex: null }]} widths={m.sizes.filter((x) => newSizes.includes(x.id)).map((x) => ({ id: x.id, name: x.name }))} vals={openVals} setVals={setOpenVals} godowns={m.godowns} godown={openGodown} setGodown={setOpenGodown} unitName={unitWord(short, unit?.name ?? "")} disabled={!canEdit} />}
       <p className="sub" style={{ margin: 0 }}>{newSizes.length ? `This creates ${plural(newSizes.length * Math.max(1, newColours.length), "variant")} (${plural(newSizes.length, "width")} × ${plural(Math.max(1, newColours.length), "color")}).` : "Pick at least one width."}</p>
     </Card>
   );
@@ -272,6 +272,31 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
       {tab === "moves" && (id ? <Movements tid={tid} id={id} unit="" /> : <Card><Empty>Movements appear after the product is saved.</Empty></Card>)}
       {tab === "codes" && (id ? <Codes p={p!} /> : <Card><Empty>Barcodes are made when the product is saved.</Empty></Card>)}
       {modal === "attrs" && p && <AddAttributes p={p} m={m} tid={tid} canStock={s.can("stock", "create")} onClose={() => setModal(null)} onDone={async (msg) => { setModal(null); await load(); setDone(msg); }} />}
+    </>
+  );
+}
+
+/** New product: the picked colors and widths show as the same table a saved product has; touch it anywhere to type the stock in the grid. */
+function NewStock(props: Parameters<typeof OpeningGrid>[0]) {
+  const [open, setOpen] = useState(false);
+  const { colours, widths, vals, unitName, disabled } = props;
+  const cols = widths.length ? widths : [{ id: "", name: "Stock" }];
+  const n = (c: string, w: string) => Number(vals[`${c}|${w}`]) || 0;
+  const total = colours.reduce((a, c) => a + cols.reduce((b, w) => b + n(c.id, w.id), 0), 0);
+  return (
+    <>
+      <div className={disabled ? undefined : "mx-touch"} role={disabled ? undefined : "button"} tabIndex={disabled ? undefined : 0} title="Touch anywhere to add stock" aria-label="Add stock for each color and width" onClick={() => !disabled && setOpen(true)} onKeyDown={(e) => { if (!disabled && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setOpen(true); } }}>
+        <div className="bs-wrap"><table className="tb bs-tb">
+          <thead><tr><th>Color</th>{cols.map((w) => <th key={w.id} className="r">{w.name}</th>)}{cols.length > 1 && <th className="r">Total</th>}</tr></thead>
+          <tbody>{colours.map((c) => (
+            <tr key={c.id}><td><span className="cellp">{c.id && <Swatch hex={c.hex ?? "#DCE8E1"} size={28} />}<b>{c.name}</b></span></td>
+              {cols.map((w) => <td key={w.id} className="r">{n(c.id, w.id) ? n(c.id, w.id).toLocaleString("en-IN") : <span className="muted">0</span>}</td>)}
+              {cols.length > 1 && <td className="r"><b>{cols.reduce((b, w) => b + n(c.id, w.id), 0).toLocaleString("en-IN")}</b></td>}</tr>))}
+          </tbody>
+        </table></div>
+      </div>
+      <p className="sub" style={{ margin: 0 }}>{total > 0 ? `Stock ${total.toLocaleString("en-IN")} ${unitName}. ` : ""}{disabled ? "" : "Touch the table to add stock for each color and width."}</p>
+      {open && <Modal title="Stock you have today" width={760} onClose={() => setOpen(false)} foot={<Btn onClick={() => setOpen(false)}>Done</Btn>}><OpeningGrid {...props} /></Modal>}
     </>
   );
 }
