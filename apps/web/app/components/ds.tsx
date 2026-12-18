@@ -155,6 +155,23 @@ export function Input({ label, hint, icon, error, ...p }: { label?: string; hint
 export function Sel({ label, hint, children, ...p }: { label?: string; hint?: ReactNode } & SelectHTMLAttributes<HTMLSelectElement>) {
   return <Fld label={label} hint={hint} icon="chevron"><select {...p} aria-label={p["aria-label"] ?? label}>{children}</select></Fld>;
 }
+/** A one-choice field that opens the same soft list as the filters (instead of the browser's plain list). Scrolls inside, closes on pick. */
+export function DropSel({ label, hint, value, onChange, options, disabled }: { label: string; hint?: ReactNode; value: string; onChange: (v: string) => void; options: { id: string; label: string }[]; disabled?: boolean }) {
+  const p = usePop();
+  const cur = options.find((o) => o.id === value);
+  return (
+    <div className="fld dsel" ref={p.ref}>
+      <span>{label}</span>
+      <button type="button" className="dsel-btn" aria-haspopup="listbox" aria-expanded={p.open} aria-label={label} disabled={disabled} onClick={() => p.setOpen(!p.open)}><span>{cur?.label ?? options[0]?.label ?? ""}</span><Ico n="chevron" size={16} /></button>
+      {p.open && (
+        <div className="pop sl-pop mf-pop dsel-pop" role="listbox" aria-label={label}>
+          <div className="mf-list">{options.map((o) => <button key={o.id} type="button" role="option" aria-selected={o.id === value} className={`pi mf-row${o.id === value ? " on" : ""}`} onClick={() => { onChange(o.id); p.setOpen(false); }}>{o.label}</button>)}</div>
+        </div>
+      )}
+      {hint && <span className="hint">{hint}</span>}
+    </div>
+  );
+}
 export function Area({ label, hint, ...p }: { label?: string; hint?: ReactNode } & TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <label className="fld">{label}<textarea className="area" {...p} aria-label={p["aria-label"] ?? label} />{hint && <span className="hint">{hint}</span>}</label>;
 }

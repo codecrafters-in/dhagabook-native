@@ -1800,3 +1800,14 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .mf-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:2px 0 8px;display:flex;flex-direction:column;gap:2px}
 .mf-row{width:100%;text-align:start;flex:none;min-height:40px;height:auto;padding:8px 12px;line-height:1.3;white-space:normal}
 .mf-row.on{background:var(--g-t);color:var(--g);font-weight:600}
+/* One-choice dropdown field (product form): same soft list as the filters */
+.dsel{position:relative}
+.dsel-btn{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:0 12px;border:1px solid var(--ctl);border-radius:12px;background:#fff;font:400 14px Inter,system-ui,sans-serif;color:var(--ink);text-align:start;cursor:pointer}
+.dsel-btn>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsel-btn:focus-visible,.dsel-btn[aria-expanded=true]{outline:0;border-color:var(--g);box-shadow:0 0 0 3px #CFE8DC}
+.dsel-btn:disabled{opacity:.6;cursor:default}
+.dsel-pop{top:calc(100% - 4px);inset-inline:0;max-height:min(60vh,320px)}.dsel .hint{margin-top:2px}
+/* Take photo / From gallery: two equal buttons, same height and spacing */
+.ph-pick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.ph-pick .btn{min-height:46px;justify-content:center;gap:8px;white-space:nowrap;border-radius:12px;font-weight:600;cursor:pointer}
+@media(max-width:380px){.ph-pick{grid-template-columns:1fr}}

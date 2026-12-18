@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { roundQty, type CategoryRow, type ImageInfo, type MasterItem, type OptionGroup, type ProductDetail, type ProductMoveRow, type VariantInfo } from "@dhagabook/shared";
 import { ApiError, catalog, settings, stock } from "../../lib/api";
 import { digits, qtyDigits, plural, qtyText, rs, unitShort } from "../../lib/catalog";
-import { Btn, Card, Empty, Fld, Ico, Input, LinkBtn, PageHead, Sel, Swatch, TabsBar, Tbl, ListSkel } from "../../components/ds";
+import { Btn, Card, DropSel, Empty, Fld, Ico, Input, LinkBtn, PageHead, Sel, Swatch, TabsBar, Tbl, ListSkel } from "../../components/ds";
 import { Barcode, Qr } from "../../components/catalog-codes";
 import { Modal } from "../../components/catalog-ui";
 import { colourHex } from "../../lib/colours";
@@ -188,20 +188,16 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
       <div className="fgrid">
         <Input label="Name" value={f.name} disabled={!canEdit} maxLength={120} onChange={(e) => set("name", e.target.value)} />
         <Input label="Product code" hint="Leave empty to make one from the name" value={f.designNo} disabled={!canEdit} maxLength={40} onChange={(e) => set("designNo", e.target.value)} />
-        <Sel label="Category" value={f.categoryId} disabled={!canEdit} onChange={(e) => pickCategory(e.target.value)}><option value="">None</option>{m.cats.map((c) => <option key={c.id} value={c.id}>{catLabel(c)}</option>)}</Sel>
-        <Sel label="Main unit" value={f.unitId} disabled={!canEdit} onChange={(e) => set("unitId", e.target.value)}><option value="">None</option>{m.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Sel>
+        <DropSel label="Category" value={f.categoryId} disabled={!canEdit} onChange={pickCategory} options={[{ id: "", label: "None" }, ...m.cats.map((c) => ({ id: c.id, label: catLabel(c) }))]} />
+        <DropSel label="Main unit" value={f.unitId} disabled={!canEdit} onChange={(v) => set("unitId", v)} options={[{ id: "", label: "None" }, ...m.units.map((u) => ({ id: u.id, label: u.name }))]} />
         <Input label="Bigger unit" value={f.bigger} disabled={!canEdit} placeholder="1 thaan = 90 m" onChange={(e) => set("bigger", e.target.value)} />
         <Input label="HSN code" hint="4, 6 or 8 digits, for example 5208" value={f.hsn} disabled={!canEdit} inputMode="numeric" maxLength={8} onChange={(e) => set("hsn", e.target.value.replace(/\D/g, ""))} />
-        <Sel label="GST rate" hint={!f.taxRateId && !f.isService ? "No GST rate: invoices will charge no tax on this product." : undefined} value={f.taxRateId} disabled={!canEdit} onChange={(e) => set("taxRateId", e.target.value)}><option value="">None</option>{m.taxes.map((t) => <option key={t.id} value={t.id}>{t.rate !== undefined ? `${t.rate}%` : t.name}</option>)}</Sel>
+        <DropSel label="GST rate" hint={!f.taxRateId && !f.isService ? "No GST rate: invoices will charge no tax on this product." : undefined} value={f.taxRateId} disabled={!canEdit} onChange={(v) => set("taxRateId", v)} options={[{ id: "", label: "None" }, ...m.taxes.map((t) => ({ id: t.id, label: t.rate !== undefined ? `${t.rate}%` : t.name }))]} />
         <Input label="Higher GST rate above this price (optional)" hint="For example 2500 here and 18 on the right: pieces sold above Rs 2,500 are taxed at 18%" type="number" min={0} step="any" inputMode="decimal" value={f.slabLimit} disabled={!canEdit} onChange={(e) => set("slabLimit", e.target.value)} />
         <Input label="Higher GST rate %" type="number" min={0} max={100} step="any" inputMode="decimal" value={f.slabPct} disabled={!canEdit || !f.slabLimit} onChange={(e) => set("slabPct", e.target.value)} />
-        <Sel label="On GST returns" hint="Pick Nil rated, Exempt or Not GST only for goods that carry no tax" value={f.taxKind} disabled={!canEdit} onChange={(e) => set("taxKind", e.target.value as Form["taxKind"])}><option value="taxable">Taxable (normal)</option><option value="nil">Nil rated (0%)</option><option value="exempt">Exempt</option><option value="non_gst">Not under GST</option></Sel>
+        <DropSel label="On GST returns" hint="Pick Nil rated, Exempt or Not GST only for goods that carry no tax" value={f.taxKind} disabled={!canEdit} onChange={(v) => set("taxKind", v as Form["taxKind"])} options={[{ id: "taxable", label: "Taxable (normal)" }, { id: "nil", label: "Nil rated (0%)" }, { id: "exempt", label: "Exempt" }, { id: "non_gst", label: "Not under GST" }]} />
         <label className="chk" style={{ gridColumn: "1 / -1" }}><input type="checkbox" checked={f.isService} disabled={!canEdit} onChange={(e) => set("isService", e.target.checked)} />This is a service or charge (freight, packing, stitching): no stock to count</label>
-        <Sel label="Usual vendor" value={f.vendorId} disabled={!canEdit} onChange={(e) => set("vendorId", e.target.value)}>
-          <option value="">None</option>
-          {p?.vendorId && !m.vendors.some((v) => v.id === p.vendorId) && <option value={p.vendorId}>{p.vendorName}</option>}
-          {m.vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-        </Sel>
+        <DropSel label="Usual vendor" value={f.vendorId} disabled={!canEdit} onChange={(v) => set("vendorId", v)} options={[{ id: "", label: "None" }, ...(p?.vendorId && !m.vendors.some((v) => v.id === p.vendorId) ? [{ id: p.vendorId, label: p.vendorName ?? "" }] : []), ...m.vendors.map((v) => ({ id: v.id, label: v.name }))]} />
       </div>
     </Card>
   );
