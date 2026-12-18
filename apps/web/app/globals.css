@@ -1820,3 +1820,9 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .bs-tb th,.bs-tb td{padding:8px 12px}.bs-tb thead th{position:sticky;top:0;background:var(--g-t);z-index:1}
 .bs-in{width:96px;height:40px;border:1px solid var(--ctl);border-radius:10px;padding:0 10px;text-align:end;font:inherit}.bs-in:focus{outline:0;border-color:var(--g);box-shadow:0 0 0 3px #CFE8DC}
 .mx-touch{cursor:pointer}.mx-touch .ib-stk{cursor:pointer}.mx-touch tbody tr:hover td{background:var(--g-t)}
+/* Photo buttons stay inside their card; they stack when the card is narrow */
+.ph-pick{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))!important;width:100%}
+.ph-pick .btn{min-width:0;padding-inline:10px}
+.pd-slot .ph-a{display:flex;flex-direction:column;align-items:stretch;gap:8px;width:100%}.pd-slot .ph-a .btn{width:100%;justify-content:center}
+.pd-slot{min-width:0}
+.pop-end .po-menu .pop{inset-inline-start:auto;inset-inline-end:0}
