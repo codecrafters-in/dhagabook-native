@@ -1,111 +1,73 @@
 import { useState } from "react";
 import { View } from "react-native";
-import { bundlePart, type BundleInfo, type MasterItem, type ProductDetail, type ProductPage, type RollRow, type StockVariantHit } from "@dhagabook/shared";
+import { bundlePart, type BundleInfo, type MasterItem, type ProductDetail, type ProductPage, type SetInfo } from "@dhagabook/shared";
 import { api } from "../lib/client";
 import { useDebounced, useLoad } from "../lib/hooks";
 import { friendlyError } from "../lib/errors";
-import { parseAmount } from "../lib/forms";
 import { inr } from "../lib/format";
 import { pickPhotos, uploadPhotoTo } from "../lib/product-photos";
 import { ActionSheet, ConfirmSheet } from "../lib/sheets";
 import { Select, SheetFrame, Stepper } from "../lib/ui-forms";
-import { SearchBar, Thumb, Toggle } from "../lib/ui-items";
+import { SearchBar, Thumb } from "../lib/ui-items";
 import { Async, Badge, Button, Chips, Empty, Field, IconButton, Note, Row, Screen, Txt, t } from "../lib/ui";
 
-type Tab = "bundle" | "roll" | "cut";
+type Tab = "set" | "bundle";
+/** What one bundle costs: the price typed on it, or its pieces at their price (custom pieces included). */
+const priceOf = (b: BundleInfo): number => b.price ?? Math.round((b.items.reduce((a, i) => a + i.price * i.qty, 0) + (b.extra ?? []).reduce((a, x) => a + x.price * x.qty, 0)) * 100) / 100;
+const contentsOf = (b: BundleInfo): string => { const cols = [...new Set(b.items.map((i) => i.colour).filter(Boolean))], sz = [...new Set(b.items.map((i) => i.size))]; return `${cols.join(", ")}${cols.length ? " · " : ""}${sz.join(", ")} · ${b.items.reduce((a, i) => a + i.qty, 0)} pcs`; };
 
-/** Bundles (a set of pieces sold as one), rolls (thaan) and cut pieces, as on the web Bundles and rolls page. */
+/** Sets (the pieces of a design set, with the bundles made from them) and bundles (pieces packed and sold as one), as on the web Sets and bundles page. */
 export default function Bundles() {
-  const [tab, setTab] = useState<Tab>("bundle");
+  const [tab, setTab] = useState<Tab>("set");
   const [q, setQ] = useState(""); const dq = useDebounced(q).trim().toLowerCase();
-  const [gf, setGf] = useState(""); const [free, setFree] = useState(false);
+  const [gf, setGf] = useState("");
   const godowns = useLoad(() => api.get<MasterItem[]>("/masters/godowns").then((g) => g.filter((x) => !x.archived)));
-  const data = useLoad(async () => ({ rolls: await api.get<RollRow[]>("/rolls"), bundles: await api.get<BundleInfo[]>("/bundles") }));
-  const [make, setMake] = useState(false); const [addRoll, setAddRoll] = useState(false);
+  const data = useLoad(async () => ({ sets: await api.get<SetInfo[]>("/sets"), bundles: await api.get<BundleInfo[]>("/bundles") }));
+  const [make, setMake] = useState(false);
   const [move, setMove] = useState<{ b: BundleInfo; kind: "make" | "open" } | null>(null);
-  const [menuB, setMenuB] = useState<BundleInfo | null>(null); const [menuR, setMenuR] = useState<RollRow | null>(null);
-  const [gone, setGone] = useState<BundleInfo | null>(null); const [promise, setPromise] = useState<RollRow | null>(null);
+  const [menuB, setMenuB] = useState<BundleInfo | null>(null); const [menuS, setMenuS] = useState<SetInfo | null>(null); const [goneS, setGoneS] = useState<SetInfo | null>(null);
+  const [gone, setGone] = useState<BundleInfo | null>(null);
   const [msg, setMsg] = useState(""); const [bad, setBad] = useState(false);
   const gl = godowns.data ?? [];
   const fail = (x: unknown) => { setBad(true); setMsg(friendlyError(x)); };
-  const setStatus = (r: RollRow, status: string, promisedTo = "") => api.patch(`/rolls/${r.id}`, { status, promisedTo }).then(data.reload, fail);
 
   async function photo(b: BundleInfo) {
     try { const r = await pickPhotos("gallery"); if (r?.[0]) { await uploadPhotoTo(`/bundles/${b.id}/image`, r[0]); data.reload(); } } catch (x) { fail(x); }
   }
 
   return (
-    <Screen title="Bundles and rolls" back="/menu" refresh={data} right={<IconButton glyph="plus" label={tab === "bundle" ? "Make bundle" : tab === "roll" ? "Add roll" : "Add cut piece"} onPress={() => (tab === "bundle" ? setMake(true) : setAddRoll(true))} />}>
-      <Chips value={tab} onChange={setTab} items={[{ value: "bundle", label: "Bundles" }, { value: "roll", label: "Rolls" }, { value: "cut", label: "Cut pieces" }]} />
-      <SearchBar value={q} onChange={setQ} placeholder="Search roll, bundle or product" />
-      {gl.length > 1 ? <Select label="Godown" value={gf} onChange={setGf} allowEmpty emptyLabel="All godowns" placeholder="All godowns" options={gl.map((g) => ({ value: g.id, label: g.name }))} /> : null}
-      {tab !== "bundle" ? <Toggle label="Free only" hint="Hide promised and sold rolls" value={free} onChange={setFree} /> : null}
+    <Screen title="Sets and bundles" back="/menu" refresh={data} right={tab === "bundle" ? <IconButton glyph="plus" label="New bundle" onPress={() => setMake(true)} /> : undefined}>
+      <Chips value={tab} onChange={setTab} items={[{ value: "set", label: "Sets" }, { value: "bundle", label: "Bundles" }]} />
+      <SearchBar value={q} onChange={setQ} placeholder={tab === "set" ? "Search set or piece" : "Search bundle or design"} />
+      {tab === "bundle" && gl.length > 1 ? <Select label="Godown" value={gf} onChange={setGf} allowEmpty emptyLabel="All godowns" placeholder="All godowns" options={gl.map((g) => ({ value: g.id, label: g.name }))} /> : null}
       {msg ? <Note bad={bad}>{msg}</Note> : null}
-      <Async load={data}>{({ rolls, bundles }) => {
-        if (tab === "bundle") {
-          const rows = bundles.filter((b) => !b.archived && (!dq || `${b.name} ${b.designNo}`.toLowerCase().includes(dq)) && (!gf || b.onHand.some((o) => o.godownId === gf)));
-          return rows.length === 0 ? <Empty title="No bundles yet" hint="Make a set of pieces you sell as one." action={undefined} /> : rows.map((b, i) => {
-            const made = b.onHand.reduce((a, o) => a + o.qty, 0);
-            return <Row key={b.id} first={i === 0} onPress={() => setMenuB(b)} lead={<Thumb uri={b.thumbUrl} size={48} />} title={b.name} sub={`${b.designNo} · ${b.items.map((it) => `${bundlePart(b, it)} x ${it.qty}`).join(", ")}`} right={`${made}`} rightSub="made" />;
-          });
+      <Async load={data}>{({ sets, bundles }) => {
+        if (tab === "set") {
+          const rows = sets.filter((x) => !x.archived && (!dq || `${x.name} ${x.pieces.map((p) => p.name).join(" ")}`.toLowerCase().includes(dq)));
+          return rows.length === 0 ? <Empty title="No sets yet" hint="Make a set on the web: pick its pieces, colors and sizes, and its bundles are made for you." /> : rows.map((x, i) => (
+            <Row key={x.id} first={i === 0} onPress={() => setMenuS(x)} title={x.name} sub={x.pieces.map((p) => `${p.name}${p.qty > 1 ? ` x${p.qty}` : ""}`).join(" + ")}
+              right={x.rule === "none" ? "No bundle" : `${x.bundles} ${x.bundles === 1 ? "bundle" : "bundles"}`} rightSub={`${x.made} made · ₹${inr(x.pieces.reduce((a, p) => a + p.price * p.qty, 0))} a set`} />
+          ));
         }
-        const rows = rolls.filter((r) => r.kind === tab && (!dq || `${r.number} ${r.name} ${r.colour ?? ""}`.toLowerCase().includes(dq)) && (!gf || r.godownId === gf) && (!free || r.status === "free"));
-        return rows.length === 0 ? <Empty title={tab === "roll" ? "No rolls yet" : "No cut pieces yet"} hint="Add one to give it its own label." /> : rows.map((r, i) => (
-          <Row key={r.id} first={i === 0} onPress={() => setMenuR(r)} title={`${r.number} · ${r.name}`} sub={`${r.colour ?? ""} ${r.size} · ${r.godown}`.trim()}
-            right={`${inr(r.length)} m`} rightSub={r.status === "free" ? "Free" : r.status === "promised" ? `Promised${r.promisedTo ? ` to ${r.promisedTo}` : ""}` : "Sold"} />
-        ));
+        const rows = bundles.filter((b) => !b.archived && (!dq || `${b.name} ${b.designNo}`.toLowerCase().includes(dq)) && (!gf || b.onHand.some((o) => o.godownId === gf)));
+        return rows.length === 0 ? <Empty title="No bundles yet" hint="Make a set and its bundles are made for you." /> : rows.map((b, i) => {
+          const made = b.onHand.reduce((a, o) => a + o.qty, 0);
+          return <Row key={b.id} first={i === 0} onPress={() => setMenuB(b)} lead={<Thumb uri={b.thumbUrl} size={48} />} title={b.name} sub={contentsOf(b)} right={`${made} ready`} rightSub={`₹${inr(priceOf(b))}`} />;
+        });
       }}</Async>
 
       <ActionSheet visible={!!menuB} onClose={() => setMenuB(null)} title={menuB?.name} actions={menuB ? [
         { label: "Make bundles", onPress: () => setMove({ b: menuB, kind: "make" }) }, { label: "Open bundles", onPress: () => setMove({ b: menuB, kind: "open" }) },
-        { label: menuB.imageUrl ? "Change photo" : "Add photo", onPress: () => void photo(menuB) }, { label: "Delete", danger: true, onPress: () => setGone(menuB) },
+        { label: menuB.imageUrl ? "Change photo" : "Add photo", onPress: () => void photo(menuB) }, { label: "Move to Drafts", danger: true, onPress: () => setGone(menuB) },
       ] : []} />
-      <ActionSheet visible={!!menuR} onClose={() => setMenuR(null)} title={menuR?.number} actions={menuR ? [
-        ...(menuR.status !== "free" ? [{ label: "Mark as free", onPress: () => void setStatus(menuR, "free") }] : []),
-        ...(menuR.status !== "promised" ? [{ label: "Promise to a customer", onPress: () => setPromise(menuR) }] : []),
-        ...(menuR.status !== "sold" ? [{ label: "Mark as sold", onPress: () => void setStatus(menuR, "sold") }] : []),
+      <ActionSheet visible={!!menuS} onClose={() => setMenuS(null)} title={menuS?.name} actions={menuS ? [
+        ...(menuS.bundles > 0 ? [{ label: "See its bundles", onPress: () => { setQ(menuS.name); setTab("bundle"); } }] : []), { label: "Move to Drafts", danger: true, onPress: () => setGoneS(menuS) },
       ] : []} />
-      <ConfirmSheet visible={!!gone} onClose={() => setGone(null)} title={`Delete ${gone?.name ?? ""}?`} message="It is removed from the list. Pieces already in stock stay as they are." confirmLabel="Delete" onConfirm={async () => { await api.patch(`/bundles/${gone!.id}`, { archived: true }); data.reload(); }} />
-      <PromiseSheet r={promise} onClose={() => setPromise(null)} onSave={(to) => { void setStatus(promise!, "promised", to); setPromise(null); }} />
-      <AddRoll visible={addRoll} kind={tab === "cut" ? "cut" : "roll"} godowns={gl} onClose={() => setAddRoll(false)} onDone={() => { setAddRoll(false); data.reload(); }} />
+      <ConfirmSheet visible={!!goneS} onClose={() => setGoneS(null)} title={`Move ${goneS?.name ?? ""} to Drafts?`} message="The set and its bundles go to Drafts on the web, where you can restore them. Stock stays as it is." confirmLabel="Move to Drafts" onConfirm={async () => { await api.patch(`/sets/${goneS!.id}`, { archived: true }).then(data.reload, fail); }} />
+      <ConfirmSheet visible={!!gone} onClose={() => setGone(null)} title={`Move ${gone?.name ?? ""} to Drafts?`} message="It goes to Drafts on the web, where you can restore it. Pieces already in stock stay as they are." confirmLabel="Move to Drafts" onConfirm={async () => { await api.patch(`/bundles/${gone!.id}`, { archived: true }); data.reload(); }} />
       <MakeBundle visible={make} onClose={() => setMake(false)} onDone={() => { setMake(false); setTab("bundle"); data.reload(); }} />
       <Move m={move} godowns={gl} onClose={() => setMove(null)} onDone={(m) => { setMove(null); setBad(false); setMsg(m); data.reload(); }} />
     </Screen>
-  );
-}
-
-function PromiseSheet({ r, onClose, onSave }: { r: RollRow | null; onClose: () => void; onSave: (to: string) => void }) {
-  const [to, setTo] = useState("");
-  return <SheetFrame visible={!!r} title={`Promise ${r?.number ?? ""}`} onClose={onClose}><Field label="Promised to" value={to} onChangeText={setTo} maxLength={60} autoCapitalize="words" /><Button label="Save" onPress={() => onSave(to.trim())} /></SheetFrame>;
-}
-
-function AddRoll({ visible, kind, godowns, onClose, onDone }: { visible: boolean; kind: "roll" | "cut"; godowns: MasterItem[]; onClose: () => void; onDone: () => void }) {
-  const [q, setQ] = useState(""); const dq = useDebounced(q);
-  const [hit, setHit] = useState<StockVariantHit | null>(null);
-  const [g, setG] = useState(""); const [len, setLen] = useState(""); const [no, setNo] = useState(""); const [add, setAdd] = useState(true); const [k, setK] = useState(kind);
-  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
-  const gid = g || godowns[0]?.id || "";
-  const hits = useLoad(() => (visible && dq.length > 0 ? api.get<StockVariantHit[]>("/stock/variants", { q: dq, godownId: gid }) : Promise.resolve([] as StockVariantHit[])), [dq, gid, visible]);
-  async function save() {
-    if (!hit) return setErr("Choose a product.");
-    const n = parseAmount(len); if (!n) return setErr("Enter the length in metres.");
-    setBusy(true); setErr("");
-    try { await api.post("/rolls", { variantId: hit.variantId, godownId: gid, length: n, kind: k, number: no.trim() || undefined, addToStock: add }); setHit(null); setLen(""); setNo(""); onDone(); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); }
-  }
-  return (
-    <SheetFrame visible={visible} title={k === "roll" ? "Add roll" : "Add cut piece"} onClose={onClose}>
-      {hit ? <Row first title={hit.label} sub="Tap to change" onPress={() => setHit(null)} /> : <>
-        <SearchBar value={q} onChange={setQ} placeholder="Search a product or colour" />
-        {(hits.data ?? []).slice(0, 6).map((h) => <Row key={h.variantId} title={h.label} sub={`${h.qty} ${h.unit}`} onPress={() => setHit(h)} />)}
-      </>}
-      <Chips value={k} onChange={setK} items={[{ value: "roll", label: "Roll (thaan)" }, { value: "cut", label: "Cut piece" }]} />
-      <Field label="Length (m)" value={len} onChangeText={(v) => setLen(v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" />
-      {godowns.length > 1 ? <Select label="Godown" value={gid} onChange={setG} options={godowns.map((x) => ({ value: x.id, label: x.name }))} /> : null}
-      <Field label="Roll number (empty = automatic)" value={no} onChangeText={setNo} />
-      <Toggle label="Also add this length to the stock" value={add} onChange={setAdd} />
-      {err ? <Note bad>{err}</Note> : null}
-      <Button label="Save" onPress={() => void save()} busy={busy} />
-    </SheetFrame>
   );
 }
 
@@ -152,7 +114,7 @@ function MakeBundle({ visible, onClose, onDone }: { visible: boolean; onClose: (
 function Move({ m, godowns, onClose, onDone }: { m: { b: BundleInfo; kind: "make" | "open" } | null; godowns: MasterItem[]; onClose: () => void; onDone: (msg: string) => void }) {
   const [g, setG] = useState(""); const [n, setN] = useState(1); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const gid = g || godowns[0]?.id || "";
-  const prod = useLoad(() => (m && m.kind === "make" ? api.get<ProductDetail>(`/products/${m.b.productId}`) : Promise.resolve(null)), [m?.b.id, m?.kind]);
+  const prod = useLoad(() => (m && m.kind === "make" ? Promise.all([...new Set(m.b.items.map((i) => i.productId))].map((id) => api.get<ProductDetail>(`/products/${id}`))) : Promise.resolve(null)), [m?.b.id, m?.kind]);
   async function save() {
     setBusy(true); setErr("");
     try { await api.post(`/bundles/${m!.b.id}/${m!.kind}`, { godownId: gid, count: Math.floor(n) }); onDone(`${m!.kind === "make" ? "Made" : "Opened"} ${n} x ${m!.b.name}.`); setN(1); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); }
@@ -163,7 +125,7 @@ function Move({ m, godowns, onClose, onDone }: { m: { b: BundleInfo; kind: "make
       <Txt size={13} weight="600" tone={t.muted}>Number of bundles</Txt>
       <Stepper value={n} onChange={(v) => setN(Math.max(1, Math.floor(v)))} min={1} />
       {m?.kind === "make" && prod.data ? m.b.items.map((it, k) => {
-        const v = prod.data!.variants.find((x) => x.sizeId === it.sizeId && (x.colourId ?? null) === (it.colourId ?? null) && !x.archived);
+        const v = prod.data!.find((d) => d.id === it.productId)?.variants.find((x) => x.sizeId === it.sizeId && (x.colourId ?? null) === (it.colourId ?? null) && !x.archived);
         const need = it.qty * n;
         return <View key={k} style={{ flexDirection: "row", justifyContent: "space-between" }}><Txt size={13}>{bundlePart(m.b, it)}: needs {need}</Txt>{v ? <Badge tone={v.stock < need ? "warn" : "good"} label={v.stock < need ? `short by ${need - v.stock}` : `${v.stock} in stock`} /> : null}</View>;
       }) : null}

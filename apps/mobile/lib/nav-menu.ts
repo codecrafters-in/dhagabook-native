@@ -17,7 +17,7 @@ export const MENU: MenuGroup[] = [
   ] },
   { id: "inventory", label: "Inventory", icon: "box", items: [
     { label: "Products", href: "/catalog" }, { label: "Stock", href: "/stock" }, { label: "Categories and options", href: "/categories" }, { label: "Transfers", href: "/product/transfer" },
-    { label: "Stock count", href: "/stock-count" }, { label: "Bundles and rolls", href: "/bundles" }, { label: "Labels", href: "/labels" },
+    { label: "Stock count", href: "/stock-count" }, { label: "Sets and bundles", href: "/bundles" }, { label: "Labels", href: "/labels" },
   ] },
   { id: "accounts", label: "Accounts", icon: "wallet", items: [
     { label: "Payments", href: "/payments" }, { label: "Expenses", href: "/payments?tab=expenses" }, { label: "Ledger", href: "/ledger" },

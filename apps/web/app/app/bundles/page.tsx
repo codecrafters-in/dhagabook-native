@@ -123,7 +123,7 @@ export default function Bundles() {
       {cust === "pick" && <Modal title="Custom bundle" onClose={() => setCust(null)}>
         {(sets ?? []).filter((x) => !x.archived).length === 0
           ? <div className="empty-pick"><p style={{ margin: 0 }}>A custom bundle is packed from a set, and you have no set yet.</p><Btn onClick={() => router.push("/app/bundles/sets/new")}>Make a set first</Btn></div>
-          : <><p className="sub" style={{ margin: 0 }}>Which set do you want to pack from?</p><div className="pick-list">{(sets ?? []).filter((x) => !x.archived).map((x) => <button key={x.id} type="button" className="pick-card" onClick={() => setCust(x)}><b>{x.name}</b><span>{x.pieces.map((p) => p.name).join(" + ")}</span></button>)}</div></>}
+          : <><p className="sub" style={{ margin: 0 }}>Which set do you want to pack from?</p><div className="cb-list">{(sets ?? []).filter((x) => !x.archived).map((x) => <button key={x.id} type="button" className="cb-card" onClick={() => setCust(x)}><b>{x.name}</b><span>{x.pieces.map((p) => p.name).join(" + ")}</span></button>)}</div></>}
       </Modal>}
       {cust && cust !== "pick" && <CustomBundle set={cust} tid={s.team.id} onClose={() => setCust(null)} onDone={(m) => { setCust(null); setDone(m); setTab("bundle"); load(); }} />}
       {move && <Move b={move.b} kind={move.kind} godowns={godowns} onClose={() => setMove(null)} onDone={(m) => { setMove(null); setDone(m); setProds({}); load(); }} />}

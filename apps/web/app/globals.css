@@ -1850,7 +1850,7 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .nsp-m{grid-column:1/-1;justify-self:start;margin-top:-4px}
 .nsp-b{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) 84px 36px;gap:10px;align-items:end}
 @media(max-width:760px){.nsp-b{grid-template-columns:1fr 1fr}.nsp-b>*:first-child{grid-column:1/-1}}
-.pick-list{display:grid;gap:8px}.pick-card{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#fff;text-align:start;cursor:pointer;font:inherit}.pick-card span{font-size:13px;color:var(--mut)}.pick-card:hover{border-color:var(--g);background:var(--g-t)}
+.cb-list{display:grid;gap:8px}.cb-card{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#fff;text-align:start;cursor:pointer;font:inherit}.cb-card span{font-size:13px;color:var(--mut)}.cb-card:hover{border-color:var(--g);background:var(--g-t)}
 .empty-pick{display:flex;flex-direction:column;gap:12px;align-items:flex-start;padding:4px 0}
 /* Lists that open near the bottom of the screen open upwards instead of being cut off */
 .pop.pop-up{top:auto!important;bottom:calc(100% + 6px)!important;overflow:auto}
