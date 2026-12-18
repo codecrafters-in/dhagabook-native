@@ -1,6 +1,6 @@
 import type { Lang } from "./i18n";
 import type { CashFlow, ChallanCover, ChallanDoc, ChallanInput, ChallanRow, Prefs } from "@dhagabook/shared";
-import type { DeleteBlocker, PendingInvite, ProfitLoss, Register, UndoPlan, DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { SetInfo, DeleteBlocker, PendingInvite, ProfitLoss, Register, UndoPlan, DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 import type { BooksState, WhatsappUsage, WhatsappLog, WhatsappHealth, WhatsappAudienceEstimate, WhatsappBroadcast, WhatsappBroadcastDetail, AutoEvent, WhatsappAutoRule, WhatsappAutoRun, WhatsappAutoState, WhatsappConversation, WhatsappStatus, WhatsappTemplate, WhatsappThread } from "@dhagabook/shared";
 import type { Gstr2bResult, Gstr2bRow, TransferItem, StockMoveRow, ProductMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferDetail, TransferRow } from "@dhagabook/shared";
@@ -284,6 +284,9 @@ export const stock = {
   post: (tid: string, kind: "adjust" | "transfer" | "count", body: Record<string, unknown>) => api<StockDoc>(`/teams/${tid}/stock/${kind}`, { body, auth: true }),
   settings: (tid: string) => api<{ allowNegative: boolean }>(`/teams/${tid}/stock/settings`, { auth: true }),
   setSettings: (tid: string, allowNegative: boolean) => api<{ allowNegative: boolean }>(`/teams/${tid}/stock/settings`, { method: "PUT", body: { allowNegative }, auth: true }),
+  sets: (tid: string) => api<SetInfo[]>(`/teams/${tid}/sets`, { auth: true }),
+  createSet: (tid: string, body: Record<string, unknown>) => api<SetInfo[]>(`/teams/${tid}/sets`, { body, auth: true }),
+  archiveSet: (tid: string, id: string, archived: boolean) => api<SetInfo[]>(`/teams/${tid}/sets/${id}`, { method: "PATCH", body: { archived }, auth: true }),
   bundles: (tid: string) => api<BundleInfo[]>(`/teams/${tid}/bundles`, { auth: true }),
   uploadBundleImage: (tid: string, id: string, file: Blob) => postImage<{ imageUrl: string; thumbUrl: string; lqip: string }>(`/teams/${tid}/bundles/${id}/image`, file),
   createBundle: (tid: string, body: Record<string, unknown>) => api<BundleInfo[]>(`/teams/${tid}/bundles`, { body, auth: true }),

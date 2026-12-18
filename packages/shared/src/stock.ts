@@ -29,6 +29,8 @@ export const BundleSchema = z.object({
   productId: uuid, colourId: uuid.nullable().optional(), name: z.string().trim().min(1).max(80),
   items: z.array(z.object({ sizeId: uuid, colourId: uuid.nullable().optional(), qty: z.number().int().min(1).max(1000) })).min(1, "Add at least one size").max(40),
 });
+export const SetSchema = z.object({ productId: uuid, name: z.string().trim().min(1).max(80), rule: z.enum(["per_colour", "per_size", "none"]), qtyEach: z.number().int().min(1).max(1000) });
+export interface SetInfo { id: string; productId: string; designNo: string; name: string; rule: "per_colour" | "per_size" | "none"; qtyEach: number; bundles: number; made: number }
 export const BundleMoveSchema = z.object({ godownId: uuid, count: z.number().int().min(1).max(1_000_000), note });
 
 export interface StockLevelRow { variantId: string; godownId: string; qty: number; sku: string; designNo: string; name: string; size: string; colour: string | null }

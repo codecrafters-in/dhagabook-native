@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
-import { AdjustSchema, AlertSchema, BundleMoveSchema, BundleSchema, CountLineSchema, CountSchema, CountScanSchema, CountStartSchema, RollPatchSchema, RollSchema, StockSettingsSchema, TransferReceiveSchema, TransferSchema } from "@dhagabook/shared";
+import { AdjustSchema, AlertSchema, BundleMoveSchema, BundleSchema, SetSchema, CountLineSchema, CountSchema, CountScanSchema, CountStartSchema, RollPatchSchema, RollSchema, StockSettingsSchema, TransferReceiveSchema, TransferSchema } from "@dhagabook/shared";
 import { z } from "zod";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
@@ -57,6 +57,12 @@ export class StockController {
   @TenantResource() @Can("settings", "view") @Get("stock/settings") async settings() { return { allowNegative: await this.stock.allowNegative() }; }
   @TenantResource() @Can("settings", "edit") @Put("stock/settings") putSettings(@Req() r: AuthedRequest, @Body() b: unknown) { return this.stock.setAllowNegative(r.auth.teamId!, r.auth.userId, parse(StockSettingsSchema, b).allowNegative); }
 
+  @TenantResource() @Can("stock", "view") @Get("sets") sets() { return this.stock.sets(); }
+  @TenantResource() @Can("stock", "create") @Post("sets") @HttpCode(201) createSet(@Body() b: unknown) { return this.stock.createSet(parse(SetSchema, b)); }
+  @TenantResource() @Can("stock", "edit") @Patch("sets/:setId") archiveSet(@Param("setId", uuid) id: string, @Body() b: unknown) {
+    if (typeof (b as { archived?: unknown } | null)?.archived !== "boolean") throw new NotFoundException();
+    return this.stock.archiveSet(id, (b as { archived: boolean }).archived);
+  }
   @TenantResource() @Can("stock", "view") @Get("bundles") bundles() { return this.stock.bundles(); }
   @TenantResource() @Can("stock", "create") @Post("bundles") createBundle(@Body() b: unknown) { return this.stock.createBundle(parse(BundleSchema, b)); }
   @TenantResource() @Can("stock", "edit") @Patch("bundles/:bundleId") archive(@Param("bundleId", uuid) id: string, @Body() b: unknown) {

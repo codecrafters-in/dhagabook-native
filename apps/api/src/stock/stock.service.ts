@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
 import { roundQty, fmtQty } from "@dhagabook/shared";
-import type { BundleInfo, CountDetail, CountLine, CountSummary, RollRow, StockDoc, StockDocItem, StockLevelPage, StockLevelRow, StockMoveRow, ProductMoveRow, StockOverview, StockOverviewRow, StockSummaryRow, StockVariantHit, TransferDetail, TransferRow } from "@dhagabook/shared";
+import type { SetInfo, BundleInfo, CountDetail, CountLine, CountSummary, RollRow, StockDoc, StockDocItem, StockLevelPage, StockLevelRow, StockMoveRow, ProductMoveRow, StockOverview, StockOverviewRow, StockSummaryRow, StockVariantHit, TransferDetail, TransferRow } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { UNIT_SQL } from "../common/unit-sql";
 import { AuditService } from "../audit/audit.service";
@@ -548,11 +548,50 @@ export class StockService {
     return { imageUrl: this.url(r!.id, "large"), thumbUrl: this.url(r!.id, "thumb"), lqip: p.lqip };
   }
 
-  async createBundle(b: { productId: string; colourId?: string | null; name: string; items: { sizeId: string; colourId?: string | null; qty: number }[] }): Promise<BundleInfo[]> {
+  async sets(): Promise<SetInfo[]> {
+    return this.db.q<SetInfo>(
+      `SELECT s.id, s.product_id AS "productId", p.design_no AS "designNo", s.name, s.rule, s.qty_each AS "qtyEach",
+         (SELECT count(*)::int FROM bundles b WHERE b.set_id = s.id AND NOT b.archived) AS bundles,
+         coalesce((SELECT sum(bl.qty)::int FROM bundle_levels bl JOIN bundles b ON b.id = bl.bundle_id WHERE b.set_id = s.id AND NOT b.archived), 0) AS made
+       FROM bundle_sets s JOIN products p ON p.id = s.product_id WHERE NOT s.archived ORDER BY s.name`);
+  }
+
+  /** A new set makes its bundles by itself: one per colour (all sizes) or one per size (all colours), each holding "qtyEach" of every piece. */
+  async createSet(b: { productId: string; name: string; rule: "per_colour" | "per_size" | "none"; qtyEach: number }): Promise<SetInfo[]> {
+    const vs = await this.db.q<{ sizeId: string; size: string; colourId: string | null; colour: string | null }>(
+      `SELECT v.size_id AS "sizeId", s.name AS size, v.colour_id AS "colourId", c.name AS colour FROM product_variants v JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id
+       WHERE v.product_id = $1 AND NOT v.archived ORDER BY s.sort, c.name`, [b.productId]);
+    if (!vs.length) throw new BadRequestException("This design has no colors or sizes yet. Add them to the product first");
+    let set: { id: string } | null | undefined;
+    try { set = await this.db.one<{ id: string }>("INSERT INTO bundle_sets (team_id, product_id, name, rule, qty_each) VALUES (app_tid(), $1, $2, $3, $4) RETURNING id", [b.productId, b.name, b.rule, b.qtyEach]); }
+    catch (e) { if ((e as { code?: string }).code === "23505") throw new BadRequestException("A set with this name already exists"); if ((e as { code?: string }).code === "23503") throw new BadRequestException("Unknown design"); throw e; }
+    const specs: { name: string; colourId: string | null; items: { sizeId: string; colourId: string | null; qty: number }[] }[] = [];
+    if (b.rule === "per_colour") {
+      for (const cid of [...new Set(vs.map((v) => v.colourId))]) {
+        const rows = vs.filter((v) => v.colourId === cid);
+        specs.push({ name: `${b.name} Bundle - ${rows[0]!.colour ?? "all"}, all sizes`, colourId: cid, items: rows.map((r) => ({ sizeId: r.sizeId, colourId: null, qty: b.qtyEach })) });
+      }
+    } else if (b.rule === "per_size") {
+      for (const sid of [...new Set(vs.map((v) => v.sizeId))]) {
+        const rows = vs.filter((v) => v.sizeId === sid);
+        specs.push({ name: `${b.name} Bundle - Size ${rows[0]!.size}, ${rows.some((r) => r.colourId) ? "all colours" : "all"}`, colourId: null, items: rows.map((r) => ({ sizeId: sid, colourId: r.colourId, qty: b.qtyEach })) });
+      }
+    }
+    for (const sp of specs.slice(0, 60)) await this.createBundle({ productId: b.productId, colourId: sp.colourId, name: sp.name, items: sp.items.slice(0, 40) }, set!.id);
+    return this.sets();
+  }
+
+  async archiveSet(id: string, archived: boolean): Promise<SetInfo[]> {
+    if (!(await this.db.one("UPDATE bundle_sets SET archived = $2 WHERE id = $1 RETURNING id", [id, archived]))) throw new NotFoundException("Set not found");
+    await this.db.q("UPDATE bundles SET archived = $2 WHERE set_id = $1", [id, archived]);
+    return this.sets();
+  }
+
+  async createBundle(b: { productId: string; colourId?: string | null; name: string; items: { sizeId: string; colourId?: string | null; qty: number }[] }, setId: string | null = null): Promise<BundleInfo[]> {
     const keys = new Set(b.items.map((i) => `${i.sizeId}|${i.colourId ?? ""}`));
     if (keys.size !== b.items.length) throw new BadRequestException("A size is listed twice");
     try {
-      const r = await this.db.one<{ id: string }>("INSERT INTO bundles (team_id, product_id, colour_id, name) VALUES (app_tid(), $1, $2, $3) RETURNING id", [b.productId, b.colourId ?? null, b.name]);
+      const r = await this.db.one<{ id: string }>("INSERT INTO bundles (team_id, product_id, colour_id, name, set_id) VALUES (app_tid(), $1, $2, $3, $4) RETURNING id", [b.productId, b.colourId ?? null, b.name, setId]);
       for (const i of b.items) await this.db.q("INSERT INTO bundle_items (team_id, bundle_id, size_id, colour_id, qty) VALUES (app_tid(), $1, $2, $3, $4)", [r!.id, i.sizeId, i.colourId ?? null, i.qty]);
     } catch (e) {
       const err = e as { code?: string; constraint?: string };
