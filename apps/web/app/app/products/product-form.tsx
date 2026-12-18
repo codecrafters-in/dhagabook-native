@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { roundQty, type CategoryRow, type ImageInfo, type MasterItem, type OptionGroup, type ProductDetail, type ProductMoveRow, type VariantInfo } from "@dhagabook/shared";
 import { ApiError, catalog, settings, stock } from "../../lib/api";
 import { digits, qtyDigits, plural, qtyText, rs, unitShort } from "../../lib/catalog";
-import { Btn, Card, DropSel, Empty, Fld, Ico, Input, LinkBtn, PageHead, Sel, Swatch, TabsBar, Tbl, ListSkel } from "../../components/ds";
+import { Btn, Card, DropSel, Empty, Fld, Ico, Input, LinkBtn, PageHead, Swatch, TabsBar, Tbl, ListSkel } from "../../components/ds";
 import { Barcode, Qr } from "../../components/catalog-codes";
 import { Modal } from "../../components/catalog-ui";
 import { colourHex } from "../../lib/colours";
@@ -293,13 +293,13 @@ function OpeningGrid({ colours, widths, vals, setVals, godowns, godown, setGodow
         <Btn kind="soft" disabled={disabled} onClick={() => fill(colours)}>Fill all</Btn>
         <Btn kind="secondary" disabled={disabled} onClick={() => setVals({})}>Clear</Btn>
       </div>
-      {godowns.length > 1 && <Sel label="In which godown" value={godown} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}
+      {godowns.length > 1 && <DropSel label="In which godown" value={godown || (godowns[0]?.id ?? "")} onChange={setGodown} options={godowns.map((g) => ({ id: g.id, label: g.name }))} />}
       <div className="bs-wrap"><table className="tb bs-tb">
         <thead><tr><th>Color</th>{cols.map((w) => <th key={w.id} className="r">{w.name}</th>)}<th className="r"><span className="sr">Fill row</span></th></tr></thead>
         <tbody>{colours.map((c) => (
           <tr key={c.id}>
             <td><span className="cellp">{c.id && <Swatch hex={c.hex ?? "#DCE8E1"} size={28} />}<b>{c.name}</b></span></td>
-            {cols.map((w) => <td key={w.id} className="r"><input className="bs-in" disabled={disabled} inputMode="decimal" aria-label={`${c.name} ${w.name} stock`} placeholder="0" value={vals[key(c.id, w.id)] ?? ""} onChange={(e) => setVals({ ...vals, [key(c.id, w.id)]: qtyDigits(e.target.value) })} /></td>)}
+            {cols.map((w) => <td key={w.id} className="r"><input className="bs-in" disabled={disabled} onFocus={(e) => e.currentTarget.select()} inputMode="decimal" aria-label={`${c.name} ${w.name} stock`} placeholder="0" value={vals[key(c.id, w.id)] ?? ""} onChange={(e) => setVals({ ...vals, [key(c.id, w.id)]: qtyDigits(e.target.value) })} /></td>)}
             <td className="r">{colours.length > 1 && <button type="button" className="lnk" disabled={disabled} onClick={() => fill([c])}>Fill row</button>}</td>
           </tr>))}
         </tbody>
@@ -336,14 +336,14 @@ function BulkStock({ focusId, tid, p, shown, widths, colours, godowns, short, un
         <Btn kind="soft" onClick={fillAll}>Fill all</Btn>
         <Btn kind="secondary" onClick={() => { setVals({}); setErr(undefined); }}>Clear</Btn>
       </div>
-      {godowns.length > 1 && <Sel label="Godown" value={g} onChange={(e) => setG(e.target.value)}>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel>}
+      {godowns.length > 1 && <DropSel label="Godown" value={g} onChange={setG} options={godowns.map((x) => ({ id: x.id, label: x.name }))} />}
       {godowns.length === 0 && <Input label="Godown (first time)" value={newG} maxLength={60} onChange={(e) => setNewG(e.target.value)} />}
       <div className="bs-wrap"><table className="tb bs-tb">
         <thead><tr><th>Color</th>{widths.map(([w, label]) => <th key={w} className="r">{isStd(label) && widths.length === 1 ? "Stock to add" : label}</th>)}<th className="r"><span className="sr">Fill row</span></th></tr></thead>
         <tbody>{colours.map(([c, info]) => (
           <tr key={c}>
             <td><span className="cellp"><Swatch hex={info.hex ?? "#DCE8E1"} size={28} /><b>{info.name}</b></span></td>
-            {widths.map(([w, label]) => { const v = cellOf(c, w); return <td key={w} className="r">{v ? <input className="bs-in" autoFocus={v.id === focusId} inputMode="decimal" aria-label={`${info.name} ${label} stock to add`} placeholder="0" value={vals[v.id] ?? ""} onChange={(e) => setVals((o) => ({ ...o, [v.id]: qtyDigits(e.target.value) }))} /> : "–"}</td>; })}
+            {widths.map(([w, label]) => { const v = cellOf(c, w); return <td key={w} className="r">{v ? <input className="bs-in" autoFocus={v.id === focusId} onFocus={(e) => e.currentTarget.select()} inputMode="decimal" aria-label={`${info.name} ${label} stock to add`} placeholder="0" value={vals[v.id] ?? ""} onChange={(e) => setVals((o) => ({ ...o, [v.id]: qtyDigits(e.target.value) }))} /> : "–"}</td>; })}
             <td className="r"><button type="button" className="lnk" onClick={() => fillRow(c)} aria-label={`Fill ${info.name} with the number above`}>Fill row</button></td>
           </tr>))}
         </tbody>
@@ -408,16 +408,18 @@ function Matrix({ p, short, canCreate, godowns, tid, onStock, onColor, onWidth }
     <Card title={`Colors and sizes, stock in ${unitName}`} sub={p.stock > 0 ? `Every color and width has its own stock. Total ${qtyText(p.stock, short)} in ${p.godowns.join(" and ")}.` : "Every color and width has its own stock. No stock yet."}>
       {canCreate && <div className="ph-a"><Btn kind="soft" icon="plus" onClick={onColor}>Add color</Btn><Btn kind="secondary" icon="plus" onClick={onWidth}>Add width</Btn></div>}
       {vs.length === 0 ? <Empty>No colors or widths yet.</Empty> : (
+        <div className={canStock ? "mx-touch" : undefined} title={canStock ? "Touch anywhere to add stock" : undefined} onClick={(e) => { if (!canStock || shown.length === 0) return; setBulk((e.target as HTMLElement).closest<HTMLElement>("[data-vid]")?.dataset.vid ?? null); }}>
         <Tbl min={420} head={[{ label: "Color" }, ...widths.map(([, n]) => ({ label: onlyStd ? "Stock" : n, right: true })), ...(onlyStd ? [] : [{ label: "Total", right: true }])]}
           foot={<tfoot><tr><td>All colors</td>{widths.map(([w]) => <td key={w} className="r">{total(shown.filter((v) => v.sizeId === w)).toLocaleString("en-IN")}</td>)}{!onlyStd && <td className="r">{total(shown).toLocaleString("en-IN")}</td>}</tr></tfoot>}>
           {colours.map(([c, info]) => (
             <tr key={c}>
               <td><span className="cellp"><Swatch hex={info.hex ?? "#DCE8E1"} size={34} /><b>{info.name}</b></span></td>
-              {widths.map(([w]) => { const v = cell(c, w); const text = low(v!) ? `Low ${v!.stock}` : v!.stock.toLocaleString("en-IN"); return <td key={w} className="r">{!v ? "–" : canStock ? <button type="button" className="ib-stk bare" title="Add stock" aria-label={`Add stock, ${info.name} ${widths.find(([id]) => id === w)?.[1] ?? ""}, ${v.stock} now`} onClick={() => setBulk(v.id)}>{text}</button> : text}</td>; })}
+              {widths.map(([w]) => { const v = cell(c, w); const text = low(v!) ? `Low ${v!.stock}` : v!.stock.toLocaleString("en-IN"); return <td key={w} className="r" data-vid={v?.id}>{!v ? "–" : canStock ? <button type="button" className="ib-stk bare" title="Add stock" aria-label={`Add stock, ${info.name} ${widths.find(([id]) => id === w)?.[1] ?? ""}, ${v.stock} now`} onClick={() => setBulk(v.id)}>{text}</button> : text}</td>; })}
               {!onlyStd && <td className="r">{total(shown.filter((v) => (v.colourId ?? "") === c)).toLocaleString("en-IN")}</td>}
             </tr>
           ))}
         </Tbl>
+        </div>
       )}
       {bulk !== false && <BulkStock focusId={bulk} tid={tid} p={p} shown={shown} widths={widths} colours={colours} godowns={godowns} short={short} unitName={unitName} onClose={() => setBulk(false)} onDone={() => { setBulk(false); onStock(); }} />}
       <span className="sub">{p.alertBelow > 0 ? `Rows marked Low are under ${qtyText(p.alertBelow, short)}, the alert level for this product.` : "Set Alert below to see Low marks here."}</span>
@@ -523,7 +525,7 @@ function ExtraCard({ f, set, groups, canEdit, tid }: { f: Form; set: <K extends 
         return (
           <div key={e.name} className="xrow">
             {g
-              ? <Sel label={e.name} value={e.value} disabled={!canEdit} onChange={(ev) => update(i, ev.target.value)}><option value="">Choose</option>{!g.values.some((v) => v.name === e.value) && e.value && <option value={e.value}>{e.value}</option>}{g.values.map((v) => <option key={v.id} value={v.name}>{v.name}</option>)}</Sel>
+              ? <DropSel label={e.name} value={e.value} disabled={!canEdit} onChange={(v) => update(i, v)} options={[{ id: "", label: "Choose" }, ...(!g.values.some((v) => v.name === e.value) && e.value ? [{ id: e.value, label: e.value }] : []), ...g.values.map((v) => ({ id: v.name, label: v.name }))]} />
               : <Input label={e.name} value={e.value} disabled={!canEdit} maxLength={200} onChange={(ev) => update(i, ev.target.value)} onBlur={() => { const gg = gs.find((x) => x.name.toLowerCase() === e.name.toLowerCase()); if (gg) void addOption(gg, e.value); }} />}
             {canEdit && <button type="button" className="iconbtn xrm" aria-label={`Remove ${e.name}`} onClick={() => set("extra", f.extra.filter((_, j) => j !== i))}><Ico n="close" size={16} /></button>}
           </div>
@@ -532,7 +534,7 @@ function ExtraCard({ f, set, groups, canEdit, tid }: { f: Form; set: <K extends 
       {f.extra.length === 0 && !adding && <span className="sub">No extra details yet.</span>}
       {canEdit && adding && (
         <div className="xadd">
-          <Sel label="Field" value={pick} onChange={(e) => setPick(e.target.value)}><option value="">Choose a field</option>{free.map((g) => <option key={g.id} value={g.name}>{g.name}</option>)}<option value="__custom">Another field…</option></Sel>
+          <DropSel label="Field" value={pick} onChange={setPick} options={[{ id: "", label: "Choose a field" }, ...free.map((g) => ({ id: g.name, label: g.name })), { id: "__custom", label: "Another field…" }]} />
           {pick === "__custom" && <Input label="Field name" value={custom} maxLength={40} onChange={(e) => setCustom(e.target.value)} />}
           <div className="ph-a"><Btn kind="secondary" onClick={() => setAdding(false)}>Cancel</Btn><Btn onClick={() => void add()} disabled={!pick || (pick === "__custom" && !custom.trim())}>Add field</Btn></div>
         </div>
@@ -630,7 +632,7 @@ function AddColor({ p, m, short, tid, canStock, onClose, onDone }: { p: ProductD
         <>
           <strong>Opening stock in {short === "m" ? "meters" : (p.unitName ?? "units").toLowerCase()}</strong>
           <div className="fgrid">{widths.map(([w, label]) => <Input key={w} label={label} inputMode="decimal" value={open[w] ?? ""} placeholder="0" onChange={(e) => setOpen({ ...open, [w]: qtyDigits(e.target.value) })} />)}</div>
-          <Sel label="Godown" value={godown} onChange={(e) => setGodown(e.target.value)}>{m.godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
+          <DropSel label="Godown" value={godown} onChange={setGodown} options={m.godowns.map((g) => ({ id: g.id, label: g.name }))} />
         </>
       )}
       <ErrorText>{err}</ErrorText>
@@ -654,7 +656,7 @@ function AddWidth({ p, m, tid, onClose, onDone }: { p: ProductDetail; m: Masters
   };
   return (
     <Modal title="Add a width" onClose={onClose} width={440} foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void submit()}>Add width</Btn></>}>
-      <Sel label="Width" value={pick} onChange={(e) => { setPick(e.target.value); setName(""); }}><option value="">Choose</option>{m.sizes.filter((s) => !used.has(s.id)).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Sel>
+      <DropSel label="Width" value={pick} onChange={(v) => { setPick(v); setName(""); }} options={[{ id: "", label: "Choose" }, ...m.sizes.filter((s) => !used.has(s.id)).map((s) => ({ id: s.id, label: s.name }))]} />
       <Input label="Or a new width" value={name} maxLength={60} placeholder="60 inch" onChange={(e) => { setName(e.target.value); setPick(""); }} hint="Every color gets this width, with zero stock." />
       <ErrorText>{err}</ErrorText>
     </Modal>
