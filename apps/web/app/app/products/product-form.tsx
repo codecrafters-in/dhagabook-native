@@ -241,7 +241,7 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
       <TabsBar items={TABS.map(([i, l]) => ({ id: i, label: l }))} value={tab} onChange={(v) => setTab(v as Tab)} />
       {tab === "general" && (
         <>
-          <div className="pd-top">{photos}<div className="pd-col">{basics}{prices}</div></div>
+          <div className="pd-top"><div className="pd-col">{photos}{prices}</div><div className="pd-col">{basics}</div></div>
           <div className="pd-bot">{matrix}<div className="pd-col">{extra}{alerts}</div></div>
           {id && p?.archived && <Notice>This product is in Drafts: it is hidden from sales, purchase and scanning. Restore it to use it again.</Notice>}
           {id && (canEdit || canDelete) && (

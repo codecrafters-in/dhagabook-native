@@ -1811,3 +1811,4 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .ph-pick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
 .ph-pick .btn{min-height:46px;justify-content:center;gap:8px;white-space:nowrap;border-radius:12px;font-weight:600;cursor:pointer}
 @media(max-width:380px){.ph-pick{grid-template-columns:1fr}}
+.pd-top>.pd-col:first-child .fgrid.c3{grid-template-columns:repeat(2,minmax(0,1fr))}
