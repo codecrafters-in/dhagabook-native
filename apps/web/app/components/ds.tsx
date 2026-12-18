@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { Children, isValidElement, useEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { ICONS, type IconName } from "./icons";
 import { cameFrom } from "../lib/nav-trail";
 import { useI18n } from "../lib/i18n";
@@ -152,8 +152,32 @@ export function Fld({ label, hint, icon, children, className, error }: { label?:
 export function Input({ label, hint, icon, error, ...p }: { label?: string; hint?: ReactNode; icon?: IconName; error?: string } & InputHTMLAttributes<HTMLInputElement>) {
   return <Fld label={label} hint={hint} icon={icon} error={error}><input {...p} aria-label={p["aria-label"] ?? label} /></Fld>;
 }
-export function Sel({ label, hint, children, ...p }: { label?: string; hint?: ReactNode } & SelectHTMLAttributes<HTMLSelectElement>) {
-  return <Fld label={label} hint={hint} icon="chevron"><select {...p} aria-label={p["aria-label"] ?? label}>{children}</select></Fld>;
+/** Every dropdown in the app: the soft list (same as the filters) instead of the browser's plain one. Written like a <select> so screens keep using <option>. */
+export function Sel({ label, hint, children, value, onChange, disabled, ...p }: { label?: string; hint?: ReactNode } & SelectHTMLAttributes<HTMLSelectElement>) {
+  const options: { id: string; label: string }[] = [];
+  const walk = (n: ReactNode) => Children.forEach(n, (c) => {
+    if (!isValidElement(c)) return;
+    const el = c as ReactElement<{ value?: string | number; children?: ReactNode }>;
+    if (el.type === "option") { const lab = Children.toArray(el.props.children).join(""); options.push({ id: String(el.props.value ?? lab), label: lab }); }
+    else if (el.props.children) walk(el.props.children);
+  });
+  walk(children);
+  const pick = (v: string) => onChange?.({ target: { value: v }, currentTarget: { value: v } } as unknown as React.ChangeEvent<HTMLSelectElement>);
+  const cur = String(value ?? "");
+  const name = label ?? p["aria-label"] ?? "";
+  if (label) return <DropSel label={label} hint={hint} value={cur} onChange={pick} options={options} disabled={disabled} />;
+  return <PopSel label={name} value={cur} onChange={pick} options={options} disabled={disabled} />;
+}
+/** The label-less version for toolbars: a button with the current choice that opens the soft list. */
+function PopSel({ label, value, options, onChange, disabled }: { label: string; value: string; options: { id: string; label: string }[]; onChange: (v: string) => void; disabled?: boolean }) {
+  const { open, setOpen, ref } = usePop();
+  const cur = options.find((o) => o.id === value);
+  return (
+    <div className="po-menu" ref={ref}>
+      <button type="button" className="tbtn" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-label={label} onClick={() => setOpen(!open)}>{cur?.label ?? options[0]?.label ?? label}<Ico n="chevron" size={16} /></button>
+      {open && <div className="pop sl-pop" role="listbox" aria-label={label}>{options.map((o) => <button key={o.id} type="button" role="option" aria-selected={o.id === value} className={`pi${o.id === value ? " cur" : ""}`} onClick={() => { onChange(o.id); setOpen(false); }}>{o.label}</button>)}</div>}
+    </div>
+  );
 }
 /** A one-choice field that opens the same soft list as the filters (instead of the browser's plain list). Scrolls inside, closes on pick. */
 export function DropSel({ label, hint, value, onChange, options, disabled, onAdd, addLabel }: { label: string; hint?: ReactNode; value: string; onChange: (v: string) => void; options: { id: string; label: string }[]; disabled?: boolean; /** Make a new choice right here; it should be picked afterwards. */ onAdd?: (name: string) => Promise<void>; addLabel?: string }) {
