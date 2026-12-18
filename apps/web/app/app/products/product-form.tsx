@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { roundQty, type CategoryRow, type ImageInfo, type MasterItem, type OptionGroup, type ProductDetail, type ProductMoveRow, type VariantInfo } from "@dhagabook/shared";
 import { ApiError, catalog, settings, stock } from "../../lib/api";
 import { digits, qtyDigits, plural, qtyText, rs, unitShort } from "../../lib/catalog";
-import { Btn, Card, DropSel, Empty, Fld, Ico, Input, LinkBtn, PageHead, Swatch, TabsBar, Tbl, ListSkel } from "../../components/ds";
+import { Btn, Card, DropSel, Empty, Ico, Input, LinkBtn, PageHead, Swatch, TabsBar, Tbl, ListSkel } from "../../components/ds";
 import { Barcode, Qr } from "../../components/catalog-codes";
 import { Modal } from "../../components/catalog-ui";
 import { colourHex } from "../../lib/colours";
@@ -22,7 +22,6 @@ type Extra = { name: string; value: string };
 type Masters = { cats: CategoryRow[]; units: MasterItem[]; taxes: MasterItem[]; sizes: MasterItem[]; colours: MasterItem[]; godowns: MasterItem[]; groups: OptionGroup[]; vendors: { id: string; name: string }[] };
 const EMPTY_M: Masters = { cats: [], units: [], taxes: [], sizes: [], colours: [], godowns: [], groups: [], vendors: [] };
 const unitWord = (short: string, name: string) => (short === "m" ? "meter" : (name || short || "unit").toLowerCase());
-const slug = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]+/g, "");
 
 type Form = { name: string; designNo: string; categoryId: string; unitId: string; bigger: string; hsn: string; taxRateId: string; vendorId: string; isService: boolean; taxKind: "taxable" | "nil" | "exempt" | "non_gst"; slabLimit: string; slabPct: string; wholesale: string; retail: string; cost: string; lowest: string; alertBelow: string; reorderTo: string; extra: Extra[] };
 const blank: Form = { name: "", designNo: "", categoryId: "", unitId: "", bigger: "", hsn: "", taxRateId: "", vendorId: "", isService: false, taxKind: "taxable", slabLimit: "", slabPct: "", wholesale: "", retail: "", cost: "", lowest: "", alertBelow: "", reorderTo: "", extra: [] };
@@ -83,7 +82,7 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
   const [error, setError] = useState<string>(), [done, setDone] = useState<string>();
   const [openVals, setOpenVals] = useState<Record<string, string>>({}), [openGodown, setOpenGodown] = useState(""); // opening stock typed per color and width ("colorId|widthId")
   const [busy, setBusy] = useState(false);
-  const [modal, setModal] = useState<"color" | "width" | null>(null);
+  const [modal, setModal] = useState<"attrs" | null>(null);
   const [sel, setSel] = useState<string>();
   const [pending, setPending] = useState<File[]>([]);
   const pendingUrls = useMemo(() => pending.map((f) => URL.createObjectURL(f)), [pending]);
@@ -222,7 +221,7 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
       <div className="fgrid c3">{money("wholesale", "Wholesale")}{money("retail", "Retail")}{money("cost", "Purchase cost")}{money("lowest", "Lowest allowed")}</div>
     </Card>
   );
-  const matrix = id ? <Matrix p={p!} short={short} canCreate={canCreate} godowns={m.godowns} tid={tid} onStock={() => void run(async () => undefined)} onColor={() => setModal("color")} onWidth={() => setModal("width")} /> : (
+  const matrix = id ? <Matrix p={p!} short={short} canCreate={canCreate} godowns={m.godowns} tid={tid} onStock={() => void run(async () => undefined)} onAdd={() => setModal("attrs")} /> : (
     <Card title="Colors and sizes" sub="Pick the widths and colors this product comes in. Each one gets its own stock, SKU and barcode.">
       <Chips label="Widths" items={m.sizes} picked={newSizes} onChange={setNewSizes} onAdd={(n) => addCustom("sizes", n, "")} />
       <Chips label="Colors (optional)" items={m.colours} picked={newColours} onChange={setNewColours} swatch onAdd={(n, h) => addCustom("colours", n, h)} />
@@ -272,8 +271,7 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
       {tab === "extra" && <div className="pd-two">{extra}</div>}
       {tab === "moves" && (id ? <Movements tid={tid} id={id} unit="" /> : <Card><Empty>Movements appear after the product is saved.</Empty></Card>)}
       {tab === "codes" && (id ? <Codes p={p!} /> : <Card><Empty>Barcodes are made when the product is saved.</Empty></Card>)}
-      {modal === "color" && p && <AddColor p={p} m={m} short={short} tid={tid} canStock={s.can("stock", "create")} onClose={() => setModal(null)} onDone={async () => { setModal(null); await load(); setDone("Color added."); }} />}
-      {modal === "width" && p && <AddWidth p={p} m={m} tid={tid} onClose={() => setModal(null)} onDone={async () => { setModal(null); await load(); setDone("Width added."); }} />}
+      {modal === "attrs" && p && <AddAttributes p={p} m={m} tid={tid} canStock={s.can("stock", "create")} onClose={() => setModal(null)} onDone={async (msg) => { setModal(null); await load(); setDone(msg); }} />}
     </>
   );
 }
@@ -389,7 +387,7 @@ function Chips({ label, items, picked, onChange, swatch, onAdd }: { label: strin
 }
 
 /** Colour x width stock grid with Low badges and totals, exactly as in the design. */
-function Matrix({ p, short, canCreate, godowns, tid, onStock, onColor, onWidth }: { p: ProductDetail; short: string; canCreate: boolean; godowns: MasterItem[]; tid: string; onStock: () => void; onColor: () => void; onWidth: () => void }) {
+function Matrix({ p, short, canCreate, godowns, tid, onStock, onAdd }: { p: ProductDetail; short: string; canCreate: boolean; godowns: MasterItem[]; tid: string; onStock: () => void; onAdd: () => void }) {
   const vs = p.variants.filter((v) => !v.archived);
   const stockOf = (f: (v: VariantInfo) => boolean) => vs.filter(f).reduce((n, v) => n + v.stock, 0);
   // The plain "Standard" width and the "No color" row are only placeholders: they are hidden once a real width or color exists and they hold no stock.
@@ -407,7 +405,7 @@ function Matrix({ p, short, canCreate, godowns, tid, onStock, onColor, onWidth }
   const low = (v: VariantInfo) => p.alertBelow > 0 && v.stock < p.alertBelow;
   return (
     <Card title={`Colors and sizes, stock in ${unitName}`} sub={p.stock > 0 ? `Every color and width has its own stock. Total ${qtyText(p.stock, short)} in ${p.godowns.join(" and ")}.` : "Every color and width has its own stock. No stock yet."}>
-      {canCreate && <div className="ph-a"><Btn kind="soft" icon="plus" onClick={onColor}>Add color</Btn><Btn kind="secondary" icon="plus" onClick={onWidth}>Add width</Btn></div>}
+      {canCreate && <div className="ph-a"><Btn kind="soft" icon="plus" onClick={onAdd}>Add colors and widths</Btn></div>}
       {vs.length === 0 ? <Empty>No colors or widths yet.</Empty> : (
         <div className={canStock ? "mx-touch" : undefined} title={canStock ? "Touch anywhere to add stock" : undefined} onClick={(e) => { if (!canStock || shown.length === 0) return; setBulk((e.target as HTMLElement).closest<HTMLElement>("[data-vid]")?.dataset.vid ?? null); }}>
         <Tbl min={420} head={[{ label: "Color" }, ...widths.map(([, n]) => ({ label: onlyStd ? "Stock" : n, right: true })), ...(onlyStd ? [] : [{ label: "Total", right: true }])]}
@@ -592,79 +590,48 @@ function Codes({ p }: { p: ProductDetail }) {
   );
 }
 
-function AddColor({ p, m, short, tid, canStock, onClose, onDone }: { p: ProductDetail; m: Masters; short: string; tid: string; canStock: boolean; onClose: () => void; onDone: () => Promise<void> }) {
-  const [name, setName] = useState(""), [code, setCode] = useState(""), [hex, setHex] = useState("#2E8B7A"), [touched, setTouched] = useState(false);
-  const [photo, setPhoto] = useState<File | null>(null);
-  const [open, setOpen] = useState<Record<string, string>>({});
-  const [godown, setGodown] = useState(m.godowns[0]?.id ?? "");
-  const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+/** One step to add colors and widths to a saved product: pick them like on the new-product form, then type the stock of each one in the grid below. */
+function AddAttributes({ p, m, tid, canStock, onClose, onDone }: { p: ProductDetail; m: Masters; tid: string; canStock: boolean; onClose: () => void; onDone: (msg: string) => Promise<void> }) {
   const live = p.variants.filter((v) => !v.archived);
-  const real = [...new Map(live.filter((v) => !isStd(v.size)).map((v) => [v.sizeId, v.size])).entries()]; // the plain "Standard" placeholder is not a real width
-  const [sizeList, setSizeList] = useState<MasterItem[]>(m.sizes), [pickW, setPickW] = useState<string[]>(real.map(([id]) => id));
-  // Opening stock is asked for the widths this color will have: the ones picked here, or Standard when the product has none.
-  const widths: [string, string][] = pickW.length ? pickW.map((id) => [id, sizeList.find((x) => x.id === id)?.name ?? ""] as [string, string]) : (live.some((v) => isStd(v.size)) ? [...new Map(live.filter((v) => isStd(v.size)).map((v) => [v.sizeId, v.size])).entries()] : []);
-  const preview = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
-  useEffect(() => { if (!godown && m.godowns[0]) setGodown(m.godowns[0].id); }, [m.godowns, godown]);
-  const suffix = slug(code || name);
-  const submit = async () => {
-    setErr(undefined);
-    if (!name.trim()) return setErr("Type the color name.");
-    setBusy(true);
-    try {
-      const existing = m.colours.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
-      const colourId = existing?.id ?? (await settings.addMaster(tid, "colours", { name: name.trim(), hex })).id;
-      const res = await catalog.addToMatrix(tid, p.id, { colourIds: [colourId], sizeIds: pickW, colourCode: code.trim() || undefined });
-      await dropPlaceholders(tid, res.variants);
-      const lines = res.variants.filter((v) => v.colourId === colourId && Number(open[v.sizeId]) > 0).map((v) => ({ variantId: v.id, qty: roundQty(Number(open[v.sizeId])) }));
-      if (lines.length && canStock && godown) await stock.post(tid, "adjust", { godownId: godown, note: `Opening stock, ${name.trim()}`, lines });
-      if (photo) await catalog.uploadImage(tid, p.id, photo, undefined, colourId);
-      await onDone();
-    } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not add the color."); setBusy(false); }
-  };
-  return (
-    <Modal title="Add a color" onClose={onClose} foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void submit()}>Add color</Btn></>}>
-      <div className="fgrid"><Input label="Color name" value={name} maxLength={60} onChange={(e) => { setName(e.target.value); const g = touched ? null : colourHex(e.target.value); if (g) setHex(g); }} /><Input label="Short code" value={code} maxLength={10} onChange={(e) => setCode(e.target.value)} />
-        <Fld label="Barcode"><input readOnly aria-label="Barcode" value={`Auto, ${slug(p.designNo)}-${widths[0] ? slug(widths[0][1]) + "-" : ""}${suffix}`} /></Fld></div>
-      <Chips label="Widths for this color" items={sizeList} picked={pickW} onChange={setPickW} onAdd={async (n) => { const have = sizeList.find((x) => x.name.toLowerCase() === n.toLowerCase()); const it = have ?? (await settings.addMaster(tid, "sizes", { name: n })); if (!have) setSizeList((o) => [...o, it]); setPickW((o) => (o.includes(it.id) ? o : [...o, it.id])); }} />
-      <div className="chiprow">
-        <span className="chipprev" style={preview ? { backgroundImage: `url(${preview})` } : { background: hex }} aria-hidden="true" />
-        <div className="chipcol">
-          <PhotoPick label="color " gallery="Color photo" onFiles={(f) => setPhoto(f[0] ?? null)} />
-          <label className="sub">Or pick a color chip <input type="color" value={hex} onChange={(e) => { setHex(e.target.value); setTouched(true); setPhoto(null); }} aria-label="Color chip" /></label>
-        </div>
-      </div>
-      {canStock && widths.length > 0 && (
-        <>
-          <strong>Opening stock in {short === "m" ? "meters" : (p.unitName ?? "units").toLowerCase()}</strong>
-          <div className="fgrid">{widths.map(([w, label]) => <Input key={w} label={label} inputMode="decimal" value={open[w] ?? ""} placeholder="0" onChange={(e) => setOpen({ ...open, [w]: qtyDigits(e.target.value) })} />)}</div>
-          <DropSel label="Godown" value={godown} onChange={setGodown} options={m.godowns.map((g) => ({ id: g.id, label: g.name }))} />
-        </>
-      )}
-      <ErrorText>{err}</ErrorText>
-    </Modal>
-  );
-}
-
-function AddWidth({ p, m, tid, onClose, onDone }: { p: ProductDetail; m: Masters; tid: string; onClose: () => void; onDone: () => Promise<void> }) {
-  const used = new Set(p.variants.map((v) => v.sizeId));
-  const [pick, setPick] = useState(""), [name, setName] = useState("");
+  const [sizes, setSizes] = useState<MasterItem[]>(m.sizes), [colours, setColours] = useState<MasterItem[]>(m.colours);
+  const [pickW, setPickW] = useState<string[]>([]), [pickC, setPickC] = useState<string[]>([]);
+  const [vals, setVals] = useState<Record<string, string>>({}), [godown, setGodown] = useState(m.godowns[0]?.id ?? "");
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
-  const submit = async () => {
-    setErr(undefined); setBusy(true);
+  const addMaster = async (kind: "sizes" | "colours", name: string, hex: string) => {
+    const list = kind === "sizes" ? sizes : colours;
+    const have = list.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    const it = have ?? (await settings.addMaster(tid, kind, kind === "colours" ? { name, hex } : { name }));
+    if (kind === "sizes") { if (!have) setSizes((o) => [...o, it]); setPickW((o) => (o.includes(it.id) ? o : [...o, it.id])); }
+    else { if (!have) setColours((o) => [...o, it]); setPickC((o) => (o.includes(it.id) ? o : [...o, it.id])); }
+  };
+  // Colors and widths the product already has are used too, so the grid shows every new combination that will be made.
+  const haveC = [...new Map(live.filter((v) => v.colourId).map((v) => [v.colourId!, { id: v.colourId!, name: v.colour ?? "", hex: v.colourHex }])).values()];
+  const haveW = [...new Map(live.filter((v) => !isStd(v.size)).map((v) => [v.sizeId, { id: v.sizeId, name: v.size }])).values()];
+  const gridC = [...new Map([...(pickW.length ? haveC : []), ...pickC.map((id) => { const c = colours.find((x) => x.id === id); return { id, name: c?.name ?? "", hex: (c?.hex as string | null) ?? null }; })].map((c) => [c.id, c])).values()];
+  const gridW = [...new Map([...(pickC.length ? haveW : []), ...pickW.map((id) => ({ id, name: sizes.find((x) => x.id === id)?.name ?? "" }))].map((w) => [w.id, w])).values()];
+  const none = pickC.length === 0 && pickW.length === 0;
+  const save = async () => {
+    if (none) return setErr("Pick at least one color or width.");
+    setBusy(true); setErr(undefined);
     try {
-      const id = name.trim() ? (m.sizes.find((s) => s.name.toLowerCase() === name.trim().toLowerCase())?.id ?? (await settings.addMaster(tid, "sizes", { name: name.trim() })).id) : pick;
-      if (!id) throw new ApiError(400, "Choose a width or type a new one.");
-      const res = await catalog.addToMatrix(tid, p.id, { sizeIds: [id] });
+      const res = await catalog.addToMatrix(tid, p.id, { colourIds: pickC, sizeIds: pickW });
       await dropPlaceholders(tid, res.variants);
-      await onDone();
-    } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not add the width."); setBusy(false); }
+      const lines = res.variants.filter((v) => !v.archived).map((v) => ({ variantId: v.id, qty: roundQty(Number(vals[`${v.colourId ?? ""}|${isStd(v.size) ? "" : v.sizeId}`]) || 0) })).filter((l) => l.qty > 0);
+      if (lines.length && canStock) {
+        let gid = godown;
+        if (!gid) gid = (await settings.addMaster(tid, "godowns", { name: "Main godown" })).id;
+        await stock.post(tid, "adjust", { godownId: gid, reason: "Opening stock", note: `Stock added for ${p.name}`, lines });
+      }
+      await onDone("Colors and widths added.");
+    } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not add them."); setBusy(false); }
   };
   return (
-    <Modal title="Add a width" onClose={onClose} width={440} foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void submit()}>Add width</Btn></>}>
-      <DropSel label="Width" value={pick} onChange={(v) => { setPick(v); setName(""); }} options={[{ id: "", label: "Choose" }, ...m.sizes.filter((s) => !used.has(s.id)).map((s) => ({ id: s.id, label: s.name }))]} />
-      <Input label="Or a new width" value={name} maxLength={60} placeholder="60 inch" onChange={(e) => { setName(e.target.value); setPick(""); }} hint="Every color gets this width, with zero stock." />
-      <ErrorText>{err}</ErrorText>
+    <Modal title="Add colors and widths" width={760} onClose={onClose} foot={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} disabled={none} onClick={() => void save()}>Add</Btn></>}>
+      <Chips label="Widths" items={sizes} picked={pickW} onChange={setPickW} onAdd={(n) => addMaster("sizes", n, "")} />
+      <Chips label="Colors" items={colours} picked={pickC} onChange={setPickC} swatch onAdd={(n, h) => addMaster("colours", n, h)} />
+      <p className="sub" style={{ margin: 0 }}>{none ? "Pick the widths and colors to add. Ones this product already has are kept as they are." : `Adds ${[pickW.length ? plural(pickW.length, "width") : "", pickC.length ? plural(pickC.length, "color") : ""].filter(Boolean).join(" and ")}. Each one gets its own SKU and barcode.`}</p>
+      {canStock && !none && <OpeningGrid colours={gridC.length ? gridC : [{ id: "", name: "All", hex: null }]} widths={gridW} vals={vals} setVals={setVals} godowns={m.godowns} godown={godown} setGodown={setGodown} unitName={unitWord("", p.unitName ?? "")} />}
+      {err && <p className="err" role="alert">{err}</p>}
     </Modal>
   );
 }
