@@ -161,6 +161,19 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
     r.push(`/app/products/${created.id}`);
   }, id ? "Saved." : undefined);
 
+  /** Make a category or a unit of your own right here; it joins the lists and is picked for this product. */
+  const addCategory = async (name: string) => {
+    const have = m.cats.find((x) => x.name.toLowerCase() === name.toLowerCase() && !x.parentId);
+    const c = have ?? (await catalog.createCategory(tid, { name }));
+    if (!have) setM((o) => ({ ...o, cats: [...o.cats, c] }));
+    pickCategory(c.id);
+  };
+  const addUnit = async (name: string) => {
+    const have = m.units.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    const u = have ?? (await settings.addMaster(tid, "units", { name, code: name.slice(0, 10) }));
+    if (!have) setM((o) => ({ ...o, units: [...o.units, u] }));
+    set("unitId", u.id);
+  };
   const pickCategory = (cid: string) => {
     const c = m.cats.find((x) => x.id === cid);
     setF((o) => ({ ...o, categoryId: cid, hsn: o.hsn || c?.defaultHsn || "", taxRateId: o.taxRateId || c?.defaultTaxRateId || "" }));
@@ -188,8 +201,8 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
       <div className="fgrid">
         <Input label="Name" value={f.name} disabled={!canEdit} maxLength={120} onChange={(e) => set("name", e.target.value)} />
         <Input label="Product code" hint="Leave empty to make one from the name" value={f.designNo} disabled={!canEdit} maxLength={40} onChange={(e) => set("designNo", e.target.value)} />
-        <DropSel label="Category" value={f.categoryId} disabled={!canEdit} onChange={pickCategory} options={[{ id: "", label: "None" }, ...m.cats.map((c) => ({ id: c.id, label: catLabel(c) }))]} />
-        <DropSel label="Main unit" value={f.unitId} disabled={!canEdit} onChange={(v) => set("unitId", v)} options={[{ id: "", label: "None" }, ...m.units.map((u) => ({ id: u.id, label: u.name }))]} />
+        <DropSel label="Category" addLabel="Add new category" onAdd={canEdit ? addCategory : undefined} value={f.categoryId} disabled={!canEdit} onChange={pickCategory} options={[{ id: "", label: "None" }, ...m.cats.map((c) => ({ id: c.id, label: catLabel(c) }))]} />
+        <DropSel label="Main unit" addLabel="Add new unit" onAdd={canEdit ? addUnit : undefined} value={f.unitId} disabled={!canEdit} onChange={(v) => set("unitId", v)} options={[{ id: "", label: "None" }, ...m.units.map((u) => ({ id: u.id, label: u.name }))]} />
         <Input label="Bigger unit" value={f.bigger} disabled={!canEdit} placeholder="1 thaan = 90 m" onChange={(e) => set("bigger", e.target.value)} />
         <Input label="HSN code" hint="4, 6 or 8 digits, for example 5208" value={f.hsn} disabled={!canEdit} inputMode="numeric" maxLength={8} onChange={(e) => set("hsn", e.target.value.replace(/\D/g, ""))} />
         <DropSel label="GST rate" hint={!f.taxRateId && !f.isService ? "No GST rate: invoices will charge no tax on this product." : undefined} value={f.taxRateId} disabled={!canEdit} onChange={(v) => set("taxRateId", v)} options={[{ id: "", label: "None" }, ...m.taxes.map((t) => ({ id: t.id, label: t.rate !== undefined ? `${t.rate}%` : t.name }))]} />

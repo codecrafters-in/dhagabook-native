@@ -156,16 +156,25 @@ export function Sel({ label, hint, children, ...p }: { label?: string; hint?: Re
   return <Fld label={label} hint={hint} icon="chevron"><select {...p} aria-label={p["aria-label"] ?? label}>{children}</select></Fld>;
 }
 /** A one-choice field that opens the same soft list as the filters (instead of the browser's plain list). Scrolls inside, closes on pick. */
-export function DropSel({ label, hint, value, onChange, options, disabled }: { label: string; hint?: ReactNode; value: string; onChange: (v: string) => void; options: { id: string; label: string }[]; disabled?: boolean }) {
+export function DropSel({ label, hint, value, onChange, options, disabled, onAdd, addLabel }: { label: string; hint?: ReactNode; value: string; onChange: (v: string) => void; options: { id: string; label: string }[]; disabled?: boolean; /** Make a new choice right here; it should be picked afterwards. */ onAdd?: (name: string) => Promise<void>; addLabel?: string }) {
   const p = usePop();
+  const [adding, setAdding] = useState(false), [name, setName] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
+  const add = async () => {
+    if (!onAdd || !name.trim()) return;
+    setBusy(true); setErr(undefined);
+    try { await onAdd(name.trim()); setName(""); setAdding(false); p.setOpen(false); } catch (e) { setErr(e instanceof Error ? e.message : "Could not add it."); } finally { setBusy(false); }
+  };
   const cur = options.find((o) => o.id === value);
   return (
     <div className="fld dsel" ref={p.ref}>
       <span>{label}</span>
-      <button type="button" className="dsel-btn" aria-haspopup="listbox" aria-expanded={p.open} aria-label={label} disabled={disabled} onClick={() => p.setOpen(!p.open)}><span>{cur?.label ?? options[0]?.label ?? ""}</span><Ico n="chevron" size={16} /></button>
+      <button type="button" className="dsel-btn" aria-haspopup="listbox" aria-expanded={p.open} aria-label={label} disabled={disabled} onClick={() => { p.setOpen(!p.open); setAdding(false); setErr(undefined); }}><span>{cur?.label ?? options[0]?.label ?? ""}</span><Ico n="chevron" size={16} /></button>
       {p.open && (
         <div className="pop sl-pop mf-pop dsel-pop" role="listbox" aria-label={label}>
           <div className="mf-list">{options.map((o) => <button key={o.id} type="button" role="option" aria-selected={o.id === value} className={`pi mf-row${o.id === value ? " on" : ""}`} onClick={() => { onChange(o.id); p.setOpen(false); }}>{o.label}</button>)}</div>
+          {onAdd && (adding
+            ? <div className="dsel-add"><input autoFocus value={name} maxLength={60} placeholder={addLabel ?? "Name"} aria-label={addLabel ?? "Name"} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void add(); } }} /><button type="button" className="btn" disabled={busy || !name.trim()} onClick={() => void add()}>Add</button>{err && <span className="err" role="alert">{err}</span>}</div>
+            : <button type="button" className="dsel-new" onClick={() => setAdding(true)}>+ {addLabel ?? "Add new"}</button>)}
         </div>
       )}
       {hint && <span className="hint">{hint}</span>}
