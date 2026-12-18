@@ -1,59 +1,17 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { bundlePart, type BundleInfo, type MasterItem, type ProductDetail, type SetInfo } from "@dhagabook/shared";
 import { catalog, settings, stock } from "../../lib/api";
-import { Btn, Empty, Ico, Input, PageHead, Sel, Seg, TabsBar, Tbl, SkelRows, SkelBlock, ListToolbar, exportItems } from "../../components/ds";
+import { Btn, Empty, Ico, PageHead, Seg, TabsBar, Tbl, SkelRows, SkelBlock, ListToolbar, exportItems } from "../../components/ds";
 import { Photo } from "../../components/photo";
-import { Drop, Modal, ModalActions, Pick, RowMenu, downloadCsv } from "../../components/acct-ui";
+import { Drop, Modal, RowMenu, downloadCsv } from "../../components/acct-ui";
 import { useSession } from "../session";
 import { Move, bundlePrice, contents, fail } from "./bits";
 import { CustomBundle } from "./custom-bundle";
+import { MakeWizard } from "./make-wizard";
 
 type Tab = "set" | "bundle" | "drafts";
-
-type BKind = "colour" | "size" | "mix";
-function MakeBundle({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const s = useSession();
-  const [name, setName] = useState(""), [prod, setProd] = useState<ProductDetail | null>(null), [kind, setKind] = useState<BKind>("colour"), [fixed, setFixed] = useState("");
-  const [q, setQ] = useState<Record<string, string>>({}), [fillAll, setFillAll] = useState("1");
-  const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
-  const live = (prod?.variants ?? []).filter((v) => !v.archived);
-  const colours = useMemo(() => [...new Map(live.map((v) => [v.colourId ?? "", v.colour ?? "No colour"]))], [live]);
-  const sizes = useMemo(() => [...new Map(live.map((v) => [v.sizeId, v.size]))], [live]);
-  // "colour": one colour, a quantity per size. "size": one size, a quantity per colour.
-  const rows = live.filter((v) => (kind === "mix" ? true : kind === "colour" ? (v.colourId ?? "") === fixed : v.sizeId === fixed));
-  const key = (v: (typeof live)[number]) => (kind === "colour" ? v.sizeId : kind === "size" ? v.colourId ?? "" : `${v.colourId ?? ""}|${v.sizeId}`);
-  const label = (v: (typeof live)[number]) => (kind === "colour" ? v.size : kind === "size" ? v.colour ?? "No colour" : `${v.colour ?? "No colour"} ${v.size}`);
-  const pick = (k: BKind, d: ProductDetail | null = prod) => { setKind(k); setQ({}); const l = (d?.variants ?? []).filter((v) => !v.archived)[0]; setFixed(k === "mix" ? "" : k === "colour" ? l?.colourId ?? "" : l?.sizeId ?? ""); };
-  async function save() {
-    const items = rows.filter((v) => Number(q[key(v)]) > 0).map((v) => ({ sizeId: v.sizeId, colourId: kind === "colour" ? null : v.colourId ?? null, qty: Math.floor(Number(q[key(v)])) }));
-    if (!prod || !name.trim()) return setError("Enter a name and choose a design");
-    if (!items.length) return setError("Add the pieces for at least one line");
-    setBusy(true); setError(undefined);
-    try { await stock.createBundle(s.team.id, { name: name.trim(), productId: prod.id, colourId: kind === "colour" ? fixed || null : null, items }); onDone(); } catch (e) { setError(fail(e)); setBusy(false); }
-  }
-  const total = rows.reduce((a, v) => a + (Math.floor(Number(q[key(v)])) || 0), 0);
-  return (
-    <Modal title="Make bundle" onClose={onClose} footer={<ModalActions onCancel={onClose} save="Create bundle" busy={busy} onSave={save} />}>
-      <Input label="Bundle name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
-      <Pick label="Design" value={prod ? `${prod.designNo} · ${prod.name}` : ""} placeholder="Search a design" load={async (t, sig) => (await catalog.list(s.team.id, { q: t.trim() }, sig)).items.slice(0, 8)} text={(p) => `${p.designNo} · ${p.name}`}
-        onPick={async (p) => { const d = await catalog.get(s.team.id, p.id); setProd(d); pick(kind, d); }} />
-      {prod && (
-        <div className="pills" role="group" aria-label="Bundle type">
-          <button type="button" aria-pressed={kind === "colour"} onClick={() => pick("colour")}>One colour, all sizes</button>
-          <button type="button" aria-pressed={kind === "size"} onClick={() => pick("size")}>One size, all colours</button>
-          <button type="button" aria-pressed={kind === "mix"} onClick={() => pick("mix")}>Mix: any colours and sizes</button>
-        </div>)}
-      {prod && kind === "colour" && <Sel label="Colour" value={fixed} onChange={(e) => { setFixed(e.target.value); setQ({}); }}>{colours.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</Sel>}
-      {prod && kind === "size" && <Sel label="Size" value={fixed} onChange={(e) => { setFixed(e.target.value); setQ({}); }}>{sizes.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</Sel>}
-      {prod && kind === "mix" && <p style={{ margin: 0, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span className="muted">Same pieces for every colour and size:</span><input type="number" min={1} aria-label="Same pieces for all" style={{ width: 80 }} value={fillAll} onChange={(e) => setFillAll(e.target.value)} /><Btn kind="secondary" onClick={() => setQ(Object.fromEntries(rows.map((v) => [key(v), fillAll])))}>Fill all</Btn><Btn kind="secondary" onClick={() => setQ({})}>Clear</Btn></p>}
-      {rows.length > 0 && <div className="fgrid c3">{rows.map((v) => <Input key={key(v)} label={`Pieces of ${label(v)}`} type="number" min={0} value={q[key(v)] ?? ""} onChange={(e) => setQ((x) => ({ ...x, [key(v)]: e.target.value }))} />)}</div>}
-      {rows.length > 0 && <p className="muted" style={{ margin: 0 }}>{total} pieces in one bundle. Leave a line empty to skip it. When you sell, you only type how many bundles.</p>}
-      {error && <p className="err" role="alert">{error}</p>}
-    </Modal>
-  );
-}
 
 export default function Bundles() {
   const s = useSession(), router = useRouter();
@@ -63,7 +21,7 @@ export default function Bundles() {
   const [sets, setSets] = useState<SetInfo[] | null>(null), [bundles, setBundles] = useState<BundleInfo[] | null>(null);
   const [error, setError] = useState<string>(), [done, setDone] = useState<string>();
   const [sel, setSel] = useState<string[]>([]), [selecting, setSelecting] = useState(false), [gone, setGone] = useState<BundleInfo[] | null>(null), [busy, setBusy] = useState(false);
-  const [goneSet, setGoneSet] = useState<SetInfo | null>(null), [cust, setCust] = useState<SetInfo | "pick" | null>(null), [make, setMake] = useState(false), [move, setMove] = useState<{ b: BundleInfo; kind: "make" | "open" } | null>(null);
+  const [goneSet, setGoneSet] = useState<SetInfo | null>(null), [cust, setCust] = useState<SetInfo | "pick" | null>(null), [wiz, setWiz] = useState<"make" | "open" | null>(null), [move, setMove] = useState<{ b: BundleInfo; kind: "make" | "open" } | null>(null);
   const create = s.can("stock", "create"), edit = s.can("stock", "edit");
   useEffect(() => { settings.masters(s.team.id, "godowns").then(setGodowns, () => undefined); }, [s.team.id]);
   const load = useCallback(() => {
@@ -98,8 +56,8 @@ export default function Bundles() {
   const gopts = [{ id: "", label: "All godowns" }, ...godowns.map((g) => ({ id: g.id, label: g.name }))];
   return (
     <>
-      <PageHead title="Sets and bundles" sub="Make a set once and its bundles are made for you" primary={tab === "bundle" ? { label: "Make bundle", icon: "layers", onClick: () => setMake(true), hidden: !create } : { label: "New set", icon: "plus", onClick: () => router.push("/app/bundles/sets/new"), hidden: !create }}
-        more={[{ label: "Print labels", icon: "barcode", href: "/app/barcode-labels", keep: true }, { label: "Custom bundle from a set", icon: "layers" as const, onClick: () => setCust("pick"), keep: true, hidden: !create || !(sets ?? []).some((x) => !x.archived) }, { label: "Make bundle by hand", icon: "plus" as const, onClick: () => setMake(true), hidden: !create }, { label: selecting ? "Done selecting" : "Select", onClick: () => { setSelecting(!selecting); setSel([]); }, hidden: !(canDel && view === "grid" && shownBundles.length > 0) }, ...exportItems(exportCsv)]} />
+      <PageHead title="Sets and bundles" sub="Make a set once and its bundles are made for you" primary={tab === "set" ? { label: "New set", icon: "plus", onClick: () => router.push("/app/bundles/sets/new"), hidden: !create } : { label: "Make bundles", icon: "layers", onClick: () => setWiz("make"), hidden: !create }}
+        more={[{ label: "Open bundles", icon: "box" as const, onClick: () => setWiz("open"), keep: true, hidden: !create }, { label: "Custom bundle from a set", icon: "layers" as const, onClick: () => setCust("pick"), keep: true, hidden: !create }, { label: "New bundle by hand", icon: "plus" as const, onClick: () => router.push("/app/bundles/new"), hidden: !create }, ...(tab === "bundle" ? [{ label: "New set", icon: "plus" as const, onClick: () => router.push("/app/bundles/sets/new"), hidden: !create }] : []), { label: "Print labels", icon: "barcode" as const, href: "/app/barcode-labels", keep: true }, { label: selecting ? "Done selecting" : "Select", onClick: () => { setSelecting(!selecting); setSel([]); }, hidden: !(canDel && view === "grid" && shownBundles.length > 0) }, ...exportItems(exportCsv)]} />
       <TabsBar items={[{ id: "set", label: `Sets${sets ? ` (${sets.filter((x) => !x.archived).length})` : ""}` }, { id: "bundle", label: `Bundles${bundles ? ` (${bundles.filter((b) => !b.archived).length})` : ""}` }, ...(draftSets.length + draftBundles.length > 0 ? [{ id: "drafts", label: `Drafts (${draftSets.length + draftBundles.length})` }] : [])]} value={tab} onChange={(v) => { setTab(v as Tab); setSel([]); setSelecting(false); }} />
       {done && <p className="ok" role="status">{done}</p>}
       {error && <p className="err" role="alert">{error}</p>}
@@ -129,11 +87,12 @@ export default function Bundles() {
         !bundles ? <div className="card"><SkelBlock /></div> : shownBundles.length === 0 ? <div className="card"><Empty>No bundles yet.</Empty></div> : (
           <div className="pcg">
             {shownBundles.map((b) => { const made = b.onHand.reduce((a, o) => a + o.qty, 0); return (
-              <div key={b.id} className="pcd" style={sel.includes(b.id) ? { borderColor: "var(--g)", boxShadow: "0 0 0 2px var(--g-t2)" } : undefined}>
+              <div key={b.id} className="pcd" role="link" tabIndex={0} aria-label={`Open ${b.name}`} style={{ cursor: "pointer", ...(sel.includes(b.id) ? { borderColor: "var(--g)", boxShadow: "0 0 0 2px var(--g-t2)" } : {}) }} onClick={(e) => { if (!(e.target as HTMLElement).closest("button,a,input,label")) router.push(`/app/bundles/${b.id}`); }} onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) router.push(`/app/bundles/${b.id}`); }}>
                 <div className="im">{canDel && selecting && <label className="pcd-chk"><input type="checkbox" aria-label={`Select ${b.name}`} checked={sel.includes(b.id)} onChange={(e) => toggle(b.id, e.target.checked)} /></label>}<Photo src={b.thumbUrl} lqip={b.lqip} alt={`${b.name} photo`} ratio="3 / 2" /></div>
                 <div className="pb">
                   <strong>{b.name}</strong>
                   <span className="cd">{contents(b)}</span>
+                  <span className="cd"><b>₹{bundlePrice(b).toLocaleString("en-IN")}</b></span>
                   <span className="cd">{[...new Set(b.items.map((i) => i.piece))].join(" + ")}</span>
                   <div className="pr"><span className="pq">{made > 0 ? `${made} made` : "None made yet"}</span></div>
                   <div className="bactions">
@@ -160,9 +119,13 @@ export default function Bundles() {
         </Tbl>
       ) : null}
       {goneSet && <Modal title="Move this set to Drafts?" onClose={() => setGoneSet(null)} footer={<><Btn kind="secondary" onClick={() => setGoneSet(null)}>Keep it</Btn><Btn kind="danger" busy={busy} onClick={() => { setBusy(true); void stock.archiveSet(s.team.id, goneSet.id, true).then(() => { setDone(`${goneSet.name} moved to Drafts.`); setGoneSet(null); load(); }, (e) => { setError(fail(e)); setGoneSet(null); }).finally(() => setBusy(false)); }}>Delete</Btn></>}><p style={{ margin: 0 }}>{goneSet.name} and its {goneSet.bundles} {goneSet.bundles === 1 ? "bundle" : "bundles"} will move to Drafts. You can restore them from the Drafts tab. The pieces already in stock stay as they are.</p></Modal>}
-      {cust === "pick" && <Modal title="Custom bundle: which set?" onClose={() => setCust(null)}><div className="pick-list">{(sets ?? []).filter((x) => !x.archived).map((x) => <button key={x.id} type="button" className="pi" onClick={() => setCust(x)}>{x.name}<small style={{ display: "block", color: "var(--mut)" }}>{x.pieces.map((p) => p.name).join(" + ")}</small></button>)}</div></Modal>}
+      {wiz && <MakeWizard kind={wiz} sets={sets ?? []} bundles={bundles ?? []} godowns={godowns} onClose={() => setWiz(null)} onDone={(m) => { setWiz(null); setDone(m); setProds({}); load(); }} />}
+      {cust === "pick" && <Modal title="Custom bundle" onClose={() => setCust(null)}>
+        {(sets ?? []).filter((x) => !x.archived).length === 0
+          ? <div className="empty-pick"><p style={{ margin: 0 }}>A custom bundle is packed from a set, and you have no set yet.</p><Btn onClick={() => router.push("/app/bundles/sets/new")}>Make a set first</Btn></div>
+          : <><p className="sub" style={{ margin: 0 }}>Which set do you want to pack from?</p><div className="pick-list">{(sets ?? []).filter((x) => !x.archived).map((x) => <button key={x.id} type="button" className="pick-card" onClick={() => setCust(x)}><b>{x.name}</b><span>{x.pieces.map((p) => p.name).join(" + ")}</span></button>)}</div></>}
+      </Modal>}
       {cust && cust !== "pick" && <CustomBundle set={cust} tid={s.team.id} onClose={() => setCust(null)} onDone={(m) => { setCust(null); setDone(m); setTab("bundle"); load(); }} />}
-      {make && <MakeBundle onClose={() => setMake(false)} onDone={() => { setMake(false); setTab("bundle"); load(); }} />}
       {move && <Move b={move.b} kind={move.kind} godowns={godowns} onClose={() => setMove(null)} onDone={(m) => { setMove(null); setDone(m); setProds({}); load(); }} />}
       {gone && <Modal title={gone.length === 1 ? "Delete this bundle?" : `Delete ${gone.length} bundles?`} onClose={() => setGone(null)} footer={<><Btn kind="secondary" onClick={() => setGone(null)}>Keep {gone.length === 1 ? "it" : "them"}</Btn><Btn kind="danger" busy={busy} onClick={() => void confirmDelete()}>Delete</Btn></>}>
         <p style={{ margin: 0 }}>{gone.length === 1 ? gone[0]!.name : `${gone.length} bundles`} will move to Drafts. You can restore {gone.length === 1 ? "it" : "them"} from the Drafts tab. The pieces already in stock stay as they are.</p>

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import { AdjustSchema, AlertSchema, BundleMoveSchema, BundleSchema, SetSchema, CustomBundleSchema, SetOverrideSchema, CountLineSchema, CountSchema, CountScanSchema, CountStartSchema, RollPatchSchema, RollSchema, StockSettingsSchema, TransferReceiveSchema, TransferSchema } from "@dhagabook/shared";
 import { z } from "zod";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
@@ -69,9 +69,14 @@ export class StockController {
   @TenantResource() @Can("stock", "view") @Get("bundles") bundles() { return this.stock.bundles(); }
   @TenantResource() @Can("stock", "create") @Post("bundles") createBundle(@Body() b: unknown) { return this.stock.createBundle(parse(BundleSchema, b)); }
   @TenantResource() @Can("stock", "edit") @Patch("bundles/:bundleId") archive(@Param("bundleId", uuid) id: string, @Body() b: unknown) {
-    const a = (b as { archived?: unknown } | null)?.archived;
-    if (typeof a !== "boolean") throw new NotFoundException();
-    return this.stock.archiveBundle(id, a);
+    const body = b as { archived?: unknown; price?: unknown } | null;
+    if (body && "price" in body) {
+      const v = body.price;
+      if (v !== null && !(typeof v === "number" && v >= 0 && v <= 10_000_000)) throw new BadRequestException("Enter a price");
+      return this.stock.setBundlePrice(id, v);
+    }
+    if (typeof body?.archived !== "boolean") throw new NotFoundException();
+    return this.stock.archiveBundle(id, body.archived);
   }
   @TenantResource() @Can("stock", "edit") @Post("bundles/:bundleId/image") @HttpCode(201) bundleImage(@Param("bundleId", uuid) id: string, @Body() body: Buffer) { return this.stock.setBundleImage(id, body); }
   @TenantResource() @Can("stock", "create") @Post("bundles/:bundleId/make") @HttpCode(201) make(@Req() r: AuthedRequest, @Param("bundleId", uuid) id: string, @Body() b: unknown) { return this.stock.makeOrOpen("make", r.auth.userId, id, parse(BundleMoveSchema, b)); }

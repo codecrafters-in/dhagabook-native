@@ -5,7 +5,7 @@ import { type BundleInfo, type MasterItem, type SetInfo } from "@dhagabook/share
 import { catalog, settings, stock } from "../../../../lib/api";
 import { Btn, Card, Empty, Kpi, PageHead, SkelBlock, Swatch, Tbl } from "../../../../components/ds";
 import { DropSel } from "../../../../components/ds";
-import { Modal, Pick } from "../../../../components/acct-ui";
+import { Modal } from "../../../../components/acct-ui";
 import { useSession } from "../../../session";
 import { Move, contents, fail } from "../../bits";
 import { SetEditor } from "../../new-set";
@@ -56,7 +56,7 @@ function SetView({ id }: { id: string }) {
       <div className="two-col">
         <Card title="Pieces in the set">
           <Tbl min={360} head={[{ label: "Piece" }, { label: "Qty per set", right: true }, { label: "Price", right: true }]}>
-            {set.pieces.map((p) => <tr key={p.productId}><td className="b">{p.name}<small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>{p.designNo}</small></td><td className="r">{p.qty}</td><td className="r">{p.price ? `₹${p.price.toLocaleString("en-IN")}` : "–"}</td></tr>)}
+            {set.pieces.map((p, k) => <tr key={k}><td className="b">{p.name}<small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>{p.custom ? "Custom piece, no stock" : p.designNo}</small></td><td className="r">{p.qty}</td><td className="r">{p.price ? `₹${p.price.toLocaleString("en-IN")}` : "–"}</td></tr>)}
           </Tbl>
         </Card>
         <Card title="Colors and sizes" sub="Every piece of the set has these.">
@@ -83,12 +83,13 @@ function SetView({ id }: { id: string }) {
 
 /** "Changes for one colour/size": use another piece in one colour and size of the set. */
 function Changes({ set, tid, canEdit, reload, setMsg, setError }: { set: SetInfo; tid: string; canEdit: boolean; reload: () => void; setMsg: (m: string) => void; setError: (m: string | undefined) => void }) {
-  const [c, setC] = useState(set.colours[0]?.id ?? ""), [z, setZ] = useState(set.sizes[0]?.id ?? ""), [piece, setPiece] = useState(set.pieces[0]?.productId ?? "");
-  const [use, setUse] = useState<{ id: string; label: string } | null>(null), [busy, setBusy] = useState(false);
+  const [c, setC] = useState(set.colours[0]?.id ?? ""), [z, setZ] = useState(set.sizes[0]?.id ?? ""), [piece, setPiece] = useState(set.pieces.find((p) => p.productId)?.productId ?? "");
+  const [use, setUse] = useState(""), [busy, setBusy] = useState(false), [designs, setDesigns] = useState<{ id: string; label: string }[]>([]);
+  useEffect(() => { void catalog.list(tid, { q: "" }).then((r) => setDesigns(r.items.slice(0, 100).map((p) => ({ id: p.id, label: `${p.designNo} · ${p.name}` }))), () => undefined); }, [tid]);
   async function add() {
     if (!use || !z || !piece) return setError("Choose the colour, size, piece and the piece to use instead");
     setBusy(true); setError(undefined);
-    try { await stock.addSetOverride(tid, set.id, { colourId: c || null, sizeId: z, pieceProductId: piece, useProductId: use.id }); setMsg("Change saved. Bundles of this set use it."); setUse(null); reload(); } catch (e) { setError(fail(e)); } finally { setBusy(false); }
+    try { await stock.addSetOverride(tid, set.id, { colourId: c || null, sizeId: z, pieceProductId: piece, useProductId: use }); setMsg("Change saved. Bundles of this set use it."); setUse(""); reload(); } catch (e) { setError(fail(e)); } finally { setBusy(false); }
   }
   return (
     <Card title="Changes for one colour or size" sub="Use another piece for one colour and size of this set, e.g. a different dupatta for Red L.">
@@ -100,8 +101,8 @@ function Changes({ set, tid, canEdit, reload, setMsg, setError }: { set: SetInfo
         <div className="nsp-o">
           {set.colours.length > 0 && <DropSel label="Colour" value={c} onChange={setC} options={set.colours.map((x) => ({ id: x.id, label: x.name }))} />}
           <DropSel label="Size" value={z} onChange={setZ} options={set.sizes.map((x) => ({ id: x.id, label: x.name }))} />
-          <DropSel label="Piece" value={piece} onChange={setPiece} options={set.pieces.map((p) => ({ id: p.productId, label: p.name }))} />
-          <Pick label="Use instead" value={use?.label ?? ""} placeholder="Search a design" load={async (t, sig) => (await catalog.list(tid, { q: t.trim() }, sig)).items.slice(0, 8)} text={(p) => `${p.designNo} · ${p.name}`} onPick={(p) => setUse({ id: p.id, label: `${p.designNo} · ${p.name}` })} />
+          <DropSel label="Piece" value={piece} onChange={setPiece} options={set.pieces.filter((p) => p.productId).map((p) => ({ id: p.productId!, label: p.name }))} />
+          <DropSel label="Use instead" value={use} onChange={setUse} options={[{ id: "", label: "Choose a design" }, ...designs.filter((d) => d.id !== piece)]} />
           <Btn kind="secondary" busy={busy} onClick={() => void add()}>Add change</Btn>
         </div>)}
     </Card>

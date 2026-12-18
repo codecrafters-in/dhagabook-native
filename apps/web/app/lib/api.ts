@@ -294,6 +294,7 @@ export const stock = {
   uploadBundleImage: (tid: string, id: string, file: Blob) => postImage<{ imageUrl: string; thumbUrl: string; lqip: string }>(`/teams/${tid}/bundles/${id}/image`, file),
   createBundle: (tid: string, body: Record<string, unknown>) => api<BundleInfo[]>(`/teams/${tid}/bundles`, { body, auth: true }),
   bundleMove: (tid: string, id: string, kind: "make" | "open", body: { godownId: string; count: number }) => api<StockDoc>(`/teams/${tid}/bundles/${id}/${kind}`, { body, auth: true }),
+  setBundlePrice: (tid: string, id: string, price: number | null) => api<BundleInfo[]>(`/teams/${tid}/bundles/${id}`, { method: "PATCH", body: { price }, auth: true }),
   archiveBundle: (tid: string, id: string, archived: boolean) => api<BundleInfo[]>(`/teams/${tid}/bundles/${id}`, { method: "PATCH", body: { archived }, auth: true }),
   overview: (tid: string, f: { godownId?: string; q?: string; categoryId?: string; below?: boolean; slow?: boolean; offset?: number }, signal?: AbortSignal) => {
     const qs = new URLSearchParams(Object.entries({ ...f, below: f.below ? "1" : "", slow: f.slow ? "1" : "", offset: f.offset ? String(f.offset) : "" }).filter(([, v]) => v) as [string, string][]);
