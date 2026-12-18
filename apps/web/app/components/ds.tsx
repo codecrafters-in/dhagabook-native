@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Children, isValidElement, useEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { Children, isValidElement, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { ICONS, type IconName } from "./icons";
 import { cameFrom } from "../lib/nav-trail";
 import { useI18n } from "../lib/i18n";
@@ -301,6 +301,17 @@ export function usePop() {
     const t0 = Date.now(), close = (e: Event) => { if (ref.current && e.target instanceof Node && ref.current.contains(e.target)) return; if (Date.now() - t0 > 300) setOpen(false); }; // scrolling the list inside the menu keeps it open // a scroll right after opening is the page making room, not the user leaving
     document.addEventListener("mousedown", away); document.addEventListener("keydown", esc); window.addEventListener("scroll", close, true); window.addEventListener("resize", close);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); };
+  }, [open]);
+  // A list that would run off the bottom of the screen opens upwards (or shrinks to the room there is), so it is never cut off.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const el = ref.current?.querySelector<HTMLElement>(".pop"), host = ref.current;
+    if (!el || !host) return;
+    el.classList.remove("pop-up"); el.style.maxHeight = "";
+    const r = el.getBoundingClientRect();
+    if (r.bottom <= window.innerHeight - 8) return;
+    const h = host.getBoundingClientRect(), above = h.top - 12, below = window.innerHeight - h.bottom - 12;
+    if (above > below) { el.classList.add("pop-up"); el.style.maxHeight = `${Math.max(140, Math.min(360, above))}px`; } else el.style.maxHeight = `${Math.max(140, below)}px`;
   }, [open]);
   return { open, setOpen, ref };
 }

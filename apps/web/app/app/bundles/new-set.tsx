@@ -8,6 +8,8 @@ import { Chips } from "../products/product-form";
 import { useSession } from "../session";
 import { fail } from "./bits";
 
+type PieceHit = Awaited<ReturnType<typeof catalog.list>>["items"][number] | { custom: true; id: string };
+const CUSTOM: PieceHit = { custom: true, id: "__custom" };
 type Row = { key: number; custom: boolean; prod: ProductDetail | null; text: string; qty: string; price: string };
 
 /**
@@ -77,14 +79,13 @@ export function SetEditor({ onClose, onDone }: { onClose: () => void; onDone: (s
             {rows.map((r, i) => (
               <div className="nsp-r" key={r.key}>
                 {r.custom
-                  ? <Input label={`Piece ${i + 1} (custom, no stock)`} value={r.text} maxLength={60} placeholder="Lace, Packing, Dupatta set…" onChange={(e) => patch(r.key, { text: e.target.value })} />
-                  : <Pick label={`Piece ${i + 1}`} value={r.prod ? `${r.prod.designNo} · ${r.prod.name}` : ""} placeholder="Search a design you have"
-                      load={async (t, sig) => (await catalog.list(s.team.id, { q: t.trim() }, sig)).items.filter((x) => !rows.some((o) => o.prod?.id === x.id)).slice(0, 8)} text={(p) => `${p.designNo} · ${p.name}`}
-                      onPick={async (p) => { const d = await catalog.get(s.team.id, p.id); patch(r.key, { prod: d, price: r.price || String(d.mrp || d.priceWholesale || "") }); }} />}
+                  ? <Input label={`Piece ${i + 1} · custom, no stock`} value={r.text} maxLength={60} autoFocus placeholder="Lace, Packing, Dupatta set…" onChange={(e) => patch(r.key, { text: e.target.value })} hint={<button type="button" className="lnk" onClick={() => patch(r.key, { custom: false, prod: null, text: "" })}>Choose a design instead</button>} />
+                  : <Pick<PieceHit> label={`Piece ${i + 1}`} value={r.prod ? `${r.prod.designNo} · ${r.prod.name}` : ""} placeholder="Search a design, or choose Custom piece"
+                      load={async (t, sig) => [CUSTOM, ...(await catalog.list(s.team.id, { q: t.trim() }, sig)).items.filter((x) => !rows.some((o) => o.prod?.id === x.id)).slice(0, 8)]} text={(p) => ("custom" in p ? <b>+ Custom piece (not a product, no stock)</b> : `${p.designNo} · ${p.name}`)}
+                      onPick={async (p) => { if ("custom" in p) { patch(r.key, { custom: true, prod: null, text: "" }); return; } const d = await catalog.get(s.team.id, p.id); patch(r.key, { prod: d, price: r.price || String(d.mrp || d.priceWholesale || "") }); }} />}
                 <Input label="Qty per set" type="number" min={1} value={r.qty} onChange={(e) => patch(r.key, { qty: e.target.value })} />
                 <Input label="Price" type="number" min={0} value={r.price} onChange={(e) => patch(r.key, { price: e.target.value })} />
                 {rows.length > 1 && <button type="button" className="iconbtn nsp-x" aria-label={`Remove piece ${i + 1}`} onClick={() => setRows((o) => o.filter((x) => x.key !== r.key))}>×</button>}
-                <button type="button" className="lnk nsp-m" onClick={() => patch(r.key, { custom: !r.custom, prod: null, text: "" })}>{r.custom ? "Choose a design instead" : "Make this a custom piece"}</button>
               </div>))}
             {rows.length < 12 && <button type="button" className="lnk" onClick={() => setRows((o) => [...o, { key: Math.max(...o.map((x) => x.key)) + 1, custom: false, prod: null, text: "", qty: "1", price: "" }])}>+ Add another piece</button>}
           </div>
