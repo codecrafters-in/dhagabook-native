@@ -1,5 +1,5 @@
 "use client";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { roundQty, type SalesDoc, type SalesDocItem } from "@dhagabook/shared";
 import { ApiError, api } from "../../../lib/api";
@@ -9,11 +9,12 @@ import { useDebounced } from "../../../components/use-debounced";
 import { useSession } from "../../session";
 import { Combo, rupee } from "../../purchase-orders/bits";
 import { unitOf } from "../../../lib/catalog";
+import { useReturn } from "../../../lib/use-return";
 const un = (d: { lines: { unit?: string }[] } | null) => { const u = d ? unitOf(d.lines) : ""; return u ? ` (${u})` : ""; };
 
 function Form() {
   const s = useSession();
-  const r = useRouter();
+  const goBack = useReturn();
   const preset = useSearchParams().get("bill");
   const [bq, setBq] = useState(""); const dbq = useDebounced(bq, 250);
   const [found, setFound] = useState<SalesDocItem[]>([]);
@@ -44,7 +45,7 @@ function Form() {
     setBusy(true); setError(undefined);
     try {
       const d = await debitNotes.create(s.team.id, bill.id, { reason: reason.trim(), godownId: godownId || null, lines: lines.map(({ l, q }) => ({ variantId: l.variantId, qty: q })) }, key.current);
-      r.push(`/app/debit-notes/${d.id}`);
+      goBack(`/app/debit-notes/${d.id}`);
     } catch (x) { setError(x instanceof ApiError ? x.message : "Could not reach the server. Press Create again: it will not make a second debit note."); setBusy(false); }
   }
   return (

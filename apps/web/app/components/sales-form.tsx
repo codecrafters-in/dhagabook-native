@@ -10,6 +10,7 @@ import { StockPill } from "./stock-quick";
 import { QtyInput } from "./qty-input";
 import { unitOf } from "../lib/catalog";
 import { useLeaveGuard } from "../lib/leave-guard";
+import { useReturn } from "../lib/use-return";
 import { PayLines, newPayLine, payTotal, type PayLine } from "./pay-lines";
 import { ItemBrowser, ItemSearch, Thumb, itemSub } from "./variant-picker";
 import { addDays, fmtDay, rs, rs2, useParties, ymd } from "./sales-bits";
@@ -45,7 +46,7 @@ export function SalesForm(props: SalesFormProps) {
 function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   const ewayLimit = useEwayLimit();
   const s = useSession();
-  const r = useRouter();
+  const r = useRouter(), goBack = useReturn();
   const isBill = kind === "bill", stockMove = kind === "invoice" || isBill, chKind = kind === "invoice" || kind === "quotation" || kind === "order";
   const dk = isBill ? "bill" : "invoice";
   const today = ymd(new Date());
@@ -256,7 +257,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   async function saveDraft() {
     if (!party) return setError(`Choose a ${isBill ? "vendor" : "customer"} first.`);
     setBusy(true); setError(undefined);
-    try { await sales.drafts.save(s.team.id, dk, { ...body(), kind: dk, vendorBillNo }, draftId ?? undefined); try { sessionStorage.removeItem(stash); } catch { /* ignore */ } r.push(LIST[kind][1]); } catch (e) { fail(e); }
+    try { await sales.drafts.save(s.team.id, dk, { ...body(), kind: dk, vendorBillNo }, draftId ?? undefined); try { sessionStorage.removeItem(stash); } catch { /* ignore */ } goBack(LIST[kind][1]); } catch (e) { fail(e); }
   }
   async function go(after?: "print" | "share" | "pay") {
     const m = need(); if (m) { setConfirm(false); return setError(m); }
@@ -283,7 +284,8 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
         }
         if (missed.length) { r.push(`${kind === "bill" ? "/app/vendor-bills" : "/app/invoices"}/${d.id}?error=${encodeURIComponent(`${d.number} is saved, but this payment was not recorded: ${missed.join(", ")}. Use ${kind === "bill" ? "Pay vendor" : "Receive payment"} here.`)}`); return; }
       }
-      r.push(`${kind === "bill" ? "/app/vendor-bills" : kind === "invoice" ? "/app/invoices" : kind === "order" ? "/app/sales-orders" : "/app/quotations"}/${d.id}${after ? `?${after}=1` : ""}`);
+      const to = `${kind === "bill" ? "/app/vendor-bills" : kind === "invoice" ? "/app/invoices" : kind === "order" ? "/app/sales-orders" : "/app/quotations"}/${d.id}`;
+      if (after) r.push(`${to}?${after}=1`); else goBack(to); // Print and Share open the document; a plain save returns to where you came from
     } catch (e) { fail(e); }
   }
 

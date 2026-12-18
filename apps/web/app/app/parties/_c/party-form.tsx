@@ -1,12 +1,12 @@
 "use client";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useLeaveGuard } from "../../../lib/leave-guard";
 import { GST_STATES, GSTIN_MESSAGES, gstinProblem, type PartyDetail, type PartyKind, type PartyRow } from "@dhagabook/shared";
 import { ApiError, catalog, parties, settings } from "../../../lib/api";
-import { Btn, Card, Input, LinkBtn, PageHead, Sel } from "../../../components/ds";
+import { Btn, Card, Input, PageHead, Sel } from "../../../components/ds";
 import { useSession } from "../../session";
 import { commission } from "../../../lib/commission-api";
+import { useReturn } from "../../../lib/use-return";
 import { RuleBuilder, type DraftRule } from "../../agents/_c/rule-builder";
 
 const LABEL: Record<PartyKind, string> = { customer: "Customer", vendor: "Vendor", agent: "Agent", transporter: "Transporter" };
@@ -14,7 +14,7 @@ const TERMS = [0, 7, 10, 15, 30, 45, 60, 90];
 const num = (v: string) => Number(v.replace(/[^\d.]/g, "")) || 0;
 
 export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKind }) {
-  const s = useSession(), r = useRouter();
+  const s = useSession(), goBack = useReturn();
   const [kinds, setKinds] = useState<PartyKind[]>([firstKind ?? "customer"]);
   const [f, setF] = useState({ name: "", gstin: "", pan: "", contactPerson: "", phone: "", email: "", address: "", city: "", stateCode: "", pincode: "", delivery: "same", deliveryAddress: "",
     creditDays: "30", creditLimit: "", pricelistId: "", agentId: "", transporterId: "", godownId: "", opening: "", openingType: "receivable", bankAccountName: "", bankAccountNo: "", bankIfsc: "", commissionRate: "", commissionBasis: "payment", notes: "" });
@@ -71,7 +71,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
         for (const x of rules) { const o = saved.find((y) => y.scope === x.scope && y.targetId === x.targetId); if (!o || o.rate !== x.rate) await commission.setRule(s.team.id, p.id, { scope: x.scope, targetId: x.targetId, rate: x.rate }); }
       }
       if (again.current && !id) { window.location.assign(`${window.location.pathname}${window.location.search}`); return; }
-      r.push(kinds.includes("agent") ? `/app/agents/${p.id}` : `/app/parties/${p.id}`);
+      goBack(kinds.includes("agent") ? `/app/agents/${p.id}` : `/app/parties/${p.id}`);
     }
     catch (e) { if (e instanceof ApiError && e.status === 409 && /phone number|already exists/.test(e.message)) setDup(e.message); else setError(e instanceof ApiError ? e.message : "Could not reach the server."); }
     finally { setBusy(false); }
@@ -82,7 +82,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
     <form onSubmit={(e) => { e.preventDefault(); void save(); }} style={{ display: "contents" }}>
       <PageHead title={id ? "Edit party" : `Add ${LABEL[firstKind ?? "customer"].toLowerCase()}`} sub="Name and phone are enough to start" crumbs={[{ href: "/app/customers", label: "Parties" }, { label: id ? "Edit" : "New" }]}>
         <span className="hide-sm ph-desk">
-        <LinkBtn kind="secondary" href={back}>Cancel</LinkBtn>{!id && <Btn type="submit" kind="secondary" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = true; }}>Save and add another</Btn>}<Btn type="submit" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = false; }}>Save party</Btn></span>
+        <Btn kind="secondary" onClick={() => goBack(back)}>Cancel</Btn>{!id && <Btn type="submit" kind="secondary" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = true; }}>Save and add another</Btn>}<Btn type="submit" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = false; }}>Save party</Btn></span>
       </PageHead>
       {error && <p className="err" role="alert">{error}</p>}
       {dup && <Card><p style={{ margin: 0 }} role="alert">{dup}</p><div><Btn kind="secondary" onClick={() => void save(true)}>Save anyway</Btn></div></Card>}
@@ -149,7 +149,7 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
       </details>
       {isAgent && <Card title="Commission rules"><p className="sub" style={{ margin: 0 }}>The default rate above applies to every sale. Add a rule to pay a different rate for one customer, category or product. The most specific rule wins: product, then category, then customer.</p><RuleBuilder rules={rules} onChange={setRules} /></Card>}
       <div className="sticky-save" style={{ position: "sticky", bottom: 0, zIndex: 5, display: "flex", gap: 8, justifyContent: "flex-end", padding: "10px 0", background: "var(--surface, #fff)", borderTop: "1px solid var(--line, #e5e7eb)" }}>
-        <LinkBtn kind="secondary" href={back}>Cancel</LinkBtn>{!id && <Btn type="submit" kind="secondary" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = true; }}>Save and add another</Btn>}<Btn type="submit" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = false; }}>Save party</Btn>
+        <Btn kind="secondary" onClick={() => goBack(back)}>Cancel</Btn>{!id && <Btn type="submit" kind="secondary" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = true; }}>Save and add another</Btn>}<Btn type="submit" busy={busy} disabled={!kinds.length || !f.name.trim() || !!gErr} onClick={() => { again.current = false; }}>Save party</Btn>
       </div>
     </form>
   );

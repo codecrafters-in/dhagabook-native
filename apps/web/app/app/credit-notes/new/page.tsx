@@ -9,11 +9,12 @@ import { fmtDay, rs, rs2 } from "../../../components/sales-bits";
 import { ScanCount } from "../../../components/scan-count";
 import { useSession } from "../../session";
 import { unitOf } from "../../../lib/catalog";
+import { useReturn } from "../../../lib/use-return";
 const un = (d: { lines: { unit?: string }[] } | null) => { const u = d ? unitOf(d.lines) : ""; return u ? ` (${u})` : ""; };
 
 function Inner() {
   const s = useSession();
-  const r = useRouter();
+  const r = useRouter(), goBack = useReturn();
   const pre = useSearchParams().get("invoice");
   const [q, setQ] = useState(""); const dq = useDebounced(q, 250);
   const [found, setFound] = useState<SalesDocItem[]>([]);
@@ -43,7 +44,7 @@ function Inner() {
     try {
       if (ctype !== "return") { const d = await sales.valueNote(s.team.id, inv.id, { type: ctype, amount: Number(amt), reason }, key.current); r.push(ctype === "debit" ? `/app/invoices/${d.id}` : `/app/credit-notes/${d.id}`); return; }
       const d = await sales.creditNote(s.team.id, inv.id, { reason, godownId: restock ? godownId : null, lines: Object.entries(back).filter(([, n]) => n > 0).map(([variantId, qty]) => ({ variantId, qty })) }, key.current);
-      r.push(`/app/credit-notes/${d.id}`);
+      goBack(`/app/credit-notes/${d.id}`);
     } catch (x) { setErr(x instanceof ApiError ? x.message : "Could not reach the server. Press Save again: it will not make a second credit note."); setBusy(false); }
   }
   return (

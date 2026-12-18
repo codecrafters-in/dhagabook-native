@@ -1,6 +1,6 @@
 "use client";
 import { useLeaveGuard } from "../../lib/leave-guard";
-import { useRouter } from "next/navigation";
+import { useReturn } from "../../lib/use-return";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { computeTotals, r2, type PartyContext, type PartyListItem, type PurchaseOrder, type SalesItem } from "@dhagabook/shared";
 import { ApiError, api, sales, settings } from "../../lib/api";
@@ -22,7 +22,7 @@ const fromItem = (i: SalesItem, qty = 1): Line => ({ variantId: i.variantId, lab
 export function PoForm({ edit, copy, prefillDesign }: { edit?: PurchaseOrder; copy?: PurchaseOrder; prefillDesign?: string }) {
   const src = edit ?? copy;
   const s = useSession();
-  const r = useRouter();
+  const goBack = useReturn();
   const [vendor, setVendor] = useState<{ id: string; name: string } | null>(src ? { id: src.partyId, name: src.partyName } : null);
   const [ctx, setCtx] = useState<PartyContext | null>(null);
   const [date, setDate] = useState(edit?.date ?? today());
@@ -68,7 +68,7 @@ export function PoForm({ edit, copy, prefillDesign }: { edit?: PurchaseOrder; co
     const body = { partyId: vendor.id, date, expectedDate: expected || null, godownId: godownId || null, note, status, lines: lines.map(({ variantId, qty, rate, taxPct }) => ({ variantId, qty, rate, taxPct })) };
     try {
       const d = edit ? await purchaseOrders.update(s.team.id, edit.id, body) : await purchaseOrders.create(s.team.id, body);
-      r.push(`/app/purchase-orders/${d.id}`);
+      goBack(`/app/purchase-orders/${d.id}`);
     } catch (x) { setError(x instanceof ApiError ? x.message : "Could not reach the server. Check your connection and try again."); setBusy(false); }
   }
 
