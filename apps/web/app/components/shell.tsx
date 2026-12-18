@@ -26,7 +26,7 @@ const MENU: Group[] = [
     { href: "/app/purchase-orders", label: "Purchase orders" }, { href: "/app/vendor-bills", label: "Vendor bills" }, { href: "/app/debit-notes", label: "Debit notes" }] },
   { id: "inventory", label: "Inventory", icon: "box", mod: "products", items: [
     { href: "/app/products", label: "Products" }, { href: "/app/categories", label: "Categories and options" }, { href: "/app/stock", label: "Stock" },
-    { href: "/app/transfers", label: "Transfers" }, { href: "/app/stock-count", label: "Stock count" }, { href: "/app/bundles", label: "Bundles and rolls" },
+    { href: "/app/transfers", label: "Transfers" }, { href: "/app/stock-count", label: "Stock count" }, { href: "/app/bundles", label: "Sets and bundles" },
     { href: "/app/barcode-labels", label: "Labels" }] },
   { id: "parties", label: "Parties", icon: "users", mod: "parties", items: [
     { href: "/app/customers", label: "Customers" }, { href: "/app/vendors", label: "Vendors" }, { href: "/app/agents", label: "Agents" }, { href: "/app/transporters", label: "Transporters" }] },
