@@ -55,7 +55,7 @@ export default function PunchPage() {
     setBusy(true); setErr(undefined);
     try {
       const r = await api<MyDay>(base, { body: { employeeId: who.id, pin, kind, photo } });
-      setDone(`${r.employee.name}: ${kind === "in" ? "punched in" : kind === "out" ? "punched out" : kind === "break_start" ? "break started" : "break ended"} at ${r.events.at(-1)?.t ?? ""}.`);
+      setDone(`${r.employee.name}: ${kind === "in" ? "punched in" : kind === "out" ? "punched out" : kind === "break_start" ? "break started (break out)" : "break ended (break in)"} at ${r.events.at(-1)?.t ?? ""}.`);
       reset();
     } catch (x) { setErr(msg(x)); } finally { setBusy(false); }
   };

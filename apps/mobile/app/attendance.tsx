@@ -118,8 +118,8 @@ function PunchCard({ load }: { load: ReturnType<typeof useLoad<MyDay | NoEmploye
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}><Txt weight="600">{d.employee.name}</Txt><Badge label={label} tone={tone} /></View>
       {d.inAt ? <Note>In {d.inAt}{d.outAt ? ` · Out ${d.outAt}` : ""} · Break {hrs(d.breakMin)} · Worked {hrs(d.workedMin)}</Note> : null}
       {d.status === "not_in" ? <Button label="Punch in" onPress={() => void punch("in")} busy={busy} /> : null}
-      {d.status === "working" ? <>{d.fixedBreakMin > 0 ? <Note>Break {hrs(d.fixedBreakMin)} is fixed and taken off automatically.</Note> : d.breakTaken ? <Note>Your break is done. Just punch out when you finish.</Note> : <Button kind="ghost" label="Start break" onPress={() => void punch("break_start")} busy={busy} />}<Button label="Punch out" onPress={() => void punch("out")} busy={busy} /></> : null}
-      {d.status === "on_break" ? <Button label="End break" onPress={() => void punch("break_end")} busy={busy} /> : null}
+      {d.status === "working" ? <>{d.fixedBreakMin > 0 ? <Note>Break {hrs(d.fixedBreakMin)} is fixed and taken off automatically.</Note> : d.breakTaken ? <Note>Your break is done. Just punch out when you finish.</Note> : <Button kind="ghost" label="Break out" onPress={() => void punch("break_start")} busy={busy} />}<Button label="Punch out" onPress={() => void punch("out")} busy={busy} /></> : null}
+      {d.status === "on_break" ? <Button label="Break in" onPress={() => void punch("break_end")} busy={busy} /> : null}
       {d.status === "out" ? <Note>You are done for today. See you tomorrow.</Note> : null}
       {d.status === "leave" ? <Note>You are on approved leave today.</Note> : null}
       <Kpis items={[{ label: "Days present", value: String(d.month.daysPresent), note: "This month", tone: "good" }, { label: "Hours worked", value: hrs(d.month.workedMin), note: "This month" }]} />
