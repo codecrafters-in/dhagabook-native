@@ -133,7 +133,7 @@ export class HrService {
     const ev = await this.db.q<{ kind: string; at: Date }>("SELECT kind, at FROM attendance_events WHERE employee_id = $1 AND day = $2::date ORDER BY at", [e.id, day]);
     const sh = await this.shift(e.id), x = this.summarize(ev, new Date(), sh.breakMin);
     const onLeave = !!(await this.db.one("SELECT 1 FROM leave_requests WHERE employee_id = $1 AND status = 'approved' AND $2::date BETWEEN from_date AND to_date", [e.id, day]));
-    return { employee: e, date: day, status: onLeave && x.status === "not_in" ? "leave" : x.status, since: x.since, events: ev.map((v) => ({ kind: v.kind, t: HrService.hm(v.at)! })), inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin, shiftMin: sh.shiftMin, fixedBreakMin: sh.breakMin, month: await this.dayLog(e.id, month ?? day.slice(0, 7)) };
+    return { breakTaken: ev.some((v) => v.kind === "break_end"), employee: e, date: day, status: onLeave && x.status === "not_in" ? "leave" : x.status, since: x.since, events: ev.map((v) => ({ kind: v.kind, t: HrService.hm(v.at)! })), inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin, shiftMin: sh.shiftMin, fixedBreakMin: sh.breakMin, month: await this.dayLog(e.id, month ?? day.slice(0, 7)) };
   }
   /** Punch in, start or end a break, punch out. Only in the right order; punching in marks the day present. */
   async punch(userId: string, teamId: string, kind: (typeof PUNCH_KINDS)[number]): Promise<MyDay> {
@@ -143,12 +143,13 @@ export class HrService {
     const day = istToday();
     await this.dropOldPhotos();
     await this.db.q("SELECT 1 FROM employees WHERE id = $1 FOR UPDATE", [e.id]); // two taps at once cannot both pass the checks
-    const cur = (await this.dayFor(e)).status;
+    const today = await this.dayFor(e), cur = today.status;
     const ok: Record<string, string[]> = { not_in: ["in"], working: ["break_start", "out"], on_break: ["break_end"], out: [], leave: [] };
     if (cur === "leave") throw new ConflictException("You are on approved leave today");
     if (!ok[cur]!.includes(kind)) throw new ConflictException(cur === "out" ? "You have already punched out for today" : cur === "on_break" ? "End your break first" : cur === "not_in" ? "Punch in first" : kind === "in" ? "You are already punched in" : "That is not possible right now");
     const fixed = (await this.shift(e.id)).breakMin;
     if (fixed > 0 && (kind === "break_start" || kind === "break_end")) throw new ConflictException(`Your break is fixed at ${fixed} minutes and is taken off automatically. Just punch out when you finish.`);
+    if (kind === "break_start" && today.breakTaken) throw new ConflictException(`You have already taken your break today (${today.breakMin} min). Just punch out when you finish.`);
     await this.assertOpen(e.id, day, day);
     if (source === "link") {
       // A leaked link must not be able to fill the database: a cap per person and one for the whole link, per day.

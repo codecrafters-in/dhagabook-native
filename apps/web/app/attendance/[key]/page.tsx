@@ -95,11 +95,12 @@ export default function PunchPage() {
           {err && <p className="err" role="alert">{err}</p>}
           <div className="punch-btns">
             {day.status === "not_in" && <Btn busy={busy} disabled={!!camErr} onClick={() => void go("in")}>Punch in</Btn>}
-            {day.status === "working" && <>{day.fixedBreakMin === 0 && <Btn kind="secondary" busy={busy} disabled={!!camErr} onClick={() => void go("break_start")}>Start break</Btn>}<Btn busy={busy} disabled={!!camErr} onClick={() => void go("out")}>Punch out</Btn></>}
+            {day.status === "working" && <>{day.fixedBreakMin === 0 && !day.breakTaken && <Btn kind="secondary" busy={busy} disabled={!!camErr} onClick={() => void go("break_start")}>Start break</Btn>}<Btn busy={busy} disabled={!!camErr} onClick={() => void go("out")}>Punch out</Btn></>}
             {day.status === "on_break" && <Btn busy={busy} disabled={!!camErr} onClick={() => void go("break_end")}>End break</Btn>}
             {(day.status === "out" || day.status === "leave") && <p className="sub" style={{ margin: 0 }}>{day.status === "out" ? "You are done for today." : "You are on approved leave today."}</p>}
           </div>
           {day.status === "working" && day.fixedBreakMin > 0 && <p className="sub" style={{ margin: 0 }}>Your {day.fixedBreakMin} minute break is fixed and taken off automatically. Just punch out when you finish.</p>}
+          {day.status === "working" && day.fixedBreakMin === 0 && day.breakTaken && <p className="sub" style={{ margin: 0 }}>Your break is done. Just punch out when you finish.</p>}
           <Btn kind="secondary" onClick={reset}>Not me</Btn>
         </div>
       )}
