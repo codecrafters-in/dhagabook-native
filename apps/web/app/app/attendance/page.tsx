@@ -79,7 +79,7 @@ function Faces({ tid, e, onClose }: { tid: string; e: TodayRow; onClose: () => v
 }
 
 export default function Attendance() {
-  const s = useSession(), [faces, setFaces] = useState<TodayRow | null>(null), [show, setShow] = useState("all");
+  const s = useSession(), [faces, setFaces] = useState<TodayRow | null>(null), [show, setShow] = useState("all"), [linkOpen, setLinkOpen] = useState(false);
   const [month, setMonth] = useState(thisMonth()), [err, setErr] = useState<string>();
   const { data: g, error, reload } = useLoad(() => hr.attendance(s.team.id, month), [s.team.id, month]);
   const board = useLoad(() => hr.board(s.team.id), [s.team.id]);
@@ -93,6 +93,7 @@ export default function Attendance() {
     <>
       <PageHead title="Attendance" sub={monthName(month)}>
         <MonthPick value={month} onChange={setMonth} />
+        {s.can("team", "create") && <Btn kind="secondary" onClick={() => setLinkOpen(true)}>Attendance link</Btn>}
       </PageHead>
       <Err>{error ?? err}</Err>
       {board.data && board.data.length > 0 && month === today.slice(0, 7) && (() => {
@@ -130,7 +131,7 @@ export default function Attendance() {
         )}
         <div className="xt-legend"><span><span className="xt-mk P">P</span>Present</span><span><span className="xt-mk L">L</span>Leave</span><span><span className="xt-mk H">H</span>Half day</span><span><span className="xt-mk W">W</span>Weekly off</span><span><span className="xt-mk A">A</span>Absent</span><span>Tap a day to choose what it was.</span></div>
       </Card>
-      {s.can("team", "create") && <LinkCard />}
+      {linkOpen && <Modal title="Attendance link" onClose={() => setLinkOpen(false)} footer={<Btn onClick={() => setLinkOpen(false)}>Close</Btn>}><LinkCard /></Modal>}
     </>
   );
 }
