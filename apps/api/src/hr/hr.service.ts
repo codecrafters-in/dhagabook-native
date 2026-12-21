@@ -23,7 +23,7 @@ export class HrService {
   }
 
   async employees(today: string): Promise<EmployeeList> {
-    const rows = await this.db.q<EmployeeRow>(`SELECT (SELECT u.email FROM users u WHERE u.id = e.user_id) AS "loginEmail", e.pin_hash IS NOT NULL AS "hasPin", e.id, e.name, e.role, e.place, e.phone, to_char(e.joined_on, 'YYYY-MM-DD') AS "joinedOn", e.basic::float8 AS basic, e.advance::float8 AS advance, e.break_min AS "breakMin", e.shift_hours::float8 AS "shiftHours", e.weekly_off AS "weeklyOff", e.active,
+    const rows = await this.db.q<EmployeeRow>(`SELECT (SELECT u.email FROM users u WHERE u.id = e.user_id) AS "loginEmail", e.pin_hash IS NOT NULL AS "hasPin", e.id, e.name, e.role, e.place, e.phone, to_char(e.joined_on, 'YYYY-MM-DD') AS "joinedOn", e.basic::float8 AS basic, e.advance::float8 AS advance, e.break_min AS "breakMin", e.shift_hours::float8 AS "shiftHours", e.weekly_off AS "weeklyOff", e.active, to_char(e.left_on, 'YYYY-MM-DD') AS "leftOn", e.left_reason AS "leftReason",
         CASE WHEN NOT e.active THEN 'unmarked' WHEN EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND $1::date BETWEEN l.from_date AND l.to_date) THEN 'leave'
           ELSE coalesce((SELECT CASE a.mark WHEN 'P' THEN 'present' WHEN 'L' THEN 'leave' WHEN 'W' THEN 'off' WHEN 'H' THEN 'present' ELSE 'absent' END FROM attendance a WHERE a.employee_id = e.id AND a.day = $1::date), CASE WHEN e.weekly_off = extract(dow FROM $1::date) THEN 'off' ELSE 'unmarked' END) END AS today
       FROM employees e ORDER BY e.active DESC, e.name LIMIT 1000`, [today]);
@@ -315,18 +315,18 @@ export class HrService {
   private static readonly LIVE = `SELECT e.id AS "employeeId", e.name, e.id AS emp_id,
       coalesce(p.basic, e.basic) AS basic, coalesce(p.days_paid, d.n)::float8 AS "daysPaid", m.dim AS "daysInMonth", ab.n AS "absentDays", coalesce(p.net_pay + p.advance, x.earned) AS earned, coalesce(p.advance, LEAST(e.advance, x.earned)) AS advance,
       coalesce(p.net_pay, x.earned - LEAST(e.advance, x.earned)) AS net_pay,
-      to_char(p.paid_on, 'YYYY-MM-DD') AS "paidOn", ac.name AS "accountName", p.id AS entry_id
+      to_char(p.paid_on, 'YYYY-MM-DD') AS "paidOn", ac.name AS "accountName", to_char(e.left_on, 'YYYY-MM-DD') AS "leftOn", e.left_reason AS "leftReason", p.id AS entry_id
     FROM employees e
     LEFT JOIN payroll_entries p ON p.employee_id = e.id AND p.month = $1 AND p.paid_on IS NOT NULL
     LEFT JOIN accounts ac ON ac.id = p.account_id
     CROSS JOIN LATERAL (SELECT extract(day FROM (date_trunc('month', ($1 || '-01')::date) + interval '1 month - 1 day'))::int AS dim) m
     CROSS JOIN LATERAL (SELECT (count(*) FILTER (WHERE a.mark IN ('P','W') OR (a.mark = 'L' AND EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND l.type <> 'unpaid' AND a.day BETWEEN l.from_date AND l.to_date))) + 0.5 * count(*) FILTER (WHERE a.mark = 'H'))::numeric
-      + (SELECT count(*) FROM generate_series(($1 || '-01')::date, LEAST($2::date, (date_trunc('month', ($1 || '-01')::date) + interval '1 month - 1 day')::date), interval '1 day') g
+      + (SELECT count(*) FROM generate_series(($1 || '-01')::date, LEAST($2::date, e.left_on, (date_trunc('month', ($1 || '-01')::date) + interval '1 month - 1 day')::date), interval '1 day') g
          WHERE e.weekly_off IS NOT NULL AND extract(dow FROM g) = e.weekly_off AND NOT EXISTS (SELECT 1 FROM attendance a2 WHERE a2.employee_id = e.id AND a2.day = g::date)) AS n
-      FROM attendance a WHERE a.employee_id = e.id AND to_char(a.day, 'YYYY-MM') = $1 AND a.day <= $2::date) d
-    CROSS JOIN LATERAL (SELECT count(*)::int AS n FROM attendance a WHERE a.employee_id = e.id AND to_char(a.day, 'YYYY-MM') = $1 AND a.day <= $2::date AND a.mark = 'A') ab
+      FROM attendance a WHERE a.employee_id = e.id AND to_char(a.day, 'YYYY-MM') = $1 AND a.day <= $2::date AND (e.left_on IS NULL OR a.day <= e.left_on)) d
+    CROSS JOIN LATERAL (SELECT count(*)::int AS n FROM attendance a WHERE a.employee_id = e.id AND to_char(a.day, 'YYYY-MM') = $1 AND a.day <= $2::date AND (e.left_on IS NULL OR a.day <= e.left_on) AND a.mark = 'A') ab
     CROSS JOIN LATERAL (SELECT round(e.basic * LEAST(d.n, m.dim) / m.dim::numeric, 2) AS earned) x
-    WHERE (e.active AND e.basic > 0) OR p.id IS NOT NULL`;
+    WHERE (e.active AND e.basic > 0) OR (e.basic > 0 AND e.left_on >= (($1 || '-01')::date)) OR p.id IS NOT NULL`; // someone who left this month is still paid for the days they worked
 
   /**
    * The month's payroll is always worked out from the attendance as it is now: mark a day or approve a leave and it changes by itself.

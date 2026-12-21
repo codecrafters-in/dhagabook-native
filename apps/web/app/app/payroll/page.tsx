@@ -61,7 +61,7 @@ export default function Payroll() {
       </div>
       {!p && !error ? <ListSkel cols={[22,10,10,10,10,10,12,12]} /> : n === 0 ? <Card><Empty>Nobody to pay yet. Add employees with a basic salary and mark attendance: this sheet fills itself.</Empty></Card> : (
         <Tbl cards compact={{ t: "Name", a: "Net pay", s: "Slip", p: "Status", v: "Basic" }} min={780} head={[{ label: "Name" }, { label: "Basic", right: true }, { label: "Days paid", right: true }, { label: "Earned", right: true }, { label: "Advance", right: true }, { label: "Net pay", right: true }, { label: "Status" }, { label: "Slip" }]}>
-          {p!.rows.map((r) => <tr key={r.employeeId}><td className="b">{r.name}</td><td className="r"><span className="desk-only">{rs(r.basic)}</span><span className="sz-inline">Basic {rs(r.basic)} · {r.daysPaid} of {r.daysInMonth} days{r.advance > 0 ? ` · advance ${rs(r.advance)}` : ""}</span></td><td className="r">{r.daysPaid} of {r.daysInMonth}</td><td className="r">{rs(r.earned)}</td><td className="r">{rs(r.advance)}</td><td className="r b">{rs(r.netPay)}</td>
+          {p!.rows.map((r) => <tr key={r.employeeId}><td className="b">{r.name}{r.leftOn && <> <span className="pill grey">Left {dmy(r.leftOn)}</span></>}</td><td className="r"><span className="desk-only">{rs(r.basic)}</span><span className="sz-inline">Basic {rs(r.basic)} · {r.daysPaid} of {r.daysInMonth} days{r.advance > 0 ? ` · advance ${rs(r.advance)}` : ""}</span></td><td className="r">{r.daysPaid} of {r.daysInMonth}</td><td className="r">{rs(r.earned)}</td><td className="r">{rs(r.advance)}</td><td className="r b">{rs(r.netPay)}</td>
             <td>{r.paidOn ? <span className="pill green">Paid {dmy(r.paidOn)}</span> : r.netPay <= 0 ? <span className="pill grey">Nothing to pay</span> : canPay ? <button type="button" className="xt-act" disabled={!ended} title={ended ? undefined : `Can be paid after ${monthName(month)} ends`} onClick={() => setPaying([r])}>Pay {rs(r.netPay)}</button> : <span className="pill yellow">Not paid</span>}</td>
             <td><button type="button" className="xt-act" onClick={() => setSlip(r)}>View</button></td></tr>)}
         </Tbl>
@@ -73,6 +73,7 @@ export default function Payroll() {
             <div className="xt-item"><span>Company</span><strong>{co?.legalName || s.team.name}</strong></div>
             <div className="xt-item"><span>Name</span><strong>{slip.name}</strong></div>
             <div className="xt-item"><span>Month</span><strong>{monthName(month)}</strong></div>
+            {slip.leftOn && <div className="xt-item"><span>Last working day</span><strong>{dmy(slip.leftOn)}{slip.leftReason ? ` · ${slip.leftReason}` : ""}</strong></div>}
             <div className="xt-item"><span>Basic salary</span><strong>{rs(slip.basic)}</strong></div>
             <div className="xt-item"><span>Days paid</span><strong>{slip.daysPaid} of {slip.daysInMonth}</strong></div>
             {slip.absentDays > 0 && <div className="xt-item"><span>Absent days (not paid)</span><strong>{slip.absentDays}</strong></div>}
