@@ -16,8 +16,8 @@ export default function Employees() {
   const s = useSession(), router = useRouter();
   const { data, error, reload } = useLoad(() => hr.employees(s.team.id), [s.team.id]);
   const [q, setQ] = useState(""), [role, setRole] = useState(""), [place, setPlace] = useState("");
-  const { sel, toggle, all } = useSelection();
-  const [edit, setEdit] = useState<EmployeeRow | "new" | null>(null), [del, setDel] = useState<EmployeeRow | null>(null), [leaving, setLeaving] = useState<EmployeeRow | null>(null);
+  const { sel, toggle, all, clear } = useSelection();
+  const [edit, setEdit] = useState<EmployeeRow | "new" | null>(null), [del, setDel] = useState<EmployeeRow | null>(null), [leaving, setLeaving] = useState<EmployeeRow[] | null>(null);
   const rows = data?.rows ?? [];
   // The employee page links here with ?edit=<id> to open the edit form.
   useEffect(() => { const e = new URLSearchParams(window.location.search).get("edit"); const r = e ? data?.rows.find((x) => x.id === e) : undefined; if (r && s.can("hr", "edit")) { setEdit(r); window.history.replaceState(null, "", "/app/employees"); } }, [data]);
@@ -28,6 +28,20 @@ export default function Employees() {
       <PageHead title="Employees" sub="People who work with you" primary={{ label: "Add employee", onClick: () => setEdit("new"), hidden: !s.can("hr", "create") }}
         more={exportItems(() => exportRows("employees.csv", ["Name", "Role", "Place", "Phone", "Joined", "Basic"], shown.map((r) => [r.name, r.role, r.place, r.phone, r.joinedOn ?? "", r.basic])))} />
       <Err>{error}</Err>
+      {sel.size > 0 && (() => {
+        const picked = (data?.rows ?? []).filter((r) => sel.has(r.id)), working = picked.filter((r) => r.active), gone = picked.filter((r) => !r.active), canEdit = s.can("hr", "edit");
+        return (
+          <div className="selbar" role="region" aria-label="Selected employees" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, margin: "0 0 12px", padding: "10px 12px", background: "var(--g-t)", border: "1px solid var(--line)", borderRadius: 14 }}>
+            <b style={{ marginInlineEnd: 4 }}>{picked.length} selected</b>
+            {canEdit && picked.length === 1 && <Btn kind="secondary" onClick={() => setEdit(picked[0]!)}>Edit</Btn>}
+            {canEdit && working.length > 0 && <Btn kind="secondary" onClick={() => setLeaving(working)}>Mark as left</Btn>}
+            {canEdit && gone.length > 0 && <Btn kind="secondary" onClick={() => void Promise.all(gone.map((r) => hr.setEmployee(s.team.id, r.id, { active: true, leftOn: null, leftReason: "" }))).then(() => { clear(); void reload(); })}>Mark as working</Btn>}
+            <Btn kind="secondary" onClick={() => exportRows("employees.csv", ["Name", "Role", "Place", "Phone", "Joined", "Basic"], picked.map((r) => [r.name, r.role, r.place, r.phone, r.joinedOn ?? "", r.basic]))}>Download</Btn>
+            {s.can("hr", "delete") && picked.length === 1 && <Btn kind="danger" onClick={() => setDel(picked[0]!)}>Delete</Btn>}
+            <Btn kind="secondary" onClick={clear}>Clear</Btn>
+          </div>
+        );
+      })()}
       <div className="kpis">
         <Kpi tone="green" label="Employees" value={data?.total ?? 0} note={`${data?.presentToday ?? 0} present today`} testId="emp-total" />
         <Kpi tone="yellow" label="On leave" value={data?.onLeaveToday ?? 0} note="Today" />
@@ -45,13 +59,13 @@ export default function Employees() {
               <td className="b"><span className="cellp"><Avatar name={r.name} /><Link href={`/app/employees/${r.id}`} className="lnk">{r.name}</Link>{r.loginEmail && <Chip tone="blue">App login</Chip>}{!r.active && <Chip tone="grey">Left{r.leftOn ? ` ${r.leftOn.split("-").reverse().join("/")}` : ""}</Chip>}</span></td>
               <td>{r.role}</td><td>{r.place}</td><td>{r.phone}</td><td>{joined(r.joinedOn)}</td>
               <td>{r.active ? <Chip tone={TODAY[r.today][0]}>{TODAY[r.today][1]}</Chip> : null}</td>
-              <td className="r">{(s.can("hr", "edit") || s.can("hr", "delete")) && <RowMenu items={[{ label: "View details", onClick: () => router.push(`/app/employees/${r.id}`) }, ...(s.can("hr", "edit") ? [{ label: "Edit", onClick: () => setEdit(r) }, { label: r.active ? "Mark as left" : "Mark as working", onClick: () => (r.active ? setLeaving(r) : void hr.setEmployee(s.team.id, r.id, { active: true, leftOn: null, leftReason: "" }).then(reload)) }] : []), ...(s.can("hr", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDel(r) }] : [])]} />}</td>
+              <td className="r">{(s.can("hr", "edit") || s.can("hr", "delete")) && <RowMenu items={[{ label: "View details", onClick: () => router.push(`/app/employees/${r.id}`) }, ...(s.can("hr", "edit") ? [{ label: "Edit", onClick: () => setEdit(r) }, { label: r.active ? "Mark as left" : "Mark as working", onClick: () => (r.active ? setLeaving([r]) : void hr.setEmployee(s.team.id, r.id, { active: true, leftOn: null, leftReason: "" }).then(reload)) }] : []), ...(s.can("hr", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDel(r) }] : [])]} />}</td>
             </tr>
           ))}
         </Tbl>
       )}
-      {del && <ConfirmDelete title={`Delete ${del.name}?`} text="Their attendance and leave are removed too. If salary was ever paid to them they stay in your books: use Mark as left instead." onClose={() => setDel(null)} onConfirm={async () => { await hr.deleteEmployee(s.team.id, del.id); setDel(null); await reload(); }} />}
-      {leaving && <LeftDialog row={leaving} onClose={() => setLeaving(null)} onDone={() => { setLeaving(null); void reload(); }} />}
+      {del && <ConfirmDelete title={`Delete ${del.name}?`} text="Their attendance and leave are removed too. If salary was ever paid to them they stay in your books: use Mark as left instead." onClose={() => setDel(null)} onConfirm={async () => { await hr.deleteEmployee(s.team.id, del.id); setDel(null); clear(); await reload(); }} />}
+      {leaving && <LeftDialog rows={leaving} onClose={() => setLeaving(null)} onDone={() => { setLeaving(null); clear(); void reload(); }} />}
       {edit && <EmpForm row={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}
     </>
   );
@@ -88,11 +102,11 @@ function EmpForm({ row, onClose, onSaved }: { row?: EmployeeRow; onClose: () => 
 }
 
 /** Someone resigns: keep the last working day and the reason. They are still paid for the days they worked, with the month's salary at the end of the month. */
-function LeftDialog({ row, onClose, onDone }: { row: EmployeeRow; onClose: () => void; onDone: () => void }) {
+function LeftDialog({ rows, onClose, onDone }: { rows: EmployeeRow[]; onClose: () => void; onDone: () => void }) {
   const s = useSession(), [on, setOn] = useState(todayIso()), [why, setWhy] = useState(""), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
-  const go = async () => { setBusy(true); setErr(undefined); try { await hr.setEmployee(s.team.id, row.id, { active: false, leftOn: on, leftReason: why.trim() }); onDone(); } catch (e) { setErr(errMsg(e)); setBusy(false); } };
+  const go = async () => { setBusy(true); setErr(undefined); try { for (const r of rows) await hr.setEmployee(s.team.id, r.id, { active: false, leftOn: on, leftReason: why.trim() }); onDone(); } catch (e) { setErr(errMsg(e)); setBusy(false); } };
   return (
-    <Modal title={`${row.name} is leaving`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} disabled={!on} onClick={() => void go()}>Mark as left</Btn></>}>
+    <Modal title={rows.length === 1 ? `${rows[0]!.name} is leaving` : `${rows.length} people are leaving`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} disabled={!on} onClick={() => void go()}>Mark as left</Btn></>}>
       <Input label="Last working day" type="date" value={on} onChange={(e) => setOn(e.target.value)} />
       <Input label="Reason (optional)" value={why} maxLength={200} onChange={(e) => setWhy(e.target.value)} />
       <p className="sub" style={{ margin: 0 }}>They stay in Payroll for this month. Salary is counted up to the last working day and is paid when the month ends, together with everyone else.</p>
