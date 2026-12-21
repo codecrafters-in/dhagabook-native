@@ -17,6 +17,7 @@ export default function Employees() {
   const { data, error, reload } = useLoad(() => hr.employees(s.team.id), [s.team.id]);
   const [q, setQ] = useState(""), [role, setRole] = useState(""), [place, setPlace] = useState("");
   const { sel, toggle, all, clear } = useSelection();
+  const picked = (data?.rows ?? []).filter((r) => sel.has(r.id));
   const [edit, setEdit] = useState<EmployeeRow | "new" | null>(null), [del, setDel] = useState<EmployeeRow | null>(null), [leaving, setLeaving] = useState<EmployeeRow[] | null>(null);
   const rows = data?.rows ?? [];
   // The employee page links here with ?edit=<id> to open the edit form.
@@ -28,25 +29,21 @@ export default function Employees() {
       <PageHead title="Employees" sub="People who work with you" primary={{ label: "Add employee", onClick: () => setEdit("new"), hidden: !s.can("hr", "create") }}
         more={exportItems(() => exportRows("employees.csv", ["Name", "Role", "Place", "Phone", "Joined", "Basic"], shown.map((r) => [r.name, r.role, r.place, r.phone, r.joinedOn ?? "", r.basic])))} />
       <Err>{error}</Err>
-      {sel.size > 0 && (() => {
-        const picked = (data?.rows ?? []).filter((r) => sel.has(r.id)), working = picked.filter((r) => r.active), gone = picked.filter((r) => !r.active), canEdit = s.can("hr", "edit");
-        return (
-          <div className="selbar" role="region" aria-label="Selected employees" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, margin: "0 0 12px", padding: "10px 12px", background: "var(--g-t)", border: "1px solid var(--line)", borderRadius: 14 }}>
-            <b style={{ marginInlineEnd: 4 }}>{picked.length} selected</b>
-            {canEdit && picked.length === 1 && <Btn kind="secondary" onClick={() => setEdit(picked[0]!)}>Edit</Btn>}
-            {canEdit && working.length > 0 && <Btn kind="secondary" onClick={() => setLeaving(working)}>Mark as left</Btn>}
-            {canEdit && gone.length > 0 && <Btn kind="secondary" onClick={() => void Promise.all(gone.map((r) => hr.setEmployee(s.team.id, r.id, { active: true, leftOn: null, leftReason: "" }))).then(() => { clear(); void reload(); })}>Mark as working</Btn>}
-            <Btn kind="secondary" onClick={() => exportRows("employees.csv", ["Name", "Role", "Place", "Phone", "Joined", "Basic"], picked.map((r) => [r.name, r.role, r.place, r.phone, r.joinedOn ?? "", r.basic]))}>Download</Btn>
-            {s.can("hr", "delete") && picked.length === 1 && <Btn kind="danger" onClick={() => setDel(picked[0]!)}>Delete</Btn>}
-            <Btn kind="secondary" onClick={clear}>Clear</Btn>
-          </div>
-        );
-      })()}
       <div className="kpis">
         <Kpi tone="green" label="Employees" value={data?.total ?? 0} note={`${data?.presentToday ?? 0} present today`} testId="emp-total" />
         <Kpi tone="yellow" label="On leave" value={data?.onLeaveToday ?? 0} note="Today" />
       </div>
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search name or phone" }} active={(role ? 1 : 0) + (place ? 1 : 0)} onClear={() => { setRole(""); setPlace(""); }}
+      <ListToolbar actions={sel.size > 0 ? picked.length === 0 ? undefined : (
+          <>
+            <b className="ltb-n">{picked.length} selected</b>
+            {s.can("hr", "edit") && picked.length === 1 && <Btn kind="secondary" onClick={() => setEdit(picked[0]!)}>Edit</Btn>}
+            {s.can("hr", "edit") && picked.some((r) => r.active) && <Btn kind="secondary" onClick={() => setLeaving(picked.filter((r) => r.active))}>Mark as left</Btn>}
+            {s.can("hr", "edit") && picked.some((r) => !r.active) && <Btn kind="secondary" onClick={() => void Promise.all(picked.filter((r) => !r.active).map((r) => hr.setEmployee(s.team.id, r.id, { active: true, leftOn: null, leftReason: "" }))).then(() => { clear(); void reload(); })}>Mark as working</Btn>}
+            <Btn kind="secondary" onClick={() => exportRows("employees.csv", ["Name", "Role", "Place", "Phone", "Joined", "Basic"], picked.map((r) => [r.name, r.role, r.place, r.phone, r.joinedOn ?? "", r.basic]))}>Download</Btn>
+            {s.can("hr", "delete") && picked.length === 1 && <Btn kind="danger" onClick={() => setDel(picked[0]!)}>Delete</Btn>}
+            <Btn kind="secondary" onClick={clear}>Clear</Btn>
+          </>
+        ) : undefined} search={{ value: q, onChange: setQ, placeholder: "Search name or phone" }} active={(role ? 1 : 0) + (place ? 1 : 0)} onClear={() => { setRole(""); setPlace(""); }}
         filters={<>
           <FSel label="Role" value={role} onChange={setRole} options={[{ v: "", label: "All roles" }, ...uniq("role").map((p) => ({ v: p, label: p }))]} />
           <FSel label="Place" value={place} onChange={setPlace} options={[{ v: "", label: "All godowns" }, ...uniq("place").map((p) => ({ v: p, label: p }))]} />

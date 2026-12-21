@@ -1855,3 +1855,5 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 /* Lists that open near the bottom of the screen open upwards instead of being cut off */
 .pop.pop-up{top:auto!important;bottom:calc(100% + 6px)!important;overflow:auto}
 .dsel .pop.pop-up{bottom:calc(100% - 2px)!important}
+.ltb-n{font-size:14px;white-space:nowrap}
+.ltb-x:has(.ltb-n){display:flex!important;width:100%;margin-inline-start:0}
