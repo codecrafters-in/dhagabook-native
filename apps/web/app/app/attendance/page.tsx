@@ -80,40 +80,34 @@ function Faces({ tid, e, onClose }: { tid: string; e: TodayRow; onClose: () => v
 
 export default function Attendance() {
   const s = useSession(), [faces, setFaces] = useState<TodayRow | null>(null), [show, setShow] = useState("all");
-  const [month, setMonth] = useState(thisMonth()), [err, setErr] = useState<string>(), [info, setInfo] = useState<string>();
+  const [month, setMonth] = useState(thisMonth()), [err, setErr] = useState<string>();
   const { data: g, error, reload } = useLoad(() => hr.attendance(s.team.id, month), [s.team.id, month]);
   const board = useLoad(() => hr.board(s.team.id), [s.team.id]);
   const can = s.can("hr", "edit");
   const [pick, setPick] = useState<{ who: { id: string; name: string }; date: string; cur: string } | null>(null), [leaveFor, setLeaveFor] = useState<{ who: { id: string; name: string }; date: string } | null>(null);
   const setMark = async (id: string, date: string, mark: string) => { try { await hr.mark(s.team.id, { employeeId: id, date, mark: mark || null }); await reload(); await board.reload(); } catch (e) { setErr(errMsg(e)); } };
   const click = (e: { id: string; name: string }, d: number, cur: string) => setPick({ who: e, date: `${month}-${String(d).padStart(2, "0")}`, cur });
-  const markToday = async () => { const un = (board.data ?? []).filter((e) => !e.mark && e.status !== "leave"); if (un.length && !window.confirm(`Mark ${un.length} ${un.length === 1 ? "person" : "people"} present for today?\n\n${un.map((e) => e.name).join(", ")}\n\nYou can change any of them afterwards.`)) return; try { const r = await hr.markToday(s.team.id); setInfo(r.marked === 0 ? "Everyone is already marked for today. Tap a name below to change one." : `${r.marked} marked present.`); setMonth(thisMonth()); await reload(); } catch (e) { setErr(errMsg(e)); } };
   const today = todayIso(), dayNo = month === today.slice(0, 7) ? +today.slice(8, 10) : month > today.slice(0, 7) ? 0 : 99;
-  const setToday = async (id: string, mark: string) => { await setMark(id, today, mark); };
   const days = Array.from({ length: g?.days ?? 0 }, (_, i) => i + 1);
   return (
     <>
       <PageHead title="Attendance" sub={monthName(month)}>
         <MonthPick value={month} onChange={setMonth} />
-        {can && <Btn icon="check" onClick={() => void markToday()}>Mark today</Btn>}
       </PageHead>
-      <Err>{error ?? err}</Err>{info && <p className="ok" role="status">{info}</p>}
+      <Err>{error ?? err}</Err>
       {board.data && board.data.length > 0 && month === today.slice(0, 7) && (() => {
         const all = [...board.data].sort((a, b) => a.name.localeCompare(b.name)); // a fixed order: a row never jumps when you mark it
         const kind = (e: TodayRow) => (e.status === "leave" || e.mark === "L" ? "leave" : e.mark === "A" ? "absent" : e.status !== "not_in" || e.mark === "P" || e.mark === "H" ? "present" : "none");
         const n = (k: string) => all.filter((e) => kind(e) === k).length, rows = show === "all" ? all : all.filter((e) => kind(e) === show);
         const chip = (e: TodayRow): [string, "green" | "yellow" | "red" | "grey" | "blue"] => e.status === "on_break" ? ["On a break", "yellow"] : e.status === "working" ? ["Working", "green"] : e.status === "out" ? ["Done for today", "blue"] : e.status === "leave" ? ["On leave", "yellow"] : e.mark === "P" ? ["Present", "green"] : e.mark === "H" ? ["Half day", "yellow"] : e.mark === "A" ? ["Absent", "red"] : e.mark === "L" ? ["Leave", "yellow"] : e.mark === "W" ? ["Weekly off", "grey"] : ["Not marked", "grey"];
         return (
-          <Card title="Today" sub="Pick a person's status with one tap. The list keeps the same order, so you can go down it quickly.">
+          <Card title="Today" sub="Employees punch in and out from the attendance link, so this fills itself. To correct a day, tap it in the month table below.">
             <TabsBar value={show} onChange={setShow} items={[{ id: "all", label: `All ${all.length}` }, { id: "present", label: `Present ${n("present")}` }, { id: "absent", label: `Absent ${n("absent")}` }, { id: "leave", label: `Leave ${n("leave")}` }, { id: "none", label: `Not marked ${n("none")}` }]} />
             {rows.length === 0 ? <Empty>No one here.</Empty> : <ul className="att-today" aria-label="Today">
               {rows.map((e) => { const m = e.mark, c = chip(e); return (
                 <li key={e.id}>
                   <span className="att-who">{e.inPhotoId ? <button type="button" className="att-face" aria-label={`See ${e.name}'s photo`} onClick={() => setFaces(e)}><PunchImg tid={s.team.id} id={e.inPhotoId} alt="" /></button> : <span className="att-face none" aria-hidden="true">{e.name.slice(0, 1)}</span>}<span><b>{e.name}</b> <Chip tone={c[1]}>{c[0]}</Chip>
-                    <span className="sub" style={{ display: "block" }}>{e.inAt ? `In ${e.inAt}${e.outAt ? ` · Out ${e.outAt}` : ""} · Break ${e.breakMin > 0 ? hrs(e.breakMin) : e.fixedBreakMin > 0 ? `${hrs(e.fixedBreakMin)} fixed` : "none"}${e.status === "out" ? ` · Worked ${hrs(e.workedMin)}` : ""}` : m === "L" && e.status !== "leave" ? "Leave without a leave request: unpaid" : m ? "Marked by you" : e.hasLogin ? "Has not punched in" : ""}{e.shiftMin > 0 && e.inAt ? ` · Shift ${hrs(e.shiftMin)}` : ""}</span></span></span>
-                  <span className="att-btns" role="group" aria-label={`${e.name} today`}>
-                    {(["P", "A", "L"] as const).map((k) => <button key={k} type="button" className={`att-b ${k}${m === k ? " on" : ""}`} aria-pressed={m === k} disabled={!can} onClick={() => (k === "L" && m !== "L" ? setLeaveFor({ who: { id: e.id, name: e.name }, date: today }) : void setToday(e.id, m === k ? "" : k))}>{k === "P" ? "Present" : k === "A" ? "Absent" : "Leave"}</button>)}
-                  </span></li>); })}
+                    <span className="sub" style={{ display: "block" }}>{e.inAt ? `In ${e.inAt}${e.outAt ? ` · Out ${e.outAt}` : ""} · Break ${e.breakMin > 0 ? hrs(e.breakMin) : e.fixedBreakMin > 0 ? `${hrs(e.fixedBreakMin)} fixed` : "none"}${e.status === "out" ? ` · Worked ${hrs(e.workedMin)}` : ""}` : m === "L" && e.status !== "leave" ? "Leave without a leave request: unpaid" : m ? "Marked by you" : "Has not punched in yet"}{e.shiftMin > 0 && e.inAt ? ` · Shift ${hrs(e.shiftMin)}` : ""}</span></span></span></li>); })}
             </ul>}
           </Card>
         );
