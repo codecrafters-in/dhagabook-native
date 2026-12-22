@@ -27,7 +27,7 @@ export default function Order() {
   return (
     <>
       <PageHead title={p ? `${p.number} · ${p.item}` : "Production"} sub={p ? `Make ${p.qty} ${d!.unit}${p.dueDate ? ` · needed by ${dmy(p.dueDate)}` : ""}` : undefined} crumbs={[{ href: "/app/production-plan", label: "Production" }, { label: p?.number ?? "Order" }]} primary={primary}
-        more={can && p ? [...(p.status === "planned" ? [{ label: "Change", onClick: () => setEdit(true) }] : []), ...reopen, ...(p.status !== "cancelled" && p.status !== "done" ? [{ label: "Cancel order", danger: true, onClick: () => setDrop("cancel") }] : []), ...(s.can("production", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop("delete") }] : [])] : []} />
+        more={can && p ? [...(p.status === "planned" || (!p.outputVariantId && p.status === "in_progress") ? [{ label: "Change", onClick: () => setEdit(true) }] : []), ...reopen, ...(p.status !== "cancelled" && p.status !== "done" ? [{ label: "Cancel order", danger: true, onClick: () => setDrop("cancel") }] : []), ...(s.can("production", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop("delete") }] : [])] : []} />
       <Err>{error ?? err}</Err>
       {p && (
         <>
@@ -39,6 +39,7 @@ export default function Order() {
             <Kpi tone="blue" label="To make" value={`${p.qty} ${d!.unit}`} note={p.bom ? `from ${p.bom}` : "no bill of materials"} />
             {d!.canMake !== null && <Kpi tone={d!.canMake >= p.qty ? "green" : "red"} label="Can make now" value={d!.canMake} note={d!.canMake >= p.qty ? "Enough material" : `Short for ${p.qty - d!.canMake}`} />}
           </div>
+          {!p.outputVariantId && p.status !== "done" && p.status !== "cancelled" && can && <p className="warnbox" role="note">This order is not linked to a product in your stock, so stock will not go up when it is done. <button type="button" className="lnk" onClick={() => setEdit(true)}>Link a product</button></p>}
           {short.length > 0 && p.status === "planned" && <p className="warnbox" role="note">Not enough: {short.map((c) => `${c.name} (need ${c.need}, have ${c.have ?? 0})`).join(", ")}. Buy it or lower the quantity before you start.</p>}
           <Card title="Materials" sub={d!.started ? "These were taken out of stock when you started." : "What this order needs, and what you have in stock."}>
             {d!.components.length === 0 ? <Empty>{p.bom ? "This bill of materials has no components." : "No bill of materials, so no material is counted. Change the order to add one."}</Empty> : (

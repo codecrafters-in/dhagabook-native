@@ -29,7 +29,7 @@ export function OrderForm({ row, seed, onClose, onSaved }: { row?: PlanRow; seed
   };
   const save = async () => {
     const item = out.label || chosen?.name || "";
-    if (!item) return setErr("Choose what you are making.");
+    if (!out.id) return setErr("Choose the product from your stock, so its stock goes up when the order is done.");
     if (!(Number(qty) > 0)) return setErr("Enter how many to make.");
     setBusy(true); setErr(undefined);
     const b = { item, bomId: bomId || null, qty: Number(qty), dueDate: due || null, note, godownId: godown || null, outputVariantId: out.id || null };
@@ -38,7 +38,7 @@ export function OrderForm({ row, seed, onClose, onSaved }: { row?: PlanRow; seed
   return (
     <Modal title={row ? `Change ${row.number}` : "New production"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>{row ? "Save" : "Create"}</Btn></>}>
       <div className="stack" style={{ gap: 12 }}>
-        <VariantPick tid={s.team.id} label="What are you making?" value={out.id} current={out.label || "Search a product"} onChange={pick} />
+        <VariantPick tid={s.team.id} label="Product to make (from your stock)" value={out.id} current={out.label || "Search your product"} onChange={pick} />
         {(mine.length > 1 || (active.length > 0 && mine.length === 0)) && <Sel label="Bill of materials" value={bomId} onChange={(e) => useBom(e.target.value)}><option value="">Choose</option>{(mine.length > 1 ? mine : active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Sel>}
         {mine.length === 1 && chosen && <p className="sub" style={{ margin: 0 }}>Materials from <b>{chosen.name}</b> (makes {chosen.outputQty} {chosen.unit}).</p>}
         {out.id && active.length > 0 && mine.length === 0 && !bomId && <p className="sub" style={{ margin: 0 }}>This product has no bill of materials yet. Choose one above, or add it under Bill of materials, so the materials are counted.</p>}

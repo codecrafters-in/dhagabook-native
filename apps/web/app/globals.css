@@ -1857,3 +1857,7 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .dsel .pop.pop-up{bottom:calc(100% - 2px)!important}
 .ltb-n{font-size:14px;white-space:nowrap}
 .ltb-x:has(.ltb-n){display:flex!important;width:100%;margin-inline-start:0}
+/* A row that opens as a whole does not need underlined names: the whole row is the link */
+.tb tr.clk .lnk,.tb tr.rowlink .lnk,.tb tr.clk td.b a,.tb tr.rowlink td.b a,.tb tr.clk a.lnk{text-decoration:none!important}
+.tb tr.clk .lnk:hover,.tb tr.rowlink .lnk:hover,.tb tr.clk td.b a:hover,.tb tr.rowlink td.b a:hover{text-decoration:none!important}
+.tb tr.rowlink{cursor:pointer}.tb tr.rowlink:hover td{background:var(--th)}
