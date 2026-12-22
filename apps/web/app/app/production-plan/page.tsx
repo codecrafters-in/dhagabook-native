@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { type PlanRow, type PlanSuggestion } from "@dhagabook/shared";
 import { Btn, Card, Chip, Empty, Kpi, PageHead, TabsBar, Tbl, ListSkel, ListToolbar } from "../../components/ds";
 import { production } from "../../lib/ext-api";
@@ -19,7 +19,9 @@ export default function ProductionPlan() {
   const bomList = useLoad(() => production.boms(s.team.id), [s.team.id]);
   const unlinked = (bomList.data ?? []).filter((b) => b.active && !b.outputVariantId).length;
   const sug = useLoad(() => production.suggestions(s.team.id), [s.team.id]);
-  const [tab, setTab] = useState<Tab>("open"), [q, setQ] = useState(""), [seed, setSeed] = useState<PlanSuggestion | null>(null);
+  const [tab, setTab] = useState<Tab>("open"), [q, setQ] = useState(""), [seed, setSeed] = useState<PlanSuggestion | null>(null), [fromUrl, setFromUrl] = useState<{ variantId: string; item: string } | null>(null);
+  /** Arriving from a bill of materials (Start production, or just made): the form opens for that product. */
+  useEffect(() => { const q = new URLSearchParams(window.location.search), id = q.get("new"); if (id && s.can("production", "create")) { setFromUrl({ variantId: id, item: q.get("label") ?? "" }); setCreating(true); window.history.replaceState(null, "", "/app/production-plan"); } }, [s]);
   const { sel, toggle, all } = useSelection();
   const [creating, setCreating] = useState(false), [drop, setDrop] = useState<{ row: PlanRow; mode: "cancel" | "delete" } | null>(null), [msg, setMsg] = useState<string>();
   const setStatus = (r: PlanRow, status: string) => { setMsg(undefined); void production.setPlan(s.team.id, r.id, { status }).then(reload, (e) => setMsg(errMsg(e))); };
@@ -68,7 +70,7 @@ export default function ProductionPlan() {
       )}
       {drop && <ReasonDialog title={`${drop.mode === "cancel" ? "Cancel" : "Delete"} ${drop.row.number}`} action={drop.mode === "cancel" ? "Cancel plan" : "Delete"} text={`${drop.mode === "cancel" ? "The plan stays in the list as Cancelled." : "The plan is removed from the list."}${drop.row.stockPosted ? " Raw material used goes back to the godown and the finished goods come out again." : ""}`} onClose={() => setDrop(null)}
         onConfirm={async (reason) => { await (drop.mode === "cancel" ? production.cancelPlan(s.team.id, drop.row.id, reason) : production.deletePlan(s.team.id, drop.row.id, reason)); setDrop(null); void reload(); }} />}
-      {creating && <OrderForm seed={seed ? { variantId: seed.variantId, item: seed.item, bomId: seed.bomId, qty: seed.suggestQty } : undefined} onClose={() => { setCreating(false); setSeed(null); }} onSaved={(id) => { setCreating(false); setSeed(null); router.push(`/app/production-plan/${id}`); }} />}
+      {creating && <OrderForm seed={seed ? { variantId: seed.variantId, item: seed.item, bomId: seed.bomId, qty: seed.suggestQty } : fromUrl ?? undefined} onClose={() => { setCreating(false); setSeed(null); setFromUrl(null); }} onSaved={(id) => { setCreating(false); setSeed(null); setFromUrl(null); router.push(`/app/production-plan/${id}`); }} />}
     </>
   );
 }

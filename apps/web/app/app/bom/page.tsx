@@ -1,5 +1,6 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
 import type { BomRow } from "@dhagabook/shared";
 import { Btn, Card, Chip, Empty, Input, PageHead, TabsBar, Tbl, ListSkel, ListToolbar } from "../../components/ds";
 import { production } from "../../lib/ext-api";
@@ -14,7 +15,11 @@ export default function Bom() {
   const { data, error, reload } = useLoad(() => production.boms(s.team.id), [s.team.id]);
   const [tab, setTab] = useState<Tab>("active"), [q, setQ] = useState("");
   const { sel, toggle, all } = useSelection();
+  const router = useRouter();
   const [edit, setEdit] = useState<BomRow | "new" | null>(null), [drop, setDrop] = useState<BomRow | null>(null);
+  /** Coming from Production for a product that has no bill yet: the form opens for that product, and saving goes back to make the order. */
+  const [seed, setSeed] = useState<{ id: string; label: string; back: boolean } | null>(null);
+  useEffect(() => { const q = new URLSearchParams(window.location.search), id = q.get("new"); if (id && s.can("production", "create")) { setSeed({ id, label: q.get("label") ?? "", back: q.get("back") === "1" }); setEdit("new"); window.history.replaceState(null, "", "/app/bom"); } }, [s]);
   const shown = useMemo(() => (data ?? []).filter((r) => (tab === "all" || (tab === "active") === r.active) && (!q || r.name.toLowerCase().includes(q.toLowerCase()))), [data, tab, q]);
   return (
     <>
@@ -30,33 +35,34 @@ export default function Bom() {
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b"><OpenName open={s.can("production", "edit") ? () => setEdit(r) : null}>{r.name}</OpenName></td><td className="r">{r.outputQty} {r.unit}</td>
               <td>{r.lines.length === 0 ? "None" : r.lines.slice(0, 3).map((l) => l.component).join(", ") + (r.lines.length > 3 ? ` +${r.lines.length - 3}` : "")}</td>
               <td className="r">{rs(r.cost)}</td><td><Chip tone={r.active ? "green" : "grey"}>{r.active ? "Active" : "Inactive"}</Chip></td>
-              <td className="r">{s.can("production", "edit") && <RowMenu items={[{ label: "Edit", onClick: () => setEdit(r) }, { label: r.active ? "Make inactive" : "Make active", onClick: () => void production.setBom(s.team.id, r.id, { active: !r.active }).then(reload) }, ...(s.can("production", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop(r) }] : [])]} />}</td>
+              <td className="r">{s.can("production", "edit") && <RowMenu items={[{ label: "Edit", onClick: () => setEdit(r) }, ...(r.active && r.outputVariantId && s.can("production", "create") ? [{ label: "Start production", onClick: () => router.push(`/app/production-plan?new=${r.outputVariantId}&label=${encodeURIComponent(r.name)}`) }] : []), { label: r.active ? "Make inactive" : "Make active", onClick: () => void production.setBom(s.team.id, r.id, { active: !r.active }).then(reload) }, ...(s.can("production", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop(r) }] : [])]} />}</td>
             </tr>
           ))}
         </Tbl>
       )}
       {drop && <ReasonDialog title={`Delete ${drop.name}`} action="Delete" text="The bill of materials is removed. If a production plan uses it, make it inactive instead." onClose={() => setDrop(null)} onConfirm={async (reason) => { await production.deleteBom(s.team.id, drop.id, reason); setDrop(null); void reload(); }} />}
-      {edit && <BomForm row={edit === "new" ? undefined : edit} others={data ?? []} onSwitch={(b) => setEdit(b)} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}
+      {edit && <BomForm row={edit === "new" ? undefined : edit} seed={edit === "new" && seed ? seed : undefined} others={data ?? []} onSwitch={(b) => setEdit(b)} onClose={() => { setEdit(null); setSeed(null); }} onSaved={(b) => { const back = seed?.back; setEdit(null); setSeed(null); if (back) router.push(`/app/production-plan?new=${b.variantId}&label=${encodeURIComponent(b.label)}`); else void reload(); }} />}
     </>
   );
 }
 
-function BomForm({ row, others, onSwitch, onClose, onSaved }: { row?: BomRow; others: BomRow[]; onSwitch: (b: BomRow) => void; onClose: () => void; onSaved: () => void }) {
+function BomForm({ row, seed, others, onSwitch, onClose, onSaved }: { row?: BomRow; seed?: { id: string; label: string }; others: BomRow[]; onSwitch: (b: BomRow) => void; onClose: () => void; onSaved: (b: { variantId: string; label: string }) => void }) {
   const s = useSession();
-  const [f, setF] = useState({ name: row?.name ?? "", outputQty: String(row?.outputQty ?? 1), unit: row?.unit ?? "pcs", note: row?.note ?? "" });
+  const [f, setF] = useState({ name: row?.name ?? seed?.label ?? "", outputQty: String(row?.outputQty ?? 1), unit: row?.unit ?? "pcs", note: row?.note ?? "" });
   const [lines, setLines] = useState<Line[]>(row?.lines.map((l) => ({ component: l.component, qty: String(l.qty), unit: l.unit, rate: String(l.rate), variantId: l.variantId ?? "", label: "" })) ?? [{ component: "", qty: "", unit: "m", rate: "", variantId: "", label: "" }]);
-  const [out, setOut] = useState({ id: row?.outputVariantId ?? "", label: "" });
+  const [out, setOut] = useState({ id: row?.outputVariantId ?? seed?.id ?? "", label: seed?.label ?? "" });
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const set = (i: number, k: keyof Line, v: string) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   const link = (i: number, id: string, label: string) => setLines(lines.map((l, j) => (j === i ? { ...l, variantId: id, label, component: l.component || label } : l)));
   const save = async () => {
+    if (!out.id) return setErr("Choose the finished product first. A bill of materials is always made for one product.");
     setBusy(true); setErr(undefined);
     const b = { name: f.name, outputQty: Number(f.outputQty), unit: f.unit, note: f.note, lines: lines.filter((l) => l.component.trim()).map((l) => ({ component: l.component, qty: Number(l.qty), unit: l.unit, rate: Number(l.rate) || 0, variantId: l.variantId || null })), outputVariantId: out.id || null };
-    try { if (row) await production.setBom(s.team.id, row.id, b); else await production.addBom(s.team.id, b); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+    try { if (row) await production.setBom(s.team.id, row.id, b); else await production.addBom(s.team.id, b); onSaved({ variantId: out.id, label: out.label || f.name }); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
     <Modal wide title={row ? `Edit ${row.name}` : "New bill of materials"} onClose={onClose} footer={<>{err && <span className="err" role="alert" style={{ marginRight: "auto", textAlign: "left" }}>{err}</span>}<Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
-      <VariantPick tid={s.team.id} label="Finished product" value={out.id} current={out.label || f.name || "Linked item"} onChange={(id, label) => { setOut({ id, label }); setF((x) => ({ ...x, name: !x.name || x.name === out.label ? label || x.name : x.name })); }} />
+      <VariantPick tid={s.team.id} label="Finished product (the product this makes)" required value={out.id} current={out.label || f.name || "Linked item"} onChange={(id, label) => { setOut({ id, label }); setF((x) => ({ ...x, name: !x.name || x.name === out.label ? label || x.name : x.name })); }} />
       <Suggest label="This product already has a bill of materials, open it instead:" options={others.filter((o) => !!out.id && o.outputVariantId === out.id && o.id !== row?.id).map((o) => ({ text: o.name, onUse: () => onSwitch(o) }))} />
       <div className="fgrid c3">
         <Input label="Item name" value={f.name} maxLength={120} onChange={(e) => setF({ ...f, name: e.target.value })} />
