@@ -35,13 +35,13 @@ export default function Bom() {
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td><td className="b"><OpenName open={s.can("production", "edit") ? () => setEdit(r) : null}>{r.name}</OpenName></td><td className="r">{r.outputQty} {r.unit}</td>
               <td>{r.lines.length === 0 ? "None" : r.lines.slice(0, 3).map((l) => l.component).join(", ") + (r.lines.length > 3 ? ` +${r.lines.length - 3}` : "")}</td>
               <td className="r">{rs(r.cost)}</td><td><Chip tone={r.active ? "green" : "grey"}>{r.active ? "Active" : "Inactive"}</Chip></td>
-              <td className="r">{s.can("production", "edit") && <RowMenu items={[{ label: "Edit", onClick: () => setEdit(r) }, ...(r.active && r.outputVariantId && s.can("production", "create") ? [{ label: "Start production", onClick: () => router.push(`/app/production-plan?new=${r.outputVariantId}&label=${encodeURIComponent(r.name)}`) }] : []), { label: r.active ? "Make inactive" : "Make active", onClick: () => void production.setBom(s.team.id, r.id, { active: !r.active }).then(reload) }, ...(s.can("production", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop(r) }] : [])]} />}</td>
+              <td className="r">{s.can("production", "edit") && <RowMenu items={[{ label: "Edit", onClick: () => setEdit(r) }, ...(r.active && r.outputVariantId && s.can("production", "create") ? [{ label: "Start production", onClick: () => router.push(`/app/production-plan/new?variant=${r.outputVariantId}&label=${encodeURIComponent(r.name)}`) }] : []), { label: r.active ? "Make inactive" : "Make active", onClick: () => void production.setBom(s.team.id, r.id, { active: !r.active }).then(reload) }, ...(s.can("production", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop(r) }] : [])]} />}</td>
             </tr>
           ))}
         </Tbl>
       )}
       {drop && <ReasonDialog title={`Delete ${drop.name}`} action="Delete" text="The bill of materials is removed. If a production plan uses it, make it inactive instead." onClose={() => setDrop(null)} onConfirm={async (reason) => { await production.deleteBom(s.team.id, drop.id, reason); setDrop(null); void reload(); }} />}
-      {edit && <BomForm row={edit === "new" ? undefined : edit} seed={edit === "new" && seed ? seed : undefined} others={data ?? []} onSwitch={(b) => setEdit(b)} onClose={() => { setEdit(null); setSeed(null); }} onSaved={(b) => { const back = seed?.back; setEdit(null); setSeed(null); if (back) router.push(`/app/production-plan?new=${b.variantId}&label=${encodeURIComponent(b.label)}`); else void reload(); }} />}
+      {edit && <BomForm row={edit === "new" ? undefined : edit} seed={edit === "new" && seed ? seed : undefined} others={data ?? []} onSwitch={(b) => setEdit(b)} onClose={() => { setEdit(null); setSeed(null); }} onSaved={(b) => { const back = seed?.back; setEdit(null); setSeed(null); if (back) router.push(`/app/production-plan/new?variant=${b.variantId}&label=${encodeURIComponent(b.label)}`); else void reload(); }} />}
     </>
   );
 }
