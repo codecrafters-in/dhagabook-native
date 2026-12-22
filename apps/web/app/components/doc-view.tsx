@@ -4,6 +4,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { DOC_TEMPLATE, fillDocTemplateVars, fillTemplate, templateVarProblems, GST_STATES, paperOf, paperRows, r2, splitAmount, whatsappLink, whatsappNumber, type WhatsappTemplate, type Company, type DocKind, type EWayBillRow, type Prefs, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, audit, sales, settings, whatsapp } from "../lib/api";
+import { OrderStock } from "./order-stock";
 import { Btn, Card, Chip, LinkBtn, PageHead, Sel, Input, Area, Ico, SkelBlock } from "./ds";
 import { CancelDialog } from "./cancel-dialog";
 import { QuickPay } from "./quick-pay";
@@ -311,6 +312,7 @@ function Inner({ kind }: { kind: DocKind }) {
               <div className="tr"><span>GST bill (with tax)</span><strong data-testid="gst-bill">{rs2(gstBill)}</strong></div>
               <div className="tr"><span>CH bill (no tax)</span><strong data-testid="ch-bill">{rs2(sp.ch)}</strong></div>
               <p className="hint" style={{ margin: 0 }}>Making the invoice creates the GST invoice and its CH bill together. Each can be paid on its own.</p></div></Card>); })() : null}
+          {d.kind === "order" && d.status === "confirmed" && <OrderStock tid={s.team.id} orderId={d.id} canMake={s.can("production", "create")} />}
           {(live || pair || error) && <Card title="Next steps">
             <div className="stack" style={{ gap: 10 }}>
               {d.kind === "invoice" && live && d.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(d)}>Receive payment</Btn>}

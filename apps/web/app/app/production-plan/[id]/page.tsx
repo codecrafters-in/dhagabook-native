@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { Btn, Card, Chip, Empty, Kpi, PageHead, Tbl } from "../../../components/ds";
@@ -36,6 +37,7 @@ export default function Order() {
           </div>
           <div className="kpis">
             <Kpi tone={p.status === "cancelled" ? "orange" : TONE[p.status]} label="Status" value={LABEL[p.status]} note={p.status === "planned" ? "Not started" : p.status === "in_progress" ? "Material is out of stock" : p.status === "done" ? "Stock updated" : ""} />
+            {p.salesOrderId && <Kpi tone="purple" label="For sales order" value={<Link href={`/app/sales-orders/${p.salesOrderId}`} className="lnk">{p.orderNumber}</Link>} note={p.customer} />}
             <Kpi tone="blue" label="To make" value={`${p.qty} ${d!.unit}`} note={p.bom ? `from ${p.bom}` : "no bill of materials"} />
             {d!.canMake !== null && <Kpi tone={d!.canMake >= p.qty ? "green" : "red"} label="Can make now" value={d!.canMake} note={d!.canMake >= p.qty ? "Enough material" : `Short for ${p.qty - d!.canMake}`} />}
           </div>
@@ -49,6 +51,7 @@ export default function Order() {
               </Tbl>
             )}
           </Card>
+          {p.status === "done" && p.salesOrderId && <p className="okbox" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "0 0 12px" }}>Ready. {p.item} is in stock now. <Link href={`/app/sales-orders/${p.salesOrderId}`} className="lnk">Open {p.orderNumber} to invoice and deliver</Link>.</p>}
           <Card title="What happens">
             <p style={{ margin: 0 }}><b>Start making</b> takes the materials out of stock. <b>Mark done</b> adds {p.qty} {d!.unit} of {p.item} to stock{d!.godown ? ` in ${d!.godown}` : ""}. Going back puts everything as it was.</p>
             {p.note && <p className="sub" style={{ margin: "8px 0 0" }}>{p.note}</p>}

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
-import { roundQty, type Itc04Row, type BomRow, type JobWorkRow, type PlanDetail, type PlanRow, type PlanSuggestion } from "@dhagabook/shared";
+import { roundQty, type Itc04Row, type BomRow, type JobWorkRow, type OrderStock, type PlanDetail, type PlanRow, type PlanSuggestion } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { AuditService } from "../audit/audit.service";
 import { StockService } from "../stock/stock.service";
@@ -190,8 +190,9 @@ export class ProductionService {
   // ---------- production plans ----------
   plans(): Promise<PlanRow[]> {
     return this.db.q<PlanRow>(`SELECT p.id, p.number, p.item, p.bom_id AS "bomId", coalesce(b.name, '') AS bom, p.qty::float8 AS qty, to_char(p.start_date, 'YYYY-MM-DD') AS "startDate", to_char(p.due_date, 'YYYY-MM-DD') AS "dueDate", p.status, p.note,
-        p.godown_id AS "godownId", p.output_variant_id AS "outputVariantId", p.stock_doc_id IS NOT NULL AS "stockPosted", p.cancel_reason AS "cancelReason"
-      FROM production_plans p LEFT JOIN boms b ON b.id = p.bom_id ORDER BY p.created_at DESC, p.id DESC LIMIT 500`);
+        p.godown_id AS "godownId", p.output_variant_id AS "outputVariantId", p.stock_doc_id IS NOT NULL AS "stockPosted", p.cancel_reason AS "cancelReason",
+        p.sales_order_id AS "salesOrderId", coalesce(so.number, '') AS "orderNumber", coalesce(pt.name, '') AS customer
+      FROM production_plans p LEFT JOIN boms b ON b.id = p.bom_id LEFT JOIN sales_docs so ON so.id = p.sales_order_id LEFT JOIN parties pt ON pt.id = so.party_id ORDER BY p.created_at DESC, p.id DESC LIMIT 500`);
   }
   /** One order with its materials: for this quantity, what each component needs and what stock holds (before the order starts; once it has started the material is already out of stock). */
   async planDetail(id: string): Promise<PlanDetail> {
@@ -236,9 +237,41 @@ export class ProductionService {
     }
     return out.sort((a, b) => Number(b.reason === "out") - Number(a.reason === "out") || a.item.localeCompare(b.item));
   }
+  /** A sales order's items against stock: what is still to be sent, what stock holds (after other open orders), what is short, and what is already being made. */
+  async orderStock(orderId: string): Promise<OrderStock> {
+    const o = await this.db.one<{ number: string; kind: string }>("SELECT number, kind FROM sales_docs WHERE id = $1", [orderId]);
+    if (!o || o.kind !== "order") throw new BadRequestException("Unknown sales order");
+    const lines = await this.db.q<{ variantId: string; label: string; pending: number }>(`SELECT l.variant_id AS "variantId", coalesce(${VARIANT("l.variant_id")}, '') AS label,
+        (sum(l.qty) - coalesce((SELECT sum(il.qty) FROM sales_lines il JOIN sales_docs i ON i.id = il.doc_id WHERE i.parent_id = $1 AND i.kind = 'invoice' AND i.status <> 'cancelled' AND il.variant_id = l.variant_id), 0))::float8 AS pending
+      FROM sales_lines l WHERE l.doc_id = $1 AND l.variant_id IS NOT NULL GROUP BY l.variant_id ORDER BY min(l.sort)`, [orderId]);
+    const ids = lines.map((l) => l.variantId);
+    const q = async (sql: string, args: unknown[]) => new Map((await this.db.q<{ v: string; n: number }>(sql, args)).map((x) => [x.v, x.n]));
+    const have = ids.length ? await q("SELECT variant_id AS v, sum(qty)::float8 AS n FROM stock_levels WHERE variant_id = ANY($1::uuid[]) GROUP BY variant_id", [ids]) : new Map<string, number>();
+    const others = ids.length ? await q(`SELECT l.variant_id AS v, sum(l.qty - coalesce((SELECT sum(il.qty) FROM sales_lines il JOIN sales_docs i ON i.id = il.doc_id WHERE i.parent_id = x.id AND i.kind = 'invoice' AND i.status <> 'cancelled' AND il.variant_id = l.variant_id), 0))::float8 AS n
+      FROM sales_lines l JOIN sales_docs x ON x.id = l.doc_id WHERE x.kind = 'order' AND x.status = 'confirmed' AND x.id <> $2 AND l.variant_id = ANY($1::uuid[]) GROUP BY l.variant_id`, [ids, orderId]) : new Map<string, number>();
+    const plans = await this.db.q<{ id: string; number: string; status: string; qty: number; v: string | null }>("SELECT id, number, status, qty::float8 AS qty, output_variant_id AS v FROM production_plans WHERE sales_order_id = $1 AND status <> 'cancelled' ORDER BY created_at", [orderId]);
+    const boms = new Set((ids.length ? await this.db.q<{ v: string }>("SELECT DISTINCT output_variant_id AS v FROM boms WHERE active AND output_variant_id = ANY($1::uuid[])", [ids]) : []).map((x) => x.v));
+    return { number: o.number, lines: lines.filter((l) => l.pending > 0).map((l) => {
+      const inStock = Math.max(0, have.get(l.variantId) ?? 0), free = Math.max(0, inStock - Math.max(0, others.get(l.variantId) ?? 0));
+      const mine = plans.filter((p) => p.v === l.variantId), open = mine.filter((p) => p.status === "planned" || p.status === "in_progress").reduce((s, p) => s + p.qty, 0);
+      const short = Math.max(0, roundQty(l.pending - free));
+      return { variantId: l.variantId, label: l.label, pending: l.pending, inStock, short, inProduction: roundQty(open), toMake: Math.max(0, roundQty(short - open)), hasBom: boms.has(l.variantId), plans: mine.map((p) => ({ id: p.id, number: p.number, status: p.status, qty: p.qty })) };
+    }) };
+  }
+  /** Start a production order for every item of a sales order that is short and not already being made. */
+  async makeForOrder(teamId: string, userId: string, orderId: string): Promise<string[]> {
+    const st = await this.orderStock(orderId), made: string[] = [];
+    for (const l of st.lines.filter((x) => x.toMake > 0)) {
+      const bom = await this.db.one<{ id: string }>("SELECT id FROM boms WHERE active AND output_variant_id = $1 ORDER BY created_at DESC LIMIT 1", [l.variantId]);
+      made.push(await this.createPlan(teamId, userId, { item: l.label, bomId: bom?.id ?? null, qty: l.toMake, outputVariantId: l.variantId, salesOrderId: orderId, note: `For sales order ${st.number}` } as Parameters<ProductionService["createPlan"]>[2] & { item: string; qty: number; note: string; salesOrderId: string }));
+    }
+    if (!made.length) throw new ConflictException("Nothing is short on this order, or it is already being made.");
+    return made;
+  }
   private async bom(id: string | null | undefined) { if (id && !(await this.db.one("SELECT 1 FROM boms WHERE id = $1", [id]))) throw new BadRequestException("Unknown bill of materials"); }
   private dates(s: string | null | undefined, d: string | null | undefined) { if (s && d && d < s) throw new BadRequestException("The due date is before the start date"); }
-  async createPlan(teamId: string, userId: string, b: { bomId?: string | null; status?: string; startDate?: string | null; dueDate?: string | null; godownId?: string | null; outputVariantId?: string | null }) {
+  async createPlan(teamId: string, userId: string, b: { bomId?: string | null; status?: string; startDate?: string | null; dueDate?: string | null; godownId?: string | null; outputVariantId?: string | null; salesOrderId?: string | null }) {
+    if (b.salesOrderId && !(await this.db.one("SELECT 1 FROM sales_docs WHERE id = $1 AND kind = 'order' AND status = 'confirmed'", [b.salesOrderId]))) throw new BadRequestException("Unknown or closed sales order");
     if (b.status === "cancelled") throw new BadRequestException("A new plan cannot start as cancelled. Make it, then cancel it from the list and say why.");
     await this.bom(b.bomId); await this.variant(b.outputVariantId); await this.godown(b.godownId); this.dates(b.startDate, b.dueDate);
     const id = await insertRow(this.db, "production_plans", teamId, { ...b, status: b.status === "done" ? "planned" : b.status, number: await nextNumber(this.db, "production_plans", "PP", teamId), createdBy: userId });
