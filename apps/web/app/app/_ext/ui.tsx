@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { ApiError } from "../../lib/api";
 import { downloadCsv } from "../../lib/csv";
 import { todayIso } from "../../lib/dates";
-import { Btn, Ico, Input, Sel, menuPlace, registerPageExport, usePop } from "../../components/ds";
+import { Btn, Ico, Input, menuPlace, registerPageExport, usePop } from "../../components/ds";
+import { Pick } from "../../components/acct-ui";
 
 export const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -136,23 +137,13 @@ export function useGodowns(tid: string) {
 }
 
 /** Search the catalogue and pick one item (a size and colour of a product). `current` is the label to show for an already chosen id. */
-export function VariantPick({ tid, label, value, current, onChange }: { tid: string; label: string; value: string; current?: string; onChange: (id: string, label: string, unit?: string) => void }) {
-  const [q, setQ] = useState(""), [hits, setHits] = useState<{ variantId: string; label: string; unit?: string }[]>([]);
-  useEffect(() => {
-    if (q.trim().length < 2) { setHits([]); return; }
-    const ac = new AbortController();
-    const t = setTimeout(() => { void stock.variants(tid, q.trim(), undefined, ac.signal).then(setHits, () => undefined); }, 250);
-    return () => { clearTimeout(t); ac.abort(); };
-  }, [q, tid]);
+export function VariantPick({ tid, label, value, current, onChange, required }: { tid: string; label: string; value: string; current?: string; onChange: (id: string, label: string, unit?: string) => void; required?: boolean }) {
+  type Hit = { variantId: string; label: string; unit?: string };
+  // One search box: type a design, colour or size and pick from the list. A chosen item can be taken off again unless one is required.
   return (
-    <div className="stack" style={{ gap: 6 }}>
-      <Input label={`${label} (search)`} value={q} placeholder={value ? `Now: ${current ?? "chosen"}` : "Type a design or size"} onChange={(e) => setQ(e.target.value)} />
-      <Sel label={label} value={value} onChange={(e) => onChange(e.target.value, hits.find((h) => h.variantId === e.target.value)?.label ?? "", hits.find((h) => h.variantId === e.target.value)?.unit)}>
-        <option value="">None (not linked to stock)</option>
-        {value && !hits.some((h) => h.variantId === value) && <option value={value}>{current || "Chosen item"}</option>}
-        {hits.map((h) => <option key={h.variantId} value={h.variantId}>{h.label}</option>)}
-      </Sel>
-    </div>
+    <Pick<Hit> key={value || "none"} label={label} value={value ? current ?? "" : ""} placeholder="Type a design, colour or size" load={(t, sig) => stock.variants(tid, t.trim(), undefined, sig)} text={(h) => h.label}
+      onPick={(h) => onChange(h.variantId, h.label, h.unit)}
+      hint={value && !required ? <button type="button" className="lnk" onClick={() => onChange("", "")}>Remove the link to stock</button> : value ? "Linked to your stock" : undefined} />
   );
 }
 
