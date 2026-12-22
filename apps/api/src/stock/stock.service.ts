@@ -288,7 +288,7 @@ export class StockService {
       `SELECT v.id AS "variantId", v.sku, p.name || coalesce(', ' || c.name, '') || ' ' || s.name AS label,
               coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = v.id AND ($2::uuid IS NULL OR l.godown_id = $2)), 0)::float8 AS qty, coalesce(${UNIT_SQL}, '') AS unit
        FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN units u ON u.id = p.unit_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id
-       WHERE NOT v.archived AND ($4::uuid IS NULL OR v.id = $4) AND ($1 = '' OR v.sku ILIKE $3 OR p.name ILIKE $3 OR p.design_no ILIKE $3 OR v.ean13 = $1) ORDER BY p.name, c.name NULLS LAST, s.sort LIMIT 12`, [q.trim(), godownId ?? null, like(q.trim()), variantId ?? null]);
+       WHERE NOT v.archived AND ($4::uuid IS NULL OR v.id = $4) AND ($1 = '' OR v.sku ILIKE $3 OR p.name ILIKE $3 OR p.design_no ILIKE $3 OR v.ean13 = $1) ORDER BY p.name, c.name NULLS LAST, s.sort LIMIT 100`, [q.trim(), godownId ?? null, like(q.trim()), variantId ?? null]);
   }
 
   // ---- transfers ----
