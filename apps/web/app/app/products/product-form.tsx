@@ -342,6 +342,8 @@ function OpeningGrid({ colours, widths, vals, setVals, godowns, godown, setGodow
 /** Add stock to every color and width in one go: type each number in the grid, or give one number and press Fill all. One stock entry is made. */
 function BulkStock({ focusId, tid, p, shown, widths, colours, godowns, short, unitName, onClose, onDone }: { focusId: string | null; tid: string; p: ProductDetail; shown: VariantInfo[]; widths: [string, string][]; colours: [string, { name: string; hex: string | null }][]; godowns: MasterItem[]; short: string; unitName: string; onClose: () => void; onDone: () => void }) {
   const [vals, setVals] = useState<Record<string, string>>({}), [all, setAll] = useState(""), [g, setG] = useState(godowns[0]?.id ?? ""), [newG, setNewG] = useState("Main godown");
+  const [mode, setMode] = useState<"add" | "remove">("add"), [why, setWhy] = useState("Counting correction");
+  const rm = mode === "remove";
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const cellOf = (c: string, w: string) => shown.find((v) => (v.colourId ?? "") === c && v.sizeId === w);
   const n = (id: string) => roundQty(Number(vals[id]) || 0);
@@ -350,35 +352,38 @@ function BulkStock({ focusId, tid, p, shown, widths, colours, godowns, short, un
   const fillRow = (c: string) => { const q = qtyDigits(all); if (!(Number(q) > 0)) return setErr("Type the number to fill first."); setErr(undefined); setVals((o) => ({ ...o, ...Object.fromEntries(shown.filter((v) => (v.colourId ?? "") === c).map((v) => [v.id, q])) })); };
   const save = async () => {
     const lines = shown.filter((v) => n(v.id) > 0).map((v) => ({ variantId: v.id, qty: n(v.id) }));
-    if (!lines.length) return setErr("Type the stock for at least one color and width.");
+    if (!lines.length) return setErr(rm ? "Type how much to remove from at least one color and width." : "Type the stock for at least one color and width.");
+    if (rm) { const over = shown.find((v) => n(v.id) > Math.max(0, v.stock)); if (over) return setErr(`Only ${qtyText(Math.max(0, over.stock), short)} of ${[over.colour, over.size].filter((x) => x && !isStd(x)).join(" ") || p.name} is in stock, so you cannot remove ${qtyText(n(over.id), short)}.`); }
     setBusy(true); setErr(undefined);
     try {
       let gid = g;
       if (!gid) gid = (await settings.addMaster(tid, "godowns", { name: newG.trim() || "Main godown" })).id;
-      await stock.post(tid, "adjust", { godownId: gid, reason: "Opening stock", note: `Stock added for ${p.name}`, lines });
+      await stock.post(tid, "adjust", rm ? { godownId: gid, reason: why, note: `Stock removed from ${p.name}`, lines: lines.map((l) => ({ ...l, qty: -l.qty })) } : { godownId: gid, reason: "Opening stock", note: `Stock added for ${p.name}`, lines });
       onDone();
     } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not add the stock."); setBusy(false); }
   };
   return (
-    <Modal title={`Add stock, ${p.name}`} width={760} onClose={onClose} foot={<><span className="muted" style={{ marginInlineEnd: "auto", alignSelf: "center" }}>{filled ? `${total.toLocaleString("en-IN")} ${short === "m" ? "m" : unitName} across ${filled}` : "Nothing typed yet"}</span><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} disabled={!filled} onClick={() => void save()}>Add stock</Btn></>}>
+    <Modal title={`${rm ? "Remove" : "Add"} stock, ${p.name}`} width={760} onClose={onClose} foot={<><span className="muted" style={{ marginInlineEnd: "auto", alignSelf: "center" }}>{filled ? `${rm ? "Remove " : ""}${total.toLocaleString("en-IN")} ${short === "m" ? "m" : unitName} across ${filled}` : "Nothing typed yet"}</span><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn kind={rm ? "danger" : undefined} busy={busy} disabled={!filled} onClick={() => void save()}>{rm ? "Remove stock" : "Add stock"}</Btn></>}>
+      <TabsBar value={mode} onChange={(v) => { setMode(v as "add" | "remove"); setVals({}); setErr(undefined); }} items={[{ id: "add", label: "Add stock" }, { id: "remove", label: "Remove stock" }]} />
       <div className="bs-fill">
         <Input label={`Same number for every color and width (${unitName})`} inputMode="decimal" value={all} placeholder="For example 50" onChange={(e) => setAll(qtyDigits(e.target.value))} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); fillAll(); } }} />
         <Btn kind="soft" onClick={fillAll}>Fill all</Btn>
         <Btn kind="secondary" onClick={() => { setVals({}); setErr(undefined); }}>Clear</Btn>
       </div>
+      {rm && <DropSel label="Why is it removed?" value={why} onChange={setWhy} options={["Counting correction", "Damage", "Sample given", "Other"].map((x) => ({ id: x, label: x }))} />}
       {godowns.length > 1 && <DropSel label="Godown" value={g} onChange={setG} options={godowns.map((x) => ({ id: x.id, label: x.name }))} />}
       {godowns.length === 0 && <Input label="Godown (first time)" value={newG} maxLength={60} onChange={(e) => setNewG(e.target.value)} />}
       <div className="bs-wrap"><table className="tb bs-tb">
-        <thead><tr><th>Color</th>{widths.map(([w, label]) => <th key={w} className="r">{isStd(label) && widths.length === 1 ? "Stock to add" : label}</th>)}<th className="r"><span className="sr">Fill row</span></th></tr></thead>
+        <thead><tr><th>Color</th>{widths.map(([w, label]) => <th key={w} className="r">{isStd(label) && widths.length === 1 ? (rm ? "Stock to remove" : "Stock to add") : label}</th>)}<th className="r"><span className="sr">Fill row</span></th></tr></thead>
         <tbody>{colours.map(([c, info]) => (
           <tr key={c}>
             <td><span className="cellp"><Swatch hex={info.hex ?? "#DCE8E1"} size={28} /><b>{info.name}</b></span></td>
-            {widths.map(([w, label]) => { const v = cellOf(c, w); return <td key={w} className="r">{v ? <input className="bs-in" autoFocus={v.id === focusId} onFocus={(e) => e.currentTarget.select()} inputMode="decimal" aria-label={`${info.name} ${label} stock to add`} placeholder="0" value={vals[v.id] ?? ""} onChange={(e) => setVals((o) => ({ ...o, [v.id]: qtyDigits(e.target.value) }))} /> : "–"}</td>; })}
+            {widths.map(([w, label]) => { const v = cellOf(c, w); return <td key={w} className="r">{v ? <input className="bs-in" autoFocus={v.id === focusId} onFocus={(e) => e.currentTarget.select()} inputMode="decimal" aria-label={`${info.name} ${label} stock to ${rm ? "remove" : "add"}`} placeholder={rm ? `of ${qtyText(Math.max(0, v.stock), short)}` : "0"} value={vals[v.id] ?? ""} onChange={(e) => setVals((o) => ({ ...o, [v.id]: qtyDigits(e.target.value) }))} /> : "–"}</td>; })}
             <td className="r"><button type="button" className="lnk" onClick={() => fillRow(c)} aria-label={`Fill ${info.name} with the number above`}>Fill row</button></td>
           </tr>))}
         </tbody>
       </table></div>
-      <p className="sub" style={{ margin: 0 }}>Leave a box empty to add nothing there. The numbers are added to the stock you already have.</p>
+      <p className="sub" style={{ margin: 0 }}>Leave a box empty to add nothing there. {rm ? "The numbers are taken off the stock you have. You cannot remove more than is in stock." : "The numbers are added to the stock you already have."}</p>
       {err && <p className="err" role="alert">{err}</p>}
     </Modal>
   );
