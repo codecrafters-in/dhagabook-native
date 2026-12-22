@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
-import { roundQty, type Itc04Row, type BomRow, type JobWorkRow, type PlanRow, type PlanSuggestion } from "@dhagabook/shared";
+import { roundQty, type Itc04Row, type BomRow, type JobWorkRow, type PlanDetail, type PlanRow, type PlanSuggestion } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { AuditService } from "../audit/audit.service";
 import { StockService } from "../stock/stock.service";
@@ -192,6 +192,21 @@ export class ProductionService {
     return this.db.q<PlanRow>(`SELECT p.id, p.number, p.item, p.bom_id AS "bomId", coalesce(b.name, '') AS bom, p.qty::float8 AS qty, to_char(p.start_date, 'YYYY-MM-DD') AS "startDate", to_char(p.due_date, 'YYYY-MM-DD') AS "dueDate", p.status, p.note,
         p.godown_id AS "godownId", p.output_variant_id AS "outputVariantId", p.stock_doc_id IS NOT NULL AS "stockPosted", p.cancel_reason AS "cancelReason"
       FROM production_plans p LEFT JOIN boms b ON b.id = p.bom_id ORDER BY p.created_at DESC, p.id DESC LIMIT 500`);
+  }
+  /** One order with its materials: for this quantity, what each component needs and what stock holds (before the order starts; once it has started the material is already out of stock). */
+  async planDetail(id: string): Promise<PlanDetail> {
+    const plan = (await this.plans()).find((x) => x.id === id);
+    if (!plan) throw new BadRequestException("Unknown production plan");
+    const p = await this.plan(id), bom = await this.bomOf(p.bom_id);
+    const unit = bom ? (await this.db.one<{ unit: string }>("SELECT unit FROM boms WHERE id = $1", [p.bom_id]))?.unit ?? "pcs" : "pcs";
+    const lines = bom ? (await this.db.one<{ lines: { component: string; qty: number; unit: string; variantId?: string | null }[] }>("SELECT lines FROM boms WHERE id = $1", [p.bom_id]))?.lines ?? [] : [];
+    const ids = lines.map((l) => l.variantId).filter((x): x is string => !!x);
+    const have = new Map((ids.length ? await this.db.q<{ id: string; n: number }>("SELECT variant_id AS id, sum(qty)::float8 AS n FROM stock_levels WHERE variant_id = ANY($1::uuid[]) GROUP BY variant_id", [ids]) : []).map((x) => [x.id, x.n]));
+    const started = !!p.issue || !!p.doc, per = bom && bom.output_qty > 0 ? bom.output_qty : 1;
+    const components = lines.map((l) => { const need = units((l.qty * p.qty) / per), h = l.variantId ? have.get(l.variantId) ?? 0 : null; return { name: l.component, unit: l.unit, need, have: h, short: !started && h !== null && h < need, per: l.qty / per }; });
+    const tracked = components.filter((c) => c.have !== null && c.per > 0);
+    const godown = p.godown_id ? (await this.db.one<{ name: string }>("SELECT name FROM godowns WHERE id = $1", [p.godown_id]))?.name ?? "" : "";
+    return { plan, unit, makesPer: per, started, godown, components: components.map(({ per: _p, ...c }) => c), canMake: tracked.length && !started ? Math.floor(roundQty(Math.min(...tracked.map((c) => (c.have as number) / c.per)))) : null };
   }
   /**
    * Like a reorder rule: every active bill of materials whose finished product is out of stock, or below its alert level, and not already

@@ -32,6 +32,7 @@ export class ProductionController {
 
   @TenantResource() @Can("production", "view") @Get("production-suggestions") suggestions() { return this.s.suggestions(); }
   @TenantResource() @Can("production", "view") @Get("production-plans") plans() { return this.s.plans(); }
+  @TenantResource() @Can("production", "view") @Get("production-plans/:planId") async plan(@Param("planId", uuid) id: string) { await must(this.db, "production_plans", id); return this.s.planDetail(id); }
   @TenantResource() @Can("production", "create") @Post("production-plans") async addPlan(@Req() r: AuthedRequest, @Body() b: unknown) { return { id: await this.s.createPlan(...who(r), parse(PlanSchema, b)) }; }
   @TenantResource() @Can("production", "edit") @Patch("production-plans/:planId") async setPlan(@Req() r: AuthedRequest, @Param("planId", uuid) id: string, @Body() b: unknown) { await must(this.db, "production_plans", id); await this.s.updatePlan(...who(r), id, parse(PlanUpdateSchema, b)); return { id }; }
   @TenantResource() @Can("production", "edit") @Post("production-plans/:planId/cancel") @HttpCode(200) async cancelPlan(@Req() r: AuthedRequest, @Param("planId", uuid) id: string, @Body() b: unknown) { await must(this.db, "production_plans", id); await this.s.cancelPlan(...who(r), id, parse(ProductionCancelSchema, b).reason); return { id }; }
