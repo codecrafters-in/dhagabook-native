@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable } from "@nestjs/common";
-import { SHOP_PASS_OVER, roundQty, type ShopPass, type ShopPerson, type StepFile, type Itc04Row, type BomRow, type JobWorkRow, type OrderStock, type PlanDetail, type PlanRow, type PlanSuggestion, type ShopFloor, type StepPeople, type StepPerson, type WorkCenterRow, type WorkOrderRow } from "@dhagabook/shared";
-import { safeEqual } from "../auth/crypto";
+import { SHOP_PASS_OVER, roundQty, type FloorLinkInfo, type FloorPage, type FloorStep, type ShopPass, type ShopPerson, type StepFile, type Itc04Row, type BomRow, type JobWorkRow, type OrderStock, type PlanDetail, type PlanRow, type PlanSuggestion, type ShopFloor, type StepPeople, type StepPerson, type WorkCenterRow, type WorkOrderRow } from "@dhagabook/shared";
+import { randomToken, safeEqual } from "../auth/crypto";
 import { CONFIG, type AppConfig } from "../config";
 import { Db } from "../db/db.service";
 import { AuditService } from "../audit/audit.service";
@@ -404,10 +404,13 @@ export class ProductionService {
   private async workOf(userId: string, id: string) {
     const w = await this.db.one<{ given: boolean; plan: string; seq: number; status: string; center: string | null; planStatus: string; worker: string | null; workerName: string | null }>("SELECT coalesce((SELECT e.user_id = $2 FROM employees e WHERE e.id = w.assigned_id), false) AS given, w.employee_id AS worker, (SELECT e.name FROM employees e WHERE e.id = w.employee_id) AS \"workerName\", w.plan_id AS plan, w.seq, w.status, w.work_center_id AS center, p.status AS \"planStatus\" FROM work_orders w JOIN production_plans p ON p.id = w.plan_id WHERE w.id = $1 FOR UPDATE OF w", [id, userId]);
     if (!w) throw new BadRequestException("Unknown work order");
-    const mine = await this.myCenter(userId);
-    if (mine && w.center !== mine && !w.given) throw new ForbiddenException("This step belongs to another work center");
     if (w.planStatus === "cancelled" || w.planStatus === "done") throw new ConflictException(w.planStatus === "done" ? "This order is already done" : "This order was cancelled");
     return w;
+  }
+  /** The login of a worker reaches only their own section, and what is given to them. */
+  private async ownSection(userId: string, w: { center: string | null; given: boolean }) {
+    const mine = await this.myCenter(userId);
+    if (mine && w.center !== mine && !w.given) throw new ForbiddenException("This step belongs to another work center");
   }
   /** Who may do a step: the person it is given to; else the people of its section; when the section has nobody yet (or the step has none), everyone who works here. */
   async stepPeople(userId: string, id: string): Promise<StepPeople> {
@@ -418,16 +421,63 @@ export class ProductionService {
     return { section: w.section ?? "", people: may.map((e) => ({ id: e.id, name: e.name, hasPin: e.hasPin })), me: may.find((e) => e.mine)?.id ?? null };
   }
   /** Checks that this person may do this step, by their PIN. A wrong PIN is returned, not thrown, so the failed try is counted and the lock after five works. */
-  async stepWorker(userId: string, id: string, x: { employeeId: string; pin: string; pass?: string }, what: "start" | "pause" | "done"): Promise<{ id: string } | { error: string }> {
-    const w = await this.workOf(userId, id), may = await this.stepPeople(userId, id);
-    if (!may.people.some((p) => p.id === x.employeeId)) return { error: may.people.length === 1 ? `This step is for ${may.people[0]!.name}` : `Only the people of ${may.section || "this company"} can do this step` };
-    if (w.status === "in_progress" && w.worker && w.worker !== x.employeeId && what === "done") return { error: `${w.workerName} is doing this step, so only they can finish it. To take it over, pause it and carry on with your PIN.` };
-    if (x.pass) return (await this.passOk(x.employeeId, x.pass)) ? { id: x.employeeId } : { error: SHOP_PASS_OVER };
-    return this.hr.checkPin(x.employeeId, x.pin);
+  async stepWorker(userId: string, id: string, x: { employeeId: string; pin: string }, what: "start" | "pause" | "done"): Promise<{ id: string } | { error: string }> {
+    const w = await this.workOf(userId, id);
+    await this.ownSection(userId, w);
+    const no = await this.mayNot(userId, w, id, x.employeeId, what);
+    return no ? { error: no } : this.hr.checkPin(x.employeeId, x.pin);
+  }
+  /** Why this person may not do this to the step, or nothing. */
+  private async mayNot(userId: string, w: { status: string; worker: string | null; workerName: string | null }, id: string, employeeId: string, what: "start" | "pause" | "done"): Promise<string | undefined> {
+    const may = await this.stepPeople(userId, id);
+    if (!may.people.some((p) => p.id === employeeId)) return may.people.length === 1 ? `This step is for ${may.people[0]!.name}` : `Only the people of ${may.section || "this company"} can do this step`;
+    if (w.status === "in_progress" && w.worker && w.worker !== employeeId && what === "done") return `${w.workerName} is doing this step, so only they can finish it. To take it over, pause it and carry on with your PIN.`;
   }
   /** Everyone who can work on the shop floor, to pick a name from. */
   async shopPeople(): Promise<ShopPerson[]> {
     return this.db.q<ShopPerson>(`SELECT id, name, pin_hash IS NOT NULL AS "hasPin", work_center_id AS "workCenterId" FROM employees WHERE active ORDER BY name LIMIT 500`);
+  }
+  // ---------- the workers' own page, opened from a link ----------
+  async floorLink(): Promise<FloorLinkInfo> { return { key: (await this.db.one<{ key: string }>("SELECT key FROM floor_links"))?.key ?? null }; }
+  /** Makes the link, or replaces it: the old one stops at once. */
+  async newFloorLink(teamId: string, userId: string): Promise<FloorLinkInfo> {
+    const key = randomToken(24);
+    await this.db.q("INSERT INTO floor_links (team_id, key, created_by) VALUES ($1, $2, $3) ON CONFLICT (team_id) DO UPDATE SET key = EXCLUDED.key, created_by = EXCLUDED.created_by, created_at = now()", [teamId, key, userId]);
+    return { key };
+  }
+  async stopFloorLink(): Promise<void> { await this.db.q("DELETE FROM floor_links"); }
+  async floorPage(): Promise<FloorPage> {
+    const t = await this.db.one<{ name: string }>("SELECT name FROM teams WHERE id = app_tid()");
+    return { team: t?.name ?? "", people: (await this.shopPeople()).filter((p) => p.hasPin).map(({ id, name }) => ({ id, name })) };
+  }
+  private async needPass(x: { employeeId: string; pass: string }) { if (!(await this.passOk(x.employeeId, x.pass))) throw new BadRequestException(SHOP_PASS_OVER); }
+  /** The work of one person: given to them, or for their section and not given to anyone; and what they finished. Fields are picked one by one, so nothing about the customer or the sales order goes out. */
+  async floorWork(x: { employeeId: string; pass: string }): Promise<FloorStep[]> {
+    await this.needPass(x);
+    const me = x.employeeId, staff = new Map((await this.workCenters()).map((c) => [c.id, c.staff]));
+    const mine = (o: WorkOrderRow) => {
+      if (o.status === "done") return o.workerId === me;
+      if (o.assignedId) return o.assignedId === me;
+      const s = (o.workCenterId && staff.get(o.workCenterId)) || [];
+      return !s.length || s.some((p) => p.id === me);
+    };
+    return (await this.workOrders({})).filter(mine).map((o) => ({ id: o.id, planNumber: o.planNumber, item: o.item, unit: o.unit, dueDate: o.dueDate, seq: o.seq, steps: o.steps, name: o.name, workCenter: o.workCenter, minutes: o.minutes, uses: o.uses, inQty: o.inQty, doneQty: o.doneQty, rejectQty: o.rejectQty, workedSec: o.workedSec, runningSince: o.runningSince, short: o.short, status: o.status, doneAt: o.doneAt, workerId: o.workerId, worker: o.worker, instructions: o.instructions, files: o.files }));
+  }
+  /** A photo or PDF of a step this person can see. */
+  async floorFile(x: { employeeId: string; pass: string }, fileId: string): Promise<{ name: string; mime: string; data: string }> {
+    const ok = (await this.floorWork(x)).some((o) => o.files.some((f) => f.id === fileId));
+    const a = ok ? await this.db.one<{ name: string; mime: string; data: Buffer }>("SELECT name, mime, data FROM attachments WHERE id = $1 AND kind = 'step'", [fileId]) : undefined;
+    if (!a) throw new BadRequestException("This file is not there any more");
+    return { name: a.name, mime: a.mime, data: a.data.toString("base64") };
+  }
+  async floorStep(teamId: string, userId: string, id: string, x: { employeeId: string; pass: string; goodQty?: number; note?: string }, what: "start" | "pause" | "done"): Promise<{ ok: true }> {
+    await this.needPass(x);
+    const no = await this.mayNot(userId, await this.workOf(userId, id), id, x.employeeId, what);
+    if (no) throw new BadRequestException(no);
+    if (what === "start") await this.startWork(teamId, userId, id, x.employeeId);
+    else if (what === "pause") await this.pauseWork(userId, id);
+    else await this.doneWork(teamId, userId, id, x.employeeId, { goodQty: x.goodQty, note: x.note });
+    return { ok: true };
   }
   /** The PIN entered once: gives a pass that stands for it until the day is over, the PIN is changed or the person leaves. */
   async openShop(x: { employeeId: string; pin: string }): Promise<ShopPass | { error: string }> {
@@ -493,6 +543,7 @@ export class ProductionService {
   /** Pressed by mistake: the step is ready again, as long as the next one has not started. */
   async undoWork(userId: string, id: string): Promise<void> {
     const w = await this.workOf(userId, id);
+    await this.ownSection(userId, w);
     if (w.status !== "done" && w.status !== "in_progress") throw new ConflictException("This step has not started");
     if (await this.db.one("SELECT 1 FROM work_orders WHERE plan_id = $1 AND seq > $2 AND status IN ('in_progress', 'done')", [w.plan, w.seq])) throw new ConflictException("The next step has already started, so this one cannot be undone");
     await this.db.q(`UPDATE work_orders SET status = 'waiting' WHERE plan_id = $1 AND seq > $2`, [w.plan, w.seq]);

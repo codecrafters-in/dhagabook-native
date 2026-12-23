@@ -142,15 +142,34 @@ describe("given to one person, with instructions and files", () => {
     expect((await raw(step.id, "start", { employeeId: ravi, pin: PIN.Ravi })).status).toBe(200);
     expect((await call("PATCH", `/work-orders/${step.id}`, { files: [{ ...file, id: crypto.randomUUID() }] })).status).toBe(400);
   });
-  it("a PIN entered once stands for every step, until it is changed; a made-up pass does not", async () => {
-    expect((await call("POST", "/shop-floor/open", { employeeId: ravi, pin: "0000" })).status).toBe(400);
-    const open = await call("POST", "/shop-floor/open", { employeeId: ravi, pin: PIN.Ravi }); expect(open.status).toBe(200);
-    const by = { employeeId: ravi, pass: open.body.pass as string }, a = (await plan(await make())).steps, b = (await plan(await make())).steps;
-    for (const what of ["start", "pause", "start", "done"]) expect((await raw(a[0]!.id, what, by)).status).toBe(200);
-    expect((await raw(a[1]!.id, "start", by)).status).toBe(400); // Stitching is not his section
-    expect((await raw(b[0]!.id, "start", { ...by, employeeId: gopal })).body.message).toBe("Enter your PIN again");
-    expect((await raw(b[0]!.id, "start", { employeeId: ravi, pass: `${Date.now() + 9e9}.${by.pass.split(".")[1]}` })).status).toBe(400);
-    await call("PUT", `/employees/${ravi}/pin`, { pin: "1111" }); expect((await raw(b[0]!.id, "start", by)).body.message).toBe("Enter your PIN again");
+  it("workers have their own page: PIN once, only their work, nothing about the customer", async () => {
+    const pub = (path: string, body?: unknown) => api.call(body ? "POST" : "GET", `/public/floor/${path}`, { body });
+    expect((await pub("not-a-real-key")).status).toBe(404);
+    const key = (await call("POST", "/floor-link", {})).body.key as string, page = await pub(key);
+    expect(page.body.people.map((p: { name: string }) => p.name)).toEqual(expect.arrayContaining(["Ravi", "Gopal", "Meena"])); expect(Object.keys(page.body.people[0]).sort()).toEqual(["id", "name"]);
+    expect((await pub(`${key}/open`, { employeeId: ravi, pin: "0000" })).status).toBe(400);
+    const enter = async (employeeId: string, pin: string) => { const r = await pub(`${key}/open`, { employeeId, pin }); expect(r.status).toBe(200); return { employeeId, pass: r.body.pass as string }; };
+    const by = await enter(ravi, PIN.Ravi!), meenaBy = await enter(meena, PIN.Meena!), f = { id: await upload(), name: "cut-plan.pdf", mime: "application/pdf" };
+    const a = (await plan(await make({ operations: [{ name: "Cutting", workCenterId: cut, employeeId: ravi, files: [f] }, { name: "Stitching", workCenterId: stitch }] }))).steps, g = (await plan(await make({ operations: [{ name: "Cutting", workCenterId: cut, employeeId: gopal }] }))).steps[0]!;
+    const work = await pub(`${key}/work`, by), ids = work.body.map((x: { id: string }) => x.id);
+    expect(ids).toContain(a[0]!.id); expect(ids).not.toContain(a[1]!.id); expect(ids).not.toContain(g.id);
+    for (const k of ["customer", "orderNumber", "planId", "note"]) expect(Object.keys(work.body[0])).not.toContain(k);
+    expect((await pub(`${key}/files/${f.id}`, by)).body.name).toBe("cut-plan.pdf"); expect((await pub(`${key}/files/${f.id}`, meenaBy)).status).toBe(400);
+    const step = (id: string, what: string, b: object) => pub(`${key}/steps/${id}/${what}`, b);
+    expect((await step(g.id, "start", by)).body.message).toBe("This step is for Gopal");
+    const before = await lvl(cloth);
+    for (const what of ["start", "pause", "start"]) expect((await step(a[0]!.id, what, by)).status).toBe(200);
+    expect(await lvl(cloth)).toBe(before - 20);
+    expect((await step(a[0]!.id, "done", { ...by, goodQty: 9 })).status).toBe(200);
+    expect((await step(a[1]!.id, "start", by)).status).toBe(400);
+    const made = await lvl(kurta); expect((await step(a[1]!.id, "start", meenaBy)).status).toBe(200); expect((await step(a[1]!.id, "done", meenaBy)).status).toBe(200); expect(await lvl(kurta)).toBe(made + 9);
+    expect((await pub(`${key}/work`, { ...by, employeeId: gopal })).body.message).toBe("Enter your PIN again");
+    expect((await pub(`${key}/work`, { ...by, pass: `${Date.now() + 9e9}.${by.pass.split(".")[1]}` })).status).toBe(400);
+    // Another company's link does not open this one's work.
+    const other = await api.newOwner("floor2"), k2 = (await api.call("POST", `/teams/${other.teamId}/floor-link`, { token: other.token, body: {} })).body.key;
+    expect((await api.call("POST", `/public/floor/${k2}/work`, { body: by })).status).toBe(400); expect((await api.call("GET", `/public/floor/${k2}`, {})).body.people).toEqual([]);
+    await call("PUT", `/employees/${ravi}/pin`, { pin: "1111" }); expect((await pub(`${key}/work`, by)).body.message).toBe("Enter your PIN again");
+    await call("POST", "/floor-link", {}); expect((await pub(key)).status).toBe(404);
   });
 });
 

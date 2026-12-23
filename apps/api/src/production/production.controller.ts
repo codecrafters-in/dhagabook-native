@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res } from "@nestjs/common";
-import { BomSchema, BomUpdateSchema, JobWorkReceiveSchema, JobWorkSchema, ProductionCancelSchema, JobWorkUpdateSchema, WorkCenterSchema, WorkCenterUpdateSchema, PlanCreateSchema, PlanUpdateSchema, StepDoneSchema, StepPinSchema, StepDetailUpdateSchema, ShopOpenSchema } from "@dhagabook/shared";
+import { BomSchema, BomUpdateSchema, JobWorkReceiveSchema, JobWorkSchema, ProductionCancelSchema, JobWorkUpdateSchema, WorkCenterSchema, WorkCenterUpdateSchema, PlanCreateSchema, PlanUpdateSchema, StepDoneSchema, StepPinSchema, StepDetailUpdateSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { must } from "../common/rows";
@@ -32,7 +32,7 @@ export class ProductionController {
   @TenantResource() @Can("production", "delete") @Delete("boms/:bomId") @HttpCode(204) async delBom(@Req() r: AuthedRequest, @Param("bomId", uuid) id: string, @Query("reason") q?: string) { await must(this.db, "boms", id); await this.s.deleteBom(...who(r), id, reasonOf(q)); }
 
   /** Runs a step action once the PIN is right. A wrong one is answered, not thrown: throwing would undo the count of failed tries. */
-  private async withPin(r: AuthedRequest, res: Reply, id: string, x: { employeeId: string; pin: string; pass?: string }, what: "start" | "pause" | "done", fn: (employeeId: string) => Promise<void>) {
+  private async withPin(r: AuthedRequest, res: Reply, id: string, x: { employeeId: string; pin: string }, what: "start" | "pause" | "done", fn: (employeeId: string) => Promise<void>) {
     const w = await this.s.stepWorker(r.auth.userId, id, x, what);
     if ("error" in w) { res.status(400); return { statusCode: 400, message: w.error }; }
     await fn(w.id);
@@ -44,11 +44,10 @@ export class ProductionController {
   @TenantResource() @Can("production", "edit") @Patch("work-centers/:centerId") async setCenter(@Param("centerId", uuid) id: string, @Body() b: unknown) { await must(this.db, "work_centers", id); await this.s.updateWorkCenter(id, parse(WorkCenterUpdateSchema, b)); return { ok: true }; }
   @TenantResource() @Can("production", "view") @Get("shop-floor") shopFloor(@Req() r: AuthedRequest) { return this.s.shopFloor(r.auth.userId); }
   @TenantResource() @Can("production", "view") @Get("shop-floor/people") shopPeople() { return this.s.shopPeople(); }
-  @TenantResource() @Can("production", "view") @Post("shop-floor/open") @HttpCode(200) async openShop(@Res({ passthrough: true }) res: Reply, @Body() b: unknown) {
-    const x = await this.s.openShop(parse(ShopOpenSchema, b));
-    if ("error" in x) { res.status(400); return { statusCode: 400, message: x.error }; }
-    return x;
-  }
+  /** The workers' own page (see FloorController): only an owner or manager makes or stops its link. */
+  @TenantResource() @Can("team", "create") @Get("floor-link") floorLink() { return this.s.floorLink(); }
+  @TenantResource() @Can("team", "create") @Post("floor-link") @HttpCode(200) newFloorLink(@Req() r: AuthedRequest) { return this.s.newFloorLink(...who(r)); }
+  @TenantResource() @Can("team", "create") @Delete("floor-link") @HttpCode(204) async stopFloorLink() { await this.s.stopFloorLink(); }
   @TenantResource() @Can("production", "edit") @Patch("work-orders/:workId") async setStep(@Param("workId", uuid) id: string, @Body() b: unknown) { await must(this.db, "work_orders", id); await this.s.setStep(id, parse(StepDetailUpdateSchema, b)); return { ok: true }; }
   @TenantResource() @Can("production", "view") @Get("work-orders/:workId/people") async stepPeople(@Req() r: AuthedRequest, @Param("workId", uuid) id: string) { await must(this.db, "work_orders", id); return this.s.stepPeople(r.auth.userId, id); }
   @TenantResource() @Can("production", "view") @Post("work-orders/:workId/start") @HttpCode(200) async startWork(@Req() r: AuthedRequest, @Res({ passthrough: true }) res: Reply, @Param("workId", uuid) id: string, @Body() b: unknown) { await must(this.db, "work_orders", id); return this.withPin(r, res, id, parse(StepPinSchema, b), "start", (e) => this.s.startWork(...who(r), id, e)); }

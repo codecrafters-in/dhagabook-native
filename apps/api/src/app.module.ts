@@ -36,6 +36,7 @@ import { TeamsService } from "./teams/teams.service";
 import { GstController } from "./gst/gst.controller";
 import { GstDocsService } from "./gst/gst-docs.service";
 import { ReportsGstService } from "./gst/reports-gst.service";
+import { FloorController } from "./production/floor.controller";
 import { ProductionController } from "./production/production.controller";
 import { ProductionService } from "./production/production.service";
 import { HrController, PublicPunchController } from "./hr/hr.controller";
@@ -60,7 +61,7 @@ import { devMailboxOn } from "./common/env";
 import { WhatsappWebhookService } from "./whatsapp/webhook.service";
 
 @Module({
-  controllers: [ChallansController, WhatsappController, WhatsappWebhookController, WhatsappCronController, HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController, SalesController, PaymentsController, AuditController, ReportsController, PurchaseOrdersController, GstController, ProductionController, HrController, PublicPunchController, CrmController, CommissionController, AttachmentsController],
+  controllers: [FloorController, ChallansController, WhatsappController, WhatsappWebhookController, WhatsappCronController, HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController, SalesController, PaymentsController, AuditController, ReportsController, PurchaseOrdersController, GstController, ProductionController, HrController, PublicPunchController, CrmController, CommissionController, AttachmentsController],
   providers: [
     { provide: CONFIG, useFactory: () => loadConfig() },
     { provide: MAILER, inject: [Db], useFactory: (db: Db) => {

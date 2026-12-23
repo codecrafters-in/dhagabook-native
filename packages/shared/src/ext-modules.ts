@@ -171,6 +171,10 @@ export interface StepPeople { section: string; people: StepPerson[]; /** The emp
 export interface WorkCenterRow { id: string; name: string; note: string; archived: boolean; people: number; /** Who works here; when it is empty, anyone with a PIN may do its steps. */ staff: StepPerson[] }
 /** A step of a work order: what is done, where, and how far it is. */
 export interface WorkOrderRow { id: string; planId: string; planNumber: string; planStatus: string; item: string; qty: number; unit: string; orderNumber: string; customer: string; dueDate: string | null; seq: number; steps: number; name: string; workCenterId: string | null; workCenter: string; minutes: number; /** What this step uses, for the quantity of the order. */ uses: { name: string; qty: number; unit: string }[]; /** Pieces that reach this step: the good ones of the step before. */ inQty: number; doneQty: number | null; rejectQty: number; note: string; /** Seconds worked so far, without the running stretch. */ workedSec: number; /** Set while the clock runs; null when paused. */ runningSince: string | null; /** Material that is not enough in stock (only before the order starts). */ short: string[]; status: "waiting" | "ready" | "in_progress" | "done"; startedAt: string | null; doneAt: string | null; doneBy: string; /** Who is doing it, or did it. */ workerId: string | null; worker: string; /** Who it is given to, before anyone starts. */ assignedId: string | null; assigned: string; instructions: string; files: StepFile[] }
+/** A step as a worker sees it on their own page: nothing about the customer, the sales order or prices. */
+export type FloorStep = Pick<WorkOrderRow, "id" | "planNumber" | "item" | "unit" | "dueDate" | "seq" | "steps" | "name" | "workCenter" | "minutes" | "uses" | "inQty" | "doneQty" | "rejectQty" | "workedSec" | "runningSince" | "short" | "status" | "doneAt" | "workerId" | "worker" | "instructions" | "files">;
+export interface FloorPage { team: string; people: { id: string; name: string }[] }
+export interface FloorLinkInfo { key: string | null }
 export interface ShopFloor { centers: WorkCenterRow[]; /** The work center of this login, when the person is a worker of one: they see only that one. */ mine: string | null; orders: WorkOrderRow[] }
 export const BomSchema = z.object({ operations: z.array(BomStepSchema).max(20).default([]), makeBy: z.enum(["inhouse", "jobwork"]).default("inhouse"), jobPartyId: z.string().uuid().nullable().optional(), workType: text(60).default(""), name, outputQty: qty.positive().default(1), unit: text(12).default("pcs"), lines: z.array(BomLineSchema).max(60).default([]), note: text(300).default(""), active: z.boolean().default(true), outputVariantId: z.string().uuid().nullable().optional() });
 export const BomUpdateSchema = patchOf(BomSchema);
@@ -182,12 +186,15 @@ export const PlanSchema = z.object({ item: name, bomId: z.string().uuid().nullab
 export const PlanCreateSchema = PlanSchema.extend({ saveBom: z.boolean().default(false) });
 export const PlanUpdateSchema = patchOf(PlanSchema.extend({ /** Good pieces that came out, when fewer than ordered. Given with status "done". */ madeQty: qty.positive().optional() }));
 /** Every action on a step names the person and is proved by their PIN. */
-export const StepPinSchema = z.object({ employeeId: z.string().uuid("Choose who is doing it"), pin: z.string().max(10).default(""), /** Given once the PIN was entered on the shop floor, so it is not asked again for every step. */ pass: z.string().max(200).optional() });
+export const StepPinSchema = z.object({ employeeId: z.string().uuid("Choose who is doing it"), pin: z.string().max(10).default("") });
+/** On the workers' own page the PIN is entered once; the pass it gives stands for it afterwards. */
+export const FloorPassSchema = z.object({ employeeId: z.string().uuid("Choose your name"), pass: z.string().min(1).max(200) });
 export const ShopOpenSchema = z.object({ employeeId: z.string().uuid("Choose your name"), pin: z.string().max(10) });
 export interface ShopPass { id: string; name: string; pass: string }
 /** Said when that pass is no longer good: the page then asks for the PIN again. */
 export const SHOP_PASS_OVER = "Enter your PIN again";
 export const StepDoneSchema = StepPinSchema.extend({ /** Good pieces; left out: everything that came in. */ goodQty: qty.positive().optional(), note: text(300).default("") });
+export const FloorDoneSchema = FloorPassSchema.extend({ goodQty: qty.positive().optional(), note: text(300).default("") });
 /** A product that is out or low and has a bill of materials: what to make, and whether the materials are there. */
 export interface PlanSuggestion { bomId: string; bomName: string; variantId: string; item: string; unit: string; onHand: number; alertBelow: number; openQty: number; reason: "out" | "low"; batchQty: number; suggestQty: number; canMake: number | null; components: { name: string; need: number; have: number; short: boolean }[] }
 /** One production order with its materials: what each component needs for this quantity and what stock has. */

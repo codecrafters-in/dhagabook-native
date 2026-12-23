@@ -10,8 +10,10 @@ import { Db } from "./db/db.service";
 
 export const fastifyAdapter = () => new FastifyAdapter({ trustProxy: trustProxy(), bodyLimit: 4 * 1024 * 1024 });
 
+/** The workers' shop floor page is open all day on many phones behind one address, so it gets the normal limit; its PIN check (/open) does not. */
+const FLOOR = /^\/public\/floor\/[\w-]+(\/(work|files\/[\w-]+|steps\/[\w-]+\/(start|pause|done)))?(\?|$)/;
 /** Sign-in style routes (login, signup, codes, reset) get the strict limit. /auth/me and /auth/refresh run on every page load, so they use the normal API limit. */
-const strict = (url: string) => (url.startsWith("/auth") && !/^\/auth\/(me|refresh)(\?|$)/.test(url)) || url.startsWith("/public");
+const strict = (url: string) => (url.startsWith("/auth") && !/^\/auth\/(me|refresh)(\?|$)/.test(url)) || (url.startsWith("/public") && !FLOOR.test(url));
 
 /** Plugins shared by the real app and the test app: stricter rate limit on /auth, looser elsewhere. */
 export async function configureApp(app: NestFastifyApplication): Promise<void> {

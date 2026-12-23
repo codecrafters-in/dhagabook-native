@@ -71,6 +71,10 @@ describe("cross-tenant replay", () => {
     const bRule = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/commission/agents/${bAgent}/rules`, { token: B.token, body: { scope: "customer", targetId: bParty, rate: 5 } })).body.id;
     await api.call("POST", `/teams/${B.teamId}/commission/agents/${bAgent}/payouts`, { token: B.token, body: { amount: 1 } }); // refused (nothing due); the id below is a well-formed id that exists nowhere
     Object.assign(fill, { ":agentId": bAgent, ":ruleId": bRule, ":payoutId": randomUUID(), ":placeId": randomUUID(), ":trId": randomUUID(), ":advId": randomUUID() });
+    const bCenter = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/work-centers`, { token: B.token, body: { name: "XT Cutting" } })).body.id;
+    const bPlan = (await api.call<{ id: string }>("POST", `/teams/${B.teamId}/production-plans`, { token: B.token, body: { item: "XT", qty: 1, operations: [{ name: "Cutting", workCenterId: bCenter }] } })).body.id;
+    const bWork = (await api.call<{ steps: { id: string }[] }>("GET", `/teams/${B.teamId}/production-plans/${bPlan}`, { token: B.token })).body.steps[0]!.id;
+    Object.assign(fill, { ":centerId": bCenter, ":workId": bWork, ":orderId": randomUUID(), ":setId": randomUUID(), ":oid": randomUUID() });
     const before = (await api.call("GET", `/teams/${B.teamId}/members`, { token: B.token })).body;
     const countOf = async (what: string) => (await api.call<{ items: unknown[] }>("GET", `/teams/${B.teamId}/${what}`, { token: B.token })).body.items.length;
     const [prodsBefore, partiesBefore] = [await countOf("products"), await countOf("parties")];
