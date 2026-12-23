@@ -94,7 +94,7 @@ export default function NewProduction() {
             )}
             {shortN > 0 && <p className="warnbox" role="note" style={{ marginTop: 10 }}>{shortN} material{shortN > 1 ? "s are" : " is"} short. You can still create the order, and buy it before you start.</p>}
           </Card>
-          <Card title="After you create"><div className="sl-rows"><span>The order is saved as Planned</span><span>Material you are short of gets a draft purchase order by itself, to the vendor set on the product</span><span>Start making takes the materials out of stock</span><span>Mark done adds the finished product to stock</span></div></Card>
+          <Card title="After you create"><div className="sl-rows"><span>The order is saved as Planned</span><span>Start making takes the materials out of stock</span><span>Mark done adds the finished product to stock</span></div></Card>
         </div>
       </div>
     </>

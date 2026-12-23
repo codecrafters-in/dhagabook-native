@@ -96,7 +96,7 @@ export default function NewJobWork() {
           </Card>
         </div>
         <div className="sl-side">
-          <Card title="How it goes"><div className="sl-rows"><span>If a material is short, a draft purchase order is made for it, to the vendor set on the product</span><span>2. Party works on it</span><span>3. Receive goods: the finished item comes into stock, with wastage and the job charge</span></div></Card>
+          <Card title="How it goes"><div className="sl-rows"><span>2. Party works on it</span><span>3. Receive goods: the finished item comes into stock, with wastage and the job charge</span></div></Card>
         </div>
       </div>
     </>

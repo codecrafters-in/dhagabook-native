@@ -222,7 +222,7 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
     <Card title={`Prices per ${unitWord(short, unit?.name ?? p?.unitName ?? "")}`}>
       <div className="fgrid c3">{money("wholesale", "Wholesale")}{money("retail", "Retail")}{money("cost", "Purchase cost")}{money("lowest", "Lowest allowed")}</div>
       <div className="fgrid" style={{ marginTop: 12 }}>
-        <PartyPicker label="Usual vendor (who you buy this from)" kind="vendor" value={vendorName} disabled={!canEdit} hint={f.vendorId ? undefined : "Set this, and when production or job work is short of this item, a purchase order is made to this vendor by itself."} onPick={(v) => { set("vendorId", v.id); setVendorName(v.name); }} />
+        <PartyPicker label="Usual vendor (who you buy this from)" kind="vendor" value={vendorName} disabled={!canEdit} hint={f.vendorId ? undefined : "Who you usually buy this from."} onPick={(v) => { set("vendorId", v.id); setVendorName(v.name); }} />
         {f.vendorId && canEdit && <p style={{ margin: 0, alignSelf: "end" }}><Btn kind="secondary" onClick={() => { set("vendorId", ""); setVendorName(""); }}>Remove vendor</Btn></p>}
       </div>
     </Card>
