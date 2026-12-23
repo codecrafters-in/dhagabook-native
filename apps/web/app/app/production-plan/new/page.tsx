@@ -22,9 +22,9 @@ export default function NewProduction() {
     if (q.get("qty")) setQty(q.get("qty")!);
   }, []);
   const active = (boms.data ?? []).filter((b) => b.active || b.id === bomId);
-  const mine = active.filter((b) => !!out.id && b.outputVariantId === out.id);
+  const forVariant = active.filter((b) => !!out.id && b.outputVariantId === out.id), mine = forVariant.filter((b) => b.makeBy !== "jobwork"), byJob = forVariant.filter((b) => b.makeBy === "jobwork");
   const chosen = active.find((b) => b.id === bomId);
-  const noBom = !!out.id && !!boms.data && mine.length === 0;
+  const noBom = !!out.id && !!boms.data && forVariant.length === 0, jobOnly = !!out.id && mine.length === 0 && byJob.length > 0;
   useEffect(() => { if (out.id && !bomId && mine.length === 1) { setBomId(mine[0]!.id); setQty((q) => q || String(mine[0]!.outputQty)); } }, [out.id, bomId, mine.length]);
   const pick = (id: string, label: string) => {
     setOut({ id, label });
@@ -52,7 +52,7 @@ export default function NewProduction() {
   return (
     <>
       <PageHead title="New production" crumbs={[{ href: "/app/production-plan", label: "Production" }, { label: "New" }]}>
-        <Btn busy={busy} disabled={noBom} onClick={() => void save()}>Create</Btn>
+        <Btn busy={busy} disabled={noBom || jobOnly} onClick={() => void save()}>Create</Btn>
       </PageHead>
       <Err>{err}</Err>
       <div className="sl-form">
@@ -62,6 +62,12 @@ export default function NewProduction() {
               <VariantPick tid={s.team.id} label="Product to make" value={out.id} current={out.label} required onChange={pick} />
               {mine.length > 1 && <Sel label="Which bill of materials?" value={bomId} onChange={(e) => { setBomId(e.target.value); const b = active.find((x) => x.id === e.target.value); if (b) setQty((q) => q || String(b.outputQty)); }}><option value="">Choose</option>{mine.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Sel>}
               {mine.length === 1 && chosen && <p className="sub" style={{ margin: 0 }}>Materials from <b>{chosen.name}</b> (makes {chosen.outputQty} {chosen.unit}).</p>}
+              {jobOnly && (
+                <div className="warnbox" role="note" style={{ display: "grid", gap: 8 }}>
+                  <span><b>{out.label}</b> is made by an outside party{byJob[0]?.jobParty ? ` (${byJob[0].jobParty})` : ""}, so it is sent for job work, not made here.</span>
+                  <span><Btn onClick={() => router.push(`/app/job-work/new?variant=${out.id}&label=${encodeURIComponent(out.label)}&bom=${byJob[0]!.id}`)}>Send for job work</Btn></span>
+                </div>
+              )}
               {noBom && (
                 <div className="warnbox" role="note" style={{ display: "grid", gap: 8 }}>
                   <span><b>{out.label}</b> has no bill of materials yet. Say what goes into it first, then come back to make the order.</span>

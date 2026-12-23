@@ -47,6 +47,7 @@ export default function JobWorkPage() {
             <div className="sl-rows">
               <span>Party: <b>{r.party}</b></span><span>Work: <b>{r.workType}</b></span>
               <span>Material sent: <b>{r.materialLabel || "not linked to stock"}</b></span>
+              {r.extraMaterials?.length > 0 && <span>Also sent: <b>{r.extraMaterials.map((x) => `${fmtQty(x.qty)} ${x.unit} ${x.label}`).join(", ")}</b></span>}
               <span>Comes back as: <b>{r.outputLabel || "not linked to stock"}</b></span>
               {r.challanNo && <span>Challan: <b>{r.challanNo}</b></span>}
               {r.vehicleNo && <span>Vehicle: <b>{r.vehicleNo}</b></span>}

@@ -18,19 +18,22 @@ export default function NewJobWork() {
   const [partyName, setPartyName] = useState(""), [f, setF] = useState({ partyId: "", workType: "Dyeing", dueDate: "", vehicleNo: "", note: "" }), [godown, setGodown] = useState("");
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false), [have, setHave] = useState<Record<string, number>>({});
   const active = (boms.data ?? []).filter((b) => b.active);
-  const mine = active.filter((b) => !!out.id && b.outputVariantId === out.id);
+  const mine = active.filter((b) => !!out.id && b.outputVariantId === out.id).sort((a, b) => Number(b.makeBy === "jobwork") - Number(a.makeBy === "jobwork"));
   const chosen = active.find((b) => b.id === bomId);
-  useEffect(() => { if (out.id && !bomId && mine.length === 1) { setBomId(mine[0]!.id); setQty((q) => q || String(mine[0]!.outputQty)); } }, [out.id, bomId, mine.length]);
+  // Arriving from a bill of materials (Start job work) or from Production: the product, and the bill, are filled in.
+  useEffect(() => { const q = new URLSearchParams(window.location.search); if (q.get("variant")) setOut({ id: q.get("variant")!, label: q.get("label") ?? "" }); if (q.get("bom")) setBomId(q.get("bom")!); }, []);
+  const useBom = (b: (typeof active)[number]) => { setBomId(b.id); setQty((q) => q || String(b.outputQty)); if (b.makeBy === "jobwork") { if (b.jobPartyId) { setF((x) => ({ ...x, partyId: b.jobPartyId! })); setPartyName(b.jobParty); } if (b.workType) setF((x) => ({ ...x, workType: b.workType })); } };
+  useEffect(() => { if (out.id && !bomId && mine.length === 1) useBom(mine[0]!); }, [out.id, bomId, mine.length]);
   const pickOut = (id: string, label: string) => {
     setOut({ id, label }); setBomId(""); setMat({ id: "", label: "", unit: "m" });
     const m = active.filter((b) => !!id && b.outputVariantId === id);
-    if (m.length === 1) { setBomId(m[0]!.id); setQty((q) => q || String(m[0]!.outputQty)); }
+    if (m.length === 1) useBom(m[0]!);
   };
   const n = Number(qty) > 0 ? Number(qty) : 0;
   const rows = useMemo(() => (chosen?.lines ?? []).map((l) => ({ name: l.component, unit: l.unit, variantId: l.variantId ?? null, need: Math.round(((n * l.qty) / (chosen!.outputQty || 1)) * 1000) / 1000 })), [chosen, n]);
   const linked = rows.filter((r) => r.variantId);
-  // The material that goes out on this job: the only stock-linked one in the bill, or the one chosen.
-  useEffect(() => { if (!chosen) return; const pick = linked.find((r) => r.variantId === mat.id) ?? (linked.length === 1 ? linked[0] : undefined); if (pick && pick.variantId !== mat.id) setMat({ id: pick.variantId!, label: pick.name, unit: pick.unit }); if (pick) setSent(String(pick.need)); }, [chosen?.id, n, linked.length, mat.id]);
+  // Every stock-linked material in the bill goes out on this job: the first is the main one, the rest ride along.
+  useEffect(() => { if (!chosen) return; const first = linked[0]; if (first && first.variantId !== mat.id) setMat({ id: first.variantId!, label: first.name, unit: first.unit }); if (first) setSent(String(first.need)); }, [chosen?.id, n, linked.length]);
   useEffect(() => {
     const ids = linked.map((l) => l.variantId!);
     let live = true;
@@ -42,12 +45,12 @@ export default function NewJobWork() {
     if (!(Number(sent) > 0)) return setErr(chosen ? "Enter how many to get back." : "Enter how much material you send.");
     setBusy(true); setErr(undefined);
     try {
-      const r = await production.addJobWork(s.team.id, { partyId: f.partyId, workType: f.workType, sentM: Number(sent), receivedM: 0, dueDate: f.dueDate || null, note: f.note, vehicleNo: f.vehicleNo.trim().toUpperCase(), materialVariantId: mat.id || null, outputVariantId: out.id || null, godownId: mat.id ? godown || null : null }) as { id: string };
+      const r = await production.addJobWork(s.team.id, { partyId: f.partyId, workType: f.workType, sentM: Number(sent), receivedM: 0, dueDate: f.dueDate || null, note: f.note, vehicleNo: f.vehicleNo.trim().toUpperCase(), materialVariantId: mat.id || null, extraMaterials: chosen ? linked.slice(1).filter((r) => r.need > 0).map((r) => ({ variantId: r.variantId!, qty: r.need })) : undefined, outputVariantId: out.id || null, godownId: mat.id ? godown || null : null }) as { id: string };
       router.push(`/app/job-work/${r.id}`);
     } catch (e) { setErr(errMsg(e)); setBusy(false); }
   };
   if (!s.can("production", "create")) return <><PageHead title="Send for job work" crumbs={[{ href: "/app/job-work", label: "Job work" }, { label: "New" }]} /><Card><Empty>You cannot send job work.</Empty></Card></>;
-  const matShort = !!mat.id && have[mat.id] !== undefined && Number(sent) > have[mat.id]!;
+  const shortRows = rows.filter((r) => r.variantId && have[r.variantId] !== undefined && r.need > have[r.variantId]!), matShort = chosen ? shortRows.length > 0 : !!mat.id && have[mat.id] !== undefined && Number(sent) > have[mat.id]!;
   return (
     <>
       <PageHead title="Send for job work" crumbs={[{ href: "/app/job-work", label: "Job work" }, { label: "New" }]}><Btn busy={busy} onClick={() => void save()}>Send for job work</Btn></PageHead>
@@ -57,7 +60,7 @@ export default function NewJobWork() {
           <Card title="What comes back">
             <div className="stack" style={{ gap: 12 }}>
               <VariantPick tid={s.team.id} label="Finished item (what you get back)" value={out.id} current={out.label} onChange={pickOut} />
-              {mine.length > 1 && <Sel label="Which bill of materials?" value={bomId} onChange={(e) => { setBomId(e.target.value); const b = active.find((x) => x.id === e.target.value); if (b) setQty((q) => q || String(b.outputQty)); }}><option value="">Choose</option>{mine.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Sel>}
+              {mine.length > 1 && <Sel label="Which bill of materials?" value={bomId} onChange={(e) => { const b = active.find((x) => x.id === e.target.value); if (b) useBom(b); else setBomId(""); }}><option value="">Choose</option>{mine.map((b) => <option key={b.id} value={b.id}>{b.name}{b.makeBy === "jobwork" ? " (job work)" : " (in my place)"}</option>)}</Sel>}
               {chosen && <Input label={`How many to get back (${chosen.unit})`} type="number" min={0} step="any" value={qty} onChange={(e) => setQty(e.target.value)} hint={`Materials from ${chosen.name} (makes ${chosen.outputQty} ${chosen.unit})`} />}
               {out.id && !chosen && boms.data && (
                 <p className="sub" style={{ margin: 0 }}>{out.label} has no bill of materials, so say below what you send. To fill it in by itself next time, <button type="button" className="lnk" onClick={() => router.push(`/app/bom?new=${out.id}&label=${encodeURIComponent(out.label)}`)}>make its bill of materials</button>.</p>
@@ -68,9 +71,8 @@ export default function NewJobWork() {
             {chosen ? (
               rows.length === 0 ? <Empty>This bill of materials has no components.</Empty> : <>
                 <Tbl cards compact={{ t: "Material", a: "Send", p: "Stock" }} min={0} head={[{ label: "Material" }, { label: "Send", right: true }, { label: "" }]}>
-                  {rows.map((r, i) => { const h = r.variantId ? have[r.variantId] : undefined; return <tr key={i}><td className="b">{r.name}{h !== undefined && <span className="sub" style={{ display: "block" }}>In stock {h} {r.unit}</span>}{r.variantId && r.variantId === mat.id && linked.length > 1 && <span className="sub" style={{ display: "block" }}>Sent on this job</span>}</td><td className="r">{r.need} {r.unit}</td><td>{!r.variantId ? <Chip tone="grey">Not counted</Chip> : h === undefined ? "" : r.need > h ? <Chip tone="red">Short</Chip> : <Chip tone="green">Ready</Chip>}</td></tr>; })}
+                  {rows.map((r, i) => { const h = r.variantId ? have[r.variantId] : undefined; return <tr key={i}><td className="b">{r.name}{h !== undefined && <span className="sub" style={{ display: "block" }}>In stock {h} {r.unit}</span>}</td><td className="r">{r.need} {r.unit}</td><td>{!r.variantId ? <Chip tone="grey">Not counted</Chip> : h === undefined ? "" : r.need > h ? <Chip tone="red">Short</Chip> : <Chip tone="green">Ready</Chip>}</td></tr>; })}
                 </Tbl>
-                {linked.length > 1 && <div style={{ marginTop: 10 }}><Sel label="Material to send on this job" value={mat.id} onChange={(e) => { const r = linked.find((x) => x.variantId === e.target.value); if (r) { setMat({ id: r.variantId!, label: r.name, unit: r.unit }); setSent(String(r.need)); } }}>{linked.map((r) => <option key={r.variantId} value={r.variantId!}>{r.name}</option>)}</Sel><p className="sub" style={{ margin: "6px 0 0" }}>One material goes out on each job. Make another job for the rest.</p></div>}
               </>
             ) : (
               <div className="fgrid">
@@ -78,8 +80,8 @@ export default function NewJobWork() {
                 <Input label={`Quantity sent (${mat.unit})`} type="number" min={0} step="any" inputMode="decimal" value={sent} onChange={(e) => setSent(e.target.value)} />
               </div>
             )}
-            {matShort && <p className="warnbox" role="note" style={{ marginTop: 10 }}>Not enough {mat.label} in stock ({have[mat.id]}). Sending it will take stock below zero.</p>}
-            {chosen && mat.id && <p className="sub" style={{ margin: "10px 0 0" }}>Taken out of stock now: <b>{sent} {mat.unit} {mat.label}</b>. It comes back if you cancel.</p>}
+            {matShort && <p className="warnbox" role="note" style={{ marginTop: 10 }}>{chosen ? `Not enough ${shortRows.map((r) => r.name).join(", ")} in stock.` : `Not enough ${mat.label} in stock.`} Sending it will take stock below zero.</p>}
+            {chosen && mat.id && <p className="sub" style={{ margin: "10px 0 0" }}>Taken out of stock now: <b>{linked.map((r) => `${r.need} ${r.unit} ${r.name}`).join(", ")}</b>. It comes back if you cancel.</p>}
           </Card>
           <Card title="Who does the work">
             <div className="fgrid">

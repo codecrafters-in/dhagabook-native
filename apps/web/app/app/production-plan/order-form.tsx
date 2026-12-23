@@ -15,9 +15,9 @@ export function OrderForm({ row, seed, onClose, onSaved }: { row?: PlanRow; seed
   const [bomId, setBomId] = useState(row?.bomId ?? seed?.bomId ?? ""), [qty, setQty] = useState(String(row?.qty ?? seed?.qty ?? "")), [due, setDue] = useState(row?.dueDate ?? ""), [godown, setGodown] = useState(row?.godownId ?? ""), [note, setNote] = useState(row?.note ?? "");
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const active = (boms.data ?? []).filter((b) => b.active || b.id === bomId);
-  const mine = active.filter((b) => !!out.id && b.outputVariantId === out.id);
+  const forVariant = active.filter((b) => !!out.id && b.outputVariantId === out.id), mine = forVariant.filter((b) => b.makeBy !== "jobwork"), byJob = forVariant.filter((b) => b.makeBy === "jobwork");
   const chosen = active.find((b) => b.id === bomId);
-  const noBom = !!out.id && !!boms.data && mine.length === 0 && !bomId;
+  const noBom = !!out.id && !!boms.data && forVariant.length === 0 && !bomId, jobOnly = !!out.id && mine.length === 0 && byJob.length > 0 && !bomId;
   // A product that has exactly one bill of materials uses it by itself (also when the form opens for a product from the bill's page).
   useEffect(() => { if (out.id && !bomId && mine.length === 1) { setBomId(mine[0]!.id); setQty((q) => q || String(mine[0]!.outputQty)); } }, [out.id, bomId, mine.length]);
   const pick = (id: string, label: string) => {
@@ -41,11 +41,12 @@ export function OrderForm({ row, seed, onClose, onSaved }: { row?: PlanRow; seed
     try { const id = row ? (await production.setPlan(s.team.id, row.id, b), row.id) : (await production.addPlan(s.team.id, b) as { id: string }).id; onSaved(id); } catch (e) { setErr(errMsg(e)); setBusy(false); }
   };
   return (
-    <Modal title={row ? `Change ${row.number}` : "New production"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} disabled={noBom} onClick={() => void save()}>{row ? "Save" : "Create"}</Btn></>}>
+    <Modal title={row ? `Change ${row.number}` : "New production"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} disabled={noBom || jobOnly} onClick={() => void save()}>{row ? "Save" : "Create"}</Btn></>}>
       <div className="stack" style={{ gap: 12 }}>
         <VariantPick tid={s.team.id} label="Product to make (from your stock)" value={out.id} current={out.label} required onChange={pick} />
         {mine.length > 1 && <Sel label="Which bill of materials?" value={bomId} onChange={(e) => useBom(e.target.value)}><option value="">Choose</option>{mine.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Sel>}
         {mine.length === 1 && chosen && <p className="sub" style={{ margin: 0 }}>Materials from <b>{chosen.name}</b> (makes {chosen.outputQty} {chosen.unit}).</p>}
+        {jobOnly && <p className="warnbox" role="note" style={{ margin: 0 }}><b>{out.label}</b> is made by an outside party, so send it for job work instead.</p>}
         {noBom && (
           <div className="warnbox" role="note" style={{ display: "grid", gap: 8 }}>
             <span><b>{out.label}</b> has no bill of materials yet. Say what goes into it first, then come back to make the order.</span>
