@@ -18,9 +18,8 @@ export function FloorBar() {
   return (
     <section className="sf-me sf-link" aria-label="Worker page">
       <span><b>Worker page</b>
-        <span className="sub">{url ? "Send this link to your workers. They enter their PIN, see only their own work, and start and finish it there." : "Your workers start and finish their work on their own page. They see no customers, vendors or prices. Make its link first."}</span>
+        <span className="sub">{url ? "Send this link to your workers. They enter their PIN, see only their own work, and start and finish it there. Do not sign in to your own account on their phones." : "Your workers start and finish their work on their own page. They see no customers, vendors or prices. Make its link first."}</span>
         {url && <code>{url}</code>}
-        {url && <span className="sub">Do not sign in to your own account on a phone or tablet that workers use.</span>}
       </span>
       <div className="sf-btns">{url ? <><Btn onClick={() => void copy()}>{copied ? "Copied" : "Copy link"}</Btn><Btn kind="secondary" busy={busy} onClick={make}>New link</Btn><Btn kind="secondary" disabled={busy} onClick={stop}>Stop</Btn></> : <Btn busy={busy} onClick={make}>Make the link</Btn>}</div>
       <Err>{err}</Err>

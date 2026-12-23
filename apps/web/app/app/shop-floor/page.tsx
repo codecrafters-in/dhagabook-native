@@ -3,7 +3,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { StepPerson, WorkOrderRow } from "@dhagabook/shared";
-import { Avatar, Btn, Card, Chip, Empty, Kpi, PageHead } from "../../components/ds";
+import { Avatar, Card, Chip, Empty, Kpi, PageHead, Tbl } from "../../components/ds";
+import { MiniPager, usePages } from "../../components/mini-pager";
 import { production } from "../../lib/ext-api";
 import { useLive } from "../../lib/live";
 import { todayIso } from "../../lib/dates";
@@ -14,7 +15,11 @@ import { STEP_TONE, StepButtons, StepEdit, StepNote, StepTime, stepLabel } from 
 import { PeopleDialog } from "../work-centers/people";
 
 const RANK = { in_progress: 0, ready: 1, waiting: 2, done: 3 } as const;
-const hm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
+const when = (iso: string | null) => {
+  if (!iso) return "—";
+  const d = new Date(iso), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 86_400_000);
+  return `${days === 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}, ${d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}`;
+};
 type Column = { id: string; name: string; staff: StepPerson[]; orders: WorkOrderRow[] };
 
 /** The board of the work: one column per section, what is being done now at the top. The login of a worker shows only their own section. */
@@ -46,15 +51,30 @@ export default function ShopFloor() {
       ) : (
         <div className="sf-board">{cols.map((c) => <Section key={c.id || "none"} c={c} wide={cols.length === 1} work={!!mine} onPeople={manage && c.id ? () => setPeople({ id: c.id, name: c.name }) : undefined} onChange={reload} onError={setErr} />)}</div>
       )}
+      <Finished rows={orders} />
       {people && <PeopleDialog center={people} onClose={() => { setPeople(undefined); void reload(); }} />}
     </>
   );
 }
 
+/** What was finished in the last two days, in one list under the board, newest first. */
+function Finished({ rows }: { rows: WorkOrderRow[] }) {
+  const pages = usePages(rows.filter((o) => o.status === "done").sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? "")), 5);
+  if (!pages.total) return null;
+  return (
+    <Card title="Finished" sub="In the last 2 days, newest first">
+      <div className="sf-wide"><Tbl min={620} head={[{ label: "Product" }, { label: "Order" }, { label: "Step" }, { label: "Done by" }, { label: "When" }, { label: "Good", right: true }, { label: "Rejected", right: true }]}>
+        {pages.rows.map((o) => <tr key={o.id}><td className="b">{o.item}</td><td><Link href={`/app/production-plan/${o.planId}`}>{o.planNumber}</Link></td><td>{o.name}</td><td>{o.doneBy || "—"}</td><td>{when(o.doneAt)}</td><td className="r">{o.doneQty ?? o.inQty} {o.unit}</td><td className={o.rejectQty > 0 ? "r late" : "r"}>{o.rejectQty > 0 ? `${o.rejectQty} ${o.unit}` : "—"}</td></tr>)}
+      </Tbl></div>
+      <div className="sf-done sf-narrow">{pages.rows.map((o) => <div key={o.id}><span><Link href={`/app/production-plan/${o.planId}`}>{o.item}</Link><span className="sub">{o.name} · {o.planNumber}{o.doneBy ? ` · ${o.doneBy}` : ""}</span><span className="sub">{when(o.doneAt)}{o.rejectQty > 0 && <> · <span className="late">{o.rejectQty} rejected</span></>}</span></span><b>{o.doneQty ?? o.inQty} {o.unit}</b></div>)}</div>
+      <MiniPager p={pages} label="More finished work" />
+    </Card>
+  );
+}
+
 /** `work`: the login of a worker, who starts and finishes here. Everyone else only looks on. */
 function Section({ c, wide, work, onPeople, onChange, onError }: { c: Column; wide: boolean; work: boolean; onPeople?: () => void; onChange: () => Promise<unknown>; onError: (m?: string) => void }) {
-  const [all, setAll] = useState(false);
-  const open = c.orders.filter((o) => o.status !== "done").sort((a, b) => RANK[a.status] - RANK[b.status]), done = c.orders.filter((o) => o.status === "done").sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? ""));
+  const open = c.orders.filter((o) => o.status !== "done").sort((a, b) => RANK[a.status] - RANK[b.status]), pages = usePages(open, wide ? 6 : 3), count = (st: string) => open.filter((o) => o.status === st).length;
   return (
     <section className={`sf-col${wide ? " wide" : ""}`} aria-label={c.name}>
       <header>
@@ -63,17 +83,11 @@ function Section({ c, wide, work, onPeople, onChange, onError }: { c: Column; wi
         {onPeople && <button type="button" className="lnk" onClick={onPeople}>{c.staff.length ? "People" : "Add people"}</button>}
       </header>
       {open.length === 0 && <p className="sf-none">Nothing to do right now</p>}
-      {work ? <div className="sf-cards">{open.map((o) => <StepCard key={o.id} o={o} section={c.name} onChange={onChange} onError={onError} />)}</div> : GROUPS.map((g) => {
-        const list = open.filter((o) => o.status === g.status);
-        return list.length > 0 && <div key={g.status} className="sf-group"><h3>{g.label}<span>{list.length}</span></h3>{list.map((o) => <WatchRow key={o.id} o={o} section={c.name} staff={c.staff} onChange={onChange} onError={onError} />)}</div>;
+      {work ? <div className="sf-cards">{pages.rows.map((o) => <StepCard key={o.id} o={o} section={c.name} onChange={onChange} onError={onError} />)}</div> : GROUPS.map((g) => {
+        const list = pages.rows.filter((o) => o.status === g.status);
+        return list.length > 0 && <div key={g.status} className="sf-group"><h3>{g.label}<span>{count(g.status)}</span></h3><div>{list.map((o) => <WatchRow key={o.id} o={o} section={c.name} staff={c.staff} onChange={onChange} onError={onError} />)}</div></div>;
       })}
-      {done.length > 0 && (
-        <div className="sf-done">
-          <span className="sub">Finished</span>
-          {(all ? done : done.slice(0, 3)).map((o) => <div key={o.id}><span><Link href={`/app/production-plan/${o.planId}`}>{o.item}</Link><span className="sub">{o.planNumber} · {hm(o.doneAt)}{o.doneBy ? ` · ${o.doneBy}` : ""}{o.rejectQty > 0 ? ` · ${o.rejectQty} rejected` : ""}</span></span><b>{o.doneQty ?? o.inQty} {o.unit}</b></div>)}
-          {done.length > 3 && <Btn kind="secondary" onClick={() => setAll(!all)}>{all ? "Show less" : `Show all ${done.length}`}</Btn>}
-        </div>
-      )}
+      <MiniPager p={pages} label={`More in ${c.name}`} />
     </section>
   );
 }

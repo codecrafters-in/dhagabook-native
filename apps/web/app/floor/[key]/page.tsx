@@ -6,6 +6,7 @@ import { api, ApiError } from "../../lib/api";
 import { useLive } from "../../lib/live";
 import { todayIso } from "../../lib/dates";
 import { Avatar, Btn, Chip, Input } from "../../components/ds";
+import { MiniPager, usePages } from "../../components/mini-pager";
 import { FileLinks } from "../../app/_ext/step-files";
 import { Err, Modal, dm, errMsg } from "../../app/_ext/ui";
 import { STEP_TONE, StepTime, stepLabel } from "../../app/production-plan/step-work";
@@ -67,7 +68,7 @@ function Work({ base, me, team, onLock }: { base: string; me: ShopPass; team: st
     return () => { clearInterval(t); window.removeEventListener("pointerdown", seen); window.removeEventListener("keydown", seen); };
   }, [onLock]);
   const act = async (o: FloorStep, what: "start" | "pause" | "done", more: object = {}) => { setErr(undefined); await api(`${base}/steps/${o.id}/${what}`, { body: { ...by, ...more } }); await load(); };
-  const open = (rows ?? []).filter((o) => o.status !== "done").sort((a, b) => RANK[a.status] - RANK[b.status]), done = (rows ?? []).filter((o) => o.status === "done");
+  const open = (rows ?? []).filter((o) => o.status !== "done").sort((a, b) => RANK[a.status] - RANK[b.status]), done = usePages((rows ?? []).filter((o) => o.status === "done").sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? "")), 3);
   return (
     <>
       <header className="sf-me"><Avatar name={me.name} /><span><h1>{me.name}</h1><span className="sub">{team}</span></span><Btn kind="secondary" onClick={() => onLock()}>Lock</Btn></header>
@@ -75,7 +76,7 @@ function Work({ base, me, team, onLock }: { base: string; me: ShopPass; team: st
       {lost && <p className="warnbox" role="status" style={{ margin: 0 }}>No internet. New work shows here when it is back.</p>}
       {rows && open.length === 0 && <p className="sf-none">You have no work right now</p>}
       <div className="sf-cards">{open.map((o) => <Step key={o.id} o={o} me={me} act={act} fail={fail} onError={setErr} file={(id) => api(`${base}/files/${id}`, { body: by })} />)}</div>
-      {done.length > 0 && <div className="sf-done"><span className="sub">Finished by you</span>{done.map((o) => <div key={o.id}><span><b>{o.item}</b><span className="sub">{o.name} · {o.planNumber}{o.rejectQty > 0 ? ` · ${o.rejectQty} rejected` : ""}</span></span><b>{o.doneQty ?? o.inQty} {o.unit}</b></div>)}</div>}
+      {done.total > 0 && <div className="sf-done"><span className="sub">Finished by you</span>{done.rows.map((o) => <div key={o.id}><span><b>{o.item}</b><span className="sub">{o.name} · {o.planNumber}{o.rejectQty > 0 ? ` · ${o.rejectQty} rejected` : ""}</span></span><b>{o.doneQty ?? o.inQty} {o.unit}</b></div>)}<MiniPager p={done} label="More finished work" /></div>}
       <p className="sub" style={{ margin: 0 }}>Press Lock when you leave. The page also locks after {IDLE_MIN} minutes without use.</p>
     </>
   );
