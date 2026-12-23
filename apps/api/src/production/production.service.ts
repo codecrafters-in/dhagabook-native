@@ -42,6 +42,38 @@ export class ProductionService {
   }
 
 
+  /**
+   * For a sales order: the materials the new production orders need, less what is in stock, are ordered from the vendor set on each product
+   * (a draft purchase order per vendor). Materials with no vendor are named, so the person can buy them.
+   */
+  private async buyForOrder(teamId: string, userId: string, orderId: string, orderNumber: string, planIds: string[]): Promise<{ purchaseOrders: { id: string; number: string; party: string }[]; noVendor: string[] }> {
+    const out = { purchaseOrders: [] as { id: string; number: string; party: string }[], noVendor: [] as string[] };
+    const want = new Map<string, number>();
+    for (const pid of planIds) {
+      const p = await this.plan(pid), bom = await this.bomOf(p.bom_id);
+      for (const l of this.materialLines(p, bom)) want.set(l.variantId, roundQty((want.get(l.variantId) ?? 0) - l.qty));
+    }
+    const ids = [...want.keys()];
+    if (!ids.length) return out;
+    const rows = await this.db.q<{ id: string; label: string; have: number; vendor: string | null; cost: number; tax: number }>(
+      `SELECT v.id, coalesce(${VARIANT("v.id")}, '') AS label, coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = v.id), 0)::float8 AS have, p.vendor_id AS vendor, p.cost::float8 AS cost, coalesce(tr.rate, 0)::float8 AS tax
+         FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN tax_rates tr ON tr.id = p.tax_rate_id WHERE v.id = ANY($1::uuid[])`, [ids]);
+    const byVendor = new Map<string, { variantId: string; qty: number; rate: number; taxPct: number }[]>();
+    for (const r of rows) {
+      const short = roundQty(want.get(r.id)! - Math.max(r.have, 0));
+      if (short <= 0) continue;
+      if (!r.vendor) { out.noVendor.push(r.label); continue; }
+      byVendor.set(r.vendor, [...(byVendor.get(r.vendor) ?? []), { variantId: r.id, qty: short, rate: r.cost, taxPct: r.tax }]);
+    }
+    for (const [partyId, lines] of byVendor) {
+      try {
+        const o = await this.po.create({ teamId, userId, ch: false, chManager: false }, { partyId, note: `For sales order ${orderNumber}: materials for production`, status: "draft", lines });
+        await this.db.q("UPDATE purchase_orders SET source_kind = 'sales_order', source_id = $2 WHERE id = $1", [o.id, orderId]);
+        out.purchaseOrders.push({ id: o.id, number: o.number, party: (await this.db.one<{ n: string }>("SELECT name AS n FROM parties WHERE id = $1", [partyId]))?.n ?? "" });
+      } catch { out.noVendor.push(...rows.filter((r) => r.vendor === partyId).map((r) => r.label)); } // a vendor that cannot be ordered from
+    }
+    return out;
+  }
   /** Purchase orders made for one order or job, and the short materials that could not be ordered because the product has no vendor. */
   private async buying(kind: "production" | "job_work", id: string): Promise<{ id: string; number: string; status: string; party: string }[]> {
     return this.db.q(`SELECT o.id, o.number, o.status, p.name AS party FROM purchase_orders o JOIN parties p ON p.id = o.party_id WHERE o.source_kind = $1 AND o.source_id = $2 ORDER BY o.created_at`, [kind, id]);
@@ -266,7 +298,8 @@ export class ProductionService {
       FROM sales_lines l JOIN sales_docs x ON x.id = l.doc_id WHERE x.kind = 'order' AND x.status = 'confirmed' AND x.id <> $2 AND l.variant_id = ANY($1::uuid[]) GROUP BY l.variant_id`, [ids, orderId]) : new Map<string, number>();
     const plans = await this.db.q<{ id: string; number: string; status: string; qty: number; v: string | null }>("SELECT id, number, status, qty::float8 AS qty, output_variant_id AS v FROM production_plans WHERE sales_order_id = $1 AND status <> 'cancelled' ORDER BY created_at", [orderId]);
     const boms = new Set((ids.length ? await this.db.q<{ v: string }>("SELECT DISTINCT output_variant_id AS v FROM boms WHERE active AND output_variant_id = ANY($1::uuid[])", [ids]) : []).map((x) => x.v));
-    return { number: o.number, lines: lines.filter((l) => l.pending > 0).map((l) => {
+    const purchaseOrders = await this.db.q<{ id: string; number: string; status: string; party: string }>("SELECT o.id, o.number, o.status, p.name AS party FROM purchase_orders o JOIN parties p ON p.id = o.party_id WHERE o.source_kind = 'sales_order' AND o.source_id = $1 ORDER BY o.created_at", [orderId]);
+    return { number: o.number, purchaseOrders, lines: lines.filter((l) => l.pending > 0).map((l) => {
       const inStock = Math.max(0, have.get(l.variantId) ?? 0), free = Math.max(0, inStock - Math.max(0, others.get(l.variantId) ?? 0));
       const mine = plans.filter((p) => p.v === l.variantId), open = mine.filter((p) => p.status === "planned" || p.status === "in_progress").reduce((s, p) => s + p.qty, 0);
       const short = Math.max(0, roundQty(l.pending - free));
@@ -274,7 +307,7 @@ export class ProductionService {
     }) };
   }
   /** Start a production order for every item of a sales order that is short and not already being made. */
-  async makeForOrder(teamId: string, userId: string, orderId: string): Promise<string[]> {
+  async makeForOrder(teamId: string, userId: string, orderId: string): Promise<{ ids: string[]; purchaseOrders: { id: string; number: string; party: string }[]; noVendor: string[] }> {
     const st = await this.orderStock(orderId), made: string[] = [];
     for (const l of st.lines.filter((x) => x.toMake > 0)) {
       const bom = await this.db.one<{ id: string }>("SELECT id FROM boms WHERE active AND make_by = 'inhouse' AND output_variant_id = $1 ORDER BY created_at DESC LIMIT 1", [l.variantId]);
@@ -282,7 +315,8 @@ export class ProductionService {
       made.push(await this.createPlan(teamId, userId, { item: l.label, bomId: bom?.id ?? null, qty: l.toMake, outputVariantId: l.variantId, salesOrderId: orderId, note: `For sales order ${st.number}` } as Parameters<ProductionService["createPlan"]>[2] & { item: string; qty: number; note: string; salesOrderId: string }));
     }
     if (!made.length) throw new ConflictException("Nothing to make here: nothing is short, it is already being made, or it is made by job work (send it for job work).");
-    return made;
+    const bought = await this.buyForOrder(teamId, userId, orderId, st.number, made);
+    return { ids: made, ...bought };
   }
   private async bom(id: string | null | undefined) {
     if (!id) return;
