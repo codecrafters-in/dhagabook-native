@@ -43,6 +43,7 @@ export default function JobWorkPage() {
           </div>
           {r.issuedQty <= 0 && r.status !== "cancelled" && <p className="warnbox" role="note">No stock was moved for this job, it is only a record. Receiving goods will not change stock.</p>}
           {r.status === "received" && r.outputLabel && <p className="okbox" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "0 0 12px" }}>All received. {r.outputLabel} is in stock now.</p>}
+          {(r.purchaseOrders?.length ?? 0) > 0 && <p className="okbox" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "0 0 12px" }}>Purchase order made for the material that was short: {r.purchaseOrders.map((o, i) => <span key={o.id}>{i > 0 && ", "}<a href={`/app/purchase-orders/${o.id}`} className="lnk">{o.number}</a> ({o.status === "draft" ? "draft: open it and send it" : o.status.replace("_", " ")})</span>)}.</p>}
           <Card title="Job">
             <div className="sl-rows">
               <span>Party: <b>{r.party}</b></span><span>Work: <b>{r.workType}</b></span>

@@ -7,6 +7,7 @@ import { UNIT_SQL } from "../common/unit-sql";
 import { insertRow, nextNumber, updateRow } from "../common/rows";
 import { istToday } from "../today";
 import { CompanyService } from "../settings/company.service";
+import { PurchaseOrdersService } from "../purchase-orders/purchase-orders.service";
 
 /** A job may come back up to 2% over what went out (measuring tolerance); more than that is a typing slip. */
 const OVER = 1.02;
@@ -17,7 +18,7 @@ const VARIANT = (col: string) => `(SELECT p.name || ', ' || concat_ws(' ', c.nam
 
 @Injectable()
 export class ProductionService {
-  constructor(private readonly db: Db, private readonly stock: StockService, private readonly audit: AuditService, private readonly company: CompanyService) {}
+  constructor(private readonly db: Db, private readonly stock: StockService, private readonly audit: AuditService, private readonly company: CompanyService, private readonly po: PurchaseOrdersService) {}
 
   private async variant(id: string | null | undefined) { if (id && !(await this.db.one("SELECT 1 FROM product_variants WHERE id = $1", [id]))) throw new BadRequestException("Unknown product variant"); }
   private async godown(id: string | null | undefined) { if (id && !(await this.db.one("SELECT 1 FROM godowns WHERE id = $1 AND NOT archived", [id]))) throw new BadRequestException("Unknown or archived godown"); }
@@ -40,12 +41,45 @@ export class ProductionService {
     return (await this.db.one<{ c: number }>("SELECT p.cost::float8 AS c FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = $1", [variantId]))?.c ?? 0;
   }
 
+
+  /**
+   * Materials an order or a job is short of are bought by themselves: a draft purchase order per vendor (the vendor set on the product),
+   * for what is missing from stock. It never stops the order; a material with no vendor is left for the person to buy.
+   */
+  private async autoBuy(teamId: string, userId: string, kind: "production" | "job_work", id: string, label: string, godownId: string | null, needs: { variantId: string; need: number }[]): Promise<void> {
+    try {
+      const want = new Map<string, number>();
+      for (const n of needs) want.set(n.variantId, roundQty((want.get(n.variantId) ?? 0) + n.need));
+      const ids = [...want.keys()];
+      if (!ids.length || (await this.db.one("SELECT 1 FROM purchase_orders WHERE source_kind = $1 AND source_id = $2", [kind, id]))) return;
+      const rows = await this.db.q<{ id: string; have: number; vendor: string | null; cost: number; tax: number }>(
+        `SELECT v.id, coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = v.id), 0)::float8 AS have, p.vendor_id AS vendor, p.cost::float8 AS cost, coalesce(tr.rate, 0)::float8 AS tax
+           FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN tax_rates tr ON tr.id = p.tax_rate_id WHERE v.id = ANY($1::uuid[])`, [ids]);
+      const byVendor = new Map<string, { variantId: string; qty: number; rate: number; taxPct: number }[]>();
+      for (const r of rows) {
+        const short = roundQty(want.get(r.id)! - Math.max(r.have, 0));
+        if (short <= 0 || !r.vendor) continue;
+        byVendor.set(r.vendor, [...(byVendor.get(r.vendor) ?? []), { variantId: r.id, qty: short, rate: r.cost, taxPct: r.tax }]);
+      }
+      for (const [partyId, lines] of byVendor) {
+        try {
+          const o = await this.po.create({ teamId, userId, ch: false, chManager: false }, { partyId, note: `For ${label}: materials short in stock`, status: "draft", godownId, lines });
+          await this.db.q("UPDATE purchase_orders SET source_kind = $2, source_id = $3 WHERE id = $1", [o.id, kind, id]);
+        } catch { /* a vendor that cannot be ordered from (archived, not a vendor) is left for the person to buy */ }
+      }
+    } catch { /* buying is a help, never a reason to refuse the order */ }
+  }
+  /** Purchase orders made for one order or job, and the short materials that could not be ordered because the product has no vendor. */
+  private async buying(kind: "production" | "job_work", id: string): Promise<{ id: string; number: string; status: string; party: string }[]> {
+    return this.db.q(`SELECT o.id, o.number, o.status, p.name AS party FROM purchase_orders o JOIN parties p ON p.id = o.party_id WHERE o.source_kind = $1 AND o.source_id = $2 ORDER BY o.created_at`, [kind, id]);
+  }
+
   // ---------- job work ----------
   async jobWorks(): Promise<JobWorkRow[]> {
     const r = await this.db.q<Omit<JobWorkRow, "status" | "balanceM"> & { cancelled: boolean }>(`SELECT j.id, j.number, j.party_id AS "partyId", p.name AS party, j.work_type AS "workType", j.sent_m::float8 AS "sentM", j.received_m::float8 AS "receivedM", to_char(j.due_date, 'YYYY-MM-DD') AS "dueDate", j.note, to_char(j.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS date,
         j.godown_id AS "godownId", j.material_variant_id AS "materialVariantId", j.output_variant_id AS "outputVariantId", coalesce(${VARIANT("j.material_variant_id")}, '') AS "materialLabel", coalesce((SELECT ${UNIT_SQL} FROM product_variants mv JOIN products mp ON mp.id = mv.product_id LEFT JOIN units u ON u.id = mp.unit_id WHERE mv.id = j.material_variant_id), 'm') AS "materialUnit", coalesce(${VARIANT("j.output_variant_id")}, '') AS "outputLabel",
         coalesce((SELECT ${UNIT_SQL} FROM product_variants ov JOIN products op ON op.id = ov.product_id LEFT JOIN units u ON u.id = op.unit_id WHERE ov.id = j.output_variant_id), 'pcs') AS "outputUnit",
-        coalesce((SELECT sum(x.returned_qty) FROM job_work_receipts x WHERE x.job_work_id = j.id), 0)::float8 AS "returnedQty", j.vehicle_no AS "vehicleNo", coalesce(j.challan_no, '') AS "challanNo", j.extra_items AS "extraItems", j.extra_materials AS "extraMaterials",
+        coalesce((SELECT sum(x.returned_qty) FROM job_work_receipts x WHERE x.job_work_id = j.id), 0)::float8 AS "returnedQty", j.vehicle_no AS "vehicleNo", coalesce(j.challan_no, '') AS "challanNo", j.extra_items AS "extraItems", j.extra_materials AS "extraMaterials", coalesce((SELECT json_agg(json_build_object('id', o.id, 'number', o.number, 'status', o.status) ORDER BY o.created_at) FROM purchase_orders o WHERE o.source_kind = 'job_work' AND o.source_id = j.id), '[]'::json) AS "purchaseOrders",
         coalesce((SELECT mp.hsn FROM product_variants mv JOIN products mp ON mp.id = mv.product_id WHERE mv.id = j.material_variant_id), '') AS hsn,
         coalesce((SELECT mp.cost * j.issued_qty FROM product_variants mv JOIN products mp ON mp.id = mv.product_id WHERE mv.id = j.material_variant_id), 0)::float8 AS value,
         j.issued_qty::float8 AS "issuedQty", j.wastage_m::float8 AS "wastageM", j.job_charge::float8 AS "jobCharge", j.cancel_reason AS "cancelReason", j.cancelled_at IS NOT NULL AS cancelled,
@@ -71,6 +105,7 @@ export class ProductionService {
     b.extraMaterials = await Promise.all(extraIn.map(async (x) => ({ ...x, label: (await this.db.one<{ l: string }>(`SELECT ${VARIANT("$1::uuid")} AS l`, [x.variantId]))?.l ?? "", unit: (await this.db.one<{ u: string }>(`SELECT coalesce(${UNIT_SQL}, 'm') AS u FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN units u ON u.id = p.unit_id WHERE v.id = $1`, [x.variantId]))?.u ?? "m" })));
     const issued = linked ? units(b.sentM) : 0, godown = linked ? b.godownId ?? await this.defaultGodown(b.materialVariantId) : b.godownId ?? null;
     const id = await insertRow(this.db, "job_works", teamId, { ...b, godownId: godown, number, challanNo, createdBy: userId, issuedQty: issued });
+    if (linked) await this.autoBuy(teamId, userId, "job_work", id, number, godown, [{ variantId: b.materialVariantId!, need: issued }, ...extraIn.map((x) => ({ variantId: x.variantId, need: units(x.qty) }))]);
     if (linked) {
       const extra = (b.extraMaterials as { variantId: string; qty: number }[] | undefined) ?? [];
       const doc = await this.stock.postMoves("job_work", userId, godown!, [{ variantId: b.materialVariantId!, qty: -issued }, ...extra.map((x) => ({ variantId: x.variantId, qty: -units(x.qty) }))], `Sent to job worker, ${number}`);
@@ -214,7 +249,10 @@ export class ProductionService {
     const components = lines.map((l) => { const need = units((l.qty * p.qty) / per), h = l.variantId ? have.get(l.variantId) ?? 0 : null; return { name: l.component, unit: l.unit, need, have: h, short: !started && h !== null && h < need, per: l.qty / per }; });
     const tracked = components.filter((c) => c.have !== null && c.per > 0);
     const godown = p.godown_id ? (await this.db.one<{ name: string }>("SELECT name FROM godowns WHERE id = $1", [p.godown_id]))?.name ?? "" : "";
-    return { plan, unit, makesPer: per, started, godown, components: components.map(({ per: _p, ...c }) => c), canMake: tracked.length && !started ? Math.floor(roundQty(Math.min(...tracked.map((c) => (c.have as number) / c.per)))) : null };
+    const purchaseOrders = await this.buying("production", id), ordered = new Set(purchaseOrders.length ? (await this.db.q<{ v: string }>("SELECT l.variant_id AS v FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.po_id WHERE o.source_kind = 'production' AND o.source_id = $1", [id])).map((x) => x.v) : []);
+    const noVendor = started ? [] : (await this.db.q<{ id: string }>("SELECT v.id FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ANY($1::uuid[]) AND p.vendor_id IS NULL", [ids])).map((x) => x.id);
+    const noVendorNames = lines.filter((l) => l.variantId && noVendor.includes(l.variantId) && !ordered.has(l.variantId) && components.find((c) => c.name === l.component)?.short).map((l) => l.component);
+    return { plan, unit, makesPer: per, started, godown, purchaseOrders, noVendor: noVendorNames, components: components.map(({ per: _p, ...c }) => c), canMake: tracked.length && !started ? Math.floor(roundQty(Math.min(...tracked.map((c) => (c.have as number) / c.per)))) : null };
   }
   /**
    * Like a reorder rule: every active bill of materials whose finished product is out of stock, or below its alert level, and not already
@@ -288,6 +326,10 @@ export class ProductionService {
     if (b.status === "cancelled") throw new BadRequestException("A new plan cannot start as cancelled. Make it, then cancel it from the list and say why.");
     await this.bom(b.bomId); await this.variant(b.outputVariantId); await this.godown(b.godownId); this.dates(b.startDate, b.dueDate);
     const id = await insertRow(this.db, "production_plans", teamId, { ...b, status: b.status === "done" ? "planned" : b.status, number: await nextNumber(this.db, "production_plans", "PP", teamId), createdBy: userId });
+    if (!b.status || b.status === "planned") {
+      const p = await this.plan(id), bom = await this.bomOf(p.bom_id);
+      await this.autoBuy(teamId, userId, "production", id, p.number, p.godown_id, this.materialLines(p, bom).map((l) => ({ variantId: l.variantId, need: -l.qty })));
+    }
     if (b.status === "done") await this.setStatus(teamId, userId, id, "done");
     else if (b.status === "in_progress") await this.issueStock(userId, id);
     return id;
