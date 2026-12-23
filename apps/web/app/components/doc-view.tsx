@@ -4,11 +4,11 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { DOC_TEMPLATE, fillDocTemplateVars, fillTemplate, templateVarProblems, GST_STATES, paperOf, paperRows, r2, splitAmount, whatsappLink, whatsappNumber, type WhatsappTemplate, type Company, type DocKind, type EWayBillRow, type Prefs, type SalesDoc } from "@dhagabook/shared";
 import { ApiError, audit, sales, settings, whatsapp } from "../lib/api";
-import { OrderStock } from "./order-stock";
+import { OrderLinks, OrderStock, QuoteStock } from "./order-stock";
 import { Btn, Card, Chip, LinkBtn, PageHead, Sel, Input, Area, Ico, SkelBlock } from "./ds";
 import { CancelDialog } from "./cancel-dialog";
 import { QuickPay } from "./quick-pay";
-import { gst } from "../lib/ext-api";
+import { gst, production } from "../lib/ext-api";
 import { fmtDay, rs, rs2 } from "./sales-bits";
 import { downloadBlob, paperToPdf, sharePdf } from "../lib/pdf";
 import { unitOf } from "../lib/catalog";
@@ -269,6 +269,13 @@ function Inner({ kind }: { kind: DocKind }) {
   const edit = (d.kind === "quotation" && d.status === "draft") || (d.kind === "order" && d.status === "confirmed");
   const live = d.status !== "cancelled";
   const run = async (f: () => Promise<SalesDoc>, go = false) => { setBusy(true); setError(undefined); try { const n = await f(); key.current = crypto.randomUUID(); if (go || n.id !== d.id) r.push(`${NAME[n.kind][2]}/${n.id}`); else setD(n); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second document."); } finally { setBusy(false); } };
+  /** From a quotation: make the order, then the production and material orders for what is short, and open the order. */
+  const makeFromQuote = async () => {
+    setBusy(true); setError(undefined);
+    let order: SalesDoc | undefined;
+    try { order = await sales.convert(s.team.id, d.id, {}, key.current); key.current = crypto.randomUUID(); await production.makeForOrder(s.team.id, order.id); r.push(`/app/sales-orders/${order.id}`); }
+    catch (e) { if (order) { r.push(`/app/sales-orders/${order.id}?error=${encodeURIComponent(`The order is made, but production could not start: ${e instanceof ApiError ? e.message : "could not reach the server"}`)}`); return; } setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again."); setBusy(false); }
+  };
   const orderAndInvoice = async () => {
     setBusy(true); setError(undefined);
     let order: SalesDoc | undefined;
@@ -306,6 +313,7 @@ function Inner({ kind }: { kind: DocKind }) {
       <div className="sl-form dv">
         <Paper d={d} co={co} br={br} />
         <div className="sl-side">
+          {d.kind === "quotation" && d.status === "draft" && <QuoteStock tid={s.team.id} lines={d.lines.map((l) => ({ variantId: l.variantId, label: l.label || l.name, qty: l.qty }))} canMake={s.can("sales", "create") && s.can("production", "create")} busy={busy} onMake={() => void makeFromQuote()} err={error} />}
           {d.kind === "order" && d.status === "confirmed" && <OrderStock tid={s.team.id} orderId={d.id} canMake={s.can("production", "create")} />}
           {(live || pair || error) && <Card title="Next steps">
             <div className="stack" style={{ gap: 10 }}>
@@ -315,7 +323,7 @@ function Inner({ kind }: { kind: DocKind }) {
               {d.kind === "invoice" && live && <EwayAction canCreate={s.can("sales", "create")} row={ewayBy[d.number]} busy={ewayBusy} onCreate={() => void createEway(d.id)} />}
               {d.kind === "invoice" && live && s.can("sales", "create") && <LinkBtn kind="secondary" href={`/app/credit-notes/new?invoice=${d.id}`}>Make credit note</LinkBtn>}
               {d.kind === "bill" && live && s.can("purchase", "create") && <LinkBtn kind="secondary" href={`/app/debit-notes/new?bill=${d.id}`}>Make debit note</LinkBtn>}
-              {d.kind === "quotation" && d.status === "draft" && s.can("sales", "create") && <><Btn className="dv-hide-phone" busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and invoice</Btn><Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.convert(s.team.id, d.id, {}, key.current), true)}>Convert to order only</Btn></>}
+              {d.kind === "quotation" && d.status === "draft" && s.can("sales", "create") && <><Btn className="dv-hide-phone" busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and invoice</Btn></>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && godowns.length > 1 && <Sel label="Goods leave from" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && <Btn className="dv-hide-phone" busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Invoice and deliver{d.chPercent ? " (GST invoice and CH bill)" : ""}</Btn>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "edit") && (d.fulfil === "ready" && !d.related.some((x) => x.kind === "invoice" && x.status !== "cancelled") ? <p className="hint" style={{ margin: 0 }}>Make the invoice before marking this order delivered.</p> : <Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.fulfil(s.team.id, d.id, d.fulfil === "delivered" ? "to_pack" : d.fulfil === "ready" ? "delivered" : "ready"))}>{d.fulfil === "delivered" ? "Undo delivered" : d.fulfil === "ready" ? "Mark delivered" : "Mark packed, ready to ship"}</Btn>)}
@@ -361,7 +369,7 @@ function Inner({ kind }: { kind: DocKind }) {
             {(d.kind === "order" || d.kind === "invoice") && d.status !== "draft" && <DocChallans key={d.id} d={d} />}
             <DispatchEdit key={`${d.id}:${d.lrNo}:${d.vehicleNo}:${d.transporterId}`} d={d} onSaved={() => void load()} />
           </div></Card>
-          {d.related.length > 0 && <Card title="Linked documents"><div className="sl-rows">{d.related.map((x) => <div className="tr" key={x.id}><Link href={`${NAME[x.kind][2]}/${x.id}`}>{NAME[x.kind][0]} {x.number}{x.status === "cancelled" ? " (cancelled)" : ""}</Link><span>{rs(x.total)}</span></div>)}</div></Card>}
+          {d.related.length > 0 && <Card title="Linked documents"><div className="sl-rows">{d.related.map((x) => <div className="tr" key={x.id}><Link href={`${NAME[x.kind][2]}/${x.id}`}>{NAME[x.kind][0]} {x.number}{x.status === "cancelled" ? " (cancelled)" : ""}</Link><span>{rs(x.total)}</span></div>)}{(d.kind === "invoice" || d.kind === "quotation") && (d.kind === "invoice" ? d.parentId : d.related.find((x) => x.kind === "order")?.id) ? <OrderLinks tid={s.team.id} orderId={(d.kind === "invoice" ? d.parentId : d.related.find((x) => x.kind === "order")?.id)!} /> : null}{d.kind === "order" && <OrderLinks tid={s.team.id} orderId={d.id} />}</div></Card>}
         </div>
       </div>
       {pay && <QuickPay d={pay} onClose={() => setPay(null)} onDone={() => { setPairTick((n) => n + 1); void load(); if (linked) void sales.get(s.team.id, linked.id).then(setLinked, () => undefined); }} />}

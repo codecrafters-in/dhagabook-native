@@ -299,7 +299,8 @@ export class ProductionService {
     const plans = await this.db.q<{ id: string; number: string; status: string; qty: number; v: string | null }>("SELECT id, number, status, qty::float8 AS qty, output_variant_id AS v FROM production_plans WHERE sales_order_id = $1 AND status <> 'cancelled' ORDER BY created_at", [orderId]);
     const boms = new Set((ids.length ? await this.db.q<{ v: string }>("SELECT DISTINCT output_variant_id AS v FROM boms WHERE active AND output_variant_id = ANY($1::uuid[])", [ids]) : []).map((x) => x.v));
     const purchaseOrders = await this.db.q<{ id: string; number: string; status: string; party: string }>("SELECT o.id, o.number, o.status, p.name AS party FROM purchase_orders o JOIN parties p ON p.id = o.party_id WHERE o.source_kind = 'sales_order' AND o.source_id = $1 ORDER BY o.created_at", [orderId]);
-    return { number: o.number, purchaseOrders, lines: lines.filter((l) => l.pending > 0).map((l) => {
+    const productionPlans = await this.db.q<{ id: string; number: string; status: string; qty: number; item: string }>("SELECT id, number, status, qty::float8 AS qty, item FROM production_plans WHERE sales_order_id = $1 AND status <> 'cancelled' ORDER BY created_at", [orderId]);
+    return { number: o.number, purchaseOrders, productionPlans, lines: lines.filter((l) => l.pending > 0).map((l) => {
       const inStock = Math.max(0, have.get(l.variantId) ?? 0), free = Math.max(0, inStock - Math.max(0, others.get(l.variantId) ?? 0));
       const mine = plans.filter((p) => p.v === l.variantId), open = mine.filter((p) => p.status === "planned" || p.status === "in_progress").reduce((s, p) => s + p.qty, 0);
       const short = Math.max(0, roundQty(l.pending - free));
