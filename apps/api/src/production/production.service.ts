@@ -1,5 +1,8 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
-import { roundQty, type Itc04Row, type BomRow, type JobWorkRow, type OrderStock, type PlanDetail, type PlanRow, type PlanSuggestion, type ShopFloor, type StepPeople, type StepPerson, type WorkCenterRow, type WorkOrderRow } from "@dhagabook/shared";
+import { createHmac } from "node:crypto";
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable } from "@nestjs/common";
+import { SHOP_PASS_OVER, roundQty, type ShopPass, type ShopPerson, type StepFile, type Itc04Row, type BomRow, type JobWorkRow, type OrderStock, type PlanDetail, type PlanRow, type PlanSuggestion, type ShopFloor, type StepPeople, type StepPerson, type WorkCenterRow, type WorkOrderRow } from "@dhagabook/shared";
+import { safeEqual } from "../auth/crypto";
+import { CONFIG, type AppConfig } from "../config";
 import { Db } from "../db/db.service";
 import { AuditService } from "../audit/audit.service";
 import { StockService } from "../stock/stock.service";
@@ -18,7 +21,9 @@ const units = (x: number) => (x > 0 ? roundQty(x) : 0);
 /** The short unit of a variant's product; pieces when the product has none. */
 const VARIANT_UNIT = (col: string) => `coalesce((SELECT nullif(${UNIT_SQL}, '') FROM product_variants ov JOIN products op ON op.id = ov.product_id LEFT JOIN units u ON u.id = op.unit_id WHERE ov.id = ${col}), 'pcs')`;
 type Line = { component: string; qty: number; unit: string; rate?: number; variantId?: string | null; step?: number | null };
-type Step = { name: string; workCenterId?: string | null; minutes?: number };
+type Step = { name: string; workCenterId?: string | null; minutes?: number; employeeId?: string | null; instructions?: string; files?: StepFile[] };
+/** How long a PIN entered on the shop floor holds: one working day. The page itself locks much sooner when nobody touches it. */
+const PASS_MS = 12 * 3600_000;
 /** Seconds worked on a step, with the stretch that is running now. */
 const WORKED = "worked_sec + coalesce(extract(epoch FROM now() - running_since), 0)::int";
 const RESET = "started_at = NULL, done_at = NULL, done_by = NULL, worked_sec = 0, running_since = NULL, done_qty = NULL, reject_qty = 0, note = '', employee_id = NULL";
@@ -30,7 +35,7 @@ const BY_STEPS = "This order has steps. The people doing them start and finish e
 
 @Injectable()
 export class ProductionService {
-  constructor(private readonly db: Db, private readonly stock: StockService, private readonly audit: AuditService, private readonly company: CompanyService, private readonly po: PurchaseOrdersService, private readonly hr: HrService) {}
+  constructor(private readonly db: Db, private readonly stock: StockService, private readonly audit: AuditService, private readonly company: CompanyService, private readonly po: PurchaseOrdersService, private readonly hr: HrService, @Inject(CONFIG) private readonly cfg: AppConfig) {}
 
   private async variant(id: string | null | undefined) { if (id && !(await this.db.one("SELECT 1 FROM product_variants WHERE id = $1", [id]))) throw new BadRequestException("Unknown product variant"); }
   private async godown(id: string | null | undefined) { if (id && !(await this.db.one("SELECT 1 FROM godowns WHERE id = $1 AND NOT archived", [id]))) throw new BadRequestException("Unknown or archived godown"); }
@@ -222,6 +227,7 @@ export class ProductionService {
     await this.variant(b.outputVariantId);
     if (b.jobPartyId) await this.party(b.jobPartyId);
     for (const o of b.operations ?? []) if (o.workCenterId && !(await this.db.one("SELECT 1 FROM work_centers WHERE id = $1 AND NOT archived", [o.workCenterId]))) throw new BadRequestException("Unknown or archived work center");
+    await this.stepDetails(b.operations ?? []);
     if (b.makeBy === "inhouse") b.jobPartyId = null;
     for (const l of b.lines ?? []) {
       await this.variant(l.variantId);
@@ -351,19 +357,24 @@ export class ProductionService {
   private async makeSteps(teamId: string, planId: string, ops: Step[]) {
     await this.db.q("DELETE FROM work_orders WHERE plan_id = $1", [planId]);
     let i = 0;
-    for (const o of ops) { await insertRow(this.db, "work_orders", teamId, { planId, seq: i + 1, name: o.name, workCenterId: o.workCenterId ?? null, minutes: o.minutes ?? 0, status: i === 0 ? "ready" : "waiting" }); i++; }
+    for (const o of ops) {
+      // The bill may name someone who has left since: the step then goes to the whole section.
+      const assignedId = o.employeeId && (await this.db.one("SELECT 1 FROM employees WHERE id = $1 AND active", [o.employeeId])) ? o.employeeId : null;
+      await insertRow(this.db, "work_orders", teamId, { planId, seq: i + 1, name: o.name, assignedId, instructions: o.instructions ?? "", files: o.files ?? [], workCenterId: o.workCenterId ?? null, minutes: o.minutes ?? 0, status: i === 0 ? "ready" : "waiting" });
+      i++;
+    }
   }
-  private async workOrders(f: { plan?: string; center?: string | null }): Promise<WorkOrderRow[]> {
+  private async workOrders(f: { plan?: string; center?: string | null; userId?: string }): Promise<WorkOrderRow[]> {
     const where = ["p.status <> 'cancelled'"], args: unknown[] = [];
     if (f.plan) { args.push(f.plan); where.push(`w.plan_id = $${args.length}`); }
     else where.push("(w.status <> 'done' OR w.done_at > now() - interval '2 days')");
-    if (f.center) { args.push(f.center); where.push(`w.work_center_id = $${args.length}`); }
+    if (f.center) { args.push(f.center); args.push(f.userId ?? null); where.push(`(w.work_center_id = $${args.length - 1} OR w.assigned_id IN (SELECT e.id FROM employees e WHERE e.user_id = $${args.length}))`); }
     const rows = await this.db.q<WorkOrderRow & { bomLines: Line[] | null; bomOut: number | null }>(
       `SELECT w.id, w.plan_id AS "planId", p.number AS "planNumber", p.status AS "planStatus", p.item, p.qty::float8 AS qty, coalesce(nullif(b.unit, ''), ${VARIANT_UNIT("p.output_variant_id")}) AS unit, coalesce(so.number, '') AS "orderNumber", coalesce(pt.name, '') AS customer,
               to_char(p.due_date, 'YYYY-MM-DD') AS "dueDate", w.seq, (SELECT count(*) FROM work_orders x WHERE x.plan_id = w.plan_id)::int AS steps, w.name, w.work_center_id AS "workCenterId", coalesce(c.name, '') AS "workCenter",
               round(w.minutes * p.qty / greatest(coalesce(p.lines_for, b.output_qty, p.qty), 0.001), 1)::float8 AS minutes, coalesce(p.lines, b.lines) AS "bomLines", (CASE WHEN p.lines IS NULL THEN b.output_qty ELSE p.lines_for END)::float8 AS "bomOut",
-              coalesce((SELECT x.done_qty FROM work_orders x WHERE x.plan_id = w.plan_id AND x.seq < w.seq AND x.done_qty IS NOT NULL ORDER BY x.seq DESC LIMIT 1), p.qty)::float8 AS "inQty", w.done_qty::float8 AS "doneQty", w.reject_qty::float8 AS "rejectQty", w.note, w.worked_sec AS "workedSec", w.running_since AS "runningSince", w.status, w.started_at AS "startedAt", w.done_at AS "doneAt", coalesce(em.name, (SELECT e.name FROM employees e WHERE e.user_id = w.done_by LIMIT 1), '') AS "doneBy", w.employee_id AS "workerId", coalesce(em.name, '') AS worker
-         FROM work_orders w JOIN production_plans p ON p.id = w.plan_id LEFT JOIN boms b ON b.id = p.bom_id LEFT JOIN work_centers c ON c.id = w.work_center_id LEFT JOIN employees em ON em.id = w.employee_id
+              coalesce((SELECT x.done_qty FROM work_orders x WHERE x.plan_id = w.plan_id AND x.seq < w.seq AND x.done_qty IS NOT NULL ORDER BY x.seq DESC LIMIT 1), p.qty)::float8 AS "inQty", w.done_qty::float8 AS "doneQty", w.reject_qty::float8 AS "rejectQty", w.note, w.worked_sec AS "workedSec", w.running_since AS "runningSince", w.status, w.started_at AS "startedAt", w.done_at AS "doneAt", coalesce(em.name, (SELECT e.name FROM employees e WHERE e.user_id = w.done_by LIMIT 1), '') AS "doneBy", w.employee_id AS "workerId", coalesce(em.name, '') AS worker, ea.id AS "assignedId", coalesce(ea.name, '') AS assigned, w.instructions, w.files
+         FROM work_orders w JOIN production_plans p ON p.id = w.plan_id LEFT JOIN boms b ON b.id = p.bom_id LEFT JOIN work_centers c ON c.id = w.work_center_id LEFT JOIN employees em ON em.id = w.employee_id LEFT JOIN employees ea ON ea.id = w.assigned_id AND ea.active
          LEFT JOIN sales_docs so ON so.id = p.sales_order_id LEFT JOIN parties pt ON pt.id = so.party_id
         WHERE ${where.join(" AND ")} ORDER BY p.due_date NULLS LAST, p.created_at, w.seq LIMIT 500`, args);
     // What a step uses: the materials that name this step, scaled to the quantity of the order. A material with no step belongs to the first one, where the order starts.
@@ -388,30 +399,65 @@ export class ProductionService {
   }
   async shopFloor(userId: string): Promise<ShopFloor> {
     const mine = await this.myCenter(userId), all = await this.workCenters();
-    return { mine, centers: all.filter((c) => !c.archived && (!mine || c.id === mine)), orders: await this.workOrders({ center: mine }) };
+    return { mine, centers: all.filter((c) => !c.archived && (!mine || c.id === mine)), orders: await this.workOrders({ center: mine, userId }) };
   }
   private async workOf(userId: string, id: string) {
-    const w = await this.db.one<{ plan: string; seq: number; status: string; center: string | null; planStatus: string; worker: string | null; workerName: string | null }>("SELECT w.employee_id AS worker, (SELECT e.name FROM employees e WHERE e.id = w.employee_id) AS \"workerName\", w.plan_id AS plan, w.seq, w.status, w.work_center_id AS center, p.status AS \"planStatus\" FROM work_orders w JOIN production_plans p ON p.id = w.plan_id WHERE w.id = $1 FOR UPDATE OF w", [id]);
+    const w = await this.db.one<{ given: boolean; plan: string; seq: number; status: string; center: string | null; planStatus: string; worker: string | null; workerName: string | null }>("SELECT coalesce((SELECT e.user_id = $2 FROM employees e WHERE e.id = w.assigned_id), false) AS given, w.employee_id AS worker, (SELECT e.name FROM employees e WHERE e.id = w.employee_id) AS \"workerName\", w.plan_id AS plan, w.seq, w.status, w.work_center_id AS center, p.status AS \"planStatus\" FROM work_orders w JOIN production_plans p ON p.id = w.plan_id WHERE w.id = $1 FOR UPDATE OF w", [id, userId]);
     if (!w) throw new BadRequestException("Unknown work order");
     const mine = await this.myCenter(userId);
-    if (mine && w.center !== mine) throw new ForbiddenException("This step belongs to another work center");
+    if (mine && w.center !== mine && !w.given) throw new ForbiddenException("This step belongs to another work center");
     if (w.planStatus === "cancelled" || w.planStatus === "done") throw new ConflictException(w.planStatus === "done" ? "This order is already done" : "This order was cancelled");
     return w;
   }
-  /** Who may do a step: the people of its section; when the section has nobody yet (or the step has none), everyone who works here. */
+  /** Who may do a step: the person it is given to; else the people of its section; when the section has nobody yet (or the step has none), everyone who works here. */
   async stepPeople(userId: string, id: string): Promise<StepPeople> {
-    const w = await this.db.one<{ center: string | null; section: string | null }>("SELECT w.work_center_id AS center, c.name AS section FROM work_orders w LEFT JOIN work_centers c ON c.id = w.work_center_id WHERE w.id = $1", [id]);
+    const w = await this.db.one<{ center: string | null; section: string | null; given: string | null }>("SELECT w.assigned_id AS given, w.work_center_id AS center, c.name AS section FROM work_orders w LEFT JOIN work_centers c ON c.id = w.work_center_id WHERE w.id = $1", [id]);
     if (!w) throw new BadRequestException("Unknown work order");
     const all = await this.db.q<StepPerson & { center: string | null; mine: boolean }>("SELECT id, name, pin_hash IS NOT NULL AS \"hasPin\", work_center_id AS center, coalesce(user_id = $1, false) AS mine FROM employees WHERE active ORDER BY name", [userId]);
-    const own = w.center ? all.filter((e) => e.center === w.center) : [], may = own.length ? own : all;
+    const own = w.center ? all.filter((e) => e.center === w.center) : [], given = all.filter((e) => e.id === w.given), may = given.length ? given : own.length ? own : all;
     return { section: w.section ?? "", people: may.map((e) => ({ id: e.id, name: e.name, hasPin: e.hasPin })), me: may.find((e) => e.mine)?.id ?? null };
   }
   /** Checks that this person may do this step, by their PIN. A wrong PIN is returned, not thrown, so the failed try is counted and the lock after five works. */
-  async stepWorker(userId: string, id: string, x: { employeeId: string; pin: string }, what: "start" | "pause" | "done"): Promise<{ id: string } | { error: string }> {
+  async stepWorker(userId: string, id: string, x: { employeeId: string; pin: string; pass?: string }, what: "start" | "pause" | "done"): Promise<{ id: string } | { error: string }> {
     const w = await this.workOf(userId, id), may = await this.stepPeople(userId, id);
-    if (!may.people.some((p) => p.id === x.employeeId)) return { error: `Only the people of ${may.section || "this company"} can do this step` };
+    if (!may.people.some((p) => p.id === x.employeeId)) return { error: may.people.length === 1 ? `This step is for ${may.people[0]!.name}` : `Only the people of ${may.section || "this company"} can do this step` };
     if (w.status === "in_progress" && w.worker && w.worker !== x.employeeId && what === "done") return { error: `${w.workerName} is doing this step, so only they can finish it. To take it over, pause it and carry on with your PIN.` };
+    if (x.pass) return (await this.passOk(x.employeeId, x.pass)) ? { id: x.employeeId } : { error: SHOP_PASS_OVER };
     return this.hr.checkPin(x.employeeId, x.pin);
+  }
+  /** Everyone who can work on the shop floor, to pick a name from. */
+  async shopPeople(): Promise<ShopPerson[]> {
+    return this.db.q<ShopPerson>(`SELECT id, name, pin_hash IS NOT NULL AS "hasPin", work_center_id AS "workCenterId" FROM employees WHERE active ORDER BY name LIMIT 500`);
+  }
+  /** The PIN entered once: gives a pass that stands for it until the day is over, the PIN is changed or the person leaves. */
+  async openShop(x: { employeeId: string; pin: string }): Promise<ShopPass | { error: string }> {
+    const e = await this.hr.checkPin(x.employeeId, x.pin);
+    if ("error" in e) return e;
+    const until = Date.now() + PASS_MS;
+    return { ...e, pass: `${until}.${await this.passSign(e.id, until)}` };
+  }
+  private async passSign(employeeId: string, until: number): Promise<string | null> {
+    const e = await this.db.one<{ pin: string | null }>("SELECT pin_hash AS pin FROM employees WHERE id = $1 AND active", [employeeId]);
+    return e?.pin ? createHmac("sha256", this.cfg.jwtSecret).update(`shop-floor:${employeeId}:${until}:${e.pin}`).digest("base64url") : null;
+  }
+  private async passOk(employeeId: string, pass: string): Promise<boolean> {
+    const [until = "", sign = ""] = pass.split("."), n = Number(until);
+    if (!(n > Date.now())) return false;
+    const want = await this.passSign(employeeId, n);
+    return !!want && safeEqual(sign, want);
+  }
+  /** Who does a step, its instructions and files: can change until the step is finished, also while the order is being made. */
+  async setStep(id: string, b: { employeeId?: string | null; instructions?: string; files?: StepFile[] }): Promise<void> {
+    const w = (await this.db.one<{ status: string; planStatus: string }>("SELECT w.status, p.status AS \"planStatus\" FROM work_orders w JOIN production_plans p ON p.id = w.plan_id WHERE w.id = $1 FOR UPDATE OF w", [id]))!;
+    if (w.status === "done" || w.planStatus === "done" || w.planStatus === "cancelled") throw new ConflictException("This step is already finished");
+    await this.stepDetails([b]);
+    await updateRow(this.db, "work_orders", id, { assignedId: b.employeeId, instructions: b.instructions, files: b.files });
+  }
+  private async stepDetails(steps: { employeeId?: string | null; files?: StepFile[] }[]) {
+    for (const o of steps) {
+      if (o.employeeId && !(await this.db.one("SELECT 1 FROM employees WHERE id = $1 AND active", [o.employeeId]))) throw new BadRequestException("The person chosen for a step no longer works here. Choose someone else.");
+      for (const f of o.files ?? []) if (!(await this.db.one("SELECT 1 FROM attachments WHERE id = $1 AND kind = 'step'", [f.id]))) throw new BadRequestException(`The file ${f.name} was not found. Add it again.`);
+    }
   }
   /** The first step started starts the order: its material comes out of stock. */
   private async startPlan(teamId: string, userId: string, plan: string, planStatus: string) {
@@ -587,7 +633,7 @@ export class ProductionService {
       if (b.bomId === undefined || b.bomId === cur.bom) {
         const d = await this.planDetail(id), f = newQty / cur.qty;
         lines ??= d.lines.map((l) => ({ ...l, qty: roundQty(l.qty * f) }));
-        operations ??= d.steps.map((w) => ({ name: w.name, workCenterId: w.workCenterId, minutes: roundQty(w.minutes * f) }));
+        operations ??= d.steps.map((w) => ({ name: w.name, workCenterId: w.workCenterId, minutes: roundQty(w.minutes * f), employeeId: w.assignedId, instructions: w.instructions, files: w.files }));
       }
       const own = await this.ownCopy(bomId, newQty, lines, operations);
       rest.lines = own.lines; rest.linesFor = own.linesFor;

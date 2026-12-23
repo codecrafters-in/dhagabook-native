@@ -126,6 +126,34 @@ describe("only the right person, by PIN", () => {
   });
 });
 
+describe("given to one person, with instructions and files", () => {
+  const upload = async () => (await call("POST", "/attachments", { kind: "step", entityId: crypto.randomUUID(), name: "cut-plan.pdf", mime: "application/pdf", data: Buffer.from("%PDF-1.4 x").toString("base64") })).body.id as string;
+  it("goes from the bill to the order, stays when the order changes, and can be given to someone else", async () => {
+    const file = { id: await upload(), name: "cut-plan.pdf", mime: "application/pdf" };
+    const ops = [{ name: "Cutting", workCenterId: cut, employeeId: gopal, instructions: "Leave 2 cm margin", files: [file] }, { name: "Stitching", workCenterId: stitch }];
+    const id = await make({ operations: ops, saveBom: true }), d = await plan(id);
+    expect(d.steps[0]).toMatchObject({ assigned: "Gopal", assignedId: gopal, instructions: "Leave 2 cm margin", files: [file] });
+    const b = (await call<BomRow[]>("GET", "/boms")).body.find((x) => x.id === d.plan.bomId)!; expect(b.operations[0]).toMatchObject({ employeeId: gopal, files: [file] });
+    const again = (await call("POST", "/production-plans", { item: "Kurta", bomId: b.id, qty: 5, outputVariantId: kurta })).body.id; expect((await plan(again)).steps[0]).toMatchObject({ assigned: "Gopal", files: [file] });
+    await call("PATCH", `/production-plans/${id}`, { lines: lines() }); const step = (await plan(id)).steps[0]!; expect(step).toMatchObject({ assigned: "Gopal", instructions: "Leave 2 cm margin", files: [file] });
+    expect((await raw(step.id, "start", { employeeId: ravi, pin: PIN.Ravi })).body.message).toBe("This step is for Gopal");
+    expect((await call("PATCH", `/work-orders/${step.id}`, { employeeId: ravi, instructions: "Use the new blade" })).status).toBe(200);
+    expect((await plan(id)).steps[0]).toMatchObject({ assigned: "Ravi", instructions: "Use the new blade", files: [file] });
+    expect((await raw(step.id, "start", { employeeId: ravi, pin: PIN.Ravi })).status).toBe(200);
+    expect((await call("PATCH", `/work-orders/${step.id}`, { files: [{ ...file, id: crypto.randomUUID() }] })).status).toBe(400);
+  });
+  it("a PIN entered once stands for every step, until it is changed; a made-up pass does not", async () => {
+    expect((await call("POST", "/shop-floor/open", { employeeId: ravi, pin: "0000" })).status).toBe(400);
+    const open = await call("POST", "/shop-floor/open", { employeeId: ravi, pin: PIN.Ravi }); expect(open.status).toBe(200);
+    const by = { employeeId: ravi, pass: open.body.pass as string }, a = (await plan(await make())).steps, b = (await plan(await make())).steps;
+    for (const what of ["start", "pause", "start", "done"]) expect((await raw(a[0]!.id, what, by)).status).toBe(200);
+    expect((await raw(a[1]!.id, "start", by)).status).toBe(400); // Stitching is not his section
+    expect((await raw(b[0]!.id, "start", { ...by, employeeId: gopal })).body.message).toBe("Enter your PIN again");
+    expect((await raw(b[0]!.id, "start", { employeeId: ravi, pass: `${Date.now() + 9e9}.${by.pass.split(".")[1]}` })).status).toBe(400);
+    await call("PUT", `/employees/${ravi}/pin`, { pin: "1111" }); expect((await raw(b[0]!.id, "start", by)).body.message).toBe("Enter your PIN again");
+  });
+});
+
 describe("shop floor and buying", () => {
   it("shows the steps of every section, and cancelled orders leave it", async () => {
     const id = await make();

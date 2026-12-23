@@ -5,8 +5,8 @@ import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { TenantResource } from "../common/tenant-resource";
 import { Db } from "../db/db.service";
 
-const KINDS = ["sales_doc", "party", "expense", "employee", "payment", "purchase_order"] as const;
-const MODULE_OF: Record<(typeof KINDS)[number], Module> = { sales_doc: "sales", party: "parties", expense: "payments", employee: "hr", payment: "payments", purchase_order: "purchase" };
+const KINDS = ["sales_doc", "party", "expense", "employee", "payment", "purchase_order", "step"] as const;
+const MODULE_OF: Record<(typeof KINDS)[number], Module> = { sales_doc: "sales", party: "parties", expense: "payments", employee: "hr", payment: "payments", purchase_order: "purchase", step: "production" };
 const MAX_BYTES = 2 * 1024 * 1024, MAX_FILES = 5;
 const MIMES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 const uuid = new ParseUUIDPipe();

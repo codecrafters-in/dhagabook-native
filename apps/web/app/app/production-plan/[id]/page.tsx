@@ -2,11 +2,12 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
+import type { WorkOrderRow } from "@dhagabook/shared";
 import { Btn, Card, Chip, Empty, Kpi, PageHead, Tbl } from "../../../components/ds";
 import { production } from "../../../lib/ext-api";
 import { useSession } from "../../session";
 import { Err, ReasonDialog, dmy, errMsg, useLoad } from "../../_ext/ui";
-import { DoneDialog, STEP_TONE, StepButtons, StepTime, stepLabel } from "../step-work";
+import { DoneDialog, STEP_TONE, StepButtons, StepEdit, StepNote, StepTime, stepLabel } from "../step-work";
 
 const STEPS = [["planned", "Planned"], ["in_progress", "Making"], ["done", "Done"]] as const;
 const TONE = { planned: "blue", in_progress: "yellow", done: "green", cancelled: "grey" } as const;
@@ -16,7 +17,7 @@ const LABEL = { planned: "Planned", in_progress: "Making", done: "Done", cancell
 export default function Order() {
   const s = useSession(), router = useRouter(), { id } = useParams<{ id: string }>();
   const { data: d, error, reload } = useLoad(() => production.plan(s.team.id, id), [s.team.id, id]);
-  const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false), [finish, setFinish] = useState(false), [drop, setDrop] = useState<"cancel" | "delete" | null>(null);
+  const [edit, setEdit] = useState<WorkOrderRow>(), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false), [finish, setFinish] = useState(false), [drop, setDrop] = useState<"cancel" | "delete" | null>(null);
   const can = s.can("production", "edit");
   const p = d?.plan;
   const step = async (status: string) => { setBusy(true); setErr(undefined); try { await production.setPlan(s.team.id, id, { status }); await reload(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
@@ -34,6 +35,7 @@ export default function Order() {
       <PageHead title={p ? `${p.number} · ${p.item}` : "Production"} sub={p ? `Make ${p.qty} ${d!.unit}${p.dueDate ? ` · needed by ${dmy(p.dueDate)}` : ""}` : undefined} crumbs={[{ href: "/app/production-plan", label: "Production" }, { label: p?.number ?? "Order" }]} primary={primary}
         more={can && p ? [...(p.status === "planned" ? [{ label: "Change", onClick: () => router.push(`/app/production-plan/${id}/edit`) }] : []), ...reopen, ...(p.status !== "cancelled" && p.status !== "done" ? [{ label: "Cancel order", danger: true, onClick: () => setDrop("cancel") }] : []), ...(s.can("production", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop("delete") }] : [])] : []} />
       <Err>{error ?? err}</Err>
+      {edit && <StepEdit w={edit} onClose={() => setEdit(undefined)} onDone={async () => { setEdit(undefined); await reload(); }} />}
       {p && (
         <>
           <div className="steps" role="list" aria-label="Progress" style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 0 14px" }}>
@@ -56,8 +58,10 @@ export default function Order() {
                   <div className="tr dv-link" key={w.id} style={{ flexWrap: "wrap", gap: 10 }}>
                     <span style={{ flex: "1 1 220px" }}><b>{w.seq}. {w.name}</b>
                       <span className="sub">{w.workCenter || "No section"}{w.uses.length > 0 && ` · uses ${w.uses.map((u) => `${u.name} ${u.qty} ${u.unit}`).join(", ")}`}</span>
-                      <span className="sub"><StepTime w={w} />{w.doneQty !== null && ` · ${w.doneQty} good${w.rejectQty > 0 ? `, ${w.rejectQty} rejected` : ""}`}{w.doneBy ? ` · by ${w.doneBy}` : w.worker ? ` · ${w.worker}` : ""}{w.note ? ` · ${w.note}` : ""}</span></span>
+                      <span className="sub"><StepTime w={w} />{w.doneQty !== null && ` · ${w.doneQty} good${w.rejectQty > 0 ? `, ${w.rejectQty} rejected` : ""}`}{w.doneBy ? ` · by ${w.doneBy}` : w.worker ? ` · ${w.worker}` : ""}{w.note ? ` · ${w.note}` : ""}</span>
+                      {w.assigned && w.status !== "done" && <span className="sub">For {w.assigned}</span>}<StepNote w={w} /></span>
                     <Chip tone={STEP_TONE[w.status]}>{stepLabel(w)}</Chip>
+                    {w.status !== "done" && w.planStatus !== "done" && w.planStatus !== "cancelled" && s.can("production", "edit") && <Btn kind="secondary" onClick={() => setEdit(w)}>{w.assigned || w.instructions || w.files.length ? "Change" : "Person, instructions"}</Btn>}
                     {!(w.status === "done" && steps.some((x) => x.seq > w.seq && (x.status === "in_progress" || x.status === "done"))) && <StepButtons w={w} onChange={reload} onError={setErr} />}
                   </div>
                 ))}

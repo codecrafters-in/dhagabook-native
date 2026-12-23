@@ -116,7 +116,7 @@ export const auth = {
   updateMe: (body: { name?: string; phone?: string; language?: Lang; avatar?: string | null }) => api<{ name: string; phone: string; language: Lang; avatar: string | null }>("/auth/me", { method: "PATCH", body, auth: true }),
 };
 
-export type AttachKind = "sales_doc" | "party" | "expense" | "employee" | "payment" | "purchase_order";
+export type AttachKind = "sales_doc" | "party" | "expense" | "employee" | "payment" | "purchase_order" | "step";
 export const attachments = {
   list: (tid: string, kind: AttachKind, entityId: string) => api<{ files: { id: string; name: string; mime: string; size: number; at: string; who: string | null }[]; notes: { id: string; body: string; at: string; who: string | null }[] }>(`/teams/${tid}/attachments?kind=${kind}&entityId=${entityId}`, { auth: true }),
   counts: (tid: string, kind: AttachKind) => api<Record<string, number>>(`/teams/${tid}/attachments/counts?kind=${kind}`, { auth: true }),

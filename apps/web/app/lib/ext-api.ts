@@ -1,4 +1,4 @@
-import type { ShopFloor, StepPeople, WorkCenterRow, PunchLinkInfo, PunchPhoto, AttendanceGrid, EmployeeLog, MyDay, NoEmployee, TodayRow, BomRow, OrderStock, PlanDetail, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, Itc04Row, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow, PlanSuggestion } from "@dhagabook/shared";
+import type { ShopFloor, StepPeople, ShopPass, ShopPerson, WorkCenterRow, PunchLinkInfo, PunchPhoto, AttendanceGrid, EmployeeLog, MyDay, NoEmployee, TodayRow, BomRow, OrderStock, PlanDetail, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, Itc04Row, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow, PlanSuggestion } from "@dhagabook/shared";
 import { api } from "./api";
 
 /** Client for the GST, production, HR and CRM modules. Every call is for the active team. */
@@ -30,7 +30,7 @@ export const gst = {
   saveEwayNumber: (tid: string, id: string, b: object) => send(tid, `/e-way-bills/${id}/number`, b),
   ewayPartA: (tid: string, ids: string[]) => get<EWayPartA>(tid, ids.length === 1 ? `/e-way-bills/${ids[0]}/part-a` : `/e-way-bills/part-a?ids=${ids.join(",")}`),
 };
-export interface StepBy { employeeId: string; pin: string }
+export interface StepBy { employeeId: string; pin?: string; pass?: string }
 export const production = {
   jobWorks: (tid: string) => get<JobWorkRow[]>(tid, "/job-works"),
   itc04: (tid: string, from: string, to: string) => get<Itc04Row[]>(tid, `/job-works/itc04?from=${from}&to=${to}`),
@@ -47,6 +47,9 @@ export const production = {
   addWorkCenter: (tid: string, b: object) => send(tid, "/work-centers", b),
   setWorkCenter: (tid: string, id: string, b: object) => send(tid, `/work-centers/${id}`, b, "PATCH"),
   shopFloor: (tid: string) => get<ShopFloor>(tid, "/shop-floor"),
+  shopPeople: (tid: string) => get<ShopPerson[]>(tid, "/shop-floor/people"),
+  openShop: (tid: string, employeeId: string, pin: string) => send(tid, "/shop-floor/open", { employeeId, pin }) as Promise<ShopPass>,
+  setStep: (tid: string, id: string, b: object) => send(tid, `/work-orders/${id}`, b, "PATCH"),
   stepPeople: (tid: string, id: string) => get<StepPeople>(tid, `/work-orders/${id}/people`),
   startWork: (tid: string, id: string, by: StepBy) => send(tid, `/work-orders/${id}/start`, by),
   pauseWork: (tid: string, id: string, by: StepBy) => send(tid, `/work-orders/${id}/pause`, by),
