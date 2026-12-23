@@ -306,12 +306,6 @@ function Inner({ kind }: { kind: DocKind }) {
       <div className="sl-form dv">
         <Paper d={d} co={co} br={br} />
         <div className="sl-side">
-          <Card title="Status"><div className="sl-rows">{status.map(([k, v]) => <div className="tr" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div></Card>
-          {(d.kind === "quotation" || d.kind === "order") && d.chPercent ? (() => { const sp = splitAmount(d.subtotal, d.chPercent), gstBill = r2(sp.gst + d.tax * (sp.gst / (d.subtotal || 1))); return (
-            <Card title="Two bills" sub={`${100 - d.chPercent}% GST and ${d.chPercent}% CH`}><div className="sl-rows">
-              <div className="tr"><span>GST bill (with tax)</span><strong data-testid="gst-bill">{rs2(gstBill)}</strong></div>
-              <div className="tr"><span>CH bill (no tax)</span><strong data-testid="ch-bill">{rs2(sp.ch)}</strong></div>
-              <p className="hint" style={{ margin: 0 }}>Making the invoice creates the GST invoice and its CH bill together. Each can be paid on its own.</p></div></Card>); })() : null}
           {d.kind === "order" && d.status === "confirmed" && <OrderStock tid={s.team.id} orderId={d.id} canMake={s.can("production", "create")} />}
           {(live || pair || error) && <Card title="Next steps">
             <div className="stack" style={{ gap: 10 }}>
@@ -340,6 +334,14 @@ function Inner({ kind }: { kind: DocKind }) {
               {error && <p className="err" role="alert" style={{ margin: 0 }}>{error}</p>}
             </div>
           </Card>}
+          <OrderDispatch d={d} godownId={godownId} onDone={() => void load()} />
+          <Card title="Status"><div className="sl-rows">{status.map(([k, v]) => <div className="tr" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div></Card>
+          {(d.kind === "quotation" || d.kind === "order") && d.chPercent ? (() => { const sp = splitAmount(d.subtotal, d.chPercent), gstBill = r2(sp.gst + d.tax * (sp.gst / (d.subtotal || 1))); return (
+            <Card title="Two bills" sub={`${100 - d.chPercent}% GST and ${d.chPercent}% CH`}><div className="sl-rows">
+              <div className="tr"><span>GST bill (with tax)</span><strong data-testid="gst-bill">{rs2(gstBill)}</strong></div>
+              <div className="tr"><span>CH bill (no tax)</span><strong data-testid="ch-bill">{rs2(sp.ch)}</strong></div>
+              <p className="hint" style={{ margin: 0 }}>Making the invoice creates the GST invoice and its CH bill together. Each can be paid on its own.</p></div></Card>); })() : null}
+          {d.payments.length > 0 && <Card title={bill ? "Payments made" : "Payments received"}><div className="sl-rows">{d.payments.map((x) => <div className="tr" key={x.id}><Link href={`/app/payments/${x.id}`}>{x.number} · {fmtDay(x.date)} · {x.mode === "upi" ? "UPI" : x.mode === "bank" ? "Bank transfer" : x.mode.charAt(0).toUpperCase() + x.mode.slice(1)}</Link><strong>{rs(x.amount)}</strong></div>)}</div></Card>}
           {d.kind === "invoice" && Object.values(d.credited).some((n) => n > 0) && (
             <Card title="Goods returned">
               <div className="sl-rows">
@@ -349,8 +351,6 @@ function Inner({ kind }: { kind: DocKind }) {
             </Card>)}
           <Attachments tid={s.team.id} kind="sales_doc" entityId={d.id} canEdit={s.can("sales", "edit")} />
           {s.can("settings", "view") && <History id={d.id} tid={s.team.id} />}
-          {d.payments.length > 0 && <Card title={bill ? "Payments made" : "Payments received"}><div className="sl-rows">{d.payments.map((x) => <div className="tr" key={x.id}><Link href={`/app/payments/${x.id}`}>{x.number} · {fmtDay(x.date)} · {x.mode === "upi" ? "UPI" : x.mode === "bank" ? "Bank transfer" : x.mode.charAt(0).toUpperCase() + x.mode.slice(1)}</Link><strong>{rs(x.amount)}</strong></div>)}</div></Card>}
-          <OrderDispatch d={d} godownId={godownId} onDone={() => void load()} />
           <Card title="Who is on this document"><div className="sl-rows">
             <div className="tr"><span>{d.kind === "bill" || d.kind === "debit_note" ? "Vendor" : "Customer"}</span><Link href={`/app/parties/${d.partyId}`}>{d.partyName}</Link></div>
             {d.agentId && <div className="tr"><span>Agent</span><Link href={`/app/agents/${d.agentId}`}>{d.agentName ?? "Agent"}</Link></div>}

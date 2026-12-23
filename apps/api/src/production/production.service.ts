@@ -56,8 +56,8 @@ export class ProductionService {
     const ids = [...want.keys()];
     if (!ids.length) return out;
     const rows = await this.db.q<{ id: string; label: string; have: number; vendor: string | null; cost: number; tax: number }>(
-      `SELECT v.id, coalesce(${VARIANT("v.id")}, '') AS label, coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = v.id), 0)::float8 AS have, p.vendor_id AS vendor, p.cost::float8 AS cost, coalesce(tr.rate, 0)::float8 AS tax
-         FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN tax_rates tr ON tr.id = p.tax_rate_id WHERE v.id = ANY($1::uuid[])`, [ids]);
+      `SELECT pv.id, coalesce(${VARIANT("pv.id")}, '') AS label, coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = pv.id), 0)::float8 AS have, pp.vendor_id AS vendor, pp.cost::float8 AS cost, coalesce(tr.rate, 0)::float8 AS tax
+         FROM product_variants pv JOIN products pp ON pp.id = pv.product_id LEFT JOIN tax_rates tr ON tr.id = pp.tax_rate_id WHERE pv.id = ANY($1::uuid[])`, [ids]);
     const byVendor = new Map<string, { variantId: string; qty: number; rate: number; taxPct: number }[]>();
     for (const r of rows) {
       const short = roundQty(want.get(r.id)! - Math.max(r.have, 0));

@@ -1861,3 +1861,5 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .tb tr.clk .lnk,.tb tr.rowlink .lnk,.tb tr.clk td.b a,.tb tr.rowlink td.b a,.tb tr.clk a.lnk{text-decoration:none!important}
 .tb tr.clk .lnk:hover,.tb tr.rowlink .lnk:hover,.tb tr.clk td.b a:hover,.tb tr.rowlink td.b a:hover{text-decoration:none!important}
 .tb tr.rowlink{cursor:pointer}.tb tr.rowlink:hover td{background:var(--th)}
+/* A sales order or invoice: the side column holds the actions, so it stays in view beside the paper and scrolls on its own. */
+@media(min-width:701px){.sl-form.dv .sl-side{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain;padding-right:2px;scrollbar-width:thin}}
