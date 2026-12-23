@@ -102,7 +102,7 @@ export default function EmployeeDetail() {
   const remove = async () => { setErr(undefined); try { await hr.removeLogin(s.team.id, id); await reload(); } catch (e) { setErr(errMsg(e)); } };
   return (
     <>
-      <PageHead title={d?.employee.name ?? "Employee"} sub={`Attendance for ${monthName(month)}`} more={[{ label: "Edit details", href: `/app/employees?edit=${id}`, keep: true, hidden: !s.can("hr", "edit") }, { label: "All employees", href: "/app/employees" }]} />
+      <PageHead title={d?.employee.name ?? "Employee"} sub={`Attendance for ${monthName(month)}`} more={[{ label: "Edit details", href: `/app/employees/${id}/edit`, keep: true, hidden: !s.can("hr", "edit") }, { label: "All employees", href: "/app/employees" }]} />
       <ListToolbar><MonthPick value={month} onChange={setMonth} /></ListToolbar>
       <Err>{error ?? err}</Err>
       {d && (
