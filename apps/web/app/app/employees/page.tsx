@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { EmployeeRow } from "@dhagabook/shared";
 import { Avatar, Btn, Card, Chip, Empty, Input, Kpi, ListToolbar, PageHead, exportItems, Sel, Tbl, ListSkel } from "../../components/ds";
-import { hr, production } from "../../lib/ext-api";
+import { hr } from "../../lib/ext-api";
 import { useSession } from "../session";
 import { todayIso } from "../../lib/dates";
 import { CheckAll, CheckRow, ConfirmDelete, Err, FSel, Modal, RowMenu, errMsg, exportRows, monthName, rs, useLoad, useSelection } from "../_ext/ui";
@@ -70,13 +70,12 @@ export default function Employees() {
 
 function EmpForm({ row, onClose, onSaved }: { row?: EmployeeRow; onClose: () => void; onSaved: () => void }) {
   const s = useSession();
-  const [f, setF] = useState({ name: row?.name ?? "", role: row?.role ?? "", place: row?.place ?? "", phone: row?.phone ?? "", joinedOn: row?.joinedOn ?? "", basic: String(row?.basic ?? ""), advance: String(row?.advance ?? 0), weeklyOff: row?.weeklyOff == null ? "" : String(row.weeklyOff), shiftHours: String(row?.shiftHours || ""), breakMin: String(row?.breakMin || ""), workCenterId: row?.workCenterId ?? "" });
-  const centers = useLoad(() => production.workCenters(s.team.id), [s.team.id]);
+  const [f, setF] = useState({ name: row?.name ?? "", role: row?.role ?? "", place: row?.place ?? "", phone: row?.phone ?? "", joinedOn: row?.joinedOn ?? "", basic: String(row?.basic ?? ""), advance: String(row?.advance ?? 0), weeklyOff: row?.weeklyOff == null ? "" : String(row.weeklyOff), shiftHours: String(row?.shiftHours || ""), breakMin: String(row?.breakMin || "") });
   const [pin, setPin] = useState(""), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const save = async () => {
     if (!row && pin && !/^\d{4,6}$/.test(pin)) { setErr("The PIN is 4 to 6 digits."); return; }
     setBusy(true); setErr(undefined);
-    const b = { name: f.name, role: f.role, place: f.place, phone: f.phone, joinedOn: f.joinedOn || null, weeklyOff: f.weeklyOff === "" ? null : Number(f.weeklyOff), basic: Number(f.basic) || 0, advance: Number(f.advance) || 0, shiftHours: Number(f.shiftHours) || 0, breakMin: Math.floor(Number(f.breakMin)) || 0, workCenterId: f.workCenterId || null };
+    const b = { name: f.name, role: f.role, place: f.place, phone: f.phone, joinedOn: f.joinedOn || null, weeklyOff: f.weeklyOff === "" ? null : Number(f.weeklyOff), basic: Number(f.basic) || 0, advance: Number(f.advance) || 0, shiftHours: Number(f.shiftHours) || 0, breakMin: Math.floor(Number(f.breakMin)) || 0 };
     try { if (row) await hr.setEmployee(s.team.id, row.id, b); else { const made = await hr.addEmployee(s.team.id, b) as { id?: string } | undefined; if (pin && made?.id) await hr.setPin(s.team.id, made.id, pin); } onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
@@ -89,7 +88,6 @@ function EmpForm({ row, onClose, onSaved }: { row?: EmployeeRow; onClose: () => 
         {!row && <Input label="PIN for punching in (4 to 6 digits)" inputMode="numeric" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} hint="Staff need a PIN to punch in from the shop link" />}
         <Input label="Joined" type="date" value={f.joinedOn} onChange={(e) => setF({ ...f, joinedOn: e.target.value })} />
         <Input label="Salary per month" type="number" min={0} step="1" hint={f.basic ? rs(Number(f.basic)) : undefined} value={f.basic} onChange={(e) => setF({ ...f, basic: e.target.value })} />
-        <Sel label="Works in (shop floor)" value={f.workCenterId} onChange={(e) => setF({ ...f, workCenterId: e.target.value })} hint="They see only the work of this section when they log in"><option value="">Not in a section</option>{(centers.data ?? []).filter((c) => !c.archived || c.id === f.workCenterId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Sel>
         <Sel label="Weekly off" value={f.weeklyOff} onChange={(e) => setF({ ...f, weeklyOff: e.target.value })} hint="A paid day off every week, unless you mark that day"><option value="">None</option>{["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((d, i) => <option key={d} value={i}>{d}</option>)}</Sel>
         <Input label="Advance to cut" type="number" min={0} step="1" value={f.advance} onChange={(e) => setF({ ...f, advance: e.target.value })} />
         <Input label="Daily hours" type="number" min={0} max={24} step="0.5" placeholder="9" hint="Shift length, for example 9. Leave empty if not fixed." value={f.shiftHours} onChange={(e) => setF({ ...f, shiftHours: e.target.value })} />
