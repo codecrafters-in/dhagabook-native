@@ -2,13 +2,13 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { fmtQty, type JobWorkRow } from "@dhagabook/shared";
-import { Card, Chip, Empty, Input, PageHead, TabsBar, Tbl, ListSkel, ListToolbar } from "../../components/ds";
+import { Btn, Card, Chip, Empty, Input, PageHead, TabsBar, Tbl, ListSkel, ListToolbar } from "../../components/ds";
 import { production } from "../../lib/ext-api";
 import { useSession } from "../session";
 import { fmtDay } from "../../components/sales-bits";
 import { todayIso } from "../../lib/dates";
 import { JobForm, ReceiveForm } from "./forms";
-import { CheckAll, CheckRow, Err, ExportPrint, FSel, ReasonDialog, RowMenu, OpenName, openOnClick, rs, exportRows, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, Err, ExportPrint, FSel, ReasonDialog, RowMenu, OpenName, openOnClick, rs, errMsg, exportRows, useLoad, useSelection } from "../_ext/ui";
 
 type Tab = "with" | "late" | "received" | "all" | "itc04";
 const isLate = (r: JobWorkRow) => !!r.dueDate && r.dueDate < todayIso() && (r.status === "with_party" || r.status === "part");
@@ -19,10 +19,11 @@ export default function JobWork() {
   const s = useSession(), router = useRouter();
   const { data, error, reload } = useLoad(() => production.jobWorks(s.team.id), [s.team.id]);
   const [tab, setTab] = useState<Tab>("with"), [q, setQ] = useState(""), [party, setParty] = useState(""), [work, setWork] = useState("");
-  const { sel, toggle, all } = useSelection();
-  const [edit, setEdit] = useState<JobWorkRow | "new" | null>(null), [recv, setRecv] = useState<JobWorkRow | null>(null), [drop, setDrop] = useState<{ row: JobWorkRow; mode: "cancel" | "delete" } | null>(null);
+  const { sel, toggle, all, clear } = useSelection();
+  const [edit, setEdit] = useState<JobWorkRow | "new" | null>(null), [recv, setRecv] = useState<JobWorkRow | null>(null), [drop, setDrop] = useState<{ row: JobWorkRow; mode: "cancel" | "delete" } | null>(null), [bulk, setBulk] = useState<{ rows: JobWorkRow[]; mode: "cancel" | "delete" } | null>(null);
   const rows = data ?? [];
   const shown = useMemo(() => rows.filter((r) => (tab === "all" || (tab === "late" ? isLate(r) : tab === "with" ? r.status === "with_party" || r.status === "part" : r.status === "received")) && (!party || r.party === party) && (!work || r.workType === work) && (!q || `${r.number} ${r.party}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, party, work, q]);
+  const picked = shown.filter((r) => sel.has(r.id));
   return (
     <>
       <PageHead title="Job work" sub="Fabric sent out for dyeing, printing or embroidery" primary={{ label: "Send for job work", onClick: () => router.push("/app/job-work/new"), hidden: !s.can("production", "create") }} />
@@ -35,7 +36,16 @@ export default function JobWork() {
           
           <FSel label="Work type" value={work} onChange={setWork} options={[{ v: "", label: "All work types" }, ...[...new Set(rows.map((r) => r.workType))].sort().map((p) => ({ v: p, label: p }))]} />
         </>}
-        actions={<ExportPrint onExport={() => exportRows("job-work.csv", ["Job", "Party", "Work", "Sent", "Received", "Wastage", "With party now", "Job charge", "Unit", "Due", "Status"], shown.map((r) => [r.number, r.party, r.workType, r.sentM, r.receivedM, r.wastageM, r.balanceM, r.jobCharge, r.materialUnit || "m", r.dueDate ?? "", LABEL[r.status]]))} />} />
+        actions={picked.length > 0 ? (
+          <>
+            <b className="ltb-n">{picked.length} selected</b>
+            {s.can("production", "edit") && picked.length === 1 && <Btn kind="secondary" onClick={() => router.push(`/app/job-work/${picked[0]!.id}`)}>Open</Btn>}
+            {s.can("production", "edit") && picked.some((r) => r.status !== "cancelled") && <Btn kind="secondary" onClick={() => setBulk({ rows: picked.filter((r) => r.status !== "cancelled"), mode: "cancel" })}>Cancel</Btn>}
+            <Btn kind="secondary" onClick={() => exportRows("job-work.csv", ["Job", "Party", "Work", "Sent", "Received", "Wastage", "With party now", "Job charge", "Unit", "Due", "Status"], picked.map((r) => [r.number, r.party, r.workType, r.sentM, r.receivedM, r.wastageM, r.balanceM, r.jobCharge, r.materialUnit || "m", r.dueDate ?? "", LABEL[r.status]]))}>Download</Btn>
+            {s.can("production", "delete") && <Btn kind="danger" onClick={() => setBulk({ rows: picked, mode: "delete" })}>Delete</Btn>}
+            <Btn kind="secondary" onClick={clear}>Clear</Btn>
+          </>
+        ) : <ExportPrint onExport={() => exportRows("job-work.csv", ["Job", "Party", "Work", "Sent", "Received", "Wastage", "With party now", "Job charge", "Unit", "Due", "Status"], shown.map((r) => [r.number, r.party, r.workType, r.sentM, r.receivedM, r.wastageM, r.balanceM, r.jobCharge, r.materialUnit || "m", r.dueDate ?? "", LABEL[r.status]]))} />} />
       {!data && !error ? <ListSkel cols={[4,12,20,14,10,10,12,12]} /> : shown.length === 0 ? <Card><Empty>No job work here yet.</Empty></Card> : (
         <Tbl cards min={1040} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Job" }, { label: "Party" }, { label: "Work" }, { label: "Sent", right: true }, { label: "Received", right: true }, { label: "With party now", right: true }, { label: "Job charge", right: true }, { label: "Due" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
@@ -53,6 +63,8 @@ export default function JobWork() {
       )}
       </>}
       {recv && <ReceiveForm row={recv} onClose={() => setRecv(null)} onSaved={() => { setRecv(null); void reload(); }} />}
+      {bulk && <ReasonDialog title={`${bulk.mode === "cancel" ? "Cancel" : "Delete"} ${bulk.rows.length} job work${bulk.rows.length === 1 ? "" : "s"}`} action={bulk.mode === "cancel" ? "Cancel job work" : "Delete"} text={bulk.mode === "cancel" ? "They stay in the list as Cancelled. Material sent goes back into stock." : "They are removed from the list. Material sent goes back into stock."} onClose={() => setBulk(null)}
+        onConfirm={async (reason) => { const bad: string[] = []; for (const r of bulk.rows) { try { await (bulk.mode === "cancel" ? production.cancelJobWork(s.team.id, r.id, reason) : production.deleteJobWork(s.team.id, r.id, reason)); } catch (e) { bad.push(`${r.number}: ${errMsg(e)}`); } } clear(); void reload(); if (bad.length) { setBulk({ ...bulk, rows: bulk.rows.filter((r) => bad.some((x) => x.startsWith(`${r.number}:`))) }); throw new Error(bad.join(" · ")); } setBulk(null); }} />}
       {drop && <ReasonDialog title={`${drop.mode === "cancel" ? "Cancel" : "Delete"} ${drop.row.number}`} action={drop.mode === "cancel" ? "Cancel job work" : "Delete"} text={`${drop.mode === "cancel" ? "The job work stays in the list as Cancelled." : "The job work is removed from the list."}${drop.row.issuedQty > 0 ? " The material sent and anything received go back to the godown ledger." : ""}`} onClose={() => setDrop(null)}
         onConfirm={async (reason) => { await (drop.mode === "cancel" ? production.cancelJobWork(s.team.id, drop.row.id, reason) : production.deleteJobWork(s.team.id, drop.row.id, reason)); setDrop(null); void reload(); }} />}
       {edit && <JobForm row={edit === "new" ? undefined : edit} history={rows} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}

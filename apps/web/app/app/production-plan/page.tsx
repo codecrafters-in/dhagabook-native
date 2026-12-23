@@ -19,11 +19,12 @@ export default function ProductionPlan() {
   const unlinked = (bomList.data ?? []).filter((b) => b.active && !b.outputVariantId).length;
   const sug = useLoad(() => production.suggestions(s.team.id), [s.team.id]);
   const [tab, setTab] = useState<Tab>("open"), [q, setQ] = useState("");
-  const { sel, toggle, all } = useSelection();
-  const [drop, setDrop] = useState<{ row: PlanRow; mode: "cancel" | "delete" } | null>(null), [msg, setMsg] = useState<string>();
+  const { sel, toggle, all, clear } = useSelection();
+  const [drop, setDrop] = useState<{ row: PlanRow; mode: "cancel" | "delete" } | null>(null), [bulk, setBulk] = useState<{ rows: PlanRow[]; mode: "cancel" | "delete" } | null>(null), [msg, setMsg] = useState<string>();
   const setStatus = (r: PlanRow, status: string) => { setMsg(undefined); void production.setPlan(s.team.id, r.id, { status }).then(reload, (e) => setMsg(errMsg(e))); };
   const rows = data ?? [];
   const shown = useMemo(() => rows.filter((r) => (tab === "all" || (tab === "open" ? r.status === "planned" || r.status === "in_progress" : r.status === "done")) && (!q || `${r.number} ${r.item}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, q]);
+  const picked = shown.filter((r) => sel.has(r.id));
   const n = (st: string) => rows.filter((r) => r.status === st).length;
   return (
     <>
@@ -51,7 +52,16 @@ export default function ProductionPlan() {
         </Card>)}
       <TabsBar items={[{ id: "open", label: "Open" }, { id: "done", label: "Done" }, { id: "all", label: "All" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
       <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search order or item" }} active={0}
-        actions={<ExportPrint onExport={() => exportRows("production-plan.csv", ["Plan", "Item", "Bill of materials", "Quantity", "Start", "Due", "Status"], shown.map((r) => [r.number, r.item, r.bom, r.qty, r.startDate ?? "", r.dueDate ?? "", LABEL[r.status]]))} />} />
+        actions={picked.length > 0 ? (
+          <>
+            <b className="ltb-n">{picked.length} selected</b>
+            {s.can("production", "edit") && picked.length === 1 && <Btn kind="secondary" onClick={() => router.push(`/app/production-plan/${picked[0]!.id}`)}>Open</Btn>}
+            {s.can("production", "edit") && picked.some((r) => r.status !== "cancelled" && r.status !== "done") && <Btn kind="secondary" onClick={() => setBulk({ rows: picked.filter((r) => r.status !== "cancelled" && r.status !== "done"), mode: "cancel" })}>Cancel</Btn>}
+            <Btn kind="secondary" onClick={() => exportRows("production-plan.csv", ["Plan", "Item", "Bill of materials", "Quantity", "Start", "Due", "Status"], picked.map((r) => [r.number, r.item, r.bom, r.qty, r.startDate ?? "", r.dueDate ?? "", LABEL[r.status]]))}>Download</Btn>
+            {s.can("production", "delete") && <Btn kind="danger" onClick={() => setBulk({ rows: picked, mode: "delete" })}>Delete</Btn>}
+            <Btn kind="secondary" onClick={clear}>Clear</Btn>
+          </>
+        ) : <ExportPrint onExport={() => exportRows("production-plan.csv", ["Plan", "Item", "Bill of materials", "Quantity", "Start", "Due", "Status"], shown.map((r) => [r.number, r.item, r.bom, r.qty, r.startDate ?? "", r.dueDate ?? "", LABEL[r.status]]))} />} />
       {!data && !error ? <ListSkel cols={[4,12,22,18,10,12,12]} /> : shown.length === 0 ? <Card><Empty>No production plans here yet.</Empty></Card> : (
         <Tbl cards compact={{ t: "Item", a: "Quantity", s: "Plan", d: "Due", p: "Status" }} min={820} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Order" }, { label: "Item" }, { label: "Bill of materials" }, { label: "Quantity", right: true }, { label: "Start" }, { label: "Due" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
@@ -65,6 +75,8 @@ export default function ProductionPlan() {
           ))}
         </Tbl>
       )}
+      {bulk && <ReasonDialog title={`${bulk.mode === "cancel" ? "Cancel" : "Delete"} ${bulk.rows.length} production order${bulk.rows.length === 1 ? "" : "s"}`} action={bulk.mode === "cancel" ? "Cancel orders" : "Delete"} text={bulk.mode === "cancel" ? "They stay in the list as Cancelled. Material already used goes back to the godown." : "They are removed from the list. Material used goes back to the godown and finished goods come out again."} onClose={() => setBulk(null)}
+        onConfirm={async (reason) => { const bad: string[] = []; for (const r of bulk.rows) { try { await (bulk.mode === "cancel" ? production.cancelPlan(s.team.id, r.id, reason) : production.deletePlan(s.team.id, r.id, reason)); } catch (e) { bad.push(`${r.number}: ${errMsg(e)}`); } } clear(); void reload(); if (bad.length) { setBulk({ ...bulk, rows: bulk.rows.filter((r) => bad.some((x) => x.startsWith(`${r.number}:`))) }); throw new Error(bad.join(" · ")); } setBulk(null); }} />}
       {drop && <ReasonDialog title={`${drop.mode === "cancel" ? "Cancel" : "Delete"} ${drop.row.number}`} action={drop.mode === "cancel" ? "Cancel plan" : "Delete"} text={`${drop.mode === "cancel" ? "The plan stays in the list as Cancelled." : "The plan is removed from the list."}${drop.row.stockPosted ? " Raw material used goes back to the godown and the finished goods come out again." : ""}`} onClose={() => setDrop(null)}
         onConfirm={async (reason) => { await (drop.mode === "cancel" ? production.cancelPlan(s.team.id, drop.row.id, reason) : production.deletePlan(s.team.id, drop.row.id, reason)); setDrop(null); void reload(); }} />}
     </>

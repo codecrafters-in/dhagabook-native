@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { EmployeeRow } from "@dhagabook/shared";
@@ -7,7 +6,7 @@ import { Avatar, Btn, Card, Chip, Empty, Input, Kpi, ListToolbar, PageHead, expo
 import { hr } from "../../lib/ext-api";
 import { useSession } from "../session";
 import { todayIso } from "../../lib/dates";
-import { CheckAll, CheckRow, ConfirmDelete, Err, FSel, Modal, RowMenu, errMsg, exportRows, monthName, useLoad, useSelection } from "../_ext/ui";
+import { CheckAll, CheckRow, ConfirmDelete, Err, FSel, Modal, RowMenu, OpenName, openOnClick, errMsg, exportRows, monthName, useLoad, useSelection } from "../_ext/ui";
 
 const TODAY = { present: ["green", "Present"], leave: ["yellow", "On leave"], absent: ["red", "Absent"], off: ["grey", "Weekly off"], unmarked: ["grey", "Not marked"] } as const;
 const joined = (iso: string | null) => (iso ? monthName(iso.slice(0, 7)).replace(/^(\w{3})\w*/, "$1") : "");
@@ -51,9 +50,9 @@ export default function Employees() {
       {!data && !error ? <ListSkel cols={[4,22,14,14,14,12,10]} /> : shown.length === 0 ? <Card><Empty>No employees yet. Add the people who work with you.</Empty></Card> : (
         <Tbl cards min={820} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Role" }, { label: "Place" }, { label: "Phone" }, { label: "Joined" }, { label: "Today" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
-            <tr key={r.id} className={sel.has(r.id) ? "sel" : undefined}>
+            <tr key={r.id} className={`clk${sel.has(r.id) ? " sel" : ""}`} onClick={openOnClick(() => router.push(`/app/employees/${r.id}`))}>
               <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td>
-              <td className="b"><span className="cellp"><Avatar name={r.name} /><Link href={`/app/employees/${r.id}`} className="lnk">{r.name}</Link>{r.loginEmail && <Chip tone="blue">App login</Chip>}{!r.active && <Chip tone="grey">Left{r.leftOn ? ` ${r.leftOn.split("-").reverse().join("/")}` : ""}</Chip>}</span></td>
+              <td className="b"><span className="cellp"><Avatar name={r.name} /><OpenName open={() => router.push(`/app/employees/${r.id}`)}>{r.name}</OpenName>{r.loginEmail && <Chip tone="blue">App login</Chip>}{!r.active && <Chip tone="grey">Left{r.leftOn ? ` ${r.leftOn.split("-").reverse().join("/")}` : ""}</Chip>}</span></td>
               <td>{r.role}</td><td>{r.place}</td><td>{r.phone}</td><td>{joined(r.joinedOn)}</td>
               <td>{r.active ? <Chip tone={TODAY[r.today][0]}>{TODAY[r.today][1]}</Chip> : null}</td>
               <td className="r">{(s.can("hr", "edit") || s.can("hr", "delete")) && <RowMenu items={[{ label: "View details", onClick: () => router.push(`/app/employees/${r.id}`) }, ...(s.can("hr", "edit") ? [{ label: "Edit", onClick: () => router.push(`/app/employees/${r.id}/edit`) }, { label: r.active ? "Mark as left" : "Mark as working", onClick: () => (r.active ? setLeaving([r]) : void hr.setEmployee(s.team.id, r.id, { active: true, leftOn: null, leftReason: "" }).then(reload)) }] : []), ...(s.can("hr", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDel(r) }] : [])]} />}</td>
