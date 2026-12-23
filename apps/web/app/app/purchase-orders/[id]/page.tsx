@@ -5,7 +5,7 @@ import { fmtQty, roundQty, whatsappLink, type Company, type DeleteBlocker, type 
 import { ApiError, api, parties, sales, settings } from "../../../lib/api";
 import { QuickPay } from "../../../components/quick-pay";
 import { purchaseOrders } from "../../../lib/api-purchase";
-import { Area, Btn, Card, Input, LinkBtn, PageHead, Sel, SkelBlock } from "../../../components/ds";
+import { Area, Btn, Card, Input, LinkBtn, PageHead, Sel, SkelBlock, Tbl } from "../../../components/ds";
 import { useSession } from "../../session";
 import { StatusChip, fmtDay, rupee } from "../bits";
 import { Blockers } from "../../../components/delete-flow";
@@ -101,25 +101,31 @@ export default function PurchaseOrderView() {
       {notice && <p className="ok" role="status">{notice}</p>}
       {error && <p className="err" role="alert">{error}</p>}
       {mode === "receive" && (
-        <Card title="Receive goods" sub="Scan each roll or piece as it comes out of the parcel, or type the metres received. Stock goes up now. Tick the box below only if the vendor bill has arrived.">
-          <form onSubmit={(e) => void scanIn(e)} style={{ marginTop: 12, maxWidth: 420 }}>
-            <Input label="Scan barcode or SKU" autoFocus value={code} onChange={(e) => setCode(e.target.value)} hint="Scan with the reader, or type the code and press Enter. Each scan adds one roll or piece; you can also type metres (like 11.5) below." />
-          </form>
-          {scanMsg && <p role="status" className={scanMsg.ok ? "" : "err"} style={{ margin: "8px 0 0" }}>{scanMsg.t}</p>}
-          <div className="fgrid c3" style={{ marginTop: 12 }}>
+        <Card title="Receive goods" sub="Type what came in for each item, or scan each roll or piece. Stock goes up when you confirm." action={<Btn kind="secondary" onClick={() => setRecv(Object.fromEntries(po.lines.map((l) => [l.variantId, roundQty(l.qty - l.receivedQty)])))}>Receive everything due</Btn>}>
+          <div className="fgrid c2" style={{ marginTop: 4 }}>
             <Sel label="Goods arrive in" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
-            {po.lines.filter((l) => l.receivedQty < l.qty).map((l) => (
-              <Input key={l.variantId} label={`${l.label} (${fmtQty(l.qty - l.receivedQty)} due)`} type="number" min={0} step="any" inputMode="decimal" max={roundQty(l.qty - l.receivedQty)} value={recv[l.variantId] ?? 0} onChange={(e) => setRecv({ ...recv, [l.variantId]: Math.min(roundQty(l.qty - l.receivedQty), Math.max(0, roundQty(Number(e.target.value) || 0))) })} />
-            ))}
+            <form onSubmit={(e) => void scanIn(e)}><Input label="Scan barcode or SKU" autoFocus value={code} onChange={(e) => setCode(e.target.value)} placeholder="Scan, or type the code and press Enter" /></form>
           </div>
-          <p style={{ margin: "8px 0 0" }}><Btn kind="secondary" onClick={() => setRecv(Object.fromEntries(po.lines.map((l) => [l.variantId, roundQty(l.qty - l.receivedQty)])))}>Everything due has arrived</Btn></p>
-          {canCreate && due && <label className="chk" style={{ marginTop: 12 }}><input type="checkbox" checked={makeBill} onChange={() => setMakeBill(!makeBill)} />Make the vendor bill now from what was counted</label>}
-          {canCreate && due && makeBill && <div style={{ maxWidth: 320 }}><Input label="Vendor bill number (optional)" maxLength={60} value={billNo} onChange={(e) => setBillNo(e.target.value)} /></div>}
-          <p style={{ margin: "16px 0 0", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <Btn busy={busy} disabled={!godownId || receiving.length === 0} onClick={() => run(() => (makeBill && canCreate && due ? purchaseOrders.toBill(s.team.id, po.id, { godownId, vendorBillNo: billNo, lines: receiving }, key.current) : purchaseOrders.receive(s.team.id, po.id, { godownId, lines: receiving }, key.current)))}>Confirm receipt</Btn>
+          {scanMsg && <p role="status" className={scanMsg.ok ? "ok" : "err"} style={{ margin: "8px 0 0" }}>{scanMsg.t}</p>}
+          <div style={{ marginTop: 12 }}>
+            <Tbl cards min={520} head={[{ label: "Item" }, { label: "Ordered", right: true }, { label: "Already in", right: true }, { label: "Due", right: true }, { label: "Receiving now", right: true, w: 150 }]}>
+              {po.lines.filter((l) => l.receivedQty < l.qty).map((l) => {
+                const dueQty = roundQty(l.qty - l.receivedQty);
+                return (
+                  <tr key={l.variantId}>
+                    <td className="b">{l.label}</td><td className="r">{fmtQty(l.qty)}</td><td className="r">{fmtQty(l.receivedQty)}</td><td className="r">{fmtQty(dueQty)}</td>
+                    <td className="r"><input className="r" style={{ width: 110, minHeight: 40, textAlign: "end", border: "1px solid var(--ctl)", borderRadius: 10, padding: "0 10px", font: "400 14px Inter,system-ui,sans-serif" }} aria-label={`Received now of ${l.label}`} type="number" min={0} step="any" inputMode="decimal" max={dueQty} value={recv[l.variantId] ?? 0} onChange={(e) => setRecv({ ...recv, [l.variantId]: Math.min(dueQty, Math.max(0, roundQty(Number(e.target.value) || 0))) })} /></td>
+                  </tr>);
+              })}
+            </Tbl>
+          </div>
+          {canCreate && due && <label className="chk" style={{ marginTop: 14 }}><input type="checkbox" checked={makeBill} onChange={() => setMakeBill(!makeBill)} />The vendor bill has arrived: make the bill now from what was counted</label>}
+          {canCreate && due && makeBill && <div style={{ maxWidth: 320, marginTop: 8 }}><Input label="Vendor bill number (optional)" maxLength={60} value={billNo} onChange={(e) => setBillNo(e.target.value)} /></div>}
+          <div style={{ margin: "16px 0 0", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
+            <span className="muted" style={{ marginInlineEnd: "auto" }}>{receiving.reduce((a, l) => a + l.qty, 0).toLocaleString("en-IN")} counted in</span>
             <Btn kind="secondary" onClick={() => setMode("")}>Close</Btn>
-            <span className="muted">{receiving.reduce((a, l) => a + l.qty, 0).toLocaleString("en-IN")} counted in</span>
-          </p>
+            <Btn busy={busy} disabled={!godownId || receiving.length === 0} onClick={() => run(() => (makeBill && canCreate && due ? purchaseOrders.toBill(s.team.id, po.id, { godownId, vendorBillNo: billNo, lines: receiving }, key.current) : purchaseOrders.receive(s.team.id, po.id, { godownId, lines: receiving }, key.current)))}>Confirm receipt</Btn>
+          </div>
         </Card>
       )}
       {mode === "cancel" && (

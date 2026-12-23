@@ -499,7 +499,7 @@ function ScanBar({ partyId, purchase, qtyOf, onFound }: { partyId?: string; purc
   );
 }
 
-function BundleDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (picked: { b: BundleInfo; n: number }[]) => Promise<void> }) {
+export function BundleDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (picked: { b: BundleInfo; n: number }[]) => Promise<void> }) {
   const s = useSession();
   const [list, setList] = useState<BundleInfo[] | null>(null);
   const [count, setCount] = useState<Record<string, number>>({}), [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
