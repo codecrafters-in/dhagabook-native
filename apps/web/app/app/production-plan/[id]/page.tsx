@@ -44,6 +44,18 @@ export default function Order() {
           {!p.outputVariantId && p.status !== "done" && p.status !== "cancelled" && can && <p className="warnbox" role="note">This order is not linked to a product in your stock, so stock will not go up when it is done. <button type="button" className="lnk" onClick={() => setEdit(true)}>Link a product</button></p>}
           {(d!.purchaseOrders?.length ?? 0) > 0 && <p className="okbox" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "0 0 12px" }}>Purchase order made for the short material: {d!.purchaseOrders.map((o, i) => <span key={o.id}>{i > 0 && ", "}<Link href={`/app/purchase-orders/${o.id}`} className="lnk">{o.number}</Link> ({o.party}, {o.status === "draft" ? "draft: open it and send it" : o.status.replace("_", " ")})</span>)}.</p>}
           {short.length > 0 && p.status === "planned" && <p className="warnbox" role="note">Not enough: {short.map((c) => `${c.name} (need ${c.need}, have ${c.have ?? 0})`).join(", ")}. {(d!.purchaseOrders?.length ?? 0) > 0 ? "Receive the purchase order, or lower the quantity, before you start." : "Buy it or lower the quantity before you start."}</p>}
+          {d!.steps.length > 0 && (
+            <Card title="Steps" sub="Each step is done in its own section. The next step opens when the one before is done. Finishing the last step finishes the order.">
+              <div className="sl-rows">
+                {d!.steps.map((w) => (
+                  <div className="tr dv-link" key={w.id}>
+                    <span><b>{w.seq}. {w.name}</b><span className="sub">{w.workCenter || "No section"}{w.status === "done" ? `${w.doneBy ? ` · by ${w.doneBy}` : ""}` : ""}</span></span>
+                    <Chip tone={w.status === "done" ? "green" : w.status === "in_progress" ? "yellow" : w.status === "ready" ? "blue" : "grey"}>{w.status === "done" ? "Done" : w.status === "in_progress" ? "Doing" : w.status === "ready" ? "Ready" : "Waiting"}</Chip>
+                  </div>
+                ))}
+              </div>
+              <p className="sub" style={{ margin: "8px 0 0" }}><Link href="/app/shop-floor" className="lnk">Open the Shop floor</Link> to start and finish steps.</p>
+            </Card>)}
           <Card title="Materials" sub={d!.started ? "These were taken out of stock when you started." : "What this order needs, and what you have in stock."}>
             {d!.components.length === 0 ? <Empty>{p.bom ? "This bill of materials has no components." : "No bill of materials, so no material is counted. Change the order to add one."}</Empty> : (
               <Tbl cards compact={{ t: "Material", a: "Needed", p: "Stock" }} min={460} head={[{ label: "Material" }, { label: "Needed", right: true }, { label: d!.started ? "" : "In stock", right: true }, { label: "" }]}>
