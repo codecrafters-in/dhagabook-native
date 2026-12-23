@@ -37,7 +37,7 @@ const MENU: Group[] = [
     { href: "/app/e-invoice", label: "e-Invoice", opt: "eInvoice" }, { href: "/app/e-way-bill", label: "e-Way bill" }, { href: "/app/gstr-1", label: "GSTR-1" },
     { href: "/app/gstr-3b", label: "GSTR-3B" }, { href: "/app/hsn-summary", label: "HSN summary" }] },
   { id: "mfg", label: "Production", icon: "factory", opt: "production", items: [
-    { href: "/app/production-plan", label: "Production" }, { href: "/app/bom", label: "Bill of materials" }, { href: "/app/job-work", label: "Job work" }] },
+    { href: "/app/production-plan", label: "Production" }, { href: "/app/shop-floor", label: "Shop floor" }, { href: "/app/bom", label: "Bill of materials" }, { href: "/app/work-centers", label: "Work centers" }, { href: "/app/job-work", label: "Job work" }] },
   { id: "hr", label: "Staff and payroll", icon: "staff", opt: "staff", items: [
     { href: "/app/employees", label: "Employees" }, { href: "/app/attendance", label: "Attendance" }, { href: "/app/leave", label: "Leave" }, { href: "/app/payroll", label: "Payroll" }] },
   { id: "crm", label: "Enquiries", icon: "target", opt: "crm", items: [{ href: "/app/followups?tab=enquiries", label: "Enquiries" }] },

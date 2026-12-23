@@ -7,17 +7,21 @@ import { PartyPicker } from "../../components/party-picker";
 import { production } from "../../lib/ext-api";
 import { useReturn } from "../../lib/use-return";
 import { useSession } from "../session";
-import { Err, Suggest, VariantPick, errMsg, rs } from "../_ext/ui";
+import { Err, Suggest, VariantPick, errMsg, rs, useLoad } from "../_ext/ui";
 
-type Line = { component: string; qty: string; unit: string; rate: string; variantId: string; label: string };
-const blankLine = (): Line => ({ component: "", qty: "", unit: "m", rate: "", variantId: "", label: "" });
+type Line = { component: string; qty: string; unit: string; rate: string; variantId: string; label: string; step: string };
+type Step = { name: string; workCenterId: string; minutes: string };
+const blankLine = (): Line => ({ component: "", qty: "", unit: "m", rate: "", variantId: "", label: "", step: "" });
 
 /** New or changed bill of materials, as a page like a new quotation: the product and who makes it on the left, what goes into it below, the cost on the right. */
 export function BomForm({ row, seed, others, back }: { row?: BomRow; seed?: { id: string; label: string }; others: BomRow[]; back?: boolean }) {
   const s = useSession(), router = useRouter(), goBack = useReturn();
   const [f, setF] = useState({ name: row?.name ?? seed?.label ?? "", outputQty: String(row?.outputQty ?? 1), unit: row?.unit ?? "pcs", note: row?.note ?? "", workType: row?.workType ?? "" });
   const [makeBy, setMakeBy] = useState<"inhouse" | "jobwork">(row?.makeBy ?? "inhouse"), [party, setParty] = useState({ id: row?.jobPartyId ?? "", name: row?.jobParty ?? "" });
-  const [lines, setLines] = useState<Line[]>(row?.lines.map((l) => ({ component: l.component, qty: String(l.qty), unit: l.unit, rate: String(l.rate), variantId: l.variantId ?? "", label: "" })) ?? [blankLine()]);
+  const [lines, setLines] = useState<Line[]>(row?.lines.map((l) => ({ component: l.component, qty: String(l.qty), unit: l.unit, rate: String(l.rate), variantId: l.variantId ?? "", label: "", step: l.step ? String(l.step) : "" })) ?? [blankLine()]);
+  const [steps, setSteps] = useState<Step[]>((row?.operations ?? []).map((o) => ({ name: o.name, workCenterId: o.workCenterId ?? "", minutes: String(o.minutes || "") })));
+  const centers = useLoad(() => production.workCenters(s.team.id), [s.team.id]);
+  const setStep = (i: number, k: keyof Step, v: string) => setSteps(steps.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   const [out, setOut] = useState({ id: row?.outputVariantId ?? seed?.id ?? "", label: seed?.label ?? "" });
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const set = (i: number, k: keyof Line, v: string) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
@@ -28,7 +32,7 @@ export function BomForm({ row, seed, others, back }: { row?: BomRow; seed?: { id
     if (!out.id) return setErr("Choose the finished product first. A bill of materials is always made for one product.");
     if (!filled.length) return setErr("Add at least one component.");
     setBusy(true); setErr(undefined);
-    const b = { name: f.name, outputQty: Number(f.outputQty), unit: f.unit, note: f.note, lines: filled.map((l) => ({ component: l.component, qty: Number(l.qty), unit: l.unit, rate: Number(l.rate) || 0, variantId: l.variantId || null })), outputVariantId: out.id || null, makeBy, jobPartyId: makeBy === "jobwork" ? party.id || null : null, workType: makeBy === "jobwork" ? f.workType : "" };
+    const b = { name: f.name, outputQty: Number(f.outputQty), unit: f.unit, note: f.note, lines: filled.map((l) => ({ component: l.component, qty: Number(l.qty), unit: l.unit, rate: Number(l.rate) || 0, variantId: l.variantId || null, step: makeBy === "inhouse" && Number(l.step) >= 1 && Number(l.step) <= steps.length ? Number(l.step) : null })), operations: makeBy === "inhouse" ? steps.filter((x) => x.name.trim()).map((x) => ({ name: x.name.trim(), workCenterId: x.workCenterId || null, minutes: Number(x.minutes) || 0 })) : [], outputVariantId: out.id || null, makeBy, jobPartyId: makeBy === "jobwork" ? party.id || null : null, workType: makeBy === "jobwork" ? f.workType : "" };
     try {
       if (row) await production.setBom(s.team.id, row.id, b); else await production.addBom(s.team.id, b);
       // Coming from a production order or a job that needed this bill: go back and make it.
@@ -64,6 +68,26 @@ export function BomForm({ row, seed, others, back }: { row?: BomRow; seed?: { id
             <datalist id="bom-work">{["Dyeing", "Block print", "Screen print", "Embroidery", "Washing", "Stitching"].map((w) => <option key={w} value={w} />)}</datalist>
             <p className="sub" style={{ margin: "10px 0 0" }}>{makeBy === "jobwork" ? "These materials are sent to the party. Use Start job work to send them, and the finished item comes into stock when it is received." : "These materials are used up when you make it in your own place, with a production order."}</p>
           </Card>
+          {makeBy === "inhouse" && (
+            <Card title="Process (steps)" sub="The work in order, for example Cutting, then Stitching, then Finishing. Each step goes to its section, and the people there see only their own orders on the Shop floor.">
+              <div className="stack" style={{ gap: 10 }}>
+                {steps.map((x, i) => (
+                  <div key={i} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
+                    <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+                      <div style={{ flex: 1, minWidth: 0 }}><Input label={`Step ${i + 1}`} list="bom-steps" value={x.name} placeholder="Cutting" onChange={(e) => setStep(i, "name", e.target.value)} /></div>
+                      <button type="button" className="iconbtn" aria-label={`Remove step ${i + 1}`} onClick={() => { setSteps(steps.filter((_, j) => j !== i)); setLines(lines.map((l) => (Number(l.step) === i + 1 ? { ...l, step: "" } : Number(l.step) > i + 1 ? { ...l, step: String(Number(l.step) - 1) } : l))); }}>×</button>
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
+                      <Sel label="Section (work center)" value={x.workCenterId} onChange={(e) => setStep(i, "workCenterId", e.target.value)}><option value="">Choose</option>{(centers.data ?? []).filter((c) => !c.archived || c.id === x.workCenterId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Sel>
+                      <Input label="Minutes (a guide)" type="number" min={0} step="1" inputMode="decimal" value={x.minutes} onChange={(e) => setStep(i, "minutes", e.target.value)} />
+                    </div>
+                  </div>
+                ))}
+                <datalist id="bom-steps">{["Cutting", "Stitching", "Dyeing", "Printing", "Embroidery", "Washing", "Finishing and packing"].map((w) => <option key={w} value={w} />)}</datalist>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}><Btn kind="soft" icon="plus" onClick={() => setSteps([...steps, { name: "", workCenterId: "", minutes: "" }])}>Add a step</Btn>{centers.data && centers.data.length === 0 && <span className="sub">No sections yet. <a className="lnk" href="/app/work-centers">Add Cutting, Dyeing… first</a>.</span>}</div>
+              </div>
+            </Card>
+          )}
           <Card title="Components" sub={`Link each component to a stock item, so it is used up from stock when an order is made.${filled.length > 0 ? ` ${filled.filter((l) => l.variantId).length} of ${filled.length} linked.` : ""}`}>
             <div className="stack" style={{ gap: 10 }}>
               {lines.map((l, i) => (
@@ -77,6 +101,7 @@ export function BomForm({ row, seed, others, back }: { row?: BomRow; seed?: { id
                     <Input label="Unit" value={l.unit} onChange={(e) => set(i, "unit", e.target.value)} />
                     <Input label="Rate" type="number" min={0} step="0.01" inputMode="decimal" value={l.rate} onChange={(e) => set(i, "rate", e.target.value)} />
                   </div>
+                  {makeBy === "inhouse" && steps.length > 0 && <Sel label="Used in step" value={l.step} onChange={(e) => set(i, "step", e.target.value)}><option value="">Whole order</option>{steps.map((x, j) => <option key={j} value={j + 1}>{j + 1}. {x.name || "Step"}</option>)}</Sel>}
                   <VariantPick tid={s.team.id} label="Stock item" value={l.variantId} current={l.label || l.component} onChange={(id, lb) => link(i, id, lb)} />
                 </div>
               ))}

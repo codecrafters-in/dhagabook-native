@@ -2,22 +2,23 @@
 import { useState } from "react";
 import type { EmployeeRow } from "@dhagabook/shared";
 import { Btn, Card, Input, PageHead, Sel } from "../../components/ds";
-import { hr } from "../../lib/ext-api";
+import { hr, production } from "../../lib/ext-api";
 import { useReturn } from "../../lib/use-return";
 import { useSession } from "../session";
-import { Err, errMsg, rs } from "../_ext/ui";
+import { Err, errMsg, rs, useLoad } from "../_ext/ui";
 
 /** Add or change an employee, as a page like a new quotation or purchase order: details on the left, what it means on the right. */
 export function EmployeeForm({ row }: { row?: EmployeeRow }) {
   const s = useSession(), goBack = useReturn();
-  const [f, setF] = useState({ name: row?.name ?? "", role: row?.role ?? "", place: row?.place ?? "", phone: row?.phone ?? "", joinedOn: row?.joinedOn ?? "", basic: String(row?.basic ?? ""), advance: String(row?.advance ?? 0), weeklyOff: row?.weeklyOff == null ? "" : String(row.weeklyOff), shiftHours: String(row?.shiftHours || ""), breakMin: String(row?.breakMin || "") });
+  const [f, setF] = useState({ name: row?.name ?? "", role: row?.role ?? "", place: row?.place ?? "", phone: row?.phone ?? "", joinedOn: row?.joinedOn ?? "", basic: String(row?.basic ?? ""), advance: String(row?.advance ?? 0), weeklyOff: row?.weeklyOff == null ? "" : String(row.weeklyOff), shiftHours: String(row?.shiftHours || ""), breakMin: String(row?.breakMin || ""), workCenterId: row?.workCenterId ?? "" });
+  const centers = useLoad(() => production.workCenters(s.team.id), [s.team.id]);
   const [pin, setPin] = useState(""), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const back = () => goBack(row ? `/app/employees/${row.id}` : "/app/employees");
   const save = async () => {
     if (!f.name.trim()) return setErr("Enter the name.");
     if (!row && pin && !/^\d{4,6}$/.test(pin)) return setErr("The PIN is 4 to 6 digits.");
     setBusy(true); setErr(undefined);
-    const b = { name: f.name.trim(), role: f.role, place: f.place, phone: f.phone, joinedOn: f.joinedOn || null, weeklyOff: f.weeklyOff === "" ? null : Number(f.weeklyOff), basic: Number(f.basic) || 0, advance: Number(f.advance) || 0, shiftHours: Number(f.shiftHours) || 0, breakMin: Math.floor(Number(f.breakMin)) || 0 };
+    const b = { name: f.name.trim(), role: f.role, place: f.place, phone: f.phone, joinedOn: f.joinedOn || null, weeklyOff: f.weeklyOff === "" ? null : Number(f.weeklyOff), basic: Number(f.basic) || 0, advance: Number(f.advance) || 0, shiftHours: Number(f.shiftHours) || 0, breakMin: Math.floor(Number(f.breakMin)) || 0, workCenterId: f.workCenterId || null };
     try {
       if (row) await hr.setEmployee(s.team.id, row.id, b);
       else { const made = await hr.addEmployee(s.team.id, b) as { id?: string } | undefined; if (pin && made?.id) await hr.setPin(s.team.id, made.id, pin); }
@@ -46,6 +47,11 @@ export function EmployeeForm({ row }: { row?: EmployeeRow }) {
             <div className="fgrid c3">
               <Input label="Salary per month" type="number" min={0} step="1" hint={f.basic ? rs(Number(f.basic)) : undefined} value={f.basic} onChange={set("basic")} />
               <Input label="Advance to cut" type="number" min={0} step="1" value={f.advance} onChange={set("advance")} />
+            </div>
+          </Card>
+          <Card title="Shop floor">
+            <div className="fgrid c3">
+              <Sel label="Works in (section)" value={f.workCenterId} onChange={set("workCenterId")} hint="Cutting, Dyeing… They see only the work of this section when they log in"><option value="">Not in a section</option>{(centers.data ?? []).filter((c) => !c.archived || c.id === f.workCenterId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Sel>
             </div>
           </Card>
           <Card title="Attendance">

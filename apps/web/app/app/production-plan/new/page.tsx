@@ -10,7 +10,7 @@ import { Err, VariantPick, errMsg, useGodowns, useLoad } from "../../_ext/ui";
 /** New production, as a page like a new quotation: what to make on the left, the materials it needs on the right. */
 export default function NewProduction() {
   const s = useSession(), router = useRouter();
-  const boms = useLoad(() => production.boms(s.team.id), [s.team.id]), godowns = useGodowns(s.team.id);
+  const boms = useLoad(() => production.boms(s.team.id), [s.team.id]), centers = useLoad(() => production.workCenters(s.team.id), [s.team.id]), godowns = useGodowns(s.team.id);
   const [out, setOut] = useState({ id: "", label: "" });
   const [bomId, setBomId] = useState(""), [qty, setQty] = useState(""), [due, setDue] = useState(""), [godown, setGodown] = useState(""), [note, setNote] = useState("");
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false), [have, setHave] = useState<Record<string, number>>({});
@@ -94,6 +94,7 @@ export default function NewProduction() {
             )}
             {shortN > 0 && <p className="warnbox" role="note" style={{ marginTop: 10 }}>{shortN} material{shortN > 1 ? "s are" : " is"} short. You can still create the order, and buy it before you start.</p>}
           </Card>
+          {(chosen?.operations?.length ?? 0) > 0 && <Card title="Steps"><div className="sl-rows">{chosen!.operations.map((o, i) => <span key={i}>{i + 1}. {o.name}{o.workCenterId ? ` · ${(centers.data ?? []).find((c) => c.id === o.workCenterId)?.name ?? ""}` : ""}</span>)}<span className="sub">Each step shows on the Shop floor of its section.</span></div></Card>}
           <Card title="After you create"><div className="sl-rows"><span>The order is saved as Planned</span><span>Start making takes the materials out of stock</span><span>Mark done adds the finished product to stock</span></div></Card>
         </div>
       </div>

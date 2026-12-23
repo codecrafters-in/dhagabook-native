@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req } from "@nestjs/common";
-import { BomSchema, BomUpdateSchema, JobWorkReceiveSchema, JobWorkSchema, ProductionCancelSchema, JobWorkUpdateSchema, PlanSchema, PlanUpdateSchema } from "@dhagabook/shared";
+import { BomSchema, BomUpdateSchema, JobWorkReceiveSchema, JobWorkSchema, ProductionCancelSchema, JobWorkUpdateSchema, WorkCenterSchema, WorkCenterUpdateSchema, PlanSchema, PlanUpdateSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { must } from "../common/rows";
@@ -31,6 +31,12 @@ export class ProductionController {
   @TenantResource() @Can("production", "delete") @Delete("boms/:bomId") @HttpCode(204) async delBom(@Req() r: AuthedRequest, @Param("bomId", uuid) id: string, @Query("reason") q?: string) { await must(this.db, "boms", id); await this.s.deleteBom(...who(r), id, reasonOf(q)); }
 
   @TenantResource() @Can("production", "view") @Get("production-suggestions") suggestions() { return this.s.suggestions(); }
+  @TenantResource() @Can("production", "view") @Get("work-centers") workCenters() { return this.s.workCenters(); }
+  @TenantResource() @Can("production", "create") @Post("work-centers") async addCenter(@Req() r: AuthedRequest, @Body() b: unknown) { return { id: await this.s.createWorkCenter(...who(r), parse(WorkCenterSchema, b)) }; }
+  @TenantResource() @Can("production", "edit") @Patch("work-centers/:centerId") async setCenter(@Param("centerId", uuid) id: string, @Body() b: unknown) { await must(this.db, "work_centers", id); await this.s.updateWorkCenter(id, parse(WorkCenterUpdateSchema, b)); return { ok: true }; }
+  @TenantResource() @Can("production", "view") @Get("shop-floor") shopFloor(@Req() r: AuthedRequest) { return this.s.shopFloor(r.auth.userId); }
+  @TenantResource() @Can("production", "view") @Post("work-orders/:workId/start") @HttpCode(200) async startWork(@Req() r: AuthedRequest, @Param("workId", uuid) id: string) { await this.s.startWork(...who(r), id); return { ok: true }; }
+  @TenantResource() @Can("production", "view") @Post("work-orders/:workId/done") @HttpCode(200) async doneWork(@Req() r: AuthedRequest, @Param("workId", uuid) id: string) { await this.s.doneWork(...who(r), id); return { ok: true }; }
   @TenantResource() @Can("production", "view") @Get("production-plans") plans() { return this.s.plans(); }
   @TenantResource() @Can("production", "view") @Get("production-plans/for-order/:orderId") orderStock(@Param("orderId", uuid) id: string) { return this.s.orderStock(id); }
   @TenantResource() @Can("production", "create") @Post("production-plans/for-order/:orderId") @HttpCode(200) async makeForOrder(@Req() r: AuthedRequest, @Param("orderId", uuid) id: string) { return this.s.makeForOrder(...who(r), id); }

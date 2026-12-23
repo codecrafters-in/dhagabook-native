@@ -1,4 +1,4 @@
-import type { PunchLinkInfo, PunchPhoto, AttendanceGrid, EmployeeLog, MyDay, NoEmployee, TodayRow, BomRow, OrderStock, PlanDetail, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, Itc04Row, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow, PlanSuggestion } from "@dhagabook/shared";
+import type { ShopFloor, WorkCenterRow, PunchLinkInfo, PunchPhoto, AttendanceGrid, EmployeeLog, MyDay, NoEmployee, TodayRow, BomRow, OrderStock, PlanDetail, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, Itc04Row, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow, PlanSuggestion } from "@dhagabook/shared";
 import { api } from "./api";
 
 /** Client for the GST, production, HR and CRM modules. Every call is for the active team. */
@@ -42,6 +42,12 @@ export const production = {
   cancelPlan: (tid: string, id: string, reason: string) => send(tid, `/production-plans/${id}/cancel`, { reason }),
   deletePlan: (tid: string, id: string, reason: string) => api<void>(t(tid, `/production-plans/${id}?reason=${encodeURIComponent(reason)}`), { auth: true, method: "DELETE" }),
   boms: (tid: string) => get<BomRow[]>(tid, "/boms"),
+  workCenters: (tid: string) => get<WorkCenterRow[]>(tid, "/work-centers"),
+  addWorkCenter: (tid: string, b: object) => send(tid, "/work-centers", b),
+  setWorkCenter: (tid: string, id: string, b: object) => send(tid, `/work-centers/${id}`, b, "PATCH"),
+  shopFloor: (tid: string) => get<ShopFloor>(tid, "/shop-floor"),
+  startWork: (tid: string, id: string) => send(tid, `/work-orders/${id}/start`, {}),
+  doneWork: (tid: string, id: string) => send(tid, `/work-orders/${id}/done`, {}),
   addBom: (tid: string, b: object) => send(tid, "/boms", b),
   setBom: (tid: string, id: string, b: object) => send(tid, `/boms/${id}`, b, "PATCH"),
   plans: (tid: string) => get<PlanRow[]>(tid, "/production-plans"),
