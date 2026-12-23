@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { WorkOrderRow } from "@dhagabook/shared";
 import { Btn, Card, Chip, Empty, Kpi, PageHead, Tbl } from "../../../components/ds";
 import { production } from "../../../lib/ext-api";
+import { useLive } from "../../../lib/live";
 import { useSession } from "../../session";
 import { Err, ReasonDialog, dmy, errMsg, useLoad } from "../../_ext/ui";
 import { DoneDialog, STEP_TONE, StepButtons, StepEdit, StepNote, StepTime, stepLabel } from "../step-work";
@@ -17,6 +18,7 @@ const LABEL = { planned: "Planned", in_progress: "Making", done: "Done", cancell
 export default function Order() {
   const s = useSession(), router = useRouter(), { id } = useParams<{ id: string }>();
   const { data: d, error, reload } = useLoad(() => production.plan(s.team.id, id), [s.team.id, id]);
+  useLive(reload, 5);
   const [edit, setEdit] = useState<WorkOrderRow>(), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false), [finish, setFinish] = useState(false), [drop, setDrop] = useState<"cancel" | "delete" | null>(null);
   const can = s.can("production", "edit");
   const p = d?.plan;
@@ -61,7 +63,7 @@ export default function Order() {
                       <span className="sub"><StepTime w={w} />{w.doneQty !== null && ` · ${w.doneQty} good${w.rejectQty > 0 ? `, ${w.rejectQty} rejected` : ""}`}{w.doneBy ? ` · by ${w.doneBy}` : w.worker ? ` · ${w.worker}` : ""}{w.note ? ` · ${w.note}` : ""}</span>
                       {w.assigned && w.status !== "done" && <span className="sub">For {w.assigned}</span>}<StepNote w={w} /></span>
                     <Chip tone={STEP_TONE[w.status]}>{stepLabel(w)}</Chip>
-                    {w.status !== "done" && w.planStatus !== "done" && w.planStatus !== "cancelled" && s.can("production", "edit") && <Btn kind="secondary" onClick={() => setEdit(w)}>{w.assigned || w.instructions || w.files.length ? "Change" : "Give to, instructions"}</Btn>}
+                    {w.status !== "done" && w.planStatus !== "done" && w.planStatus !== "cancelled" && s.can("production", "edit") && <Btn kind="secondary" onClick={() => setEdit(w)}>{w.assigned || w.instructions || w.files.length ? "Change" : "Add instruction"}</Btn>}
                     {!(w.status === "done" && steps.some((x) => x.seq > w.seq && (x.status === "in_progress" || x.status === "done"))) && <StepButtons w={w} onChange={reload} onError={setErr} />}
                   </div>
                 ))}

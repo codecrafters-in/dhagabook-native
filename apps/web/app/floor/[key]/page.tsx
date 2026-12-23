@@ -83,7 +83,8 @@ function Work({ base, me, team, onLock }: { base: string; me: ShopPass; team: st
 
 type Act = (o: FloorStep, what: "start" | "pause" | "done", more?: object) => Promise<void>;
 function Step({ o, me, act, fail, onError, file }: { o: FloorStep; me: ShopPass; act: Act; fail: (e: unknown) => void; onError: (m?: string) => void; file: (id: string) => Promise<{ name: string; mime: string; data: string }> }) {
-  const [busy, setBusy] = useState(false), [finish, setFinish] = useState(false);
+  const [busy, setBusy] = useState(false), [finish, setFinish] = useState(false), [read, setRead] = useState(false);
+  const told = !!o.instructions || o.files.length > 0;
   const late = !!o.dueDate && o.dueDate < todayIso(), doing = o.status === "in_progress", other = doing && !!o.workerId && o.workerId !== me.id;
   const go = async (what: "start" | "pause") => { setBusy(true); try { await act(o, what); } catch (e) { fail(e); } finally { setBusy(false); } };
   return (
@@ -91,17 +92,24 @@ function Step({ o, me, act, fail, onError, file }: { o: FloorStep; me: ShopPass;
       <div className="sf-top"><b>{o.item}</b><span className="sf-qty">{o.inQty} <small>{o.unit}</small></span></div>
       <div className="sf-meta"><Chip tone={STEP_TONE[o.status]}>{stepLabel(o)}</Chip><span>{o.name}, step {o.seq} of {o.steps}</span><span>{o.planNumber}</span></div>
       {o.dueDate && <span className={late ? "sub late" : "sub"}>{late ? "Late, was due" : "Needed by"} {dm(o.dueDate)}</span>}
-      {(o.instructions || o.files.length > 0) && <div className="sf-note">{o.instructions && <p>{o.instructions}</p>}{o.files.length > 0 && <FileLinks files={o.files} load={file} onError={onError} />}</div>}
+      {told && <div className="sf-note"><b>Read this first</b>{o.instructions && <p>{o.instructions}</p>}{o.files.length > 0 && <FileLinks files={o.files} load={file} onError={onError} />}</div>}
       {o.uses.length > 0 && <ul className="sf-uses" aria-label="Material">{o.uses.map((u, i) => <li key={i}><span>{u.name}</span><b>{u.qty} {u.unit}</b></li>)}</ul>}
       {o.short.length > 0 && <span className="sub late">Not enough in stock: {o.short.join(", ")}</span>}
       {(doing || (o.status === "ready" && o.minutes > 0)) && <span className="sub">{other && `${o.worker} · `}<StepTime w={o} /></span>}
       {o.status === "waiting" ? <span className="sub">Opens when step {o.seq - 1} is finished</span> : (
         <div className="sf-btns">
-          {o.status === "ready" && <Btn busy={busy} onClick={() => void go("start")}>Start</Btn>}
+          {o.status === "ready" && <Btn busy={busy} onClick={() => (told ? setRead(true) : void go("start"))}>Start</Btn>}
           {doing && !o.runningSince && <Btn busy={busy} onClick={() => void go("start")}>Carry on</Btn>}
           {doing && !other && <Btn kind={o.runningSince ? "primary" : "secondary"} onClick={() => setFinish(true)}>Finish</Btn>}
           {doing && o.runningSince && <Btn kind="secondary" busy={busy} onClick={() => void go("pause")}>Pause</Btn>}
         </div>
+      )}
+      {read && (
+        <Modal title={`Before you start ${o.name}`} onClose={() => setRead(false)} footer={<><Btn kind="secondary" onClick={() => setRead(false)}>Not now</Btn><Btn busy={busy} onClick={() => void go("start").then(() => setRead(false))}>I have read it, start</Btn></>}>
+          <p className="sub" style={{ margin: 0 }}>{o.item} · {o.inQty} {o.unit} · {o.planNumber}</p>
+          {o.instructions && <p className="sf-read">{o.instructions}</p>}
+          {o.files.length > 0 && <FileLinks files={o.files} load={file} onError={onError} />}
+        </Modal>
       )}
       {finish && <Finish o={o} act={act} onClose={() => setFinish(false)} fail={fail} />}
     </article>

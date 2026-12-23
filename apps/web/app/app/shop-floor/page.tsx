@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { StepPerson, WorkOrderRow } from "@dhagabook/shared";
 import { Avatar, Btn, Card, Chip, Empty, Kpi, PageHead } from "../../components/ds";
 import { production } from "../../lib/ext-api";
@@ -22,14 +22,14 @@ export default function ShopFloor() {
   const s = useSession(), router = useRouter();
   const { data, error, reload } = useLoad(() => production.shopFloor(s.team.id), [s.team.id]);
   const [err, setErr] = useState<string>(), [people, setPeople] = useState<{ id: string; name: string }>();
-  useLive(reload, 10);
+  useLive(reload, 5);
   const orders = data?.orders ?? [], mine = data?.mine ?? null, n = (f: (o: WorkOrderRow) => boolean) => orders.filter(f).length;
   const known = new Set(data?.centers.map((c) => c.id)), loose = orders.filter((o) => !o.workCenterId || !known.has(o.workCenterId));
   const cols: Column[] = [...(data?.centers ?? []).map((c) => ({ id: c.id, name: c.name, staff: c.staff, orders: orders.filter((o) => o.workCenterId === c.id) })), ...(loose.length ? [{ id: "", name: "No section", staff: [], orders: loose }] : [])];
   const manage = s.can("hr", "edit");
   return (
     <>
-      <PageHead title={mine ? cols[0]?.name ?? "Shop floor" : "Shop floor"} sub={mine ? "What your section has to do now" : "What each section is doing now, and what comes next"}
+      <PageHead title={mine ? cols[0]?.name ?? "Shop floor" : "Shop floor"} sub={mine ? "What your section has to do now" : "Who is doing what now, and what comes next. It updates by itself."}
         primary={{ label: "New production", onClick: () => router.push("/app/production-plan/new"), hidden: !!mine || !s.can("production", "create") }} />
       <Err>{error ?? err}</Err>
       {s.can("team", "create") && <FloorBar />}
@@ -63,7 +63,10 @@ function Section({ c, wide, work, onPeople, onChange, onError }: { c: Column; wi
         {onPeople && <button type="button" className="lnk" onClick={onPeople}>{c.staff.length ? "People" : "Add people"}</button>}
       </header>
       {open.length === 0 && <p className="sf-none">Nothing to do right now</p>}
-      <div className="sf-cards">{open.map((o) => <StepCard key={o.id} o={o} work={work} section={c.name} onChange={onChange} onError={onError} />)}</div>
+      {work ? <div className="sf-cards">{open.map((o) => <StepCard key={o.id} o={o} section={c.name} onChange={onChange} onError={onError} />)}</div> : GROUPS.map((g) => {
+        const list = open.filter((o) => o.status === g.status);
+        return list.length > 0 && <div key={g.status} className="sf-group"><h3>{g.label}<span>{list.length}</span></h3>{list.map((o) => <WatchRow key={o.id} o={o} section={c.name} staff={c.staff} onChange={onChange} onError={onError} />)}</div>;
+      })}
       {done.length > 0 && (
         <div className="sf-done">
           <span className="sub">Finished</span>
@@ -75,8 +78,38 @@ function Section({ c, wide, work, onPeople, onChange, onError }: { c: Column; wi
   );
 }
 
-function StepCard({ o, work, section, onChange, onError }: { o: WorkOrderRow; work: boolean; section: string; onChange: () => Promise<unknown>; onError: (m?: string) => void }) {
-  const s = useSession(), late = !!o.dueDate && o.dueDate < todayIso(), [edit, setEdit] = useState(false);
+const GROUPS = [{ status: "in_progress", label: "Working now" }, { status: "ready", label: "Not started yet" }, { status: "waiting", label: "Coming later" }] as const;
+
+/** How far a step is: the time worked against the time it should take. */
+function Progress({ o }: { o: WorkOrderRow }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { if (!o.runningSince) return; const t = setInterval(() => setNow(Date.now()), 15000); return () => clearInterval(t); }, [o.runningSince]);
+  if (!(o.minutes > 0)) return null;
+  const part = (o.workedSec + (o.runningSince ? Math.max(0, (now - new Date(o.runningSince).getTime()) / 1000) : 0)) / (o.minutes * 60), pct = Math.min(100, Math.round(part * 100));
+  return <div className={`sf-bar${part > 1 ? " over" : ""}`} role="progressbar" aria-label="Time used" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${pct}%` }} /></div>;
+}
+
+/** One step for the owner to look at: who, how long, what is in the way. The work itself is started on the worker page. */
+function WatchRow({ o, section, staff, onChange, onError }: { o: WorkOrderRow; section: string; staff: StepPerson[]; onChange: () => Promise<unknown>; onError: (m?: string) => void }) {
+  const s = useSession(), [edit, setEdit] = useState(false), late = !!o.dueDate && o.dueDate < todayIso(), doing = o.status === "in_progress", told = !!o.instructions || o.files.length > 0;
+  return (
+    <article className={`sf-row ${o.status}`}>
+      <div className="sf-top"><b>{o.item}</b><span className="sf-qty">{o.inQty} <small>{o.unit}</small></span></div>
+      <span className="sub"><Link href={`/app/production-plan/${o.planId}`}>{o.planNumber}</Link> · {o.name.toLowerCase() === section.toLowerCase() ? "step" : `${o.name}, step`} {o.seq} of {o.steps}{o.customer ? ` · ${o.customer}` : ""}{o.dueDate && <> · <span className={late ? "late" : undefined}>{late ? "late, was due" : "needed by"} {dm(o.dueDate)}</span></>}</span>
+      {doing && <><div className="sf-now">{o.worker && <Avatar name={o.worker} />}<span><b>{o.worker || "Someone"}</b><span className="sub"><StepTime w={o} /></span></span>{!o.runningSince && <Chip tone="grey">Paused</Chip>}</div><Progress o={o} /></>}
+      {o.status === "ready" && <span className="sub">{o.assigned ? <>Waiting for <b>{o.assigned}</b> to start</> : staff.length ? <>Waiting for {staff.slice(0, 3).map((p) => p.name).join(" or ")}{staff.length > 3 ? " or others" : ""} to start</> : <span className="late">Nobody is in this section yet</span>}</span>}
+      {o.status === "waiting" && <span className="sub">After step {o.seq - 1}{o.assigned ? `, by ${o.assigned}` : ""}</span>}
+      {o.short.length > 0 && <span className="sub late">Not enough in stock: {o.short.join(", ")}</span>}
+      <StepNote w={o} />
+      {s.can("production", "edit") && <div className="sf-links"><button type="button" className="lnk" onClick={() => setEdit(true)}>{told ? "Change instruction or person" : "Add instruction"}</button>{doing && <StepButtons w={o} watch onChange={onChange} onError={onError} />}</div>}
+      {edit && <StepEdit w={o} onClose={() => setEdit(false)} onDone={async () => { setEdit(false); await onChange(); }} />}
+    </article>
+  );
+}
+
+/** One step for the login of a worker, who starts and finishes it here. */
+function StepCard({ o, section, onChange, onError }: { o: WorkOrderRow; section: string; onChange: () => Promise<unknown>; onError: (m?: string) => void }) {
+  const late = !!o.dueDate && o.dueDate < todayIso();
   return (
     <article className={`sf-card ${o.status}`}>
       <div className="sf-top"><b>{o.item}</b><span className="sf-qty">{o.inQty} <small>{o.unit}</small></span></div>
@@ -88,9 +121,7 @@ function StepCard({ o, work, section, onChange, onError }: { o: WorkOrderRow; wo
       {o.short.length > 0 && <span className="sub late">Not enough in stock: {o.short.join(", ")}</span>}
       {o.status === "in_progress" && <div className="sf-now">{o.worker && <Avatar name={o.worker} />}<span>{o.worker && <b>{o.worker}</b>}<span className="sub"><StepTime w={o} /></span></span></div>}
       {o.status === "ready" && o.minutes > 0 && <span className="sub"><StepTime w={o} /></span>}
-      {o.status === "waiting" && <span className="sub">Opens when step {o.seq - 1} is finished</span>}
-      {work ? <StepButtons w={o} onChange={onChange} onError={onError} /> : s.can("production", "edit") && <div className="sf-links"><button type="button" className="lnk" onClick={() => setEdit(true)}>Person and instructions</button><StepButtons w={o} watch onChange={onChange} onError={onError} /></div>}
-      {edit && <StepEdit w={o} onClose={() => setEdit(false)} onDone={async () => { setEdit(false); await onChange(); }} />}
+      {o.status === "waiting" ? <span className="sub">Opens when step {o.seq - 1} is finished</span> : <StepButtons w={o} onChange={onChange} onError={onError} />}
     </article>
   );
 }

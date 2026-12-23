@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { type PlanRow } from "@dhagabook/shared";
 import { Btn, Card, Chip, Empty, Kpi, PageHead, TabsBar, Tbl, ListSkel, ListToolbar } from "../../components/ds";
 import { production } from "../../lib/ext-api";
+import { useLive } from "../../lib/live";
 import { useSession } from "../session";
 import { CheckAll, CheckRow, Err, ExportPrint, ReasonDialog, RowMenu, OpenName, openOnClick, dm, errMsg, exportRows, useLoad, useSelection } from "../_ext/ui";
 
@@ -15,6 +16,7 @@ const LABEL = { planned: "Planned", in_progress: "In progress", done: "Done", ca
 export default function ProductionPlan() {
   const s = useSession(), router = useRouter();
   const { data, error, reload } = useLoad(() => production.plans(s.team.id), [s.team.id]);
+  useLive(reload, 10);
   const bomList = useLoad(() => production.boms(s.team.id), [s.team.id]);
   const unlinked = (bomList.data ?? []).filter((b) => b.active && !b.outputVariantId).length;
   const sug = useLoad(() => production.suggestions(s.team.id), [s.team.id]);

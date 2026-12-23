@@ -1893,6 +1893,11 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .sf-link code{display:block;margin:6px 0;word-break:break-all;font-size:13px}
 .sf-doer{display:grid;gap:6px;font-size:14px}.sf-doer>div{display:flex;flex-wrap:wrap;gap:6px 14px}.sf-name{display:inline-flex;align-items:center;gap:8px}.sf-name .av{width:28px;height:28px;font-size:11px}
 .sf-links{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between}.sf-links .lnk{text-align:start}
+.sf-group{display:grid;gap:8px}.sf-group h3{margin:4px 0 0;font-size:13px;font-weight:600;color:var(--mut);display:flex;gap:6px}.sf-group h3 span{font-weight:500}
+.sf-row{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;gap:8px;min-width:0}.sf-row.in_progress{border-color:#E0A91B;background:#FFFDF6}.sf-row.waiting{background:transparent;border-style:dashed;border-color:var(--ctl)}
+.sf-row .sf-top>b{font-size:15px}.sf-row .sf-qty{font-size:16px}.sf-row .sub a{font-weight:600}.sf-row .late{color:var(--red)}.sf-row .sf-now .chip{margin-inline-start:auto}.sf-row .sf-links{font-size:13px}
+.sf-bar{height:6px;border-radius:99px;background:var(--line);overflow:hidden}.sf-bar i{display:block;height:100%;background:#E0A91B;border-radius:99px}.sf-bar.over i{background:var(--red)}
+.sf-read{margin:0;font-size:17px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
 .sf-setup{margin:0;padding-inline-start:20px;display:grid;gap:8px}
 .sf-who{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.sf-who button{display:flex;gap:10px;align-items:center;text-align:start;min-height:56px;padding:8px 10px;border:1px solid var(--ctl);border-radius:12px;background:#fff;color:var(--ink);font:inherit;cursor:pointer}.sf-who button.on{border-color:var(--g);background:var(--g-t);box-shadow:inset 0 0 0 1px var(--g)}
 .sf-person{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.sf-person>span:not(.av){flex:1 1 130px;min-width:0}.sf-person form{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
