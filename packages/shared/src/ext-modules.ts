@@ -165,7 +165,7 @@ export const BomStepSchema = StepDetailSchema.extend({ name, workCenterId: z.str
 export const WorkCenterSchema = z.object({ name, note: text(200).default(""), archived: z.boolean().default(false) });
 export const WorkCenterUpdateSchema = patchOf(WorkCenterSchema);
 export interface StepPerson { id: string; name: string; hasPin: boolean }
-export interface ShopPerson extends StepPerson { workCenterId: string | null }
+export interface ShopPerson extends StepPerson { workCenterId: string | null; /** From today's attendance; "unknown" when nobody's attendance is kept today. */ today: "here" | "leave" | "absent" | "left" | "not_in" | "unknown" }
 /** Who may do a step: the people of its section, or everyone when the section has nobody. */
 export interface StepPeople { section: string; people: StepPerson[]; /** The employee of this login, when they may do it. */ me: string | null }
 export interface WorkCenterRow { id: string; name: string; note: string; archived: boolean; people: number; /** Who works here; when it is empty, anyone with a PIN may do its steps. */ staff: StepPerson[] }

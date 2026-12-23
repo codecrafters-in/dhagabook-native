@@ -437,7 +437,13 @@ export class ProductionService {
   }
   /** Everyone who can work on the shop floor, to pick a name from. */
   async shopPeople(): Promise<ShopPerson[]> {
-    return this.db.q<ShopPerson>(`SELECT id, name, pin_hash IS NOT NULL AS "hasPin", work_center_id AS "workCenterId" FROM employees WHERE active ORDER BY name LIMIT 500`);
+    return this.db.q<ShopPerson>(`WITH ev AS (SELECT DISTINCT ON (employee_id) employee_id, kind FROM attendance_events WHERE day = current_date ORDER BY employee_id, at DESC),
+      mk AS (SELECT employee_id, mark FROM attendance WHERE day = current_date), used AS (SELECT EXISTS (SELECT 1 FROM ev) OR EXISTS (SELECT 1 FROM mk) AS yes)
+      SELECT e.id, e.name, e.pin_hash IS NOT NULL AS "hasPin", e.work_center_id AS "workCenterId",
+             CASE WHEN ev.kind = 'out' THEN 'left' WHEN ev.kind IS NOT NULL THEN 'here'
+                  WHEN mk.mark = 'L' OR EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND current_date BETWEEN l.from_date AND l.to_date) THEN 'leave'
+                  WHEN mk.mark IN ('A', 'W') THEN 'absent' WHEN mk.mark IS NOT NULL THEN 'here' WHEN used.yes THEN 'not_in' ELSE 'unknown' END AS today
+        FROM employees e CROSS JOIN used LEFT JOIN ev ON ev.employee_id = e.id LEFT JOIN mk ON mk.employee_id = e.id WHERE e.active ORDER BY e.name LIMIT 500`);
   }
   // ---------- the workers' own page, opened from a link ----------
   async floorLink(): Promise<FloorLinkInfo> { return { key: (await this.db.one<{ key: string }>("SELECT key FROM floor_links"))?.key ?? null }; }

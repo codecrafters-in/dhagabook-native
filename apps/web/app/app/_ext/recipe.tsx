@@ -32,24 +32,25 @@ export const recipeError = (lines: Line[]) => { const bad = lines.find((l) => l.
 const NAMES = ["Cutting", "Stitching", "Dyeing", "Printing", "Embroidery", "Washing", "Finishing and packing"];
 const box = { border: "1px solid var(--line)", borderRadius: 10, padding: 10, display: "grid", gap: 10 } as const;
 
-/** Who does a step: the people of its section, as set in Work centers. Only when they are away is it given to someone else, for this order (`onChange`; a bill of materials has none). */
+const AWAY = { leave: "on leave today", absent: "absent today", left: "gone home", not_in: "not in yet today", here: "", unknown: "" } as const;
+/** Who does a step: the people of its section, as set in Work centers. It is given to someone else only when one of them is not here by today's attendance (or no attendance is kept), for this order alone (`onChange`; a bill of materials has none). */
 export function StepDoer({ people, center, value, onChange, onPeople }: { people?: ShopPerson[] | null; center: { id: string; name: string } | null; value: string; onChange?: (id: string) => void; onPeople: () => Promise<unknown> | void }) {
   const s = useSession(), [choose, setChoose] = useState(false), [add, setAdd] = useState(false);
   if (!people) return null;
-  const own = center ? people.filter((p) => p.workCenterId === center.id) : [], one = value ? people.find((p) => p.id === value) : undefined, who = value ? (one ? [one] : []) : own;
+  const own = center ? people.filter((p) => p.workCenterId === center.id) : [], one = value ? people.find((p) => p.id === value) : undefined, who = value ? (one ? [one] : []) : own, allHere = own.length > 0 && own.every((p) => p.today === "here");
   return (
     <div className="sf-doer">
       <span className="sub">Who does it</span>
-      {who.length > 0 ? <div>{who.map((p) => <span key={p.id} className="sf-name"><Avatar name={p.name} /><b>{p.name}</b>{!p.hasPin && <span className="sub late">no PIN yet</span>}</span>)}</div>
+      {who.length > 0 ? <div>{who.map((p) => <span key={p.id} className="sf-name"><Avatar name={p.name} /><b>{p.name}</b>{!p.hasPin && <span className="sub late">no PIN yet</span>}{AWAY[p.today] && <span className="sub late">{AWAY[p.today]}</span>}</span>)}</div>
         : <span>{value ? "The person chosen no longer works here." : center ? `Nobody works in ${center.name} yet, so anyone with a PIN can do it.` : "Choose a section: its people do the step."}</span>}
       {value ? <span className="sub">Only for this order, in place of the people of the section.</span> : who.length > 0 && <span className="sub">From {center!.name} in Work centers{who.length > 1 ? ". Any of them can do it." : ""}</span>}
       {choose && onChange && <Sel label="Give it to" value={value} onChange={(e) => { onChange(e.target.value); setChoose(false); }}>
         <option value="">{center ? `The people of ${center.name}` : "Anyone"}</option>
-        {people.map((p) => <option key={p.id} value={p.id}>{p.name}{p.hasPin ? "" : " (no PIN yet)"}</option>)}
+        {people.map((p) => <option key={p.id} value={p.id}>{p.name}{p.hasPin ? "" : " (no PIN yet)"}{AWAY[p.today] ? ` (${AWAY[p.today]})` : ""}</option>)}
       </Sel>}
       <div className="sf-links">
         {center && !own.length && !value && s.can("hr", "edit") && <button type="button" className="lnk" onClick={() => setAdd(true)}>Add people to {center.name}</button>}
-        {onChange && !choose && !value && people.length > 0 && <button type="button" className="lnk" onClick={() => setChoose(true)}>{own.length ? "Someone is away? Give it to another person" : "Give it to one person"}</button>}
+        {onChange && !choose && !value && !allHere && people.length > 0 && <button type="button" className="lnk" onClick={() => setChoose(true)}>{own.length ? "Someone is away? Give it to another person" : "Give it to one person"}</button>}
         {onChange && value && <button type="button" className="lnk" onClick={() => { onChange(""); setChoose(false); }}>{center ? `Back to the people of ${center.name}` : "Take the name off"}</button>}
       </div>
       {add && center && <PeopleDialog center={center} onClose={() => { setAdd(false); void onPeople(); }} />}

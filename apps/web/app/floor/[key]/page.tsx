@@ -1,8 +1,9 @@
 "use client";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SHOP_PASS_OVER, type FloorPage, type FloorStep, type ShopPass } from "@dhagabook/shared";
 import { api, ApiError } from "../../lib/api";
+import { useLive } from "../../lib/live";
 import { todayIso } from "../../lib/dates";
 import { Avatar, Btn, Chip, Input } from "../../components/ds";
 import { FileLinks } from "../../app/_ext/step-files";
@@ -19,6 +20,7 @@ export default function WorkerPage() {
   const [page, setPage] = useState<FloorPage>(), [bad, setBad] = useState<string>(), [me, setMe] = useState<ShopPass>(), [note, setNote] = useState<string>();
   const load = useCallback(() => api<FloorPage>(base).then((p) => { setPage(p); setBad(undefined); }, (e) => setBad(e instanceof ApiError && e.status === 404 ? "This link is not active. Ask your manager for the new one." : errMsg(e))), [base]);
   useEffect(() => { void load(); }, [load]);
+  useLive(load, 20); // a new worker, or one who just got a PIN
   const lock = useCallback((why?: string) => { setMe(undefined); setNote(why); void load(); }, [load]);
   if (bad && !page) return <main className="floor-pub"><h1>Shop floor</h1><p role="alert">{bad}</p><Btn kind="secondary" onClick={() => void load()}>Try again</Btn></main>;
   if (!page) return <main className="floor-pub" aria-busy="true"><h1>Shop floor</h1></main>;
@@ -50,11 +52,14 @@ function Enter({ base, page, note, onOpen }: { base: string; page: FloorPage; no
 }
 
 function Work({ base, me, team, onLock }: { base: string; me: ShopPass; team: string; onLock: (why?: string) => void }) {
-  const [rows, setRows] = useState<FloorStep[]>(), [err, setErr] = useState<string>();
+  const [rows, setRows] = useState<FloorStep[]>(), [err, setErr] = useState<string>(), [lost, setLost] = useState(false);
   const by = { employeeId: me.id, pass: me.pass };
   const fail = useCallback((e: unknown) => { const m = errMsg(e); if (m === SHOP_PASS_OVER) onLock("Enter your PIN again to go on."); else if (e instanceof ApiError && e.status === 404) onLock(); else setErr(m); }, [onLock]);
-  const load = useCallback(async () => { try { setRows(await api<FloorStep[]>(`${base}/work`, { body: { employeeId: me.id, pass: me.pass } })); } catch (e) { fail(e); } }, [base, me, fail]);
-  useEffect(() => { void load(); const t = setInterval(() => { if (!document.hidden) void load(); }, 30000); return () => clearInterval(t); }, [load]);
+  const asked = useRef(0);
+  // Only the newest answer counts: a slow one must not bring back how it was before Start was pressed.
+  const load = useCallback(async () => { const n = ++asked.current; try { const r = await api<FloorStep[]>(`${base}/work`, { body: { employeeId: me.id, pass: me.pass } }); if (n === asked.current) { setRows(r); setLost(false); } } catch (e) { if (n !== asked.current) return; if (e instanceof ApiError) fail(e); else setLost(true); } }, [base, me, fail]);
+  useEffect(() => { void load(); }, [load]);
+  useLive(load, 5);
   useEffect(() => {
     let last = Date.now();
     const seen = () => { if (Date.now() - last > IDLE_MIN * 60_000) onLock(); last = Date.now(); }, t = setInterval(() => { if (Date.now() - last > IDLE_MIN * 60_000) onLock(); }, 10000);
@@ -67,6 +72,7 @@ function Work({ base, me, team, onLock }: { base: string; me: ShopPass; team: st
     <>
       <header className="sf-me"><Avatar name={me.name} /><span><h1>{me.name}</h1><span className="sub">{team}</span></span><Btn kind="secondary" onClick={() => onLock()}>Lock</Btn></header>
       <Err>{err}</Err>
+      {lost && <p className="warnbox" role="status" style={{ margin: 0 }}>No internet. New work shows here when it is back.</p>}
       {rows && open.length === 0 && <p className="sf-none">You have no work right now</p>}
       <div className="sf-cards">{open.map((o) => <Step key={o.id} o={o} me={me} act={act} fail={fail} onError={setErr} file={(id) => api(`${base}/files/${id}`, { body: by })} />)}</div>
       {done.length > 0 && <div className="sf-done"><span className="sub">Finished by you</span>{done.map((o) => <div key={o.id}><span><b>{o.item}</b><span className="sub">{o.name} · {o.planNumber}{o.rejectQty > 0 ? ` · ${o.rejectQty} rejected` : ""}</span></span><b>{o.doneQty ?? o.inQty} {o.unit}</b></div>)}</div>}

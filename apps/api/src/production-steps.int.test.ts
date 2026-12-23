@@ -142,6 +142,12 @@ describe("given to one person, with instructions and files", () => {
     expect((await raw(step.id, "start", { employeeId: ravi, pin: PIN.Ravi })).status).toBe(200);
     expect((await call("PATCH", `/work-orders/${step.id}`, { files: [{ ...file, id: crypto.randomUUID() }] })).status).toBe(400);
   });
+  it("says who is here today, from attendance", async () => {
+    const day = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10), of = async (id: string) => (await call("GET", "/shop-floor/people")).body.find((p: { id: string }) => p.id === id).today;
+    expect(await of(ravi)).toBe("unknown");
+    expect((await call("PUT", "/attendance", { employeeId: ravi, date: day, mark: "P" })).status).toBe(204); expect((await call("PUT", "/attendance", { employeeId: gopal, date: day, mark: "A" })).status).toBe(204);
+    expect([await of(ravi), await of(gopal), await of(meena)]).toEqual(["here", "absent", "not_in"]);
+  });
   it("workers have their own page: PIN once, only their work, nothing about the customer", async () => {
     const pub = (path: string, body?: unknown) => api.call(body ? "POST" : "GET", `/public/floor/${path}`, { body });
     expect((await pub("not-a-real-key")).status).toBe(404);

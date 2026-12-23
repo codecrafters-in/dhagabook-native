@@ -1,10 +1,11 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { StepPerson, WorkOrderRow } from "@dhagabook/shared";
 import { Avatar, Btn, Card, Chip, Empty, Kpi, PageHead } from "../../components/ds";
 import { production } from "../../lib/ext-api";
+import { useLive } from "../../lib/live";
 import { todayIso } from "../../lib/dates";
 import { useSession } from "../session";
 import { Err, dm, useLoad } from "../_ext/ui";
@@ -21,7 +22,7 @@ export default function ShopFloor() {
   const s = useSession(), router = useRouter();
   const { data, error, reload } = useLoad(() => production.shopFloor(s.team.id), [s.team.id]);
   const [err, setErr] = useState<string>(), [people, setPeople] = useState<{ id: string; name: string }>();
-  useEffect(() => { const t = setInterval(() => void reload(), 30000); return () => clearInterval(t); }, [reload]);
+  useLive(reload, 10);
   const orders = data?.orders ?? [], mine = data?.mine ?? null, n = (f: (o: WorkOrderRow) => boolean) => orders.filter(f).length;
   const known = new Set(data?.centers.map((c) => c.id)), loose = orders.filter((o) => !o.workCenterId || !known.has(o.workCenterId));
   const cols: Column[] = [...(data?.centers ?? []).map((c) => ({ id: c.id, name: c.name, staff: c.staff, orders: orders.filter((o) => o.workCenterId === c.id) })), ...(loose.length ? [{ id: "", name: "No section", staff: [], orders: loose }] : [])];
