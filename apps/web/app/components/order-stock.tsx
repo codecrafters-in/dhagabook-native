@@ -47,8 +47,9 @@ export function OrderStock({ tid, orderId, canMake, onChange }: { tid: string; o
               {l.plans.map((p) => (
                 <span key={p.id} className="sub" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 4 }}>
                   <Link href={`/app/production-plan/${p.id}`} className="lnk">{p.number}</Link>: {p.qty} <Chip tone={TONE[p.status] ?? "blue"}>{LABEL[p.status] ?? p.status}</Chip>
-                  {canMake && p.status === "planned" && <Btn kind="secondary" busy={stepping === p.id} onClick={() => void step(p.id, "in_progress")}>Start making</Btn>}
-                  {canMake && p.status === "in_progress" && <Btn kind="secondary" busy={stepping === p.id} onClick={() => void step(p.id, "done")}>Mark done</Btn>}
+                  {p.step && <><span>{p.step}</span><Link href="/app/shop-floor" className="lnk">Shop floor</Link></>}
+                  {canMake && !p.step && p.status === "planned" && <Btn kind="secondary" busy={stepping === p.id} onClick={() => void step(p.id, "in_progress")}>Start making</Btn>}
+                  {canMake && !p.step && p.status === "in_progress" && <Btn kind="secondary" busy={stepping === p.id} onClick={() => void step(p.id, "done")}>Mark done</Btn>}
                 </span>))}
             </span>
             <strong>{l.short <= 0 ? <Chip tone="green">In stock</Chip> : l.toMake <= 0 ? <Chip tone="yellow">Being made</Chip> : <Chip tone="red">Short {l.short}</Chip>}</strong>

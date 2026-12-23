@@ -22,7 +22,7 @@ export default function Order() {
   const step = async (status: string) => { setBusy(true); setErr(undefined); try { await production.setPlan(s.team.id, id, { status }); await reload(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
   const short = d?.components.filter((c) => c.short) ?? [];
   const start = () => { if (short.length && !window.confirm(`Not enough ${short.map((c) => c.name).join(", ")} in stock. Start anyway?`)) return; void step("in_progress"); };
-  const steps = d?.steps ?? [], open = steps.filter((w) => w.status !== "done").length;
+  const steps = d?.steps ?? [];
   const buy = async () => { setBusy(true); setErr(undefined); try { await production.buyForPlan(s.team.id, id); await reload(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
   const canBuy = p?.status === "planned" && short.length > 0 && !d!.purchaseOrders.some((o) => o.status !== "cancelled") && s.can("production", "create");
   // An order with steps is started and finished by its steps, below; one without has the two buttons here.
@@ -32,7 +32,7 @@ export default function Order() {
   return (
     <>
       <PageHead title={p ? `${p.number} · ${p.item}` : "Production"} sub={p ? `Make ${p.qty} ${d!.unit}${p.dueDate ? ` · needed by ${dmy(p.dueDate)}` : ""}` : undefined} crumbs={[{ href: "/app/production-plan", label: "Production" }, { label: p?.number ?? "Order" }]} primary={primary}
-        more={can && p ? [...(p.status === "planned" ? [{ label: "Change", onClick: () => router.push(`/app/production-plan/${id}/edit`) }] : []), ...(steps.length > 0 && open > 0 && (p.status === "planned" || p.status === "in_progress") ? [{ label: "Finish all steps now", onClick: () => { if (window.confirm("Mark every step and the whole order as done?")) void step("done"); } }] : []), ...reopen, ...(p.status !== "cancelled" && p.status !== "done" ? [{ label: "Cancel order", danger: true, onClick: () => setDrop("cancel") }] : []), ...(s.can("production", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop("delete") }] : [])] : []} />
+        more={can && p ? [...(p.status === "planned" ? [{ label: "Change", onClick: () => router.push(`/app/production-plan/${id}/edit`) }] : []), ...reopen, ...(p.status !== "cancelled" && p.status !== "done" ? [{ label: "Cancel order", danger: true, onClick: () => setDrop("cancel") }] : []), ...(s.can("production", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop("delete") }] : [])] : []} />
       <Err>{error ?? err}</Err>
       {p && (
         <>
@@ -50,15 +50,15 @@ export default function Order() {
           {(d!.purchaseOrders?.length ?? 0) > 0 && <p className="okbox" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "0 0 12px" }}>Purchase order made for the short material: {d!.purchaseOrders.map((o, i) => <span key={o.id}>{i > 0 && ", "}<Link href={`/app/purchase-orders/${o.id}`} className="lnk">{o.number}</Link> ({o.party}, {o.status === "draft" ? "draft: open it and send it" : o.status.replace("_", " ")})</span>)}.</p>}
           {short.length > 0 && p.status === "planned" && <p className="warnbox" role="note">Not enough: {short.map((c) => `${c.name} (need ${c.need}, have ${c.have ?? 0})`).join(", ")}. {(d!.purchaseOrders?.length ?? 0) > 0 ? "Receive the purchase order, or lower the quantity, before you start." : "Buy it or lower the quantity before you start."}{canBuy && <> <button type="button" className="lnk" disabled={busy} onClick={() => void buy()}>Make a purchase order for it</button></>}</p>}
           {d!.steps.length > 0 && (
-            <Card title="Steps" sub="Each step is done in its own section. The next step opens when the one before is done. Finishing the last step finishes the order.">
+            <Card title="Steps" sub="Only the people of a section can do its step, each with their own PIN. Finishing the last step finishes the order.">
               <div className="sl-rows">
                 {steps.map((w) => (
                   <div className="tr dv-link" key={w.id} style={{ flexWrap: "wrap", gap: 10 }}>
                     <span style={{ flex: "1 1 220px" }}><b>{w.seq}. {w.name}</b>
                       <span className="sub">{w.workCenter || "No section"}{w.uses.length > 0 && ` · uses ${w.uses.map((u) => `${u.name} ${u.qty} ${u.unit}`).join(", ")}`}</span>
-                      <span className="sub"><StepTime w={w} />{w.doneQty !== null && ` · ${w.doneQty} good${w.rejectQty > 0 ? `, ${w.rejectQty} rejected` : ""}`}{w.doneBy ? ` · by ${w.doneBy}` : ""}{w.note ? ` · ${w.note}` : ""}</span></span>
+                      <span className="sub"><StepTime w={w} />{w.doneQty !== null && ` · ${w.doneQty} good${w.rejectQty > 0 ? `, ${w.rejectQty} rejected` : ""}`}{w.doneBy ? ` · by ${w.doneBy}` : w.worker ? ` · ${w.worker}` : ""}{w.note ? ` · ${w.note}` : ""}</span></span>
                     <Chip tone={STEP_TONE[w.status]}>{stepLabel(w)}</Chip>
-                    {can && <StepButtons w={w} onChange={reload} onError={setErr} />}
+                    {!(w.status === "done" && steps.some((x) => x.seq > w.seq && (x.status === "in_progress" || x.status === "done"))) && <StepButtons w={w} onChange={reload} onError={setErr} />}
                   </div>
                 ))}
               </div>
@@ -80,7 +80,7 @@ export default function Order() {
           {primary && <div className="stack" style={{ marginTop: 12 }}><Btn busy={busy} onClick={primary.onClick}>{primary.label}</Btn></div>}
         </>
       )}
-      {finish && p && <DoneDialog title={`Finish ${p.number}`} max={p.qty} unit={d!.unit} last onClose={() => setFinish(false)} onSave={async (madeQty) => { await production.setPlan(s.team.id, id, { status: "done", ...(madeQty < p.qty ? { madeQty } : {}) }); setFinish(false); await reload(); }} />}
+      {finish && p && <DoneDialog title={`Finish ${p.number}`} max={p.qty} unit={d!.unit} onClose={() => setFinish(false)} onSave={async (madeQty) => { await production.setPlan(s.team.id, id, { status: "done", ...(madeQty < p.qty ? { madeQty } : {}) }); setFinish(false); await reload(); }} />}
       {drop && p && <ReasonDialog title={`${drop === "cancel" ? "Cancel" : "Delete"} ${p.number}`} action={drop === "cancel" ? "Cancel order" : "Delete"} text={drop === "cancel" ? "The order stays in the list as Cancelled and any stock it moved is put back." : "The order is removed and any stock it moved is put back."} onClose={() => setDrop(null)}
         onConfirm={async (reason) => { await (drop === "cancel" ? production.cancelPlan(s.team.id, p.id, reason) : production.deletePlan(s.team.id, p.id, reason)); if (drop === "delete") router.push("/app/production-plan"); else { setDrop(null); void reload(); } }} />}
     </>

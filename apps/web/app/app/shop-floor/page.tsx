@@ -1,69 +1,88 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import type { WorkOrderRow } from "@dhagabook/shared";
-import { Card, Chip, Empty, PageHead, TabsBar } from "../../components/ds";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import type { StepPerson, WorkOrderRow } from "@dhagabook/shared";
+import { Avatar, Btn, Card, Chip, Empty, Kpi, PageHead } from "../../components/ds";
 import { production } from "../../lib/ext-api";
 import { todayIso } from "../../lib/dates";
 import { useSession } from "../session";
 import { Err, dm, useLoad } from "../_ext/ui";
 import { STEP_TONE, StepButtons, StepTime, stepLabel } from "../production-plan/step-work";
+import { PeopleDialog } from "../work-centers/people";
 
-type View = "todo" | "waiting" | "done";
+const RANK = { in_progress: 0, ready: 1, waiting: 2, done: 3 } as const;
 const hm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
+type Column = { id: string; name: string; staff: StepPerson[]; orders: WorkOrderRow[] };
 
-/** What each section has to do now. A worker of one section sees only its orders; the owner sees them all, one tab per section. */
+/** The board of the work: one column per section, what is being done now at the top. The login of a worker shows only their own section. */
 export default function ShopFloor() {
-  const s = useSession();
+  const s = useSession(), router = useRouter();
   const { data, error, reload } = useLoad(() => production.shopFloor(s.team.id), [s.team.id]);
-  const [center, setCenter] = useState("all"), [view, setView] = useState<View>("todo"), [err, setErr] = useState<string>();
+  const [err, setErr] = useState<string>(), [people, setPeople] = useState<{ id: string; name: string }>();
   useEffect(() => { const t = setInterval(() => void reload(), 30000); return () => clearInterval(t); }, [reload]);
-  const orders = useMemo(() => data?.orders ?? [], [data]);
-  const mine = data?.mine ?? null, centers = data?.centers ?? [];
-  const inView = (o: WorkOrderRow, v: View) => (v === "todo" ? o.status === "ready" || o.status === "in_progress" : v === "waiting" ? o.status === "waiting" : o.status === "done");
-  const here = orders.filter((o) => center === "all" || o.workCenterId === center || (center === "none" && !o.workCenterId));
-  const shown = here.filter((o) => inView(o, view));
-  const count = (v: View) => here.filter((o) => inView(o, v)).length;
-  const loose = orders.some((o) => !o.workCenterId && o.status !== "done");
+  const orders = data?.orders ?? [], mine = data?.mine ?? null, n = (f: (o: WorkOrderRow) => boolean) => orders.filter(f).length;
+  const known = new Set(data?.centers.map((c) => c.id)), loose = orders.filter((o) => !o.workCenterId || !known.has(o.workCenterId));
+  const cols: Column[] = [...(data?.centers ?? []).map((c) => ({ id: c.id, name: c.name, staff: c.staff, orders: orders.filter((o) => o.workCenterId === c.id) })), ...(loose.length ? [{ id: "", name: "No section", staff: [], orders: loose }] : [])];
+  const manage = s.can("hr", "edit");
   return (
     <>
-      <PageHead title={mine ? `${centers[0]?.name ?? "Shop floor"}: orders` : "Shop floor"} sub={mine ? "What your section has to do now" : "What each section has to do now"} />
+      <PageHead title={mine ? cols[0]?.name ?? "Shop floor" : "Shop floor"} sub={mine ? "What your section has to do now" : "What each section is doing now, and what comes next"}
+        primary={{ label: "New production", onClick: () => router.push("/app/production-plan/new"), hidden: !!mine || !s.can("production", "create") }} />
       <Err>{error ?? err}</Err>
-      {!mine && (centers.length > 0 || loose) && (
-        <TabsBar items={[{ id: "all", label: `All (${orders.filter((o) => inView(o, "todo")).length})` }, ...centers.map((c) => ({ id: c.id, label: `${c.name} (${orders.filter((o) => o.workCenterId === c.id && inView(o, "todo")).length})` })), ...(loose ? [{ id: "none", label: `No section (${orders.filter((o) => !o.workCenterId && inView(o, "todo")).length})` }] : [])]} value={center} onChange={setCenter} />
-      )}
-      <TabsBar items={[{ id: "todo", label: `To do (${count("todo")})` }, { id: "waiting", label: `Waiting (${count("waiting")})` }, { id: "done", label: `Done (${count("done")})` }]} value={view} onChange={(v) => setView(v as View)} />
-      {!data && !error ? <Card><Empty>Loading…</Empty></Card> : shown.length === 0 ? (
-        <Card><Empty>{view === "todo" ? (centers.length === 0 ? "Nothing here yet. Add your sections under Work centers, then add steps like Cutting to a production order or a bill of materials." : "Nothing to do here right now.") : view === "waiting" ? "Nothing is waiting for an earlier step." : "Nothing finished in the last 2 days."}</Empty></Card>
+      {data && cols.length > 0 && <div className="kpis">
+        <Kpi tone="yellow" label="Doing now" value={n((o) => o.status === "in_progress")} note="steps" />
+        <Kpi tone="blue" label="Ready to start" value={n((o) => o.status === "ready")} note="steps" />
+        <Kpi tone="purple" label="Waiting" value={n((o) => o.status === "waiting")} note="for an earlier step" />
+        <Kpi tone="green" label="Done" value={n((o) => o.status === "done")} note="in the last 2 days" />
+      </div>}
+      {!data && !error ? <Card><Empty>Loading…</Empty></Card> : data && cols.length === 0 ? (
+        <Card title="Set up your shop floor">
+          <ol className="sf-setup"><li>Add your sections, like Cutting and Dyeing, and the people who work in each, in <Link href="/app/work-centers" className="lnk">Work centers</Link>.</li><li>Make a <Link href="/app/production-plan/new" className="lnk">production order</Link> and add its steps.</li><li>The steps show here. Each person starts and finishes their own with a PIN.</li></ol>
+        </Card>
       ) : (
-        <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fill, minmax(290px, 1fr))" }}>
-          {shown.map((o) => {
-            const late = !!o.dueDate && o.dueDate < todayIso() && o.status !== "done";
-            return (
-              <Card key={o.id}>
-                <div style={{ display: "grid", gap: 8 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
-                    <b style={{ fontSize: 16 }}>{o.item}</b>
-                    <Chip tone="blue">{o.doneQty ?? o.inQty} {o.unit}</Chip>
-                  </div>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                    <Chip tone={STEP_TONE[o.status]}>{o.name}{!mine && o.workCenter && o.workCenter.toLowerCase() !== o.name.toLowerCase() ? ` · ${o.workCenter}` : ""}: {stepLabel(o)}</Chip>
-                    <span className="sub">step {o.seq} of {o.steps}</span>
-                  </div>
-                  <span className="sub"><Link href={`/app/production-plan/${o.planId}`} className="lnk">{o.planNumber}</Link>{o.orderNumber ? ` · for ${o.orderNumber}${o.customer ? `, ${o.customer}` : ""}` : ""}</span>
-                  {o.dueDate && <span className={late ? "err" : "sub"} style={{ margin: 0 }}>{late ? "Late: " : "Needed by "}{dm(o.dueDate)}</span>}
-                  {o.uses.length > 0 && <div style={{ background: "var(--th)", borderRadius: 8, padding: "8px 10px", display: "grid", gap: 4 }}>{o.uses.map((u, i) => <span key={i} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span>{u.name}</span><b>{u.qty} {u.unit}</b></span>)}</div>}
-                  {o.short.length > 0 && <span className="err" style={{ margin: 0 }}>Short in stock: {o.short.join(", ")}</span>}
-                  <span className="sub"><StepTime w={o} />{o.status === "in_progress" && ` · started at ${hm(o.startedAt)}`}{o.status === "done" && ` · done at ${hm(o.doneAt)}${o.doneBy ? ` by ${o.doneBy}` : ""}`}</span>
-                  {o.rejectQty > 0 && <span className="sub">{o.rejectQty} {o.unit} rejected{o.note ? `: ${o.note}` : ""}</span>}
-                  {o.status === "waiting" && <span className="sub">Waits for step {o.seq - 1} to be done.</span>}
-                  <StepButtons w={o} onChange={reload} onError={setErr} />
-                </div>
-              </Card>
-            );
-          })}
+        <div className="sf-board">{cols.map((c) => <Section key={c.id || "none"} c={c} wide={cols.length === 1} onPeople={manage && c.id ? () => setPeople({ id: c.id, name: c.name }) : undefined} onChange={reload} onError={setErr} />)}</div>
+      )}
+      {people && <PeopleDialog center={people} onClose={() => { setPeople(undefined); void reload(); }} />}
+    </>
+  );
+}
+
+function Section({ c, wide, onPeople, onChange, onError }: { c: Column; wide: boolean; onPeople?: () => void; onChange: () => Promise<unknown>; onError: (m?: string) => void }) {
+  const [all, setAll] = useState(false);
+  const open = c.orders.filter((o) => o.status !== "done").sort((a, b) => RANK[a.status] - RANK[b.status]), done = c.orders.filter((o) => o.status === "done").sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? ""));
+  return (
+    <section className={`sf-col${wide ? " wide" : ""}`} aria-label={c.name}>
+      <header>
+        <h2>{c.name}</h2><span className="sf-n">{open.length}</span>
+        {c.staff.length > 0 && <span className="sf-staff" title={c.staff.map((p) => p.name).join(", ")}>{c.staff.slice(0, 3).map((p) => <Avatar key={p.id} name={p.name} />)}{c.staff.length > 3 && <span className="sub">+{c.staff.length - 3}</span>}</span>}
+        {onPeople && <button type="button" className="lnk" onClick={onPeople}>{c.staff.length ? "People" : "Add people"}</button>}
+      </header>
+      {open.length === 0 && <p className="sf-none">Nothing to do right now</p>}
+      <div className="sf-cards">{open.map((o) => <StepCard key={o.id} o={o} section={c.name} onChange={onChange} onError={onError} />)}</div>
+      {done.length > 0 && (
+        <div className="sf-done">
+          <span className="sub">Finished</span>
+          {(all ? done : done.slice(0, 3)).map((o) => <div key={o.id}><span><Link href={`/app/production-plan/${o.planId}`}>{o.item}</Link><span className="sub">{o.planNumber} · {hm(o.doneAt)}{o.doneBy ? ` · ${o.doneBy}` : ""}{o.rejectQty > 0 ? ` · ${o.rejectQty} rejected` : ""}</span></span><b>{o.doneQty ?? o.inQty} {o.unit}</b></div>)}
+          {done.length > 3 && <Btn kind="secondary" onClick={() => setAll(!all)}>{all ? "Show less" : `Show all ${done.length}`}</Btn>}
         </div>
       )}
-    </>
+    </section>
+  );
+}
+
+function StepCard({ o, section, onChange, onError }: { o: WorkOrderRow; section: string; onChange: () => Promise<unknown>; onError: (m?: string) => void }) {
+  const late = !!o.dueDate && o.dueDate < todayIso();
+  return (
+    <article className={`sf-card ${o.status}`}>
+      <div className="sf-top"><b>{o.item}</b><span className="sf-qty">{o.inQty} <small>{o.unit}</small></span></div>
+      <div className="sf-meta"><Chip tone={STEP_TONE[o.status]}>{stepLabel(o)}</Chip><span>{o.name.toLowerCase() === section.toLowerCase() ? "Step" : `${o.name}, step`} {o.seq} of {o.steps}</span><Link href={`/app/production-plan/${o.planId}`}>{o.planNumber}</Link></div>
+      {(o.orderNumber || o.dueDate) && <span className={late ? "sub late" : "sub"}>{[o.orderNumber && `For ${o.orderNumber}${o.customer ? `, ${o.customer}` : ""}`, o.dueDate && `${late ? "Late, was due" : "Needed by"} ${dm(o.dueDate)}`].filter(Boolean).join(" · ")}</span>}
+      {o.uses.length > 0 && <ul className="sf-uses" aria-label="Material">{o.uses.map((u, i) => <li key={i}><span>{u.name}</span><b>{u.qty} {u.unit}</b></li>)}</ul>}
+      {o.short.length > 0 && <span className="sub late">Not enough in stock: {o.short.join(", ")}</span>}
+      {o.status === "in_progress" && <div className="sf-now">{o.worker && <Avatar name={o.worker} />}<span>{o.worker && <b>{o.worker}</b>}<span className="sub"><StepTime w={o} /></span></span></div>}
+      {o.status === "ready" && o.minutes > 0 && <span className="sub"><StepTime w={o} /></span>}
+      {o.status === "waiting" ? <span className="sub">Opens when step {o.seq - 1} is finished</span> : <StepButtons w={o} onChange={onChange} onError={onError} />}
+    </article>
   );
 }

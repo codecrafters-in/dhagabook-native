@@ -10,7 +10,11 @@ let godown: string, size: string, cloth: string, thread: string, kurta: string, 
 const lvl = async (v: string) => (await call<StockLevelPage>("GET", `/stock/levels?godownId=${godown}&limit=200`)).body.items.find((i) => i.variantId === v)?.qty ?? 0;
 const mk = async (name: string) => (await call("POST", "/products", { designNo: `${name}-${++n}`, name, sizeIds: [size] })).body.variants[0].id as string;
 const plan = async (id: string) => (await call<PlanDetail>("GET", `/production-plans/${id}`)).body;
-const act = (id: string, what: string, body: object = {}) => call("POST", `/work-orders/${id}/${what}`, body);
+let ravi: string, meena: string, gopal: string;
+/** Ravi cuts and Meena stitches; each action carries the PIN of the person whose section it is, unless a test says otherwise. */
+const act = async (id: string, what: string, body: object = {}) => { const doing = (await call<ShopFloor>("GET", "/shop-floor")).body.orders.find((x) => x.id === id)?.worker; const p = what === "undo" ? undefined : (await call("GET", `/work-orders/${id}/people`)).body.people.find((x: { name: string }) => x.name === (doing || (["Ravi", "Meena"].includes(x.name) ? x.name : ""))); return raw(id, what, { ...(p ? { employeeId: p.id, pin: PIN[p.name] } : {}), ...body }); };
+const PIN: Record<string, string> = { Ravi: "1111", Meena: "2222", Gopal: "3333" };
+const raw = (id: string, what: string, body: object) => call("POST", `/work-orders/${id}/${what}`, body);
 const lines = () => [{ component: "Cloth", qty: 20, unit: "m", variantId: cloth, step: 1 }, { component: "Thread", qty: 10, unit: "pcs", variantId: thread, step: 2 }];
 const steps = () => [{ name: "Cutting", workCenterId: cut, minutes: 60 }, { name: "Stitching", workCenterId: stitch, minutes: 300 }];
 const make = async (b: object = {}) => { const r = await call("POST", "/production-plans", { item: "Kurta", qty: 10, godownId: godown, outputVariantId: kurta, lines: lines(), operations: steps(), ...b }); expect(r.status, JSON.stringify(r.body)).toBe(201); return r.body.id as string; };
@@ -18,7 +22,9 @@ const make = async (b: object = {}) => { const r = await call("POST", "/producti
 beforeAll(async () => {
   api = await bootApi(); o = await api.newOwner("steps");
   size = (await call("GET", "/masters/sizes")).body[0].id; godown = (await call("GET", "/masters/godowns")).body[0].id;
+  const emp = async (name: string, workCenterId: string | null) => { const id = (await call("POST", "/employees", { name, workCenterId })).body.id as string; expect((await call("PUT", `/employees/${id}/pin`, { pin: PIN[name] })).status).toBe(204); return id; };
   cut = (await call("POST", "/work-centers", { name: "Cutting" })).body.id; stitch = (await call("POST", "/work-centers", { name: "Stitching" })).body.id;
+  ravi = await emp("Ravi", cut); meena = await emp("Meena", stitch); gopal = await emp("Gopal", cut);
 });
 beforeEach(async () => {
   cloth = await mk("Cloth"); thread = await mk("Thread"); kurta = await mk("Kurta");
@@ -84,11 +90,39 @@ describe("changing an order", () => {
     await act(d.steps[0]!.id, "start");
     expect((await call("PATCH", `/production-plans/${id}`, { lines: lines() })).status).toBe(409);
   });
-  it("finished in one go after a step with rejects: only the good pieces come in", async () => {
-    const id = await make(), d = await plan(id);
-    await act(d.steps[0]!.id, "done", { goodQty: 6 });
-    expect((await call("PATCH", `/production-plans/${id}`, { status: "done" })).status).toBe(200);
-    expect((await plan(id)).plan.madeQty).toBe(6); expect(await lvl(kurta)).toBe(6);
+  it("cannot be started or finished past its steps", async () => {
+    const id = await make();
+    for (const status of ["in_progress", "done"]) expect((await call("PATCH", `/production-plans/${id}`, { status })).status).toBe(409);
+    expect((await call("POST", "/production-plans", { item: "Kurta", qty: 1, status: "done", operations: steps() })).status).toBe(409);
+  });
+});
+
+describe("only the right person, by PIN", () => {
+  const first = async () => { const id = await make(); return { id, s: (await plan(id)).steps }; };
+  it("refuses no PIN, a wrong PIN and someone of another section", async () => {
+    const { id, s } = await first();
+    expect((await raw(s[0]!.id, "start", {})).status).toBe(400);
+    expect((await raw(s[0]!.id, "start", { employeeId: ravi, pin: "9999" })).body.message).toBe("Wrong name or PIN");
+    const other = await raw(s[0]!.id, "start", { employeeId: meena, pin: PIN.Meena }); expect(other.status).toBe(400); expect(other.body.message).toMatch(/people of Cutting/);
+    expect((await plan(id)).plan.status).toBe("planned"); expect(await lvl(cloth)).toBe(100);
+    expect((await raw(s[0]!.id, "start", { employeeId: ravi, pin: PIN.Ravi })).status).toBe(200); expect((await plan(id)).steps[0]).toMatchObject({ worker: "Ravi", workerId: ravi });
+  });
+  it("only the one doing it finishes it; another takes over after a pause", async () => {
+    const { id, s } = await first(), step = s[0]!.id, by = (e: string, n: string) => ({ employeeId: e, pin: PIN[n] });
+    await raw(step, "start", by(ravi, "Ravi"));
+    expect((await raw(step, "done", by(gopal, "Gopal"))).body.message).toMatch(/Ravi is doing/);
+    expect((await raw(step, "start", by(gopal, "Gopal"))).status).toBe(409);
+    expect((await raw(step, "pause", by(gopal, "Gopal"))).status).toBe(200); expect((await raw(step, "start", by(gopal, "Gopal"))).status).toBe(200);
+    expect((await raw(step, "done", by(gopal, "Gopal"))).status).toBe(200); expect((await plan(id)).steps[0]!.doneBy).toBe("Gopal");
+  });
+  it("locks a person after five wrong PINs, and a section with nobody takes anyone", async () => {
+    const pack = (await call("POST", "/work-centers", { name: "Packing" })).body.id;
+    const id = await make({ operations: [{ name: "Packing", workCenterId: pack }] }), step = (await plan(id)).steps[0]!.id;
+    expect((await call("GET", `/work-orders/${step}/people`)).body.people).toHaveLength(3);
+    for (let i = 0; i < 5; i++) expect((await raw(step, "start", { employeeId: gopal, pin: "0000" })).status).toBe(400);
+    expect((await raw(step, "start", { employeeId: gopal, pin: PIN.Gopal })).body.message).toMatch(/Too many wrong PINs/);
+    expect((await raw(step, "start", { employeeId: meena, pin: PIN.Meena })).status).toBe(200);
+    expect((await call("GET", "/work-centers")).body.find((c: { id: string }) => c.id === cut).staff.map((x: { name: string }) => x.name)).toEqual(["Gopal", "Ravi"]);
   });
 });
 
