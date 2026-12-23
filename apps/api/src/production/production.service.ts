@@ -22,6 +22,8 @@ const units = (x: number) => (x > 0 ? roundQty(x) : 0);
 const VARIANT_UNIT = (col: string) => `coalesce((SELECT nullif(${UNIT_SQL}, '') FROM product_variants ov JOIN products op ON op.id = ov.product_id LEFT JOIN units u ON u.id = op.unit_id WHERE ov.id = ${col}), 'pcs')`;
 type Line = { component: string; qty: number; unit: string; rate?: number; variantId?: string | null; step?: number | null };
 type Step = { name: string; workCenterId?: string | null; minutes?: number; employeeId?: string | null; instructions?: string; files?: StepFile[] };
+/** Someone is chosen for one order only (when the people of the section are away), so a bill of materials never keeps a name. */
+const noNames = (steps?: Step[]) => steps?.map((o) => ({ ...o, employeeId: null }));
 /** How long a PIN entered on the shop floor holds: one working day. The page itself locks much sooner when nobody touches it. */
 const PASS_MS = 12 * 3600_000;
 /** Seconds worked on a step, with the stretch that is running now. */
@@ -238,12 +240,12 @@ export class ProductionService {
   async createBom(teamId: string, userId: string, b: { lines: { variantId?: string | null; rate?: number }[]; outputVariantId?: string | null }) {
     if (!b.lines.length) throw new BadRequestException("Add at least one component");
     await this.bomVariants(b);
-    return insertRow(this.db, "boms", teamId, { ...b, createdBy: userId });
+    return insertRow(this.db, "boms", teamId, { ...b, operations: noNames((b as { operations?: Step[] }).operations), createdBy: userId });
   }
   async updateBom(id: string, b: { lines?: { variantId?: string | null; rate?: number }[]; outputVariantId?: string | null }) {
     if (b.lines && !b.lines.length) throw new BadRequestException("Add at least one component");
     await this.bomVariants(b);
-    return updateRow(this.db, "boms", id, b);
+    return updateRow(this.db, "boms", id, { ...b, operations: noNames((b as { operations?: Step[] }).operations) });
   }
   async deleteBom(teamId: string, userId: string, id: string, reason: string) {
     const used = await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM production_plans WHERE bom_id = $1", [id]);
@@ -578,6 +580,7 @@ export class ProductionService {
   /** The order's own materials and steps: what was typed on it, else a copy of its bill of materials. Both are written for `linesFor` pieces. */
   private async ownCopy(bomId: string | null, qty: number, lines?: Line[], steps?: Step[]): Promise<{ lines: Line[]; linesFor: number; steps: Step[] }> {
     const b = bomId ? await this.db.one<{ n: number; lines: Line[]; operations: Step[] }>("SELECT output_qty::float8 AS n, lines, operations FROM boms WHERE id = $1", [bomId]) : undefined;
+    if (b) b.operations = noNames(b.operations) ?? [];
     const per = b && b.n > 0 ? b.n : qty;
     if (!lines && !steps) return { lines: b?.lines ?? [], linesFor: per, steps: b?.operations ?? [] };
     const scale = (n: number) => roundQty((n * qty) / per);

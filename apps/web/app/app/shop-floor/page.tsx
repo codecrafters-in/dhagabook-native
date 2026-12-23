@@ -8,8 +8,8 @@ import { production } from "../../lib/ext-api";
 import { todayIso } from "../../lib/dates";
 import { useSession } from "../session";
 import { Err, dm, useLoad } from "../_ext/ui";
-import { FloorLink } from "./floor-link";
-import { STEP_TONE, StepButtons, StepNote, StepTime, stepLabel } from "../production-plan/step-work";
+import { FloorBar } from "./floor-link";
+import { STEP_TONE, StepButtons, StepEdit, StepNote, StepTime, stepLabel } from "../production-plan/step-work";
 import { PeopleDialog } from "../work-centers/people";
 
 const RANK = { in_progress: 0, ready: 1, waiting: 2, done: 3 } as const;
@@ -25,14 +25,13 @@ export default function ShopFloor() {
   const orders = data?.orders ?? [], mine = data?.mine ?? null, n = (f: (o: WorkOrderRow) => boolean) => orders.filter(f).length;
   const known = new Set(data?.centers.map((c) => c.id)), loose = orders.filter((o) => !o.workCenterId || !known.has(o.workCenterId));
   const cols: Column[] = [...(data?.centers ?? []).map((c) => ({ id: c.id, name: c.name, staff: c.staff, orders: orders.filter((o) => o.workCenterId === c.id) })), ...(loose.length ? [{ id: "", name: "No section", staff: [], orders: loose }] : [])];
-  const manage = s.can("hr", "edit"), [link, setLink] = useState(false);
+  const manage = s.can("hr", "edit");
   return (
     <>
       <PageHead title={mine ? cols[0]?.name ?? "Shop floor" : "Shop floor"} sub={mine ? "What your section has to do now" : "What each section is doing now, and what comes next"}
         primary={{ label: "New production", onClick: () => router.push("/app/production-plan/new"), hidden: !!mine || !s.can("production", "create") }} />
       <Err>{error ?? err}</Err>
-      {s.can("team", "create") && data && cols.length > 0 && <div className="sf-me"><span><b>A page only for your workers</b><span className="sub">Each worker enters their PIN and sees only their own work. No customers, vendors, prices or other pages.</span></span><Btn onClick={() => setLink(true)}>Worker page</Btn></div>}
-      {link && <FloorLink onClose={() => setLink(false)} />}
+      {s.can("team", "create") && <FloorBar />}
       {data && cols.length > 0 && <div className="kpis">
         <Kpi tone="yellow" label="Doing now" value={n((o) => o.status === "in_progress")} note="steps" />
         <Kpi tone="blue" label="Ready to start" value={n((o) => o.status === "ready")} note="steps" />
@@ -41,17 +40,18 @@ export default function ShopFloor() {
       </div>}
       {!data && !error ? <Card><Empty>Loading…</Empty></Card> : data && cols.length === 0 ? (
         <Card title="Set up your shop floor">
-          <ol className="sf-setup"><li>Add your sections, like Cutting and Dyeing, and the people who work in each, in <Link href="/app/work-centers" className="lnk">Work centers</Link>.</li><li>Make a <Link href="/app/production-plan/new" className="lnk">production order</Link> and add its steps.</li><li>The steps show here. Each person starts and finishes their own with a PIN.</li></ol>
+          <ol className="sf-setup"><li>Add your sections, like Cutting and Dyeing, and the people who work in each, in <Link href="/app/work-centers" className="lnk">Work centers</Link>.</li><li>Make a <Link href="/app/production-plan/new" className="lnk">production order</Link> and add its steps.</li><li>The steps show here. Your workers start and finish them from their own page: make its link above and send it to them.</li></ol>
         </Card>
       ) : (
-        <div className="sf-board">{cols.map((c) => <Section key={c.id || "none"} c={c} wide={cols.length === 1} onPeople={manage && c.id ? () => setPeople({ id: c.id, name: c.name }) : undefined} onChange={reload} onError={setErr} />)}</div>
+        <div className="sf-board">{cols.map((c) => <Section key={c.id || "none"} c={c} wide={cols.length === 1} work={!!mine} onPeople={manage && c.id ? () => setPeople({ id: c.id, name: c.name }) : undefined} onChange={reload} onError={setErr} />)}</div>
       )}
       {people && <PeopleDialog center={people} onClose={() => { setPeople(undefined); void reload(); }} />}
     </>
   );
 }
 
-function Section({ c, wide, onPeople, onChange, onError }: { c: Column; wide: boolean; onPeople?: () => void; onChange: () => Promise<unknown>; onError: (m?: string) => void }) {
+/** `work`: the login of a worker, who starts and finishes here. Everyone else only looks on. */
+function Section({ c, wide, work, onPeople, onChange, onError }: { c: Column; wide: boolean; work: boolean; onPeople?: () => void; onChange: () => Promise<unknown>; onError: (m?: string) => void }) {
   const [all, setAll] = useState(false);
   const open = c.orders.filter((o) => o.status !== "done").sort((a, b) => RANK[a.status] - RANK[b.status]), done = c.orders.filter((o) => o.status === "done").sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? ""));
   return (
@@ -62,7 +62,7 @@ function Section({ c, wide, onPeople, onChange, onError }: { c: Column; wide: bo
         {onPeople && <button type="button" className="lnk" onClick={onPeople}>{c.staff.length ? "People" : "Add people"}</button>}
       </header>
       {open.length === 0 && <p className="sf-none">Nothing to do right now</p>}
-      <div className="sf-cards">{open.map((o) => <StepCard key={o.id} o={o} section={c.name} onChange={onChange} onError={onError} />)}</div>
+      <div className="sf-cards">{open.map((o) => <StepCard key={o.id} o={o} work={work} section={c.name} onChange={onChange} onError={onError} />)}</div>
       {done.length > 0 && (
         <div className="sf-done">
           <span className="sub">Finished</span>
@@ -74,8 +74,8 @@ function Section({ c, wide, onPeople, onChange, onError }: { c: Column; wide: bo
   );
 }
 
-function StepCard({ o, section, onChange, onError }: { o: WorkOrderRow; section: string; onChange: () => Promise<unknown>; onError: (m?: string) => void }) {
-  const late = !!o.dueDate && o.dueDate < todayIso();
+function StepCard({ o, work, section, onChange, onError }: { o: WorkOrderRow; work: boolean; section: string; onChange: () => Promise<unknown>; onError: (m?: string) => void }) {
+  const s = useSession(), late = !!o.dueDate && o.dueDate < todayIso(), [edit, setEdit] = useState(false);
   return (
     <article className={`sf-card ${o.status}`}>
       <div className="sf-top"><b>{o.item}</b><span className="sf-qty">{o.inQty} <small>{o.unit}</small></span></div>
@@ -87,7 +87,9 @@ function StepCard({ o, section, onChange, onError }: { o: WorkOrderRow; section:
       {o.short.length > 0 && <span className="sub late">Not enough in stock: {o.short.join(", ")}</span>}
       {o.status === "in_progress" && <div className="sf-now">{o.worker && <Avatar name={o.worker} />}<span>{o.worker && <b>{o.worker}</b>}<span className="sub"><StepTime w={o} /></span></span></div>}
       {o.status === "ready" && o.minutes > 0 && <span className="sub"><StepTime w={o} /></span>}
-      {o.status === "waiting" ? <span className="sub">Opens when step {o.seq - 1} is finished</span> : <StepButtons w={o} onChange={onChange} onError={onError} />}
+      {o.status === "waiting" && <span className="sub">Opens when step {o.seq - 1} is finished</span>}
+      {work ? <StepButtons w={o} onChange={onChange} onError={onError} /> : s.can("production", "edit") && <div className="sf-links"><button type="button" className="lnk" onClick={() => setEdit(true)}>Person and instructions</button><StepButtons w={o} watch onChange={onChange} onError={onError} /></div>}
+      {edit && <StepEdit w={o} onClose={() => setEdit(false)} onDone={async () => { setEdit(false); await onChange(); }} />}
     </article>
   );
 }

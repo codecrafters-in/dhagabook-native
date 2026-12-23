@@ -52,7 +52,7 @@ export default function Order() {
           {(d!.purchaseOrders?.length ?? 0) > 0 && <p className="okbox" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "0 0 12px" }}>Purchase order made for the short material: {d!.purchaseOrders.map((o, i) => <span key={o.id}>{i > 0 && ", "}<Link href={`/app/purchase-orders/${o.id}`} className="lnk">{o.number}</Link> ({o.party}, {o.status === "draft" ? "draft: open it and send it" : o.status.replace("_", " ")})</span>)}.</p>}
           {short.length > 0 && p.status === "planned" && <p className="warnbox" role="note">Not enough: {short.map((c) => `${c.name} (need ${c.need}, have ${c.have ?? 0})`).join(", ")}. {(d!.purchaseOrders?.length ?? 0) > 0 ? "Receive the purchase order, or lower the quantity, before you start." : "Buy it or lower the quantity before you start."}{canBuy && <> <button type="button" className="lnk" disabled={busy} onClick={() => void buy()}>Make a purchase order for it</button></>}</p>}
           {d!.steps.length > 0 && (
-            <Card title="Steps" sub="Only the people of a section can do its step, each with their own PIN. Finishing the last step finishes the order.">
+            <Card title="Steps" sub="The people of a section do its step from their worker page, each with their own PIN. Finishing the last step finishes the order.">
               <div className="sl-rows">
                 {steps.map((w) => (
                   <div className="tr dv-link" key={w.id} style={{ flexWrap: "wrap", gap: 10 }}>
@@ -61,12 +61,12 @@ export default function Order() {
                       <span className="sub"><StepTime w={w} />{w.doneQty !== null && ` · ${w.doneQty} good${w.rejectQty > 0 ? `, ${w.rejectQty} rejected` : ""}`}{w.doneBy ? ` · by ${w.doneBy}` : w.worker ? ` · ${w.worker}` : ""}{w.note ? ` · ${w.note}` : ""}</span>
                       {w.assigned && w.status !== "done" && <span className="sub">For {w.assigned}</span>}<StepNote w={w} /></span>
                     <Chip tone={STEP_TONE[w.status]}>{stepLabel(w)}</Chip>
-                    {w.status !== "done" && w.planStatus !== "done" && w.planStatus !== "cancelled" && s.can("production", "edit") && <Btn kind="secondary" onClick={() => setEdit(w)}>{w.assigned || w.instructions || w.files.length ? "Change" : "Person, instructions"}</Btn>}
+                    {w.status !== "done" && w.planStatus !== "done" && w.planStatus !== "cancelled" && s.can("production", "edit") && <Btn kind="secondary" onClick={() => setEdit(w)}>{w.assigned || w.instructions || w.files.length ? "Change" : "Give to, instructions"}</Btn>}
                     {!(w.status === "done" && steps.some((x) => x.seq > w.seq && (x.status === "in_progress" || x.status === "done"))) && <StepButtons w={w} onChange={reload} onError={setErr} />}
                   </div>
                 ))}
               </div>
-              <p className="sub" style={{ margin: "8px 0 0" }}>The people of each section do the same from the <Link href="/app/shop-floor" className="lnk">Shop floor</Link>.</p>
+              <p className="sub" style={{ margin: "8px 0 0" }}>The link to the worker page is on the <Link href="/app/shop-floor" className="lnk">Shop floor</Link>. Start and Finish here do the same, and also ask for a PIN.</p>
             </Card>)}
           <Card title="Materials" sub={d!.started ? "These were taken out of stock when you started." : "What this order needs, and what you have in stock."}>
             {d!.components.length === 0 ? <Empty>{p.bom ? "No materials on this order." : "No materials on this order, so nothing is taken out of stock."}{p.status === "planned" && can && <> <Link href={`/app/production-plan/${id}/edit`} className="lnk">Add materials{steps.length === 0 ? " and steps" : ""}</Link></>}</Empty> : (

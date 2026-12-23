@@ -1,9 +1,10 @@
 "use client";
 import type { BomRow, ShopPerson, StepFile } from "@dhagabook/shared";
 import { useState } from "react";
-import { Area, Btn, Input, Sel } from "../../components/ds";
+import { Area, Avatar, Btn, Input, Sel } from "../../components/ds";
 import { production } from "../../lib/ext-api";
 import { useSession } from "../session";
+import { PeopleDialog } from "../work-centers/people";
 import { StepFiles } from "./step-files";
 import { Err, VariantPick, errMsg, useLoad } from "./ui";
 
@@ -15,7 +16,7 @@ export const blankStep = (): Step => ({ name: "", workCenterId: "", minutes: "",
 const round = (n: number) => Math.round(n * 1000) / 1000;
 /** `times` turns the amounts of one batch into the amounts of an order. */
 export const linesOf = (rows: BomRow["lines"], times = 1): Line[] => rows.map((l) => ({ component: l.component, qty: String(round(l.qty * times)), unit: l.unit, rate: String(l.rate ?? ""), variantId: l.variantId ?? "", label: "", step: l.step ? String(l.step) : "" }));
-export const stepsOf = (rows: { name: string; workCenterId?: string | null; minutes: number; employeeId?: string | null; assignedId?: string | null; instructions?: string; files?: StepFile[] }[], times = 1): Step[] => rows.map((o) => ({ name: o.name, workCenterId: o.workCenterId ?? "", minutes: o.minutes ? String(round(o.minutes * times)) : "", employeeId: o.employeeId ?? o.assignedId ?? "", instructions: o.instructions ?? "", files: o.files ?? [] }));
+export const stepsOf = (rows: { name: string; workCenterId?: string | null; minutes: number; assignedId?: string | null; instructions?: string; files?: StepFile[] }[], times = 1): Step[] => rows.map((o) => ({ name: o.name, workCenterId: o.workCenterId ?? "", minutes: o.minutes ? String(round(o.minutes * times)) : "", employeeId: o.assignedId ?? "", instructions: o.instructions ?? "", files: o.files ?? [] }));
 /** What is sent: empty rows are left out, and a material keeps its step when an empty step before it goes. */
 export function recipeBody(lines: Line[], steps: Step[]) {
   const kept = steps.map((x, i) => ({ x, i })).filter(({ x }) => x.name.trim());
@@ -31,19 +32,33 @@ export const recipeError = (lines: Line[]) => { const bad = lines.find((l) => l.
 const NAMES = ["Cutting", "Stitching", "Dyeing", "Printing", "Embroidery", "Washing", "Finishing and packing"];
 const box = { border: "1px solid var(--line)", borderRadius: 10, padding: 10, display: "grid", gap: 10 } as const;
 
-/** Who a step is given to: the people of its section first, then everyone else. */
-export function WhoSel({ people, section, value, onChange }: { people?: ShopPerson[] | null; section: string | null; value: string; onChange: (id: string) => void }) {
-  const list = people ?? [], own = list.filter((p) => section && p.workCenterId === section), rest = list.filter((p) => !own.includes(p));
+/** Who does a step: the people of its section, as set in Work centers. Only when they are away is it given to someone else, for this order (`onChange`; a bill of materials has none). */
+export function StepDoer({ people, center, value, onChange, onPeople }: { people?: ShopPerson[] | null; center: { id: string; name: string } | null; value: string; onChange?: (id: string) => void; onPeople: () => Promise<unknown> | void }) {
+  const s = useSession(), [choose, setChoose] = useState(false), [add, setAdd] = useState(false);
+  if (!people) return null;
+  const own = center ? people.filter((p) => p.workCenterId === center.id) : [], one = value ? people.find((p) => p.id === value) : undefined, who = value ? (one ? [one] : []) : own;
   return (
-    <Sel label="Who does it" value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">{own.length ? "Anyone in the section" : "Anyone"}</option>
-      {[...own, ...rest].map((p) => <option key={p.id} value={p.id}>{p.name}{p.hasPin ? "" : " (no PIN yet)"}</option>)}
-      {people && value && !list.some((p) => p.id === value) && <option value={value}>No longer works here</option>}
-    </Sel>
+    <div className="sf-doer">
+      <span className="sub">Who does it</span>
+      {who.length > 0 ? <div>{who.map((p) => <span key={p.id} className="sf-name"><Avatar name={p.name} /><b>{p.name}</b>{!p.hasPin && <span className="sub late">no PIN yet</span>}</span>)}</div>
+        : <span>{value ? "The person chosen no longer works here." : center ? `Nobody works in ${center.name} yet, so anyone with a PIN can do it.` : "Choose a section: its people do the step."}</span>}
+      {value ? <span className="sub">Only for this order, in place of the people of the section.</span> : who.length > 0 && <span className="sub">From {center!.name} in Work centers{who.length > 1 ? ". Any of them can do it." : ""}</span>}
+      {choose && onChange && <Sel label="Give it to" value={value} onChange={(e) => { onChange(e.target.value); setChoose(false); }}>
+        <option value="">{center ? `The people of ${center.name}` : "Anyone"}</option>
+        {people.map((p) => <option key={p.id} value={p.id}>{p.name}{p.hasPin ? "" : " (no PIN yet)"}</option>)}
+      </Sel>}
+      <div className="sf-links">
+        {center && !own.length && !value && s.can("hr", "edit") && <button type="button" className="lnk" onClick={() => setAdd(true)}>Add people to {center.name}</button>}
+        {onChange && !choose && !value && people.length > 0 && <button type="button" className="lnk" onClick={() => setChoose(true)}>{own.length ? "Someone is away? Give it to another person" : "Give it to one person"}</button>}
+        {onChange && value && <button type="button" className="lnk" onClick={() => { onChange(""); setChoose(false); }}>{center ? `Back to the people of ${center.name}` : "Take the name off"}</button>}
+      </div>
+      {add && center && <PeopleDialog center={center} onClose={() => { setAdd(false); void onPeople(); }} />}
+    </div>
   );
 }
 
-export function StepsEditor({ steps, onSteps, lines, onLines }: { steps: Step[]; onSteps: (s: Step[]) => void; lines: Line[]; onLines: (l: Line[]) => void }) {
+/** `give`: a step can be given to one person, on an order only. */
+export function StepsEditor({ steps, onSteps, lines, onLines, give }: { give?: boolean; steps: Step[]; onSteps: (s: Step[]) => void; lines: Line[]; onLines: (l: Line[]) => void }) {
   const s = useSession(), centers = useLoad(() => production.workCenters(s.team.id), [s.team.id]);
   const people = useLoad(() => production.shopPeople(s.team.id), [s.team.id]);
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
@@ -68,10 +83,10 @@ export function StepsEditor({ steps, onSteps, lines, onLines }: { steps: Step[];
             <button type="button" className="iconbtn" aria-label={`Remove step ${i + 1}`} onClick={() => remove(i)}>×</button>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
-            <Sel label="Section" value={x.workCenterId} onChange={(e) => set(i, { workCenterId: e.target.value })}><option value="">Not set</option>{(centers.data ?? []).filter((c) => !c.archived || c.id === x.workCenterId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Sel>
-            <WhoSel people={people.data} section={x.workCenterId} value={x.employeeId} onChange={(employeeId) => set(i, { employeeId })} />
+            <Sel label="Section" value={x.workCenterId} onChange={(e) => set(i, { workCenterId: e.target.value, employeeId: "" })}><option value="">Not set</option>{(centers.data ?? []).filter((c) => !c.archived || c.id === x.workCenterId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Sel>
             <Input label="Minutes (a guide)" type="number" min={0} step="1" inputMode="decimal" value={x.minutes} onChange={(e) => set(i, { minutes: e.target.value })} />
           </div>
+          {(x.name.trim() || x.workCenterId) && <StepDoer people={people.data} center={(centers.data ?? []).find((c) => c.id === x.workCenterId) ?? null} value={x.employeeId} onChange={give ? (employeeId) => set(i, { employeeId }) : undefined} onPeople={people.reload} />}
           <Area label="Instructions (optional)" rows={2} maxLength={1000} value={x.instructions} placeholder="What to take care of in this step" onChange={(e) => set(i, { instructions: e.target.value })} />
           <StepFiles label={`Files of step ${i + 1}`} files={x.files} onFiles={(files) => set(i, { files })} />
           {centers.data && x.name.trim() && !x.workCenterId && !same(x.name) && s.can("production", "create") && <span className="sub">There is no {x.name.trim()} section yet. <button type="button" className="lnk" disabled={busy} onClick={() => void makeCenter(i)}>Add it</button></span>}

@@ -100,8 +100,8 @@ export function PlanForm({ d, seed, boms }: { d?: PlanDetail; seed?: Seed; boms:
               </div>
             </div>
           </Card>
-          {!jobOnly && <Card title="Steps" sub="The work in order: Cutting, then Stitching. Each step shows on the Shop floor of its section. No steps? Then start and finish the order from its own page.">
-            <StepsEditor steps={steps} onSteps={setSteps} lines={lines} onLines={setLines} />
+          {!jobOnly && <Card title="Steps" sub="The work in order: Cutting, then Stitching. Each step goes to the people of its section, from Work centers. No steps? Then start and finish the order from its own page.">
+            <StepsEditor steps={steps} onSteps={setSteps} lines={lines} onLines={setLines} give />
           </Card>}
           {!jobOnly && <Card title="Materials" sub={n ? `What is used for all ${n}, not for one piece.` : "What is used for the whole order, not for one piece."}>
             <LinesEditor lines={lines} onLines={setLines} steps={steps} have={have} />

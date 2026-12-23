@@ -5,7 +5,7 @@ import type { WorkOrderRow } from "@dhagabook/shared";
 import { Area, Avatar, Btn, Input } from "../../components/ds";
 import { production, type StepBy } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { WhoSel } from "../_ext/recipe";
+import { StepDoer } from "../_ext/recipe";
 import { StepFiles } from "../_ext/step-files";
 import { Err, Modal, errMsg, useLoad } from "../_ext/ui";
 
@@ -30,7 +30,7 @@ export function StepNote({ w }: { w: WorkOrderRow }) {
 
 /** Give a step to someone and write what to take care of, also while the order is being made. */
 export function StepEdit({ w, onClose, onDone }: { w: WorkOrderRow; onClose: () => void; onDone: () => Promise<unknown> | void }) {
-  const s = useSession(), { data, error } = useLoad(() => production.shopPeople(s.team.id), [s.team.id]);
+  const s = useSession(), { data, error, reload } = useLoad(() => production.shopPeople(s.team.id), [s.team.id]);
   const [who, setWho] = useState(w.assignedId ?? ""), [text, setText] = useState(w.instructions), [files, setFiles] = useState(w.files), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true); setErr(undefined);
@@ -39,7 +39,7 @@ export function StepEdit({ w, onClose, onDone }: { w: WorkOrderRow; onClose: () 
   };
   return (
     <Modal title={`${w.seq}. ${w.name}`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
-      <WhoSel people={data} section={w.workCenterId} value={who} onChange={setWho} />
+      <StepDoer people={data} center={w.workCenterId ? { id: w.workCenterId, name: w.workCenter } : null} value={who} onChange={setWho} onPeople={reload} />
       <Area label="Instructions (optional)" rows={3} maxLength={1000} value={text} placeholder="What to take care of in this step" onChange={(e) => setText(e.target.value)} />
       <StepFiles files={files} onFiles={setFiles} />
       <Err>{err ?? error}</Err>
@@ -49,7 +49,7 @@ export function StepEdit({ w, onClose, onDone }: { w: WorkOrderRow; onClose: () 
 
 type What = "start" | "pause" | "done";
 /** Start, pause and finish a step, on the shop floor and on the order. Each one asks who is doing it and their PIN; a manager can put a step back. */
-export function StepButtons({ w, onChange, onError }: { w: WorkOrderRow; onChange: () => Promise<unknown> | void; onError: (m?: string) => void }) {
+export function StepButtons({ w, watch, onChange, onError }: { w: WorkOrderRow; /** Only look on: the work itself is done elsewhere, a manager can still put it back. */ watch?: boolean; onChange: () => Promise<unknown> | void; onError: (m?: string) => void }) {
   const s = useSession(), [busy, setBusy] = useState(false), [ask, setAsk] = useState<What | null>(null);
   const undo = async () => {
     if (!window.confirm(`Put ${w.name} back to not started? Its time and count are cleared.`)) return;
@@ -58,6 +58,7 @@ export function StepButtons({ w, onChange, onError }: { w: WorkOrderRow; onChang
   };
   if (w.planStatus === "done" || w.planStatus === "cancelled" || w.status === "waiting") return null;
   const doing = w.status === "in_progress";
+  if (watch) return doing && s.can("production", "edit") ? <Btn kind="secondary" busy={busy} onClick={() => void undo()}>Undo</Btn> : null;
   return (
     <div className="sf-btns">
       {w.status === "ready" && <Btn onClick={() => setAsk("start")}>Start</Btn>}

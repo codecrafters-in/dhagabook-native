@@ -133,8 +133,8 @@ describe("given to one person, with instructions and files", () => {
     const ops = [{ name: "Cutting", workCenterId: cut, employeeId: gopal, instructions: "Leave 2 cm margin", files: [file] }, { name: "Stitching", workCenterId: stitch }];
     const id = await make({ operations: ops, saveBom: true }), d = await plan(id);
     expect(d.steps[0]).toMatchObject({ assigned: "Gopal", assignedId: gopal, instructions: "Leave 2 cm margin", files: [file] });
-    const b = (await call<BomRow[]>("GET", "/boms")).body.find((x) => x.id === d.plan.bomId)!; expect(b.operations[0]).toMatchObject({ employeeId: gopal, files: [file] });
-    const again = (await call("POST", "/production-plans", { item: "Kurta", bomId: b.id, qty: 5, outputVariantId: kurta })).body.id; expect((await plan(again)).steps[0]).toMatchObject({ assigned: "Gopal", files: [file] });
+    const b = (await call<BomRow[]>("GET", "/boms")).body.find((x) => x.id === d.plan.bomId)!; expect(b.operations[0]).toMatchObject({ employeeId: null, instructions: "Leave 2 cm margin", files: [file] }); // a name is for one order only
+    const again = (await call("POST", "/production-plans", { item: "Kurta", bomId: b.id, qty: 5, outputVariantId: kurta })).body.id; expect((await plan(again)).steps[0]).toMatchObject({ assigned: "", assignedId: null, files: [file] });
     await call("PATCH", `/production-plans/${id}`, { lines: lines() }); const step = (await plan(id)).steps[0]!; expect(step).toMatchObject({ assigned: "Gopal", instructions: "Leave 2 cm margin", files: [file] });
     expect((await raw(step.id, "start", { employeeId: ravi, pin: PIN.Ravi })).body.message).toBe("This step is for Gopal");
     expect((await call("PATCH", `/work-orders/${step.id}`, { employeeId: ravi, instructions: "Use the new blade" })).status).toBe(200);
