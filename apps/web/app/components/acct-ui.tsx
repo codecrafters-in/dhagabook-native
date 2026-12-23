@@ -121,7 +121,7 @@ export function Pick<T>({ label, value, load, text, onPick, onText, placeholder,
   useEffect(() => {
     if (!open) return;
     place();
-    const f = (e: Event) => { if (!ul.current?.contains(e.target as Node)) place(); };
+    const f = (e: Event) => { if (!(e.target instanceof Node && ul.current?.contains(e.target))) place(); };
     window.addEventListener("resize", f); window.addEventListener("scroll", f, true);
     return () => { window.removeEventListener("resize", f); window.removeEventListener("scroll", f, true); };
   }, [open, list]);
