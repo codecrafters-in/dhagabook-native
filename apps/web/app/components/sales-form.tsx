@@ -286,7 +286,8 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
         if (missed.length) { r.push(`${kind === "bill" ? "/app/vendor-bills" : "/app/invoices"}/${d.id}?error=${encodeURIComponent(`${d.number} is saved, but this payment was not recorded: ${missed.join(", ")}. Use ${kind === "bill" ? "Pay vendor" : "Receive payment"} here.`)}`); return; }
       }
       const to = `${kind === "bill" ? "/app/vendor-bills" : kind === "invoice" ? "/app/invoices" : kind === "order" ? "/app/sales-orders" : "/app/quotations"}/${d.id}`;
-      if (after) r.push(`${to}?${after}=1`); else goBack(to); // Print and Share open the document; a plain save returns to where you came from
+      if (after) r.push(`${to}?${after}=1`); else if (kind === "quotation" || kind === "order") r.replace(to); // a saved quotation or order stays here, on its own page
+      else goBack(to); // Print and Share open the document; a plain invoice save returns to where you came from
     } catch (e) { fail(e); }
   }
 
