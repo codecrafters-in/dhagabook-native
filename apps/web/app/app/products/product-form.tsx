@@ -10,6 +10,7 @@ import { Barcode, Qr } from "../../components/catalog-codes";
 import { Modal } from "../../components/catalog-ui";
 import { colourHex } from "../../lib/colours";
 import { Photo } from "../../components/photo";
+import { PartyPicker } from "../../components/party-picker";
 import { StockPill } from "../../components/stock-quick";
 import { ErrorText, Notice, Skeleton } from "../../components/ui";
 import { useSession } from "../session";
@@ -77,6 +78,8 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
   const [p, setP] = useState<ProductDetail | null>(null);
   const [m, setM] = useState<Masters>(EMPTY_M);
   const [f, setF] = useState<Form>(blank);
+  const [vendorName, setVendorName] = useState("");
+  useEffect(() => { if (p) setVendorName(p.vendorName ?? ""); }, [p]);
   const [tab, setTab] = useState<Tab>("general");
   const [newSizes, setNewSizes] = useState<string[]>([]), [newColours, setNewColours] = useState<string[]>([]);
   const [error, setError] = useState<string>(), [done, setDone] = useState<string>();
@@ -211,7 +214,6 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
         <Input label="Higher GST rate %" type="number" min={0} max={100} step="any" inputMode="decimal" value={f.slabPct} disabled={!canEdit || !f.slabLimit} onChange={(e) => set("slabPct", e.target.value)} />
         <DropSel label="On GST returns" hint="Pick Nil rated, Exempt or Not GST only for goods that carry no tax" value={f.taxKind} disabled={!canEdit} onChange={(v) => set("taxKind", v as Form["taxKind"])} options={[{ id: "taxable", label: "Taxable (normal)" }, { id: "nil", label: "Nil rated (0%)" }, { id: "exempt", label: "Exempt" }, { id: "non_gst", label: "Not under GST" }]} />
         <label className="chk" style={{ gridColumn: "1 / -1" }}><input type="checkbox" checked={f.isService} disabled={!canEdit} onChange={(e) => set("isService", e.target.checked)} />This is a service or charge (freight, packing, stitching): no stock to count</label>
-        <DropSel label="Usual vendor" value={f.vendorId} disabled={!canEdit} onChange={(v) => set("vendorId", v)} options={[{ id: "", label: "None" }, ...(p?.vendorId && !m.vendors.some((v) => v.id === p.vendorId) ? [{ id: p.vendorId, label: p.vendorName ?? "" }] : []), ...m.vendors.map((v) => ({ id: v.id, label: v.name }))]} />
       </div>
     </Card>
   );
@@ -219,6 +221,10 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
   const prices = (
     <Card title={`Prices per ${unitWord(short, unit?.name ?? p?.unitName ?? "")}`}>
       <div className="fgrid c3">{money("wholesale", "Wholesale")}{money("retail", "Retail")}{money("cost", "Purchase cost")}{money("lowest", "Lowest allowed")}</div>
+      <div className="fgrid" style={{ marginTop: 12 }}>
+        <PartyPicker label="Usual vendor (who you buy this from)" kind="vendor" value={vendorName} disabled={!canEdit} hint={f.vendorId ? undefined : "Set this, and when production or job work is short of this item, a purchase order is made to this vendor by itself."} onPick={(v) => { set("vendorId", v.id); setVendorName(v.name); }} />
+        {f.vendorId && canEdit && <p style={{ margin: 0, alignSelf: "end" }}><Btn kind="secondary" onClick={() => { set("vendorId", ""); setVendorName(""); }}>Remove vendor</Btn></p>}
+      </div>
     </Card>
   );
   const matrix = id ? <Matrix p={p!} short={short} canCreate={canCreate} godowns={m.godowns} tid={tid} onStock={() => void run(async () => undefined)} onAdd={() => setModal("attrs")} /> : (
