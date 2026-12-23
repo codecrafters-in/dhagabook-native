@@ -72,8 +72,8 @@ export function OrderLinks({ tid, orderId }: { tid: string; orderId: string }) {
   if (!d || (d.productionPlans.length === 0 && d.purchaseOrders.length === 0)) return null;
   return (
     <>
-      {d.productionPlans.map((p) => <div className="tr" key={p.id}><Link href={`/app/production-plan/${p.id}`}>Production {p.number}: {p.qty} {p.item}</Link><Chip tone={TONE[p.status] ?? "blue"}>{LABEL[p.status] ?? p.status}</Chip></div>)}
-      {d.purchaseOrders.map((o) => <div className="tr" key={o.id}><Link href={`/app/purchase-orders/${o.id}`}>Purchase order {o.number} · {o.party}</Link><Chip tone={o.status === "received" ? "green" : "blue"}>{o.status.replace("_", " ")}</Chip></div>)}
+      {d.productionPlans.map((p) => <div className="tr dv-link" key={p.id}><span><Link href={`/app/production-plan/${p.id}`}>Production {p.number}</Link><span className="sub">{p.qty} · {p.item}</span></span><Chip tone={TONE[p.status] ?? "blue"}>{LABEL[p.status] ?? p.status}</Chip></div>)}
+      {d.purchaseOrders.map((o) => <div className="tr dv-link" key={o.id}><span><Link href={`/app/purchase-orders/${o.id}`}>Purchase order {o.number}</Link><span className="sub">{o.party}</span></span><Chip tone={o.status === "received" ? "green" : o.status === "cancelled" ? "grey" : "blue"}>{o.status === "received" ? "Received" : o.status === "part_received" ? "Part received" : o.status === "draft" ? "Draft" : o.status === "sent" ? "Sent" : o.status}</Chip></div>)}
     </>
   );
 }
