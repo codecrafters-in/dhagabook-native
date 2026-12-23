@@ -10,7 +10,7 @@ import { istToday } from "../today";
 const stateOf = (gstin: string, code: string | null, name = "") => { if (/^\d\d/.test(gstin)) return gstin.slice(0, 2); if (code && /^\d\d/.test(code)) return code.slice(0, 2); const k = Object.entries(GST_STATES).find(([, n]) => n.toLowerCase() === name.trim().toLowerCase()); return k ? k[0] : ""; };
 interface W { lr_no: string; bales: number; freight_terms: string; id: string; doc_id: string; status: EWayBillRow["status"]; bill_no: string; eway_date: string | null; valid_till: string | null; doc_type: "INV" | "BIL"; sub_type: 1 | 3 | 9; ship_from: EWayAddr | null; ship_to: EWayAddr | null; transporter_id: string | null; mode: EWayBillDetail["mode"]; vehicle_type: "R" | "O"; vehicle_no: string; distance_km: number; trans_doc_no: string; trans_doc_date: string | null; cancel_reason: number | null; cancel_remarks: string;
   number: string; date: string; dstatus: string; total: number; cgst: number; sgst: number; igst: number; round_off: number; place: string | null; pid: string; pname: string; pgstin: string; pstate: string | null; paddr: string; pcity: string; ppin: string; pdeliv: string; tname: string; tgstin: string }
-interface L { doc_id: string; name: string; design: string; hsn: string; unit: string; ucode: string; qty: number; taxable: number; tax_pct: number }
+interface L { doc_id: string; pid: string; name: string; design: string; hsn: string; unit: string; ucode: string; qty: number; taxable: number; tax_pct: number }
 const PENDING = "Only a pending e-way bill can be changed.";
 /** e-Invoice records (no GSP provider is connected, so nothing is sent and no IRN is made up) and e-Way bill Part A: prepared here, made on the portal by the user. */
 @Injectable()
@@ -163,7 +163,7 @@ export class GstDocsService {
       FROM eway_bills w JOIN sales_docs d ON d.id = w.doc_id JOIN parties p ON p.id = d.party_id LEFT JOIN parties t ON t.id = w.transporter_id WHERE w.id = ANY($1)`, [ids]);
     if (ws.length !== new Set(ids).size) throw new NotFoundException();
     const co = (await this.db.one<{ legal_name: string; gstin: string; address: string; city: string; state: string; pincode: string }>("SELECT legal_name, gstin, address, city, state, pincode FROM team_company LIMIT 1")) ?? { legal_name: "", gstin: "", address: "", city: "", state: "", pincode: "" };
-    const ls = await this.db.q<L>(`SELECT l.doc_id, pr.name, pr.design_no AS design, coalesce(pr.hsn, '') AS hsn, coalesce(u.name, '') AS unit, coalesce(u.code, '') AS ucode, l.qty::float8 AS qty, l.taxable::float8 AS taxable, l.tax_pct::float8 AS tax_pct
+    const ls = await this.db.q<L>(`SELECT l.doc_id, pr.id AS pid, pr.name, pr.design_no AS design, coalesce(pr.hsn, '') AS hsn, coalesce(u.name, '') AS unit, coalesce(u.code, '') AS ucode, l.qty::float8 AS qty, l.taxable::float8 AS taxable, l.tax_pct::float8 AS tax_pct
       FROM sales_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products pr ON pr.id = v.product_id LEFT JOIN units u ON u.id = pr.unit_id WHERE l.doc_id = ANY($1) ORDER BY l.sort, l.id`, [ws.map((w) => w.doc_id)]);
     const billFrom: EWayParty = { name: co.legal_name, gstin: co.gstin, address: co.address, place: co.city, pincode: co.pincode.trim(), state: stateOf(co.gstin, null, co.state) };
     return ids.map((id) => {
@@ -173,7 +173,7 @@ export class GstDocsService {
       const input: EwayIn = {
         userGstin: co.gstin, billFrom, billTo, shipFrom: pick(w.ship_from, billFrom), shipTo: pick(w.ship_to ?? (w.pdeliv ? { address: w.pdeliv, place: billTo.place, pincode: billTo.pincode, state: billTo.state } : null), billTo), shipFromSet: !!w.ship_from, shipToSet: !!w.ship_to || !!w.pdeliv, partyId: w.pid,
         doc: { number: w.number, date: w.date, status: w.dstatus, cgst: w.cgst, sgst: w.sgst, igst: w.igst, roundOff: w.round_off },
-        lines: ls.filter((l) => l.doc_id === w.doc_id).map((l) => ({ name: l.name, design: l.design, hsn: l.hsn, unit: l.unit, ucode: l.ucode, qty: l.qty, taxable: l.taxable, taxPct: l.tax_pct })),
+        lines: ls.filter((l) => l.doc_id === w.doc_id).map((l) => ({ productId: l.pid, name: l.name, design: l.design, hsn: l.hsn, unit: l.unit, ucode: l.ucode, qty: l.qty, taxable: l.taxable, taxPct: l.tax_pct })),
         f: { docType: w.doc_type, subType: w.sub_type, mode: w.mode, vehicleType: w.vehicle_type, vehicleNo: w.vehicle_no, distanceKm: w.distance_km, transDocNo: w.trans_doc_no, transDocDate: w.trans_doc_date, transporterId: w.transporter_id, transporter: w.tname, tGstin: w.tgstin },
       };
       return { w, input };

@@ -6,7 +6,7 @@ export interface EwayIn {
   userGstin: string;
   billFrom: EWayParty; billTo: EWayParty; shipFrom: EWayAddr; shipTo: EWayAddr; shipFromSet: boolean; shipToSet: boolean; partyId: string;
   doc: { number: string; date: string; status: string; cgst: number; sgst: number; igst: number; roundOff: number };
-  lines: { name: string; design: string; hsn: string; unit: string; ucode: string; qty: number; taxable: number; taxPct: number }[];
+  lines: { productId?: string; name: string; design: string; hsn: string; unit: string; ucode: string; qty: number; taxable: number; taxPct: number }[];
   f: { docType: "INV" | "BIL"; subType: 1 | 3 | 9; mode: keyof typeof EWAY_TRANS_CODE; vehicleType: "R" | "O"; vehicleNo: string; distanceKm: number; transDocNo: string; transDocDate: string | null; transporterId: string | null; transporter: string; tGstin: string };
 }
 
@@ -74,8 +74,8 @@ export function ewayChecks(i: EwayIn): EWayIssue[] {
   for (const l of i.lines) {
     const h = digits(l.hsn);
     if (h.startsWith("99")) continue;
-    if (!h) add(`HSN code is not set in item ${l.name}.`, "/app/products");
-    else if (!/^(\d{4}|\d{6}|\d{8})$/.test(h)) add(`Invalid HSN code (${h}) in item ${l.name}: it has 4, 6 or 8 digits.`, "/app/products");
+    if (!h) add(`HSN code is not set in item ${l.name}.`, l.productId ? `/app/products/${l.productId}` : "/app/products");
+    else if (!/^(\d{4}|\d{6}|\d{8})$/.test(h)) add(`Invalid HSN code (${h}) in item ${l.name}: it has 4, 6 or 8 digits.`, l.productId ? `/app/products/${l.productId}` : "/app/products");
   }
   // _check_gst_treatment: a customer with a GSTIN must have a valid one, otherwise the bill goes as URP
   if (!exp && i.billTo.gstin && gstinProblem(i.billTo.gstin)) add(`${i.billTo.name}: the GSTIN is not valid. Fix it, or clear it to send the bill to an unregistered buyer (URP).`, party);
