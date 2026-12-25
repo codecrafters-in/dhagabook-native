@@ -68,7 +68,7 @@ test("add party form has every design field and posts them, with the duplicate-p
   await page.route("**/teams/t1/parties/new1", (r) => r.fulfill({ json: { ...row(1, { id: "new1" }), email: "", stateCode: "24", address: "", pincode: "", pricelistId: null, agentId: null, notes: "", openings: [], receivable: 0, payable: 0, pan: "", contactPerson: "", deliveryAddress: "", creditLimit: 0, bankAccountName: "", bankAccountNo: "", bankIfsc: "", extra: [], pricelistName: "", owes: 0, lastPayment: null } }));
   await page.route("**/teams/t1/parties/new1/ledger*", (r) => r.fulfill({ json: { rows: [], closing: 0 } }));
   await page.goto("/app/parties/new");
-  for (const l of ["Business name", "GSTIN", "PAN", "Contact person", "Phone", "Email", "Address line", "City", "State", "Pincode", "Delivery address", "Payment terms", "Credit limit", "Price list", "Agent", "Opening balance", "Balance type", "Account name", "Account number", "IFSC", "Market or shop no"]) await expect(page.getByLabel(l, { exact: true })).toBeVisible();
+  for (const l of ["Business name", "GSTIN", "PAN", "Contact person", "Phone", "Email", "Address line", "City", "State", "Pincode", "Send goods to", "Payment terms", "Credit limit", "Price list", "Agent", "Opening balance", "Balance type", "Account name", "Account number", "IFSC", "Market or shop no"]) await expect(page.getByLabel(l, { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Fetch from GST portal" })).toBeVisible();
   await page.getByRole("button", { name: "Add a field" }).click();
   await expect(page.getByLabel("Field 2 name")).toBeVisible();

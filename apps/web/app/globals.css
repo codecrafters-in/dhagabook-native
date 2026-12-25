@@ -2047,3 +2047,20 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
  .main:has(>.tw):not(:has(>.tw~.tw)),.main:has(>.stk-page>.tw),.main:has(>.db-table>.tw),.main:has(>.pcg){padding-top:14px;padding-bottom:10px;gap:10px}
  .main:has(>.stk-page>.tw)>.stk-page{gap:10px}
 }
+
+/* ===== Party form: Save stays at the top on a computer; shop, godown and contact boxes ===== */
+.pf-form{display:contents}
+.pf-save{display:none}
+.plc{border:1px solid var(--line);border-radius:14px;padding:14px 16px 16px;display:flex;flex-direction:column;gap:12px;background:var(--th)}
+.plc-h{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px}
+.plc-x{min-height:32px;color:#A32F45;font-size:13px;font-weight:600;background:none;border:0;cursor:pointer}
+.plc-t{font-size:14px}
+.plc-add{display:flex;flex-wrap:wrap;gap:8px}.plc-add .btn{min-height:40px;padding:0 14px;font-size:13px}
+.plc-to{border-top:1px solid var(--line);padding-top:14px}
+@media screen and (min-width:701px){.pf-form>.ph{position:sticky;top:0;z-index:12;background:var(--bg);margin:-20px -16px 0;padding:16px 16px 12px;border-bottom:1px solid var(--line)}}
+@media screen and (min-width:1001px){.pf-form>.ph{top:var(--tbh);margin:-28px -32px 0;padding:18px 32px 14px}}
+@media screen and (max-width:700px){
+ .pf-save{position:sticky;bottom:calc(56px + env(safe-area-inset-bottom));z-index:15;display:flex;gap:8px;margin-inline:-16px;padding:10px 16px;background:#fff;border-top:1px solid var(--line)}
+ .pf-save .btn{flex:1 1 auto;min-width:0;padding:4px 10px;line-height:1.2}
+ .plc{padding:12px}.plc-add .btn{min-height:44px;flex:1 1 calc(50% - 8px)}
+}
