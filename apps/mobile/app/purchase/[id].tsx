@@ -3,6 +3,7 @@ import { Pressable, Share, View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import type { SalesDoc } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";
+import { PoRows } from "../../lib/doc-links";
 import { api } from "../../lib/client";
 import { Files } from "../../lib/party-parts";
 import { friendlyError } from "../../lib/errors";
@@ -72,6 +73,7 @@ export default function VendorBill() {
                 <Button kind="ghost" label="Return goods" onPress={() => go(`/purchase/debit-notes/new?bill=${d.id}`)} />
               </Actions>
             ) : null}
+            {d.purchaseOrders?.length ? <Card title="Linked documents"><PoRows list={d.purchaseOrders} label first /></Card> : null}
             {live && d.outstanding > 0 ? <Button kind="ghost" label="Share" onPress={() => void Share.share({ message: msg })} /> : null}
             <Card title={`Items (${d.lines.length})`}>
               {d.lines.map((l, i) => (
@@ -87,12 +89,12 @@ export default function VendorBill() {
               <Line l="Total" v={rupees(d.total)} big />
             </Card>
             <Card title="Payments">
-              {d.payments.length === 0 ? <Note>No payment made yet.</Note> : d.payments.map((p, i) => <Row key={p.id} first={i === 0} title={p.number} sub={`${shortDate(p.date, true)} · ${p.mode}`} right={rupees(p.amount)} href={`/payment/${p.id}`} />)}
+              {d.payments.length === 0 ? <Note>No payment made yet.</Note> : d.payments.map((p, i) => <Row key={p.id} first={i === 0} title={p.number} sub={`${shortDate(p.date, true)} · ${p.mode}`} next right={rupees(p.amount)} href={`/payment/${p.id}`} />)}
               {live && d.outstanding > 0 ? <Button label={`Pay ${rupees(d.outstanding)} or part of it`} onPress={() => go(payHref(d))} /> : null}
             </Card>
             {debits.length > 0 ? (
               <Card title="Debit notes">
-                {debits.map((r, i) => <Row key={r.id} first={i === 0} title={r.number} right={rupees(r.total)} href={`/purchase/debit-notes/${r.id}`} />)}
+                {debits.map((r, i) => <Row key={r.id} first={i === 0} title={r.number} next right={rupees(r.total)} href={`/purchase/debit-notes/${r.id}`} />)}
               </Card>
             ) : null}
             <Files kind="sales_doc" id={d.id} canEdit={canEdit} />

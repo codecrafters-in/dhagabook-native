@@ -3,6 +3,7 @@ import { Share } from "react-native";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback } from "react";
 import type { SalesDoc } from "@dhagabook/shared";
+import { PartyLink } from "../../lib/doc-links";
 import { api } from "../../lib/client";
 import { friendlyError } from "../../lib/errors";
 import { useLoad } from "../../lib/hooks";
@@ -45,7 +46,7 @@ export default function CreditNoteDetail() {
           <>
             <Card>
               <CopyNumber text={d.number} />
-              <Txt size={15} weight="600">{d.partyName}</Txt>
+              <PartyLink id={d.partyId} name={d.partyName} />
               <Txt size={13} tone={t.muted}>{shortDate(d.date, true)}{d.against ? ` · against ${d.against}` : ""}</Txt>
               {d.note ? <Txt size={13} tone={t.muted}>Reason: {d.note}</Txt> : null}
               <Badge label={cancelled ? "Cancelled" : d.outstanding > 0 ? `${rupees(d.outstanding)} still to settle` : "Settled"} tone={cancelled ? "muted" : d.outstanding > 0 ? "warn" : "good"} />

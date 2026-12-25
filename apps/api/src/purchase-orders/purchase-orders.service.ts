@@ -178,7 +178,7 @@ export class PurchaseOrdersService {
   }
 
   async get(id: string): Promise<PurchaseOrder> {
-    const d = await this.db.one<Omit<PurchaseOrder, "lines">>(
+    const d = await this.db.one<Omit<PurchaseOrder, "lines" | "bills" | "source">>(
       `SELECT ${SEL}, o.godown_id AS "godownId", o.bill_id AS "billId", b.number AS "billNumber", o.note, o.cancel_reason AS "cancelReason", o.subtotal::float8, o.tax::float8
        FROM purchase_orders o JOIN parties p ON p.id = o.party_id LEFT JOIN sales_docs b ON b.id = o.bill_id WHERE o.id = $1`, [id]);
     if (!d) throw new NotFoundException();
@@ -188,6 +188,10 @@ export class PurchaseOrdersService {
     // Every vendor bill made from this order (a part receipt makes one bill each time), not just the last.
     const bills = await this.db.q<{ id: string; number: string; total: number }>(
       `SELECT id, number, total::float8 AS total FROM sales_docs WHERE note = $1 AND kind = 'bill' AND status <> 'cancelled' UNION SELECT id, number, total::float8 FROM sales_docs WHERE id = $2 AND status <> 'cancelled' ORDER BY number`, [`From ${d.number}`, d.billId]);
-    return { ...d, lines, bills };
+    const source = await this.db.one<NonNullable<PurchaseOrder["source"]>>(
+      `SELECT o.source_kind AS kind, o.source_id AS id, coalesce(sd.number, pl.number, jw.number) AS number FROM purchase_orders o
+         LEFT JOIN sales_docs sd ON o.source_kind = 'sales_order' AND sd.id = o.source_id LEFT JOIN production_plans pl ON o.source_kind = 'production' AND pl.id = o.source_id LEFT JOIN job_works jw ON o.source_kind = 'job_work' AND jw.id = o.source_id
+        WHERE o.id = $1 AND coalesce(sd.number, pl.number, jw.number) IS NOT NULL`, [id]);
+    return { ...d, lines, bills, source: source ?? null };
   }
 }

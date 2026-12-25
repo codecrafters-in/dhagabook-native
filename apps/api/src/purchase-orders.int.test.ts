@@ -132,6 +132,9 @@ describe("purchase orders", () => {
     const po = (await get<PurchaseOrder>(`/purchase/orders/${p.id}`)).body;
     expect(po).toMatchObject({ status: "received", receivedQty: 14 });
     expect(po.lines.every((l) => l.billedQty === l.qty)).toBe(true);
+    expect(po.source).toBeNull();
+    // the bill leads back to its order, also when it was made in the vendor bill form
+    expect((await get<SalesDoc>(`/purchase/docs/${r.body.id}`)).body.purchaseOrders).toEqual([{ id: p.id, number: p.number, status: "received" }]);
   });
   it("converts to a vendor bill for what has not arrived, taking that stock in once", async () => {
     const p = (await order()).body;

@@ -369,6 +369,7 @@ function Inner({ kind }: { kind: DocKind }) {
             {(d.kind === "order" || d.kind === "invoice") && d.status !== "draft" && <DocChallans key={d.id} d={d} />}
             <DispatchEdit key={`${d.id}:${d.lrNo}:${d.vehicleNo}:${d.transporterId}`} d={d} onSaved={() => void load()} />
           </div></Card>
+          {(d.purchaseOrders?.length ?? 0) > 0 && <Card title="Made from"><div className="sl-rows">{d.purchaseOrders!.map((x) => <div className="tr" key={x.id}><Link href={`/app/purchase-orders/${x.id}`}>Purchase order {x.number}</Link></div>)}</div></Card>}
           {d.related.length > 0 && <Card title="Linked documents"><div className="sl-rows">{d.related.map((x) => <div className="tr" key={x.id}><Link href={`${NAME[x.kind][2]}/${x.id}`}>{NAME[x.kind][0]} {x.number}{x.status === "cancelled" ? " (cancelled)" : ""}</Link><span>{rs(x.total)}</span></div>)}{(d.kind === "invoice" || d.kind === "quotation") && (d.kind === "invoice" ? d.parentId : d.related.find((x) => x.kind === "order")?.id) ? <OrderLinks tid={s.team.id} orderId={(d.kind === "invoice" ? d.parentId : d.related.find((x) => x.kind === "order")?.id)!} /> : null}{d.kind === "order" && <OrderLinks tid={s.team.id} orderId={d.id} />}</div></Card>}
         </div>
       </div>

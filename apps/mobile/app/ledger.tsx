@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Share, View } from "react-native";
 import type { LedgerGroup, LedgerRow, LedgerTotals } from "@dhagabook/shared";
+import { ledgerHref } from "../lib/party-logic";
 import { api } from "../lib/client";
 import { useLoad } from "../lib/hooks";
 import { statementText, statementWindow } from "../lib/ledger-logic";
@@ -78,7 +79,7 @@ function Statement() {
                 </Card>
                 {st.rows.length === 0 ? <Empty title="No entries in this period" /> : (
                   <Card>{st.rows.map((r, i) => (
-                    <Row key={`${r.ref}-${i}`} first={i === 0} title={r.ref || r.kind} sub={`${shortDate(r.date, true)} · ${r.kind}`} href={r.id && r.kind === "invoice" ? `/invoice/${r.id}` : undefined}
+                    <Row key={`${r.ref}-${i}`} first={i === 0} title={r.ref || r.kind} sub={`${shortDate(r.date, true)} · ${r.kind}`} href={ledgerHref(r)}
                       right={<Txt size={14} weight="700" tone={r.debit ? t.pay.text : t.receive.text}>{r.debit ? `Dr ${rupees(r.debit)}` : `Cr ${rupees(r.credit)}`}</Txt>} rightSub={`Bal ${rupees(r.balance)}`} />
                   ))}</Card>
                 )}

@@ -38,6 +38,8 @@ export interface PurchaseOrderPage { items: PurchaseOrderItem[]; nextCursor: str
 export interface PurchaseOrderLine { id: string; variantId: string; sku: string; label: string; qty: number; receivedQty: number; billedQty: number; rate: number; taxPct: number; taxable: number; tax: number; unit: string; hsn: string }
 export interface PurchaseOrder extends PurchaseOrderItem {
   godownId: string | null; billId: string | null; billNumber: string | null; note: string; cancelReason: string; subtotal: number; tax: number; lines: PurchaseOrderLine[];
+  /** The sales order, production order or job work whose material this order buys. */
+  source?: { kind: "sales_order" | "production" | "job_work"; id: string; number: string } | null;
   /** Every live vendor bill made from this order. */
   bills: { id: string; number: string; total: number }[];
 }

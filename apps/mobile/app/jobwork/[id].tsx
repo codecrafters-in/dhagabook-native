@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Linking } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import { fmtQty, type JobWorkRow } from "@dhagabook/shared";
+import { PartyLink, PoRows } from "../../lib/doc-links";
 import { api } from "../../lib/client";
 import { useLoad } from "../../lib/hooks";
 import { rupees, shortDate, todayIso } from "../../lib/format";
@@ -25,7 +26,8 @@ export default function JobDetail() {
         const open = r.status !== "cancelled";
         return (
           <>
-            <Card title={`${r.party} · ${r.workType}`}>
+            <Card title={r.workType}>
+              <PartyLink id={r.partyId} name={r.party} />
               <Badge label={JOB_LABEL[r.status]} tone={JOB_TONE[r.status]} />
               <Fact label="Date" value={shortDate(r.date, true)} />
               <Fact label="Due" value={r.dueDate ? `${shortDate(r.dueDate, true)}${isLate(r, todayIso()) ? " (overdue)" : ""}` : ""} />
@@ -34,6 +36,7 @@ export default function JobDetail() {
               {r.note ? <Note>{r.note}</Note> : null}
               {!open && r.cancelReason ? <Note>Cancelled: {r.cancelReason}</Note> : null}
             </Card>
+            {r.purchaseOrders?.length ? <Card title="Purchase order for the material"><PoRows list={r.purchaseOrders} first /></Card> : null}
             <Card title="Material">
               <Fact label="Material sent" value={r.materialLabel || "Not linked to stock"} />
               <Fact label="Sent" value={`${fmtQty(r.sentM)} ${u}`} />

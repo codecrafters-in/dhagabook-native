@@ -13,6 +13,7 @@ import { downloadPdf } from "../../lib/sales-pdf";
 import { shareText } from "../../lib/sales-send";
 import { taxByRate } from "../../lib/sales-calc";
 import { OrderParts, OrderStockCard } from "../../lib/order-cards";
+import { DispatchEdit, LinkedDocs, OrderDelivery, PayLinked, QuoteNext } from "../../lib/doc-links";
 import { useAccess } from "../../lib/access";
 import { Files } from "../../lib/party-parts";
 import { CopyNumber, TotalLine } from "../../lib/ui-sales";
@@ -52,10 +53,10 @@ export default function InvoiceDetail() {
       if (d.kind === "order") {
         const [g] = await api.get<StockSummaryRow[]>("/stock/summary");
         if (!g) throw new Error("Add a godown first, under Settings, Godowns.");
-        body = { godownId: g.godownId };
+        body = { godownId: d.godownId ?? g.godownId };
       }
       const made = await api.post<SalesDoc>(`/sales/docs/${d.id}/convert`, body, convertKey.current);
-      router.replace(`/invoice/${made.id}`);
+      router.push(`/invoice/${made.id}`); convertKey.current = idemKey();
     } catch (x) { setConvertError(friendlyError(x)); }
   }
 
@@ -99,6 +100,8 @@ export default function InvoiceDetail() {
           d.transporterName ? ["Transporter", d.transporterName] : null,
           d.lrNo ? ["LR no.", d.lrNo] : null,
           d.vehicleNo ? ["Vehicle", d.vehicleNo] : null,
+          d.dispatchedOn ? ["Sent on", shortDate(d.dispatchedOn, true)] : null,
+          d.kind === "invoice" && d.einv !== "not_needed" ? ["e-Invoice", d.einv === "done" ? "IRN done" : "IRN pending"] : null,
           d.bales ? ["Bales", String(d.bales)] : null,
           d.freightTerms ? ["Freight", { paid: "Paid", to_pay: "To pay", included: "Included" }[d.freightTerms] ?? d.freightTerms] : null,
           isBill && d.vendorBillNo ? ["Vendor bill no.", d.vendorBillNo] : null,
@@ -114,14 +117,15 @@ export default function InvoiceDetail() {
                 <CopyNumber text={d.number || "Draft"} size={24} />
                 <Badge label={unpaid && isBill ? "To pay" : chip.label} tone={chip.tone} />
               </View>
-              <Pressable accessibilityRole="button" onPress={() => go(`/party/${d.partyId}`)} style={{ minHeight: 36, justifyContent: "center" }}><Txt size={15} weight="600">{d.partyName}</Txt></Pressable>
+              <Pressable accessibilityRole="link" onPress={() => go(`/party/${d.partyId}`)} style={{ minHeight: 36, justifyContent: "center" }}><Txt size={15} weight="600" tone={t.primary}>{d.partyName}</Txt></Pressable>
               <Txt size={32} weight="700">{rupees(d.total)}</Txt>
               {unpaid ? <Txt size={14} weight="600" tone={t.pay.text}>{`${rupees(d.outstanding)} ${isBill ? "to pay" : "due"}${d.dueDate ? ` by ${shortDate(d.dueDate)}` : ""}`}{d.paid > 0 ? `  ·  ${rupees(d.paid)} ${isBill ? "paid" : "received"}` : ""}</Txt> : null}
               {chip.label === "Paid" && d.kind !== "quotation" && d.kind !== "order" ? <Txt size={14} weight="600" tone={t.receive.text}>{isBill ? "Fully paid" : "Fully received"}</Txt> : null}
               {d.status === "cancelled" && d.cancelReason && d.cancelReason !== "Cancelled" ? <Txt size={13} tone={t.alert}>Cancelled: {d.cancelReason}</Txt> : null}
             </Card>
             {unpaid ? <Button label={isBill ? "Pay vendor" : "Record payment"} onPress={() => go(`/payment?${isBill ? "kind=payment&" : ""}partyId=${d.partyId}&againstId=${d.id}&amount=${d.outstanding}`)} /> : null}
-            {d.status !== "cancelled" && d.status !== "converted" && (d.kind === "quotation" || d.kind === "order") ? <Button label={d.kind === "quotation" ? "Make order" : "Invoice all that is left"} onPress={() => void convert(d)} /> : null}
+            {d.kind === "order" && d.status === "confirmed" && access.can("sales", "create") ? <Button label="Invoice all that is left" onPress={() => void convert(d)} /> : null}
+            <PayLinked d={d} />
             {convertError ? <Txt size={13} tone={t.alert}>{convertError}</Txt> : null}
             {sendable ? (
               <Actions>
@@ -130,11 +134,15 @@ export default function InvoiceDetail() {
               </Actions>
             ) : null}
             {pdfError ? <Note bad>{pdfError}</Note> : null}
+            <LinkedDocs d={d} />
+            {d.kind === "quotation" && d.status === "draft" ? <QuoteNext d={d} /> : null}
+            <OrderDelivery d={d} onDone={load.reload} />
             {d.kind === "order" && d.status === "confirmed" && access.mods.production && access.can("production", "view") ? <OrderStockCard orderId={d.id} onChange={load.reload} /> : null}
             {d.kind === "order" ? <OrderParts d={d} onDone={load.reload} /> : null}
             <Card title={`Items (${d.lines.length})`}>
               {d.lines.map((l, i) => <Row key={`${l.variantId}-${i}`} first={i === 0} title={l.name || l.label} sub={`${[l.colour, l.size].filter(Boolean).join(" · ")}${l.colour || l.size ? "\n" : ""}${inr(l.qty)}${l.unit ? ` ${l.unit}` : ""} × ${rupees(l.rate)}${l.discPct ? ` · ${l.discPct}% off` : ""} · GST ${l.taxPct}%`} right={rupees(l.taxable)} rightSub={l.tax ? `+ ${rupees(l.tax)} GST` : undefined} />)}
             </Card>
+            {d.kind === "invoice" && Object.values(d.credited).some((n) => n > 0) ? <Card title="Goods returned">{d.lines.filter((l) => (d.credited[l.variantId] ?? 0) > 0).map((l, i) => <Row key={l.id} first={i === 0} title={l.name || l.label} sub={[l.colour, l.size].filter(Boolean).join(" · ")} right={`${d.credited[l.variantId]} of ${l.qty}`} />)}</Card> : null}
             <Card title="Amount">
               <TotalLine label="Taxable value" value={rupees(d.subtotal)} />
               {rows.filter((r) => r.rate > 0).map((r) => <TotalLine key={r.rate} sub label={`GST ${r.rate}% on ${rupees(r.taxable)}`} value={rupees(r.tax)} />)}
@@ -154,9 +162,9 @@ export default function InvoiceDetail() {
                   : <Button kind="ghost" label="Create e-way bill" onPress={() => void makeEway(d)} />}
               </Card>
             ) : null}
-            {details.length ? <Card title="Details">{details.map(([k, v]) => <View key={k} style={{ flexDirection: "row", justifyContent: "space-between", gap: 16 }}><Txt size={13} tone={t.muted}>{k}</Txt><Txt size={14} weight="600" style={{ flexShrink: 1, textAlign: "right" }}>{v}</Txt></View>)}</Card> : null}
+            {details.length ? <Card title="Details">{details.map(([k, v]) => { const agent = k === "Agent" && d.agentId ? d.agentId : ""; return <Pressable key={k} disabled={!agent} accessibilityRole={agent ? "link" : undefined} onPress={() => go(`/agents/${agent}`)} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 16, minHeight: agent ? 32 : undefined }}><Txt size={13} tone={t.muted}>{k}</Txt><Txt size={14} weight="600" tone={agent ? t.primary : undefined} style={{ flexShrink: 1, textAlign: "right" }}>{v}</Txt></Pressable>; })}<DispatchEdit d={d} onSaved={load.reload} /></Card> : null}
             <Files kind="sales_doc" id={d.id} canEdit={access.can("sales", "edit")} />
-            {d.payments.length > 0 ? <Card title={isBill ? "Payments made" : "Payments received"}>{d.payments.map((p, i) => <Row key={p.id} first={i === 0} href={`/payment/${p.id}`} title={p.number || "Payment"} sub={`${shortDate(p.date)} · ${p.mode}`} right={rupees(p.amount)} />)}</Card> : null}
+            {d.payments.length > 0 ? <Card title={isBill ? "Payments made" : "Payments received"}>{d.payments.map((p, i) => <Row key={p.id} first={i === 0} href={`/payment/${p.id}`} title={p.number || "Payment"} sub={`${shortDate(p.date)} · ${p.mode}`} next right={rupees(p.amount)} />)}</Card> : null}
           </>
         );
       }}</Async>

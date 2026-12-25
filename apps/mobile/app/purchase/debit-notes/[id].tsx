@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Linking, Share, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import type { SalesDoc } from "@dhagabook/shared";
+import { PartyLink } from "../../../lib/doc-links";
 import { api } from "../../../lib/client";
 import { friendlyError } from "../../../lib/errors";
 import { useLoad } from "../../../lib/hooks";
@@ -38,7 +39,7 @@ export default function DebitNote() {
         <>
           <Card>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <View style={{ flex: 1 }}><Txt size={16} weight="700">{d.partyName}</Txt><Txt size={13} tone={t.muted}>{d.number} · {shortDate(d.date, true)}</Txt></View>
+              <View style={{ flex: 1 }}><PartyLink id={d.partyId} name={d.partyName} /><Txt size={13} tone={t.muted}>{d.number} · {shortDate(d.date, true)}</Txt></View>
               {d.status === "cancelled" ? <Badge label="Cancelled" tone="muted" /> : null}
             </View>
             <Txt size={22} weight="700">{rupees(d.total)}</Txt>

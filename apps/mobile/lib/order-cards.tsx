@@ -10,7 +10,7 @@ import { friendlyError } from "./errors";
 import { useLoad } from "./hooks";
 import { PLAN_LABEL, PLAN_TONE } from "./prod-logic";
 import { GodownSelect } from "./prod-ui";
-import { Badge, Button, Card, Field, Note, Row, Txt, go, t } from "./ui";
+import { Badge, Button, Card, Field, Note, Row, Txt, t } from "./ui";
 
 type L = SalesDoc["lines"][number];
 const cut = (n: number) => Math.round(n * 1000) / 1000;
@@ -23,9 +23,7 @@ export function OrderParts({ d, onDone }: { d: SalesDoc; onDone: () => void }) {
   useEffect(() => { setShip(d.shipTo ?? null); }, [d.shipTo]);
   const ctx = useLoad(() => (open ? api.get<PartyContext>("/sales/party-context", { partyId: d.partyId }).catch(() => null) : Promise.resolve(null)), [d.partyId, open]);
   const gs = useLoad(() => api.get<{ id: string; archived?: boolean }[]>("/masters/godowns").catch(() => []));
-  const parts = d.related.filter((x) => x.kind === "invoice" && x.book === "gst" && x.status !== "cancelled");
-  const sent = parts.map((x, i) => <Row key={x.id} first={i === 0} title={x.number} sub={x.deliver || "Main address"} href={`/invoice/${x.id}`} />);
-  if (!open) return sent.length ? <Card title="Sent to">{sent}</Card> : null;
+  if (!open) return null; // the invoices are under Linked documents
   const val = (l: L) => pick[l.id] ?? String(Math.max(0, Math.min(pend(l), l.availableQty ?? pend(l)))), chosen = d.lines.map((l) => ({ variantId: l.variantId, qty: pend(l) > 0 ? Number(val(l)) || 0 : 0 })).filter((x) => x.qty > 0);
   const from = godown || gs.data?.find((g) => !g.archived)?.id || "";
   const send = async () => {
@@ -37,7 +35,6 @@ export function OrderParts({ d, onDone }: { d: SalesDoc; onDone: () => void }) {
   };
   return (
     <Card title="Send in parts" sub="Choose how much goes now and where. The rest stays on the order.">
-      {sent}
       {d.lines.map((l) => (
         <View key={l.id} style={{ flexDirection: "row", alignItems: "center", gap: 10, borderTopWidth: 1, borderTopColor: t.line, paddingTop: 10 }}>
           <View style={{ flex: 1, gap: 2 }}><Txt size={15} weight="600">{l.name || l.label}{[l.colour, l.size].filter(Boolean).length ? `, ${[l.colour, l.size].filter(Boolean).join(" ")}` : ""}</Txt><Txt size={12} tone={t.muted}>Ordered {l.qty} · sent {l.dispatchedQty ?? 0}</Txt><Txt size={12} weight="600" tone={pend(l) === 0 || (l.availableQty ?? 0) >= pend(l) ? t.receive.text : t.pay.text}>{pend(l) === 0 ? "All sent" : (l.availableQty ?? 0) >= pend(l) ? "Ready now" : `Short: ${Math.max(0, l.availableQty ?? 0)} free`}</Txt></View>
@@ -70,7 +67,6 @@ export function OrderStockCard({ orderId, onChange }: { orderId: string; onChang
           {l.plans.map((p) => <Row key={p.id} first title={p.number} sub={`${p.qty}${p.step ? ` · ${p.step}` : ""}`} href={`/production/${p.id}`} right={<Badge label={PLAN_LABEL[p.status as keyof typeof PLAN_LABEL] ?? p.status} tone={PLAN_TONE[p.status as keyof typeof PLAN_TONE] ?? "muted"} />} />)}
         </View>
       ))}
-      {d.purchaseOrders.length ? <><Txt size={13} weight="600" tone={t.muted}>Purchase order for the material</Txt>{d.purchaseOrders.map((o, i) => <Row key={o.id} first={i === 0} title={o.number} sub={`${o.party} · ${o.status.replace("_", " ")}`} onPress={() => go(`/purchase/order/${o.id}`)} />)}</> : null}
       {err ? <Note bad>{err}</Note> : null}
       {noVendor.length ? <Note bad>No purchase order for {noVendor.join(", ")}: the product has no vendor.</Note> : null}
       {toMake.length && can ? <><Button label={`Make ${toMake.length === 1 ? "this item" : `${toMake.length} items`} and buy material`} busy={busy} onPress={() => void make()} /><Note>Makes a production order for each short item, and a draft purchase order for material you are short of.{toMake.some((l) => !l.hasBom) ? " An item without a bill of materials is made without counting material." : ""}</Note></> : null}

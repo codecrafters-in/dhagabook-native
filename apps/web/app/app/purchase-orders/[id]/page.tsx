@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fmtQty, roundQty, whatsappLink, type Company, type DeleteBlocker, type PartyDetail, type PurchaseOrder, type SalesDoc } from "@dhagabook/shared";
@@ -139,6 +140,7 @@ export default function PurchaseOrderView() {
         <PoPaper po={po} co={co} vendor={vendor} />
         <div className="sl-side">
           <Card title="Status"><div className="sl-rows">{status.map(([k, v]) => <div className="tr" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div></Card>
+          {po.source && <Card title="Made for"><div className="sl-rows"><div className="tr"><Link href={`/app/${po.source.kind === "sales_order" ? "sales-orders" : po.source.kind === "production" ? "production-plan" : "job-work"}/${po.source.id}`}>{po.source.kind === "sales_order" ? "Sales order" : po.source.kind === "production" ? "Production" : "Job work"} {po.source.number}</Link></div></div></Card>}
           <Card title="Next steps">
             <div className="stack" style={{ gap: 10 }}>
               {po.status === "draft" && canEdit && <Btn busy={busy} onClick={() => void placeOrder()}>Place order</Btn>}

@@ -608,9 +608,10 @@ export class SalesService {
     const ein = await this.db.one<{ irn: string; ackNo: string; ackDate: string | null; irnQr: string }>(`SELECT irn, signed_qr AS "irnQr", ack_no AS "ackNo", to_char(coalesce(ack_date, created_at::date), 'YYYY-MM-DD') AS "ackDate" FROM einvoice_requests WHERE doc_id = $1 AND status = 'done'`, [id]);
     const payments = d.kind === "invoice" || d.kind === "bill" ? await this.db.q<SalesDoc["payments"][number]>(
       `SELECT p.id, p.number, a.amount::float8 AS amount, to_char(p.pay_date, 'YYYY-MM-DD') AS date, p.mode FROM payment_allocations a JOIN payments p ON p.id = a.payment_id WHERE a.invoice_id = $1 AND p.status = 'confirmed' ORDER BY p.pay_date, p.created_at`, [id]) : [];
+    const purchaseOrders = d.kind === "bill" ? await this.db.q<{ id: string; number: string; status: string }>("SELECT id, number, status FROM purchase_orders WHERE bill_id = $1 OR (party_id = $2 AND 'From ' || number = $3) ORDER BY number", [id, d.partyId, d.note]) : undefined;
     const showCh = ctx?.ch ?? true;
     const co = d.book === "gst" ? await this.company.get() : null;
-    return { ...d, taxWarning: co ? taxWarning(co.gstin ?? "", d.partyGstin, d.cgst + d.sgst, d.igst) : null, irn: ein?.irn ?? "", irnQr: ein?.irnQr ?? "", ackNo: ein?.ackNo ?? "", ackDate: ein?.ackDate ?? null, tax: r2(d.cgst + d.sgst + d.igst), chPercent: showCh && d.chPercent > 0 ? d.chPercent : null, lines, related, payments, credited: Object.fromEntries(cr.map((x) => [x.variantId, x.q])) };
+    return { ...d, taxWarning: co ? taxWarning(co.gstin ?? "", d.partyGstin, d.cgst + d.sgst, d.igst) : null, irn: ein?.irn ?? "", irnQr: ein?.irnQr ?? "", ackNo: ein?.ackNo ?? "", ackDate: ein?.ackDate ?? null, tax: r2(d.cgst + d.sgst + d.igst), chPercent: showCh && d.chPercent > 0 ? d.chPercent : null, lines, related, purchaseOrders, payments, credited: Object.fromEntries(cr.map((x) => [x.variantId, x.q])) };
   }
 
   /** The item picker: designs by number, name or SKU, with the price this customer pays and the tax rate. */

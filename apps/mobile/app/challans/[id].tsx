@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Share } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import type { ChallanDoc } from "@dhagabook/shared";
+import { PartyLink } from "../../lib/doc-links";
 import { api } from "../../lib/client";
 import { useLoad } from "../../lib/hooks";
 import { shortDate } from "../../lib/format";
@@ -20,7 +21,8 @@ export default function ChallanDetail() {
     <Screen title={c?.number ?? "Delivery challan"} back="/challans" refresh={load} right={c ? <IconButton glyph="more" label="More" onPress={() => setMenu(true)} /> : undefined}>
       <Async load={load}>{(d) => (
         <>
-          <Card title={d.partyName}>
+          <Card>
+            <PartyLink id={d.partyId} name={d.partyName} />
             <Badge label={d.status === "cancelled" ? "Cancelled" : "Sent"} tone={d.status === "cancelled" ? "warn" : "good"} />
             <Fact label="Date" value={shortDate(d.date, true)} />
             <Fact label="Deliver to" value={d.partyDelivery || d.partyAddress} />
@@ -40,7 +42,7 @@ export default function ChallanDetail() {
           </Card>
           <Actions>
             <Button label="Share" onPress={() => void Share.share({ message: challanText(d) })} />
-            {d.docId ? <Button kind="ghost" label="Open order" onPress={() => go(`/invoice/${d.docId}`)} /> : null}
+            {d.docId ? <Button kind="ghost" label={`Open ${d.docNumber ?? "the document"}`} onPress={() => go(`/invoice/${d.docId}`)} /> : null}
           </Actions>
           <ActionSheet visible={menu} title={d.number} onClose={() => setMenu(false)} actions={[{ label: "Share", onPress: () => void Share.share({ message: challanText(d) }) }, ...(d.status === "open" ? [{ label: "Cancel challan", danger: true, onPress: () => setDrop(true) }] : [])]} />
           <ConfirmSheet visible={drop} title={`Cancel challan ${d.number}?`} message="The challan stays in the list as Cancelled." confirmLabel="Cancel challan" onConfirm={async () => { await api.post(`/challans/${d.id}/cancel`, {}); load.reload(); }} onClose={() => setDrop(false)} />

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Linking, Switch, View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import { fmtQty, whatsappLink, type PartyDetail, type PurchaseOrder, type SalesDoc } from "@dhagabook/shared";
+import { PartyLink } from "../../../lib/doc-links";
 import { api, idemKey } from "../../../lib/client";
 import { friendlyError } from "../../../lib/errors";
 import { useLoad } from "../../../lib/hooks";
@@ -74,13 +75,14 @@ export default function PurchaseOrderView() {
           <>
             <Card>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <View style={{ flex: 1 }}><Txt size={16} weight="700">{po.partyName}</Txt><Txt size={13} tone={t.muted}>{shortDate(po.date, true)}{po.expectedDate ? ` · expected ${shortDate(po.expectedDate, true)}` : ""}</Txt></View>
+                <View style={{ flex: 1 }}><PartyLink id={po.partyId} name={po.partyName} /><Txt size={13} tone={t.muted}>{shortDate(po.date, true)}{po.expectedDate ? ` · expected ${shortDate(po.expectedDate, true)}` : ""}</Txt></View>
                 <Badge label={PO_LABEL[shown] ?? shown} tone={shown === "received" ? "good" : shown === "cancelled" || shown === "draft" ? "muted" : "warn"} />
               </View>
               <Txt size={22} weight="700">{rupees(po.total)}</Txt>
               <Note>Goods: {inr(po.receivedQty)} of {inr(po.qty)} received · Bills: {bills.length ? `${bills.length}, ${rupees(billTotal)}${owed > 0 ? `, ${rupees(owed)} to pay` : ", paid"}` : "not billed yet"}</Note>
               {po.status === "cancelled" ? <Note bad>Cancelled{po.cancelReason ? `: ${po.cancelReason}` : ""}</Note> : null}
             </Card>
+            {po.source ? <Card title="Made for"><Row first title={`${po.source.kind === "sales_order" ? "Sales order" : po.source.kind === "production" ? "Production" : "Job work"} ${po.source.number}`} href={`${po.source.kind === "sales_order" ? "/invoice" : po.source.kind === "production" ? "/production" : "/jobwork"}/${po.source.id}`} /></Card> : null}
             {error ? <Note bad>{error}</Note> : null}
             {po.status === "draft" ? <Button label="Place order" busy={busy === "place"} onPress={() => void run("place", () => api.put(`/purchase/orders/${po.id}`, { partyId: po.partyId, date: po.date, expectedDate: po.expectedDate, godownId: po.godownId, note: po.note, status: "sent", lines: po.lines.map((l) => ({ variantId: l.variantId, qty: l.qty, rate: l.rate, taxPct: l.taxPct })) }))} /> : null}
             {open && due ? <Button label="Receive goods" onPress={() => { setRecv(receiveDefaults(po.lines)); setMakeBill(false); }} /> : null}
@@ -96,7 +98,7 @@ export default function PurchaseOrderView() {
               <Card title="Vendor bills">
                 {bills.map((b, i) => (
                   <View key={b.id}>
-                    <Row first={i === 0} title={b.number} sub={b.outstanding > 0 ? `${rupees(b.outstanding)} due` : "Paid"} right={rupees(b.total)} href={`/purchase/${b.id}`} />
+                    <Row first={i === 0} title={b.number} sub={b.outstanding > 0 ? `${rupees(b.outstanding)} due` : "Paid"} next right={rupees(b.total)} href={`/purchase/${b.id}`} />
                     {b.outstanding > 0 ? <Button kind="ghost" label={`Pay ${b.number} ${rupees(b.outstanding)}`} onPress={() => go(payHref(b))} /> : null}
                   </View>
                 ))}
