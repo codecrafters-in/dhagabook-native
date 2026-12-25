@@ -309,12 +309,24 @@ describe("catalogue UI fields (migration 020)", () => {
     expect((await api.call<ProductDetail>("GET", `${T()}/products/${row.id}`, { token: o.token })).body.priceLowest).toBe(130);
   });
 
-  it("lists can be narrowed by price range and GST rate", async () => {
+  it("tells how many match the filters on every page, and the pages do not overlap", async () => {
+    await api.call<ImportResult>("POST", `${T()}/products/import`, { token: o.token, body: { rows: [1, 2, 3, 4, 5].map((n) => ({ designNo: `ZPG-${n}`, name: `Paged ${n}`, mrp: 100 * n, sizes: "36 inch" })) } });
+    const res = async (q: string) => (await api.call<ProductPage>("GET", `${T()}/products?${q}`, { token: o.token })).body;
+    for (const q of ["q=ZPG", "q=ZPG&sort=name", "q=ZPG&stock=out", "q=ZPG&stock=out&sort=stock", "q=ZPG&minPrice=200"]) {
+      const all = await res(`${q}&limit=100`);
+      expect(all.items.length).toBeGreaterThan(2); expect(all.found).toBe(all.items.length);
+      const seen: string[] = []; let cursor: string | null = null;
+      do { const p: ProductPage = await res(`${q}&limit=2${cursor ? `&cursor=${cursor}` : ""}`); expect(p.found).toBe(all.found); seen.push(...p.items.map((x) => x.id)); cursor = p.nextCursor; } while (cursor);
+      expect(seen).toEqual(all.items.map((x) => x.id));
+    }
+  });
+
+  it("lists can be narrowed by price range (the sale price shown on the list, else the MRP) and GST rate", async () => {
     const res = (q: string) => api.call<ProductPage>("GET", `${T()}/products?${q}`, { token: o.token });
-    const cheap = (await res("q=IMP-W1&minPrice=160&maxPrice=170")).body.items.map((x) => x.designNo);
+    const cheap = (await res("q=IMP-W1&minPrice=140&maxPrice=150")).body.items.map((x) => x.designNo);
     expect(cheap).toEqual(["IMP-W1"]);
-    expect((await res("q=IMP-W1&minPrice=170")).body.items).toHaveLength(0);
-    expect((await res("q=IMP-W1&maxPrice=160")).body.items).toHaveLength(0);
+    expect((await res("q=IMP-W1&minPrice=150")).body.items).toHaveLength(0);
+    expect((await res("q=IMP-W1&maxPrice=140")).body.items).toHaveLength(0);
     const tax = (await api.call<{ id: string }[]>("GET", `${T()}/masters/taxes`, { token: o.token })).body[0]!.id;
     expect((await res(`taxRateId=${tax}&limit=1`)).status).toBe(200);
   });
@@ -338,5 +350,19 @@ describe("who may do what", () => {
     const made = await api.call<ProductDetail>("POST", `${T()}/products`, { token: sales.token, body: { designNo: "S-2", name: "By clerk", sizeIds: [ids.sizes["36 inch"]] } });
     expect(made.status).toBe(201);
     expect((await api.call("DELETE", `${T()}/products/${made.body.id}`, { token: sales.token })).status).toBe(403);
+  });
+
+  it("import reuses a list entry spelt another way (Meter/Metre, 44 inch/44) and explains a bad number in plain words", async () => {
+    const T2 = () => `/teams/${o.teamId}`;
+    const sizes = (await api.call<{ name: string }[]>("GET", `${T2()}/masters/sizes`, { token: o.token })).body.length;
+    const units = (await api.call<{ name: string }[]>("GET", `${T2()}/masters/units`, { token: o.token })).body.length;
+    const r = await api.call<ImportResult>("POST", `${T2()}/products/import`, { token: o.token, body: { rows: [
+      { designNo: "KEY-1", name: "Keyed", unit: "Metre", sizes: "44" },
+      { designNo: "KEY-2", name: "Keyed too", unit: "Meter", sizes: "44 inch", mrp: "abc" },
+    ] } });
+    expect(r.status).toBe(200);
+    expect(r.body.errors.find((e) => e.row === 2)?.message ?? "").toMatch(/Retail rate must be a number/);
+    expect((await api.call<{ name: string }[]>("GET", `${T2()}/masters/units`, { token: o.token })).body.length).toBeLessThanOrEqual(units + 1);
+    expect((await api.call<{ name: string }[]>("GET", `${T2()}/masters/sizes`, { token: o.token })).body.length).toBeLessThanOrEqual(sizes + 1);
   });
 });

@@ -1,16 +1,19 @@
 import { Readable } from "node:stream";
 import rateLimit from "@fastify/rate-limit";
-import { HttpException, HttpStatus } from "@nestjs/common";
+import { BadRequestException, HttpException, HttpStatus } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fastify";
 import { AppModule } from "./app.module";
 import { trustProxy } from "./common/env";
 import { CONFIG, type AppConfig } from "./config";
+import { Db } from "./db/db.service";
 
 export const fastifyAdapter = () => new FastifyAdapter({ trustProxy: trustProxy(), bodyLimit: 4 * 1024 * 1024 });
 
+/** The workers' shop floor page is open all day on many phones behind one address, so it gets the normal limit; its PIN check (/open) does not. */
+const FLOOR = /^\/public\/floor\/[\w-]+(\/(work|files\/[\w-]+|steps\/[\w-]+\/(start|pause|done)))?(\?|$)/;
 /** Sign-in style routes (login, signup, codes, reset) get the strict limit. /auth/me and /auth/refresh run on every page load, so they use the normal API limit. */
-const strict = (url: string) => (url.startsWith("/auth") && !/^\/auth\/(me|refresh)(\?|$)/.test(url)) || url.startsWith("/public");
+const strict = (url: string) => (url.startsWith("/auth") && !/^\/auth\/(me|refresh)(\?|$)/.test(url)) || (url.startsWith("/public") && !FLOOR.test(url));
 
 /** Plugins shared by the real app and the test app: stricter rate limit on /auth, looser elsewhere. */
 export async function configureApp(app: NestFastifyApplication): Promise<void> {
@@ -21,6 +24,18 @@ export async function configureApp(app: NestFastifyApplication): Promise<void> {
     // Nest only maps HttpException to a status; a plain error from the plugin would become a 500.
     errorResponseBuilder: () => new HttpException("Too many requests. Slow down and try again shortly.", HttpStatus.TOO_MANY_REQUESTS),
     keyGenerator: (req) => `${req.ip}:${strict(req.url) ? (req.url.startsWith("/public") ? "public" : "auth") : "api"}`,
+  });
+  // The in-memory limiter above is per server instance. Sign-in style routes are also counted in the database, so the limit holds across every instance.
+  const db = app.get(Db);
+  let swept = 0;
+  app.getHttpAdapter().getInstance().addHook("onRequest", async (req, reply) => {
+    if (!strict(req.url)) return;
+    const bucket = Math.floor(Date.now() / cfg.rateLimit.windowMs), key = `${cfg.rateLimit.scope ?? ""}${req.ip}:${req.url.startsWith("/public") ? "public" : "auth"}`;
+    try {
+      const r = await db.pool.query<{ n: number }>("INSERT INTO rate_hits (key, bucket, n) VALUES ($1, $2, 1) ON CONFLICT (key, bucket) DO UPDATE SET n = rate_hits.n + 1 RETURNING n", [key, bucket]);
+      if (Date.now() - swept > 600_000) { swept = Date.now(); void db.pool.query("DELETE FROM rate_hits WHERE bucket < $1", [bucket - 5]).catch(() => undefined); }
+      if ((r.rows[0]?.n ?? 0) > cfg.rateLimit.auth) return reply.code(429).send({ statusCode: 429, message: "Too many requests. Slow down and try again shortly." });
+    } catch { /* if the counter table is unreachable the in-memory limit still applies */ }
   });
   app.enableCors({ origin: allowedOrigins(), methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"], allowedHeaders: ["Authorization", "Content-Type", "Idempotency-Key"], maxAge: 600 });
   // The API only ever returns JSON: tell browsers not to sniff, frame, cache or run anything from it.
@@ -40,7 +55,14 @@ export async function configureApp(app: NestFastifyApplication): Promise<void> {
     (req as unknown as { rawBody?: Buffer }).rawBody = raw;
     return Readable.from(raw);
   });
-  app.getHttpAdapter().getInstance().addContentTypeParser(/^image\/(jpeg|png|webp)$/, { parseAs: "buffer", bodyLimit: MAX_IMAGE_BYTES }, (_req, body, done) => done(null, body));
+  // A JSON content type with no body (a button press from a client that always sends the header) is an empty object, not an error.
+  const fx = app.getHttpAdapter().getInstance();
+  app.useBodyParser("application/json", { bodyLimit: 4 * 1024 * 1024 }, (_req, body, done) => {
+    const text = body.toString();
+    if (!text.trim()) return done(null, {});
+    try { done(null, JSON.parse(text, (k, v) => (k === "__proto__" ? undefined : v))); } catch { done(new BadRequestException("Body is not valid JSON"), undefined); }
+  });
+  fx.addContentTypeParser(/^image\/(jpeg|png|webp)$/, { parseAs: "buffer", bodyLimit: MAX_IMAGE_BYTES }, (_req, body, done) => done(null, body));
 }
 
 /** Product photos arrive as a raw image body (the browser shrinks them first; Vercel caps request bodies at 4.5 MB). */

@@ -9,33 +9,51 @@ import { useSession } from "../app/session";
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** 2026-12-06 -> "06 Dec" (list date); with year -> "06 Dec 2026" (form and invoice date). */
 export const fmtDay = (iso: string | null | undefined, year = false) => (iso ? `${iso.slice(8, 10)} ${MON[Number(iso.slice(5, 7)) - 1] ?? ""}${year ? ` ${iso.slice(0, 4)}` : ""}` : "");
-export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+import { ymd } from "../lib/ymd";
+export { ymd };
 export const addDays = (iso: string, n: number) => ymd(new Date(Date.parse(`${iso}T00:00:00`) + n * 86400000));
 
-export type Period = "month" | "last" | "year" | "all";
-export const PERIODS: { id: Period; label: string }[] = [{ id: "month", label: "This month" }, { id: "last", label: "Last month" }, { id: "year", label: "This financial year" }, { id: "all", label: "All time" }];
-export function periodRange(p: Period, now = new Date()): { from?: string; to?: string } {
-  const y = now.getFullYear(), m = now.getMonth();
-  if (p === "month") return { from: ymd(new Date(y, m, 1)), to: ymd(new Date(y, m + 1, 0)) };
-  if (p === "last") return { from: ymd(new Date(y, m - 1, 1)), to: ymd(new Date(y, m, 0)) };
-  if (p === "year") { const s = m >= 3 ? y : y - 1; return { from: `${s}-04-01`, to: `${s + 1}-03-31` }; }
-  return {};
-}
+export { PERIODS_CUSTOM, periodRange, type Period } from "../lib/period";
 
 /** A toolbar button that opens a small list of choices (the design's "This month", "All customers"). */
 export function FilterMenu({ label, value, options, onChange }: { label: string; value: string; options: { id: string; label: string }[]; onChange: (v: string) => void }) {
   const { open, setOpen, ref } = usePop();
-  const [find, setFind] = useState("");
   const cur = options.find((o) => o.id === value);
-  const shown = options.filter((o) => o.id === "all" || !find.trim() || o.label.toLowerCase().includes(find.trim().toLowerCase()));
+  const shown = options;
   return (
     <div className="po-menu" ref={ref}>
-      <button type="button" className="tbtn" aria-haspopup="listbox" aria-expanded={open} onClick={() => { setOpen(!open); setFind(""); }}>{cur?.label ?? label}<Ico n="chevron" size={16} /></button>
+      <button type="button" className="tbtn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>{cur?.label ?? label}<Ico n="chevron" size={16} /></button>
       {open && (
         <div className="pop sl-pop" role="listbox" aria-label={label}>
-          {options.length > 8 && <input className="pop-find" type="search" autoFocus placeholder="Type to find" aria-label={`Find in ${label}`} value={find} onChange={(e) => setFind(e.target.value)} />}
           {shown.length === 0 && <span className="sub" style={{ padding: "6px 12px" }}>No match</span>}
           {shown.map((o) => <button key={o.id} type="button" role="option" aria-selected={o.id === value} className={`pi${o.id === value ? " cur" : ""}`} onClick={() => { onChange(o.id); setOpen(false); }}>{o.label}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A toolbar filter where several choices can be ticked (many customers, many agents). `value` is "all" or the ticked ids joined by commas.
+ * Type to find, tick as many as you like, "Select shown" / "Clear" act on what the search shows.
+ */
+export function MultiFilter({ label, value, options, onChange, sep = "," }: { sep?: string; label: string; value: string; options: { id: string; label: string }[]; onChange: (v: string) => void }) {
+  const { open, setOpen, ref } = usePop();
+  const picked = value === "all" || !value ? [] : value.split(sep);
+  const set = (ids: string[]) => onChange(ids.length === 0 ? "all" : ids.join(sep));
+  const first = options.find((o) => o.id === picked[0])?.label ?? "";
+  const text = picked.length === 0 ? label : picked.length === 1 ? (first || label) : `${first || label} +${picked.length - 1}`;
+  const toggle = (id: string) => set(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
+  return (
+    <div className="po-menu" ref={ref}>
+      <button type="button" className={`tbtn${picked.length ? " on" : ""}`} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>{text}<Ico n="chevron" size={16} /></button>
+      {open && (
+        <div className="pop sl-pop mf-pop" role="listbox" aria-multiselectable="true" aria-label={label}>
+          <div className="mf-bar"><button type="button" onClick={() => set(options.map((o) => o.id))} disabled={options.length === 0}>Select all</button><button type="button" onClick={() => set([])} disabled={picked.length === 0}>Clear{picked.length ? ` (${picked.length})` : ""}</button></div>
+          <div className="mf-list">
+            {options.length === 0 && <span className="sub" style={{ padding: "6px 12px" }}>Nothing to pick</span>}
+            {options.map((o) => <button key={o.id} type="button" role="option" aria-selected={picked.includes(o.id)} className={`pi mf-row${picked.includes(o.id) ? " on" : ""}`} onClick={() => toggle(o.id)}>{o.label}</button>)}
+          </div>
         </div>
       )}
     </div>
@@ -64,7 +82,11 @@ export function RowMenu({ items }: { items: ({ label: string; href?: string; onC
 export function useParties(kind: "customer" | "vendor" | "agent" | "transporter"): PartyListItem[] {
   const s = useSession();
   const [v, setV] = useState<PartyListItem[]>([]);
-  useEffect(() => { void parties.list(s.team.id, { kind }).then((p) => setV(p.items), () => undefined); }, [s.team.id, kind]);
+  useEffect(() => { // every page, so the filter lists them all (it has no search of its own)
+    let off = false;
+    void (async () => { const all: PartyListItem[] = []; let cursor: string | undefined; for (let i = 0; i < 40; i++) { const p = await parties.list(s.team.id, { kind, cursor }); all.push(...p.items); if (!p.nextCursor) break; cursor = p.nextCursor; if (off) return; } if (!off) setV(all); })().catch(() => undefined);
+    return () => { off = true; };
+  }, [s.team.id, kind]);
   return v;
 }
 
@@ -77,5 +99,5 @@ export const PayChip = ({ d }: { d: { paid: number; outstanding: number; chDue?:
 export const EinvChip = ({ s }: { s: string }) => s === "done" ? <span className="pill green">IRN done</span> : s === "pending" ? <span className="pill yellow">e-invoice pending</span> : <span className="pill grey">Not needed</span>;
 
 /** ₹1,26,500 (whole rupees drop the decimals, as in the design's lists) and ₹17,760.00 (always two decimals, as in the forms). */
-export const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+export const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 export const rs2 = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

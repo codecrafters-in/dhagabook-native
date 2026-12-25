@@ -13,7 +13,8 @@ const key = () => `pur-${Date.now()}-${n++}-abcdefgh`;
 const post = <R = any>(path: string, body: unknown, t: { token: string } = o, headers?: Record<string, string>) => api.app.inject({ method: "POST", url: `${T()}${path}`, headers: { authorization: `Bearer ${t.token}`, ...headers }, payload: (body ?? {}) as object }).then((r) => ({ status: r.statusCode, body: (r.body ? JSON.parse(r.body) : undefined) as R })); // eslint-disable-line @typescript-eslint/no-explicit-any
 const get = <R = any>(path: string, t: { token: string } = o) => api.call<R>("GET", `${T()}${path}`, { token: t.token }); // eslint-disable-line @typescript-eslint/no-explicit-any
 const stockOf = async () => ((await get<{ items: { variantId: string; qty: number }[] }>(`/stock/levels?godownId=${godown}&limit=200`)).body.items.find((i) => i.variantId === vS)?.qty ?? 0);
-const bill = (qty: number, rate = 500, taxPct = 12, extra: object = {}) => post<SalesDoc>("/purchase/bills", { partyId: vendor, godownId: godown, vendorBillNo: "V-1", lines: [{ variantId: vS, qty, rate, taxPct }], ...extra }, o, { "idempotency-key": key() });
+let billNo = 0; // the same vendor bill number twice is refused, so each bill gets its own (the first is V-1)
+const bill = (qty: number, rate = 500, taxPct = 12, extra: object = {}) => post<SalesDoc>("/purchase/bills", { partyId: vendor, godownId: godown, vendorBillNo: `V-${++billNo}`, lines: [{ variantId: vS, qty, rate, taxPct }], ...extra }, o, { "idempotency-key": key() });
 
 beforeAll(async () => {
   api = await bootApi();

@@ -8,18 +8,22 @@ import { todayIso } from "../lib/dates";
 /** Helpers shared by the stock and accounts screens (modal, drop-down filter, row menu, money and date formats). */
 
 export const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
-export const qty = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+export const qty = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 3 });
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** 2026-12-07 to "07 Dec" (or "07 Dec 2026"). */
 export const dmy = (iso: string, year = false) => { const [y, m, d] = iso.split("-"); return `${d} ${MONTHS[Number(m) - 1]}${year ? ` ${y}` : ""}`; };
 export const today = () => todayIso();
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-export type Period = "month" | "last" | "year" | "all";
-export const PERIODS: { id: Period; label: string }[] = [{ id: "month", label: "This month" }, { id: "last", label: "Last month" }, { id: "year", label: "This financial year" }, { id: "all", label: "All time" }];
+export type Period = "month" | "last" | "year" | "all" | "today" | "week" | "quarter" | "lastyear";
+export const PERIODS: { id: Period; label: string }[] = [{ id: "today", label: "Today" }, { id: "week", label: "Last 7 days" }, { id: "month", label: "This month" }, { id: "last", label: "Last month" }, { id: "quarter", label: "This quarter" }, { id: "year", label: "This financial year" }, { id: "lastyear", label: "Last financial year" }, { id: "all", label: "All time" }];
 /** From and to dates (inclusive) of a period; the financial year starts in April. */
 export function range(p: Period, now = new Date()): { from: string; to: string } {
   const y = now.getFullYear(), m = now.getMonth();
+  if (p === "today") return { from: iso(now), to: iso(now) };
+  if (p === "week") return { from: iso(new Date(y, m, now.getDate() - 6)), to: iso(now) };
+  if (p === "quarter") { const qs = m - ((m + 9) % 3); return { from: iso(new Date(y, qs, 1)), to: iso(new Date(y, qs + 3, 0)) }; }
+  if (p === "lastyear") { const fy = (m >= 3 ? y : y - 1) - 1; return { from: `${fy}-04-01`, to: `${fy + 1}-03-31` }; }
   if (p === "month") return { from: iso(new Date(y, m, 1)), to: iso(new Date(y, m + 1, 0)) };
   if (p === "last") return { from: iso(new Date(y, m - 1, 1)), to: iso(new Date(y, m, 0)) };
   if (p === "year") { const fy = m >= 3 ? y : y - 1; return { from: `${fy}-04-01`, to: `${fy + 1}-03-31` }; }
@@ -38,16 +42,6 @@ export function Drop<T extends string>({ label, value, options, onChange, active
   );
 }
 
-/** The search/filter/export strip above a list. On a phone everything but the search box folds behind one "Filters" button that shows how many filters are on. */
-export function StkBar({ active = 0, children }: { active?: number; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className={`stk-bar${open ? " fopen" : ""}`}>
-      <button type="button" className="tbtn fil-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Filters{active ? ` (${active})` : ""}{open ? " ▴" : " ▾"}</button>
-      {children}
-    </div>
-  );
-}
 
 /** The three-dot menu at the end of a table row. */
 export function RowMenu({ items, label = "Row actions" }: { items: { label: string; onClick?: () => void; href?: string; danger?: boolean }[]; label?: string }) {
@@ -84,8 +78,8 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
     </div>
   );
 }
-export function ModalActions({ onCancel, save, busy, disabled, onSave }: { onCancel: () => void; save: string; busy?: boolean; disabled?: boolean; onSave: () => void }) {
-  return <><Btn kind="secondary" onClick={onCancel}>Cancel</Btn><Btn busy={busy} disabled={disabled} onClick={onSave}>{save}</Btn></>;
+export function ModalActions({ onCancel, save, busy, disabled, onSave, onSaveAgain }: { onCancel: () => void; save: string; busy?: boolean; disabled?: boolean; onSave: () => void; /** Adds a "Save and add another" button. */ onSaveAgain?: () => void }) {
+  return <><Btn kind="secondary" onClick={onCancel}>Cancel</Btn>{onSaveAgain && <Btn kind="secondary" busy={busy} disabled={disabled} onClick={onSaveAgain}>Save and add another</Btn>}<Btn busy={busy} disabled={disabled} onClick={onSave}>{save}</Btn></>;
 }
 
 /** Type to search, press a result to choose. `load` returns the matches for the typed text. The list floats above the page (never clipped by a dialog), flips up when there is no room below, and works with the arrow keys. */
@@ -117,7 +111,7 @@ export function Pick<T>({ label, value, load, text, onPick, onText, placeholder,
   useEffect(() => {
     if (!open) return;
     place();
-    const f = (e: Event) => { if (!ul.current?.contains(e.target as Node)) place(); };
+    const f = (e: Event) => { if (!(e.target instanceof Node && ul.current?.contains(e.target))) place(); };
     window.addEventListener("resize", f); window.addEventListener("scroll", f, true);
     return () => { window.removeEventListener("resize", f); window.removeEventListener("scroll", f, true); };
   }, [open, list]);

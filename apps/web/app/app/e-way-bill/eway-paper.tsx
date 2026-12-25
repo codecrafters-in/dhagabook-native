@@ -1,7 +1,8 @@
 "use client";
-import type { Company, EWayBillDetail } from "@dhagabook/shared";
-import { EWAY_DOC_TYPES, EWAY_SUB_TYPES, GST_STATES } from "@dhagabook/shared";
+import type { Company, EWayBillDetail, Prefs } from "@dhagabook/shared";
+import { EWAY_DOC_LABEL, EWAY_DOC_TYPES, EWAY_SUB_TYPES, FREIGHT_LABEL, GST_STATES } from "@dhagabook/shared";
 import { Barcode, Qr } from "../../components/catalog-codes";
+import { useEwayLimit } from "../../components/eway-limit";
 
 const n2 = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const addr = (...p: (string | number)[]) => p.filter((x) => x !== "" && x !== 0).join(", ");
@@ -11,17 +12,18 @@ const MODES = { road: "By Road", rail: "Rail", air: "Air", ship: "Ship or Ship C
 const TRANS = ["Regular", "Bill To - Ship To", "Bill From - Dispatch From", "Combination of 2 and 3"];
 const box: React.CSSProperties = { border: "1px solid #888", minHeight: 26, padding: "4px 8px", fontSize: 13 };
 const cell: React.CSSProperties = { border: "1px solid #888", padding: "6px 8px", fontSize: 13, verticalAlign: "top" };
-const Field = ({ k, v }: { k: string; v: string }) => <div style={{ flex: "1 1 160px" }}><span className="muted" style={{ fontSize: 11 }}>{k}</span><div style={box}>{v}</div></div>;
+/** A box on the paper. Empty boxes are left off the print unless `keep` asks for a blank one to fill in. */
+const Field = ({ k, v, keep = false }: { k: string; v: string; keep?: boolean }) => (!v && !keep ? null : <div style={{ flex: "1 1 160px" }}><span className="muted" style={{ fontSize: 11 }}>{k}</span><div style={box}>{v}</div></div>);
 const KV = ({ k, v }: { k: string; v: string }) => <div style={{ flex: "1 1 200px", fontSize: 13 }}><span className="muted">{k}: </span><strong>{v}</strong></div>;
 const H = ({ children }: { children: string }) => <h3 style={{ margin: "14px 0 6px", fontSize: 14 }}>{children}</h3>;
 
 /** Delivery challan: goods move with this paper in any status; the bill number is filled in once made on the portal. */
-export function EwayPaper({ d, co }: { d: EWayBillDetail; co: Company | null }) {
-  const b = d.partA, rate = (i: EWayBillDetail["partA"]["itemList"][number]) => i.cgstRate + i.sgstRate + i.igstRate;
+export function EwayPaper({ d, co, br = null }: { d: EWayBillDetail; co: Company | null; br?: Prefs["branding"] | null }) {
+  const b = d.partA, rate = (i: EWayBillDetail["partA"]["itemList"][number]) => i.cgstRate + i.sgstRate + i.igstRate, ewayLimit = useEwayLimit();
   return (
     <div className="sl-inv">
       <div className="top">
-        <div className="col2"><strong>{b.fromTrdName}</strong><span>{addr(b.fromAddr1, b.fromAddr2, b.fromPlace, b.fromPincode)}</span><span>{[`GSTIN ${b.fromGstin}`, co?.phone && `Phone ${co.phone}`].filter(Boolean).join(" · ")}</span></div>
+        <div className="col2">{br?.logo && <img src={br.logo} alt="" className="inv-logo" />}<strong>{b.fromTrdName}</strong><span>{addr(b.fromAddr1, b.fromAddr2, b.fromPlace, b.fromPincode)}</span><span>{[`GSTIN ${b.fromGstin}`, co?.phone && `Phone ${co.phone}`].filter(Boolean).join(" · ")}</span></div>
         <div className="col2 r"><strong>Delivery challan / e-way bill details</strong><span>Challan no. {b.docNo}</span><span>Date {b.docDate}</span></div>
       </div>
       <div className="two2">
@@ -46,10 +48,13 @@ export function EwayPaper({ d, co }: { d: EWayBillDetail; co: Company | null }) 
         </div>
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-        <Field k="E-way bill number" v={d.billNo} /><Field k="Valid till" v={day(d.validTill)} />
+        <Field k="E-way bill number (typed from the portal, not checked by this app)" v={d.billNo} keep={d.status !== "draft" || d.total > ewayLimit} /><Field k="Valid till" v={day(d.validTill)} />
+        <Field k="LR number" v={d.lrNo} /><Field k="Bales or thaan" v={d.bales ? String(d.bales) : ""} /><Field k="Freight" v={d.freightTerms ? FREIGHT_LABEL[d.freightTerms] ?? "" : ""} />
         <Field k="Vehicle number" v={d.vehicleNo} /><Field k="Transporter" v={d.transporter ? `${d.transporter}${d.transporterGstin ? ` · ${d.transporterGstin}` : ""}` : ""} />
         <Field k="Distance (km)" v={d.distanceKm ? String(d.distanceKm) : ""} />
+        {(d.transDocNo || d.transDocDate) && <Field k={`${EWAY_DOC_LABEL[d.mode]}${d.transDocDate ? " / date" : ""}`} v={`${d.transDocNo}${d.transDocDate ? ` · ${day(d.transDocDate)}` : ""}`} />}
       </div>
+      {br?.footerNote?.trim() && <p className="muted" style={{ margin: 0, fontSize: 12, whiteSpace: "pre-line" }}>{br.footerNote.trim()}</p>}
       <div style={{ display: "flex", justifyContent: "space-between", gap: 24, marginTop: 36, fontSize: 13 }}>
         {["Prepared by", "Driver", "Receiver"].map((x) => <span key={x} style={{ flex: 1, borderTop: "1px solid #444", paddingTop: 4, textAlign: "center" }}>{x}</span>)}
       </div>

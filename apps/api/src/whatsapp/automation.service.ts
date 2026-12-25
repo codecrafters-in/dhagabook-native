@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from "@nestjs/common";
-import { AUTO_EVENTS, templateVarCount, type AutoEvent, type WhatsappAutoRule, type WhatsappAutoRun, type WhatsappAutoState, type WhatsappQueueRow } from "@dhagabook/shared";
+import { AUTO_EVENTS, AUTO_INFO, templateVarCount, type AutoEvent, type WhatsappAutoRule, type WhatsappAutoRun, type WhatsappAutoState, type WhatsappQueueRow } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { WhatsappService } from "./whatsapp.service";
 import { WhatsappTemplatesService } from "./templates.service";
@@ -26,6 +26,8 @@ export class WhatsappAutomationService {
       if (!b.templateId) throw new ConflictException("Choose an approved template first.");
       const t = await this.db.one<{ status: string; body: string }>("SELECT status, body FROM whatsapp_templates WHERE id = $1", [b.templateId]);
       if (!t) throw new ConflictException("That template no longer exists.");
+      const need = AUTO_INFO[event].vars.length;
+      if (templateVarCount(t.body) !== need) throw new ConflictException(`This message fills in ${need} values (${AUTO_INFO[event].vars.join(", ")}). Pick a template with exactly ${need} blanks.`);
       if (t.status !== "approved") throw new ConflictException("Only an approved template can be used. Check its status under Templates.");
     }
     // `since` moves forward only when it is switched on, so turning it on never sends for old documents

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { fillTemplate, templateVarCount, type WhatsappTemplate } from "@dhagabook/shared";
+import { fillTemplate, templateVarCount, templateVarProblems, type WhatsappTemplate } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { friendly } from "./meta";
 import { WhatsappService } from "./whatsapp.service";
@@ -175,6 +175,8 @@ export class WhatsappTemplatesService {
     if (t.unsupported) throw new ConflictException(t.unsupported);
     const n = templateVarCount(t.body);
     if (vars.filter((v) => v).length < n) throw new BadRequestException(`Fill all ${n} variable${n === 1 ? "" : "s"}.`);
+    const bad = templateVarProblems(t.body, vars);
+    if (bad.length) throw new BadRequestException(`${bad[0]}. The message was not sent.`);
     const opted = await this.db.one("SELECT 1 FROM whatsapp_optouts WHERE number = right($1, 10)", [peer]);
     if (opted) throw new ConflictException("This customer opted out. Do not message them until they send START.");
     const hold = await this.mustWait(peer, t.category);
@@ -205,5 +207,24 @@ export class WhatsappTemplatesService {
     const text = [shown, t.headerText, fillTemplate(t.body, vars), t.footer].filter(Boolean).join("\n");
     const error = await this.wa.deliver("template", peer, text, { type: "template", template: { name: t.name, language: { code: t.language }, ...(components.length ? { components } : {}) } }, c);
     return { error, wait: !!error && /too fast/.test(error) };
+  }
+
+  /**
+   * A payment reminder through the connected business number, with the approved "payment_reminder" template: name, amount, date.
+   * `sent` is true only when WhatsApp accepted it (it then also shows in the Message log); otherwise `error` says why and nothing was sent.
+   */
+  async sendPaymentReminder(partyId: string, amount: number, dueText: string): Promise<{ sent: boolean; error?: string }> {
+    const p = await this.db.one<{ name: string; phone: string }>("SELECT name, phone FROM parties WHERE id = $1", [partyId]);
+    if (!p) throw new NotFoundException("Party not found");
+    const digits = p.phone.replace(/\D/g, "").replace(/^0+/, "");
+    const peer = digits.length === 10 ? `91${digits}` : digits;
+    if (!/^\d{8,20}$/.test(peer)) return { sent: false, error: "This customer has no valid phone number." };
+    const t = await this.db.one<{ id: string }>("SELECT id FROM whatsapp_templates WHERE name = 'payment_reminder' AND status = 'approved' AND unsupported = '' ORDER BY (language = 'en') DESC, updated_at DESC LIMIT 1");
+    if (!t) return { sent: false, error: "No approved \"payment_reminder\" template yet. Create it under WhatsApp, Templates." };
+    const amt = amount.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    try {
+      const r = await this.sendTo(peer, t.id, [p.name, amt, dueText]);
+      return r.error ? { sent: false, error: r.error } : { sent: true };
+    } catch (e) { return { sent: false, error: e instanceof Error ? e.message : "Could not send" }; }
   }
 }

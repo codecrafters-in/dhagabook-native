@@ -1,63 +1,65 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import type { Company, DashboardData, DashboardExtra, DocSummary } from "@dhagabook/shared";
+import { router, useFocusEffect } from "expo-router";
+import type { Company } from "@dhagabook/shared";
+import { useAccess } from "../lib/access";
+import { ApiError } from "../lib/api";
+import { unreadCount } from "../lib/alerts";
+import { fetchAlerts } from "../lib/alerts-data";
 import { api } from "../lib/client";
+import { rupees } from "../lib/format";
+import { AttendanceCard, MoneyCard, ProductionCard, PurchaseCard, SalesCard, StockCard, type Dash } from "../lib/home-cards";
 import { useLoad } from "../lib/hooks";
-import { inr, rupees } from "../lib/format";
-import { Async, Card, IconButton, Row, Screen, Txt, go, t } from "../lib/ui";
+import { Async, Ico, MenuButton, Screen, Txt, go, t } from "../lib/ui";
 
-const TILES = [["New bill", "/quick-sale", "▤"], ["Scan", "/scan", "▣"], ["Payment", "/payment", "₹"], ["Labels", "/labels", "◈"]] as const;
+/** Someone whose role may not see a figure gets Home without it, not an error. */
+const mayFail = <T,>(p: Promise<T>): Promise<T | null> => p.catch((x: unknown) => { if (x instanceof ApiError && x.status === 403) return null; throw x; });
+const icon = { width: 44, height: 44, alignItems: "center", justifyContent: "center" } as const;
 
+/** Home: money to come and go, then a short summary of each department. Making something new is under +. */
 export default function Home() {
+  const a = useAccess(), [tick, setTick] = useState(0), seen = useRef(false);
   const load = useLoad(async () => {
-    const [dash, company, sum, me] = await Promise.all([
-      api.get<DashboardData & DashboardExtra>("/reports/dashboard"), api.get<Company>("/company"),
-      api.get<DocSummary>("/sales/summary"), api.me(),
-    ]);
-    return { dash, company, sum, me };
-  });
+    const [dash, company, me] = await Promise.all([mayFail(api.get<Dash>("/reports/dashboard")), mayFail(api.get<Company>("/company")), api.me()]);
+    return { dash, company, me };
+  }, [tick]);
+  const alerts = useLoad(fetchAlerts, [tick]);
+  useEffect(() => { if (a.role === "employee") router.replace("/my-attendance"); }, [a.role]);
+  // Coming back from another screen: show what changed there.
+  useFocusEffect(useCallback(() => { if (seen.current) setTick((n) => n + 1); seen.current = true; }, []));
+  const unread = alerts.data ? unreadCount(alerts.data.alerts, alerts.data.state.read) : 0;
+  const sales = a.can("sales", "view"), purchase = a.can("purchase", "view"), making = a.mods.production && a.can("production", "view");
+  const money = (label: string, value: number, note: string, href: string, c: { bg: string; text: string }) => (
+    <Pressable accessibilityRole="button" onPress={() => go(href)} style={{ flex: 1, backgroundColor: c.bg, borderRadius: 18, padding: 14, gap: 2 }}><Txt size={13} weight="600" tone={c.text}>{label}</Txt><Txt size={22} weight="700" lines={1}>{rupees(value)}</Txt><Txt size={12} tone={t.muted}>{note}</Txt></Pressable>
+  );
   return (
-    <Screen tab="Home" scroll>
-      <Async load={load}>{({ dash, company, sum, me }) => {
-        const bars = dash.trend.slice(-7);
-        const max = Math.max(1, ...bars.map((b) => b.total));
-        return (
-          <>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: -4 }}>
-              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: t.primary, alignItems: "center", justifyContent: "center" }}><Txt weight="700" tone={t.primaryOnColor}>≈</Txt></View>
-              <View style={{ flex: 1 }}>
-                <Txt size={15} weight="700">{company.tradeName || company.legalName || "Your company"}</Txt>
-                <Txt size={12} tone={t.muted}>Hi {me.email.split("@")[0]}</Txt>
-              </View>
-              <IconButton glyph="⌕" label="Search" onPress={() => go("/catalog")} />
-              <IconButton glyph="◉" label="Notifications" onPress={() => go("/notifications")} />
+    <Screen tab="Home" scroll refresh={{ ...load, reload: () => setTick((n) => n + 1) }}>
+      <Async load={load}>{({ dash, company, me }) => (
+        <>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginHorizontal: -10 }}>
+            <MenuButton />
+            <View style={{ flex: 1 }}>
+              <Txt size={16} weight="700" lines={1}>{company?.tradeName || company?.legalName || a.teamName || "Your team"}</Txt>
+              <Txt size={12} tone={t.muted} lines={1}>Hi {me.name || me.email.split("@")[0]}</Txt>
             </View>
-            <View style={{ flexDirection: "row", gap: 10 }}>
-              <View style={{ flex: 1, backgroundColor: t.receive.bg, borderRadius: 16, padding: 14 }}><Txt size={12} weight="600" tone={t.receive.text}>To receive</Txt><Txt size={22} weight="700">{rupees(dash.receivable)}</Txt></View>
-              <View style={{ flex: 1, backgroundColor: t.pay.bg, borderRadius: 16, padding: 14 }}><Txt size={12} weight="600" tone={t.pay.text}>To pay</Txt><Txt size={22} weight="700">{rupees(dash.payable)}</Txt></View>
-            </View>
-            <View style={{ flexDirection: "row" }}>
-              {TILES.map(([label, href, glyph]) => (
-                <Pressable key={label} onPress={() => go(href)} style={{ flex: 1, alignItems: "center", gap: 6 }}>
-                  <View style={{ width: 56, height: 56, borderRadius: 18, backgroundColor: t.primaryTint, alignItems: "center", justifyContent: "center" }}><Txt size={24} tone={t.primary}>{glyph}</Txt></View>
-                  <Txt size={12} weight="600">{label}</Txt>
-                </Pressable>
-              ))}
-            </View>
-            <Card title="Today's sales" action={{ label: "Report", href: "/reports" }}>
-              <Txt size={26} weight="700">{rupees(dash.salesToday)}</Txt>
-              <Txt size={13} tone={t.muted}>{dash.invoicesToday} invoices today, {rupees(dash.salesMonth)} this month</Txt>
-              <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 6, height: 56 }}>
-                {bars.map((b, i) => <View key={b.date} style={{ flex: 1, height: Math.max(4, (b.total / max) * 56), borderRadius: 6, backgroundColor: i === bars.length - 1 ? t.primary : t.chartBar }} />)}
-              </View>
-            </Card>
-            <Card title="Needs attention">
-              {sum.einvPending > 0 ? <Row first title={`${sum.einvPending} invoices to create e-invoice`} sub="Tap to create IRN" href="/gst" /> : null}
-              {dash.low.map((l, i) => <Row key={l.productId} first={i === 0 && sum.einvPending === 0} title={`${l.name} is low`} sub={`${inr(l.qty)} m left`} href={`/product/${l.productId}`} />)}
-              {sum.einvPending === 0 && dash.low.length === 0 ? <Txt size={13} tone={t.muted}>Nothing needs attention.</Txt> : null}
-            </Card>
-          </>
-        );
-      }}</Async>
+            <Pressable accessibilityRole="button" accessibilityLabel="Search" onPress={() => go("/search")} style={icon}><Ico n="search" size={21} color={t.ink} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={unread ? `Alerts, ${unread} unread` : "Alerts"} onPress={() => go("/notifications")} style={icon}>
+              <Ico n="bell" size={21} color={t.ink} />
+              {unread > 0 ? <View style={{ position: "absolute", top: 2, right: 0, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: t.alert, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 }}><Txt size={11} weight="700" tone={t.primaryOnColor}>{unread > 9 ? "9+" : unread}</Txt></View> : null}
+            </Pressable>
+          </View>
+          {dash ? <View style={{ flexDirection: "row", gap: 10 }}>
+            {money("To receive", dash.receivable, `from ${dash.receivableParties} ${dash.receivableParties === 1 ? "party" : "parties"}`, "/parties", t.receive)}
+            {money("To pay", dash.payable, `to ${dash.payableParties} ${dash.payableParties === 1 ? "vendor" : "vendors"}`, "/parties?kind=vendor", t.pay)}
+          </View> : null}
+          {sales ? <SalesCard dash={dash} tick={tick} /> : null}
+          {purchase ? <PurchaseCard tick={tick} /> : null}
+          {making ? <ProductionCard tick={tick} /> : null}
+          {a.mods.staff && a.can("hr", "view") ? <AttendanceCard tick={tick} /> : null}
+          {a.can("payments", "view") ? <MoneyCard dash={dash} tick={tick} /> : null}
+          {a.can("stock", "view") ? <StockCard tick={tick} /> : null}
+        </>
+      )}</Async>
     </Screen>
   );
 }

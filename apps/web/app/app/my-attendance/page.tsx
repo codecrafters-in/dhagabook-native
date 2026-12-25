@@ -16,7 +16,8 @@ const MARK: Record<string, string> = { P: "Present", L: "Leave", W: "Weekly off"
 export default function MyAttendance() {
   const s = useSession();
   const [month, setMonth] = useState(thisMonth()), [view, setView] = useState<"list" | "calendar">("calendar");
-  const { data: d, error, reload } = useLoad(() => hr.myDay(s.team.id, month), [s.team.id, month]);
+  const { data: res, error, reload } = useLoad(() => hr.myDay(s.team.id, month), [s.team.id, month]);
+  const d = res && "linked" in res ? undefined : res, unlinked = !!res && "linked" in res;
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false), [now, setNow] = useState(() => new Date());
   useEffect(() => { const i = setInterval(() => { setNow(new Date()); void reload(); }, 60_000); return () => clearInterval(i); }, [reload]);
   const go = async (kind: string) => { setBusy(true); setErr(undefined); try { await hr.punch(s.team.id, kind); await reload(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
@@ -26,6 +27,7 @@ export default function MyAttendance() {
     <>
       <PageHead title="My attendance" sub={d ? `${d.employee.name} · ${dmy(d.date)}` : ""} />
       <Err>{error ?? err}</Err>
+      {unlinked && <Card><Empty>No employee profile is linked to this login. This page is for staff who punch in; add yourself under Staff if you need it.</Empty></Card>}
       {d && (
         <>
           <Card>
@@ -37,8 +39,10 @@ export default function MyAttendance() {
               </div>
               <div className="punch-btns">
                 {st === "not_in" && <Btn busy={busy} onClick={() => void go("in")}>Punch in</Btn>}
-                {st === "working" && <><Btn kind="secondary" busy={busy} onClick={() => void go("break_start")}>Start break</Btn><Btn busy={busy} onClick={() => void go("out")}>Punch out</Btn></>}
-                {st === "on_break" && <Btn busy={busy} onClick={() => void go("break_end")}>End break</Btn>}
+                {st === "working" && <>{d.fixedBreakMin === 0 && !d.breakTaken && <Btn kind="secondary" busy={busy} onClick={() => void go("break_start")}>Break out</Btn>}<Btn busy={busy} onClick={() => void go("out")}>Punch out</Btn></>}
+                {st === "working" && d.fixedBreakMin > 0 && <p className="sub" style={{ margin: 0 }}>Break {hrs(d.fixedBreakMin)} is fixed and taken off automatically.{d.shiftMin > 0 ? ` Shift ${hrs(d.shiftMin)}.` : ""}</p>}
+                {st === "working" && d.fixedBreakMin === 0 && d.breakTaken && <p className="sub" style={{ margin: 0 }}>Your break is done. Just punch out when you finish.</p>}
+                {st === "on_break" && <Btn busy={busy} onClick={() => void go("break_end")}>Break in</Btn>}
                 {st === "out" && <p className="sub" style={{ margin: 0 }}>You are done for today. See you tomorrow.</p>}
                 {st === "leave" && <p className="sub" style={{ margin: 0 }}>You are on approved leave today.</p>}
               </div>
@@ -56,12 +60,12 @@ export default function MyAttendance() {
           </div>
           {view === "calendar" ? <Card><AttendanceCalendar month={month} rows={d.month.rows} /></Card> : d.month.rows.length === 0 ? <Card><Empty>Your days will show here after you punch in.</Empty></Card> : (
             <Tbl cards min={560} head={[{ label: "Date" }, { label: "Status" }, { label: "In" }, { label: "Out" }, { label: "Break", right: true }, { label: "Worked", right: true }]}>
-              {d.month.rows.map((r) => <tr key={r.date}><td className="b">{dmy(r.date)}</td><td>{MARK[r.mark]}</td><td>{r.inAt ?? "-"}</td><td>{r.outAt ?? "-"}</td><td className="r">{hrs(r.breakMin)}</td><td className="r">{hrs(r.workedMin)}</td></tr>)}
+              {d.month.rows.map((r) => <tr key={r.date}><td className="b">{dmy(r.date)}</td><td>{MARK[r.mark]}</td><td>{r.inAt ?? "–"}</td><td>{r.outAt ?? "–"}</td><td className="r">{hrs(r.breakMin)}</td><td className="r">{hrs(r.workedMin)}</td></tr>)}
             </Tbl>
           )}
         </>
       )}
-      <MyLeave />
+      {!unlinked && <MyLeave />}
     </>
   );
 }

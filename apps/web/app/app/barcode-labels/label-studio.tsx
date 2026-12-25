@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProductDetail } from "@dhagabook/shared";
 import { catalog, settings } from "../../lib/api";
@@ -96,16 +97,16 @@ export function LabelStudio({ mode }: { mode: Mode }) {
   return (
     <>
       <PageHead title={mode === "qr" ? "QR labels" : "Barcode labels"} sub={mode === "qr" ? "Each roll or bundle gets a QR. Scan it to see length, color and stock." : "Print stickers for products, colors and sizes"}>
+        <Link className="btn secondary" href={mode === "qr" ? "/app/barcode-labels" : "/app/qr-labels"}>{mode === "qr" ? "Barcode labels" : "QR labels"}</Link>
         <Btn kind="secondary" busy={busy} onClick={() => void download()} disabled={!total}>Download PDF</Btn>
         <div className="fwrap" ref={printer.ref}>
           <Btn icon="print" aria-expanded={printer.open} onClick={() => printer.setOpen(!printer.open)} disabled={!total}>Send to printer</Btn>
           {printer.open && (
             <div className="pop r" role="dialog" aria-label="Choose printer" style={{ minWidth: 300 }}>
-              <span className="ph2">CHOOSE PRINTER</span>
-              <button type="button" className="pi" onClick={() => { printer.setOpen(false); window.print(); }}>Label printer (USB), {size}</button>
-              <button type="button" className="pi" onClick={() => { printer.setOpen(false); window.print(); }}>Office printer, A4 sheet</button>
+              <span className="ph2">PRINT</span>
+              <button type="button" className="pi" onClick={() => { printer.setOpen(false); window.print(); }}>Print labels, {size}</button>
+              <button type="button" className="pi" onClick={() => { printer.setOpen(false); window.print(); }}>Print on an A4 sheet</button>
               <button type="button" className="pi" onClick={() => { printer.setOpen(false); void download(); }}>Save as PDF</button>
-              <hr /><a href="/app/settings/printers">Printer and label settings</a>
             </div>
           )}
         </div>

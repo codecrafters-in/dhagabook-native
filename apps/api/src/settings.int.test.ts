@@ -39,7 +39,7 @@ describe("seed template (S2-AT-03, S2-TC-03)", () => {
     expect(await names("units")).toEqual(["Meter", "Roll", "Piece", "Kilogram"]);
     expect(await names("taxes")).toEqual(["GST 0%", "GST 5%", "GST 12%", "GST 18%"]);
     expect(await names("terms")).toEqual(["Cash", "15 days", "30 days", "45 days", "After agent collection"]);
-    expect(await names("godowns")).toEqual(["Surat godown", "Main shop", "Mumbai agent stock"]);
+    expect(await names("godowns")).toEqual(["Main godown"]);   // one godown only: no made-up places for a new company
     const colours = (await api.call<{ name: string; hex: string }[]>("GET", `${T()}/masters/colours`, { token: owner.token })).body;
     expect(colours.map((c) => [c.name, c.hex])).toEqual([["Indigo", "#3B4A9E"], ["Sky blue", "#86AEDB"], ["Wine", "#8A2E4B"], ["Natural", "#DDD0B6"], ["Teal", "#2C7A6C"]]);
     const units = (await api.call<{ name: string; code: string; usedFor: string; convertsTo: string }[]>("GET", `${T()}/masters/units`, { token: owner.token })).body;
@@ -48,7 +48,7 @@ describe("seed template (S2-AT-03, S2-TC-03)", () => {
     expect(terms[2]).toMatchObject({ days: 30, earlyDiscountPct: 2, earlyDiscountDays: 10 });
     expect(terms[4]).toMatchObject({ onAgent: true });
     const gd = (await api.call<{ name: string; kind: string; city: string }[]>("GET", `${T()}/masters/godowns`, { token: owner.token })).body;
-    expect(gd.map((g) => [g.kind, g.city])).toEqual([["godown", "Surat"], ["shop", "Surat"], ["agent", "Mumbai"]]);
+    expect(gd.map((g) => [g.kind, g.city])).toEqual([["godown", ""]]);
     const num = (await api.call<{ docType: string; book: string; preview: string; resetFy: boolean }[]>("GET", `${T()}/numbering`, { token: owner.token })).body;
     const gst = (t: string) => num.find((n) => n.docType === t && n.book === "gst");
     expect(["invoice", "challan", "order", "purchase_order", "credit_note", "receipt"].map((t) => gst(t)?.preview)).toEqual(["INV-0001", "CH-0001", "SO-0001", "PO-0001", "CN-0001", "RC-0001"]);
@@ -191,8 +191,11 @@ describe("CH rights (S2-AT-02, S2-TC-02, S2-UAT-02)", () => {
 describe("company and numbering (S2-TC-05, S2-AT-06)", () => {
   it("saves company details and validates GSTIN", async () => {
     expect((await api.call("PUT", `${T()}/company`, { token: owner.token, body: { legalName: "Tulsi Textiles", gstin: "bad" } })).status).toBe(400);
-    const ok = await api.call<{ legalName: string; gstin: string }>("PUT", `${T()}/company`, { token: owner.token, body: { legalName: "Tulsi Textiles", gstin: "24abcde1234f1z5" } });
-    expect(ok.body).toMatchObject({ legalName: "Tulsi Textiles", gstin: "24ABCDE1234F1Z5" });
+    const ok = await api.call<{ legalName: string; gstin: string }>("PUT", `${T()}/company`, { token: owner.token, body: { legalName: "Tulsi Textiles", gstin: "24abcde1234f1z6" } });
+    expect(ok.body).toMatchObject({ legalName: "Tulsi Textiles", gstin: "24ABCDE1234F1Z6" });
+    // right shape but wrong check character, and a state that does not match the number
+    expect((await api.call("PUT", `${T()}/company`, { token: owner.token, body: { legalName: "Tulsi Textiles", gstin: "24ABCDE1234F1Z5" } })).status).toBe(400);
+    expect((await api.call("PUT", `${T()}/company`, { token: owner.token, body: { legalName: "Tulsi Textiles", gstin: "24ABCDE1234F1Z6", state: "Maharashtra" } })).status).toBe(400);
   });
 
   it("numbers rise without gaps or repeats, keep rising, and reset only on 1 April", async () => {
@@ -202,7 +205,7 @@ describe("company and numbering (S2-TC-05, S2-AT-06)", () => {
     const first = await Promise.all([take("2027-03-30T10:00:00Z"), take("2027-03-30T10:00:00Z"), take("2027-03-30T10:00:00Z")]); // concurrent
     expect(first.sort()).toEqual(["INV-0001", "INV-0002", "INV-0003"]);
     expect(await take("2027-03-31T23:00:00Z")).toBe("INV-0004");
-    expect(await take("2027-04-01T00:30:00Z")).toBe("INV-0001"); // invoice series restarts each year (design default)
+    expect(await take("2027-04-01T00:30:00Z")).toBe("INV-0005"); // INV-{####} has no year in it, so a restart would repeat numbers: it keeps counting. Patterns with {FY} restart (see gst-place.int.test.ts)
     expect(await take("2027-04-02T00:30:00Z", "quotation")).toBe("QT-0001"); // series without yearly reset
     expect(await take("2028-06-02T00:30:00Z", "quotation")).toBe("QT-0002");
     expect(await take("2027-04-02T00:30:00Z", "order", "ch")).toBe("CHO/0001");
@@ -235,7 +238,7 @@ describe("company, prefs, usage and users (settings screens)", () => {
   it("preference blocks start as the design defaults, save, and are refused for non-editors", async () => {
     const def = await api.call<{ template: string; footerNote: string }>("GET", `${T()}/prefs/branding`, { token: owner.token });
     expect(def.body.template).toBe("modern");
-    expect(def.body.footerNote).toContain("Surat jurisdiction");
+    expect(def.body.footerNote).toBe("");
     const body = { ...def.body, template: "classic" };
     expect((await api.call<{ template: string }>("PUT", `${T()}/prefs/branding`, { token: owner.token, body })).body.template).toBe("classic");
     expect((await api.call<{ template: string }>("GET", `${T()}/prefs/branding`, { token: owner.token })).body.template).toBe("classic");
@@ -258,10 +261,11 @@ describe("company, prefs, usage and users (settings screens)", () => {
     await api.call("POST", `${T()}/products`, { token: owner.token, body: { designNo: "U-1", name: "Silk saree", categoryId: silk.id, sizeIds: [(await list("sizes"))[0]!.id] } });
     const u = (await api.call<Record<string, number>>("GET", `${T()}/masters/categories/usage`, { token: owner.token })).body;
     expect(u[silk.id]).toBe(1);
-    expect(Object.values((await api.call<Record<string, number>>("GET", `${T()}/masters/godowns/usage`, { token: owner.token })).body)).toEqual([0, 0, 0]);
+    expect(Object.values((await api.call<Record<string, number>>("GET", `${T()}/masters/godowns/usage`, { token: owner.token })).body)).toEqual([0]);
   });
 
   it("users list shows members and pending invites with name, phone and godown", async () => {
+    await api.call("POST", `${T()}/masters/godowns`, { token: owner.token, body: { name: "Main shop", kind: "shop" } });
     const gd = (await list("godowns")).find((g) => g.name === "Main shop")!;
     const email = `meena-${Date.now()}@example.com`;
     const r = await api.call<{ link: string; mailed: boolean; users: { kind: string; name: string; phone: string; godown: string; status: string; role: string }[] }>("POST", `${T()}/users`, { token: owner.token, body: { name: "Meena Joshi", email, phone: "+91 98000 00000", role: "salesperson", godownId: gd.id } });
@@ -272,5 +276,29 @@ describe("company, prefs, usage and users (settings screens)", () => {
     expect(r.body.users.find((u) => u.name === "Meena Joshi")).toMatchObject({ kind: "invite", status: "Invited", phone: "+91 98000 00000", godown: "Main shop", role: "salesperson" });
     expect(r.body.users[0]).toMatchObject({ role: "owner", godown: "All", status: "Active" });
     expect((await api.call("GET", `${T()}/users`, { token: members.salesperson!.token })).status).toBe(403);
+  });
+});
+
+describe("P1 settings fixes", () => {
+  it("Numbering lists every normal series, even ones never used yet", async () => {
+    const n = (await api.call<{ docType: string; book: string }[]>("GET", `${T()}/numbering`, { token: owner.token })).body;
+    for (const t of ["quotation", "bill", "debit_note", "payment", "challan"]) expect(n.some((x) => x.docType === t && x.book === "gst"), t).toBe(true);
+  });
+
+  it("the menu-parts switch is readable by the whole team and starts off for a new company", async () => {
+    const m = await api.call<Record<string, boolean>>("GET", `${T()}/modules`, { token: members.salesperson!.token });
+    expect(m.body).toEqual({ production: false, staff: false, crm: false, eInvoice: false });
+    expect((await api.call("PUT", `${T()}/prefs/modules`, { token: members.salesperson!.token, body: { production: true, staff: true, crm: true, eInvoice: true } })).status).toBe(403);
+    await api.call("PUT", `${T()}/prefs/modules`, { token: owner.token, body: { production: true, staff: false, crm: false, eInvoice: false } });
+    expect((await api.call<Record<string, boolean>>("GET", `${T()}/modules`, { token: members.staff!.token })).body.production).toBe(true);
+  });
+
+  it("a person can change their own name and mobile", async () => {
+    const r = await api.call<{ name: string; phone: string }>("PATCH", "/auth/me", { token: owner.token, body: { name: "Asha Shah", phone: "+91 98250 10009" } });
+    expect(r.body).toMatchObject({ name: "Asha Shah", phone: "+91 98250 10009" });
+    const me = await api.call<{ name: string; phone: string }>("GET", "/auth/me", { token: owner.token });
+    expect(me.body).toMatchObject({ name: "Asha Shah", phone: "+91 98250 10009" });
+    expect((await api.call("PATCH", "/auth/me", { token: owner.token, body: { name: "", phone: "" } })).status).toBe(400);
+    expect((await api.call("PATCH", "/auth/me", { token: owner.token, body: { name: "A", phone: "abc" } })).status).toBe(400);
   });
 });

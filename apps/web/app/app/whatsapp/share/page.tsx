@@ -3,9 +3,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { designCaption, whatsappNumber, type ProductListItem } from "@dhagabook/shared";
-import { catalog, whatsapp } from "../../../lib/api";
+import { catalog, imgSrc, whatsapp } from "../../../lib/api";
+import { rs } from "../../../lib/catalog";
 import { catalogPdf } from "../../../lib/pdf";
-import { Btn, Card, Empty, LinkBtn, PageHead, SkelBlock } from "../../../components/ds";
+import { Btn, Card, Empty, PageHead, SkelBlock } from "../../../components/ds";
 import { PartyPicker } from "../../../components/party-picker";
 import { useSession } from "../../session";
 
@@ -42,7 +43,7 @@ function Share() {
   async function sendPdf() {
     if (!need()) return; setBusy("pdf"); setMsg(null);
     try {
-      const blob = await catalogPdf(chosen.map((p) => { const v = priceOf(p); return { designNo: p.designNo, name: p.name, price: v ? `Rs ${v.toLocaleString("en-IN")}` : "", imageUrl: p.thumbUrl ?? p.imageUrl }; }), "Catalogue");
+      const blob = await catalogPdf(chosen.map((p) => { const v = priceOf(p); return { designNo: p.designNo, name: p.name, price: v ? rs(v) : "", imageUrl: (p.thumbUrl ?? p.imageUrl) ? imgSrc((p.thumbUrl ?? p.imageUrl)!) : null }; }), "Catalogue");
       const r = await whatsapp.reply(tid, peer, { text: note.trim() || "Our catalogue", file: { filename: "catalogue.pdf", mime: "application/pdf", base64: await toBase64(blob) } });
       setMsg(r.error ? { ok: false, text: r.error } : { ok: true, text: "Catalogue PDF sent." });
     } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : "Could not send" }); } finally { setBusy(""); }
@@ -50,7 +51,7 @@ function Share() {
 
   return (
     <>
-      <PageHead title="Share designs" sub="Send photos with price, or a catalogue PDF, to a customer"><LinkBtn kind="secondary" href="/app/whatsapp/chats">Chats</LinkBtn></PageHead>
+      <PageHead title="Send designs" sub="Send photos with price, or a catalogue PDF, to a customer" more={[{ label: "Chats", href: "/app/whatsapp/chats", keep: true }]} />
       <div className="wa-share">
         <Card title="1. Pick designs">
           <div className="wa-sbar"><input className="ch-search" type="search" placeholder="Search design number or name" aria-label="Search designs" value={q} onChange={(e) => setQ(e.target.value)} /><span className="hint" aria-live="polite">{pick.length} of {MAX} picked</span></div>
@@ -58,8 +59,8 @@ function Share() {
             <ul className="wa-designs" aria-label="Designs">
               {items.map((p) => { const on = pick.includes(p.id); return (
                 <li key={p.id}><button type="button" className={`wa-design${on ? " on" : ""}`} aria-pressed={on} onClick={() => toggle(p.id)} disabled={!on && pick.length >= MAX}>
-                  {p.thumbUrl ? <img src={p.thumbUrl} alt="" loading="lazy" /> : <span className="wa-noimg">No photo</span>}
-                  <b>{p.designNo}</b><span>{p.name}</span><small>{p.priceWholesale || p.mrp ? `Rs ${(p.priceWholesale || p.mrp).toLocaleString("en-IN")}` : "No price"}</small>
+                  {p.thumbUrl ? <img src={imgSrc(p.thumbUrl)} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span className="wa-noimg">No photo</span>}
+                  <b>{p.designNo}</b><span>{p.name}</span><small>{p.priceWholesale || p.mrp ? rs(p.priceWholesale || p.mrp) : "No price"}</small>
                   {on && <span className="wa-tick" aria-hidden="true">{pick.indexOf(p.id) + 1}</span>}
                 </button></li>); })}
             </ul>)}

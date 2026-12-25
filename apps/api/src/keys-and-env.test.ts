@@ -5,6 +5,7 @@ import { signAccess, verifyAccess } from "./auth/tokens";
 import { signImage, verifyImage } from "./catalog/images";
 import { devMailboxOn, subKey, trustProxy } from "./common/env";
 import { open, seal } from "./whatsapp/secret";
+import { loadConfig } from "./config";
 
 const S = "test-secret-test-secret-test-secret-123";
 
@@ -49,5 +50,20 @@ describe("one secret, separate keys", () => {
     const oldSealed = [iv, c.getAuthTag(), enc].map((b) => b.toString("base64")).join(".");
     expect(open(oldSealed, S)).toBe("EAAold");
     expect(() => open(seal("x", S), S + "y")).toThrow();
+  });
+  it("WhatsApp tokens can use their own secret: new ones seal with it, old ones sealed with the JWT secret still open, and rotating the JWT secret later does not touch them", () => {
+    const W = "w".repeat(40);
+    const old = seal("EAAold", S);                      // sealed before WHATSAPP_TOKEN_SECRET was set
+    expect(open(old, W, S)).toBe("EAAold");
+    const fresh = seal("EAAnew", W);
+    expect(open(fresh, W, S)).toBe("EAAnew");
+    expect(open(fresh, W, "x".repeat(40))).toBe("EAAnew"); // JWT secret rotated: still opens
+    expect(() => open(fresh, S)).toThrow();
+  });
+  it("WHATSAPP_TOKEN_SECRET is optional (unset means the JWT secret is used) and must be long enough when set", () => {
+    const env = { DATABASE_URL: "postgres://x", JWT_SECRET: S };
+    expect(loadConfig(env).whatsappSecret).toBeUndefined();
+    expect(loadConfig({ ...env, WHATSAPP_TOKEN_SECRET: "w".repeat(32) }).whatsappSecret).toBe("w".repeat(32));
+    expect(() => loadConfig({ ...env, WHATSAPP_TOKEN_SECRET: "short" })).toThrow(/at least 32/);
   });
 });

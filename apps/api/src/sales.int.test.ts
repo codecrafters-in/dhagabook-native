@@ -45,6 +45,31 @@ describe("GST invoice (S6-AT-01, BC1)", () => {
   });
 });
 
+describe("bundles on a document", () => {
+  const set = (count: number) => ({ id: "11111111-1111-4111-8111-111111111111", name: "Set 111", count, items: [{ variantId: vS, qty: 2 }, { variantId: vM, qty: 1 }] });
+  it("stay with the order, its edits and its part and final invoices, while stock moves by size", async () => {
+    const before = await stockOf(vS);
+    const q = (await post<SalesDoc>("/sales/docs", { kind: "quotation", partyId: party, lines: [line(vS, 6), line(vM, 3)], bundles: [set(3)] })).body;
+    expect(q.bundles).toMatchObject([{ name: "Set 111", count: 3 }]);
+    const ord = (await post<SalesDoc>(`/sales/docs/${q.id}/convert`, {})).body;
+    expect(ord.bundles).toMatchObject([{ count: 3 }]);
+    // An app that does not know bundles edits the order: the bundle follows the lines.
+    const ed = await api.call<SalesDoc>("PUT", `${T()}/sales/docs/${ord.id}`, { token: o.token, body: { partyId: party, lines: [line(vS, 4), line(vM, 2)] } });
+    expect(ed.body.bundles).toMatchObject([{ count: 2 }]);
+    const part = (await post<SalesDoc>(`/sales/docs/${ord.id}/convert`, { godownId: godown, lines: [{ variantId: vS, qty: 2 }, { variantId: vM, qty: 1 }] })).body;
+    expect(part.bundles).toMatchObject([{ count: 1 }]);
+    const rest = (await post<SalesDoc>(`/sales/docs/${ord.id}/convert`, { godownId: godown })).body;
+    expect(rest.bundles).toMatchObject([{ count: 1 }]);
+    expect(await stockOf(vS)).toBe(before - 4);
+  });
+  it("a draft keeps its bundles and gives them to the invoice; a bundle without its goods is left out", async () => {
+    const d = (await post("/sales/drafts", { kind: "invoice", ...inv([line(vS, 2), line(vM, 1)]), bundles: [set(1)] })).body;
+    expect(d.bundles).toMatchObject([{ count: 1 }]);
+    expect((await post<SalesDoc>(`/sales/drafts/${d.id}/confirm`, {}, o, { "idempotency-key": key() })).body.bundles).toMatchObject([{ count: 1 }]);
+    expect((await post<SalesDoc>("/sales/invoices", inv([line(vS, 1)], { bundles: [set(1)] }), o, { "idempotency-key": key() })).body.bundles).toEqual([]);
+  });
+});
+
 describe("split order (S6-AT-02, S6-TC-01, BC3)", () => {
   it("60/40 on ₹10,000: GST ₹6,000 + tax, CH ₹4,000 with no tax; stock taken once; the pair is linked", async () => {
     const before = await stockOf(vS);
@@ -64,6 +89,13 @@ describe("split order (S6-AT-02, S6-TC-01, BC3)", () => {
     expect(order).toMatchObject({ kind: "order", status: "confirmed", parentId: q.body.id });
     expect((await get<SalesDoc>(`/sales/docs/${q.body.id}`)).body.status).toBe("converted");
     const edited = await api.call<SalesDoc>("PUT", `${T()}/sales/docs/${order.id}`, { token: o.token, body: { partyId: party, chPercent: 40, lines: [line(vS, 10)] } });
+    // with the CH book hidden, the edit neither shows nor wipes the split: it is there again when the book is shown
+    const books = (chEnabled: boolean) => api.call("PUT", `${T()}/books`, { token: o.token, body: { chEnabled } });
+    await books(false);
+    const hidden = await api.call<SalesDoc>("PUT", `${T()}/sales/docs/${order.id}`, { token: o.token, body: { partyId: party, chPercent: 0, lines: [line(vS, 10)] } });
+    expect(hidden.body.chPercent).toBeNull();
+    await books(true);
+    expect((await get<SalesDoc>(`/sales/docs/${order.id}`)).body.chPercent).toBe(40);
     expect(edited.body.total).toBe(10500);
     expect((await post(`/sales/docs/${order.id}/convert`, {})).status).toBe(400); // needs a godown
     const i = await post<SalesDoc>(`/sales/docs/${order.id}/convert`, { godownId: godown });
@@ -156,6 +188,13 @@ describe("CH visibility and permissions (BC5)", () => {
     const items = (await get<{ sku: string; stock: number }[]>("/sales/items?q=K-1")).body;
     expect(items.length).toBeGreaterThan(0);
   });
+  it("item picker matches every typed word, in any order (design and size together)", async () => {
+    const both = (await get<{ designNo: string; size: string }[]>("/sales/items?q=K-1 44 inch")).body;
+    expect(both.length).toBeGreaterThan(0);
+    expect(both.every((i) => i.designNo === "K-1" && i.size === "44 inch")).toBe(true);
+    expect((await get<unknown[]>("/sales/items?q=44 inch K-1")).body).toHaveLength(both.length);
+    expect((await get<unknown[]>("/sales/items?q=K-1 nonexistentword")).body).toHaveLength(0);
+  });
 });
 
 describe("Undo this sale", () => {
@@ -241,5 +280,29 @@ describe("deleting a customer follows the flow", () => {
     const other = await api.newOwner("flow2");
     const p = (await post("/parties", { name: "Flow Two", kinds: ["customer"], phone: "9000000089" })).body.id;
     expect((await api.call("GET", `/teams/${other.teamId}/parties/${p}/delete-check`, { token: other.token })).status).toBe(404);
+  });
+});
+
+describe("P1 list fixes", () => {
+  it("a cancelled invoice is not 'e-invoice pending', and the Overdue filter finds only unpaid invoices past their due date", async () => {
+    const biz = (await post("/parties", { name: "GST Buyer", kinds: ["customer"], phone: "9000000002", gstin: "24ABCDE1234F1Z6", stateCode: "24" })).body.id as string;
+    const mk = async () => (await post<SalesDoc>("/sales/invoices", { partyId: biz, godownId: godown, lines: [line(vS, 1)] }, o, { "idempotency-key": key() })).body;
+    const a = await mk(), b = await mk();
+    const page = async (q: string) => (await get<SalesDocPage>(`/sales/docs?kind=invoice&limit=100${q}`)).body.items;
+    expect((await page("&einv=pending")).some((d) => d.id === a.id)).toBe(true);
+    expect((await api.call("POST", `${T()}/sales/docs/${a.id}/cancel`, { token: o.token, body: { reason: "test" } })).status).toBeLessThan(300);
+    expect((await page("&einv=pending")).some((d) => d.id === a.id)).toBe(false);
+    expect((await page("")).find((d) => d.id === a.id)?.einv).toBe("not_needed");
+    // not overdue yet: due date is in the future for a new invoice with terms, so Overdue is empty for it
+    expect((await page("&pay=overdue")).some((d) => d.id === b.id)).toBe(false);
+    expect((await get(`/sales/docs?pay=nonsense`)).status).toBe(400);
+  });
+
+  it("the audit trail can be read for one document", async () => {
+    const d = (await post<SalesDoc>("/sales/invoices", inv([line(vS, 1)]), o, { "idempotency-key": key() })).body;
+    await api.call("POST", `${T()}/sales/docs/${d.id}/cancel`, { token: o.token, body: { reason: "wrong party" } });
+    const rows = (await get<{ action: string; detail: string }[]>(`/audit?entityId=${d.id}`)).body;
+    expect(rows.length).toBeGreaterThan(0);
+    expect((await get<{ action: string }[]>(`/audit?entityId=00000000-0000-0000-0000-000000000000`)).body).toEqual([]);
   });
 });

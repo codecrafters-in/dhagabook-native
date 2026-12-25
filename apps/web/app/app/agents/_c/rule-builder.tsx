@@ -69,7 +69,7 @@ export function RuleBuilder({ rules, onChange, disabled }: { rules: DraftRule[];
 export function RuleTable({ rules, onRemove }: { rules: DraftRule[]; onRemove?: (r: DraftRule) => void }) {
   if (rules.length === 0) return <Empty>No rules yet. Every sale earns the default rate.</Empty>;
   return (
-    <Tbl min={480} head={[{ label: "Applies to" }, { label: "Name" }, { label: "Commission", right: true }, ...(onRemove ? [{ label: "", w: 90 }] : [])]}>
+    <Tbl cards min={480} head={[{ label: "Applies to" }, { label: "Name" }, { label: "Commission", right: true }, ...(onRemove ? [{ label: "", w: 90 }] : [])]}>
       {rules.map((r) => (
         <tr key={`${r.scope}${r.targetId}`}><td><Chip tone="blue">{SCOPE[r.scope]}</Chip></td><td className="b">{r.targetName}</td><td className="r">{r.rate}%</td>
           {onRemove && <td className="r"><Btn kind="secondary" aria-label={`Remove rule for ${r.targetName}`} onClick={() => onRemove(r)}>Remove</Btn></td>}</tr>

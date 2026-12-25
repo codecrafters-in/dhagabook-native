@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { boot, clean } from "./ext-helpers";
 
-const day = (over: object) => ({ employee: { id: "e1", name: "Ravi Patel" }, date: "2026-12-10", status: "not_in", since: null, events: [], inAt: null, outAt: null, breakMin: 0, workedMin: 0, month: { daysPresent: 4, workedMin: 1920, rows: [{ date: "2026-12-09", mark: "P", inAt: "09:00", outAt: "18:00", breakMin: 60, workedMin: 480 }] }, ...over });
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+const ym = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 7); // the calendar opens on this month
+const day = (over: object) => ({ employee: { id: "e1", name: "Ravi Patel" }, date: "2026-12-10", status: "not_in", since: null, events: [], inAt: null, outAt: null, breakMin: 0, workedMin: 0, shiftMin: 0, fixedBreakMin: 0, breakTaken: false, month: { daysPresent: 4, workedMin: 1920, rows: [{ date: "2026-12-09", mark: "P", inAt: "09:00", outAt: "18:00", breakMin: 60, workedMin: 480 }] }, ...over });
 
 test("an employee login sees only their punch screen: in, break, out", async ({ page }) => {
   await boot(page);
@@ -11,7 +13,7 @@ test("an employee login sees only their punch screen: in, break, out", async ({ 
   await page.route("**/teams/t1/me/attendance?*", (r) => r.fulfill({ json: state }));
   await page.route("**/teams/t1/me/attendance/punch", (r) => {
     const k = JSON.parse(r.request().postData() ?? "{}").kind as string; sent.push(k);
-    state = day(k === "in" ? { status: "working", inAt: "09:01", events: [{ kind: "in", t: "09:01" }] } : k === "break_start" ? { status: "on_break", inAt: "09:01", events: [{ kind: "in", t: "09:01" }, { kind: "break_start", t: "13:00" }] } : k === "break_end" ? { status: "working", inAt: "09:01", breakMin: 30, events: [] } : { status: "out", inAt: "09:01", outAt: "18:00", breakMin: 30, workedMin: 509, events: [] });
+    state = day(k === "in" ? { status: "working", inAt: "09:01", events: [{ kind: "in", t: "09:01" }] } : k === "break_start" ? { status: "on_break", inAt: "09:01", events: [{ kind: "in", t: "09:01" }, { kind: "break_start", t: "13:00" }] } : k === "break_end" ? { status: "working", inAt: "09:01", breakMin: 30, breakTaken: true, events: [] } : { status: "out", inAt: "09:01", outAt: "18:00", breakMin: 30, workedMin: 509, events: [] });
     return r.fulfill({ json: state });
   });
   await page.goto("/app");
@@ -21,9 +23,11 @@ test("an employee login sees only their punch screen: in, break, out", async ({ 
   await clean(page);
   await page.getByRole("button", { name: "Punch in" }).click();
   await expect(page.getByText("Working", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Start break" }).click();
-  await expect(page.getByRole("button", { name: "End break" })).toBeVisible();
-  await page.getByRole("button", { name: "End break" }).click();
+  await page.getByRole("button", { name: "Break out" }).click();
+  await expect(page.getByText("On a break", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Break in" }).click();
+  await expect(page.getByText("Your break is done.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Break out" })).toHaveCount(0); // one break a day
   await page.getByRole("button", { name: "Punch out" }).click();
   await expect(page.getByText("Done for today", { exact: true })).toBeVisible();
   expect(sent).toEqual(["in", "break_start", "break_end", "out"]);
@@ -33,7 +37,9 @@ test("an employee login sees only their punch screen: in, break, out", async ({ 
 
 test("owner opens an employee, sees punches and gives a login", async ({ page }) => {
   await boot(page);
-  await page.route("**/teams/t1/employees/e1/attendance-log?*", (r) => r.fulfill({ json: { employee: { id: "e1", name: "Ravi Patel", loginEmail: null, hasPin: false }, month: "2026-12", daysPresent: 3, workedMin: 1500, rows: [{ date: "2026-12-09", mark: "P", inAt: "09:00", outAt: "18:00", breakMin: 60, workedMin: 480 }] } }));
+  await page.route("**/teams/t1/employees/e1/attendance-log?*", (r) => r.fulfill({ json: { employee: { id: "e1", name: "Ravi Patel", loginEmail: null, hasPin: false, advance: 0 }, month: ym, daysPresent: 3, workedMin: 1500, rows: [{ date: `${ym}-09`, mark: "P", inAt: "09:00", outAt: "18:00", breakMin: 60, workedMin: 480 }] } }));
+  await page.route("**/teams/t1/employees/e1/advances", (r) => r.fulfill({ json: [] }));
+  await page.route("**/teams/t1/attachments?*", (r) => r.fulfill({ json: { files: [], notes: [] } }));
   let put = "";
   await page.route("**/teams/t1/employees/e1/login", (r) => { put = r.request().postData() ?? ""; return r.fulfill({ status: 204, body: "" }); });
   await page.goto("/app/employees/e1");
@@ -45,9 +51,10 @@ test("owner opens an employee, sees punches and gives a login", async ({ page })
   await expect(page.getByText("8h 00m").first()).toBeVisible();
   await clean(page);
   await page.getByRole("button", { name: "Calendar", exact: true }).click();
-  await page.route("**/teams/t1/employees/e1/punch-photos?*", (r) => r.fulfill({ json: [{ kind: "in", t: "09:00", photo: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==" }] }));
+  await page.route("**/teams/t1/employees/e1/punch-photos?*", (r) => r.fulfill({ json: [{ kind: "in", t: "09:00", photoId: "ph1" }] }));
+  await page.route("**/teams/t1/attendance/punch/ph1/photo", (r) => r.fulfill({ body: PNG, contentType: "image/png", headers: { "access-control-allow-origin": "*" } }));
   await page.getByRole("button", { name: /9 Present/ }).click();
-  await expect(page.getByRole("dialog", { name: /Selfies/ })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: /Selfies/ }).getByRole("img", { name: "Punched in at 09:00" })).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).last().click();
   await page.getByRole("button", { name: "Give a login" }).first().click();
   const dlg = page.getByRole("dialog");

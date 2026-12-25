@@ -31,13 +31,14 @@ const clean = async (page: Page) => {
 
 test("vendor bills list: tiles, columns, statuses", async ({ page }) => {
   await boot(page);
-  await page.route("**/teams/t1/purchase/summary*", (r) => r.fulfill({ json: { billed: 0, billedCount: 0, unpaid: 192400, unpaidParties: 3, einvPending: 0, paid: 0, paidCount: 0, dueWeek: 72000, dueWeekCount: 1, inputGst: 21480 } }));
+  await page.route("**/teams/t1/purchase/summary*", (r) => r.fulfill({ json: { billed: 0, billedCount: 0, unpaid: 192400, unpaidParties: 3, owed: 212400, owedParties: 4, einvPending: 0, paid: 0, paidCount: 0, dueWeek: 72000, dueWeekCount: 1, inputGst: 21480 } }));
   await page.route("**/teams/t1/purchase/docs?*", (r) => r.fulfill({ json: { items: [bill(), bill({ id: "b2", number: "BL-0186", paid: 106200, outstanding: 0, vendorBillNo: "NM/2190" })], nextCursor: null } }));
   await page.goto("/app/vendor-bills");
   await expect(page.getByRole("heading", { name: "Vendor bills" })).toBeVisible();
   await expect(page.getByText("What you owe to vendors")).toBeVisible();
-  for (const t of ["Unpaid bills", "Due this week", "Input GST this month"]) await expect(page.getByText(t, { exact: true })).toBeVisible();
-  await expect(page.getByText("₹1,92,400")).toBeVisible();
+  for (const t of ["You owe", "Due this week", "Input GST this month"]) await expect(page.getByText(t, { exact: true })).toBeVisible();
+  await expect(page.getByText("₹2,12,400", { exact: true })).toBeVisible();
+  await expect(page.getByText(/4 vendors · ₹1,92,400 on bills/)).toBeVisible();
   for (const h of ["Bill", "Vendor bill no", "Date", "Vendor", "Amount", "Due", "Status"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await expect(page.getByText("NM/2211")).toBeVisible();
   await expect(page.getByText("Paid", { exact: true })).toBeVisible();
@@ -65,6 +66,7 @@ test("new vendor bill: totals, input GST, and confirm sends the bill number and 
   for (const h of ["Product", "Qty", "Cost", "GST", "Amount"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await shot(page, "BillNew");
   await clean(page);
+  await page.getByLabel("Quantity of Cotton Poplin Dobby Indigo").blur(); // the phone hides the Confirm bar while a field is being typed in
   await page.getByRole("button", { name: "Confirm bill" }).first().click();
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/vendor-bills\/b1/);

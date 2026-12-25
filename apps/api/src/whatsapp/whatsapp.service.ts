@@ -38,7 +38,7 @@ export class WhatsappService {
       `INSERT INTO whatsapp_connections (team_id, phone_number_id, token_enc, display_number, verified_name, connected_by, verify_token, app_secret_enc, waba_id) VALUES (app_tid(), $1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (team_id) DO UPDATE SET phone_number_id = $1, token_enc = $2, display_number = $3, verified_name = $4, connected_by = $5, connected_at = now(), waba_id = $8,
          app_secret_enc = CASE WHEN $7 <> '' THEN $7 ELSE whatsapp_connections.app_secret_enc END`,
-      [b.phoneNumberId, seal(b.token, this.cfg.jwtSecret), String(r.json.display_phone_number ?? ""), String(r.json.verified_name ?? ""), userId, randomBytes(16).toString("hex"), b.appSecret ? seal(b.appSecret, this.cfg.jwtSecret) : "", b.wabaId ?? ""]);
+      [b.phoneNumberId, seal(b.token, this.cfg.whatsappSecret ?? this.cfg.jwtSecret), String(r.json.display_phone_number ?? ""), String(r.json.verified_name ?? ""), userId, randomBytes(16).toString("hex"), b.appSecret ? seal(b.appSecret, this.cfg.whatsappSecret ?? this.cfg.jwtSecret) : "", b.wabaId ?? ""]);
     return this.status();
   }
 
@@ -48,7 +48,7 @@ export class WhatsappService {
   /** The Meta app secret signs every webhook call; it is kept encrypted like the token. */
   async saveSecret(appSecret: string): Promise<WhatsappStatus> {
     await this.conn();
-    await this.db.q("UPDATE whatsapp_connections SET app_secret_enc = $1", [seal(appSecret, this.cfg.jwtSecret)]);
+    await this.db.q("UPDATE whatsapp_connections SET app_secret_enc = $1", [seal(appSecret, this.cfg.whatsappSecret ?? this.cfg.jwtSecret)]);
     return this.status();
   }
 
@@ -57,7 +57,7 @@ export class WhatsappService {
   async conn() {
     const c = await this.db.one<{ phone_number_id: string; token_enc: string }>("SELECT phone_number_id, token_enc FROM whatsapp_connections");
     if (!c) throw new ConflictException("WhatsApp is not connected. Connect it under Settings, WhatsApp number.");
-    return { id: c.phone_number_id, token: open(c.token_enc, this.cfg.jwtSecret) };
+    return { id: c.phone_number_id, token: open(c.token_enc, this.cfg.whatsappSecret ?? this.cfg.jwtSecret, this.cfg.jwtSecret) };
   }
 
   private async log(to: string, kind: string, body: string, waId: string | null, error: string, file?: { filename: string; mime: string }, extra: { template?: string; code?: string } = {}) {

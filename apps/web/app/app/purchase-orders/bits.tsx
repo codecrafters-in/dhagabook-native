@@ -41,7 +41,11 @@ export function FilterMenu({ label, value, options, onChange }: { label: string;
 export function useVendors(): PartyListItem[] {
   const s = useSession();
   const [v, setV] = useState<PartyListItem[]>([]);
-  useEffect(() => { void parties.list(s.team.id, { kind: "vendor" }).then((p) => setV(p.items), () => undefined); }, [s.team.id]);
+  useEffect(() => {
+    let off = false;
+    void (async () => { const all: PartyListItem[] = []; let cursor: string | undefined; for (let i = 0; i < 40; i++) { const p = await parties.list(s.team.id, { kind: "vendor", cursor }); all.push(...p.items); if (!p.nextCursor) break; cursor = p.nextCursor; if (off) return; } if (!off) setV(all); })().catch(() => undefined);
+    return () => { off = true; };
+  }, [s.team.id]);
   return v;
 }
 
@@ -89,4 +93,4 @@ export function Combo<T extends { key: string }>({ label, value, onQuery, result
 }
 
 /** ₹1,41,600 (Indian grouping, paise only when present), as in the design. */
-export const rupee = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+export const rupee = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;

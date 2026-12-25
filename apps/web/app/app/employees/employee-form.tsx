@@ -1,0 +1,84 @@
+"use client";
+import { useState } from "react";
+import type { EmployeeRow } from "@dhagabook/shared";
+import { Btn, Card, Input, PageHead, Sel } from "../../components/ds";
+import { hr, production } from "../../lib/ext-api";
+import { useReturn } from "../../lib/use-return";
+import { useSession } from "../session";
+import { Err, errMsg, rs, useLoad } from "../_ext/ui";
+
+/** Add or change an employee, as a page like a new quotation or purchase order: details on the left, what it means on the right. */
+export function EmployeeForm({ row }: { row?: EmployeeRow }) {
+  const s = useSession(), goBack = useReturn();
+  const [f, setF] = useState({ name: row?.name ?? "", role: row?.role ?? "", place: row?.place ?? "", phone: row?.phone ?? "", joinedOn: row?.joinedOn ?? "", basic: String(row?.basic ?? ""), advance: String(row?.advance ?? 0), weeklyOff: row?.weeklyOff == null ? "" : String(row.weeklyOff), shiftHours: String(row?.shiftHours || ""), breakMin: String(row?.breakMin || ""), workCenterId: row?.workCenterId ?? "" });
+  const centers = useLoad(() => production.workCenters(s.team.id), [s.team.id]);
+  const [pin, setPin] = useState(""), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const back = () => goBack(row ? `/app/employees/${row.id}` : "/app/employees");
+  const save = async () => {
+    if (!f.name.trim()) return setErr("Enter the name.");
+    if (!row && pin && !/^\d{4,6}$/.test(pin)) return setErr("The PIN is 4 to 6 digits.");
+    setBusy(true); setErr(undefined);
+    const b = { name: f.name.trim(), role: f.role, place: f.place, phone: f.phone, joinedOn: f.joinedOn || null, weeklyOff: f.weeklyOff === "" ? null : Number(f.weeklyOff), basic: Number(f.basic) || 0, advance: Number(f.advance) || 0, shiftHours: Number(f.shiftHours) || 0, breakMin: Math.floor(Number(f.breakMin)) || 0, workCenterId: f.workCenterId || null };
+    try {
+      if (row) await hr.setEmployee(s.team.id, row.id, b);
+      else { const made = await hr.addEmployee(s.team.id, b) as { id?: string } | undefined; if (pin && made?.id) await hr.setPin(s.team.id, made.id, pin); }
+      back();
+    } catch (e) { setErr(errMsg(e)); setBusy(false); }
+  };
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (!busy) void save(); }}>
+      <PageHead title={row ? `Edit ${row.name}` : "Add employee"} crumbs={[{ label: "Employees", href: "/app/employees" }, { label: row ? "Edit" : "New" }]}>
+        <Btn type="submit" busy={busy} disabled={!f.name.trim()}>Save</Btn>
+      </PageHead>
+      <Err>{err}</Err>
+      <div className="sl-form">
+        <div className="col">
+          <Card title="About the person">
+            <div className="fgrid c3">
+              <Input label="Name" autoFocus={!row} value={f.name} maxLength={120} onChange={set("name")} />
+              <Input label="Role" value={f.role} maxLength={60} placeholder="Salesman" onChange={set("role")} />
+              <Input label="Phone" type="tel" value={f.phone} maxLength={20} onChange={set("phone")} />
+              <Input label="Place" value={f.place} maxLength={80} placeholder="Shop, Surat godown" onChange={set("place")} />
+              <Input label="Joined" type="date" value={f.joinedOn} onChange={set("joinedOn")} />
+            </div>
+          </Card>
+          <Card title="Salary">
+            <div className="fgrid c3">
+              <Input label="Salary per month" type="number" min={0} step="1" hint={f.basic ? rs(Number(f.basic)) : undefined} value={f.basic} onChange={set("basic")} />
+              <Input label="Advance to cut" type="number" min={0} step="1" value={f.advance} onChange={set("advance")} />
+            </div>
+          </Card>
+          <Card title="Shop floor">
+            <div className="fgrid c3">
+              <Sel label="Works in (section)" value={f.workCenterId} onChange={set("workCenterId")} hint="Cutting, Dyeing… They see only the work of this section when they log in"><option value="">Not in a section</option>{(centers.data ?? []).filter((c) => !c.archived || c.id === f.workCenterId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Sel>
+            </div>
+          </Card>
+          <Card title="Attendance">
+            <div className="fgrid c3">
+              <Input label="Daily hours" type="number" min={0} max={24} step="0.5" placeholder="9" hint="Shift length, for example 9. Leave empty if not fixed." value={f.shiftHours} onChange={set("shiftHours")} />
+              <Input label="Fixed break (minutes)" type="number" min={0} max={480} step="5" placeholder="60" hint="Taken off automatically. They only punch in and out." value={f.breakMin} onChange={set("breakMin")} />
+              <Sel label="Weekly off" value={f.weeklyOff} onChange={set("weeklyOff")} hint="A paid day off every week, unless you mark that day"><option value="">None</option>{["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((d, i) => <option key={d} value={i}>{d}</option>)}</Sel>
+              {!row && <Input label="PIN for punching in (4 to 6 digits)" inputMode="numeric" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} hint="Staff need a PIN to punch in from the shop link" />}
+            </div>
+          </Card>
+        </div>
+        <div className="sl-side">
+          <Card title="At a glance">
+            <div className="sl-rows">
+              <div className="tr"><span>Salary per month</span><strong>{rs(Number(f.basic) || 0)}</strong></div>
+              <div className="tr"><span>Advance to cut</span><strong>{rs(Number(f.advance) || 0)}</strong></div>
+              <div className="tr"><span>Daily hours</span><strong>{f.shiftHours || "Not fixed"}</strong></div>
+              <div className="tr"><span>Break</span><strong>{Number(f.breakMin) > 0 ? `${f.breakMin} min` : "None"}</strong></div>
+            </div>
+          </Card>
+          <Card title="What happens next"><div className="sl-rows"><span>The person shows in Attendance and Payroll.</span><span>Give a login or a PIN so they can punch in from the shop link.</span></div></Card>
+        </div>
+      </div>
+      <div className="ph-a" style={{ justifyContent: "flex-end", marginTop: 20 }}>
+        <Btn kind="secondary" onClick={back}>Cancel</Btn>
+        <Btn type="submit" busy={busy} disabled={!f.name.trim()}>Save</Btn>
+      </div>
+    </form>
+  );
+}

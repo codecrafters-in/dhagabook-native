@@ -15,7 +15,7 @@ const SEED = {
   // name, days, early discount %, early discount days, on agent collection
   terms: [["Cash", 0, 0, 0, false], ["15 days", 15, 0, 0, false], ["30 days", 30, 2, 10, false], ["45 days", 45, 0, 0, false], ["After agent collection", 0, 0, 0, true]],
   // name, kind, city
-  godowns: [["Surat godown", "godown", "Surat"], ["Main shop", "shop", "Surat"], ["Mumbai agent stock", "agent", "Mumbai"]],
+  godowns: [["Main godown", "godown", ""]],
 } as const;
 
 /** One row per numbering series. The "gst" book is the normal one; "ch" is the cash book and only visible with the CH right. */

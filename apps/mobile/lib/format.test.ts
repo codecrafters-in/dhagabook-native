@@ -8,7 +8,7 @@ describe("format", () => {
     expect(rupees(-625)).toBe("-₹625");
     expect(rupees(0)).toBe("₹0");
   });
-  it("keeps paise", () => expect(rupees(45302.5)).toBe("₹45,302.5"));
+  it("keeps paise", () => expect(rupees(45302.5)).toBe("₹45,302.50"));
   it("formats meters", () => expect(meters(1250)).toBe("1,250 m"));
   it("formats dates", () => {
     expect(shortDate("2026-12-07")).toBe("07 Dec");

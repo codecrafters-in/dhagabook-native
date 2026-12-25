@@ -1,9 +1,9 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { templateNeedsInput, templateVarCount, type WhatsappAudienceEstimate, type WhatsappTemplate } from "@dhagabook/shared";
+import { isMetaSample, templateNeedsInput, templateVarCount, type WhatsappAudienceEstimate, type WhatsappTemplate } from "@dhagabook/shared";
 import { whatsapp } from "../../../../lib/api";
-import { Btn, Card, LinkBtn, PageHead, SkelBlock } from "../../../../components/ds";
+import { Btn, Card, PageHead, SkelBlock } from "../../../../components/ds";
 import { TemplatePreview } from "../../../../components/wa-preview";
 import { useSession } from "../../../session";
 
@@ -20,7 +20,7 @@ export default function NewBroadcast() {
   const [est, setEst] = useState<WhatsappAudienceEstimate | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  useEffect(() => { void whatsapp.templates(tid).then((l) => setTpls(l.filter((t) => t.status === "approved" && !t.unsupported && !templateNeedsInput(t))), () => setTpls([])); }, [tid]);
+  useEffect(() => { void whatsapp.templates(tid).then((l) => setTpls(l.filter((t) => !isMetaSample(t.name) && t.status === "approved" && !t.unsupported && !templateNeedsInput(t))), () => setTpls([])); }, [tid]);
   useEffect(() => { const h = setTimeout(() => { void whatsapp.estimate(tid, kind, city.trim()).then(setEst, () => setEst(null)); }, 250); return () => clearTimeout(h); }, [tid, kind, city]);
   const t = tpls?.find((x) => x.id === tplId);
   const n = t ? templateVarCount(t.body) : 0;
@@ -32,7 +32,7 @@ export default function NewBroadcast() {
   }
   return (
     <>
-      <PageHead crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }, { href: "/app/whatsapp/broadcast", label: "Broadcasts" }, { label: "New" }]} title="New broadcast" sub="Step 1: what to send and to whom. Step 2: review, then send or schedule."><LinkBtn kind="secondary" href="/app/whatsapp/broadcast">Cancel</LinkBtn></PageHead>
+      <PageHead crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }, { href: "/app/whatsapp/broadcast", label: "Broadcasts" }, { label: "New" }]} title="New broadcast" sub="Step 1: what to send and to whom. Step 2: review, then send or schedule." more={[{ label: "Cancel", href: "/app/whatsapp/broadcast", keep: true }]} />
       {!tpls ? <SkelBlock lines={6} /> : (
         <div className="wa-tform">
           <div style={{ display: "grid", gap: 16 }}>

@@ -13,6 +13,7 @@ export const purchaseOrders = {
   update: (tid: string, id: string, body: Record<string, unknown>) => api<PurchaseOrder>(`/teams/${tid}/purchase/orders/${id}`, { method: "PUT", body, auth: true }),
   receive: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<PurchaseOrder>(`/teams/${tid}/purchase/orders/${id}/receive`, { body, auth: true, headers: { "idempotency-key": key } }),
   toBill: (tid: string, id: string, body: Record<string, unknown>, key: string) => api<{ billId: string; order: PurchaseOrder }>(`/teams/${tid}/purchase/orders/${id}/bill`, { body, auth: true, headers: { "idempotency-key": key } }),
+  removeDraft: (tid: string, id: string) => api<{ ok: true }>(`/teams/${tid}/purchase/orders/${id}`, { method: "DELETE", auth: true }),
   cancel: (tid: string, id: string, reason: string) => api<PurchaseOrder>(`/teams/${tid}/purchase/orders/${id}/cancel`, { body: { reason }, auth: true }),
 };
 

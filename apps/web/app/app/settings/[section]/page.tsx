@@ -1,16 +1,16 @@
 "use client";
-import { useParams } from "next/navigation";
-import type { ComponentType } from "react";
-import { Attributes } from "../attributes";
-import { Billing } from "../billing";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, type ComponentType } from "react";
+import { MOVED } from "../nav";
+import { Activity } from "../activity";
 import { Books } from "../books";
 import { Branding } from "../branding";
 import { Company } from "../company";
-import { EInvoice } from "../einvoice";
 import { Godowns } from "../godowns";
 import { ImportBackup } from "../import-backup";
+import { Modules } from "../modules";
 import { Numbering } from "../numbering";
-import { Printers } from "../printers";
 import { Roles } from "../roles";
 import { Taxes } from "../taxes";
 import { Terms } from "../terms";
@@ -19,12 +19,16 @@ import { Users } from "../users";
 import { WhatsApp } from "../whatsapp";
 
 const PAGES: Record<string, ComponentType> = {
-  company: Company, books: Books, branding: Branding, numbering: Numbering, godowns: Godowns, attributes: Attributes, units: Units, taxes: Taxes, terms: Terms,
-  users: Users, roles: Roles, einvoice: EInvoice, whatsapp: WhatsApp, printers: Printers, import: ImportBackup, billing: Billing,
+  company: Company, books: Books, branding: Branding, numbering: Numbering, godowns: Godowns, units: Units, taxes: Taxes, terms: Terms,
+  users: Users, modules: Modules, roles: Roles, whatsapp: WhatsApp, import: ImportBackup, activity: Activity,
 };
 
 export default function Section() {
   const { section } = useParams<{ section: string }>();
-  const Page = PAGES[section];
-  return Page ? <Page /> : <p className="muted">Unknown section.</p>;
+  const r = useRouter();
+  const Page = PAGES[section], moved = MOVED[section];
+  useEffect(() => { if (!Page && moved) r.replace(moved); }, [Page, moved, r]);
+  if (Page) return <Page />;
+  if (moved) return <p className="muted">Opening...</p>;
+  return <div><h2 style={{ margin: "0 0 6px" }}>Page not found</h2><p className="muted">There is no settings page called &quot;{section}&quot;.</p><Link href="/app/settings">Back to Settings</Link></div>;
 }

@@ -1,0 +1,65 @@
+import { useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import type { EmployeeList, WorkCenterRow } from "@dhagabook/shared";
+import { api } from "../../lib/client";
+import { friendlyError } from "../../lib/errors";
+import { useLoad } from "../../lib/hooks";
+import { Select, DateField } from "../../lib/ui-forms";
+import { blankEmployee, employeeBody, formFromEmployee, WEEKDAYS, type EmployeeForm } from "../../lib/staff-logic";
+import { Async, Button, Card, Field, Note, Screen } from "../../lib/ui";
+
+/** Add an employee, or edit one (`?id=`). Same fields as the web form. */
+export default function EmployeeFormScreen() {
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const list = useLoad(() => (id ? api.get<EmployeeList>("/employees") : Promise.resolve(null)), [id]);
+  return (
+    <Screen title={id ? "Edit employee" : "Add employee"} back={id ? `/staff/${id}` : "/staff"} bar={false}>
+      {id ? <Async load={list}>{(l) => { const row = l?.rows.find((r) => r.id === id); return row ? <Form id={id} start={formFromEmployee(row)} /> : <Note bad>Employee not found.</Note>; }}</Async> : <Form start={blankEmployee} />}
+    </Screen>
+  );
+}
+
+function Form({ id, start }: { id?: string; start: EmployeeForm }) {
+  const [f, setF] = useState(start);
+  const [busy, setBusy] = useState(false);
+  const sections = useLoad(() => api.get<WorkCenterRow[]>("/work-centers").catch(() => [] as WorkCenterRow[]));
+  const choices = (sections.data ?? []).filter((c) => !c.archived || c.id === start.workCenterId);
+  const [error, setError] = useState("");
+  const set = (p: Partial<EmployeeForm>) => setF({ ...f, ...p });
+  async function save() {
+    const r = employeeBody(f, !id);
+    if ("error" in r) return setError(r.error);
+    setBusy(true); setError("");
+    try {
+      if (id) { await api.patch(`/employees/${id}`, r.body); router.replace(`/staff/${id}`); }
+      else {
+        const made = await api.post<{ id?: string }>("/employees", r.body);
+        if (f.pin && made?.id) await api.put(`/employees/${made.id}/pin`, { pin: f.pin });
+        router.replace(made?.id ? `/staff/${made.id}` : "/staff");
+      }
+    } catch (x) { setError(friendlyError(x)); } finally { setBusy(false); }
+  }
+  return (
+    <>
+      <Card title="Person">
+        <Field label="Name" value={f.name} onChangeText={(name) => set({ name })} autoCapitalize="words" maxLength={120} autoFocus={!id} />
+        <Field label="Role" value={f.role} onChangeText={(role) => set({ role })} placeholder="Salesman" autoCapitalize="words" maxLength={60} />
+        <Field label="Place" value={f.place} onChangeText={(place) => set({ place })} placeholder="Shop, Surat godown" autoCapitalize="words" maxLength={80} />
+        {choices.length ? <><Select label="Works in (section)" value={f.workCenterId} onChange={(workCenterId) => set({ workCenterId })} allowEmpty emptyLabel="Not in a section" placeholder="Not in a section" options={choices.map((c) => ({ value: c.id, label: c.name }))} />
+        <Note>When they log in they see only the work of this section.</Note></> : null}
+        <Field label="Phone" value={f.phone} onChangeText={(phone) => set({ phone })} keyboardType="phone-pad" maxLength={20} />
+        {!id ? <Field label="PIN for punching in (4 to 6 digits)" value={f.pin} onChangeText={(pin) => set({ pin: pin.replace(/\D/g, "") })} keyboardType="number-pad" maxLength={6} /> : null}
+        <DateField label="Joined" value={f.joinedOn} onChange={(joinedOn) => set({ joinedOn })} quick={[0]} optional />
+      </Card>
+      <Card title="Salary and shift">
+        <Field label="Salary per month" value={f.basic} onChangeText={(basic) => set({ basic })} keyboardType="decimal-pad" />
+        <Field label="Advance to cut" value={f.advance} onChangeText={(advance) => set({ advance })} keyboardType="decimal-pad" />
+        <Select label="Weekly off (a paid day off every week)" value={f.weeklyOff} onChange={(weeklyOff) => set({ weeklyOff })} allowEmpty emptyLabel="None" placeholder="None" options={WEEKDAYS.map((d, i) => ({ value: String(i), label: d }))} />
+        <Field label="Daily hours (shift length, for example 9)" value={f.shiftHours} onChangeText={(shiftHours) => set({ shiftHours })} keyboardType="decimal-pad" />
+        <Field label="Fixed break (minutes, taken off automatically)" value={f.breakMin} onChangeText={(breakMin) => set({ breakMin })} keyboardType="number-pad" />
+      </Card>
+      {error ? <Note bad>{error}</Note> : null}
+      <Button label={id ? "Save changes" : "Save employee"} onPress={() => void save()} busy={busy} />
+    </>
+  );
+}

@@ -2,9 +2,9 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { templateNeedsInput, templateVarCount, type WhatsappChatMessage, type WhatsappConversation, type WhatsappTemplate, type WhatsappThread } from "@dhagabook/shared";
+import { isMetaSample, templateNeedsInput, templateVarCount, type WhatsappChatMessage, type WhatsappConversation, type WhatsappTemplate, type WhatsappThread } from "@dhagabook/shared";
 import { whatsapp } from "../../../lib/api";
-import { Btn, Chip, Empty, Ico, LinkBtn, PageHead, SkelBlock } from "../../../components/ds";
+import { Btn, Chip, Empty, Ico, PageHead, SkelBlock } from "../../../components/ds";
 import { Ticks } from "../../../components/wa-bits";
 import { TemplatePreview } from "../../../components/wa-preview";
 import { useSession } from "../../session";
@@ -32,7 +32,7 @@ function TemplateSender({ tid, peer, onSent, name }: { tid: string; peer: string
   const [vars, setVars] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  useEffect(() => { void whatsapp.templates(tid).then((l) => { const a = l.filter((x) => x.status === "approved" && !x.unsupported && !templateNeedsInput(x)); setList(a); }, () => setList([])); }, [tid]);
+  useEffect(() => { void whatsapp.templates(tid).then((l) => { const a = l.filter((x) => !isMetaSample(x.name) && x.status === "approved" && !x.unsupported && !templateNeedsInput(x)); setList(a); }, () => setList([])); }, [tid]);
   const t = list?.find((x) => x.id === id);
   const n = t ? templateVarCount(t.body) : 0;
   function pick(v: string) { setId(v); const x = list?.find((q) => q.id === v); setVars(x ? Array.from({ length: templateVarCount(x.body) }, (_, i) => (i === 0 && name ? name : "")) : []); setErr(""); }
@@ -79,7 +79,7 @@ function Chat({ peer, tid }: { peer: string; tid: string }) {
         <b>{t.partyName ?? `+${t.peer}`}</b>
         <small className="muted"> +{t.peer}</small>
         {t.partyId && <Link href={`/app/parties/${t.partyId}`} className="ch-link">Open customer</Link>}
-        <Link href={`/app/whatsapp/share?peer=${t.peer}`} className="ch-link">Share designs</Link>
+        <Link href={`/app/whatsapp/share?peer=${t.peer}`} className="ch-link">Send designs</Link>
         {t.optedOut && <Chip tone="grey">Opted out</Chip>}
       </header>
       <div className="ch-msgs" role="log" aria-label="Messages">
@@ -120,7 +120,7 @@ function Inbox() {
   useEffect(() => { const h = setInterval(() => void load(), 20000); return () => clearInterval(h); }, [load]);
   return (
     <>
-      <PageHead title="Chats" sub="Customer messages and your replies"><LinkBtn kind="secondary" href="/app/whatsapp/share">Share designs</LinkBtn><LinkBtn kind="secondary" href="/app/whatsapp/templates">Templates</LinkBtn><LinkBtn kind="secondary" href="/app/whatsapp">Overview</LinkBtn></PageHead>
+      <PageHead title="Chats" sub="Customer messages and your replies" more={[{ label: "Messages that failed", href: "/app/whatsapp/messages?tab=failed", keep: true }, { label: "All sent messages", href: "/app/whatsapp/messages", keep: true }]} />
       <div className={`ch-wrap${peer ? " open" : ""}`}>
         <aside className="ch-list" aria-label="Conversations">
           <input className="ch-search" type="search" placeholder="Search customer or number" aria-label="Search chats" value={q} onChange={(e) => setQ(e.target.value)} />

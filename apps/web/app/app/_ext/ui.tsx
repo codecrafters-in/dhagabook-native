@@ -3,12 +3,14 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { ApiError } from "../../lib/api";
 import { downloadCsv } from "../../lib/csv";
 import { todayIso } from "../../lib/dates";
-import { Btn, Ico, Input, Sel, menuPlace, usePop } from "../../components/ds";
+import { Btn, Ico, Input, menuPlace, registerPageExport, usePop } from "../../components/ds";
+import { Pick } from "../../components/acct-ui";
 
-export const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+export const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-export const dm = (iso: string | null | undefined) => (iso ? `${iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]}` : "");
+/** Day and month; the year is added when it is not this year, so an old date is never mistaken for a coming one. */
+export const dm = (iso: string | null | undefined) => (iso ? `${iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]}${iso.slice(0, 4) !== todayIso().slice(0, 4) ? ` ${iso.slice(0, 4)}` : ""}` : "");
 export const dmy = (iso: string) => `${iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
 export const monthName = (m: string) => `${FULL[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
 export const monthOpts = (n = 12) => { const d = new Date(); return Array.from({ length: n }, (_, i) => { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth() - i, 1)); const v = x.toISOString().slice(0, 7); return { v, label: monthName(v) }; }); };
@@ -30,20 +32,14 @@ export function FSel({ label, value, onChange, options }: { label: string; value
   return <span className="xt-fsel"><select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>{options.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}</select><Ico n="chevron" size={16} /></span>;
 }
 
-/** A filter bar. On a phone only the search box shows; everything else sits behind one "Filters" button that counts the filters that are on. */
-export function XtBar({ active = 0, children }: { active?: number; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className={`xt-bar${open ? " fopen" : ""}`}>
-      <button type="button" className="tbtn fil-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Filters{active ? ` (${active})` : ""}{open ? " ▴" : " ▾"}</button>
-      {children}
-    </div>
-  );
-}
 
 /** Export and print buttons on the right of a filter bar. */
-export function ExportPrint({ onExport }: { onExport?: () => void }) {
-  return <div className="rt"><Btn kind="secondary" icon="download" onClick={onExport} disabled={!onExport}>Export</Btn><button type="button" className="iconbtn" aria-label="Print" style={{ border: "1px solid var(--ctl)", background: "#fff" }} onClick={() => window.print()}><Ico n="print" size={18} /></button></div>;
+export function ExportPrint({ onExport, local }: { onExport?: () => void; local?: boolean }) {
+  // On phones the page's More menu carries these two actions; the buttons here are for desktop.
+  const ref = useRef<{ fn?: () => void }>({});
+  ref.current.fn = onExport;
+  useEffect(() => { if (local) return; registerPageExport(ref.current); return () => registerPageExport(null); }, [local]);
+  return <div className={local ? "rt" : "rt ep"}><Btn kind="secondary" icon="download" onClick={onExport} disabled={!onExport}>Export</Btn><button type="button" className="iconbtn" aria-label="Print" style={{ border: "1px solid var(--ctl)", background: "#fff" }} onClick={() => window.print()}><Ico n="print" size={18} /></button></div>;
 }
 export const exportRows = (name: string, head: string[], rows: (string | number)[][]) => downloadCsv(name, [head, ...rows]);
 
@@ -75,7 +71,8 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLElement>("input,select,textarea,button:not([aria-label=Close])")?.focus();
+    // On a phone the first field would open the keyboard over the form, so focus only where there is room for a keyboard beside it.
+    if (window.matchMedia?.("(min-width: 701px)").matches) ref.current?.querySelector<HTMLElement>("input,select,textarea,button:not([aria-label=Close])")?.focus();
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("keydown", esc); prev?.focus(); };
@@ -111,13 +108,7 @@ export function MonthPick({ value, onChange }: { value: string; onChange: (v: st
   return <FSel label="Month" value={value} onChange={onChange} options={monthOpts(24).map((m) => ({ v: m.v, label: m.label }))} />;
 }
 
-import type { PartyListItem } from "@dhagabook/shared";
-import { parties, settings, stock } from "../../lib/api";
-export function usePartyOptions(tid: string, kind: string) {
-  const [list, setList] = useState<PartyListItem[]>([]);
-  useEffect(() => { void parties.search(tid, "", kind).then(setList).catch(() => undefined); }, [tid, kind]);
-  return list;
-}
+import { settings, stock } from "../../lib/api";
 
 /** 95 -> "1h 35m", 0 -> "0m" */
 export const hrs = (min: number) => (min >= 60 ? `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, "0")}m` : `${min}m`);
@@ -130,23 +121,13 @@ export function useGodowns(tid: string) {
 }
 
 /** Search the catalogue and pick one item (a size and colour of a product). `current` is the label to show for an already chosen id. */
-export function VariantPick({ tid, label, value, current, onChange }: { tid: string; label: string; value: string; current?: string; onChange: (id: string, label: string) => void }) {
-  const [q, setQ] = useState(""), [hits, setHits] = useState<{ variantId: string; label: string }[]>([]);
-  useEffect(() => {
-    if (q.trim().length < 2) { setHits([]); return; }
-    const ac = new AbortController();
-    const t = setTimeout(() => { void stock.variants(tid, q.trim(), undefined, ac.signal).then(setHits, () => undefined); }, 250);
-    return () => { clearTimeout(t); ac.abort(); };
-  }, [q, tid]);
+export function VariantPick({ tid, label, value, current, onChange, required }: { tid: string; label: string; value: string; current?: string; onChange: (id: string, label: string, unit?: string) => void; required?: boolean }) {
+  type Hit = { variantId: string; label: string; unit?: string };
+  // One search box: type a design, colour or size and pick from the list. A chosen item can be taken off again unless one is required.
   return (
-    <div className="stack" style={{ gap: 6 }}>
-      <Input label={`${label} (search)`} value={q} placeholder={value ? `Now: ${current ?? "chosen"}` : "Type a design or size"} onChange={(e) => setQ(e.target.value)} />
-      <Sel label={label} value={value} onChange={(e) => onChange(e.target.value, hits.find((h) => h.variantId === e.target.value)?.label ?? "")}>
-        <option value="">None (not linked to stock)</option>
-        {value && !hits.some((h) => h.variantId === value) && <option value={value}>{current || "Chosen item"}</option>}
-        {hits.map((h) => <option key={h.variantId} value={h.variantId}>{h.label}</option>)}
-      </Sel>
-    </div>
+    <Pick<Hit> key={value || "none"} label={label} value={value ? current ?? "" : ""} placeholder="Type a design, colour or size" load={(t, sig) => stock.variants(tid, t.trim(), undefined, sig)} text={(h) => h.label}
+      onPick={(h) => onChange(h.variantId, h.label, h.unit)}
+      hint={value && !required ? <button type="button" className="lnk" onClick={() => onChange("", "")}>Remove the link to stock</button> : value ? "Linked to your stock" : undefined} />
   );
 }
 

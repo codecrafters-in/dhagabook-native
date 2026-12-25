@@ -18,12 +18,12 @@ export default function Quotations() {
   const [tick, setTick] = useState(0);
   const [err, setErr] = useState<string>();
   const cfg: ListCfg = {
-    kind: "quotation", title: "Quotations", sub: "Send a price, turn it into an order in one tap", searchPh: "Search quotation or customer", empty: "No quotations yet. Use New quotation to send a price.",
+    kind: "quotation", title: "Quotations", sub: "Send a price, turn it into an order in one tap", searchPh: "Search quotation or customer", empty: "No quotations here yet.",
     newLabel: "New quotation", newHref: "/app/quotations/new", canCreate: s.can("sales", "create"), who: "customer", agents: true,
     tabs: [{ id: "all", label: "All" }, { id: "open", label: "Open", f: { state: "open" } }, { id: "won", label: "Won", f: { state: "won" } }, { id: "expired", label: "Expired", f: { state: "expired" } }],
     head: [{ label: "Quote" }, { label: "Date" }, { label: "Customer" }, { label: "Valid till" }, { label: "Amount", right: true }, { label: "Status" }],
     csv: ["Quote", "Date", "Customer", "Valid till", "Amount", "Status"], csvRow: (d) => [d.number, d.date, d.partyName, d.validTill ?? "", d.total, quoteState(d)[1]],
-    cells: (d) => { const [t, l] = quoteState(d); return <><td><Link className="num" href={`/app/quotations/${d.id}`}>{d.number}</Link></td><td>{fmtDay(d.date)}</td><td>{d.partyName}</td><td>{fmtDay(d.validTill)}</td><td className="r">{rs(d.total)}</td><td><span className={`pill ${t}`}>{l}</span></td></>; },
+    cells: (d) => { const [t, l] = quoteState(d); return <><td><Link className="num" href={`/app/quotations/${d.id}`}>{d.number}</Link></td><td>{fmtDay(d.date)}</td><td><Link href={`/app/parties/${d.partyId}`}>{d.partyName}</Link></td><td>{fmtDay(d.validTill)}</td><td className="r">{rs(d.total)}</td><td><span className={`pill ${t}`}>{l}</span></td></>; },
     kpis: err ? <p className="err" role="alert">{err}</p> : undefined,
   };
   return (
@@ -32,7 +32,7 @@ export default function Quotations() {
         const open = d.status === "draft";
         return <RowMenu items={[{ label: "View quotation", href: `/app/quotations/${d.id}` }, open && s.can("sales", "edit") && { label: "Edit", href: `/app/quotations/new?edit=${d.id}` },
           open && s.can("sales", "create") && { label: "Convert to order", onClick: () => void sales.convert(s.team.id, d.id, {}, crypto.randomUUID()).then(() => setTick((t) => t + 1), (e) => setErr(e instanceof ApiError ? e.message : "Could not convert.")) },
-          { label: "Print", href: `/app/quotations/${d.id}?print=1` }, "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Delete quotation", danger: true, onClick: () => setCancel(d) }]} />;
+          open && s.can("sales", "create") && { label: "Make invoice", href: `/app/quotations/${d.id}` }, s.can("sales", "create") && { label: "Duplicate", href: `/app/quotations/new?from=${d.id}` }, d.status !== "cancelled" && { label: "Share", href: `/app/quotations/${d.id}?share=1` }, { label: "Print", href: `/app/quotations/${d.id}?print=1` }, "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Delete quotation", danger: true, onClick: () => setCancel(d) }]} />;
       }} />
       {cancel && <CancelDialog doc={cancel} label="quotation" onClose={() => setCancel(null)} onDone={() => setTick((t) => t + 1)} />}
     </>

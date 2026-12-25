@@ -17,10 +17,14 @@ test("phone: filters sit behind one button, the row is two lines, the + opens th
   await boot(page);
   await page.goto("/app/payments");
   await expect(page.getByRole("cell", { name: /RCT-0191/ }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Export" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "All modes" })).toBeHidden();
   await page.getByRole("button", { name: /^Filters/ }).click();
-  await expect(page.getByRole("button", { name: "Export" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "All modes" })).toBeVisible();
   await page.getByRole("button", { name: /^Filters/ }).click();
+  await expect(page.getByRole("button", { name: "All modes" })).toBeHidden();
+  await page.getByRole("button", { name: "More actions" }).click(); // Export lives in the page's More menu
+  await expect(page.getByRole("menuitem", { name: "Export to CSV" })).toBeVisible();
+  await page.keyboard.press("Escape");
   const row = await page.locator("tbody tr").first().boundingBox();
   expect(row!.height).toBeLessThan(90);
   await page.getByRole("button", { name: "Receive payment" }).click();

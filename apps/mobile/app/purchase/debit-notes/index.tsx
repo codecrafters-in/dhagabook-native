@@ -1,0 +1,35 @@
+import { useState } from "react";
+import type { SalesDocPage } from "@dhagabook/shared";
+import { api } from "../../../lib/client";
+import { useDebounced, usePages } from "../../../lib/hooks";
+import { PAGE } from "../../../lib/pages";
+import { rupees, shortDate } from "../../../lib/format";
+import { ListScreen } from "../../../lib/list";
+import { BuyTabs } from "../../../lib/purchase-bits";
+import { DocRow } from "../../../lib/ui-sales";
+import { go } from "../../../lib/ui";
+
+type Status = "all" | "active" | "cancelled";
+type Sort = "new" | "old" | "high" | "low";
+const SORTS: [Sort, string][] = [["new", "Newest"], ["old", "Oldest"], ["high", "Highest amount"], ["low", "Lowest amount"]];
+
+/** Debit notes: goods returned to a vendor or a claim against a bill. */
+export default function DebitNotes() {
+  const [q, setQ] = useState("");
+  const [st, setSt] = useState<Status>("all");
+  const [sort, setSort] = useState<Sort>("new");
+  const dq = useDebounced(q);
+  const list = usePages((page) => api.get<SalesDocPage>("/purchase/docs", { kind: "debit_note", q: dq, status: st === "all" ? undefined : st, page, limit: PAGE, sort }), [dq, st, sort]);
+  return (
+    <ListScreen title="Purchase" add={{ label: "New debit note", href: "/purchase/debit-notes/new" }} load={list} pages={list.pages} noun={["debit note", "debit notes"]} tabs={<BuyTabs current="debit" />}
+      search={{ value: q, onChange: setQ, placeholder: "Search note, bill or vendor" }}
+      chips={{ value: st, onChange: setSt, items: [{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "cancelled", label: "Cancelled" }] }}
+      sort={{ value: sort, onChange: setSort, items: SORTS }}
+      empty={{ narrowed: !!dq || st !== "all", title: "No debit notes yet", hint: "Return goods or claim from a vendor against a bill." }}>
+      {list.data?.items.map((d) => (
+        <DocRow key={d.id} number={d.number} party={d.partyName} amount={rupees(d.total)} badge={d.status === "cancelled" ? "Cancelled" : undefined}
+          sub={[shortDate(d.date), d.against ? `against ${d.against}` : "", d.note].filter(Boolean).join(" · ")} onPress={() => go(`/purchase/debit-notes/${d.id}`)} />
+      ))}
+    </ListScreen>
+  );
+}

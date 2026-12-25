@@ -60,8 +60,35 @@ export class AuthService {
   logout(sid: string) {
     return this.db.system(async () => void (await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL", [sid])));
   }
+  /** The person changes their own password: the old one must be right; every other device is signed out, this one stays. */
+  async changePassword(userId: string, sid: string, oldPassword: string, newPassword: string): Promise<void> {
+    const hash = await hashPassword(newPassword);
+    const ok = await this.db.system(async () => {
+      const u = await this.db.one<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = $1", [userId]);
+      if (!u || !(await verifyPassword(u.password_hash, oldPassword))) return false;
+      await this.db.q("UPDATE users SET password_hash = $2 WHERE id = $1", [userId, hash]);
+      await this.db.q("UPDATE refresh_sessions SET revoked_at = now() - interval '1 day' WHERE user_id = $1 AND family_id <> $2 AND revoked_at IS NULL", [userId, sid]);
+      return true;
+    });
+    if (!ok) throw new UnauthorizedException("Your current password is not right");
+  }
+  async profile(userId: string): Promise<{ name: string; phone: string; language: string; avatar: string | null }> {
+    return this.db.system(async () => (await this.db.q<{ name: string; phone: string; language: string; avatar: string | null }>("SELECT name, phone, language, avatar FROM users WHERE id = $1", [userId]))[0] ?? { name: "", phone: "", language: "en", avatar: null });
+  }
+  /** Only the fields sent change; avatar null removes the photo. */
+  updateProfile(userId: string, p: { name?: string; phone?: string; language?: string; avatar?: string | null }) {
+    const setAvatar = p.avatar !== undefined;
+    return this.db.system(async () => void (await this.db.q(
+      "UPDATE users SET name = COALESCE($2, name), phone = COALESCE($3, phone), language = COALESCE($4, language), avatar = CASE WHEN $5::boolean THEN $6::text ELSE avatar END WHERE id = $1",
+      [userId, p.name ?? null, p.phone ?? null, p.language ?? null, setAvatar, p.avatar ?? null])));
+  }
   logoutAll(userId: string) {
-    return this.db.system(async () => void (await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL", [userId])));
+    // Back-dated so the two-tab grace in refresh() never revives a device that was signed out on purpose.
+    return this.db.system(async () => void (await this.db.q("UPDATE refresh_sessions SET revoked_at = now() - interval '1 day' WHERE user_id = $1 AND revoked_at IS NULL", [userId])));
+  }
+  /** Signs one device out (only the user's own sessions). */
+  revokeSession(userId: string, familyId: string) {
+    return this.db.system(async () => void (await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE user_id = $1 AND family_id = $2 AND revoked_at IS NULL", [userId, familyId])));
   }
   sessions(userId: string, currentSid: string): Promise<SessionInfo[]> {
     return this.db.system(async () => {
@@ -96,22 +123,23 @@ export class AuthService {
     });
   }
 
-  async login(email: string, password: string, device?: string): Promise<TokenPair> {
-    // Failure counters must persist even though we then throw, so the check and the update commit separately.
+  /**
+   * Failed sign-ins are counted per (email, IP) in the shared rate_hits table, so a person who guesses another
+   * user's email from a different network cannot lock the real owner out, and the counter holds across server instances.
+   */
+  async login(email: string, password: string, device?: string, ip = ""): Promise<TokenPair> {
     const user = await this.db.system(() => this.db.one<UserRow>("SELECT * FROM users WHERE lower(email) = $1", [email]));
     const hash = user?.password_hash ?? (await DUMMY_HASH_PROMISE);
-    if (user?.locked_until && user.locked_until > new Date()) throw new HttpException("Account locked. Try again later.", HttpStatus.TOO_MANY_REQUESTS);
+    const key = `login:${email.toLowerCase()}|${ip}`;
+    const bucket = Math.floor(Date.now() / (LOCK_MINUTES * 60_000));
+    const fails = async () => (await this.db.pool.query<{ n: number }>("SELECT coalesce(sum(n), 0)::int AS n FROM rate_hits WHERE key = $1 AND bucket = $2", [key, bucket])).rows[0]?.n ?? 0;
+    if ((await fails()) >= MAX_FAILED_LOGINS) throw new HttpException("Too many failed sign-ins from this network. Try again later.", HttpStatus.TOO_MANY_REQUESTS);
     const ok = await verifyPassword(hash, password);
     if (!user || !ok) {
-      if (user) {
-        await this.db.system(() => this.db.q(
-          `UPDATE users SET
-             locked_until = CASE WHEN failed_logins + 1 >= $2 THEN now() + make_interval(mins => $3) ELSE locked_until END,
-             failed_logins = CASE WHEN failed_logins + 1 >= $2 THEN 0 ELSE failed_logins + 1 END
-           WHERE id = $1`, [user.id, MAX_FAILED_LOGINS, LOCK_MINUTES]));
-      }
+      await this.db.pool.query("INSERT INTO rate_hits (key, bucket, n) VALUES ($1, $2, 1) ON CONFLICT (key, bucket) DO UPDATE SET n = rate_hits.n + 1", [key, bucket]);
       throw new UnauthorizedException("Wrong email or password");
     }
+    await this.db.pool.query("DELETE FROM rate_hits WHERE key = $1", [key]);
     return this.db.system(async () => {
       await this.db.q("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1", [user.id]);
       return this.issue(user.id, { device });

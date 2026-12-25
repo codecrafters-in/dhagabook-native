@@ -1,0 +1,42 @@
+import { useState } from "react";
+import { useLocalSearchParams } from "expo-router";
+import type { DocSummary, SalesDocPage } from "@dhagabook/shared";
+import { api } from "../../lib/client";
+import { useDebounced, useLoad, usePages } from "../../lib/hooks";
+import { PAGE } from "../../lib/pages";
+import { rupees } from "../../lib/format";
+import { FilterSheet, ListScreen, Stats } from "../../lib/list";
+import { BillRow, BuyTabs, DateFilter, dateTags } from "../../lib/purchase-bits";
+import { t } from "../../lib/ui";
+
+type Status = "all" | "draft" | "unpaid" | "overdue" | "part" | "paid" | "cancelled";
+type Sort = "new" | "old" | "high" | "due";
+const FILTER: Record<Status, Record<string, string>> = { all: {}, draft: { status: "draft" }, unpaid: { pay: "unpaid" }, overdue: { pay: "overdue" }, part: { pay: "part" }, paid: { pay: "paid" }, cancelled: { status: "cancelled" } };
+const SORTS: [Sort, string][] = [["new", "Newest"], ["old", "Oldest"], ["high", "Highest amount"], ["due", "Due date"]];
+const NOUN = ["bill", "bills"] as const;
+
+/** Vendor bills: what you bought and still owe. Search, status chips, sort, date filter, pay in one tap. */
+export default function Purchases() {
+  const { f: start } = useLocalSearchParams<{ f?: string }>();
+  const [f, setF] = useState<Status>(start && start in FILTER ? (start as Status) : "all");
+  const [sort, setSort] = useState<Sort>("new");
+  const [q, setQ] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [sheet, setSheet] = useState(false);
+  const dq = useDebounced(q);
+  const list = usePages((page) => api.get<SalesDocPage>("/purchase/docs", { kind: "bill", q: dq, from, to, page, limit: PAGE, sort, ...FILTER[f] }), [f, dq, from, to, sort]);
+  const sum = useLoad(() => api.get<DocSummary>("/purchase/summary").catch(() => null), []);
+  const dates = { from, to, setFrom, setTo }, active = from || to ? 1 : 0;
+  return (
+    <ListScreen title="Purchase" add={{ label: "New vendor bill", href: "/purchase/new" }} load={list} pages={list.pages} noun={NOUN} tabs={<BuyTabs current="bill" />}
+      search={{ value: q, onChange: setQ, placeholder: "Search bill or vendor", onFilters: () => setSheet(true), active }}
+      chips={{ value: f, onChange: setF, items: [{ value: "all", label: "All" }, { value: "unpaid", label: "Due" }, { value: "overdue", label: "Overdue" }, { value: "part", label: "Part paid" }, { value: "paid", label: "Paid" }, { value: "draft", label: "Draft" }, { value: "cancelled", label: "Cancelled" }] }}
+      sort={f === "draft" ? undefined : { value: sort, onChange: setSort, items: SORTS }} tags={dateTags(dates)}
+      summary={sum.data ? <Stats items={[{ label: "You owe", value: rupees(sum.data.owed), tone: t.pay.text, note: `${sum.data.owedParties} vendor${sum.data.owedParties === 1 ? "" : "s"}` }, { label: "Due this week", value: rupees(sum.data.dueWeek), note: `${sum.data.dueWeekCount} bill${sum.data.dueWeekCount === 1 ? "" : "s"}` }]} /> : null}
+      empty={{ narrowed: !!(dq || active || f !== "all"), title: "No vendor bills yet", hint: "Record what you bought from a vendor when goods arrive." }}
+      sheets={<FilterSheet visible={sheet} onClose={() => setSheet(false)} active={active} onClear={() => { setFrom(""); setTo(""); }} pages={list.pages} busy={list.loading || !list.data} noun={NOUN}><DateFilter {...dates} /></FilterSheet>}>
+      {list.data?.items.map((d) => <BillRow key={d.id} d={d} />)}
+    </ListScreen>
+  );
+}

@@ -21,7 +21,7 @@ beforeAll(async () => {
   await call("POST", "/stock/adjust", { godownId: godown, lines: [{ variantId: v1, qty: 1000 }, { variantId: v2, qty: 1000 }] });
   const buyer = (await call("POST", "/parties", { name: "Mehta Fabrics", kinds: ["customer"], phone: "9100000001", gstin: gstin("27ABCDE1234F1Z"), stateCode: "27" })).body.id;
   const retail = (await call("POST", "/parties", { name: "Walk-in", kinds: ["customer"], phone: "9100000002" })).body.id;
-  vendorParty = (await call("POST", "/parties", { name: "Sahyog Dyeing", kinds: ["vendor", "transporter"], phone: "9100000003" })).body.id;
+  vendorParty = (await call("POST", "/parties", { name: "Sahyog Dyeing", kinds: ["vendor", "transporter"], phone: "9100000003", gstin: gstin("27AAACS1234A1Z") })).body.id;
   b2bDoc = (await call("POST", "/sales/invoices", { partyId: buyer, godownId: godown, lines: [{ variantId: v1, qty: 10, rate: 1000, taxPct: 12 }] })).body.id;
   b2cDoc = (await call("POST", "/sales/invoices", { partyId: retail, godownId: godown, chPercent: 40, lines: [{ variantId: v2, qty: 10, rate: 1000, taxPct: 5 }] })).body.id;
   await call("POST", "/purchase/bills", { partyId: vendorParty, godownId: godown, vendorBillNo: "V-1", lines: [{ variantId: v1, qty: 10, rate: 500, taxPct: 12 }] });
@@ -69,27 +69,44 @@ describe("GSTR-1, GSTR-3B and HSN summary from the GST book", () => {
     expect(bj).toMatchObject({ ret_period: month.slice(5) + month.slice(0, 4), sup_details: { osup_det: { txval: b.s31.a.taxable } }, itc_elg: { itc_net: { camt: b.s4.net.cgst } } });
     expect(bj.itc_elg.itc_avl.map((r: { ty: string }) => r.ty)).toEqual(["IMPG", "IMPS", "ISRC", "ISD", "OTH"]);
   });
-  it("another month is empty, a bad month is 404, and a team only sees its own books", async () => {
+  it("another month is empty, a bad month is 400, and a team only sees its own books", async () => {
     expect((await call<Gstr1>("GET", "/reports/gstr1?month=2020-01")).body.invoiceCount).toBe(0);
-    expect((await call("GET", "/reports/gstr1?month=2020-13")).status).toBe(404);
+    expect((await call("GET", "/reports/gstr1?month=2020-13")).status).toBe(400);
     expect((await call<Gstr1>("GET", `/reports/gstr1?month=${month}`, undefined, other)).body.invoiceCount).toBe(0);
   });
   it("staff cannot read GST reports", async () => { expect((await call("GET", `/reports/gstr1?month=${month}`, undefined, staff)).status).toBe(403); });
 });
 
-describe("e-Invoice and e-Way bill records (no GSP connected)", () => {
-  it("lists invoices of GSTIN customers as pending and queues a request without inventing an IRN", async () => {
+describe("e-Invoice, manual upload (no GSP connected)", () => {
+  const irn = "a".repeat(64);
+  it("lists invoices of GSTIN customers as pending; the JSON file is refused until the details are complete", async () => {
     const l = (await call<EInvoiceList>("GET", `/e-invoices?month=${month}`)).body;
     expect(l.gspConnected).toBe(false);
     expect(l.rows.map((r) => r.number)).toHaveLength(1);   // the walk-in has no GSTIN
     expect(l.rows[0]!.status).toBe("pending");
-    const q = await call("POST", "/e-invoices", { docIds: [b2bDoc] });
-    expect(q.body).toMatchObject({ queued: 1, gspConnected: false });
-    const after = (await call<EInvoiceList>("GET", `/e-invoices?month=${month}`)).body;
-    expect(after.rows[0]).toMatchObject({ status: "queued", irn: "" });
-    expect(after.doneThisMonth).toBe(0);
+    expect((await call("GET", `/e-invoices/json?ids=${b2bDoc}`)).status).toBe(400);   // company GSTIN / pincode / buyer pincode missing
+    expect((await call("GET", `/e-invoices/json?ids=${b2cDoc}`)).status).toBe(400);
+    expect((await call("GET", "/e-invoices/json")).status).toBe(400);
   });
-  it("refuses an invoice without a GSTIN buyer", async () => { expect((await call("POST", "/e-invoices", { docIds: [b2cDoc] })).status).toBe(400); });
+  it("Mark as generated stores the IRN the owner typed; a bad IRN, a walk-in and a second try are refused", async () => {
+    expect((await call("POST", `/e-invoices/${b2bDoc}/done`, { irn: "short", ackNo: "112", ackDate: "2026-12-01" })).status).toBe(400);
+    expect((await call("POST", `/e-invoices/${b2bDoc}/done`, { irn, ackNo: "12x", ackDate: "2026-12-01" })).status).toBe(400);
+    expect((await call("POST", `/e-invoices/${b2cDoc}/done`, { irn, ackNo: "112", ackDate: "2026-12-01" })).status).toBe(400);
+    expect((await call("POST", `/e-invoices/${b2bDoc}/done`, { irn, ackNo: "112233445566", ackDate: "2026-12-01" }, staff)).status).toBe(403);
+    expect((await call("POST", `/e-invoices/${b2bDoc}/done`, { irn, ackNo: "112233445566", ackDate: "2026-12-01" })).status).toBe(200);
+    const after = (await call<EInvoiceList>("GET", `/e-invoices?month=${month}`)).body;
+    expect(after.rows[0]).toMatchObject({ status: "done", irn, ackNo: "112233445566", ackDate: "2026-12-01" });
+    expect(after.doneThisMonth).toBe(1);
+    expect((await call("POST", `/e-invoices/${b2bDoc}/done`, { irn, ackNo: "1", ackDate: "2026-12-01" })).status).toBe(400);
+  });
+  it("an invoice with an IRN cannot be cancelled until the IRN is marked cancelled", async () => {
+    const chk = (await call("GET", `/sales/docs/${b2bDoc}/delete-check`)).body;
+    expect(chk.blockers.map((x: { text: string }) => x.text).join(" ")).toMatch(/IRN/);
+    expect((await call("POST", `/sales/docs/${b2bDoc}/cancel`, { reason: "Wrong rate" })).status).toBe(409);
+    expect((await call("POST", `/e-invoices/${b2bDoc}/cancel`, {})).status).toBe(200);
+    expect((await call("POST", `/e-invoices/${b2bDoc}/cancel`, {})).status).toBe(400);   // nothing left to cancel
+    expect((await call<EInvoiceList>("GET", `/e-invoices?month=${month}`)).body.rows[0]!.status).toBe("cancelled");
+  });
 });
 
 describe("production", () => {
@@ -137,10 +154,14 @@ describe("HR", () => {
     expect((await call<AttendanceGrid>("GET", `/attendance?month=${m}`)).body.employees.find((e) => e.name === "Ravi Patel")!.marks["25"]).toBeUndefined();
     const run = (await call<PayrollView>("POST", "/payroll/run", { month: m })).body;
     const a = run.rows.find((r) => r.name === "Anita Shah")!, r = run.rows.find((x) => x.name === "Ravi Patel")!;
-    expect(a).toMatchObject({ daysPaid: 26, netPay: 18000 });
+    expect(a).toMatchObject({ daysPaid: 26, daysInMonth: 30, netPay: 15600 }); // 26 of 30 days: absences are deducted, never a full month
     expect(r).toMatchObject({ daysPaid: 24, advance: 3000 });
-    expect(r.netPay).toBe(Math.round((14000 * 24 / 26 - 3000) * 100) / 100);
+    expect(r.netPay).toBe(Math.round((14000 * 24 / 30 - 3000) * 100) / 100);
     expect(run.advance).toBe(3000);
+    // an employee saved with no salary is named, not silently missing
+    const np = (await call("POST", "/employees", { name: "No Pay Yet", role: "Helper", basic: 0, advance: 0, joinedOn: "2021-04-01" })).body.id;
+    expect((await call<PayrollView>("GET", `/payroll?month=${m}`)).body.noSalary?.map((x) => x.name)).toContain("No Pay Yet");
+    await call("DELETE", `/employees/${np}`);
     expect(run.toPay).toBe(a.netPay + r.netPay);
     expect((await call("POST", "/payroll/run", { month: "2026-13" })).status).toBe(400);
   });
@@ -208,9 +229,9 @@ describe("HR flow: attendance, leave and payroll stay in step", () => {
     e1 = (await call("POST", "/employees", { name: "Flow Worker", basic: 26000, advance: 2000, joinedOn: "2025-01-01" })).body.id;
     e2 = (await call("POST", "/employees", { name: "Flow Helper", basic: 13000, advance: 0, joinedOn: "2025-01-01" })).body.id;
     for (let d = 1; d <= 20; d++) await call("PUT", "/attendance", { employeeId: e1, date: `${month}-${String(d).padStart(2, "0")}`, mark: "P" });
-    expect((await payroll()).rows.find((r) => r.name === "Flow Worker")).toMatchObject({ daysPaid: 20, netPay: 18000, paidOn: null });
+    expect((await payroll()).rows.find((r) => r.name === "Flow Worker")).toMatchObject({ daysPaid: 20, netPay: Math.round((26000 * 20 / 31 - 2000) * 100) / 100, paidOn: null });
     for (let d = 21; d <= 22; d++) await call("PUT", "/attendance", { employeeId: e1, date: `${month}-${d}`, mark: "P" });
-    expect((await payroll()).rows.find((r) => r.name === "Flow Worker")).toMatchObject({ daysPaid: 22, netPay: 20000 });
+    expect((await payroll()).rows.find((r) => r.name === "Flow Worker")).toMatchObject({ daysPaid: 22, netPay: Math.round((26000 * 22 / 31 - 2000) * 100) / 100 });
     // an approved leave over two present days turns them into L, and the pay drops by itself
     const l = await call("POST", "/leave-requests", { employeeId: e1, type: "unpaid", fromDate: `${month}-21`, toDate: `${month}-22` });
     expect((await call("POST", `/leave-requests/${l.body.id}/decision`, { status: "approved" })).status).toBe(200);
@@ -345,7 +366,7 @@ describe("Employee login: punch in, breaks, punch out", () => {
 describe("Shop attendance link: name + PIN + selfie, no account", () => {
   const selfie = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==";
   it("the owner makes a link and PINs; staff punch from it with a selfie; wrong PINs lock; a new link kills the old one", async () => {
-    const id = (await call("POST", "/employees", { name: "Link Lakhan", basic: 9000, joinedOn: "2026-01-01" })).body.id as string;
+    const id = (await call("POST", "/employees", { name: "Link Lakhan", phone: "9123400077", basic: 9000, joinedOn: "2026-01-01" })).body.id as string;
     expect((await call("PUT", `/employees/${id}/pin`, { pin: "12" })).status).toBe(400);
     expect((await call("PUT", `/employees/${id}/pin`, { pin: "4821" }, sales)).status).toBe(403);
     expect((await call("PUT", `/employees/${id}/pin`, { pin: "4821" })).status).toBe(204);
@@ -354,9 +375,11 @@ describe("Shop attendance link: name + PIN + selfie, no account", () => {
     expect((await call("GET", "/punch-link")).body.key).toBe(key);
 
     const page = (await api.call("GET", `/public/punch/${key}`)).body;
-    expect(page.employees.map((e: { name: string }) => e.name)).toContain("Link Lakhan");
-    expect(JSON.stringify(page)).not.toMatch(/basic|phone|hash/i);
-    expect(page.employees.find((e: { name: string }) => e.name === "Link Lakhan").needsPin).toBe(true);
+    // The page lists no staff: the person is found by phone number, and only then is the name shown.
+    expect(page).toEqual({ team: expect.any(String) });
+    expect(JSON.stringify(page)).not.toMatch(/Link Lakhan|basic|hash/i);
+    expect((await api.call("POST", `/public/punch/${key}/find`, { body: { phone: "9123400077" } })).body).toEqual({ id, name: "Link Lakhan" });
+    expect((await api.call("POST", `/public/punch/${key}/find`, { body: { phone: "9000000000" } })).status).toBe(400);
     expect((await api.call("GET", "/public/punch/not-a-real-key")).status).toBe(404);
 
     const go = (kind: string | undefined, pin = "4821", photo: string | null = selfie) => api.call("POST", `/public/punch/${key}`, { body: { employeeId: id, pin, kind, photo } });
@@ -371,9 +394,15 @@ describe("Shop attendance link: name + PIN + selfie, no account", () => {
     // owner sees it as a punch from the link, with the selfie, and payroll counts the day
     expect((await call<{ id: string; status: string; mark: string }[]>("GET", "/attendance/today")).body.find((r) => r.id === id)).toMatchObject({ status: "out", mark: "P" });
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-    const ph = (await call("GET", `/employees/${id}/punch-photos?day=${today}`)).body as { kind: string; photo: string | null }[];
+    const ph = (await call("GET", `/employees/${id}/punch-photos?day=${today}`)).body as { kind: string; photoId: string | null }[];
     expect(ph.map((p) => p.kind)).toEqual(["in", "break_start", "break_end", "out"]);
-    expect(ph.every((p) => p.photo?.startsWith("data:image/jpeg"))).toBe(true);
+    // photos are served by id as JPEG bytes, not inlined in the JSON
+    expect(ph.every((p) => !!p.photoId)).toBe(true);
+    const img = await api.app.inject({ method: "GET", url: `/teams/${o.teamId}/attendance/punch/${ph[0]!.photoId}/photo`, headers: { authorization: `Bearer ${o.token}` } });
+    expect(img.statusCode).toBe(200);
+    expect(img.headers["content-type"]).toMatch(/image\/jpeg/);
+    const board = JSON.stringify((await call("GET", "/attendance/today")).body);
+    expect(board).not.toMatch(/data:image/);
     expect((await call("GET", `/employees/${id}/punch-photos?day=${today}`, undefined, other)).status).toBeGreaterThanOrEqual(400);
 
     // five wrong PINs lock the person, even for the right PIN
@@ -384,11 +413,14 @@ describe("Shop attendance link: name + PIN + selfie, no account", () => {
     expect(locked.status).toBe(400);
     expect(JSON.stringify(locked.body)).toMatch(/Too many wrong PINs/);
 
-    // a PIN is optional: with none set, name + selfie are enough (the selfie is still required)
-    const id3 = (await call("POST", "/employees", { name: "Link NoPin", basic: 9000 })).body.id as string;
-    expect((await api.call("GET", `/public/punch/${key}`)).body.employees.find((e: { name: string }) => e.name === "Link NoPin").needsPin).toBe(false);
+    // a PIN is required: with none set, the link refuses the punch until the owner sets one
+    const id3 = (await call("POST", "/employees", { name: "Link NoPin", phone: "9123400078", basic: 9000 })).body.id as string;
+    expect((await api.call("POST", `/public/punch/${key}/find`, { body: { phone: "9123400078" } })).body).toEqual({ id: id3, name: "Link NoPin" });
     expect((await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id3, kind: "in" } })).status).toBe(400);
-    expect((await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id3, kind: "in", photo: selfie } })).body.status).toBe("working");
+    const noPin = await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id3, kind: "in", photo: selfie } });
+    expect(noPin.status).toBe(400); expect(JSON.stringify(noPin.body)).toMatch(/No PIN is set/);
+    await call("PUT", `/employees/${id3}/pin`, { pin: "3333" });
+    expect((await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id3, kind: "in", photo: selfie, pin: "3333" } })).body.status).toBe("working");
     expect((await call("GET", `/employees/${id3}/attendance-log?month=${today.slice(0, 7)}`)).body.rows[0]).toMatchObject({ mark: "P" });
     // someone who has a PIN cannot skip it
     expect((await api.call("POST", `/public/punch/${key}`, { body: { employeeId: id, kind: "in", photo: selfie } })).status).toBe(400);

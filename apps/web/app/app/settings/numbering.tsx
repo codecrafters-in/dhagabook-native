@@ -1,14 +1,14 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { NumberingSeries } from "@dhagabook/shared";
-import { Card, Chip, PageHead, Tbl, SkelBlock } from "../../components/ds";
+import { Card, Chip, PageHead, Tbl, ListSkel } from "../../components/ds";
 import { settings } from "../../lib/api";
 import { useSession } from "../session";
 import { sx } from "./api";
 import { errText, Toggle } from "./ui";
 
-const ORDER = ["invoice", "challan", "order", "purchase_order", "credit_note", "receipt"];
-const NAMES: Record<string, string> = { invoice: "Invoice", challan: "Challan", order: "Sales order", purchase_order: "Purchase order", credit_note: "Credit note", receipt: "Receipt" };
+const ORDER = ["quotation", "order", "invoice", "challan", "credit_note", "receipt", "purchase_order", "bill", "debit_note", "payment"];
+const NAMES: Record<string, string> = { quotation: "Quotation", invoice: "Quotes, orders and invoices", challan: "Challan", order: "Sales order", purchase_order: "Purchase order", credit_note: "Credit note", receipt: "Receipt", bill: "Vendor bill", debit_note: "Debit note", payment: "Payment made" };
 const prefixOf = (p: string) => p.split("{")[0] ?? "";
 
 function Row({ n, canEdit, onSave }: { n: NumberingSeries; canEdit: boolean; onSave: (id: string, b: { pattern?: string; resetFy?: boolean; next?: number }) => void }) {
@@ -32,27 +32,29 @@ function Row({ n, canEdit, onSave }: { n: NumberingSeries; canEdit: boolean; onS
 export function Numbering() {
   const s = useSession();
   const [list, setList] = useState<NumberingSeries[] | null>(null);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<string>(), [saved, setSaved] = useState(""), [gen, setGen] = useState(0);
   const canEdit = s.can("settings", "edit");
   const load = () => sx.numbering(s.team.id).then(setList);
   useEffect(() => { void load(); }, [s.team.id]);
   const save = async (id: string, b: { pattern?: string; resetFy?: boolean; next?: number }) => {
-    setError(undefined);
-    try { await settings.patchNumbering(s.team.id, id, b); } catch (e) { setError(errText(e)); }
+    setError(undefined); setSaved("");
+    try { await settings.patchNumbering(s.team.id, id, b); setSaved(b.pattern ? "Saved. New documents use the new prefix; numbers already issued are not changed. Keep one running series for GST." : "Saved."); } catch (e) { setError(errText(e)); setGen((g) => g + 1); } // remount rows so a refused value goes back to the stored one
     await load();
   };
-  const rows = (list ?? []).filter((n) => n.book === "gst" && ORDER.includes(n.docType)).sort((a, b) => ORDER.indexOf(a.docType) - ORDER.indexOf(b.docType));
+  // Quotes and orders share the invoice row: one prefix and one yearly restart for all three; each keeps its own count.
+  const rows = (list ?? []).filter((n) => n.book === "gst" && ORDER.includes(n.docType) && n.docType !== "quotation" && n.docType !== "order").sort((a, b) => ORDER.indexOf(a.docType) - ORDER.indexOf(b.docType));
   return (
     <>
-      <PageHead title="Numbering" sub="How invoice, challan and order numbers look" crumbs={[{ href: "/app/settings", label: "Settings" }]} />
+      <PageHead title="Numbering" sub="How the numbers on your quotations, bills, challans and payments look" crumbs={[{ href: "/app/settings", label: "Settings" }]} />
       {error && <p className="set-err" role="alert">{error}</p>}
+      {saved && !error && <p className="sub" role="status" style={{ margin: "0 0 8px" }}>{saved}</p>}
       <Card>
-        {!list ? <SkelBlock /> : (
+        {!list ? <ListSkel cols={[24,12,12,20,16]} rows={6} /> : (
           <Tbl head={[{ label: "Document" }, { label: "Prefix" }, { label: "Next number" }, { label: "Looks like" }, { label: "Restart each year" }]} min={620}>
-            {rows.map((n) => <Row key={n.id} n={n} canEdit={canEdit} onSave={(id, b) => void save(id, b)} />)}
+            {rows.map((n) => <Row key={`${n.id}:${gen}`} n={n} canEdit={canEdit} onSave={(id, b) => void save(id, b)} />)}
           </Tbl>
         )}
-        <p className="sub">GST law needs invoice numbers in a running sequence. Gaps are flagged for you.</p>
+        <p className="sub">Quotes and orders use the prefix and restart setting above, with their own counts. GST law needs invoice numbers in a running sequence. Gaps are flagged for you.</p>
       </Card>
     </>
   );

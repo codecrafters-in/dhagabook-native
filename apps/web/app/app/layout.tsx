@@ -8,16 +8,21 @@ import { useSubmit } from "../components/use-form";
 import { canDo, SessionCtx, type Session } from "./session";
 import { BottomNav, QuietSwitch, Sidebar, Topbar } from "../components/shell";
 import { PrintMeta } from "../components/print";
+import { Setup } from "../components/setup";
+import { useI18n, type Lang } from "../lib/i18n";
+import { noteVisit } from "../lib/nav-trail";
 
-type Raw = { userId: string; email: string; emailVerified: boolean; teamId: string | null; list: TeamSummary[] };
+type Raw = { userId: string; email: string; emailVerified: boolean; teamId: string | null; list: TeamSummary[]; language?: Lang; avatar?: string | null };
 
 
 export default function Shell({ children }: { children: ReactNode }) {
   const r = useRouter();
   const path = usePathname();
+  useEffect(() => { noteVisit(path); }, [path]);
   const [raw, setRaw] = useState<Raw | null>(null);
   const [name, setName] = useState("");
   const [menu, setMenu] = useState(false);
+  const { setLang } = useI18n();
 
   const load = useCallback(async () => {
     try {
@@ -29,21 +34,23 @@ export default function Shell({ children }: { children: ReactNode }) {
         const pick = list.find((t) => t.id === last) ?? list[0]!;
         try { await teams.switchTo(pick.id); me = await auth.me(); } catch { /* fall back to the chooser below */ }
       }
+      setLang(me.language ?? "en"); // the language saved on the account, on every device
       setRaw({ ...me, list });
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) { tokens.clear(); r.replace("/login"); }
     }
-  }, [r]);
+  }, [r, setLang]);
   useEffect(() => { if (!tokens.get()) r.replace("/login"); else void load(); }, [r, load]);
   // An employee login is for punching in and out only: everything else is out of reach, so send them to their own screen.
   const isEmployee = raw?.list.find((t) => t.id === raw.teamId)?.role === "employee";
   useEffect(() => { if (isEmployee && path !== "/app/my-attendance" && !path.startsWith("/app/profile")) r.replace("/app/my-attendance"); }, [isEmployee, path, r]);
 
-  const create = useSubmit(async () => { await teams.create(name); await load(); });
+  const create = useSubmit(async () => { await teams.create({ name }); await load(); });
 
   if (!raw) return <div className="main" aria-busy="true"><Skeleton w={180} h={28} /><div style={{ height: 16 }} /><Skeleton h={120} /></div>;
 
   const team = raw.list.find((t) => t.id === raw.teamId);
+  if (!team && raw.list.length === 0) return <Setup onDone={load} />;
   if (!team) {
     return (
       <AuthLayout title={raw.list.length ? "Choose a team" : "Create your team"} subtitle="Everything you add is shared with your team and hidden from everyone else.">
@@ -62,7 +69,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   }
 
   const can: Session["can"] = (m, a) => canDo(team.role, m, a);
-  const session: Session = { email: raw.email, emailVerified: raw.emailVerified, userId: raw.userId, team, teams: raw.list, reload: load, can };
+  const session: Session = { email: raw.email, emailVerified: raw.emailVerified, userId: raw.userId, team, teams: raw.list, reload: load, can, avatar: raw.avatar ?? null };
   const signOut = async () => { await auth.logOut(); r.replace("/login"); };
   return (
     <SessionCtx.Provider value={session}>

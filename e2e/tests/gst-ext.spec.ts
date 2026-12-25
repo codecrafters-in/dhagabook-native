@@ -1,5 +1,11 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { boot, clean } from "./ext-helpers";
+
+/** The app's own dropdown: a button named by its label ("Mode", or "Mode: Cash" with what is chosen) opens a list of options. */
+const choose = async (scope: Page | Locator, label: string, option: string | RegExp) => {
+  await scope.getByRole("button", { name: new RegExp(`^${label}(:|$)`) }).click();
+  await scope.getByRole("listbox", { name: label, exact: true }).getByRole("option", { name: option, exact: true }).click();
+};
 
 const g1 = { month: "2026-11", due: "2026-12-11", taxable: 548300, tax: 27415, igst: 19110, cgst: 4152.5, sgst: 4152.5, invoiceCount: 41,
   issues: [{ ref: "INV-0419", title: "INV-0419 has no HSN code on one item", hint: "Add an HSN code to Khadi Check" }],
@@ -22,7 +28,7 @@ test("GSTR-1 shows totals, fixes and tabs", async ({ page }) => {
 
 test("GSTR-3B and HSN summary render from the API", async ({ page }) => {
   await boot(page);
-  await page.route("**/teams/t1/reports/gstr3b*", (r) => r.fulfill({ json: { month: "2026-11", due: "2026-12-20", outward: { taxable: 16000, igst: 0, cgst: 750, sgst: 750 }, itc: { taxable: 5000, igst: 0, cgst: 300, sgst: 300 }, payable: { igst: 0, cgst: 450, sgst: 450, total: 900 } } }));
+  await page.route("**/teams/t1/reports/gstr3b*", (r) => r.fulfill({ json: { month: "2026-11", due: "2026-12-20", outward: { taxable: 16000, igst: 0, cgst: 750, sgst: 750 }, itc: { taxable: 5000, igst: 0, cgst: 300, sgst: 300 }, itcBlocked: { igst: 0, cgst: 0, sgst: 0, bills: 0, numbers: [] }, payable: { igst: 0, cgst: 450, sgst: 450, total: 900 } } }));
   await page.route("**/teams/t1/reports/hsn-summary*", (r) => r.fulfill({ json: { month: "2026-11", rows: [{ hsn: "6204", description: "Kurta", qty: 10, taxable: 10000, rate: 12, igst: 0, cgst: 600, sgst: 600 }], totals: { qty: 10, taxable: 10000, igst: 0, cgst: 600, sgst: 600 } } }));
   await page.goto("/app/gstr-3b");
   await expect(page.getByTestId("g3-pay")).toContainText("₹900");
@@ -35,20 +41,32 @@ test("GSTR-3B and HSN summary render from the API", async ({ page }) => {
   await clean(page);
 });
 
-test("e-Invoice: select two, the dialog says no GSP is connected and queues them", async ({ page }) => {
+test("e-Invoice: select two and download their JSON for the portal, then type back the IRN", async ({ page }) => {
   await boot(page);
-  await page.route("**/teams/t1/e-invoices?*", (r) => r.fulfill({ json: einv }));
-  let body = "";
-  await page.route("**/teams/t1/e-invoices", (r) => { body = r.request().postData() ?? ""; return r.fulfill({ json: { queued: 2, gspConnected: false } }); });
+  let asked = "", done: Record<string, unknown> | undefined;
+  const list = () => ({ ...einv, rows: einv.rows.map((r) => (r.docId === "d1" && done ? { ...r, status: "done", irn: done.irn, ackNo: done.ackNo } : r)), pending: done ? 1 : 2, doneThisMonth: done ? 1 : 0 });
+  await page.route("**/teams/t1/e-invoices?*", (r) => r.fulfill({ json: list() }));
+  await page.route("**/teams/t1/e-invoices/json?*", (r) => { asked = new URL(r.request().url()).searchParams.get("ids") ?? ""; return r.fulfill({ json: [{ Version: "1.1" }, { Version: "1.1" }] }); });
+  await page.route("**/teams/t1/e-invoices/d1/done", (r) => { done = r.request().postDataJSON(); return r.fulfill({ json: { ok: true } }); });
   await page.goto("/app/e-invoice");
   await expect(page.getByTestId("einv-pending")).toContainText("2");
-  await page.getByRole("checkbox", { name: "Select all" }).check();
-  await page.getByRole("button", { name: "Create for 2 selected" }).click();
-  const dlg = page.getByRole("dialog", { name: "Create e-invoice for 2 invoices" });
-  await expect(dlg.getByText(/No provider is connected/)).toBeVisible();
-  await dlg.getByRole("button", { name: "Save request" }).click();
-  await expect(dlg.getByText(/stay queued/)).toBeVisible();
-  expect(JSON.parse(body)).toEqual({ docIds: ["d1", "d2"] });
+  await expect(page.getByRole("note").filter({ hasText: "Not connected to the GST portal" })).toBeVisible();
+  for (const box of await page.getByRole("checkbox", { name: "Select row" }).all()) await box.check();
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download JSON for 2 selected" }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/^e-invoices-\d{4}-\d{2}\.json$/);
+  expect(asked).toBe("d1,d2");
+  await page.getByRole("button", { name: "Row actions" }).first().click();
+  await page.getByRole("menuitem", { name: "Mark as generated" }).click();
+  const dlg = page.getByRole("dialog", { name: "Mark INV-0451 as generated" });
+  await dlg.getByLabel("IRN").fill("abc");
+  await dlg.getByRole("button", { name: "Save" }).click();
+  await expect(dlg.getByText("The IRN has 64 letters and digits. Copy it from the portal.")).toBeVisible();
+  await dlg.getByLabel("IRN").fill("a1".repeat(32));
+  await dlg.getByLabel("Acknowledgement number").fill("112010036563310");
+  await dlg.getByRole("button", { name: "Save" }).click();
+  await expect(dlg).toHaveCount(0);
+  expect(done).toMatchObject({ irn: "a1".repeat(32), ackNo: "112010036563310" });
+  await expect(page.getByTestId("einv-pending")).toContainText("1");
   await clean(page);
 });
 
@@ -56,19 +74,20 @@ const today = new Date().toISOString().slice(0, 10);
 const party = { name: "Aura Textiles", gstin: "27AABCU9603R1Z5", address: "12 Ring Road", place: "Mumbai", pincode: "400003", state: "27" };
 const buyer = { name: "Mehta Fabrics", gstin: "27AAACL1234A1Z8", address: "5 Market Road", place: "Pune", pincode: "", state: "27" };
 const partA = { userGstin: party.gstin, supplyType: "O", subSupplyType: 1, subSupplyDesc: "", docType: "INV", docNo: "INV-0452", docDate: "07/12/2026", transType: 1, fromGstin: party.gstin, fromTrdName: "Aura Textiles", fromAddr1: "12 Ring Road", fromAddr2: "", fromPlace: "Mumbai", fromPincode: 400003, actFromStateCode: 27, fromStateCode: 27, toGstin: buyer.gstin, toTrdName: "Mehta Fabrics", toAddr1: "5 Market Road", toAddr2: "", toPlace: "Pune", toPincode: 411001, actToStateCode: 27, toStateCode: 27, totalValue: 10000, cgstValue: 600, sgstValue: 600, igstValue: 0, cessValue: 0, cessNonAdvolValue: 0, otherValue: 0, totInvValue: 11200, transMode: 1, transDistance: "0", itemList: [{ productName: "Khadi Check", productDesc: "KC-1", hsnCode: 5208, quantity: 10, qtyUnit: "MTR", taxableAmount: 10000, cgstRate: 6, sgstRate: 6, igstRate: 0, cessRate: 0 }] };
-const mkBill = () => ({ id: "w1", status: "draft", billNo: "", ewayDate: null, validTill: null, docId: "d2", invoice: "INV-0452", invoiceDate: "2026-12-07", total: 11200, partyId: "p2", party: "Mehta Fabrics", docType: "INV", subType: 1, billFrom: party, billTo: { ...buyer }, shipFrom: { address: party.address, place: party.place, pincode: party.pincode, state: "27" }, shipTo: { address: buyer.address, place: buyer.place, pincode: "", state: "27" }, shipFromSet: false, shipToSet: false,
-  transporterId: null, transporter: "", transporterGstin: "", mode: "road", vehicleType: "R", vehicleNo: "", distanceKm: 0, transDocNo: "", transDocDate: null, cancelReason: null, cancelRemarks: "", issues: [] as { t: string; href?: string }[], partA });
+const BUYER = "aaaaaaaa-0000-4000-8000-0000000000a2";
+const mkBill = () => ({ id: "w1", status: "draft", billNo: "", ewayDate: null, validTill: null, docId: "d2", invoice: "INV-0452", invoiceDate: "2026-12-07", total: 11200, partyId: BUYER, party: "Mehta Fabrics", docType: "INV", subType: 1, billFrom: party, billTo: { ...buyer }, shipFrom: { address: party.address, place: party.place, pincode: party.pincode, state: "27" }, shipTo: { address: buyer.address, place: buyer.place, pincode: "", state: "27" }, shipFromSet: false, shipToSet: false,
+  transporterId: null, transporter: "", transporterGstin: "", mode: "road", vehicleType: "R", vehicleNo: "", distanceKm: 0, transDocNo: "", transDocDate: null, cancelReason: null, cancelRemarks: "", history: [], issues: [] as { t: string; href?: string }[], partA });
 
 test("e-Way bill index: status filter, open the form, bulk content JSON, and Create from an invoice link", async ({ page }) => {
   await boot(page);
   const mk = (id: string, status: string, billNo: string, invoice: string) => ({ id, billNo, docId: "d" + id, invoice, party: "Mehta Fabrics", vehicleNo: status === "draft" ? "" : "GJ05AB4412", validTill: status === "active" ? "2026-12-20T18:29:59Z" : null, status, transporter: "", mode: "road", distanceKm: 120, fromPlace: "", toPlace: "", total: 45302, madeOn: today });
   const rows = [mk("w1", "draft", "", "INV-0452"), mk("w2", "active", "291005551234", "INV-0453"), mk("w3", "cancelled", "291005559999", "INV-0454")];
-  let asked = "";
+  let asked = "", made: unknown;
   await page.route("**/teams/t1/e-way-bills/w1/part-a", (r) => { asked = r.request().url(); return r.fulfill({ json: { version: "1.0.0621", billLists: [partA] } }); });
-  await page.route("**/teams/t1/e-way-bills", (r) => r.request().method() === "POST" ? r.fulfill({ status: 201, json: { id: "w9", existed: false } }) : r.fulfill({ json: { rows, active: 2, endingToday: 0, madeThisMonth: 3 } }));
+  await page.route("**/teams/t1/e-way-bills", (r) => r.request().method() === "POST" ? (made = r.request().postDataJSON(), r.fulfill({ status: 201, json: { id: "w9", existed: false } })) : r.fulfill({ json: { rows, active: 2, endingToday: 0, madeThisMonth: 3 } }));
   await page.goto("/app/e-way-bill");
-  await expect(page.getByText("To make one, open the invoice and choose Create e-way bill.")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Pending" }).first()).toBeVisible();
+  await expect(page.getByText("To make one, press New e-way bill and choose the invoice.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Not made yet" })).toBeVisible();
   await expect(page.getByText("INV-0453").first()).toBeVisible();
   await expect(page.getByText("20/12/2026").first()).toBeVisible();
   await page.getByRole("tab", { name: "Generated" }).click();
@@ -76,19 +95,28 @@ test("e-Way bill index: status filter, open the form, bulk content JSON, and Cre
   await expect(page.getByText("INV-0453").first()).toBeVisible();
   await page.getByRole("tab", { name: "All" }).click();
   await page.getByRole("checkbox", { name: "Select row" }).first().check();
-  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: /Download content JSON \(1\)/ }).click()]);
+  const direct = page.getByRole("button", { name: "Download content JSON (1)" }), more = page.getByRole("button", { name: "More actions" });
+  await expect(direct.or(more).first()).toBeVisible();
+  if (!(await direct.isVisible())) await more.click(); // on a phone it is in the More menu
+  const [dl] = await Promise.all([page.waitForEvent("download"), direct.or(page.getByRole("menuitem", { name: "Download content JSON (1)" })).first().click()]);
   expect(dl.suggestedFilename()).toBe("EWB-INV-0452.json");
   expect(asked).toContain("/e-way-bills/w1/part-a");
   await page.route("**/teams/t1/e-way-bills/w9", (r) => r.fulfill({ json: { ...mkBill(), id: "w9" } }));
+  await page.route("**/teams/t1/sales/docs/d2", (r) => r.fulfill({ json: { id: "d2", number: "INV-0452", partyName: "Mehta Fabrics" } }));
   await page.goto("/app/e-way-bill/new?doc=d2");
+  await expect(page.getByText("Invoice INV-0452 · Mehta Fabrics")).toBeVisible();
+  expect(made).toBeUndefined(); // opening the page makes nothing
+  await page.getByRole("button", { name: "Create e-way bill" }).click();
   await expect(page).toHaveURL(/\/app\/e-way-bill\/w9$/);
+  expect(made).toMatchObject({ docId: "d2" });
   await clean(page);
 });
 
 test("e-Way bill form: checks block Download and Generate until fixed, then Generate, Cancel and Reset like Odoo", async ({ page }) => {
   await boot(page);
   const bill = mkBill(), calls: Record<string, unknown> = {};
-  const issues = () => (bill.billTo.pincode.length === 6 ? [] : [{ t: "Bill to Mehta Fabrics: pincode is required and should be 6 digits.", href: "/app/parties/p2/edit" }]);
+  const edit = `/app/parties/${BUYER}/edit`;
+  const issues = () => (bill.billTo.pincode.length === 6 ? [] : [{ t: "Bill to Mehta Fabrics: state is required.", href: edit }, { t: "Bill to Mehta Fabrics: pincode is required and should be 6 digits.", href: edit }]);
   const out = () => ({ ...bill, issues: bill.status === "draft" ? issues() : [] });
   await page.route("**/teams/t1/e-way-bills/w1", async (r) => {
     const m = r.request().method();
@@ -112,44 +140,61 @@ test("e-Way bill form: checks block Download and Generate until fixed, then Gene
   // the error block is on top and Download / Generate are blocked
   const block = page.getByRole("alert").filter({ hasText: "Fix these before you download or generate" });
   await expect(block).toContainText("Bill to Mehta Fabrics: pincode is required and should be 6 digits.");
-  await expect(block.getByRole("link", { name: "Fix it" })).toHaveAttribute("href", "/app/parties/p2/edit");
+  await expect(block.getByRole("link", { name: "Fix it" })).toHaveAttribute("href", edit);
   await expect(page.getByRole("button", { name: "Download content JSON" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Mark as generated" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Print challan" }).or(page.getByRole("link", { name: "Print challan" }))).toBeVisible();
   await expect(page.getByRole("link", { name: "Print", exact: true })).toHaveCount(0);   // Print only once generated
-  // fix the party (as on its own page), come back: the block is gone
-  bill.billTo.pincode = "411001"; bill.shipTo.pincode = "411001";
-  await page.reload();
+  // a missing pincode is typed right here and saved on the party: the block is gone
+  await page.route(`**/teams/t1/parties/${BUYER}`, (r) => { calls.party = r.request().postDataJSON(); bill.billTo.pincode = "411001"; bill.shipTo.pincode = "411001"; return r.fulfill({ json: { id: BUYER } }); });
+  await block.getByLabel("Pincode").fill("411001");
+  await block.getByRole("button", { name: "Save pincode" }).click();
+  await expect.poll(() => calls.party).toEqual({ pincode: "411001" });
   await expect(block).toHaveCount(0);
   // Part B follows the mode: vehicle for road, RR no for rail
   await page.getByLabel("Vehicle number").fill("gj05ab4412");
   await page.getByLabel("Distance (km)").fill("120");
-  await expect.poll(() => calls.patch).toMatchObject({ vehicleNo: "gj05ab4412", distanceKm: 120 });
-  await page.getByLabel("Transportation mode").selectOption("rail");
+  // nothing is saved while typing: Save changes sends it, and until then the bill cannot be downloaded or marked
+  await expect(page.getByText("You have changes that are not saved yet. Press Save changes.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download content JSON" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Mark as generated" })).toBeDisabled();
+  expect(calls.patch).toBeUndefined();
+  const save = page.getByRole("button", { name: "Save changes" });
+  await save.click();
+  await expect.poll(() => calls.patch).toMatchObject({ vehicleNo: "GJ05AB4412", distanceKm: 120 });
+  await expect(save).toHaveCount(0);
+  await choose(page, "Transportation mode", "Rail");
   await expect(page.getByLabel("RR no", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Vehicle number")).toHaveCount(0);
-  await page.getByLabel("Transportation mode").selectOption("ship");
-  await expect(page.getByLabel("Vehicle type")).toHaveValue("O");
-  await page.getByLabel("Transportation mode").selectOption("road");
+  await choose(page, "Transportation mode", "Ship or ship cum road/rail");
+  await expect(page.getByLabel("Vehicle type")).toHaveText("Over dimensional cargo");
+  await choose(page, "Transportation mode", "By road");
+  await choose(page, "Vehicle type", "Regular");
   // ship to is its own address, defaulting to bill to
   await page.getByRole("checkbox", { name: /Same as bill to/ }).uncheck();
   await page.getByLabel("Ship to pincode").fill("421302");
+  await save.click();
   await expect.poll(() => (calls.patch as { shipTo?: { pincode: string } }).shipTo?.pincode).toBe("421302");
   await page.getByRole("checkbox", { name: /Same as bill to/ }).check();
+  await save.click();
   await expect.poll(() => (calls.patch as { shipTo?: unknown }).shipTo).toBeNull();
+  await expect(save).toHaveCount(0);
   const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download content JSON" }).click()]);
   expect(dl.suggestedFilename()).toBe("EWB-INV-0452.json");
   // Mark as generated with the portal's number
   await page.getByRole("button", { name: "Mark as generated" }).click();
-  const gen = page.getByRole("dialog", { name: "Mark as generated" });
+  const gen = page.getByRole("dialog", { name: "Record the portal number" });
   await gen.getByLabel("E-way bill number").fill("123");
-  await gen.getByRole("button", { name: "Mark as generated" }).click();
+  await gen.getByRole("button", { name: "Save portal number" }).click();
   await expect(gen.getByText("The e-way bill number has 12 digits.")).toBeVisible();
   await gen.getByLabel("E-way bill number").fill("291005551234");
   await gen.getByLabel("E-way bill date").fill("2026-12-05");
   await gen.getByLabel("Valid upto").fill("2026-12-20");
-  await gen.getByRole("button", { name: "Mark as generated" }).click();
-  await expect.poll(() => calls.number).toMatchObject({ billNo: "291005551234", ewayDate: "2026-12-05", validTill: "2026-12-20" });
+  await gen.getByRole("button", { name: "Save portal number" }).click();
+  await expect(gen.getByText(/Valid upto is too far: 120 km allows 1 day, up to/)).toBeVisible();
+  await gen.getByLabel("Valid upto").fill("2026-12-06");
+  await gen.getByRole("button", { name: "Save portal number" }).click();
+  await expect.poll(() => calls.number).toMatchObject({ billNo: "291005551234", ewayDate: "2026-12-05", validTill: "2026-12-06" });
   await expect(stage).toHaveText("Generated");
   await expect(page.getByRole("heading", { name: "e-Way bill 291005551234" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Mark as generated" })).toHaveCount(0);
@@ -160,9 +205,10 @@ test("e-Way bill form: checks block Download and Generate until fixed, then Gene
   // Cancel with Odoo's reasons
   await page.getByRole("button", { name: "Cancel e-way bill" }).click();
   const cd = page.getByRole("dialog", { name: "Cancel e-way bill" });
+  await cd.getByRole("button", { name: /^Cancel reason/ }).click();
   await expect(cd.getByRole("option")).toHaveText(["Duplicate", "Data entry mistake", "Order cancelled", "Others"]);
   await expect(cd.getByText(/within 24 hours/)).toBeVisible();
-  await cd.getByLabel("Cancel reason").selectOption("1");
+  await cd.getByRole("option", { name: "Duplicate" }).click();
   await cd.getByLabel("Cancel remarks").fill("Raised twice");
   await cd.getByRole("button", { name: "Cancel e-way bill" }).click();
   await expect.poll(() => calls.cancel).toEqual({ reason: 1, remarks: "Raised twice" });
