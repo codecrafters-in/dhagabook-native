@@ -18,7 +18,7 @@ export default function DayBook() {
   const load = useLoad(() => (valid ? api.get<DayEntries>("/reports/day-book", { from, to }) : Promise.resolve({ rows: [], totalIn: 0, totalOut: 0 } as DayEntries)), [from, to, valid]);
   const range = from !== to;
   return (
-    <Screen title="Day book" back="/menu" refresh={load}>
+    <Screen title="Day book" refresh={load}>
       <DateField label="From" value={from} onChange={setFrom} quick={[0]} />
       <DateField label="To" value={to} onChange={setTo} quick={[0]} />
       {!valid ? <Txt size={13} tone={t.alert}>Use dates like 2026-12-14, with From not after To.</Txt> : null}

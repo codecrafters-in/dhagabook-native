@@ -18,7 +18,7 @@ export default function EInvoices() {
   const load = useLoad(() => api.get<EInvoiceList>("/e-invoices", { month }), [month]), edit = useAccess().can("sales", "edit");
   const file = async (ids: string[]) => { setBusy(true); setErr(""); try { await saveFile(`e-invoices-${month}.json`, JSON.stringify(await api.get<unknown>("/e-invoices/json", { ids: ids.join(",") }), null, 2), "application/json"); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); } };
   return (
-    <Screen title="e-Invoice" back="/menu" refresh={load}>
+    <Screen title="e-Invoice" refresh={load}>
       <MonthStepper month={month} onChange={setMonth} max={todayIso().slice(0, 7)} />
       <Async load={load}>{(d) => {
         const rows = d.rows.filter((r) => r.status === tab);

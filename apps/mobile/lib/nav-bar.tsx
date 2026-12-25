@@ -12,16 +12,17 @@ const TABS: { id: TabId; label: string; href: string; icon: IconName; mod?: Modu
   { id: "sell", label: "Sell", href: "/invoices", icon: "receipt", mod: "sales" },
   { id: "stock", label: "Stock", href: "/catalog", icon: "box", mod: "products" },
   { id: "parties", label: "Parties", href: "/parties", icon: "users", mod: "parties" },
-  { id: "more", label: "More", href: "/menu", icon: "menu" },
 ];
 
-/** The same bottom bar on every signed-in screen: Home, Sell, a centre + (everything you can create), Stock, Parties, More. */
+/** The same bottom bar on every signed-in screen: Home, Sell, + in the exact middle, Stock, Parties. Everything else is in the side menu. */
 export function TabBar({ tab }: { tab?: TabId }) {
   const path = usePathname();
   const cur = tab ?? tabFor(path);
   const [open, setOpen] = useState(false);
   const me = useAccess(), tabs = TABS.filter((x) => !x.mod || !me.ready || me.can(x.mod, "view"));
-  if (!cur || me.role === "employee") return null;
+  if (!cur || me.role === "employee" || (!me.ready && path === "/my-attendance")) return null;
+  // The + stays in the middle also for a role that sees fewer tabs.
+  const half = Math.ceil(tabs.length / 2), left = tabs.slice(0, half), right = tabs.slice(half);
   const item = (x: (typeof TABS)[number]) => {
     const on = x.id === cur;
     return (
@@ -35,11 +36,12 @@ export function TabBar({ tab }: { tab?: TabId }) {
   return (
     <>
       <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: color.surface, borderTopWidth: 1, borderTopColor: color.border, paddingTop: 6, paddingBottom: 10, paddingHorizontal: 4 }}>
-        {tabs.slice(0, 2).map(item)}
-        <Pressable accessibilityRole="button" accessibilityLabel="New: create a bill, party, payment and more" onPress={() => setOpen(true)} style={{ width: 64, alignItems: "center", justifyContent: "center", minHeight: 52 }}>
+        {left.map(item)}
+        <Pressable accessibilityRole="button" accessibilityLabel="New: create a bill, party, payment and more" onPress={() => setOpen(true)} style={{ flex: 1, alignItems: "center", justifyContent: "center", minHeight: 52 }}>
           <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" }}><Ico n="plus" size={24} color={color.primaryOnColor} stroke={2.2} /></View>
         </Pressable>
-        {tabs.slice(2).map(item)}
+        {right.map(item)}
+        {right.length < left.length ? <View style={{ flex: 1 }} /> : null}
       </View>
       <QuickCreate visible={open} onClose={() => setOpen(false)} />
     </>

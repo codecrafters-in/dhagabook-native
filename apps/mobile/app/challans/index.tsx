@@ -13,7 +13,7 @@ export default function Challans() {
   const [q, setQ] = useState("");
   const list = useLoad(() => api.get<ChallanRow[]>("/challans"));
   return (
-    <Screen title="Delivery challans" back="/menu" fab={{ label: "New challan", href: "/challans/new" }} refresh={list}>
+    <Screen title="Delivery challans" fab={{ label: "New challan", href: "/challans/new" }} refresh={list}>
       <Field value={q} onChangeText={setQ} placeholder="Search challan, party or LR no" returnKeyType="search" />
       <Chips value={tab} onChange={setTab} items={[{ value: "all", label: "All" }, { value: "open", label: "Sent" }, { value: "cancelled", label: "Cancelled" }]} />
       <Async load={list}>{(rows) => {

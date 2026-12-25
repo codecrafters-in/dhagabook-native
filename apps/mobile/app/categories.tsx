@@ -20,7 +20,7 @@ export default function Categories() {
   const guard = async (fn: () => Promise<unknown>) => { setMsg(""); try { await fn(); load.reload(); } catch (x) { setMsg(friendlyError(x)); } };
 
   return (
-    <Screen title="Categories and options" back="/menu" refresh={load} right={<IconButton glyph="plus" label="New category" onPress={() => setEdit("new")} />}>
+    <Screen title="Categories and options" refresh={load} right={<IconButton glyph="plus" label="New category" onPress={() => setEdit("new")} />}>
       <Chips value={tab} onChange={setTab} items={[{ value: "cats", label: "Categories" }, { value: "opts", label: "Colours, widths, options" }]} />
       {msg ? <Note bad>{msg}</Note> : null}
       <Async load={load}>{(d) => {

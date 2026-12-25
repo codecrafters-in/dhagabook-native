@@ -13,7 +13,7 @@ export default function DebitNotes() {
   const list = useLoad(() => api.get<SalesDocPage>("/purchase/docs", { kind: "debit_note", q: dq, limit: 50 }), [dq]);
   const fab = { label: "Debit note", href: "/purchase/debit-notes/new" };
   return (
-    <Screen title="Debit notes" back="/menu" fab={fab} refresh={list}>
+    <Screen title="Debit notes" fab={fab} refresh={list}>
       <BuyTabs current="debit" />
       <Field value={q} onChangeText={setQ} placeholder="Search note, bill or vendor" returnKeyType="search" />
       <Async load={list}>{(p) => p.items.length === 0 ? <Empty title={dq ? "No debit notes found" : "No debit notes yet"} hint={dq ? "Try another search." : "Return goods or claim from a vendor against a bill."} action={dq ? undefined : fab} /> : (

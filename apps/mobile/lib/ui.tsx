@@ -1,10 +1,11 @@
 import { Children, createContext, useContext, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router, type Href } from "expo-router";
+import { router, usePathname, type Href } from "expo-router";
 import { Ico, ICONS, type IconName } from "./icons";
 import { TabBar } from "./nav-bar";
-import type { TabId } from "./nav-menu";
+import { setDrawer } from "./drawer-state";
+import { tabFor, type TabId } from "./nav-menu";
 import { color, radius } from "@dhagabook/ui";
 import { ApiError } from "./api";
 import type { Loaded } from "./hooks";
@@ -88,11 +89,17 @@ export function ActionBar({ children }: { children: ReactNode }) {
   return <View style={{ flexDirection: "row", gap: 10, padding: 12, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>{Children.toArray(children).map((c, i) => <View key={i} style={{ flex: 1 }}>{c}</View>)}</View>;
 }
 
+/** Opens the side menu. */
+export const MenuButton = () => <Pressable accessibilityRole="button" accessibilityLabel="Menu" style={s.icon} onPress={() => setDrawer(true)}><Ico n="menu" size={24} color={t.ink} /></Pressable>;
+
+/** The menu is always on the upper left; a page inside another one has the back arrow before it. */
 function Header({ title, back, right }: { title: string; back?: string; right?: ReactNode }) {
+  const menu = tabFor(usePathname()) !== null;
   return (
-    <View style={[s.header, back ? { paddingLeft: 6, gap: 2 } : null]}>
-      {back ? <Pressable accessibilityLabel="Back" style={s.icon} onPress={() => goBack(back)}><Ico n="back" size={24} color={t.ink} /></Pressable> : null}
-      <Text style={s.title} numberOfLines={1}>{title}</Text>
+    <View style={[s.header, back || menu ? { paddingLeft: 6, gap: 2 } : null]}>
+      {back ? <Pressable accessibilityLabel="Back" style={[s.icon, menu ? { width: 40 } : null]} onPress={() => goBack(back)}><Ico n="back" size={24} color={t.ink} /></Pressable> : null}
+      {menu ? <MenuButton /> : null}
+      <Text style={[s.title, { fontSize: 20, paddingLeft: 4 }]} numberOfLines={1}>{title}</Text>
       {right}
     </View>
   );

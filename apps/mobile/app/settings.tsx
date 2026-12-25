@@ -38,7 +38,7 @@ export default function Settings() {
 function Home() {
   const load = useLoad(() => api.get<Company>("/company"));
   return (
-    <Screen title="Settings" back="/menu" refresh={load}>
+    <Screen title="Settings" refresh={load}>
       <Async load={load}>{(c) => (
         <>
           <Label>Business</Label>

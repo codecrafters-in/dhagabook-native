@@ -11,7 +11,7 @@ import { useLoad } from "../../lib/hooks";
 import { Ico } from "../../lib/icons";
 import { pickPhoto } from "../../lib/pick-file";
 import { toBase64 } from "../../lib/sales-pdf";
-import { Button, Field, Note, Skeleton, Txt, go, goBack, t } from "../../lib/ui";
+import { Button, Field, MenuButton, Note, Skeleton, Txt, go, goBack, t } from "../../lib/ui";
 import { Select, SheetFrame } from "../../lib/ui-forms";
 
 const TICK: Record<string, string> = { queued: "Waiting", sent: "Sent", delivered: "Delivered", read: "Read", failed: "Not sent" };
@@ -37,6 +37,7 @@ export default function Chat() {
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
         <View style={{ flexDirection: "row", alignItems: "center", paddingRight: 14, paddingLeft: 6, minHeight: 60, backgroundColor: t.surface, borderBottomWidth: 1, borderBottomColor: t.line }}>
           <Pressable accessibilityLabel="Back" onPress={() => goBack("/whatsapp")} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Ico n="back" size={24} color={t.ink} /></Pressable>
+          <MenuButton />
           <View style={{ flex: 1 }}><Txt size={16} weight="700" lines={1}>{d?.partyName ?? `+${peer}`}</Txt><Txt size={12} tone={t.muted}>+{peer}{d?.optedOut ? " · Opted out" : ""}</Txt></View>
           {d?.partyId && a.can("parties", "view") ? <Pressable accessibilityRole="button" onPress={() => go(`/party/${d.partyId}`)} style={{ minHeight: 44, justifyContent: "center" }}><Txt weight="700" tone={t.primary}>Customer</Txt></Pressable> : null}
         </View>

@@ -1,40 +1,58 @@
+import { useState } from "react";
 import { View } from "react-native";
-import type { Company } from "@dhagabook/shared";
+import { ROLE_LABEL } from "@dhagabook/shared";
+import { useAccess } from "../lib/access";
+import type { Me } from "../lib/api";
+import { PersonPhoto } from "../lib/avatar";
 import { api } from "../lib/client";
+import { friendlyError } from "../lib/errors";
 import { useLoad } from "../lib/hooks";
-import { initials } from "../lib/format";
+import { pickPhoto } from "../lib/pick-file";
 import { useSignOut } from "../lib/signout";
-import { Async, Button, Card, Note, Row, Screen, Txt, go, t } from "../lib/ui";
+import { Actions, Async, Button, Card, Field, Note, Row, Screen, Txt, t } from "../lib/ui";
 
+/** Who is signed in: photo, name and mobile number (the same profile as the web app), the team, and sign out. */
 export default function Profile() {
-  const load = useLoad(async () => {
-    const [me, teams, company] = await Promise.all([api.me(), api.teams(), api.get<Company>("/company")]);
-    return { me, teams, team: teams.find((x) => x.id === me.teamId), company };
-  });
-  const out = useSignOut();
+  const load = useLoad(async () => { const [me, teams] = await Promise.all([api.me(), api.teams()]); return { me, teams }; }), a = useAccess(), out = useSignOut();
   return (
-    <Screen title="My profile" back="/menu" refresh={load}>
-      <Async load={load}>{({ me, teams, team, company }) => (
+    <Screen title="My profile" refresh={load}>
+      <Async load={load}>{({ me, teams }) => (
         <>
-          <View style={{ alignItems: "center", gap: 6 }}>
-            <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: t.primaryTint, alignItems: "center", justifyContent: "center" }}><Txt size={24} weight="700" tone={t.primary}>{initials(me.email.split("@")[0] ?? "")}</Txt></View>
-            <Txt size={18} weight="700">{me.email}</Txt>
-            <Txt tone={t.muted}>{team?.role ?? "Member"} · {company.tradeName || company.legalName || team?.name}</Txt>
-          </View>
+          <Edit key={me.userId} me={me} onSaved={load.reload} />
           <Card title="Team">
-            <Row first title={team?.name ?? "Current team"} sub={team?.role} right="Current" />
+            <Row first title={a.teamName || "Current team"} sub={ROLE_LABEL[a.role as keyof typeof ROLE_LABEL] ?? a.role} right="Current" />
             {teams.length > 1 ? <Row title="Switch team" sub={`${teams.length} teams`} href="/teams" /> : null}
-            <Row title="Team members and roles" sub="Settings" onPress={() => go("/settings?section=users")} href="/settings?section=users" />
+            {a.can("team", "view") ? <Row title="Team members and roles" sub="Settings" href="/settings?section=users" /> : null}
           </Card>
-          <Card>
-            <Row first title="Email" right={me.email} />
-            <Row title="Language" right="English" />
-          </Card>
-          <Note>A code is asked on every new device.</Note>
-          <Button label="Sign out" onPress={out.ask} />
+          <Button kind="ghost" label="Sign out" onPress={out.ask} />
           {out.sheet}
         </>
       )}</Async>
     </Screen>
+  );
+}
+
+function Edit({ me, onSaved }: { me: Me; onSaved: () => void }) {
+  const [name, setName] = useState(me.name ?? ""), [phone, setPhone] = useState(me.phone ?? ""), [busy, setBusy] = useState(""), [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
+  const save = async (what: string, body: Partial<Pick<Me, "name" | "phone" | "avatar">>, done: string) => { setBusy(what); setMsg(null); try { await api.updateMe(body); onSaved(); setMsg({ bad: false, text: done }); } catch (x) { setMsg({ bad: true, text: friendlyError(x) }); } finally { setBusy(""); } };
+  const photo = async () => { try { const f = await pickPhoto("gallery", 320); if (f) await save("photo", { avatar: `data:${f.mime};base64,${f.base64}` }, "Photo saved."); } catch (x) { setMsg({ bad: true, text: friendlyError(x) }); } };
+  return (
+    <>
+      <View style={{ alignItems: "center", gap: 6 }}>
+        <PersonPhoto name={me.name || me.email} uri={me.avatar} size={96} />
+        <Txt size={20} weight="700">{me.name || me.email.split("@")[0]}</Txt>
+        <Txt tone={t.muted}>{me.email}</Txt>
+      </View>
+      <Actions>
+        <Button kind="ghost" label={me.avatar ? "Change photo" : "Add photo"} busy={busy === "photo"} onPress={() => void photo()} />
+        {me.avatar ? <Button kind="ghost" label="Remove photo" disabled={!!busy} onPress={() => void save("gone", { avatar: null }, "Photo removed.")} /> : null}
+      </Actions>
+      <Card title="Your details">
+        <Field label="Name" value={name} onChangeText={setName} maxLength={100} autoCapitalize="words" />
+        <Field label="Mobile number" value={phone} onChangeText={setPhone} maxLength={20} keyboardType="phone-pad" />
+        {msg ? <Note bad={msg.bad}>{msg.text}</Note> : null}
+        <Button label="Save" busy={busy === "save"} disabled={!name.trim() || (name.trim() === (me.name ?? "") && phone.trim() === (me.phone ?? ""))} onPress={() => void save("save", { name: name.trim(), phone: phone.trim() }, "Saved.")} />
+      </Card>
+    </>
   );
 }

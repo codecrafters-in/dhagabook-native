@@ -14,7 +14,7 @@ export default function Followups() {
   const [view, setView] = useState<View>(p.tab === "enquiries" ? "enquiries" : p.tab === "tasks" ? "tasks" : "collections");
   const list = useLoad(() => api.get<FollowupRow[]>("/followups"));
   return (
-    <Screen title="Follow-ups" back="/menu" refresh={list} fab={view === "tasks" ? { label: "Add follow-up", href: "/followups/new" } : undefined}>
+    <Screen title="Follow-ups" refresh={list} fab={view === "tasks" ? { label: "Add follow-up", href: "/followups/new" } : undefined}>
       <Chips value={view} onChange={setView} items={[{ value: "collections", label: "Collections" }, { value: "enquiries", label: "Enquiries" }, { value: "tasks", label: "Tasks" }]} />
       {view === "enquiries" ? <Enquiries /> : (
         <Async load={list}>{(rows) => view === "collections" ? <Collections followups={rows} reload={list.reload} /> : <Tasks followups={rows} reload={list.reload} />}</Async>

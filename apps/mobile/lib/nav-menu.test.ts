@@ -10,7 +10,7 @@ describe("filterMenu", () => {
   it("finds nothing for gibberish", () => expect(filterMenu("zzzz")).toEqual([]));
 });
 describe("tabFor", () => {
-  it("keeps the bar on purchase and production screens under More", () => { expect(tabFor("/purchase/abc")).toBe("more"); expect(tabFor("/production")).toBe("more"); });
+  it("keeps the bar on purchase and production screens outside the four tabs", () => { expect(tabFor("/purchase/abc")).toBe("more"); expect(tabFor("/production")).toBe("more"); });
   it("maps sell, stock, parties", () => { expect(tabFor("/invoice/1")).toBe("sell"); expect(tabFor("/product/new")).toBe("stock"); expect(tabFor("/party/3")).toBe("parties"); });
   it("has no bar on sign in", () => { expect(tabFor("/login")).toBeNull(); expect(tabFor("/")).toBeNull(); });
 });

@@ -17,7 +17,7 @@ export default function CreditNotes() {
   const list = useLoad(() => api.get<SalesDocPage>("/sales/docs", { kind: "credit_note", q: dq, limit: 100 }), [dq]);
   const fab = { label: "New credit note", href: "/credit-notes/new" };
   return (
-    <Screen title="Credit notes" back="/menu" fab={fab} refresh={list}>
+    <Screen title="Credit notes" fab={fab} refresh={list}>
       <Field value={q} onChangeText={setQ} placeholder="Search credit note or customer" returnKeyType="search" />
       <Chips value={st} onChange={setSt} items={[{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "cancelled", label: "Cancelled" }]} />
       <Chips value={by} onChange={setBy} items={[{ value: "new", label: "Newest" }, { value: "old", label: "Oldest" }, { value: "high", label: "Highest" }, { value: "low", label: "Lowest" }]} />

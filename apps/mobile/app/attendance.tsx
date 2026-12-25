@@ -40,7 +40,7 @@ export default function Attendance() {
   }
   const refresh = { ...grid, reload: () => { grid.reload(); mine.reload(); } };
   return (
-    <Screen title="Attendance" back="/menu" refresh={refresh}>
+    <Screen title="Attendance" refresh={refresh}>
       <PunchCard load={mine} />
       {onlyMine ? null : (
         <>

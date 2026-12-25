@@ -17,7 +17,7 @@ export default function Production() {
   const sug = useLoad(() => api.get<PlanSuggestion[]>("/production-suggestions").catch(() => [] as PlanSuggestion[]));
   const fab = { label: "New production", href: "/production/new" };
   return (
-    <Screen title="Production" back="/menu" fab={fab} refresh={plans}>
+    <Screen title="Production" fab={fab} refresh={plans}>
       <Async load={plans}>{(rows) => {
         const shown = filterPlans(rows, tab, q);
         return (

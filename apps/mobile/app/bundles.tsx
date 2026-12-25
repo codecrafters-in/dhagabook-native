@@ -36,7 +36,7 @@ export default function Bundles() {
   }
 
   return (
-    <Screen title="Sets and bundles" back="/menu" refresh={data} right={tab === "bundle" ? <IconButton glyph="plus" label="New bundle" onPress={() => setMake(true)} /> : undefined}>
+    <Screen title="Sets and bundles" refresh={data} right={tab === "bundle" ? <IconButton glyph="plus" label="New bundle" onPress={() => setMake(true)} /> : undefined}>
       <Chips value={tab} onChange={setTab} items={[{ value: "set", label: "Sets" }, { value: "bundle", label: "Bundles" }]} />
       <SearchBar value={q} onChange={setQ} placeholder={tab === "set" ? "Search set or piece" : "Search bundle or design"} />
       {tab === "bundle" && gl.length > 1 ? <Select label="Godown" value={gf} onChange={setGf} allowEmpty emptyLabel="All godowns" placeholder="All godowns" options={gl.map((g) => ({ value: g.id, label: g.name }))} /> : null}

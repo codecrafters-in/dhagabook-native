@@ -13,7 +13,7 @@ export default function DesignReport() {
   const cats = useLoad(() => api.get<{ id: string; name: string }[]>("/masters/categories").catch(() => []));
   const load = useLoad(() => (f.ready ? api.get<SalesByDesignColour[]>("/reports/sales-by-design-colour", { from: f.from, to: f.to, book: f.book, categoryId: cat || undefined }) : Promise.resolve(null)), [f.key, cat]);
   return (
-    <Screen title="Sales by design and color" back="/reports" refresh={load}>
+    <Screen title="Sales by design" back="/reports" refresh={load}>
       {f.bar}
       {(cats.data?.length ?? 0) > 0 ? <Select value={cat} onChange={setCat} placeholder="All categories" allowEmpty emptyLabel="All categories" options={(cats.data ?? []).map((c) => ({ value: c.id, label: c.name }))} /> : null}
       <Async load={load}>{(rows) => rows.length === 0 ? <Empty title="No sales in this period" hint="Choose another period above." /> : (

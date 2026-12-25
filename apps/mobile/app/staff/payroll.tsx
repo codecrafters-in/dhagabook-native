@@ -19,7 +19,7 @@ export default function Payroll() {
   const [undo, setUndo] = useState<PayrollRow | null>(null);
   const ended = monthEnded(month, todayIso());
   return (
-    <Screen title="Payroll" back="/menu" refresh={view}>
+    <Screen title="Payroll" refresh={view}>
       <MonthStepper month={month} onChange={setMonth} />
       <Async load={view}>{(p) => {
         const open = p.rows.filter((r) => !r.paidOn);

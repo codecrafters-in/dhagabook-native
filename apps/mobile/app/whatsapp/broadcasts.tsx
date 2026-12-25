@@ -13,7 +13,7 @@ const TONE = { draft: "muted", scheduled: "warn", sending: "warn", done: "good",
 export default function Broadcasts() {
   const load = useLoad(() => api.get<WhatsappBroadcast[]>("/whatsapp/broadcasts"));
   return (
-    <Screen title="Broadcasts" back="/menu" refresh={load}>
+    <Screen title="Broadcasts" refresh={load}>
       <Async load={load}>{(rows) => (
         <>
           {rows.length === 0 ? <Empty title="No broadcast yet" hint="Make one to tell your customers about new designs or an offer." /> : rows.map((b) => {

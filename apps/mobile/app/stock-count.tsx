@@ -39,7 +39,7 @@ export default function StockCount() {
 
   if (!cnt) {
     return (
-      <Screen title="Stock count" back="/menu" refresh={list}>
+      <Screen title="Stock count" refresh={list}>
         <Card title="Start a count">
           <Txt size={13} tone={t.muted}>Pick the godown. Each godown can have its own count open. The system stock is frozen as the starting point.</Txt>
           <Async load={godowns}>{(gl) => <Select label="Godown" value={g} onChange={setG} options={gl.map((x) => ({ value: x.id, label: `${x.name}${(list.data ?? []).some((c) => c.status === "open" && c.godownId === x.id) ? " (count open)" : ""}` }))} />}</Async>

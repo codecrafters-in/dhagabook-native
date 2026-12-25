@@ -22,7 +22,7 @@ export default function Floor() {
   const a = useAccess(), load = useLoad(() => api.get<ShopFloor>("/shop-floor")), reload = load.reload, [sec, setSec] = useState("all");
   useFocusEffect(useCallback(() => { reload(); const i = setInterval(reload, 10_000); return () => clearInterval(i); }, [reload]));
   return (
-    <Screen title="Shop floor" back="/menu" refresh={load}>
+    <Screen title="Shop floor" refresh={load}>
       {a.can("team", "create") ? <WorkerLink /> : null}
       <Async load={load}>{(d) => {
         const known = new Set(d.centers.map((c) => c.id)), of = (o: WorkOrderRow) => (o.workCenterId && known.has(o.workCenterId) ? o.workCenterId : "none"), count = (st: string) => d.orders.filter((o) => o.status === st).length;

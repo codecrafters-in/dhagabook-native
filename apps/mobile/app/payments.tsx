@@ -25,7 +25,7 @@ export default function Payments() {
     return { pay: r.items, exp: [] };
   }, [tab, dq, period]);
   return (
-    <Screen title="Money" back="/menu" fab={FAB[tab]} refresh={list}>
+    <Screen title="Money" fab={FAB[tab]} refresh={list}>
       <Chips value={tab} onChange={setTab} items={[{ value: "receipt", label: "Received" }, { value: "payment", label: "Paid" }, { value: "expense", label: "Expenses" }]} />
       <Field value={q} onChangeText={setQ} placeholder={tab === "expense" ? "Search expenses" : "Search party"} returnKeyType="search" />
       <Pick value={period} onChange={(v) => setPeriod(v as Period)} options={PERIODS.filter(([v]) => v !== "custom").map(([v, l]) => ({ value: v, label: l }))} />

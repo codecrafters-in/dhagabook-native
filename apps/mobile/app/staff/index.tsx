@@ -17,7 +17,7 @@ export default function Employees() {
   const list = useLoad(() => api.get<EmployeeList>("/employees"));
   const fab = { label: "Add employee", href: "/staff/new" };
   return (
-    <Screen title="Employees" back="/menu" fab={fab} refresh={list}>
+    <Screen title="Employees" fab={fab} refresh={list}>
       <Async load={list}>{(l) => {
         const rows = filterEmployees(l.rows, q, show);
         return (

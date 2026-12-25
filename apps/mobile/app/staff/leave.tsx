@@ -25,7 +25,7 @@ export default function Leave() {
     try { await api.post(`/leave-requests/${id}/decision`, { status }); list.reload(); } catch (x) { setErr(friendlyError(x)); }
   }
   return (
-    <Screen title="Leave" back="/menu" refresh={list} right={<Button label="Add leave" onPress={() => setForm({})} />}>
+    <Screen title="Leave" refresh={list} right={<Button label="Add leave" onPress={() => setForm({})} />}>
       <Chips value={tab} onChange={setTab} items={[{ value: "pending", label: "To approve" }, { value: "approved", label: "Approved" }, { value: "rejected", label: "Rejected" }]} />
       <Field value={q} onChangeText={setQ} placeholder="Search name" returnKeyType="search" />
       {err ? <Note bad>{err}</Note> : null}

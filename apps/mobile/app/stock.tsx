@@ -32,7 +32,7 @@ export default function Stock() {
     try { await api.post(`/stock/transfers/${r.docId}/receive`, {}); transfers.reload(); } catch (x) { setMsg(friendlyError(x)); }
   }
   return (
-    <Screen title="Stock" back="/menu" refresh={tab === "levels" ? load : transfers}>
+    <Screen title="Stock" refresh={tab === "levels" ? load : transfers}>
       <Chips value={tab} onChange={setTab} items={[{ value: "levels", label: "Stock levels" }, { value: "transfers", label: "Transfers" }]} />
       <View style={{ flexDirection: "row", gap: 10 }}>
         <View style={{ flex: 1 }}><Button kind="ghost" label="Transfer stock" onPress={() => go(`/product/transfer${godown ? `?from=${godown}` : ""}`)} /></View>

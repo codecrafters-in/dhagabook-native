@@ -15,7 +15,7 @@ export default function Teams() {
     try { await api.switchTeam(id); router.replace("/home"); } catch (x) { setError(friendlyError(x)); }
   }
   return (
-    <Screen title="Switch team" back="/menu">
+    <Screen title="Switch team">
       <Async load={load}>{({ me, teams }) => (
         <>{teams.map((x, i) => <Row key={x.id} first={i === 0} title={x.name} sub={x.role} right={x.id === me.teamId ? <Badge tone="good" label="Current" /> : undefined} onPress={() => void pick(x.id, x.id === me.teamId)} />)}</>
       )}</Async>

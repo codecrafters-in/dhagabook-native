@@ -19,7 +19,7 @@ export default function WorkCenters() {
   const [pick, setPick] = useState<WorkCenterRow | null>(null), [form, setForm] = useState<WorkCenterRow | "new" | null>(null), [people, setPeople] = useState<WorkCenterRow | null>(null), [err, setErr] = useState("");
   const run = async (fn: () => Promise<unknown>) => { setErr(""); try { await fn(); load.reload(); } catch (x) { setErr(friendlyError(x)); } };
   return (
-    <Screen title="Work centers" back="/menu" refresh={load}>
+    <Screen title="Work centers" refresh={load}>
       <Note>The sections where the work is done. Only the people of a section can start and finish its work, each with their own PIN.</Note>
       {err ? <Note bad>{err}</Note> : null}
       <Async load={load}>{(rows) => (

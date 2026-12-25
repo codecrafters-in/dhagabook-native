@@ -45,7 +45,7 @@ export default function Reports() {
   const [q, setQ] = useState(""), a = useAccess(), w = q.trim().toLowerCase();
   const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => (!i.part || a.mods[i.part]) && (!w || `${i.name} ${i.desc}`.toLowerCase().includes(w))) })).filter((g) => g.items.length);
   return (
-    <Screen title="Reports" back="/menu">
+    <Screen title="Reports">
       <Field value={q} onChangeText={setQ} placeholder="Search reports" returnKeyType="search" />
       {groups.length === 0 ? <Empty title="No report matches" hint="Try another word." /> : groups.map((g) => (
         <Card key={g.title} title={g.title}>

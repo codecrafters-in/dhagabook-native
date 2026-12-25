@@ -13,7 +13,7 @@ export default function BomList() {
   const list = useLoad(() => api.get<BomRow[]>("/boms"));
   const fab = { label: "New bill of materials", href: "/bom/new" };
   return (
-    <Screen title="Bill of materials" back="/menu" fab={fab} refresh={list}>
+    <Screen title="Bill of materials" fab={fab} refresh={list}>
       <Field value={q} onChangeText={setQ} placeholder="Search item" returnKeyType="search" />
       <Chips value={tab} onChange={setTab} items={[{ value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }, { value: "all", label: "All" }]} />
       <Async load={list}>{(rows) => {

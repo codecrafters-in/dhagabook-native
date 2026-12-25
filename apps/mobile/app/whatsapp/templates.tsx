@@ -10,7 +10,7 @@ const LABEL = { draft: "Draft", pending: "With WhatsApp", approved: "Approved", 
 export default function Templates() {
   const load = useLoad(() => api.get<WhatsappTemplate[]>("/whatsapp/templates"));
   return (
-    <Screen title="Templates" back="/menu" refresh={load}>
+    <Screen title="Templates" refresh={load}>
       <Async load={load}>{(rows) => (
         <>
           {rows.length === 0 ? <Empty title="No template yet" hint="A template is needed to write first to a customer." /> : rows.map((x) => (

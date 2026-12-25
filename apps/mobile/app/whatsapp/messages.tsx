@@ -13,7 +13,7 @@ export default function Messages() {
   const load = useLoad(() => api.get<WhatsappLog>("/whatsapp/messages", { status: tab, q: dq.trim(), limit: n }), [tab, dq, n]);
   const again = async (id: string) => { setMsg(""); try { const r = await api.post<{ error?: string }>(`/whatsapp/messages/${id}/resend`); setMsg(r.error || "Sent again."); load.reload(); } catch (x) { setMsg(friendlyError(x)); } };
   return (
-    <Screen title="Messages" back="/menu" refresh={load}>
+    <Screen title="Messages" refresh={load}>
       <Field value={q} onChangeText={setQ} placeholder="Search customer, number or reason" returnKeyType="search" />
       <Chips value={tab} onChange={setTab} items={[{ value: "all", label: "All" }, { value: "sent", label: "Sent" }, { value: "failed", label: "Failed" }]} />
       {msg ? <Note>{msg}</Note> : null}

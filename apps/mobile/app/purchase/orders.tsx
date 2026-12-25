@@ -24,7 +24,7 @@ export default function PurchaseOrders() {
   // A fully received order shows Received even before the status catches up.
   const shown = (o: PurchaseOrderItem) => ((o.status === "sent" || o.status === "part_received") && o.qty > 0 ? (o.receivedQty >= o.qty ? "received" : o.receivedQty > 0 ? "part_received" : o.status) : o.status);
   return (
-    <Screen title="Purchase orders" back="/menu" fab={fab} refresh={list} right={<IconButton glyph="filter" label="Date filter" onPress={() => setSheet(true)} />}>
+    <Screen title="Purchase orders" fab={fab} refresh={list} right={<IconButton glyph="filter" label="Date filter" onPress={() => setSheet(true)} />}>
       <BuyTabs current="po" />
       <Field value={q} onChangeText={setQ} placeholder="Search order or vendor" returnKeyType="search" />
       <Chips<Status> value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "draft", label: "Draft" }, { value: "sent", label: "Placed" }, { value: "part_received", label: "Part received" }, { value: "received", label: "Received" }, { value: "cancelled", label: "Cancelled" }]} />

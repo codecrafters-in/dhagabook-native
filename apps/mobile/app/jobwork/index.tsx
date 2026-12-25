@@ -19,7 +19,7 @@ export default function JobWork() {
   const list = useLoad(() => api.get<JobWorkRow[]>("/job-works"));
   const fab = { label: "Send for job work", href: "/jobwork/new" };
   return (
-    <Screen title="Job work" back="/menu" fab={fab} refresh={list}>
+    <Screen title="Job work" fab={fab} refresh={list}>
       <Async load={list}>{(rows) => {
         const late = rows.filter((r) => isLate(r, today)).length;
         const shown = filterJobs(rows, tab, q, today, party, work);

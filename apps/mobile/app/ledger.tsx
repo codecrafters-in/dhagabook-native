@@ -18,7 +18,7 @@ const ACC = [
 export default function Ledger() {
   const [mode, setMode] = useState<"accounts" | "party">("accounts");
   return (
-    <Screen title="Ledger" back="/menu">
+    <Screen title="Ledger">
       <Chips value={mode} onChange={setMode} items={[{ value: "accounts", label: "Accounts" }, { value: "party", label: "Party statement" }]} />
       {mode === "accounts" ? <Accounts /> : <Statement />}
     </Screen>

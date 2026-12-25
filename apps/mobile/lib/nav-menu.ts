@@ -91,7 +91,7 @@ export type TabId = "home" | "sell" | "stock" | "parties" | "more";
 /** Which bottom-bar tab a screen belongs to, from its path: so the bar is the same on every screen. */
 export function tabFor(path: string): TabId | null {
   const p = path.split("?")[0] ?? "";
-  if (/^\/(login|otp|forgot|my-attendance)(\/|$)|^\/$/.test(p) || p === "/index") return null;
+  if (/^\/(login|otp|forgot)(\/|$)|^\/$/.test(p) || p === "/index") return null;
   if (p === "/home" || p.startsWith("/notifications") || p.startsWith("/search")) return "home";
   if (/^\/(invoices|invoice|quick-sale|challans|credit-notes|pos)(\/|$)/.test(p)) return "sell";
   if (/^\/(catalog|stock|product|labels|scan|transfers|stock-count|bundles|categories)(\/|$)/.test(p)) return "stock";

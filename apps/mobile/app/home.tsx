@@ -11,7 +11,7 @@ import { fetchAlerts } from "../lib/alerts-data";
 import { addDays, docStatus } from "../lib/forms";
 import { rupees, shortDate, todayIso } from "../lib/format";
 import { Ico, type IconName } from "../lib/icons";
-import { Async, Badge, Card, Empty, Row, Screen, Txt, go, t } from "../lib/ui";
+import { Async, Badge, Card, Empty, MenuButton, Row, Screen, Txt, go, t } from "../lib/ui";
 
 interface Tile { label: string; href: string; icon: IconName; mod?: Module; act?: "create" | "view"; part?: "staff" | "production" }
 const TILES: Tile[] = [
@@ -19,9 +19,10 @@ const TILES: Tile[] = [
   { label: "New purchase", href: "/purchase/new", icon: "cart", mod: "purchase" }, { label: "Add expense", href: "/expense/new", icon: "tag", mod: "payments" },
   { label: "Attendance", href: "/attendance", icon: "staff", mod: "hr", act: "view", part: "staff" }, { label: "Shop floor", href: "/shop-floor", icon: "factory", mod: "production", act: "view", part: "production" },
   { label: "Reports", href: "/reports", icon: "chart", mod: "reports", act: "view" }, { label: "Stock", href: "/stock", icon: "box", mod: "stock", act: "view" },
+  { label: "New quote", href: "/quick-sale?kind=quotation", icon: "edit", mod: "sales" }, { label: "New order", href: "/quick-sale?kind=order", icon: "layers", mod: "sales" },
 ];
-/** Seven that fit this person, then More: always two full rows of four. */
-const tilesFor = (a: Access): Tile[] => [...TILES.filter((x) => (!x.mod || a.can(x.mod, x.act ?? "create")) && (!x.part || a.mods[x.part])).slice(0, 7), { label: "More", href: "/menu", icon: "menu" }];
+/** The first eight that fit this person: two rows of four. */
+const tilesFor = (a: Access): Tile[] => TILES.filter((x) => (!x.mod || a.can(x.mod, x.act ?? "create")) && (!x.part || a.mods[x.part])).slice(0, 8);
 
 /** Money due: unpaid invoices past their due date, and vendor bills overdue or due this week. */
 async function loadDue() {
@@ -61,11 +62,11 @@ export default function Home() {
     <Screen tab="Home" scroll refresh={refresh}>
       <Async load={load}>{({ dash, company, recent, me }) => (
         <>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: -4 }}>
-            <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: t.primary, alignItems: "center", justifyContent: "center" }}><Ico n="logo" size={20} color={t.primaryOnColor} /></View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginHorizontal: -10 }}>
+            <MenuButton />
             <View style={{ flex: 1 }}>
               <Txt size={15} weight="700">{company?.tradeName || company?.legalName || access.teamName || "Your team"}</Txt>
-              <Txt size={12} tone={t.muted}>Hi {me.email.split("@")[0]}</Txt>
+              <Txt size={12} tone={t.muted}>Hi {me.name || me.email.split("@")[0]}</Txt>
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel={unread ? `Alerts, ${unread} unread` : "Alerts"} onPress={() => go("/notifications")} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
               <Ico n="bell" size={22} color={t.ink} />

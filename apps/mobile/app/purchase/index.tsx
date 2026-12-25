@@ -34,7 +34,7 @@ export default function Purchases() {
     try { const p = await api.get<SalesDocPage>("/purchase/docs", { kind: "bill", q: dq, from, to, limit: 40, cursor, ...FILTER[f] }); setMore((m) => [...m, ...p.items]); setTail({ cursor: p.nextCursor }); } finally { setBusy(false); }
   }
   return (
-    <Screen title="Vendor bills" back="/menu" fab={fab} refresh={list}
+    <Screen title="Vendor bills" fab={fab} refresh={list}
       right={<IconButton glyph="filter" label="Filters and sort" onPress={() => setSheet(true)} />}>
       <BuyTabs current="bill" />
       {sum.data ? (

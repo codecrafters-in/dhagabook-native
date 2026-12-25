@@ -3,7 +3,7 @@ import type { TeamSummary, TokenPair } from "@dhagabook/shared";
 export interface Tokens { accessToken: string; refreshToken: string }
 /** Where tokens live between launches. Memory by default; plug SecureStore/AsyncStorage in client.ts once installed. */
 export interface TokenStore { load(): Promise<Tokens | null>; save(t: Tokens | null): Promise<void> }
-export interface Me { userId: string; email: string; emailVerified: boolean; teamId: string | null }
+export interface Me { userId: string; email: string; emailVerified: boolean; teamId: string | null; name?: string; phone?: string; /** The profile photo as a data URL. */ avatar?: string | null }
 export type Query = Record<string, string | number | boolean | undefined>;
 
 export class ApiError extends Error {
@@ -123,6 +123,8 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
       await setTokens(null);
     },
     me: () => request<Me>("GET", "/auth/me"),
+    /** Change my own name, mobile number or photo (null takes the photo off). */
+    updateMe: (body: Partial<Pick<Me, "name" | "phone" | "avatar">>) => request<unknown>("PATCH", "/auth/me", body),
     teams: () => request<TeamSummary[]>("GET", "/teams"),
     /** Calls under the active team: /teams/:tid + path. */
     get: async <T>(path: string, q?: Query) => request<T>("GET", (await team(path)) + queryString(q)),

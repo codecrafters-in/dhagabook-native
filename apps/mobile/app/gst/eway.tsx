@@ -17,7 +17,7 @@ export default function Eways() {
   const load = useLoad(() => api.get<EWayBillList>("/e-way-bills")), a = useAccess(), today = todayIso();
   const [tab, setTab] = useState<Tab>("all"), [q, setQ] = useState(""), [add, setAdd] = useState(false), w = q.trim().toLowerCase();
   return (
-    <Screen title="e-Way bill" back="/menu" refresh={load}>
+    <Screen title="e-Way bill" refresh={load}>
       <Async load={load}>{(d) => {
         const rows = d.rows.filter((r) => (tab === "all" || tabOf(r) === tab) && (!w || `${r.billNo} ${r.vehicleNo} ${r.invoice} ${r.party}`.toLowerCase().includes(w)));
         return (

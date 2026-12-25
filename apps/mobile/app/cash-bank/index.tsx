@@ -19,7 +19,7 @@ export default function CashBank() {
   const [add, setAdd] = useState(false), [tr, setTr] = useState(false), [edit, setEdit] = useState<TransferItem | null>(null);
   const [menu, setMenu] = useState<TransferItem | null>(null), [drop, setDrop] = useState<TransferItem | null>(null);
   return (
-    <Screen title="Cash and bank" back="/menu" refresh={load}>
+    <Screen title="Cash and bank" refresh={load}>
       <Async load={load}>{({ accounts, transfers }) => {
         const sorted = [...accounts].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "cash" ? -1 : 1));
         const total = accounts.reduce((s, a) => s + a.balance, 0);
