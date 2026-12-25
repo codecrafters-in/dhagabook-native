@@ -309,6 +309,18 @@ describe("catalogue UI fields (migration 020)", () => {
     expect((await api.call<ProductDetail>("GET", `${T()}/products/${row.id}`, { token: o.token })).body.priceLowest).toBe(130);
   });
 
+  it("tells how many match the filters on every page, and the pages do not overlap", async () => {
+    await api.call<ImportResult>("POST", `${T()}/products/import`, { token: o.token, body: { rows: [1, 2, 3, 4, 5].map((n) => ({ designNo: `ZPG-${n}`, name: `Paged ${n}`, mrp: 100 * n, sizes: "36 inch" })) } });
+    const res = async (q: string) => (await api.call<ProductPage>("GET", `${T()}/products?${q}`, { token: o.token })).body;
+    for (const q of ["q=ZPG", "q=ZPG&sort=name", "q=ZPG&stock=out", "q=ZPG&stock=out&sort=stock", "q=ZPG&minPrice=200"]) {
+      const all = await res(`${q}&limit=100`);
+      expect(all.items.length).toBeGreaterThan(2); expect(all.found).toBe(all.items.length);
+      const seen: string[] = []; let cursor: string | null = null;
+      do { const p: ProductPage = await res(`${q}&limit=2${cursor ? `&cursor=${cursor}` : ""}`); expect(p.found).toBe(all.found); seen.push(...p.items.map((x) => x.id)); cursor = p.nextCursor; } while (cursor);
+      expect(seen).toEqual(all.items.map((x) => x.id));
+    }
+  });
+
   it("lists can be narrowed by price range (the sale price shown on the list, else the MRP) and GST rate", async () => {
     const res = (q: string) => api.call<ProductPage>("GET", `${T()}/products?${q}`, { token: o.token });
     const cheap = (await res("q=IMP-W1&minPrice=140&maxPrice=150")).body.items.map((x) => x.designNo);

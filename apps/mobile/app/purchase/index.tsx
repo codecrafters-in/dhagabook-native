@@ -3,11 +3,11 @@ import { useLocalSearchParams } from "expo-router";
 import { View } from "react-native";
 import type { DocSummary, SalesDocItem, SalesDocPage } from "@dhagabook/shared";
 import { api } from "../../lib/client";
-import { useDebounced, useLoad } from "../../lib/hooks";
+import { useDebounced, useLoad, usePages } from "../../lib/hooks";
 import { rupees } from "../../lib/format";
 import { BillRow, BuyTabs } from "../../lib/purchase-bits";
 import { SheetFrame, DateField } from "../../lib/ui-forms";
-import { Async, Button, Chips, Empty, Field, IconButton, Note, Screen, Txt, t } from "../../lib/ui";
+import { Async, Button, Chips, Empty, Field, IconButton, Note, Screen, Txt, pager, t } from "../../lib/ui";
 
 type Status = "all" | "draft" | "unpaid" | "overdue" | "part" | "paid" | "cancelled";
 type Sort = "new" | "old" | "amount" | "due";
@@ -23,20 +23,13 @@ export default function Purchases() {
   const [to, setTo] = useState("");
   const [sheet, setSheet] = useState(false);
   const dq = useDebounced(q);
-  const [more, setMore] = useState<SalesDocItem[]>([]);
-  const [tail, setTail] = useState<{ cursor: string | null } | null>(null);
-  const list = useLoad(async () => { setMore([]); setTail(null); return api.get<SalesDocPage>("/purchase/docs", { kind: "bill", q: dq, from, to, limit: 40, ...FILTER[f] }); }, [f, dq, from, to]);
+  const list = usePages((cursor) => api.get<SalesDocPage>("/purchase/docs", { kind: "bill", q: dq, from, to, limit: 40, cursor, ...FILTER[f] }), [f, dq, from, to]);
   const sum = useLoad(() => api.get<DocSummary>("/purchase/summary").catch(() => null), []);
-  const [busy, setBusy] = useState(false);
   const fab = { label: "New vendor bill", href: "/purchase/new" };
   const filtered = !!(dq || from || to || f !== "all");
   const sorted = (xs: SalesDocItem[]) => [...xs].sort((a, b) => sort === "old" ? a.date.localeCompare(b.date) : sort === "amount" ? b.total - a.total : sort === "due" ? (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") : b.date.localeCompare(a.date));
-  async function loadMore(cursor: string) {
-    setBusy(true);
-    try { const p = await api.get<SalesDocPage>("/purchase/docs", { kind: "bill", q: dq, from, to, limit: 40, cursor, ...FILTER[f] }); setMore((m) => [...m, ...p.items]); setTail({ cursor: p.nextCursor }); } finally { setBusy(false); }
-  }
   return (
-    <Screen title="Vendor bills" fab={fab} refresh={list}
+    <Screen title="Vendor bills" fab={fab} refresh={list} bottom={pager(list.pages)} top={list.pages.page}
       right={<IconButton glyph="filter" label="Filters and sort" onPress={() => setSheet(true)} />}>
       <BuyTabs current="bill" />
       {sum.data ? (
@@ -49,11 +42,10 @@ export default function Purchases() {
       <Chips<Status> value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "unpaid", label: "Due" }, { value: "overdue", label: "Overdue" }, { value: "part", label: "Part paid" }, { value: "paid", label: "Paid" }, { value: "draft", label: "Draft" }, { value: "cancelled", label: "Cancelled" }]} />
       {from || to ? <Note>Dates: {from || "start"} to {to || "today"}</Note> : null}
       <Async load={list}>{(p) => {
-        const items = sorted([...p.items, ...more]);
+        const items = sorted(p.items);
         return items.length === 0 ? <Empty title={filtered ? "No bills found" : "No vendor bills yet"} hint={filtered ? "Try another search or filter." : "Record what you bought from a vendor when goods arrive."} action={filtered ? undefined : fab} /> : (
           <>
             {items.map((d, i) => <BillRow key={d.id} d={d} first={i === 0} />)}
-            {(tail ? tail.cursor : p.nextCursor) ? <Button kind="ghost" label="Load more" busy={busy} onPress={() => void loadMore((tail ? tail.cursor : p.nextCursor)!)} /> : null}
           </>
         );
       }}</Async>

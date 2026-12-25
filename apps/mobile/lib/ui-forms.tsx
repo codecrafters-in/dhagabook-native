@@ -7,17 +7,19 @@ import { Ico } from "./icons";
 import { Button, Chips, Field, InCard, Txt, t } from "./ui";
 
 /** Bottom sheet shell with a title and close (X). Content scrolls. */
-export function SheetFrame({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: ReactNode }) {
+export function SheetFrame({ visible, title, onClose, children, footer, action }: { visible: boolean; title: string; onClose: () => void; children: ReactNode; /** Buttons that stay at the bottom while the content scrolls. */ footer?: ReactNode; /** A small text button beside the close cross. */ action?: { label: string; onPress: () => void } }) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: "flex-end" }}>
         <Pressable accessibilityLabel="Close" onPress={onClose} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.35)" }} />
-        <View style={{ backgroundColor: t.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 14, paddingBottom: 24, maxHeight: "88%", maxWidth: 520, width: "100%", alignSelf: "center" }}>
+        <View style={{ backgroundColor: t.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 14, paddingBottom: footer ? 0 : 24, maxHeight: "88%", maxWidth: 520, width: "100%", alignSelf: "center" }}>
           <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 18 }}>
             <Txt size={18} weight="700" style={{ flex: 1 }}>{title}</Txt>
+            {action ? <Pressable accessibilityRole="button" onPress={action.onPress} style={{ height: 44, justifyContent: "center", paddingHorizontal: 8 }}><Txt size={14} weight="700" tone={t.primary}>{action.label}</Txt></Pressable> : null}
             <Pressable accessibilityLabel="Close" onPress={onClose} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Ico n="close" size={22} color={t.ink} /></Pressable>
           </View>
           <ScrollView contentContainerStyle={{ padding: 18, paddingTop: 6, gap: 12 }} keyboardShouldPersistTaps="handled"><InCard.Provider value={true}>{children}</InCard.Provider></ScrollView>
+          {footer ? <View style={{ paddingHorizontal: 18, paddingTop: 12, paddingBottom: 22, borderTopWidth: 1, borderTopColor: t.line }}>{footer}</View> : null}
         </View>
       </View>
     </Modal>

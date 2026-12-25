@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import { Pressable, Share, View } from "react-native";
-import type { SalesDoc, SalesDocItem, SalesDocPage } from "@dhagabook/shared";
+import type { SalesDoc, SalesDocPage } from "@dhagabook/shared";
 import { api } from "../lib/client";
-import { useDebounced, useLoad } from "../lib/hooks";
+import { useDebounced, usePages } from "../lib/hooks";
 import { docChip } from "../lib/forms";
 import { rupees, shortDate, todayIso } from "../lib/format";
 import { sendReminders } from "../lib/remind";
@@ -15,7 +15,7 @@ import { useLookups } from "../lib/sales-data";
 import { useSelection } from "../lib/selection";
 import { friendlyError } from "../lib/errors";
 import { ConfirmSheet, InfoSheet } from "../lib/sheets";
-import { ActionBar, Async, Button, Chips, Empty, Field, Ico, Screen, Txt, go, t } from "../lib/ui";
+import { ActionBar, Async, Button, Chips, Empty, Field, Ico, Screen, Txt, go, pager, t } from "../lib/ui";
 
 type Type = "invoice" | "quotation" | "order";
 const FILTERS: Record<Type, { value: string; label: string }[]> = {
@@ -24,7 +24,6 @@ const FILTERS: Record<Type, { value: string; label: string }[]> = {
   order: [{ value: "all", label: "All" }, { value: "to_pack", label: "To pack" }, { value: "ready", label: "Ready" }, { value: "delivered", label: "Delivered" }],
 };
 const NEW = { invoice: { label: "New bill", href: "/quick-sale" }, quotation: { label: "New quote", href: "/quick-sale?kind=quotation" }, order: { label: "New order", href: "/quick-sale?kind=order" } } as const;
-interface SalesDocItemPage { items: SalesDocItem[]; cursor: string | null; base: string }
 const chipBtn = (on: boolean) => ({ minHeight: 44, paddingHorizontal: 14, borderRadius: 22, borderWidth: 1, borderColor: on ? t.primary : t.line, backgroundColor: on ? t.primary : t.surface, flexDirection: "row", alignItems: "center", gap: 8 }) as const;
 const NOUN = { invoice: "invoices", quotation: "quotes", order: "orders" } as const;
 
@@ -42,30 +41,23 @@ export default function Invoices() {
   const [cust, setCust] = useState<PickedParty | null>(null);
   const [sort, setSort] = useState<SortKey>("new");
   const [sheet, setSheet] = useState<"filter" | "sort" | null>(null);
-  const [more, setMore] = useState<SalesDocItemPage>({ items: [], cursor: null, base: "" });
   const lk = useLookups();
   const drafts = type === "invoice" && f === "draft";
   const range = periodRange(period, new Date(), 4, custom);
   const st = STATUS_FILTERS.find((x) => x.value === status)?.q ?? {};
   const common = { q: dq, limit: 50, partyId: cust?.id, agentId: agent || undefined, ...(drafts ? {} : { from: range.from, to: range.to }) };
   const sig = JSON.stringify([type, f, dq, period, custom, status, agent, cust?.id]);
-  const list = useLoad(() => {
-    if (type === "invoice") return f === "draft" ? api.get<SalesDocPage>("/sales/drafts", { q: dq, limit: 50 }) : api.get<SalesDocPage>("/sales/docs", { kind: "invoice", book: "gst", ...common, ...(f === "unpaid" ? { pay: "unpaid" } : f === "paid" ? { pay: "paid" } : f === "einv" ? { einv: "pending" } : {}), ...st });
-    return api.get<SalesDocPage>("/sales/docs", { kind: type, book: "gst", ...common, state: f === "all" ? undefined : f });
+  const list = usePages((cursor) => {
+    if (type === "invoice") return f === "draft" ? api.get<SalesDocPage>("/sales/drafts", { q: dq, limit: 50 }) : api.get<SalesDocPage>("/sales/docs", { kind: "invoice", book: "gst", ...common, cursor, ...(f === "unpaid" ? { pay: "unpaid" } : f === "paid" ? { pay: "paid" } : f === "einv" ? { einv: "pending" } : {}), ...st });
+    return api.get<SalesDocPage>("/sales/docs", { kind: type, book: "gst", ...common, cursor, state: f === "all" ? undefined : f });
   }, [sig]);
-  const rows = sortDocs([...(list.data?.items ?? []), ...(more.base === sig ? more.items : [])], sort);
-  const next = more.base === sig && more.items.length ? more.cursor : list.data?.nextCursor ?? null;
+  const rows = sortDocs(list.data?.items ?? [], sort);
   const pick = useSelection();
   const [cancelling, setCancelling] = useState(false);
   const [info, setInfo] = useState("");
   const fab = NEW[type];
   const nFilters = [period !== "all" && !drafts, status !== "all", !!agent, !!cust].filter(Boolean).length;
   const switchType = (v: Type) => { setType(v); setF("all"); setStatus("all"); pick.clear(); };
-  async function loadMore() {
-    if (!next) return;
-    const p = await api.get<SalesDocPage>("/sales/docs", { kind: type, book: "gst", ...common, cursor: next, ...(type === "invoice" ? { ...(f === "unpaid" ? { pay: "unpaid" } : f === "paid" ? { pay: "paid" } : {}), ...st } : { state: f === "all" ? undefined : f }) });
-    setMore({ items: [...(more.base === sig ? more.items : []), ...p.items], cursor: p.nextCursor, base: sig });
-  }
 
   return (
     <Screen tab="Sell" title="Sales" fab={fab} refresh={list}
@@ -76,7 +68,7 @@ export default function Invoices() {
           {type === "invoice" && !drafts ? <Button kind="ghost" label="Share list" onPress={() => void shareList()} /> : null}
           <Button kind="danger" label={drafts ? "Delete" : "Cancel"} onPress={() => setCancelling(true)} />
         </ActionBar>
-      ) : undefined}>
+      ) : pager(list.pages)} top={list.pages.page}>
       <Field value={q} onChangeText={setQ} placeholder="Search customer or number" returnKeyType="search" />
       <Chips value={type} onChange={switchType} items={[{ value: "invoice", label: "Invoices" }, { value: "quotation", label: "Quotes" }, { value: "order", label: "Orders" }]} />
       <Chips value={f} onChange={(v) => { setF(v); pick.clear(); }} items={FILTERS[type]} />
@@ -93,7 +85,6 @@ export default function Invoices() {
               sub={`${shortDate(d.date)}${d.outstanding > 0 && d.status !== "cancelled" && d.dueDate ? ` · due ${shortDate(d.dueDate)}` : ""}${d.agentName ? ` · ${d.agentName}` : ""}`}
               onPress={pick.active ? () => pick.toggle(d.id) : () => go(d.status === "draft" ? `/quick-sale?draft=${d.id}` : `/invoice/${d.id}`)} onLongPress={() => pick.toggle(d.id)} selecting={pick.active} selected={pick.has(d.id)} />;
           })}
-          {next ? <Button kind="ghost" label="Load more" onPress={() => void loadMore()} /> : null}
         </>
       )}</Async>
       <Sheet visible={sheet === "sort"} title="Sort by" onClose={() => setSheet(null)}>

@@ -8,9 +8,9 @@ export const API_BASE = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:400
 /** Image links from the API are relative to the API origin. */
 export const imgUrl = (path: string | null | undefined): string | null => (path ? (/^https?:|^data:|^blob:|^file:/.test(path) ? path : `${API_BASE}${path}`) : null);
 
-/** Bottom sheet that scrolls (shared SheetFrame look: title, X, scrolling body; `footer` sits under the content). */
-export function BottomSheet({ visible, title, onClose, children, footer }: { visible: boolean; title?: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
-  return <SheetFrame visible={visible} title={title ?? ""} onClose={onClose}>{children}{footer}</SheetFrame>;
+/** Bottom sheet that scrolls (shared SheetFrame look: title, X, scrolling body; `footer` stays at the bottom). */
+export function BottomSheet({ visible, title, onClose, children, footer, action }: { visible: boolean; title?: string; onClose: () => void; children: ReactNode; footer?: ReactNode; action?: { label: string; onPress: () => void } }) {
+  return <SheetFrame visible={visible} title={title ?? ""} onClose={onClose} footer={footer} action={action}>{children}</SheetFrame>;
 }
 
 export interface Choice { value: string; label: string; sub?: string }
@@ -57,6 +57,41 @@ export function MultiChips({ items, picked, onChange }: { items: { value: string
             style={{ minHeight: 40, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: on ? t.primary : t.surface, borderColor: on ? t.primary : t.line }}>
             {i.hex ? <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: i.hex, borderWidth: 1, borderColor: t.line }} /> : null}
             <Txt size={13} weight="600" tone={on ? t.primaryOnColor : t.ink}>{i.label}</Txt>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** One-of choices as equal boxes, two in a row. The screen decides what tapping the chosen one again does. */
+export function Tiles({ items, value, onChange }: { items: { value: string; label: string }[]; value: string; onChange: (v: string) => void }) {
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 10 }}>
+      {items.map((i) => {
+        const on = i.value === value;
+        return (
+          <Pressable key={i.value} accessibilityRole="radio" accessibilityLabel={i.label} accessibilityState={{ checked: on }} onPress={() => onChange(i.value)}
+            style={{ width: "48.5%", minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: on ? t.primary : t.line, backgroundColor: on ? t.primaryTint : t.surface, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 6 }}>
+            <Txt size={13} weight={on ? "700" : "500"} tone={on ? t.primary : t.ink} style={{ flex: 1 }}>{i.label}</Txt>{on ? <Ico n="check" size={16} color={t.primary} stroke={2.4} /> : null}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** One-of choices as full lines with a round mark, for longer lists. `inset` marks a line that belongs to the one above. */
+export function Lines({ items, value, onChange }: { items: { value: string; label: string; inset?: boolean }[]; value: string; onChange: (v: string) => void }) {
+  return (
+    <View style={{ borderWidth: 1, borderColor: t.line, borderRadius: 16, overflow: "hidden" }}>
+      {items.map((i, n) => {
+        const on = i.value === value;
+        return (
+          <Pressable key={i.value} accessibilityRole="radio" accessibilityLabel={i.label} accessibilityState={{ checked: on }} onPress={() => onChange(i.value)}
+            style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10, paddingRight: 14, paddingLeft: i.inset ? 32 : 14, borderTopWidth: n ? 1 : 0, borderTopColor: t.line, backgroundColor: on ? t.primaryTint : t.surface }}>
+            <Txt size={14} weight={on ? "700" : "500"} tone={on ? t.primary : t.ink} style={{ flex: 1 }}>{i.label}</Txt>
+            <View style={{ width: 20, height: 20, borderRadius: 10, borderWidth: on ? 6 : 1.5, borderColor: on ? t.primary : "#A9BDB3", backgroundColor: t.surface }} />
           </Pressable>
         );
       })}

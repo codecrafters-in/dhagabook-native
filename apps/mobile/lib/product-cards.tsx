@@ -21,22 +21,27 @@ function Price({ item }: { item: ProductListItem }) {
   return p ? <Txt size={16} weight="700" lines={1}>{rupees(p)}{unit(item) ? <Txt size={12} tone={t.muted}>{` / ${unit(item)}`}</Txt> : null}</Txt> : <Txt size={13} tone={t.muted} style={{ lineHeight: 20 }}>No price set</Txt>;
 }
 
-const Tick = ({ on }: { on: boolean }) => (
-  <View style={{ width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: on ? t.primary : t.muted, backgroundColor: on ? t.primary : t.surface, alignItems: "center", justifyContent: "center" }}>{on ? <Ico n="check" size={15} color={t.primaryOnColor} stroke={2.4} /> : null}</View>
+/** While choosing: a round mark on the photo's corner, and the chosen photo gets a green veil. Nothing on the card moves. */
+const Mark = ({ on, inset }: { on: boolean; inset: number }) => (
+  <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: on ? "rgba(11,107,82,0.28)" : "transparent" }}>
+    <View style={{ position: "absolute", top: inset, left: inset, width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: "#FFFFFF", backgroundColor: on ? t.primary : "rgba(22,48,42,0.28)", alignItems: "center", justifyContent: "center" }}>{on ? <Ico n="check" size={14} color={t.primaryOnColor} stroke={3} /> : null}</View>
+  </View>
 );
+/** The green line around a chosen card, drawn over it so its size stays the same. */
+const Ring = ({ radius }: { radius: number }) => <View pointerEvents="none" style={{ position: "absolute", top: -1, left: -1, right: -1, bottom: -1, borderRadius: radius, borderWidth: 2, borderColor: t.primary }} />;
 
 export function GridCard({ item, selecting, selected, onPress, onLongPress }: Props) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={item.name} accessibilityState={{ selected }} onPress={onPress} onLongPress={onLongPress} delayLongPress={350}
-      style={{ flex: 1, minWidth: 0, borderWidth: 1, borderColor: selected ? t.primary : t.line, borderRadius: 18, overflow: "hidden", backgroundColor: selected ? t.primaryTint : t.surface }}>
-      <Thumb uri={item.thumbUrl} fill radius={0} />
-      {selecting ? <View style={{ position: "absolute", top: 10, right: 10 }}><Tick on={selected} /></View> : null}
+      style={{ flex: 1, minWidth: 0, borderWidth: 1, borderColor: t.line, borderRadius: 18, overflow: "hidden", backgroundColor: t.surface }}>
+      <View><Thumb uri={item.thumbUrl} fill radius={0} />{selecting ? <Mark on={selected} inset={10} /> : null}</View>
       <View style={{ flex: 1, padding: 12, gap: 3 }}>
         <Txt size={14} weight="600" lines={2}>{item.name}</Txt>
         <Txt size={12} tone={t.muted} lines={1}>{item.designNo}</Txt>
         <Price item={item} />
         <View style={{ marginTop: "auto", paddingTop: 5 }}><StockPill item={item} /></View>
       </View>
+      {selected ? <Ring radius={18} /> : null}
     </Pressable>
   );
 }
@@ -44,14 +49,14 @@ export function GridCard({ item, selecting, selected, onPress, onLongPress }: Pr
 export function ListCard({ item, selecting, selected, onPress, onLongPress }: Props) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={item.name} accessibilityState={{ selected }} onPress={onPress} onLongPress={onLongPress} delayLongPress={350}
-      style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderWidth: 1, borderColor: selected ? t.primary : t.line, borderRadius: 16, backgroundColor: selected ? t.primaryTint : t.surface }}>
-      <Thumb uri={item.thumbUrl} size={68} radius={12} />
+      style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderWidth: 1, borderColor: t.line, borderRadius: 16, backgroundColor: t.surface }}>
+      <View style={{ borderRadius: 12, overflow: "hidden" }}><Thumb uri={item.thumbUrl} size={68} radius={12} />{selecting ? <Mark on={selected} inset={5} /> : null}</View>
       <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
         <Txt size={15} weight="600" lines={1}>{item.name}</Txt>
         <Txt size={12} tone={t.muted} lines={1}>{[item.designNo, item.categoryName].filter(Boolean).join(" · ")}</Txt>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}><Price item={item} /><StockPill item={item} /></View>
       </View>
-      {selecting ? <Tick on={selected} /> : null}
+      {selected ? <Ring radius={16} /> : null}
     </Pressable>
   );
 }

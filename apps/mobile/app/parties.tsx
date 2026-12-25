@@ -3,7 +3,7 @@ import { Pressable, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import type { CommissionAgentList, PartyKind, PartyPage, PartyRow, PartySummary } from "@dhagabook/shared";
 import { api } from "../lib/client";
-import { useDebounced, useLoad } from "../lib/hooks";
+import { useDebounced, useLoad, usePages } from "../lib/hooks";
 import { initials, rupees, shortDate } from "../lib/format";
 import { sendReminders } from "../lib/remind";
 import { useSelection } from "../lib/selection";
@@ -11,7 +11,7 @@ import { friendlyError } from "../lib/errors";
 import { KIND_LABEL, KIND_PLURAL } from "../lib/party-logic";
 import { ConfirmSheet, InfoSheet } from "../lib/sheets";
 import { BottomSheet, SearchBar, Select } from "../lib/ui-items";
-import { ActionBar, Async, Button, Empty, Row, Screen, Txt, t } from "../lib/ui";
+import { ActionBar, Async, Button, Empty, Row, Screen, Txt, pager, t } from "../lib/ui";
 
 const TABS: PartyKind[] = ["customer", "vendor", "transporter", "agent"];
 const hint: Record<PartyKind, string> = { customer: "People you sell to", vendor: "Mills and suppliers you buy from", transporter: "Transport companies for e-way bills and LR", agent: "Brokers who bring customers and earn commission" };
@@ -24,7 +24,7 @@ export default function Parties() {
   const dq = useDebounced(q);
   const [city, setCity] = useState(""); const [bal, setBal] = useState(""); const [agent, setAgent] = useState(""); const [arch, setArch] = useState("");
   const [sheet, setSheet] = useState(false);
-  const list = useLoad(() => api.get<PartyPage>("/parties", { kind, q: dq || undefined, city: city || undefined, hasBalance: bal || undefined, agentId: agent || undefined, archived: arch || undefined, limit: 50 }), [kind, dq, city, bal, agent, arch]);
+  const list = usePages((cursor) => api.get<PartyPage>("/parties", { cursor, kind, q: dq || undefined, city: city || undefined, hasBalance: bal || undefined, agentId: agent || undefined, archived: arch || undefined, limit: 50 }), [kind, dq, city, bal, agent, arch]);
   const comm = useLoad(() => (kind === "agent" ? api.get<CommissionAgentList>("/commission/agents") : Promise.resolve(null)), [kind]);
   const sum = useLoad(() => api.get<PartySummary>("/parties/summary", { kind }).catch(() => null), [kind]);
   const agents = useLoad(() => api.get<PartyPage>("/parties", { kind: "agent", limit: 100 }).then((p) => p.items));
@@ -71,7 +71,7 @@ export default function Parties() {
           {kind === "customer" ? <Button kind="ghost" label="Send reminder" onPress={() => void remind()} /> : null}
           <Button kind="danger" label={arch === "only" ? "Restore" : "Archive"} onPress={() => (arch === "only" ? void archive().then(() => undefined) : setArchiving(true))} />
         </ActionBar>
-      ) : undefined}>
+      ) : pager(list.pages)} top={list.pages.page}>
       <View style={{ flexDirection: "row", gap: 6 }}>
         {TABS.map((k) => (
           <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: k === kind }} onPress={() => { setKind(k); pick.clear(); setCity(""); setBal(""); setAgent(""); setArch(""); }}

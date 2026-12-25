@@ -131,7 +131,7 @@ export default function Labels() {
 function Picker({ visible, onClose, onAdd }: { visible: boolean; onClose: () => void; onAdd: (i: LabelItem[]) => void }) {
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
-  const list = useLoad(() => (visible ? api.get<ProductPage>("/products", { q: dq || undefined, limit: 20 }) : Promise.resolve({ items: [] as ProductListItem[], nextCursor: null, total: 0 })), [dq, visible]);
+  const list = useLoad(() => (visible ? api.get<ProductPage>("/products", { q: dq || undefined, limit: 20 }) : Promise.resolve({ items: [] as ProductListItem[], nextCursor: null, total: 0, found: 0 })), [dq, visible]);
   const [chosen, setChosen] = useState<string[]>([]);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   async function add() {

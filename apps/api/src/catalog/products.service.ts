@@ -56,6 +56,7 @@ export class ProductsService {
     if (f.stock === "in") where.push("s.stock > 0");
     const sort = f.sort ?? "newest";
     const order = { newest: "p.created_at DESC, p.id DESC", name: "lower(p.name), p.id", code: "lower(p.design_no), p.id", stock: "s.stock DESC, p.id" }[sort];
+    const matching = where.join(" AND "), matchingArgs = args.length; // the filters alone, before the place in the list
     let offset = 0;
     if (f.cursor) {
       let c: { t?: string; id?: string; o?: number };
@@ -63,15 +64,7 @@ export class ProductsService {
       if (sort === "newest" && c.t && c.id) where.push(`(p.created_at, p.id) < (${arg(c.t)}::timestamptz, ${arg(c.id)}::uuid)`);
       else offset = c.o ?? 0;
     }
-    // One query for the whole page: stock, colour/width counts, low colours and the first photo come along as lateral joins.
-    const rows = await this.db.q<{ id: string; designNo: string; name: string; categoryId: string | null; categoryName: string | null; mrp: string; priceWholesale: string; unitName: string | null; unitCode: string | null; stock: number; colourCount: number; widthCount: number; lowColour: string | null; lowCount: number; archived: boolean; variantCount: number; imageId: string | null; lqip: string | null; createdAt: string }>(
-      `SELECT p.id, p.design_no AS "designNo", p.name, p.category_id AS "categoryId", cat.name AS "categoryName", p.mrp, p.price_wholesale AS "priceWholesale",
-              u.name AS "unitName", u.code AS "unitCode", s.stock, s.colours AS "colourCount", s.widths AS "widthCount", s.low_colour AS "lowColour", s.low_count AS "lowCount", p.archived, s.variants AS "variantCount",
-              i.id AS "imageId", i.lqip, to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt"
-       FROM products p
-       LEFT JOIN categories cat ON cat.team_id = p.team_id AND cat.id = p.category_id
-       LEFT JOIN units u ON u.team_id = p.team_id AND u.id = p.unit_id
-       LEFT JOIN LATERAL (
+    const stockOf = `LEFT JOIN LATERAL (
          SELECT count(*)::int AS variants, count(DISTINCT v.colour_id)::int AS colours, count(DISTINCT v.size_id)::int AS widths,
                 coalesce(sum(q.qty), 0)::float8 AS stock,
                 count(*) FILTER (WHERE coalesce(nullif(al.below, 0), p.alert_below) > 0 AND q.qty < coalesce(nullif(al.below, 0), p.alert_below))::int AS low_count,
@@ -80,7 +73,16 @@ export class ProductsService {
          LEFT JOIN colours c ON c.team_id = v.team_id AND c.id = v.colour_id
          LEFT JOIN stock_alerts al ON al.team_id = v.team_id AND al.variant_id = v.id
          LEFT JOIN LATERAL (SELECT coalesce(sum(l.qty), 0) AS qty FROM stock_levels l WHERE l.team_id = v.team_id AND l.variant_id = v.id) q ON TRUE
-         WHERE v.team_id = p.team_id AND v.product_id = p.id AND NOT v.archived) s ON TRUE
+         WHERE v.team_id = p.team_id AND v.product_id = p.id AND NOT v.archived) s ON TRUE`;
+    // One query for the whole page: stock, colour/width counts, low colours and the first photo come along as lateral joins.
+    const rows = await this.db.q<{ id: string; designNo: string; name: string; categoryId: string | null; categoryName: string | null; mrp: string; priceWholesale: string; unitName: string | null; unitCode: string | null; stock: number; colourCount: number; widthCount: number; lowColour: string | null; lowCount: number; archived: boolean; variantCount: number; imageId: string | null; lqip: string | null; createdAt: string }>(
+      `SELECT p.id, p.design_no AS "designNo", p.name, p.category_id AS "categoryId", cat.name AS "categoryName", p.mrp, p.price_wholesale AS "priceWholesale",
+              u.name AS "unitName", u.code AS "unitCode", s.stock, s.colours AS "colourCount", s.widths AS "widthCount", s.low_colour AS "lowColour", s.low_count AS "lowCount", p.archived, s.variants AS "variantCount",
+              i.id AS "imageId", i.lqip, to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt"
+       FROM products p
+       LEFT JOIN categories cat ON cat.team_id = p.team_id AND cat.id = p.category_id
+       LEFT JOIN units u ON u.team_id = p.team_id AND u.id = p.unit_id
+       ${stockOf}
        LEFT JOIN LATERAL (SELECT id, lqip FROM product_images i WHERE i.team_id = p.team_id AND i.product_id = p.id ORDER BY (slot = 'front') DESC, position, created_at LIMIT 1) i ON TRUE
        WHERE ${where.join(" AND ")} ORDER BY ${order} OFFSET ${offset} LIMIT ${f.limit + 1}`, args);
     const page = rows.slice(0, f.limit);
@@ -93,7 +95,8 @@ export class ProductsService {
     }));
     const nextCursor = rows.length > f.limit && last ? Buffer.from(JSON.stringify(sort === "newest" ? { t: last.createdAt, id: last.id } : { o: offset + f.limit })).toString("base64url") : null;
     const total = f.cursor ? 0 : (await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM products WHERE ${f.archived === "only" ? "archived" : "NOT archived"}`))!.n;
-    return { items, nextCursor, total };
+    const found = (await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM products p ${f.stock ? stockOf : ""} WHERE ${matching}`, args.slice(0, matchingArgs)))!.n;
+    return { items, nextCursor, total, found };
   }
 
   async get(id: string): Promise<ProductDetail> {
