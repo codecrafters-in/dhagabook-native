@@ -39,11 +39,11 @@ export function usePages<T extends { items: unknown[]; found?: number }>(load: (
 }
 
 /** Pages of a list that is already loaded in full. */
-export function useSlice<T>(all: T[], deps: unknown[]): { rows: T[]; pages: Pages } {
+export function useSlice<T>(all: T[], deps: unknown[], size = PAGE): { rows: T[]; pages: Pages } {
   const key = JSON.stringify(deps);
   const [at, setAt] = useState({ key, page: 1 });
-  const page = Math.min(at.key === key ? at.page : 1, lastPage(all.length));
-  return { rows: all.slice((page - 1) * PAGE, page * PAGE), pages: { page, size: PAGE, found: all.length, key, go: (n) => setAt({ key, page: n }) } };
+  const page = Math.min(at.key === key ? at.page : 1, Math.max(1, Math.ceil(all.length / size)));
+  return { rows: all.slice((page - 1) * size, page * size), pages: { page, size, found: all.length, key, go: (n) => setAt({ key, page: n }) } };
 }
 
 /** Debounce a fast-changing value such as a search box. */

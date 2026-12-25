@@ -4,7 +4,7 @@ import type { Loaded, Pages } from "./hooks";
 import { Ico, type IconName } from "./icons";
 import { pageSlots } from "./pages";
 import { BottomSheet, ChoiceSheet, SearchBar } from "./ui-items";
-import { ActionBar, Async, Button, Chips, Empty, Screen, Txt, go, t, type SelectState, type Tab } from "./ui";
+import { ActionBar, Async, Button, Chips, Empty, IconButton, Screen, Txt, go, t, type SelectState, type Tab } from "./ui";
 
 /** Page numbers at the end of a list. Nothing at all when everything fits on one page. */
 export function Pager({ pages: p }: { pages: Pages }) {
@@ -96,13 +96,13 @@ export const countOf = (n: number, noun: Noun) => `${n} ${noun[n === 1 ? 0 : 1]}
  * Every list looks and works like this: views, search with filters, chips, then how many and the sort order. Those stay in place;
  * only the rows scroll, with the page numbers after the last row.
  */
-export function ListScreen<C extends string, S extends string>({ title, tab, add, load, pages, noun, tabs, search, chips, sort, tags = [], summary, select, actions, empty, children, sheets }: {
+export function ListScreen<C extends string, S extends string>({ title, tab, add, load, pages, noun, tabs, search, chips, sort, tags = [], summary, more, select, actions, empty, children, sheets }: {
   title: string; tab?: Tab; add?: { label: string; href: string; /** Other words than Add on the button. */ short?: { text: string; icon: IconName } }; load: Loaded<unknown>; pages: Pages; noun: Noun;
   tabs?: ReactNode; search: { value: string; onChange: (v: string) => void; placeholder: string; onFilters?: () => void; active?: number };
   chips?: { value: C; onChange: (v: C) => void; items: { value: C; label: string }[] };
   sort?: { value: S; onChange: (v: S) => void; items: readonly (readonly [S, string])[] };
   /** Filters in force; a tap takes one away. */ tags?: { label: string; clear: () => void }[];
-  /** Shown above the rows and scrolls with them. */ summary?: ReactNode;
+  /** Shown above the rows and scrolls with them. */ summary?: ReactNode; /** Opens more things to do, from a button beside Add. */ more?: () => void;
   select?: SelectState; /** Buttons for the chosen rows, side by side. */ actions?: ReactNode[];
   /** `none`: nothing was ever added. With a search or filter on, "nothing found" is said instead. */ empty: { narrowed: boolean; title: string; hint: string };
   children: ReactNode; /** Sheets and dialogs. */ sheets?: ReactNode;
@@ -113,7 +113,7 @@ export function ListScreen<C extends string, S extends string>({ title, tab, add
   useEffect(() => { if (!load.loading) setPulled(false); }, [load.loading]);
   useEffect(() => { body.current?.scrollTo({ y: 0, animated: false }); }, [pages.page, pages.key]);
   return (
-    <Screen tab={tab} title={title} scroll={false} right={add ? <AddButton {...add} /> : undefined} select={select} bottom={picking && actions ? <ActionBar>{actions}</ActionBar> : undefined}>
+    <Screen tab={tab} title={title} scroll={false} right={more ? <View style={{ flexDirection: "row", alignItems: "center" }}><IconButton glyph="more" label="More" onPress={more} />{add ? <AddButton {...add} /> : null}</View> : add ? <AddButton {...add} /> : undefined} select={select} bottom={picking && actions ? <ActionBar>{actions}</ActionBar> : undefined}>
       <View style={{ gap: 12, opacity: picking ? 0.35 : 1, pointerEvents: picking ? "none" : "auto" }}>
         {tabs}
         <SearchBar {...search} />

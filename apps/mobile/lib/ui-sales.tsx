@@ -143,8 +143,8 @@ export function DateInput({ label, value, onChange, quick, from }: { label: stri
 }
 
 /** One document in a list: who, its number (with a copy button) and date, the amount and status on the right. */
-export function DocRow({ number, party, sub, amount, badge, tone = "muted", note, selecting, selected, onPress, onLongPress, action }: {
-  number: string; party: string; sub: string; amount: string; badge?: string; tone?: "muted" | "good" | "warn"; /** A small line under the badge. */ note?: string;
+export function DocRow({ number, party, sub, amount, badge, tone = "muted", note, plain, selecting, selected, onPress, onLongPress, action }: {
+  number: string; party: string; sub: string; amount: string; badge?: string; tone?: "muted" | "good" | "warn"; /** A small line under the badge. */ note?: string; /** The number is already the title. */ plain?: boolean;
   selecting?: boolean; selected?: boolean; onPress: () => void; onLongPress?: () => void; /** One thing to do right here, such as paying a bill. */ action?: { label: string; onPress: () => void };
 }) {
   const [copied, setCopied] = useState(false), bare = useBareRow();
@@ -156,14 +156,14 @@ export function DocRow({ number, party, sub, amount, badge, tone = "muted", note
       ) : null}
       <View style={{ flex: 1, gap: 3 }}>
         <Txt size={15} weight="700" lines={2}>{party}</Txt>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        {plain ? null : <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Txt size={13} weight="600" lines={1} style={{ flexShrink: 1 }}>{number}</Txt>
           {number && number !== "Draft" && !selecting ? (
             <Pressable accessibilityRole="button" accessibilityLabel={`Copy ${number}`} hitSlop={10} onPress={(e) => { e.stopPropagation?.(); void Clipboard.setStringAsync(number); setCopied(true); setTimeout(() => setCopied(false), 1400); }}>
               <Txt size={12} weight="600" tone={t.primary}>{copied ? "Copied" : "Copy"}</Txt>
             </Pressable>
           ) : null}
-        </View>
+        </View>}
         <Txt size={12} tone={t.muted} lines={2}>{sub}</Txt>
       </View>
       <View style={{ alignItems: "flex-end", gap: 5 }}>

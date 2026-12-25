@@ -1,32 +1,35 @@
 import { useState } from "react";
 import { Linking, Pressable, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
-import type { CategoryRow, CommissionAgentDetail, CommissionScope, CommissionStatement, PartyPage, ProductPage } from "@dhagabook/shared";
+import type { AccountBalance, CommissionAgentDetail, CommissionStatement, PartyPage, SalesDocPage } from "@dhagabook/shared";
+import { useAccess } from "../../lib/access";
 import { api } from "../../lib/client";
-import { useDebounced, useLoad } from "../../lib/hooks";
+import { RuleList, RuleSheet } from "../../lib/commission-rules";
+import { useLoad } from "../../lib/hooks";
 import { digits, parseAmount } from "../../lib/forms";
 import { friendlyError } from "../../lib/errors";
 import { rupees, shortDate, todayIso } from "../../lib/format";
-import { ActionSheet } from "../../lib/sheets";
-import { BottomSheet, EditCard, KV, Select, SearchBar } from "../../lib/ui-items";
+import { ActionSheet, ConfirmSheet } from "../../lib/sheets";
+import { DateBox } from "../../lib/ui-forms";
+import { BottomSheet, EditCard, KV, Select } from "../../lib/ui-items";
 import { Actions, Async, Button, Chips, Field, IconButton, Note, Row, Screen, Txt, go, t } from "../../lib/ui";
 
-const SCOPES: { value: CommissionScope; label: string }[] = [{ value: "customer", label: "Customer" }, { value: "category", label: "Category" }, { value: "product", label: "Product" }];
 const MODES = [{ value: "cash", label: "Cash" }, { value: "bank", label: "Bank" }, { value: "upi", label: "UPI" }, { value: "cheque", label: "Cheque" }];
 const monthStart = () => `${todayIso().slice(0, 8)}01`;
 
 /** An agent: commission summary, rules, statement, pay commission. Same calls as the web agent page. */
 export default function Agent() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [range, setRange] = useState<"month" | "all">("month");
+  const [range, setRange] = useState<"month" | "all" | "dates">("month"), [dates, setDates] = useState({ from: monthStart(), to: todayIso() }), [drop, setDrop] = useState<{ id: string; ref: string } | null>(null), may = useAccess();
   const load = useLoad(async () => {
-    const [d, st, custs] = await Promise.all([
+    const [d, st, custs, bills] = await Promise.all([
       api.get<CommissionAgentDetail>(`/commission/agents/${id}`),
-      api.get<CommissionStatement>(`/commission/agents/${id}/statement`, { from: range === "month" ? monthStart() : "2000-01-01", to: todayIso() }),
+      api.get<CommissionStatement>(`/commission/agents/${id}/statement`, range === "dates" ? dates : { from: range === "month" ? monthStart() : "2000-01-01", to: todayIso() }),
       api.get<PartyPage>("/parties", { kind: "customer", agentId: id, limit: 100 }).catch(() => ({ items: [], nextCursor: null }) as PartyPage),
+      api.get<SalesDocPage>("/sales/docs", { kind: "invoice", agentId: id, limit: 10, page: 1 }).catch(() => ({ items: [], nextCursor: null }) as SalesDocPage),
     ]);
-    return { d, st, custs: custs.items };
-  }, [id, range]);
+    return { d, st, custs: custs.items, bills };
+  }, [id, range, dates.from, dates.to]);
   const [menu, setMenu] = useState(false);
   const [pay, setPay] = useState(false);
   const [rule, setRule] = useState(false);
@@ -38,7 +41,7 @@ export default function Agent() {
         { label: "Edit agent", onPress: () => go(`/party/edit?id=${id}`) },
         { label: "Open as party (ledger, bills)", onPress: () => go(`/party/${id}`) },
       ]} />
-      <Async load={load}>{({ d, st, custs }) => {
+      <Async load={load}>{({ d, st, custs, bills }) => {
         const a = d.agent;
         const phone = digits(a.phone);
         return (
@@ -61,13 +64,7 @@ export default function Agent() {
 
             <EditCard title={`Commission rules (${d.rules.length})`}>
               <Txt size={12} tone={t.muted}>The default rate applies to every sale. A rule pays a different rate for one customer, category or product; the most specific wins: product, then category, then customer.</Txt>
-              {d.rules.map((r) => (
-                <View key={r.id} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48, borderTopWidth: 1, borderTopColor: t.line }}>
-                  <View style={{ flex: 1 }}><Txt size={14} weight="600">{r.targetName}</Txt><Txt size={12} tone={t.muted}>{r.scope}</Txt></View>
-                  <Txt size={14} weight="700">{r.rate}%</Txt>
-                  <Pressable accessibilityLabel={`Remove rule for ${r.targetName}`} onPress={() => { api.del(`/commission/rules/${r.id}`).then(load.reload, (x) => setMsg(friendlyError(x))); }} style={{ minHeight: 44, minWidth: 60, alignItems: "center", justifyContent: "center" }}><Txt size={12} weight="700" tone={t.alert}>Remove</Txt></Pressable>
-                </View>
-              ))}
+              <RuleList rules={d.rules} onRemove={(r) => { api.del(`/commission/rules/${r.id}`).then(load.reload, (x) => setMsg(friendlyError(x))); }} />
               <Button kind="ghost" label="Add a rule" onPress={() => setRule(true)} />
             </EditCard>
 
@@ -75,15 +72,22 @@ export default function Agent() {
               {custs.length === 0 ? <Txt size={13} tone={t.muted}>No customers use this agent yet. Pick this agent on a customer.</Txt> : custs.slice(0, 20).map((c, i) => <Row key={c.id} first={i === 0} title={c.name} sub={c.city || c.phone} right={c.owes > 0 ? rupees(c.owes) : "Settled"} rightSub={c.owes > 0 ? "to receive" : undefined} href={`/party/${c.id}`} />)}
             </EditCard>
 
+            <EditCard title="Bills">
+              {bills.items.length === 0 ? <Txt size={13} tone={t.muted}>No invoices carry this agent yet.</Txt> : bills.items.map((x, i) => <Row key={x.id} first={i === 0} title={x.partyName} sub={`${x.number} · ${shortDate(x.date)}`} right={rupees(x.total)} href={`/invoice/${x.id}`} />)}
+              {(bills.found ?? 0) > bills.items.length ? <Txt size={12} tone={t.muted}>The latest {bills.items.length} of {bills.found} are shown.</Txt> : null}
+            </EditCard>
+
             <EditCard title="Statement">
-              <Chips value={range} onChange={setRange} items={[{ value: "month", label: "This month" }, { value: "all", label: "All time" }]} />
+              <Chips value={range} onChange={setRange} items={[{ value: "month", label: "This month" }, { value: "all", label: "All time" }, { value: "dates", label: "Pick dates" }]} />
+              {range === "dates" ? <View style={{ flexDirection: "row", gap: 10 }}><View style={{ flex: 1 }}><DateBox label="From" value={dates.from} max={dates.to} onChange={(from) => setDates({ ...dates, from })} /></View><View style={{ flex: 1 }}><DateBox label="To" value={dates.to} min={dates.from} onChange={(to) => setDates({ ...dates, to })} /></View></View> : null}
               <KV k="Opening due" v={rupees(st.opening)} /><KV k="Earned" v={rupees(st.earned)} /><KV k="Reversed" v={rupees(st.reversed)} /><KV k="Paid" v={rupees(st.paid)} /><KV k="Due" v={rupees(st.due)} />
               {st.rows.slice(-25).reverse().map((r, i) => (
-                <Row key={r.id} first={i === 0} title={`${r.kind === "paid" ? "Paid" : r.kind === "reversed" ? "Reversed" : "Earned"} ${r.ref}`.trim()} sub={`${shortDate(r.date, true)}${r.party ? ` · ${r.party}` : ""}${r.rate ? ` · ${r.rate}% of ${rupees(r.base)}` : ""}`} right={rupees(r.amount)} href={r.invoiceId ? `/invoice/${r.invoiceId}` : undefined} />
+                <Row key={r.id} first={i === 0} title={`${r.kind === "paid" ? "Paid" : r.kind === "reversed" ? "Reversed" : "Earned"} ${r.ref}`.trim()} sub={`${shortDate(r.date, true)}${r.party ? ` · ${r.party}` : ""}${r.rate ? ` · ${r.rate}% of ${rupees(r.base)}` : ""}`} right={rupees(r.amount)} href={r.invoiceId ? `/invoice/${r.invoiceId}` : undefined} onPress={r.invoiceId ? () => go(`/invoice/${r.invoiceId}`) : r.kind === "paid" && may.can("payments", "edit") ? () => setDrop({ id: r.id, ref: r.ref }) : undefined} />
               ))}
             </EditCard>
             <PayoutSheet id={id} due={a.due} visible={pay} onClose={() => setPay(false)} onDone={() => { setMsg("Commission payment recorded."); load.reload(); }} />
-            <RuleSheet id={id} visible={rule} onClose={() => setRule(false)} onDone={load.reload} />
+            <ConfirmSheet visible={!!drop} onClose={() => setDrop(null)} title={`Cancel payout ${drop?.ref ?? ""}?`} message="The commission becomes due again." confirmLabel="Cancel payout" onConfirm={async () => { await api.post(`/commission/payouts/${drop!.id}/cancel`, {}); setMsg("Payout cancelled."); load.reload(); }} />
+            <RuleSheet visible={rule} onClose={() => setRule(false)} onAdd={async (r) => { await api.post(`/commission/agents/${id}/rules`, { scope: r.scope, targetId: r.targetId, rate: r.rate }); load.reload(); }} />
           </>
         );
       }}</Async>
@@ -93,46 +97,25 @@ export default function Agent() {
 
 function PayoutSheet({ id, due, visible, onClose, onDone }: { id: string; due: number; visible: boolean; onClose: () => void; onDone: () => void }) {
   const [amount, setAmount] = useState(""); const [mode, setMode] = useState("cash"); const [ref, setRef] = useState(""); const [note, setNote] = useState("");
+  const [date, setDate] = useState(todayIso()), [account, setAccount] = useState("");
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const may = useAccess(), accs = useLoad(() => (visible ? api.get<AccountBalance[]>("/accounts/balances").catch(() => []) : Promise.resolve([])), [visible]);
+  const pool = (accs.data ?? []).filter((a) => a.book === "gst" || may.ch), kind = mode === "cash" ? "cash" : "bank";
+  const from = pool.find((a) => a.id === account) ?? pool.find((a) => a.kind === kind) ?? pool[0];
   const n = parseAmount(amount || String(due));
   async function go() {
     if (!n) return;
     setBusy(true); setError("");
-    try { await api.post(`/commission/agents/${id}/payouts`, { amount: n, date: todayIso(), mode, reference: ref, note }); setAmount(""); setRef(""); setNote(""); onClose(); onDone(); } catch (x) { setError(friendlyError(x)); } finally { setBusy(false); }
+    try { await api.post(`/commission/agents/${id}/payouts`, { amount: n, date, mode, reference: ref, note, accountId: from?.id }); setAmount(""); setRef(""); setNote(""); onClose(); onDone(); } catch (x) { setError(friendlyError(x)); } finally { setBusy(false); }
   }
   return (
     <BottomSheet visible={visible} title="Pay commission" onClose={onClose} footer={<Button label={n ? `Pay ${rupees(n)}` : "Pay"} onPress={() => void go()} busy={busy} disabled={!n} />}>
       <Field label={`Amount (due ${rupees(due)})`} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder={String(due)} />
-      <Chips value={mode} onChange={setMode} items={MODES} />
+      <DateBox label="Date" value={date} max={todayIso()} onChange={setDate} />
+      <Chips value={mode} onChange={(v) => { setMode(v); setAccount(""); }} items={MODES} />
+      {pool.length ? <Select label="Paid from" value={from?.id ?? ""} onChange={setAccount} options={pool.map((a) => ({ value: a.id, label: a.name }))} /> : null}
       <Field label="Reference (optional)" value={ref} onChangeText={setRef} maxLength={60} />
       <Field label="Note (optional)" value={note} onChangeText={setNote} maxLength={200} autoCapitalize="sentences" />
-      {error ? <Note bad>{error}</Note> : null}
-    </BottomSheet>
-  );
-}
-
-function RuleSheet({ id, visible, onClose, onDone }: { id: string; visible: boolean; onClose: () => void; onDone: () => void }) {
-  const [scope, setScope] = useState<CommissionScope>("customer");
-  const [target, setTarget] = useState(""); const [rate, setRate] = useState(""); const [q, setQ] = useState("");
-  const dq = useDebounced(q);
-  const [busy, setBusy] = useState(false); const [error, setError] = useState("");
-  const opts = useLoad(async (): Promise<{ value: string; label: string }[]> => {
-    if (!visible) return [];
-    if (scope === "customer") return (await api.get<PartyPage>("/parties", { kind: "customer", q: dq || undefined, limit: 30 })).items.map((p) => ({ value: p.id, label: p.name }));
-    if (scope === "category") return (await api.get<CategoryRow[]>("/categories")).filter((c) => !c.archived).map((c) => ({ value: c.id, label: c.name }));
-    return (await api.get<ProductPage>("/products", { q: dq || undefined, limit: 30 })).items.map((p) => ({ value: p.id, label: `${p.designNo} ${p.name}`.trim() }));
-  }, [scope, dq, visible]);
-  const r = Number(rate);
-  async function save() {
-    setBusy(true); setError("");
-    try { await api.post(`/commission/agents/${id}/rules`, { scope, targetId: target, rate: r }); setTarget(""); setRate(""); onClose(); onDone(); } catch (x) { setError(friendlyError(x)); } finally { setBusy(false); }
-  }
-  return (
-    <BottomSheet visible={visible} title="Add a commission rule" onClose={onClose} footer={<Button label="Save rule" onPress={() => void save()} busy={busy} disabled={!target || !(r >= 0 && r <= 100) || rate === ""} />}>
-      <Chips value={scope} onChange={(v) => { setScope(v); setTarget(""); }} items={SCOPES} />
-      {scope !== "category" ? <SearchBar value={q} onChange={setQ} placeholder={`Search ${scope}`} /> : null}
-      <Async load={opts}>{(o) => <Select label={scope === "customer" ? "Customer" : scope === "category" ? "Category" : "Product"} value={target} onChange={setTarget} options={o} placeholder={`Choose a ${scope}`} />}</Async>
-      <Field label="Rate (%)" value={rate} onChangeText={(v) => setRate(v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="2" />
       {error ? <Note bad>{error}</Note> : null}
     </BottomSheet>
   );

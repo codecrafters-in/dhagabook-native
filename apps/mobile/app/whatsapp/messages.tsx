@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useLocalSearchParams } from "expo-router";
 import type { WhatsappLog } from "@dhagabook/shared";
 import { api } from "../../lib/client";
 import { friendlyError } from "../../lib/errors";
@@ -9,7 +10,7 @@ import { Async, Badge, Button, Chips, Empty, Field, Note, Row, Screen, go } from
 
 /** Every WhatsApp message sent, and why one failed. */
 export default function Messages() {
-  const [tab, setTab] = useState<"all" | "sent" | "failed">("all"), [q, setQ] = useState(""), dq = useDebounced(q), [n, setN] = useState(50), [pick, setPick] = useState<WhatsappLog["rows"][number] | null>(null), [msg, setMsg] = useState("");
+  const [tab, setTab] = useState<"all" | "sent" | "failed">("all"), [q, setQ] = useState(useLocalSearchParams<{ q?: string }>().q ?? ""), dq = useDebounced(q), [n, setN] = useState(50), [pick, setPick] = useState<WhatsappLog["rows"][number] | null>(null), [msg, setMsg] = useState("");
   const load = useLoad(() => api.get<WhatsappLog>("/whatsapp/messages", { status: tab, q: dq.trim(), limit: n }), [tab, dq, n]);
   const again = async (id: string) => { setMsg(""); try { const r = await api.post<{ error?: string }>(`/whatsapp/messages/${id}/resend`); setMsg(r.error || "Sent again."); load.reload(); } catch (x) { setMsg(friendlyError(x)); } };
   return (

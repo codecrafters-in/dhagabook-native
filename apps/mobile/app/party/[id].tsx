@@ -1,37 +1,33 @@
 import { useEffect, useState } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { Linking, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { whatsappLink, type LedgerRow, type PartyDetail, type SalesDocPage } from "@dhagabook/shared";
+import { GST_STATES, whatsappLink, type LedgerRow, type OpenBill, type PartyDetail } from "@dhagabook/shared";
+import { useAccess } from "../../lib/access";
 import { api } from "../../lib/client";
 import { setParty, startCart } from "../../lib/cart";
 import { useLoad } from "../../lib/hooks";
 import { digits } from "../../lib/forms";
 import { friendlyError } from "../../lib/errors";
-import { rupees, shortDate } from "../../lib/format";
+import { rupees, shortDate, todayIso } from "../../lib/format";
 import { ActionSheet, ConfirmSheet, InfoSheet } from "../../lib/sheets";
-import { PartyPlaces } from "../../lib/party-places";
-import { EditCard, KV } from "../../lib/ui-items";
-import { KIND_LABEL, termLabel } from "../../lib/party-logic";
-import { Actions, Async, Button, Card, IconButton, Label, Row, Screen, Txt, go, t } from "../../lib/ui";
+import { Files, MergeSheet, OldBills } from "../../lib/party-parts";
+import { PartyTabs } from "../../lib/party-tabs";
+import { BottomSheet, EditCard, KV } from "../../lib/ui-items";
+import { KIND_LABEL, statementText, termLabel } from "../../lib/party-logic";
+import { Actions, Async, Badge, Button, Field, IconButton, Note, Screen, Txt, go, t } from "../../lib/ui";
 
-const KIND: Record<string, string> = { invoice: "Invoice", bill: "Bill", receipt: "Received", payment: "Paid", opening: "Opening", credit_note: "Credit note", debit_note: "Debit note" };
-
+/** One party: balance, everything done with them, their details, old bills and files (the web party page). */
 export default function Party() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const load = useLoad(async () => {
-    const [p, led, recent] = await Promise.all([
-      api.get<PartyDetail>(`/parties/${id}`),
-      api.get<{ rows: LedgerRow[]; closing: number }>(`/parties/${id}/ledger`).catch(() => ({ rows: [] as LedgerRow[], closing: 0 })),
-      api.get<SalesDocPage>("/sales/docs", { partyId: id, limit: 12 }).catch(() => ({ items: [], nextCursor: null }) as SalesDocPage),
-    ]);
-    return { p, led, recent: recent.items.filter((d) => d.kind === "invoice" || d.kind === "bill").slice(0, 5) };
-  }, [id]);
-  const [menu, setMenu] = useState(false);
-  const [archive, setArchive] = useState(false);
-  const [remove, setRemove] = useState(false);
-  const [blocked, setBlocked] = useState("");
-  const name = load.data?.p.name ?? "this party";
-  useEffect(() => { const k = load.data?.p.kinds; if (k && k.length === 1 && k[0] === "agent") router.replace(`/agents/${id}`); }, [load.data, id]);
+  const { id } = useLocalSearchParams<{ id: string }>(), may = useAccess();
+  const load = useLoad(() => api.get<PartyDetail>(`/parties/${id}`), [id]);
+  const [book, setBook] = useState<"gst" | "ch">("gst");
+  const ledger = useLoad(() => api.get<{ rows: LedgerRow[]; closing: number }>(`/parties/${id}/ledger`, { book }).catch(() => ({ rows: [] as LedgerRow[], closing: 0 })), [id, book]);
+  const [menu, setMenu] = useState(false), [archive, setArchive] = useState(false), [remove, setRemove] = useState(false), [merge, setMerge] = useState(false);
+  const [blocked, setBlocked] = useState(""), [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null), [statement, setStatement] = useState<string | null>(null);
+  const p = load.data, name = p?.name ?? "this party";
+  const cust = !!p?.kinds.includes("customer"), vend = !!p?.kinds.includes("vendor"), vendor = vend && !cust, edit = may.can("parties", "edit"), del = may.can("parties", "delete"), live = !p?.archived;
+  useEffect(() => { if (p && p.kinds.length === 1 && p.kinds[0] === "agent") router.replace(`/agents/${id}`); }, [p, id]);
+  const reload = () => { load.reload(); ledger.reload(); };
 
   /** The API lists what is still open; show it in words instead of failing on the delete. */
   async function startDelete() {
@@ -41,81 +37,94 @@ export default function Party() {
       setRemove(true);
     } catch (x) { setBlocked(friendlyError(x)); }
   }
+  async function writeStatement() {
+    if (!p) return;
+    const [open, print] = await Promise.all([api.get<OpenBill[]>(`/parties/${id}/open-bills`, { book: "gst", kind: vendor ? "payment" : "receipt" }).catch(() => []), api.get<{ company: { upiId: string; tradeName: string; legalName: string } }>("/print-profile").catch(() => null)]);
+    const c = print?.company;
+    setStatement(statementText(p, open, c?.upiId ? { id: c.upiId, name: c.tradeName || c.legalName || "" } : null, todayIso(), rupees, (d) => shortDate(d, true)));
+  }
+  const applyAdvance = async () => { try { const a = await api.post<{ applied: number }>(`/parties/${id}/apply-advance?book=${book}`, {}); setMsg({ text: a.applied ? `${rupees(a.applied)} of advance applied.` : "No open bill to apply the advance to." }); reload(); } catch (x) { setMsg({ text: friendlyError(x), bad: true }); } };
+  const restore = async () => { try { await api.patch(`/parties/${id}`, { archived: false }); reload(); } catch (x) { setMsg({ text: friendlyError(x), bad: true }); } };
+  const cart = (kind: "invoice" | "quotation" | "order") => { if (!p) return; startCart(kind); setParty({ id: p.id, name: p.name, phone: p.phone }); go(kind === "invoice" ? "/quick-sale" : `/quick-sale?kind=${kind}`); };
+  const sell = cust && live && may.can("sales", "create"), pay = may.can("payments", "create"), buy = vend && live && may.can("purchase", "create");
 
   return (
     <Screen title="Party" back="/parties" refresh={load} right={<IconButton glyph="more" label="More" onPress={() => setMenu(true)} />}>
       <ActionSheet visible={menu} onClose={() => setMenu(false)} title={name} actions={[
-        { label: "Edit all details", onPress: () => go(`/party/edit?id=${id}`) },
-        { label: "Archive", onPress: () => setArchive(true) },
-        { label: "Delete", danger: true, onPress: () => void startDelete() },
+        ...(edit ? [{ label: "Edit all details", onPress: () => go(`/party/edit?id=${id}`) }] : []),
+        ...(sell ? [{ label: "New quote", onPress: () => cart("quotation") }, { label: "New order", onPress: () => cart("order") }] : []),
+        ...(may.can("settings", "view") ? [{ label: "Messages sent", onPress: () => go(`/whatsapp/messages?q=${encodeURIComponent(name)}`) }] : []),
+        ...(del && live ? [{ label: "Merge into another party", onPress: () => setMerge(true) }] : []),
+        ...(edit ? [live ? { label: "Archive", onPress: () => setArchive(true) } : { label: "Take out of archive", onPress: () => void restore() }] : []),
+        ...(del ? [{ label: "Delete", danger: true, onPress: () => void startDelete() }] : []),
       ]} />
-      <ConfirmSheet visible={archive} onClose={() => setArchive(false)} title={`Archive ${name}?`} message="They are hidden from lists and pickers. Bills and balances stay in your books." confirmLabel="Archive"
+      <ConfirmSheet visible={archive} onClose={() => setArchive(false)} title={`Archive ${name}?`} message={`They are hidden from lists and pickers. Bills and balances stay in your books.${p && (p.owes > 0 || p.owe > 0) ? ` There is still a balance${p.owes > 0 ? `: they owe you ${rupees(p.owes)}` : ""}${p.owe > 0 ? `${p.owes > 0 ? "," : ":"} you owe ${rupees(p.owe)}` : ""}.` : ""}`} confirmLabel="Archive"
         onConfirm={async () => { await api.patch(`/parties/${id}`, { archived: true }); router.replace("/parties"); }} />
       <ConfirmSheet visible={remove} onClose={() => setRemove(false)} title={`Delete ${name}?`} message="This removes them for good. It only works when they have no bills or payments." confirmLabel="Delete"
         onConfirm={async () => { await api.del(`/parties/${id}`); router.replace("/parties"); }} />
       <InfoSheet visible={!!blocked} title={`Cannot delete ${name}`} message={blocked} onClose={() => setBlocked("")} action={{ label: "Archive instead", onPress: () => setArchive(true) }} />
-      <Async load={load}>{({ p, led, recent }) => {
-        const phone = digits(p.phone);
-        const vendor = p.kinds.includes("vendor") && !p.kinds.includes("customer");
-        const owesUs = p.owes > 0 || (p.owe === 0 && !vendor);
-        const amount = owesUs ? p.owes : p.owe;
-        const bill = () => { startCart(vendor ? "bill" : "invoice"); setParty({ id: p.id, name: p.name, phone: p.phone }); go(vendor ? "/quick-sale?kind=bill" : "/quick-sale"); };
+      <MergeSheet id={id} name={name} visible={merge} onClose={() => setMerge(false)} onDone={(to) => { setMerge(false); router.replace(`/party/${to}`); }} />
+      <BottomSheet visible={statement !== null} title="Statement message" onClose={() => setStatement(null)} footer={<Button label="Open WhatsApp" onPress={() => { void Linking.openURL(whatsappLink(p?.phone ?? "", statement ?? "")); setStatement(null); }} />}>
+        <Txt size={13} tone={t.muted}>{p?.phone ? `To ${name} (${p.phone}).` : "This party has no phone number. WhatsApp will ask you to choose a contact."} You can change the words before sending.</Txt>
+        <Field value={statement ?? ""} onChangeText={setStatement} multiline style={{ minHeight: 180, textAlignVertical: "top", paddingTop: 12 }} autoCapitalize="sentences" />
+      </BottomSheet>
+      <Async load={load}>{(p) => {
+        const phone = digits(p.phone), dual = cust && vend, net = Math.round((p.owes - p.owe) * 100) / 100;
+        // Below zero on the ledger means money was paid ahead of the bills.
+        const closing = ledger.data?.closing ?? null, advance = closing === null ? (vendor ? p.advOut : p.advIn) ?? 0 : vendor ? Math.max(0, closing) : Math.max(0, -closing);
+        const left = p.creditLimit > 0 ? p.creditLimit - Math.max(0, closing !== null && book === "gst" ? closing : p.owes) : null;
+        const boxes: Box[] = [
+          ...(dual ? [{ label: "They owe you", value: rupees(p.owes), note: "Open invoices", tone: t.receive.text }, { label: "You owe them", value: rupees(p.owe), note: "Open vendor bills", tone: t.pay.text }, { label: "Net position", value: net === 0 ? "Settled" : rupees(Math.abs(net)), note: net === 0 ? "Nothing either way" : net > 0 ? "They owe you" : "You owe them" }]
+            : [{ label: vendor ? "You owe" : cust ? "Owes you" : "Balance", value: rupees(vendor ? p.owe : p.owes), note: p.openings.length ? "With opening balance" : "Open bills", tone: vendor ? t.pay.text : t.receive.text }]),
+          ...(advance > 0 ? [{ label: vendor ? "Paid in advance" : "Advance with you", value: rupees(advance), note: vendor ? "More than you owed" : "To set against a bill" }] : []),
+          ...(cust ? [left !== null && left < 0 ? { label: "Over credit limit", value: rupees(-left), note: `Limit ${rupees(p.creditLimit)}`, tone: t.alert } : { label: "Credit left", value: left === null ? "No limit" : rupees(left), note: p.creditLimit ? `Limit ${rupees(p.creditLimit)}` : "No limit set" }] : []),
+          { label: "Last payment", value: p.lastPayment ? rupees(p.lastPayment.amount) : "None", note: p.lastPayment ? shortDate(p.lastPayment.date, true) : "No payments yet" },
+        ];
         return (
           <>
-            <View style={{ gap: 2 }}>
-              <Txt size={22} weight="700">{p.name}</Txt>
-              <Txt size={13} tone={t.muted}>{[p.kinds.join(", "), p.city, p.phone].filter(Boolean).join(" · ")}</Txt>
+            <View style={{ gap: 4 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Txt size={22} weight="700" style={{ flexShrink: 1 }}>{p.name}</Txt>{p.archived ? <Badge label="Archived" /> : null}</View>
+              <Txt size={13} tone={t.muted}>{[p.kinds.map((k) => KIND_LABEL[k]).join(" and "), cust ? (p.gstin ? "Business" : "Retail") : "", [p.city, p.stateCode ? GST_STATES[p.stateCode] : ""].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</Txt>
             </View>
-            <Card>
-              <Txt size={13} tone={t.muted}>{amount <= 0 ? "All settled" : owesUs ? "To receive" : "To pay"}</Txt>
-              <Txt size={28} weight="700" tone={amount <= 0 ? t.ink : owesUs ? t.receive.text : t.pay.text}>{rupees(Math.max(0, amount))}</Txt>
-              {p.lastPayment ? <Txt size={13} tone={t.muted}>Last payment {rupees(p.lastPayment.amount)} on {shortDate(p.lastPayment.date)}</Txt> : null}
-            </Card>
+            <Boxes items={boxes} />
+            {msg ? <Note bad={msg.bad}>{msg.text}</Note> : null}
             <Actions>
               <Button kind="ghost" label="Call" disabled={!phone} onPress={() => void Linking.openURL(`tel:${phone}`)} />
-              <Button kind="ghost" label="WhatsApp" disabled={!phone} onPress={() => void Linking.openURL(whatsappLink(p.phone, amount > 0 && owesUs ? `Hello ${p.name}, a gentle reminder: ${rupees(amount)} is pending.` : `Hello ${p.name},`))} />
+              <Button kind="ghost" label="Send statement" onPress={() => void writeStatement()} />
             </Actions>
-            <Actions>
-              <Button label={vendor ? "Pay vendor" : "Receive payment"} onPress={() => go(`/payment?${vendor ? "kind=payment&" : ""}partyId=${p.id}`)} />
-              <Button kind="ghost" label={vendor ? "New purchase" : "New bill"} onPress={bill} />
-            </Actions>
-            {!vendor ? <Actions>
-              <Button kind="ghost" label="New quote" onPress={() => { startCart("quotation"); setParty({ id: p.id, name: p.name, phone: p.phone }); go("/quick-sale?kind=quotation"); }} />
-              <Button kind="ghost" label="New order" onPress={() => { startCart("order"); setParty({ id: p.id, name: p.name, phone: p.phone }); go("/quick-sale?kind=order"); }} />
+            {sell || (pay && cust && live) ? <Actions>
+              {pay && cust && live ? <Button label="Receive payment" onPress={() => go(`/payment?partyId=${p.id}`)} /> : null}
+              {sell ? <Button kind="ghost" label="New invoice" onPress={() => cart("invoice")} /> : null}
             </Actions> : null}
-            <Card title="Ledger">
-              {led.rows.length === 0 ? <Txt size={13} tone={t.muted}>No entries yet.</Txt> : led.rows.slice(-6).reverse().map((r, i) => (
-                <Row key={`${r.ref}-${i}`} first={i === 0} title={`${KIND[r.kind] ?? r.kind} ${r.ref}`.trim()} sub={shortDate(r.date)} right={rupees(r.debit || r.credit)} rightSub={r.debit ? "debit" : "credit"} href={r.id && (r.kind === "invoice" || r.kind === "bill") ? `/invoice/${r.id}` : undefined} />
-              ))}
-              {led.rows.length > 0 ? <Label>Balance {rupees(led.closing)}</Label> : null}
-            </Card>
-            <Card title="Recent bills">
-              {recent.length === 0 ? <Txt size={13} tone={t.muted}>No bills yet.</Txt> : recent.map((d, i) => (
-                <Row key={d.id} first={i === 0} href={`/invoice/${d.id}`} title={d.number || "Draft"} sub={shortDate(d.date)} right={rupees(d.total)} rightSub={d.status === "draft" ? "Draft" : d.outstanding > 0 ? "Unpaid" : "Paid"} />
-              ))}
-            </Card>
-            <EditCard title="Details" href={`/party/edit?id=${p.id}`}>
-              <KV k="Type" v={p.kinds.map((k) => KIND_LABEL[k]).join(", ")} />
-              {p.contactPerson ? <KV k="Contact" v={p.contactPerson} /> : null}
-              <KV k="GSTIN" v={p.gstin} />
-              <KV k="Address" v={[p.address, p.city, p.pincode].filter(Boolean).join(", ")} />
-              {p.deliveryAddress ? <KV k="Deliver to" v={p.deliveryAddress} /> : null}
-              {p.email ? <KV k="Email" v={p.email} /> : null}
-              <KV k="Payment terms" v={termLabel(p.creditDays)} />
-              {p.creditLimit ? <KV k="Credit limit" v={rupees(p.creditLimit)} /> : null}
-              {p.pricelistName ? <KV k="Price list" v={p.pricelistName} /> : null}
-              {p.kinds.includes("customer") ? <Pressable accessibilityRole="button" disabled={!p.agentId} onPress={() => p.agentId && go(`/agents/${p.agentId}`)} style={{ minHeight: 32 }}><KV k="Agent" v={p.agentName || "Direct (no agent)"} /></Pressable> : null}
-              {p.kinds.includes("agent") ? <KV k="Commission" v={`${p.commissionRate}% on payments received`} /> : null}
-              {p.kinds.includes("transporter") ? <KV k="Vehicle" v={p.extra.find((e) => e.label === "Vehicle number")?.value ?? ""} /> : null}
-              {p.bankAccountNo ? <KV k="Bank" v={`${p.bankAccountName} · ${p.bankAccountNo} · ${p.bankIfsc}`} /> : null}
-              {p.extra.filter((e) => e.label !== "Vehicle number").map((e) => <KV key={e.label} k={e.label} v={e.value} />)}
-              {p.notes ? <Txt size={13} tone={t.muted}>{p.notes}</Txt> : null}
+            {buy || (pay && vend) ? <Actions>
+              {pay && vend ? <Button kind={cust ? "ghost" : "primary"} label="Make payment" onPress={() => go(`/payment?kind=payment&partyId=${p.id}`)} /> : null}
+              {buy ? <Button kind="ghost" label="New vendor bill" onPress={() => go(`/purchase/new?partyId=${p.id}`)} /> : null}
+            </Actions> : null}
+            {pay && advance > 0 && !vendor ? <Button kind="ghost" label={`Apply ${rupees(advance)} advance`} onPress={() => void applyAdvance()} /> : null}
+            <EditCard title="Details" href={edit ? `/party/edit?id=${p.id}` : undefined}>
+              {([["Contact person", p.contactPerson], ["Phone", p.phone], ["Email", p.email], ["GSTIN", p.gstin], ["PAN", p.pan], ["Address", [p.address, p.city, p.pincode].filter(Boolean).join(", ")], ["Send goods to", p.deliveryAddress],
+                ["Payment terms", termLabel(p.creditDays)], ["Price list", p.pricelistName], ["Agent", cust ? p.agentName || "Direct" : ""], ["Commission", p.kinds.includes("agent") ? `${p.commissionRate}% on ${p.commissionBasis === "billing" ? "billing" : "payment received"}` : ""],
+                ["Bank", [p.bankAccountName, p.bankAccountNo, p.bankIfsc].filter(Boolean).join(" · ")], ...p.extra.map((e) => [e.label, e.value])] as [string, string][]).filter(([, v]) => v).map(([k, v]) => <KV key={k} k={k} v={v} />)}
             </EditCard>
-            <PartyPlaces id={p.id} />
             {p.kinds.includes("agent") ? <Button kind="ghost" label="Open agent commission" onPress={() => go(`/agents/${p.id}`)} /> : null}
+            <PartyTabs p={p} vendor={vendor} ledger={ledger} book={book} setBook={setBook} reload={reload} />
+            <OldBills id={p.id} openings={p.openings} vendorOnly={vendor} canEdit={may.can("parties", "create")} canDelete={del} reload={reload} />
+            <Files kind="party" id={p.id} canEdit={edit} />
           </>
         );
       }}</Async>
     </Screen>
   );
 }
+
+interface Box { label: string; value: string; note: string; tone?: string }
+/** Figures two in a row; a lone last one takes the whole width. */
+const Boxes = ({ items }: { items: Box[] }) => (
+  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+    {items.map((b) => (
+      <View key={b.label} style={{ flexGrow: 1, flexBasis: "45%", backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: 16, padding: 12, gap: 2 }}>
+        <Txt size={12} weight="600" tone={t.muted}>{b.label}</Txt><Txt size={18} weight="700" tone={b.tone} lines={1}>{b.value}</Txt><Txt size={12} tone={t.muted} lines={1}>{b.note}</Txt>
+      </View>
+    ))}
+  </View>
+);

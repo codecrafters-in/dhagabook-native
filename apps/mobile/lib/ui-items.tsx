@@ -31,9 +31,9 @@ export function ChoiceSheet({ visible, title, value, options, onPick, onClose }:
 }
 
 /** A dropdown: the shared searchable Select from ui-forms; an option with value "" acts as "None". */
-export function Select({ label, value, options, onChange, placeholder = "Choose" }: { label: string; value: string; options: Choice[]; onChange: (v: string) => void; placeholder?: string }) {
+export function Select({ label, value, options, onChange, placeholder }: { label: string; value: string; options: Choice[]; onChange: (v: string) => void; placeholder?: string }) {
   const empty = options.find((o) => o.value === "");
-  return <FormSelect<string> label={label} value={value} options={options.filter((o) => o.value !== "")} onChange={onChange} placeholder={placeholder} allowEmpty={!!empty} emptyLabel={empty?.label} />;
+  return <FormSelect<string> label={label} value={value} options={options.filter((o) => o.value !== "")} onChange={onChange} placeholder={placeholder ?? empty?.label ?? "Choose"} allowEmpty={!!empty} emptyLabel={empty?.label} />;
 }
 
 /** Yes/no switch with a label. */
