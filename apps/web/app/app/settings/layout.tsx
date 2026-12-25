@@ -1,14 +1,16 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Ico } from "../../components/ds";
 import { useSession } from "../session";
 import { itemHref, SET_GROUPS } from "./nav";
 
 export default function SettingsLayout({ children }: { children: ReactNode }) {
   const s = useSession();
-  const path = usePathname(), r = useRouter();
+  const path = usePathname(), r = useRouter(), body = useRef<HTMLDivElement>(null);
+  // On a computer only this part scrolls and the list stays still, so a newly opened page has to be brought to its top.
+  useEffect(() => { body.current?.scrollTo(0, 0); }, [path]);
   const any = s.can("settings", "view") || s.can("masters", "edit");
   if (!any) return <div className="ph"><div className="ph-t"><h1>Settings</h1></div><p className="muted" role="alert">You do not have access to settings.</p></div>;
   if (path === "/app/settings") return <>{children}</>; // sends the person to the first page
@@ -21,13 +23,15 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
           {groups.map((g) => <optgroup key={g.title} label={g.title}>{g.items.map((i) => <option key={i.k} value={itemHref(i)}>{i.label}</option>)}</optgroup>)}
         </select></label>
       <nav className="set-nav" aria-label="Settings sections">
+        <strong className="set-nt">Settings</strong>
         {groups.map((g) => (
           <div key={g.title} role="group" aria-label={g.title}>
+            <span className="set-gt" aria-hidden="true">{g.title}</span>
             {g.items.map((i) => <Link key={i.k} href={itemHref(i)} aria-current={path === itemHref(i) ? "page" : undefined}><Ico n={i.icon} size={18} />{i.label}</Link>)}
           </div>
         ))}
       </nav>
-      <div className="set-body">{children}</div>
+      <div className="set-body" ref={body}>{children}</div>
     </div>
   );
 }

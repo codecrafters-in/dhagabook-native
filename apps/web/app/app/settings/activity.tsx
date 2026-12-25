@@ -21,7 +21,7 @@ export function Activity() {
     <>
       <PageHead title="Activity log" sub="Who changed what, and when" crumbs={[{ href: "/app/settings", label: "Settings" }]} />
       <Card>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+        <div className="set-flt">
           <Input label="Person (email)" value={who} onChange={(e) => setWho(e.target.value)} />
           <Input label="Search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="invoice, payment, product" />
           <Input label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
