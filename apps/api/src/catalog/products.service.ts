@@ -37,7 +37,7 @@ export class ProductsService {
     throw e;
   }
 
-  async list(f: { q?: string; categoryId?: string; colourId?: string; sizeId?: string; vendorId?: string; taxRateId?: string; minPrice?: number; maxPrice?: number; stock?: "low" | "in" | "out"; sort?: "newest" | "name" | "code" | "stock"; archived?: string; cursor?: string; limit: number }): Promise<ProductPage> {
+  async list(f: { q?: string; categoryId?: string; colourId?: string; sizeId?: string; vendorId?: string; taxRateId?: string; minPrice?: number; maxPrice?: number; stock?: "low" | "in" | "out"; sort?: "newest" | "name" | "code" | "stock"; archived?: string; cursor?: string; page?: number; limit: number }): Promise<ProductPage> {
     const where: string[] = [f.archived === "1" ? "TRUE" : f.archived === "only" ? "p.archived" : "NOT p.archived"];
     const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
@@ -57,8 +57,8 @@ export class ProductsService {
     const sort = f.sort ?? "newest";
     const order = { newest: "p.created_at DESC, p.id DESC", name: "lower(p.name), p.id", code: "lower(p.design_no), p.id", stock: "s.stock DESC, p.id" }[sort];
     const matching = where.join(" AND "), matchingArgs = args.length; // the filters alone, before the place in the list
-    let offset = 0;
-    if (f.cursor) {
+    let offset = f.page ? (f.page - 1) * f.limit : 0;
+    if (f.cursor && !f.page) {
       let c: { t?: string; id?: string; o?: number };
       try { c = z.object({ t: z.string().optional(), id: z.string().uuid().optional(), o: z.number().int().min(0).optional() }).parse(JSON.parse(Buffer.from(f.cursor, "base64url").toString())); } catch { throw new BadRequestException("Bad cursor"); }
       if (sort === "newest" && c.t && c.id) where.push(`(p.created_at, p.id) < (${arg(c.t)}::timestamptz, ${arg(c.id)}::uuid)`);

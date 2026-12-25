@@ -1,17 +1,19 @@
 import { useState } from "react";
 import { useLocalSearchParams } from "expo-router";
-import { View } from "react-native";
-import type { DocSummary, SalesDocItem, SalesDocPage } from "@dhagabook/shared";
+import type { DocSummary, SalesDocPage } from "@dhagabook/shared";
 import { api } from "../../lib/client";
 import { useDebounced, useLoad, usePages } from "../../lib/hooks";
+import { PAGE } from "../../lib/pages";
 import { rupees } from "../../lib/format";
-import { BillRow, BuyTabs } from "../../lib/purchase-bits";
-import { SheetFrame, DateField } from "../../lib/ui-forms";
-import { Async, Button, Chips, Empty, Field, IconButton, Note, Screen, Txt, pager, t } from "../../lib/ui";
+import { FilterSheet, ListScreen, Stats } from "../../lib/list";
+import { BillRow, BuyTabs, DateFilter, dateTags } from "../../lib/purchase-bits";
+import { t } from "../../lib/ui";
 
 type Status = "all" | "draft" | "unpaid" | "overdue" | "part" | "paid" | "cancelled";
-type Sort = "new" | "old" | "amount" | "due";
+type Sort = "new" | "old" | "high" | "due";
 const FILTER: Record<Status, Record<string, string>> = { all: {}, draft: { status: "draft" }, unpaid: { pay: "unpaid" }, overdue: { pay: "overdue" }, part: { pay: "part" }, paid: { pay: "paid" }, cancelled: { status: "cancelled" } };
+const SORTS: [Sort, string][] = [["new", "Newest"], ["old", "Oldest"], ["high", "Highest amount"], ["due", "Due date"]];
+const NOUN = ["bill", "bills"] as const;
 
 /** Vendor bills: what you bought and still owe. Search, status chips, sort, date filter, pay in one tap. */
 export default function Purchases() {
@@ -23,40 +25,18 @@ export default function Purchases() {
   const [to, setTo] = useState("");
   const [sheet, setSheet] = useState(false);
   const dq = useDebounced(q);
-  const list = usePages((cursor) => api.get<SalesDocPage>("/purchase/docs", { kind: "bill", q: dq, from, to, limit: 40, cursor, ...FILTER[f] }), [f, dq, from, to]);
+  const list = usePages((page) => api.get<SalesDocPage>("/purchase/docs", { kind: "bill", q: dq, from, to, page, limit: PAGE, sort, ...FILTER[f] }), [f, dq, from, to, sort]);
   const sum = useLoad(() => api.get<DocSummary>("/purchase/summary").catch(() => null), []);
-  const fab = { label: "New vendor bill", href: "/purchase/new" };
-  const filtered = !!(dq || from || to || f !== "all");
-  const sorted = (xs: SalesDocItem[]) => [...xs].sort((a, b) => sort === "old" ? a.date.localeCompare(b.date) : sort === "amount" ? b.total - a.total : sort === "due" ? (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") : b.date.localeCompare(a.date));
+  const dates = { from, to, setFrom, setTo }, active = from || to ? 1 : 0;
   return (
-    <Screen title="Vendor bills" fab={fab} refresh={list} bottom={pager(list.pages)} top={list.pages.page}
-      right={<IconButton glyph="filter" label="Filters and sort" onPress={() => setSheet(true)} />}>
-      <BuyTabs current="bill" />
-      {sum.data ? (
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          <View style={{ flex: 1, backgroundColor: t.pay.bg, borderRadius: 14, padding: 12 }}><Txt size={12} weight="600" tone={t.pay.text}>You owe</Txt><Txt size={18} weight="700">{rupees(sum.data.owed)}</Txt><Txt size={11} tone={t.muted}>{sum.data.owedParties} vendor{sum.data.owedParties === 1 ? "" : "s"}</Txt></View>
-          <View style={{ flex: 1, backgroundColor: t.primaryTint, borderRadius: 14, padding: 12 }}><Txt size={12} weight="600" tone={t.muted}>Due this week</Txt><Txt size={18} weight="700">{rupees(sum.data.dueWeek)}</Txt><Txt size={11} tone={t.muted}>{sum.data.dueWeekCount} bill{sum.data.dueWeekCount === 1 ? "" : "s"}</Txt></View>
-        </View>
-      ) : null}
-      <Field value={q} onChangeText={setQ} placeholder="Search bill or vendor" returnKeyType="search" />
-      <Chips<Status> value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "unpaid", label: "Due" }, { value: "overdue", label: "Overdue" }, { value: "part", label: "Part paid" }, { value: "paid", label: "Paid" }, { value: "draft", label: "Draft" }, { value: "cancelled", label: "Cancelled" }]} />
-      {from || to ? <Note>Dates: {from || "start"} to {to || "today"}</Note> : null}
-      <Async load={list}>{(p) => {
-        const items = sorted(p.items);
-        return items.length === 0 ? <Empty title={filtered ? "No bills found" : "No vendor bills yet"} hint={filtered ? "Try another search or filter." : "Record what you bought from a vendor when goods arrive."} action={filtered ? undefined : fab} /> : (
-          <>
-            {items.map((d, i) => <BillRow key={d.id} d={d} first={i === 0} />)}
-          </>
-        );
-      }}</Async>
-      <SheetFrame visible={sheet} title="Filters and sort" onClose={() => setSheet(false)}>
-        <Txt size={12} weight="600" tone={t.muted}>Sort by</Txt>
-        <Chips<Sort> value={sort} onChange={setSort} items={[{ value: "new", label: "Newest" }, { value: "old", label: "Oldest" }, { value: "amount", label: "Amount" }, { value: "due", label: "Due date" }]} />
-        <DateField label="From date" value={from} onChange={setFrom} quick={[0]} optional />
-        <DateField label="To date" value={to} onChange={setTo} quick={[0]} optional />
-        <Button label="Show bills" onPress={() => setSheet(false)} />
-        <Button kind="ghost" label="Clear filters" onPress={() => { setFrom(""); setTo(""); setSort("new"); setF("all"); setQ(""); setSheet(false); }} />
-      </SheetFrame>
-    </Screen>
+    <ListScreen title="Purchase" add={{ label: "New vendor bill", href: "/purchase/new" }} load={list} pages={list.pages} noun={NOUN} tabs={<BuyTabs current="bill" />}
+      search={{ value: q, onChange: setQ, placeholder: "Search bill or vendor", onFilters: () => setSheet(true), active }}
+      chips={{ value: f, onChange: setF, items: [{ value: "all", label: "All" }, { value: "unpaid", label: "Due" }, { value: "overdue", label: "Overdue" }, { value: "part", label: "Part paid" }, { value: "paid", label: "Paid" }, { value: "draft", label: "Draft" }, { value: "cancelled", label: "Cancelled" }] }}
+      sort={f === "draft" ? undefined : { value: sort, onChange: setSort, items: SORTS }} tags={dateTags(dates)}
+      summary={sum.data ? <Stats items={[{ label: "You owe", value: rupees(sum.data.owed), tone: t.pay.text, note: `${sum.data.owedParties} vendor${sum.data.owedParties === 1 ? "" : "s"}` }, { label: "Due this week", value: rupees(sum.data.dueWeek), note: `${sum.data.dueWeekCount} bill${sum.data.dueWeekCount === 1 ? "" : "s"}` }]} /> : null}
+      empty={{ narrowed: !!(dq || active || f !== "all"), title: "No vendor bills yet", hint: "Record what you bought from a vendor when goods arrive." }}
+      sheets={<FilterSheet visible={sheet} onClose={() => setSheet(false)} active={active} onClear={() => { setFrom(""); setTo(""); }} pages={list.pages} busy={list.loading || !list.data} noun={NOUN}><DateFilter {...dates} /></FilterSheet>}>
+      {list.data?.items.map((d) => <BillRow key={d.id} d={d} />)}
+    </ListScreen>
   );
 }

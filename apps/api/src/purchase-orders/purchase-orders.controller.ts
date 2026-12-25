@@ -10,7 +10,7 @@ import { PurchaseOrdersService } from "./purchase-orders.service";
 
 const uuid = new ParseUUIDPipe();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const ListQuery = z.object({ status: z.enum(["draft", "sent", "part_received", "received", "cancelled"]).optional(), partyId: z.string().max(2000).refine((v) => { const p = v.split(","); return p.length <= 50 && p.every((x) => z.string().uuid().safeParse(x).success); }, "Not a valid list of ids").optional(), q: z.string().trim().max(60).optional(), from: day.optional(), to: day.optional(), cursor: z.string().max(500).optional(), limit: z.coerce.number().int().min(1).max(100).default(30) });
+const ListQuery = z.object({ status: z.enum(["draft", "sent", "part_received", "received", "cancelled"]).optional(), partyId: z.string().max(2000).refine((v) => { const p = v.split(","); return p.length <= 50 && p.every((x) => z.string().uuid().safeParse(x).success); }, "Not a valid list of ids").optional(), q: z.string().trim().max(60).optional(), from: day.optional(), to: day.optional(), cursor: z.string().max(500).optional(), page: z.coerce.number().int().min(1).max(100000).optional(), sort: z.enum(["new", "old", "high", "due"]).optional(), limit: z.coerce.number().int().min(1).max(100).default(30) });
 const key = (k?: string) => (k && /^[\w-]{8,100}$/.test(k) ? k : undefined);
 const ctx = (r: AuthedRequest): Ctx => ({ userId: r.auth.userId, teamId: r.auth.teamId!, ch: !!r.auth.ch, chManager: !!r.auth.chManager });
 

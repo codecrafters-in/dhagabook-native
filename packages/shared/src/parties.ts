@@ -64,6 +64,10 @@ export const PartyListQuerySchema = z.object({
   hasBalance: z.enum(["0", "1"]).optional(),
   archived: z.enum(["0", "1", "only"]).optional(),
   cursor: z.string().max(200).optional(),
+  /** Page number, instead of a cursor; the answer then has `found`, the rows on all pages. */
+  page: z.coerce.number().int().min(1).max(100000).optional(),
+  /** Used with `page`. */
+  sort: z.enum(["new", "name", "balance"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
@@ -133,7 +137,7 @@ export interface PartyRow extends PartyListItem {
   /** Transporters only: e-way bills made with them this month, the last date a bill was sent through them, and the places they usually deliver to. */
   ewayMonth?: number; lastUsed?: string | null; destinations?: string;
 }
-export interface PartyPage { items: PartyRow[]; nextCursor: string | null }
+export interface PartyPage { items: PartyRow[]; nextCursor: string | null; /** Rows on all pages; only when asked by page number. */ found?: number }
 export interface PartyDetail extends PartyListItem {
   email: string; stateCode: string | null; address: string; pincode: string; pricelistId: string | null; agentId: string | null; transporterId: string | null; godownId: string | null; creditDays: number; notes: string; openings: OpeningBill[]; receivable: number; payable: number;
   pan: string; contactPerson: string; deliveryAddress: string; creditLimit: number; bankAccountName: string; bankAccountNo: string; bankIfsc: string; commissionRate: number; commissionBasis: "payment" | "billing"; extra: { label: string; value: string }[];

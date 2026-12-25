@@ -12,7 +12,7 @@ import { istToday } from "../today";
 const uuid = new ParseUUIDPipe();
 const dateRe = /^\d{4}-\d{2}-\d{2}$/;
 const day = z.string().regex(dateRe).optional();
-const ListQuery = z.object({ partyId: z.string().uuid().optional(), kind: z.enum(["receipt", "payment"]).optional(), mode: z.enum(PAY_MODES).optional(), from: day, to: day, q: z.string().trim().max(60).optional(), cheques: z.enum(["1", "0"]).optional(), cursor: z.string().max(500).optional(), limit: z.coerce.number().int().min(1).max(100).default(30) });
+const ListQuery = z.object({ partyId: z.string().uuid().optional(), kind: z.enum(["receipt", "payment"]).optional(), mode: z.enum(PAY_MODES).optional(), from: day, to: day, q: z.string().trim().max(60).optional(), cheques: z.enum(["1", "0"]).optional(), cursor: z.string().max(500).optional(), page: z.coerce.number().int().min(1).max(100000).optional(), sort: z.enum(["new", "old", "high", "low"]).optional(), limit: z.coerce.number().int().min(1).max(100).default(30) });
 const ExpQuery = z.object({ from: day, to: day, category: z.string().trim().max(60).optional(), mode: z.enum(PAY_MODES).optional(), q: z.string().trim().max(60).optional() });
 const Range = z.object({ from: z.string().regex(dateRe), to: z.string().regex(dateRe) });
 const key = (k?: string) => (k && /^[\w-]{8,100}$/.test(k) ? k : undefined);

@@ -155,7 +155,7 @@ export class PurchaseOrdersService {
     return { ok: true };
   }
 
-  async list(f: { status?: string; partyId?: string; q?: string; from?: string; to?: string; cursor?: string; limit: number }): Promise<PurchaseOrderPage> {
+  async list(f: { status?: string; partyId?: string; q?: string; from?: string; to?: string; cursor?: string; page?: number; sort?: string; limit: number }): Promise<PurchaseOrderPage> {
     const where = ["TRUE"]; const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
     if (f.status) where.push(`o.status = ${arg(f.status)}`);
@@ -163,15 +163,18 @@ export class PurchaseOrdersService {
     if (f.from) where.push(`o.po_date >= ${arg(f.from)}::date`);
     if (f.to) where.push(`o.po_date <= ${arg(f.to)}::date`);
     if (f.q) { const n = arg(`%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); where.push(`(o.number ILIKE ${n} OR p.name ILIKE ${n})`); }
-    if (f.cursor) {
+    if (f.cursor && !f.page) {
       let c: { t: string; id: string };
       try { c = z.object({ t: z.string(), id: z.string().uuid() }).parse(JSON.parse(Buffer.from(f.cursor, "base64url").toString())); } catch { throw new BadRequestException("Bad cursor"); }
       where.push(`(o.created_at, o.id) < (${arg(c.t)}::timestamptz, ${arg(c.id)}::uuid)`);
     }
+    // Sorting goes with page numbers; the cursor only knows newest first.
+    const order = (f.page && { old: "o.po_date, o.created_at, o.id", high: "o.total DESC, o.id", due: "o.expected_date NULLS LAST, o.id" }[f.sort ?? ""]) || "o.created_at DESC, o.id DESC";
+    const found = f.page ? (await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM purchase_orders o JOIN parties p ON p.id = o.party_id WHERE ${where.join(" AND ")}`, args))!.n : undefined;
     const rows = await this.db.q<PurchaseOrderItem & { ts: string }>(
-      `SELECT ${SEL}, to_char(o.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ts FROM purchase_orders o JOIN parties p ON p.id = o.party_id WHERE ${where.join(" AND ")} ORDER BY o.created_at DESC, o.id DESC LIMIT ${f.limit + 1}`, args);
+      `SELECT ${SEL}, to_char(o.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ts FROM purchase_orders o JOIN parties p ON p.id = o.party_id WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ${f.limit + 1} OFFSET ${f.page ? (f.page - 1) * f.limit : 0}`, args);
     const page = rows.slice(0, f.limit), last = page[page.length - 1];
-    return { items: page.map(({ ts: _t, ...r }) => r), nextCursor: rows.length > f.limit && last ? enc({ t: last.ts, id: last.id }) : null };
+    return { items: page.map(({ ts: _t, ...r }) => r), nextCursor: rows.length > f.limit && last ? enc({ t: last.ts, id: last.id }) : null, ...(found === undefined ? {} : { found }) };
   }
 
   async get(id: string): Promise<PurchaseOrder> {

@@ -506,12 +506,12 @@ export class SalesService {
     return this.get(out, ctx);
   }
 
-  async list(f: { kind?: string; status?: string; state?: string; partyId?: string; transporterId?: string; agentId?: string; q?: string; from?: string; to?: string; book?: string; pay?: string; einv?: string; cursor?: string; limit: number }): Promise<SalesDocPage> {
-    if (f.status === "draft" && (f.kind === "invoice" || f.kind === "bill")) return this.listDrafts(f.kind, f.q, f.limit, f.partyId);
+  async list(f: { kind?: string; status?: string; state?: string; partyId?: string; transporterId?: string; agentId?: string; q?: string; from?: string; to?: string; book?: string; pay?: string; einv?: string; cursor?: string; page?: number; sort?: string; limit: number }): Promise<SalesDocPage> {
+    if (f.status === "draft" && (f.kind === "invoice" || f.kind === "bill")) return this.listDrafts(f.kind, f.q, f.limit, f.partyId, f.page);
     const where = ["TRUE"]; const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
     if (f.kind) where.push(`d.kind = ${arg(f.kind)}`);
-    if (f.status) where.push(`d.status = ${arg(f.status)}`);
+    if (f.status === "active") where.push("d.status <> 'cancelled'"); else if (f.status) where.push(`d.status = ${arg(f.status)}`);
     if (f.partyId) where.push(`d.party_id = ANY(${arg(f.partyId.split(","))}::uuid[])`);
     if (f.transporterId) where.push(`d.transporter_id = ${arg(f.transporterId)}::uuid`);
     if (f.agentId) { const ids = f.agentId.split(","), real = ids.filter((x) => x !== "none"); where.push(ids.includes("none") ? (real.length ? `(d.agent_id IS NULL OR d.agent_id = ANY(${arg(real)}::uuid[]))` : "d.agent_id IS NULL") : `d.agent_id = ANY(${arg(real)}::uuid[])`); }
@@ -529,15 +529,18 @@ export class SalesService {
     else if (f.pay === "overdue") where.push(`d.status <> 'cancelled' AND ${OUT} > 0 AND d.due_date < current_date`);
     else if (f.pay === "part") where.push(`${OUT} > 0 AND ${PAID} > 0`);
     if (f.einv === "pending") where.push(`d.kind = 'invoice' AND d.book = 'gst' AND d.status <> 'cancelled' AND p.gstin <> '' AND NOT EXISTS (SELECT 1 FROM einvoice_requests e WHERE e.doc_id = d.id AND e.status = 'done')`);
-    if (f.cursor) {
+    if (f.cursor && !f.page) {
       let c: { t: string; id: string };
       try { c = z.object({ t: z.string(), id: z.string().uuid() }).parse(JSON.parse(Buffer.from(f.cursor, "base64url").toString())); } catch { throw new BadRequestException("Bad cursor"); }
       where.push(`(d.created_at, d.id) < (${arg(c.t)}::timestamptz, ${arg(c.id)}::uuid)`);
     }
+    // Sorting goes with page numbers; the cursor only knows newest first.
+    const order = (f.page && { old: "d.doc_date, d.created_at, d.id", high: "d.total DESC, d.id", low: "d.total, d.id", party: "lower(p.name), d.created_at DESC, d.id", due: `(${OUT} > 0) DESC, d.due_date NULLS LAST, d.id`, number: "length(d.number), d.number, d.id" }[f.sort ?? ""]) || "d.created_at DESC, d.id DESC";
+    const found = f.page ? (await this.db.one<{ n: number }>(`SELECT count(*)::int AS n ${FROM} WHERE ${where.join(" AND ")}`, args))!.n : undefined;
     const rows = await this.db.q<SalesDocItem & { ts: string }>(
-      `SELECT ${SEL}, to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ts ${FROM} WHERE ${where.join(" AND ")} ORDER BY d.created_at DESC, d.id DESC LIMIT ${f.limit + 1}`, args);
+      `SELECT ${SEL}, to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ts ${FROM} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ${f.limit + 1} OFFSET ${f.page ? (f.page - 1) * f.limit : 0}`, args);
     const page = rows.slice(0, f.limit), last = page[page.length - 1];
-    return { items: page.map(({ ts: _t, ...r }) => r), nextCursor: rows.length > f.limit && last ? enc({ t: last.ts, id: last.id }) : null };
+    return { items: page.map(({ ts: _t, ...r }) => r), nextCursor: rows.length > f.limit && last ? enc({ t: last.ts, id: last.id }) : null, ...(found === undefined ? {} : { found }) };
   }
 
   /** The four tiles above the invoice list (or the three above vendor bills), for one book. */
@@ -677,7 +680,7 @@ export class SalesService {
     if (!(await this.db.one("DELETE FROM sales_drafts WHERE id = $1 RETURNING id", [id]))) throw new NotFoundException();
   }
 
-  private async listDrafts(kind: "invoice" | "bill", q: string | undefined, limit: number, partyId?: string): Promise<SalesDocPage> {
+  private async listDrafts(kind: "invoice" | "bill", q: string | undefined, limit: number, partyId?: string, page?: number): Promise<SalesDocPage> {
     const args: unknown[] = [kind]; const where = ["d.kind = $1"];
     if (partyId) { args.push(partyId.split(",")); where.push(`d.party_id = ANY($${args.length}::uuid[])`); }
     if (q) { args.push(`%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); where.push(`p.name ILIKE $${args.length}`); }
@@ -685,8 +688,9 @@ export class SalesService {
       `SELECT d.id, CASE WHEN d.payload->>'book' = 'ch' THEN 'ch' ELSE 'gst' END AS book, d.party_id AS "partyId", coalesce(p.name, '') AS "partyName", to_char(d.doc_date, 'YYYY-MM-DD') AS date, d.total::float8 AS total,
               coalesce(d.payload->>'note', '') AS note, coalesce(d.payload->>'vendorBillNo', '') AS "vendorBillNo",
               coalesce((SELECT sum((l->>'qty')::numeric) FROM jsonb_array_elements(d.payload->'lines') l), 0)::float8 AS qty
-       FROM sales_drafts d LEFT JOIN parties p ON p.id = d.party_id WHERE ${where.join(" AND ")} ORDER BY d.updated_at DESC, d.id DESC LIMIT ${limit}`, args);
-    return { nextCursor: null, items: rows.map((r) => ({ ...r, kind, number: "Draft", status: "draft", pairId: null, paid: 0, outstanding: 0, dueDate: null, validTill: null, agentName: null, fulfil: "to_pack" as const, einv: "not_needed" as const, against: null })) };
+       FROM sales_drafts d LEFT JOIN parties p ON p.id = d.party_id WHERE ${where.join(" AND ")} ORDER BY d.updated_at DESC, d.id DESC LIMIT ${limit} OFFSET ${page ? (page - 1) * limit : 0}`, args);
+    const found = page ? (await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM sales_drafts d LEFT JOIN parties p ON p.id = d.party_id WHERE ${where.join(" AND ")}`, args))!.n : undefined;
+    return { nextCursor: null, ...(found === undefined ? {} : { found }), items: rows.map((r) => ({ ...r, kind, number: "Draft", status: "draft", pairId: null, paid: 0, outstanding: 0, dueDate: null, validTill: null, agentName: null, fulfil: "to_pack" as const, einv: "not_needed" as const, against: null })) };
   }
 
   /** Issue the real document from a saved draft, then drop the draft. The same key returns the same document if the request is repeated. */

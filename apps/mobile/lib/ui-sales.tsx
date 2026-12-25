@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { Button, Field, Ico, InCard, Txt, t, useBareRow } from "./ui";
+import { Badge, Button, Field, Ico, InCard, Txt, t, useBareRow } from "./ui";
 import { DateBox } from "./ui-forms";
 import { plusDays as addDaysIso } from "./sales-calc";
 
@@ -142,35 +142,39 @@ export function DateInput({ label, value, onChange, quick, from }: { label: stri
   return <DateBox label={label} value={value} onChange={onChange} quick={quick?.map((q) => ({ label: q.label, iso: addDaysIso(from, q.days) }))} />;
 }
 
-/** One document in a list: the number first (big, with a copy button), then who and when, the amount and status on the right. */
-export function DocRow({ number, party, sub, amount, badge, tone, first, selecting, selected, onPress, onLongPress }: {
-  number: string; party: string; sub: string; amount: string; badge: string; tone: "muted" | "good" | "warn"; first?: boolean;
-  selecting?: boolean; selected?: boolean; onPress: () => void; onLongPress?: () => void;
+/** One document in a list: who, its number (with a copy button) and date, the amount and status on the right. */
+export function DocRow({ number, party, sub, amount, badge, tone = "muted", note, selecting, selected, onPress, onLongPress, action }: {
+  number: string; party: string; sub: string; amount: string; badge?: string; tone?: "muted" | "good" | "warn"; /** A small line under the badge. */ note?: string;
+  selecting?: boolean; selected?: boolean; onPress: () => void; onLongPress?: () => void; /** One thing to do right here, such as paying a bill. */ action?: { label: string; onPress: () => void };
 }) {
   const [copied, setCopied] = useState(false), bare = useBareRow();
-  const bg = tone === "good" ? t.receive.bg : tone === "warn" ? t.pay.bg : t.primaryTint;
-  const fg = tone === "good" ? t.receive.text : tone === "warn" ? t.pay.text : t.muted;
   return (
-    <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} accessibilityLabel={`${number} ${party}`}
-      style={[{ minHeight: 76, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 12, borderTopWidth: first ? 0 : 1, borderTopColor: t.line }, bare, selected ? { backgroundColor: t.primaryTint } : null]}>
+    <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} accessibilityLabel={`${number} ${party}`} accessibilityState={selecting ? { selected: !!selected } : undefined}
+      style={[{ minHeight: 76, paddingVertical: 12, flexDirection: "row", alignItems: "center", gap: 12 }, bare, selected ? { backgroundColor: t.primaryTint, borderColor: t.primary } : null]}>
       {selecting ? (
-        <View style={{ width: 24, height: 24, borderRadius: 7, borderWidth: 2, borderColor: selected ? t.primary : t.muted, backgroundColor: selected ? t.primary : "transparent", alignItems: "center", justifyContent: "center" }}>{selected ? <Ico n="check" size={14} color={t.primaryOnColor} stroke={3} /> : null}</View>
+        <View style={{ width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: selected ? t.primary : t.muted, backgroundColor: selected ? t.primary : "transparent", alignItems: "center", justifyContent: "center" }}>{selected ? <Ico n="check" size={14} color={t.primaryOnColor} stroke={3} /> : null}</View>
       ) : null}
-      <View style={{ flex: 1, gap: 2 }}>
+      <View style={{ flex: 1, gap: 3 }}>
+        <Txt size={15} weight="700" lines={2}>{party}</Txt>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Txt size={16} weight="700">{number}</Txt>
-          {number ? (
+          <Txt size={13} weight="600" lines={1} style={{ flexShrink: 1 }}>{number}</Txt>
+          {number && number !== "Draft" && !selecting ? (
             <Pressable accessibilityRole="button" accessibilityLabel={`Copy ${number}`} hitSlop={10} onPress={(e) => { e.stopPropagation?.(); void Clipboard.setStringAsync(number); setCopied(true); setTimeout(() => setCopied(false), 1400); }}>
               <Txt size={12} weight="600" tone={t.primary}>{copied ? "Copied" : "Copy"}</Txt>
             </Pressable>
           ) : null}
         </View>
-        <Txt size={14} weight="500">{party}</Txt>
-        <Txt size={12} tone={t.muted}>{sub}</Txt>
+        <Txt size={12} tone={t.muted} lines={2}>{sub}</Txt>
       </View>
-      <View style={{ alignItems: "flex-end", gap: 4 }}>
+      <View style={{ alignItems: "flex-end", gap: 5 }}>
         <Txt size={15} weight="700">{amount}</Txt>
-        <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 12, backgroundColor: bg }}><Txt size={12} weight="600" tone={fg}>{badge}</Txt></View>
+        {badge ? <Badge label={badge} tone={tone} /> : null}
+        {note ? <Txt size={12} tone={t.muted}>{note}</Txt> : null}
+        {action && !selecting ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={action.label} hitSlop={8} onPress={(e) => { e.stopPropagation?.(); action.onPress(); }} style={{ minHeight: 32, justifyContent: "center", paddingHorizontal: 14, borderRadius: 10, borderWidth: 1, borderColor: t.primary }}>
+            <Txt size={13} weight="700" tone={t.primary}>{action.label}</Txt>
+          </Pressable>
+        ) : null}
       </View>
     </Pressable>
   );

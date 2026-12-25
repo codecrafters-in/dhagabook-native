@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { View } from "react-native";
 import type { PlanRow, PlanSuggestion } from "@dhagabook/shared";
 import { api } from "../../lib/client";
-import { useLoad } from "../../lib/hooks";
+import { useLoad, useSlice } from "../../lib/hooks";
 import { shortDate } from "../../lib/format";
 import { filterPlans, PLAN_LABEL, PLAN_TONE, type PlanTab } from "../../lib/prod-logic";
-import { Async, Badge, Card, Chips, Empty, Field, Row, Screen, Txt, go, t } from "../../lib/ui";
+import { ListScreen, Stats } from "../../lib/list";
+import { Badge, Card, Row, Txt, go, t } from "../../lib/ui";
 
 const KPI = [["planned", "Planned"], ["in_progress", "Making"], ["done", "Done"]] as const;
 
@@ -15,16 +15,15 @@ export default function Production() {
   const [q, setQ] = useState("");
   const plans = useLoad(() => api.get<PlanRow[]>("/production-plans"));
   const sug = useLoad(() => api.get<PlanSuggestion[]>("/production-suggestions").catch(() => [] as PlanSuggestion[]));
-  const fab = { label: "New production", href: "/production/new" };
+  const all = plans.data ?? [];
+  const { rows, pages } = useSlice(filterPlans(all, tab, q), [tab, q]);
   return (
-    <Screen title="Production" fab={fab} refresh={plans}>
-      <Async load={plans}>{(rows) => {
-        const shown = filterPlans(rows, tab, q);
-        return (
-          <>
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              {KPI.map(([st, label]) => <View key={st} style={{ flex: 1, backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: 14, padding: 10 }}><Txt size={12} tone={t.muted}>{label}</Txt><Txt size={20} weight="700">{rows.filter((r) => r.status === st).length}</Txt></View>)}
-            </View>
+    <ListScreen title="Production" add={{ label: "New production", href: "/production/new" }} load={plans} pages={pages} noun={["order", "orders"]}
+      search={{ value: q, onChange: setQ, placeholder: "Search order or item" }}
+      chips={{ value: tab, onChange: setTab, items: [{ value: "open", label: "Open" }, { value: "done", label: "Done" }, { value: "all", label: "All" }] }}
+      summary={plans.data ? (
+        <>
+            <Stats items={KPI.map(([st, label]) => ({ label, value: String(all.filter((r) => r.status === st).length) }))} />
             {(sug.data?.length ?? 0) > 0 ? (
               <Card title="Suggested to make">
                 <Txt size={12} tone={t.muted}>Products that are out of stock or low.</Txt>
@@ -36,15 +35,13 @@ export default function Production() {
                 })}
               </Card>
             ) : null}
-            <Field value={q} onChangeText={setQ} placeholder="Search order or item" returnKeyType="search" />
-            <Chips value={tab} onChange={setTab} items={[{ value: "open", label: "Open" }, { value: "done", label: "Done" }, { value: "all", label: "All" }]} />
-            {shown.length === 0 ? <Empty title="No production orders here yet" hint="Say what to make and by when." action={q ? undefined : fab} /> : shown.map((r, i) => (
-              <Row key={r.id} first={i === 0} href={`/production/${r.id}`} title={r.item} sub={`${r.number} · Qty ${r.qty}${r.dueDate ? ` · Due ${shortDate(r.dueDate)}` : ""}${r.status === "done" && !r.stockPosted ? " · Stock not updated" : ""}`}
-                right={<Badge label={PLAN_LABEL[r.status]} tone={PLAN_TONE[r.status]} />} />
-            ))}
-          </>
-        );
-      }}</Async>
-    </Screen>
+        </>
+      ) : null}
+      empty={{ narrowed: all.length > 0, title: "No production orders yet", hint: "Say what to make and by when." }}>
+      {rows.map((r) => (
+        <Row key={r.id} href={`/production/${r.id}`} title={r.item} sub={`${r.number} · Qty ${r.qty}${r.dueDate ? ` · Due ${shortDate(r.dueDate)}` : ""}${r.status === "done" && !r.stockPosted ? " · Stock not updated" : ""}`}
+          right={<Badge label={PLAN_LABEL[r.status]} tone={PLAN_TONE[r.status]} />} />
+      ))}
+    </ListScreen>
   );
 }

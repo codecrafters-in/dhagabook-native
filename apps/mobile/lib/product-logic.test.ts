@@ -6,7 +6,7 @@ const item: LabelItem = { variantId: "v", name: "Poplin", designNo: "P1", colour
 
 describe("product list query", () => {
   it("sends the same params as web", () => {
-    expect(productQuery({ ...noFilter, q: "red", price: "500", stock: "low", sort: "name" })).toMatchObject({ q: "red", minPrice: "500", maxPrice: "1000", stock: "low", sort: "name", limit: 50 });
+    expect(productQuery({ ...noFilter, q: "red", price: "500", stock: "low", sort: "name" })).toMatchObject({ q: "red", minPrice: "500", maxPrice: "1000", stock: "low", sort: "name" });
     expect(productQuery(noFilter).sort).toBeUndefined();
     expect(productQuery({ ...noFilter, drafts: true }).archived).toBe("only");
   });

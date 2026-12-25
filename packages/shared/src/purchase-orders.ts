@@ -34,7 +34,7 @@ export interface PurchaseOrderItem {
   id: string; number: string; status: PoStatus; partyId: string; partyName: string; date: string; expectedDate: string | null;
   qty: number; receivedQty: number; total: number;
 }
-export interface PurchaseOrderPage { items: PurchaseOrderItem[]; nextCursor: string | null }
+export interface PurchaseOrderPage { items: PurchaseOrderItem[]; nextCursor: string | null; /** Rows on all pages; only when asked by page number. */ found?: number }
 export interface PurchaseOrderLine { id: string; variantId: string; sku: string; label: string; qty: number; receivedQty: number; billedQty: number; rate: number; taxPct: number; taxable: number; tax: number; unit: string; hsn: string }
 export interface PurchaseOrder extends PurchaseOrderItem {
   godownId: string | null; billId: string | null; billNumber: string | null; note: string; cancelReason: string; subtotal: number; tax: number; lines: PurchaseOrderLine[];

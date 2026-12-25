@@ -33,9 +33,3 @@ export function cnBody(type: CnType, o: { reason: string; amount: string; back: 
   if (type !== "return") return { path: "value-note" as const, body: { type, amount: Number(o.amount), reason: o.reason.trim() } };
   return { path: "credit-note" as const, body: { reason: o.reason.trim(), godownId: o.restock && o.godownId ? o.godownId : null, lines: Object.entries(o.back).filter(([, n]) => n > 0).map(([variantId, qty]) => ({ variantId, qty })) } };
 }
-
-export type CnSort = "new" | "old" | "high" | "low";
-export function sortCn<T extends { date: string; total: number }>(xs: T[], by: CnSort): T[] {
-  const c = [...xs];
-  return c.sort((a, b) => by === "old" ? a.date.localeCompare(b.date) : by === "high" ? b.total - a.total : by === "low" ? a.total - b.total : b.date.localeCompare(a.date));
-}

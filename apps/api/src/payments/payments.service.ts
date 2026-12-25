@@ -173,7 +173,7 @@ export class PaymentsService {
     return { ...p, allocations };
   }
 
-  async list(f: { partyId?: string; kind?: string; mode?: string; from?: string; to?: string; q?: string; cheques?: boolean; cursor?: string; limit: number }): Promise<{ items: PaymentItem[]; nextCursor: string | null }> {
+  async list(f: { partyId?: string; kind?: string; mode?: string; from?: string; to?: string; q?: string; cheques?: boolean; cursor?: string; page?: number; sort?: string; limit: number }): Promise<{ items: PaymentItem[]; nextCursor: string | null; found?: number }> {
     const where = ["TRUE"]; const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
     if (f.partyId) where.push(`p.party_id = ${arg(f.partyId)}::uuid`);
@@ -183,11 +183,14 @@ export class PaymentsService {
     if (f.from) where.push(`p.pay_date >= ${arg(f.from)}::date`);
     if (f.to) where.push(`p.pay_date <= ${arg(f.to)}::date`);
     if (f.q) { const n = arg(`%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); where.push(`(p.number ILIKE ${n} OR pa.name ILIKE ${n} OR p.reference ILIKE ${n})`); }
-    if (f.cursor) {
+    if (f.cursor && !f.page) {
       let c: { t: string; id: string };
       try { c = z.object({ t: z.string(), id: z.string().uuid() }).parse(JSON.parse(Buffer.from(f.cursor, "base64url").toString())); } catch { throw new BadRequestException("Bad cursor"); }
       where.push(`(p.created_at, p.id) < (${arg(c.t)}::timestamptz, ${arg(c.id)}::uuid)`);
     }
+    // Sorting goes with page numbers; the cursor only knows newest first.
+    const order = (f.page && { old: "p.pay_date, p.created_at, p.id", high: "p.amount DESC, p.id", low: "p.amount, p.id" }[f.sort ?? ""]) || "p.created_at DESC, p.id DESC";
+    const found = f.page ? (await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM payments p JOIN parties pa ON pa.id = p.party_id WHERE ${where.join(" AND ")}`, args))!.n : undefined;
     const rows = await this.db.q<PaymentItem & { ts: string }>(
       `SELECT p.id, p.kind, p.book, p.number, p.party_id AS "partyId", pa.name AS "partyName", p.amount::float8 AS amount, p.deduction::float8 AS deduction, to_char(p.pay_date, 'YYYY-MM-DD') AS date, p.status,
               p.mode, p.reference, p.cheque_status AS "chequeStatus", ac.name AS "accountName",
@@ -196,9 +199,9 @@ export class PaymentsService {
                         CASE WHEN p.advance_left > 0 THEN ' + Advance' ELSE '' END END AS against,
               coalesce((SELECT json_agg(json_build_object('id', d.id, 'ref', d.number) ORDER BY d.doc_date, a.id) FROM payment_allocations a JOIN sales_docs d ON d.id = a.invoice_id WHERE a.payment_id = p.id), '[]'::json) AS "againstDocs",
               to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ts
-       FROM payments p JOIN parties pa ON pa.id = p.party_id JOIN accounts ac ON ac.id = p.account_id WHERE ${where.join(" AND ")} ORDER BY p.created_at DESC, p.id DESC LIMIT ${f.limit + 1}`, args);
+       FROM payments p JOIN parties pa ON pa.id = p.party_id JOIN accounts ac ON ac.id = p.account_id WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ${f.limit + 1} OFFSET ${f.page ? (f.page - 1) * f.limit : 0}`, args);
     const page = rows.slice(0, f.limit), last = page[page.length - 1];
-    return { items: page.map(({ ts: _t, ...r }) => r), nextCursor: rows.length > f.limit && last ? enc({ t: last.ts, id: last.id }) : null };
+    return { items: page.map(({ ts: _t, ...r }) => r), nextCursor: rows.length > f.limit && last ? enc({ t: last.ts, id: last.id }) : null, ...(found === undefined ? {} : { found }) };
   }
 
   /** Totals for the three cards on top of the Payments screen. Cancelled payments never count. */

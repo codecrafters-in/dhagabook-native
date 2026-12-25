@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cnBody, cnMissing, leftToReturn, returnValue, sortCn } from "./cn-logic";
+import { cnBody, cnMissing, leftToReturn, returnValue } from "./cn-logic";
 
 const lines = [{ variantId: "a", qty: 10, taxable: 1000, tax: 50 }, { variantId: "b", qty: 4, taxable: 400, tax: 20 }];
 describe("credit note logic", () => {
@@ -15,5 +15,4 @@ describe("credit note logic", () => {
     expect(cnBody("return", { reason: " Fade ", amount: "", back: { a: 2, b: 0 }, restock: false, godownId: "g" })).toEqual({ path: "credit-note", body: { reason: "Fade", godownId: null, lines: [{ variantId: "a", qty: 2 }] } });
     expect(cnBody("debit", { reason: "x1y", amount: "50", back: {}, restock: true, godownId: "g" })).toEqual({ path: "value-note", body: { type: "debit", amount: 50, reason: "x1y" } });
   });
-  it("sorts", () => { const xs = [{ date: "2026-01-02", total: 5 }, { date: "2026-01-01", total: 9 }]; expect(sortCn(xs, "old")[0]?.total).toBe(9); expect(sortCn(xs, "high")[0]?.total).toBe(9); expect(sortCn(xs, "new")[0]?.total).toBe(5); });
 });

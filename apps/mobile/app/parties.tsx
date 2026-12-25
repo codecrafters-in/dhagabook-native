@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import type { CommissionAgentList, PartyKind, PartyPage, PartyRow, PartySummary } from "@dhagabook/shared";
 import { api } from "../lib/client";
@@ -10,10 +10,14 @@ import { useSelection } from "../lib/selection";
 import { friendlyError } from "../lib/errors";
 import { KIND_LABEL, KIND_PLURAL } from "../lib/party-logic";
 import { ConfirmSheet, InfoSheet } from "../lib/sheets";
-import { BottomSheet, SearchBar, Select } from "../lib/ui-items";
-import { ActionBar, Async, Button, Empty, Row, Screen, Txt, pager, t } from "../lib/ui";
+import { PAGE } from "../lib/pages";
+import { FilterSheet, ListScreen, Segments, Stats } from "../lib/list";
+import { Select } from "../lib/ui-items";
+import { Button, Row, Txt, t } from "../lib/ui";
 
 const TABS: PartyKind[] = ["customer", "vendor", "transporter", "agent"];
+type Sort = "new" | "name" | "balance";
+const SORTS: [Sort, string][] = [["new", "Newest"], ["name", "Name A to Z"], ["balance", "Highest balance"]];
 const hint: Record<PartyKind, string> = { customer: "People you sell to", vendor: "Mills and suppliers you buy from", transporter: "Transport companies for e-way bills and LR", agent: "Brokers who bring customers and earn commission" };
 
 /** One list for every kind of party, with tabs, search and filters. */
@@ -24,7 +28,8 @@ export default function Parties() {
   const dq = useDebounced(q);
   const [city, setCity] = useState(""); const [bal, setBal] = useState(""); const [agent, setAgent] = useState(""); const [arch, setArch] = useState("");
   const [sheet, setSheet] = useState(false);
-  const list = usePages((cursor) => api.get<PartyPage>("/parties", { cursor, kind, q: dq || undefined, city: city || undefined, hasBalance: bal || undefined, agentId: agent || undefined, archived: arch || undefined, limit: 50 }), [kind, dq, city, bal, agent, arch]);
+  const [sort, setSort] = useState<Sort>("new");
+  const list = usePages((page) => api.get<PartyPage>("/parties", { page, sort: sort === "new" ? undefined : sort, kind, q: dq || undefined, city: city || undefined, hasBalance: bal || undefined, agentId: agent || undefined, archived: arch || undefined, limit: PAGE }), [kind, dq, city, bal, agent, arch, sort]);
   const comm = useLoad(() => (kind === "agent" ? api.get<CommissionAgentList>("/commission/agents") : Promise.resolve(null)), [kind]);
   const sum = useLoad(() => api.get<PartySummary>("/parties/summary", { kind }).catch(() => null), [kind]);
   const agents = useLoad(() => api.get<PartyPage>("/parties", { kind: "agent", limit: 100 }).then((p) => p.items));
@@ -37,6 +42,12 @@ export default function Parties() {
   const items = list.data?.items ?? [];
   const filters = [city, bal, agent, arch].filter(Boolean).length;
   const fab = { label: `Add ${KIND_LABEL[kind].toLowerCase()}`, href: `/party/new?kind=${kind}` };
+  const noun = [KIND_LABEL[kind].toLowerCase(), KIND_PLURAL[kind].toLowerCase()] as const;
+  const clear = () => { setCity(""); setBal(""); setAgent(""); setArch(""); };
+  const tags = [
+    ...(city ? [{ label: city, clear: () => setCity("") }] : []), ...(bal ? [{ label: "Has balance", clear: () => setBal("") }] : []),
+    ...(agent ? [{ label: agents.data?.find((a) => a.id === agent)?.name ?? "Agent", clear: () => setAgent("") }] : []), ...(arch ? [{ label: "Archived", clear: () => setArch("") }] : []),
+  ];
   const commOf = (id: string) => comm.data?.rows.find((r) => r.id === id);
 
   async function remind() {
@@ -64,51 +75,35 @@ export default function Parties() {
   };
 
   return (
-    <Screen tab="Parties" title="Parties" fab={fab} refresh={list}
+    <ListScreen tab="Parties" title="Parties" add={fab} load={list} pages={list.pages} noun={noun}
+      tabs={<Segments value={kind} onChange={(k) => { setKind(k); pick.clear(); clear(); if (sort === "balance") setSort("new"); }} items={TABS.map((k) => ({ value: k, label: KIND_PLURAL[k], count: counts[k] }))} />}
+      search={{ value: q, onChange: setQ, placeholder: "Search name, phone or GSTIN", onFilters: () => setSheet(true), active: filters }}
+      sort={{ value: sort, onChange: setSort, items: kind === "customer" || kind === "vendor" ? SORTS : SORTS.filter(([k]) => k !== "balance") }} tags={tags}
+      summary={kind === "agent" && comm.data ? <Stats items={[{ label: "Sales this month", value: rupees(comm.data.salesMonth) }, { label: "Commission due", value: rupees(comm.data.due), tone: t.pay.text }]} />
+        : sum.data && (kind === "customer" || kind === "vendor") ? <Stats items={[{ label: pay ? "You owe" : "Owed to you", value: rupees(sum.data.owed), tone: pay ? t.pay.text : t.receive.text }, { label: "Overdue", value: rupees(sum.data.overdue) }]} /> : null}
       select={{ count: pick.count, total: items.length, onClose: pick.clear, onAll: () => pick.all(items.map((x) => x.id)) }}
-      bottom={pick.active ? (
-        <ActionBar>
-          {kind === "customer" ? <Button kind="ghost" label="Send reminder" onPress={() => void remind()} /> : null}
-          <Button kind="danger" label={arch === "only" ? "Restore" : "Archive"} onPress={() => (arch === "only" ? void archive().then(() => undefined) : setArchiving(true))} />
-        </ActionBar>
-      ) : pager(list.pages)} top={list.pages.page}>
-      <View style={{ flexDirection: "row", gap: 6 }}>
-        {TABS.map((k) => (
-          <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: k === kind }} onPress={() => { setKind(k); pick.clear(); setCity(""); setBal(""); setAgent(""); setArch(""); }}
-            style={{ flex: 1, minHeight: 52, borderRadius: 14, borderWidth: 1, alignItems: "center", justifyContent: "center", backgroundColor: k === kind ? t.primary : t.surface, borderColor: k === kind ? t.primary : t.line }}>
-            <Txt size={12} weight="700" tone={k === kind ? t.primaryOnColor : t.ink}>{KIND_PLURAL[k]}</Txt>
-            <Txt size={11} tone={k === kind ? t.primaryOnColor : t.muted}>{counts[k] ?? ""}</Txt>
-          </Pressable>
-        ))}
-      </View>
-      <SearchBar value={q} onChange={setQ} placeholder={`Search ${KIND_PLURAL[kind].toLowerCase()}, phone or GSTIN`} onFilters={() => setSheet(true)} active={filters} />
-      {kind === "agent" && comm.data ? <View style={{ flexDirection: "row", gap: 10 }}>
-        <View style={{ flex: 1 }}><Txt size={12} tone={t.muted}>Sales this month</Txt><Txt size={16} weight="700">{rupees(comm.data.salesMonth)}</Txt></View>
-        <View style={{ flex: 1 }}><Txt size={12} tone={t.muted}>Commission due</Txt><Txt size={16} weight="700" tone={t.pay.text}>{rupees(comm.data.due)}</Txt></View>
-      </View> : sum.data && (kind === "customer" || kind === "vendor") ? <View style={{ flexDirection: "row", gap: 10 }}>
-        <View style={{ flex: 1 }}><Txt size={12} tone={t.muted}>{pay ? "You owe" : "Owed to you"}</Txt><Txt size={16} weight="700" tone={pay ? t.pay.text : t.receive.text}>{rupees(sum.data.owed)}</Txt></View>
-        <View style={{ flex: 1 }}><Txt size={12} tone={t.muted}>Overdue</Txt><Txt size={16} weight="700">{rupees(sum.data.overdue)}</Txt></View>
-      </View> : null}
-      <Async load={list}>{(p) => p.items.length === 0 ? <Empty title={dq || filters ? "No match" : `No ${KIND_PLURAL[kind].toLowerCase()} yet`} hint={dq || filters ? "Try another name or clear the filters." : hint[kind]} action={dq || filters ? undefined : fab} /> : (
-        <>
-          {!pick.active ? <Txt size={12} tone={t.muted}>{hint[kind]}. Press and hold a row to select several.</Txt> : null}
-          {p.items.map((x, i) => {
-            const r = rowRight(x);
-            return <Row key={x.id} first={i === 0} href={pick.active ? undefined : kind === "agent" ? `/agents/${x.id}` : `/party/${x.id}`} onPress={pick.active ? () => pick.toggle(x.id) : undefined} onLongPress={() => pick.toggle(x.id)} selecting={pick.active} selected={pick.has(x.id)} title={x.name} sub={rowSub(x)}
-              lead={pick.active ? undefined : <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: t.primaryTint, alignItems: "center", justifyContent: "center" }}><Txt weight="700" tone={t.primary}>{initials(x.name)}</Txt></View>}
-              right={r.right} rightSub={r.sub} />;
-          })}
-        </>
-      )}</Async>
-      <BottomSheet visible={sheet} title="Filters" onClose={() => setSheet(false)} footer={<View style={{ flexDirection: "row", gap: 8 }}><View style={{ flex: 1 }}><Button kind="ghost" label="Clear" onPress={() => { setCity(""); setBal(""); setAgent(""); setArch(""); }} /></View><View style={{ flex: 1 }}><Button label="Done" onPress={() => setSheet(false)} /></View></View>}>
+      actions={[
+        kind === "customer" ? <Button key="0" kind="ghost" label="Send reminder" onPress={() => void remind()} /> : null,
+        <Button key="1" kind={arch === "only" ? "ghost" : "danger"} label={arch === "only" ? "Restore" : "Archive"} onPress={() => (arch === "only" ? void archive().catch((x: unknown) => setInfo(friendlyError(x))) : setArchiving(true))} />,
+      ]}
+      empty={{ narrowed: !!(dq || filters), title: `No ${noun[1]} yet`, hint: hint[kind] }}
+      sheets={<>
+      <FilterSheet visible={sheet} onClose={() => setSheet(false)} active={filters} onClear={clear} pages={list.pages} busy={list.loading || !list.data} noun={noun}>
         {sum.data?.cities?.length ? <Select label="City" value={city} onChange={setCity} options={[{ value: "", label: "All cities" }, ...sum.data.cities.map((c) => ({ value: c, label: c }))]} /> : null}
         {kind === "customer" || kind === "vendor" ? <Select label="Balance" value={bal} onChange={setBal} options={[{ value: "", label: "Everyone" }, { value: "1", label: "Has balance only" }]} /> : null}
         {kind === "customer" ? <Select label="Agent" value={agent} onChange={setAgent} options={[{ value: "", label: "All agents" }, ...(agents.data ?? []).map((a) => ({ value: a.id, label: a.name }))]} /> : null}
         <Select label="Show" value={arch} onChange={setArch} options={[{ value: "", label: "Active" }, { value: "only", label: "Archived only" }]} />
-      </BottomSheet>
+      </FilterSheet>
       <ConfirmSheet visible={archiving} onClose={() => setArchiving(false)} title={`Archive ${pick.count} ${pick.count > 1 ? "parties" : "party"}?`}
         message="They are hidden from lists and pickers. Their bills and balances stay in your books." confirmLabel="Archive" onConfirm={archive} />
-      <InfoSheet visible={!!info} title="Reminder" message={info} onClose={() => setInfo("")} />
-    </Screen>
+      <InfoSheet visible={!!info} title="Parties" message={info} onClose={() => setInfo("")} />
+      </>}>
+      {items.map((x) => {
+        const r = rowRight(x);
+        return <Row key={x.id} href={pick.active ? undefined : kind === "agent" ? `/agents/${x.id}` : `/party/${x.id}`} onPress={pick.active ? () => pick.toggle(x.id) : undefined} onLongPress={() => pick.toggle(x.id)} selecting={pick.active} selected={pick.has(x.id)} title={x.name} sub={rowSub(x)}
+          lead={pick.active ? undefined : <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: t.primaryTint, alignItems: "center", justifyContent: "center" }}><Txt weight="700" tone={t.primary}>{initials(x.name)}</Txt></View>}
+          right={r.right} rightSub={r.sub} />;
+      })}
+    </ListScreen>
   );
 }

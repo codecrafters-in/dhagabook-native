@@ -23,9 +23,9 @@ export const CHIPS = [["", "All"], ["in", "In stock"], ["low", "Low stock"], ["o
 export const stockState = (i: { stock: number; lowCount: number }): "out" | "low" | "ok" => (i.stock <= 0 ? "out" : i.lowCount ? "low" : "ok");
 
 /** Query string pieces for GET /products, the same names the web list sends. */
-export function productQuery(f: ProductFilter, cursor?: string): Record<string, string | number | undefined> {
+export function productQuery(f: ProductFilter): Record<string, string | number | undefined> {
   const price = PRICES.find(([id]) => id === f.price)?.[2] ?? {};
-  return { q: f.q || undefined, categoryId: f.categoryId || undefined, ...price, stock: f.stock || undefined, sort: f.sort === "newest" ? undefined : f.sort, archived: f.drafts ? "only" : undefined, cursor, limit: 50 };
+  return { q: f.q || undefined, categoryId: f.categoryId || undefined, ...price, stock: f.stock || undefined, sort: f.sort === "newest" ? undefined : f.sort, archived: f.drafts ? "only" : undefined };
 }
 
 export interface ProductForm {

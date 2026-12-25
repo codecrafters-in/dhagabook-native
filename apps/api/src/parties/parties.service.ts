@@ -48,13 +48,13 @@ export class PartiesService {
     if (agentId && !(await this.db.one("SELECT 1 FROM parties WHERE id = $1 AND is_agent", [agentId]))) throw new BadRequestException("The agent must be a party marked as an agent");
   }
 
-  async list(f: { q?: string; kind?: PartyKind; city?: string; agentId?: string; hasBalance?: string; archived?: string; cursor?: string; limit: number }): Promise<PartyPage> {
+  async list(f: { q?: string; kind?: PartyKind; city?: string; agentId?: string; hasBalance?: string; archived?: string; cursor?: string; page?: number; sort?: string; limit: number }): Promise<PartyPage> {
     const where: string[] = [f.archived === "only" ? "p.archived" : f.archived === "1" ? "TRUE" : "NOT p.archived"];
     const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
     if (f.q) { const n = arg(like(f.q)); where.push(`(p.name ILIKE ${n} OR p.phone ILIKE ${n} OR p.gstin ILIKE ${n})`); }
     if (f.kind) where.push(KIND_COL[f.kind]!.replace(/^/, "p."));
-    if (f.cursor) {
+    if (f.cursor && !f.page) {
       let c: { t: string; id: string };
       try { c = z.object({ t: z.string(), id: z.string().uuid() }).parse(JSON.parse(Buffer.from(f.cursor, "base64url").toString())); } catch { throw new BadRequestException("Bad cursor"); }
       where.push(`(p.created_at, p.id) < (${arg(c.t)}::timestamptz, ${arg(c.id)}::uuid)`);
@@ -62,6 +62,9 @@ export class PartiesService {
     if (f.city) where.push(`lower(p.city) = ANY(${arg(f.city.split("|").map((x) => x.trim().toLowerCase()))}::text[])`);
     if (f.agentId) { const ids = f.agentId.split(","), real = ids.filter((x) => x !== "none"); where.push(ids.includes("none") ? (real.length ? `(p.agent_id IS NULL OR p.agent_id = ANY(${arg(real)}::uuid[]))` : "p.agent_id IS NULL") : `p.agent_id = ANY(${arg(real)}::uuid[])`); }
     if (f.hasBalance === "1") where.push("(coalesce(bal.owes, 0) + coalesce(bal.owe, 0)) > 0");
+    // Sorting goes with page numbers; the cursor only knows newest first.
+    const order = (f.page && { name: "lower(p.name), p.id", balance: "greatest(coalesce(bal.owes, 0), coalesce(bal.owe, 0)) DESC, lower(p.name), p.id" }[f.sort ?? ""]) || "p.created_at DESC, p.id DESC";
+    const found = f.page ? (await this.db.one<{ n: number }>(`WITH ${BAL} SELECT count(*)::int AS n FROM parties p LEFT JOIN bal ON bal.party_id = p.id WHERE ${where.join(" AND ")}`, args))!.n : undefined;
     const rows = await this.db.q<PartyRow & { createdAt: string }>(
       `WITH ${BAL}
        SELECT ${SELECT}, coalesce(ag.name, '') AS "agentName", p.credit_days AS "creditDays", coalesce(bal.owes, 0) AS owes, coalesce(bal.owe, 0) AS owe, coalesce(bal.adv_in, 0) AS "advIn", coalesce(bal.adv_out, 0) AS "advOut",
@@ -74,9 +77,9 @@ export class PartiesService {
          CASE WHEN p.is_transporter THEN to_char((SELECT max(d.doc_date) FROM sales_docs d WHERE d.transporter_id = p.id AND d.status <> 'cancelled'), 'YYYY-MM-DD') END AS "lastUsed",
          CASE WHEN p.is_transporter THEN coalesce((SELECT string_agg(city, ', ') FROM (SELECT c.city FROM sales_docs d JOIN parties c ON c.id = d.party_id WHERE d.transporter_id = p.id AND d.status <> 'cancelled' AND c.city <> '' GROUP BY c.city ORDER BY max(d.doc_date) DESC LIMIT 3) x), '') ELSE '' END AS "destinations",
          to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt"
-       FROM parties p LEFT JOIN bal ON bal.party_id = p.id LEFT JOIN parties ag ON ag.id = p.agent_id WHERE ${where.join(" AND ")} ORDER BY p.created_at DESC, p.id DESC LIMIT ${f.limit + 1}`, args);
+       FROM parties p LEFT JOIN bal ON bal.party_id = p.id LEFT JOIN parties ag ON ag.id = p.agent_id WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ${f.limit + 1} OFFSET ${f.page ? (f.page - 1) * f.limit : 0}`, args);
     const page = rows.slice(0, f.limit), last = page[page.length - 1];
-    return { items: page.map(({ createdAt: _c, ...r }) => r), nextCursor: rows.length > f.limit && last ? Buffer.from(JSON.stringify({ t: last.createdAt, id: last.id })).toString("base64url") : null };
+    return { items: page.map(({ createdAt: _c, ...r }) => r), nextCursor: rows.length > f.limit && last ? Buffer.from(JSON.stringify({ t: last.createdAt, id: last.id })).toString("base64url") : null, ...(found === undefined ? {} : { found }) };
   }
 
   /** The cards above a list: counts and money for one kind of party. Commission is worked out for the current month. */

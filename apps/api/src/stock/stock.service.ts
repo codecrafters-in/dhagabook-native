@@ -273,7 +273,7 @@ export class StockService {
       const lv = await this.db.q<{ v: string; godown: string; qty: number }>(`SELECT l.variant_id AS v, g.name AS godown, l.qty::float8 AS qty FROM stock_levels l JOIN godowns g ON g.id = l.godown_id WHERE l.variant_id = ANY($1::uuid[]) AND l.qty <> 0 ORDER BY g.sort, g.name`, [page.map((r) => r.variantId)]);
       for (const x of lv) split.set(x.v, [...(split.get(x.v) ?? []), { godown: x.godown, qty: x.qty }]);
     }
-    return { kpis, items: page.map(({ cost: _c, slow: _s, ...r }) => ({ ...r, free: r.onHand - r.promised, low: low(r), ...(split.has(r.variantId) ? { byGodown: split.get(r.variantId) } : {}) })), nextOffset: f.offset + f.limit < shown.length ? f.offset + f.limit : null };
+    return { kpis, items: page.map(({ cost: _c, slow: _s, ...r }) => ({ ...r, free: r.onHand - r.promised, low: low(r), ...(split.has(r.variantId) ? { byGodown: split.get(r.variantId) } : {}) })), nextOffset: f.offset + f.limit < shown.length ? f.offset + f.limit : null, found: shown.length };
   }
 
   async setAlert(variantId: string, below: number) {

@@ -1,27 +1,35 @@
 import { useState } from "react";
 import type { SalesDocPage } from "@dhagabook/shared";
 import { api } from "../../../lib/client";
-import { useDebounced, useLoad } from "../../../lib/hooks";
+import { useDebounced, usePages } from "../../../lib/hooks";
+import { PAGE } from "../../../lib/pages";
 import { rupees, shortDate } from "../../../lib/format";
+import { ListScreen } from "../../../lib/list";
 import { BuyTabs } from "../../../lib/purchase-bits";
-import { Async, Badge, Empty, Field, Row, Screen, Txt, go } from "../../../lib/ui";
+import { DocRow } from "../../../lib/ui-sales";
+import { go } from "../../../lib/ui";
+
+type Status = "all" | "active" | "cancelled";
+type Sort = "new" | "old" | "high" | "low";
+const SORTS: [Sort, string][] = [["new", "Newest"], ["old", "Oldest"], ["high", "Highest amount"], ["low", "Lowest amount"]];
 
 /** Debit notes: goods returned to a vendor or a claim against a bill. */
 export default function DebitNotes() {
   const [q, setQ] = useState("");
+  const [st, setSt] = useState<Status>("all");
+  const [sort, setSort] = useState<Sort>("new");
   const dq = useDebounced(q);
-  const list = useLoad(() => api.get<SalesDocPage>("/purchase/docs", { kind: "debit_note", q: dq, limit: 50 }), [dq]);
-  const fab = { label: "Debit note", href: "/purchase/debit-notes/new" };
+  const list = usePages((page) => api.get<SalesDocPage>("/purchase/docs", { kind: "debit_note", q: dq, status: st === "all" ? undefined : st, page, limit: PAGE, sort }), [dq, st, sort]);
   return (
-    <Screen title="Debit notes" fab={fab} refresh={list}>
-      <BuyTabs current="debit" />
-      <Field value={q} onChangeText={setQ} placeholder="Search note, bill or vendor" returnKeyType="search" />
-      <Async load={list}>{(p) => p.items.length === 0 ? <Empty title={dq ? "No debit notes found" : "No debit notes yet"} hint={dq ? "Try another search." : "Return goods or claim from a vendor against a bill."} action={dq ? undefined : fab} /> : (
-        <>{p.items.map((d, i) => (
-          <Row key={d.id} first={i === 0} title={d.partyName} sub={`${d.number} · ${shortDate(d.date)}${d.against ? ` · against ${d.against}` : ""}`}
-            right={<><Txt size={14} weight="700">{rupees(d.total)}</Txt>{d.status === "cancelled" ? <Badge label="Cancelled" tone="muted" /> : null}</>} onPress={() => go(`/purchase/debit-notes/${d.id}`)} />
-        ))}</>
-      )}</Async>
-    </Screen>
+    <ListScreen title="Purchase" add={{ label: "New debit note", href: "/purchase/debit-notes/new" }} load={list} pages={list.pages} noun={["debit note", "debit notes"]} tabs={<BuyTabs current="debit" />}
+      search={{ value: q, onChange: setQ, placeholder: "Search note, bill or vendor" }}
+      chips={{ value: st, onChange: setSt, items: [{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "cancelled", label: "Cancelled" }] }}
+      sort={{ value: sort, onChange: setSort, items: SORTS }}
+      empty={{ narrowed: !!dq || st !== "all", title: "No debit notes yet", hint: "Return goods or claim from a vendor against a bill." }}>
+      {list.data?.items.map((d) => (
+        <DocRow key={d.id} number={d.number} party={d.partyName} amount={rupees(d.total)} badge={d.status === "cancelled" ? "Cancelled" : undefined}
+          sub={[shortDate(d.date), d.against ? `against ${d.against}` : "", d.note].filter(Boolean).join(" · ")} onPress={() => go(`/purchase/debit-notes/${d.id}`)} />
+      ))}
+    </ListScreen>
   );
 }

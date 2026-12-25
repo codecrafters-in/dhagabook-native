@@ -126,7 +126,7 @@ export interface SalesDocItem {
   paid: number; outstanding: number; /** Still to receive on the paired CH bill (0 unless the viewer has the CH right). */ chDue?: number; dueDate: string | null; validTill: string | null; qty: number; agentName: string | null;
   fulfil: "to_pack" | "ready" | "delivered"; einv: EinvStatus; note: string; against: string | null; againstId?: string | null; lrNo?: string; /** Date of the invoice or bill a credit/debit note is made against. */ againstDate?: string | null; vendorBillNo: string;
 }
-export interface SalesDocPage { items: SalesDocItem[]; nextCursor: string | null }
+export interface SalesDocPage { items: SalesDocItem[]; nextCursor: string | null; /** Rows on all pages; only when asked by page number. */ found?: number }
 export const SUPPLY_TYPES: Record<string, string> = { regular: "Regular sale", sez_with_tax: "SEZ, with tax", sez_without_tax: "SEZ, without tax", export_with_tax: "Export, with tax", export_without_tax: "Export, without tax (under bond)", deemed_export: "Deemed export" };
 export interface SalesDoc extends SalesDocItem, Totals {
   /** Free-text charges on the bill (freight, packing), and the TCS rate that produced the TCS in the totals. */

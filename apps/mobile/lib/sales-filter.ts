@@ -1,5 +1,3 @@
-import type { SalesDocItem } from "@dhagabook/shared";
-
 export const PERIODS = [["all", "All time"], ["month", "This month"], ["today", "Today"], ["week", "Last 7 days"], ["last", "Last month"], ["quarter", "This quarter"], ["fy", "This financial year"], ["lastfy", "Last financial year"], ["custom", "Pick dates"]] as const;
 export type Period = (typeof PERIODS)[number][0];
 
@@ -36,17 +34,6 @@ export const STATUS_FILTERS: { value: string; label: string; q: Record<string, s
 export const SORTS = [["new", "Newest first"], ["old", "Oldest first"], ["high", "Amount, high to low"], ["low", "Amount, low to high"], ["party", "Customer A to Z"], ["due", "Due date, soonest"], ["number", "Number"]] as const;
 export type SortKey = (typeof SORTS)[number][0];
 
-/** Re-order the rows already loaded (the API gives newest first). */
-export function sortDocs<T extends Pick<SalesDocItem, "date" | "total" | "partyName" | "dueDate" | "number" | "outstanding">>(rows: T[], key: SortKey): T[] {
-  if (key === "new") return rows;
-  const by: Record<Exclude<SortKey, "new">, (a: T, b: T) => number> = {
-    old: (a, b) => a.date.localeCompare(b.date),
-    high: (a, b) => b.total - a.total,
-    low: (a, b) => a.total - b.total,
-    party: (a, b) => a.partyName.localeCompare(b.partyName, "en", { numeric: true }),
-    // Unpaid first, soonest due date first; bills with no due date or nothing left to pay go last.
-    due: (a, b) => (a.outstanding > 0 ? a.dueDate ?? "9999" : "9999-z").localeCompare(b.outstanding > 0 ? b.dueDate ?? "9999" : "9999-z"),
-    number: (a, b) => a.number.localeCompare(b.number, "en", { numeric: true }),
-  };
-  return [...rows].sort(by[key]);
-}
+/** Period choices for a filter sheet. */
+export const PERIOD_OPTIONS = PERIODS.map(([value, label]) => ({ value: value as string, label: label as string }));
+export const periodLabel = (id: Period): string => PERIODS.find(([v]) => v === id)?.[1] ?? "";

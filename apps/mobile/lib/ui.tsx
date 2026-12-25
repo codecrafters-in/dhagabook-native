@@ -1,4 +1,4 @@
-import { Children, createContext, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { Children, createContext, useContext, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, usePathname, type Href } from "expo-router";
@@ -8,7 +8,7 @@ import { setDrawer } from "./drawer-state";
 import { tabFor, type TabId } from "./nav-menu";
 import { color, radius } from "@dhagabook/ui";
 import { ApiError } from "./api";
-import type { Loaded, Pages } from "./hooks";
+import type { Loaded } from "./hooks";
 
 /** Tiny design system: tokens come from @dhagabook/ui, sizes from the mobile design (390px canvas). */
 export const t = {
@@ -52,25 +52,22 @@ const TAB_ID: Record<Tab, TabId> = { Home: "home", Sell: "sell", Stock: "stock",
 
 export interface SelectState { count: number; total: number; onClose: () => void; onAll: () => void }
 
-export function Screen({ children, tab, bar = true, fab, scroll = true, title, back, right, bottom, refresh, select, top }: {
+export function Screen({ children, tab, bar = true, fab, scroll = true, title, back, right, bottom, refresh, select }: {
   children: ReactNode; tab?: Tab; fab?: { label: string; href: string }; scroll?: boolean;
   title?: string; back?: string; right?: ReactNode; bottom?: ReactNode;
   /** The bottom bar shows on every screen on its own; pass `bar={false}` to hide it (full-screen pickers). `tab` forces which tab is lit. */ bar?: boolean;
-  /** When this changes (another page of a list) the screen goes back to its top. */ top?: string | number;
   /** Pull down to reload this data. */ refresh?: Loaded<unknown>;
   /** Set while rows are being selected: replaces the header and hides the tab bar and the add button. */ select?: SelectState;
 }) {
   const picking = !!select && select.count > 0;
-  const body = useRef<ComponentRef<typeof ScrollView>>(null);
-  useEffect(() => { body.current?.scrollTo({ y: 0, animated: false }); }, [top]);
   return (
     <SafeAreaView style={s.screen} edges={["top", "bottom"]}>
       {picking ? <SelectHeader {...select} /> : title ? <Header title={title} back={back} right={right} /> : null}
       {scroll ? (
-        <ScrollView ref={body} contentContainerStyle={[s.body, fab && !picking ? { paddingBottom: 96 } : null]} keyboardShouldPersistTaps="handled"
+        <ScrollView contentContainerStyle={[s.body, fab && !picking ? { paddingBottom: 96 } : null]} keyboardShouldPersistTaps="handled"
           refreshControl={refresh ? <RefreshControl refreshing={refresh.loading && refresh.data !== null} onRefresh={refresh.reload} tintColor={t.primary} /> : undefined}>{children}</ScrollView>
       ) : <View style={[s.body, { flex: 1 }]}>{children}</View>}
-      {fab && !picking ? <Pressable accessibilityRole="button" style={[s.fab, bottom ? { bottom: 84 + 57 } : null]} onPress={() => go(fab.href)}><Text style={{ color: t.primaryOnColor, fontWeight: "700", fontSize: 15 }}>+ {fab.label}</Text></Pressable> : null}
+      {fab && !picking ? <Pressable accessibilityRole="button" style={s.fab} onPress={() => go(fab.href)}><Text style={{ color: t.primaryOnColor, fontWeight: "700", fontSize: 15 }}>+ {fab.label}</Text></Pressable> : null}
       {bottom}
       {bar && !picking ? <TabBar tab={tab ? TAB_ID[tab] : undefined} /> : null}
     </SafeAreaView>
@@ -92,29 +89,6 @@ export function ActionBar({ children }: { children: ReactNode }) {
   return <View style={{ flexDirection: "row", gap: 10, padding: 12, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>{Children.toArray(children).map((c, i) => <View key={i} style={{ flex: 1 }}>{c}</View>)}</View>;
 }
 
-/** Previous and Next under a list, with the page you are on. Give it to Screen's `bottom`; it is nothing at all when everything fits on one page. */
-export function pager(p: Pages, info?: { size: number; found: number; noun: string }): ReactNode {
-  if (p.page === 1 && !p.more) return undefined;
-  const last = info ? Math.max(1, Math.ceil(info.found / info.size)) : 0, from = info ? (p.page - 1) * info.size + 1 : 0;
-  const side = (label: string, on: boolean, press: () => void, back: boolean) => (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${label} page`} accessibilityState={{ disabled: !on }} disabled={!on} onPress={press}
-      style={{ width: 104, height: 40, borderRadius: 12, borderWidth: 1, borderColor: t.line, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, opacity: on ? 1 : 0.4 }}>
-      {back ? <Ico n="back" size={16} color={t.primary} stroke={2.2} /> : null}<Txt size={13} weight="700" tone={t.primary}>{label}</Txt>{back ? null : <Ico n="next" size={16} color={t.primary} stroke={2.2} />}
-    </Pressable>
-  );
-  return (
-    <View style={{ height: 57, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>
-      {side("Previous", p.page > 1 && !p.busy, p.prev, true)}
-      <View style={{ flex: 1, alignItems: "center" }}>
-        <Txt size={13} weight="700" lines={1}>{info ? `Page ${p.page} of ${last}` : `Page ${p.page}`}</Txt>
-        {info ? <Txt size={11} tone={t.muted} lines={1}>{`${from} to ${Math.min(info.found, from + info.size - 1)} of ${info.found}`}</Txt> : null}
-      </View>
-      {side("Next", p.more && !p.busy, p.next, false)}
-    </View>
-  );
-}
-
-/** Opens the side menu. */
 /** A small framed button; the area that takes the tap stays 44. */
 export const MenuButton = () => (
   <Pressable accessibilityRole="button" accessibilityLabel="Menu" style={s.icon} onPress={() => setDrawer(true)}>
@@ -158,7 +132,7 @@ export function Row({ title, sub, right, rightSub, href, onPress, lead, first, n
   return (
     <Pressable disabled={!press} onPress={press} onLongPress={onLongPress} delayLongPress={350} accessibilityState={selecting ? { selected: !!selected } : undefined}
       style={[s.row, bare ?? (first ? { borderTopWidth: 0 } : null), selected ? { backgroundColor: t.primaryTint } : null]}>
-      {selecting ? <View style={{ width: 24, height: 24, borderRadius: 7, borderWidth: 2, borderColor: selected ? t.primary : t.muted, backgroundColor: selected ? t.primary : "transparent", alignItems: "center", justifyContent: "center" }}>{selected ? <Ico n="check" size={15} color={t.primaryOnColor} stroke={2.4} /> : null}</View> : null}
+      {selecting ? <View style={{ width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: selected ? t.primary : t.muted, backgroundColor: selected ? t.primary : "transparent", alignItems: "center", justifyContent: "center" }}>{selected ? <Ico n="check" size={15} color={t.primaryOnColor} stroke={2.4} /> : null}</View> : null}
       {lead}
       <View style={{ flex: 1, gap: 2 }}>
         <Txt size={15} weight="600">{title}</Txt>

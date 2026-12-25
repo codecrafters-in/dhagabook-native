@@ -57,6 +57,8 @@ export const ProductListQuerySchema = z.object({
   sort: z.enum(["newest", "name", "code", "stock"]).default("newest"),
   archived: z.enum(["0", "1", "only"]).optional(),
   cursor: z.string().max(200).optional(),
+  /** Page number, instead of a cursor. */
+  page: z.coerce.number().int().min(1).max(100000).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
