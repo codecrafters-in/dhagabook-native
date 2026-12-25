@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Share } from "react-native";
-import { ROLES, ROLE_LABEL, ROLE_MATRIX, ROLE_MATRIX_ROLES, type Access, type MasterItem, type TeamUser } from "@dhagabook/shared";
+import { ROLES, ROLE_LABEL, type MasterItem, type TeamUser } from "@dhagabook/shared";
 import { api } from "./client";
 import { friendlyError } from "./errors";
 import { useLoad } from "./hooks";
 import { ConfirmSheet } from "./sheets";
 import { digits } from "./forms";
+import { Intro } from "./settings-ui";
 import { Select, SheetFrame } from "./ui-forms";
 import { Async, Badge, Button, Card, Field, Note, Row, Txt } from "./ui";
 import { Linking } from "react-native";
@@ -31,14 +32,14 @@ export function UsersSection() {
       const manage = owner || role === "manager";
       return (
         <>
-          <Note>People who can sign in to {team}. Open a person to change their role.</Note>
+          <Intro>People who can sign in to {team}. Tap one to change their role.</Intro>
           {manage || role === "accountant" ? <Button label="Add user" onPress={() => setAdding(true)} /> : null}
           {err ? <Note bad>{err}</Note> : null}
           <Card>{users.map((u, i) => (
             <Row key={`${u.kind}${u.id}${i}`} first={i === 0} title={`${u.name}${u.id === me.userId ? " (you)" : ""}`} sub={`${u.email}${u.phone ? ` · ${u.phone}` : ""}${u.godown ? ` · ${u.godown}` : ""}`}
               right={<><Txt size={13} weight="600">{ROLE_LABEL[u.role as keyof typeof ROLE_LABEL] ?? u.role}</Txt><Badge label={u.status} tone={u.status === "Active" ? "good" : "warn"} /></>} onPress={() => setSel(u)} />
           ))}</Card>
-          <RolesCard />
+          <Card><Row first title="Roles and access" sub="What each role can do" href="/settings?section=roles" /></Card>
           <SheetFrame visible={!!sel} title={sel?.name ?? ""} onClose={() => setSel(null)}>
             {sel ? (
               <>
@@ -92,19 +93,5 @@ function InviteSheet({ team, visible, onClose, onDone }: { team: string; visible
       {err ? <Note bad>{err}</Note> : null}
       <Button label="Send invite" onPress={() => void send()} busy={busy} />
     </SheetFrame>
-  );
-}
-
-const TONE: Record<Access, "good" | "warn" | "muted"> = { Full: "good", "Add and edit": "good", "Add only": "warn", View: "muted", "No access": "muted" };
-/** What each role can do (read only), one role at a time. */
-function RolesCard() {
-  const [role, setRole] = useState<string>(ROLE_MATRIX_ROLES[0] ?? "owner");
-  const idx = Math.max(0, ROLE_MATRIX_ROLES.indexOf(role as (typeof ROLE_MATRIX_ROLES)[number]));
-  return (
-    <Card title="Roles and access">
-      <Note>What each role can do. Pick a role when you add someone to your team.</Note>
-      <Select label="Role" value={role} onChange={(r) => setRole(r || "owner")} options={ROLE_MATRIX_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} />
-      {ROLE_MATRIX.map((r, i) => <Row key={r.area} first={i === 0} title={r.area} right={<Badge label={r.access[idx] ?? "No access"} tone={TONE[r.access[idx] ?? "No access"]} />} />)}
-    </Card>
   );
 }

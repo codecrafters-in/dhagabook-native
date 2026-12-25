@@ -1,10 +1,11 @@
 import type { Module } from "@dhagabook/shared";
 import type { IconName } from "./icons";
+import { SET_GROUPS } from "./settings-nav";
 
 type Part = "production" | "staff" | "eInvoice";
 /** `part`: an optional part of the menu (Settings, Menu parts). `mod`: what the role must be allowed to see. */
-export interface MenuLeaf { label: string; href: string; hint?: string; part?: Part }
-export interface MenuGroup { id: string; label: string; icon: IconName; items: MenuLeaf[]; mod?: Module; part?: Part }
+export interface MenuLeaf { label: string; href: string; hint?: string; part?: Part; mod?: Module }
+export interface MenuGroup { id: string; label: string; icon: IconName; items: MenuLeaf[]; mod?: Module; part?: Part; /** Tapping it opens this page at once, with nothing to unfold. */ href?: string }
 
 /** The whole web menu, grouped the way the web groups it. Words match the web app. */
 export const MENU: MenuGroup[] = [
@@ -42,15 +43,13 @@ export const MENU: MenuGroup[] = [
     { label: "All reports", href: "/reports" }, { label: "Sales register", href: "/reports/register" }, { label: "Profit and loss", href: "/reports/profit-loss" },
     { label: "Receivable ageing", href: "/reports/ageing" }, { label: "Stock summary", href: "/reports/stock" },
   ] },
-  { id: "settings", label: "Settings", icon: "settings", items: [
-    { label: "Company", href: "/settings?section=company" }, { label: "Numbering", href: "/settings?section=numbering" }, { label: "Taxes", href: "/settings?section=taxes" },
-    { label: "Godowns", href: "/settings?section=godowns" }, { label: "Units", href: "/settings?section=units" }, { label: "Team", href: "/settings?section=users" }, { label: "All settings", href: "/settings" },
-  ] },
+  /** Opens its own page; the items are only for the search and for what a role may see. */
+  { id: "settings", label: "Settings", icon: "settings", href: "/settings", items: SET_GROUPS.flatMap((g) => g.items.map((i) => ({ label: i.label, href: `/settings?section=${i.id}`, hint: i.sub, mod: i.need }))) },
 ];
 
 /** What this person sees: groups their role may open, without the optional parts that are switched off. */
 export function menuFor(can: (m: Module, a: "view") => boolean, parts: Record<Part, boolean>, menu: MenuGroup[] = MENU): MenuGroup[] {
-  return menu.filter((g) => (!g.mod || can(g.mod, "view")) && (!g.part || parts[g.part])).map((g) => ({ ...g, items: g.items.filter((i) => !i.part || parts[i.part]) }));
+  return menu.filter((g) => (!g.mod || can(g.mod, "view")) && (!g.part || parts[g.part])).map((g) => ({ ...g, items: g.items.filter((i) => (!i.part || parts[i.part]) && (!i.mod || can(i.mod, "view"))) })).filter((g) => g.items.length > 0);
 }
 
 /** The "New" list (web: New menu), grouped. */

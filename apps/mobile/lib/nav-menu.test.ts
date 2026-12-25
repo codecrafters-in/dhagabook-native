@@ -26,3 +26,11 @@ it("every link in the menus opens a screen that exists", () => {
   const hrefs = [...MENU.flatMap((g) => g.items), ...NEW_GROUPS.flatMap((g) => g.items)].map((i) => i.href.split("?")[0]!);
   expect(hrefs.filter((h) => !existsSync(`${__dirname}/../app${h}.tsx`) && !existsSync(`${__dirname}/../app${h}/index.tsx`))).toEqual([]);
 });
+import { settingsFor } from "./settings-nav";
+describe("settings", () => {
+  it("opens as its own page, with nothing to unfold", () => expect(MENU.find((g) => g.id === "settings")?.href).toBe("/settings"));
+  it("shows a role only the pages it may open", () => {
+    const ids = (role: string) => settingsFor((m, a) => can(role, m, a)).flatMap((g) => g.items.map((i) => i.id));
+    expect(ids("owner")).toHaveLength(13); expect(ids("salesperson")).toEqual(["taxes", "terms", "godowns", "units"]); expect(ids("employee")).toEqual([]);
+  });
+});

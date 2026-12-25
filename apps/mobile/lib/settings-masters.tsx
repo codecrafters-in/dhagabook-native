@@ -1,13 +1,16 @@
 import { useState } from "react";
 import type { MasterItem } from "@dhagabook/shared";
+import { useAccess } from "./access";
 import { api } from "./client";
 import { friendlyError } from "./errors";
 import { useLoad } from "./hooks";
 import { rupees } from "./format";
 import { ConfirmSheet } from "./sheets";
 import { masterBody, masterStart, masterSub, MASTERS, type MasterConfig } from "./settings-logic";
+import { Intro } from "./settings-ui";
 import { Select, SheetFrame } from "./ui-forms";
-import { Async, Button, Card, Chips, Empty, Field, Note, Row, Txt } from "./ui";
+import { Toggle } from "./ui-items";
+import { Async, Button, Card, Empty, Field, Note, Row } from "./ui";
 
 /** Whether a sale may take stock below zero (shown under Units, as on web). */
 function NegativeStock() {
@@ -18,8 +21,7 @@ function NegativeStock() {
   async function set(v: boolean) { setErr(""); try { await api.put("/stock/settings", { allowNegative: v }); st.reload(); } catch (x) { setErr(friendlyError(x)); } }
   return (
     <Card title="Selling more than you have">
-      <Chips value={on ? "on" : "off"} onChange={(v) => void set(v === "on")} items={[{ value: "off", label: "Stop the bill" }, { value: "on", label: "Let it go through" }]} />
-      <Note>{on ? "On: a sale can take stock below zero. Enter the purchase later and the count comes right." : "Off: a sale is stopped with 'Not enough stock'. Add stock first, or turn this on."}</Note>
+      <Toggle label="Let the bill go through" hint={on ? "Stock can go below zero. Enter the purchase later and the count comes right." : "A sale is stopped when there is not enough stock."} value={on} onChange={(v) => void set(v)} />
       {err ? <Note bad>{err}</Note> : null}
     </Card>
   );
@@ -27,7 +29,7 @@ function NegativeStock() {
 
 /** One of the simple settings lists: tax rates, godowns, units, payment terms. Add, edit, delete, same fields as web. */
 export function MastersSection({ which }: { which: keyof typeof MASTERS }) {
-  const cfg = MASTERS[which];
+  const cfg = MASTERS[which], a = useAccess(), edit = a.can("masters", "edit"), add = a.can("masters", "create");
   const list = useLoad(async () => {
     const [items, usage] = await Promise.all([api.get<MasterItem[]>(`/masters/${cfg.kind}`), which === "units" ? Promise.resolve({} as Record<string, number>) : api.get<Record<string, number>>(`/masters/${cfg.kind}/usage`).catch(() => ({}) as Record<string, number>)]);
     return { items, usage };
@@ -36,14 +38,14 @@ export function MastersSection({ which }: { which: keyof typeof MASTERS }) {
   const [del, setDel] = useState<MasterItem | null>(null);
   return (
     <>
-      <Txt size={13} tone="#6b7280">{cfg.sub}</Txt>
-      <Button label={`Add ${cfg.noun}`} onPress={() => setForm({})} />
+      <Intro>{cfg.sub}.{edit ? " Tap one to change it." : ""}</Intro>
+      {add ? <Button label={`Add ${cfg.noun}`} onPress={() => setForm({})} /> : null}
       <Async load={list}>{({ items, usage }) => items.length === 0 ? <Empty title={`No ${cfg.noun}s yet`} /> : (
         <Card>{items.map((r, i) => (
-          <Row key={r.id} first={i === 0} title={r.name} sub={masterSub(which, r, usage[r.id] ?? 0) + (which === "godowns" && (usage[r.id] ?? 0) > 0 ? ` · stock ${rupees(usage[r.id] ?? 0)}` : "")} right="Edit" onPress={() => setForm({ row: r })} />
+          <Row key={r.id} first={i === 0} title={r.name} sub={masterSub(which, r, usage[r.id] ?? 0) + (which === "godowns" && (usage[r.id] ?? 0) > 0 ? ` · stock ${rupees(usage[r.id] ?? 0)}` : "")} next={edit} onPress={edit ? () => setForm({ row: r }) : undefined} />
         ))}</Card>
       )}</Async>
-      {which === "units" ? <NegativeStock /> : null}
+      {which === "units" && edit ? <NegativeStock /> : null}
       <MasterSheet cfg={cfg} state={form} onClose={() => setForm(null)} onDone={() => { setForm(null); list.reload(); }} onDelete={(r) => { setForm(null); setDel(r); }} />
       <ConfirmSheet visible={!!del} title={`Delete "${del?.name ?? ""}"?`} message="This cannot be undone. A row that is already used cannot be deleted." confirmLabel="Delete" onConfirm={async () => { if (del) await api.del(`/masters/${cfg.kind}/${del.id}`); list.reload(); }} onClose={() => setDel(null)} />
     </>

@@ -1,51 +1,53 @@
+import type { ReactElement } from "react";
+import { Image, Pressable, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
-import type { Company } from "@dhagabook/shared";
+import type { Company, Prefs } from "@dhagabook/shared";
+import { useAccess } from "../lib/access";
 import { api } from "../lib/client";
 import { useLoad } from "../lib/hooks";
+import { BackupSection, BrandingSection, WhatsappSection } from "../lib/settings-app";
 import { CompanySection } from "../lib/settings-company";
 import { MastersSection } from "../lib/settings-masters";
-import { NumberingSection } from "../lib/settings-numbering";
 import { ActivitySection, MenuPartsSection, RolesSection } from "../lib/settings-more";
+import { SET_GROUPS, settingsFor, type SectionId } from "../lib/settings-nav";
+import { NumberingSection } from "../lib/settings-numbering";
 import { UsersSection } from "../lib/settings-users";
-import { openWeb } from "../lib/web-page";
-import { Async, Label, Row, Screen, go } from "../lib/ui";
+import { Card, Empty, Ico, Row, Screen, Txt, go, t } from "../lib/ui";
 
-const SECTIONS = [
-  { id: "company", label: "Company details", sub: "Shown on every invoice and challan" },
-  { id: "numbering", label: "Numbering", sub: "How your bill and challan numbers look" },
-  { id: "taxes", label: "Taxes and GST rates", sub: "Rates applied on products" },
-  { id: "godowns", label: "Godowns and shops", sub: "Places where you keep stock" },
-  { id: "units", label: "Units", sub: "How you count and sell" },
-  { id: "terms", label: "Payment terms", sub: "When customers and vendors should pay" },
-  { id: "modules", label: "Menu parts", sub: "Show only what your business uses" },
-  { id: "users", label: "Team", sub: "People who can sign in" },
-  { id: "roles", label: "Roles and access", sub: "What each role can do" },
-  { id: "activity", label: "Activity log", sub: "Who changed what, and when" },
-] as const;
+const PAGES: Record<SectionId, () => ReactElement> = {
+  company: () => <CompanySection />, branding: () => <BrandingSection />, numbering: () => <NumberingSection />, taxes: () => <MastersSection which="taxes" />, terms: () => <MastersSection which="terms" />,
+  godowns: () => <MastersSection which="godowns" />, units: () => <MastersSection which="units" />, users: () => <UsersSection />, roles: () => <RolesSection />, activity: () => <ActivitySection />,
+  modules: () => <MenuPartsSection />, whatsapp: () => <WhatsappSection />, backup: () => <BackupSection />,
+};
 
-/** Settings. `?section=` opens one section; without it a list of sections. Same endpoints as the web settings. */
+/** Settings. Without `?section=` the list of all of them; each opens as its own page. */
 export default function Settings() {
-  const { section } = useLocalSearchParams<{ section?: string }>();
-  const cur = SECTIONS.find((s) => s.id === section);
-  if (!cur) return <Home />;
-  return (
-    <Screen title={cur.label} back="/settings">
-      {cur.id === "company" ? <CompanySection /> : cur.id === "numbering" ? <NumberingSection /> : cur.id === "users" ? <UsersSection /> : cur.id === "modules" ? <MenuPartsSection /> : cur.id === "roles" ? <RolesSection /> : cur.id === "activity" ? <ActivitySection /> : <MastersSection which={cur.id} />}
-    </Screen>
-  );
+  const { section } = useLocalSearchParams<{ section?: string }>(), cur = SET_GROUPS.flatMap((g) => [...g.items]).find((s) => s.id === section);
+  return cur ? <Screen key={cur.id} title={cur.label} back="/settings">{PAGES[cur.id]()}</Screen> : <Home />;
 }
 
 function Home() {
-  const load = useLoad(() => api.get<Company>("/company"));
+  const a = useAccess(), see = a.can("settings", "view"), groups = settingsFor(a.can);
+  const load = useLoad(() => (see ? Promise.all([api.get<Company>("/company"), api.get<Prefs["branding"]>("/prefs/branding").catch(() => null)]).then(([c, b]) => ({ c, logo: b?.logo ?? null })) : Promise.resolve(null)), [see]);
+  const c = load.data?.c, logo = load.data?.logo;
   return (
     <Screen title="Settings" refresh={load}>
-      <Async load={load}>{(c) => (
-        <>
-          <Label>Business</Label>
-          {SECTIONS.map((s, i) => <Row key={s.id} first={i === 0} title={s.label} sub={s.id === "company" ? [c.legalName, c.gstin, c.city].filter(Boolean).join(" · ") || s.sub : s.sub} href={`/settings?section=${s.id}`} onPress={() => go(`/settings?section=${s.id}`)} />)}
-          <Row title="Logo, print look, WhatsApp and backup" sub="Opens the web app in your browser" onPress={() => openWeb("settings")} />
-        </>
-      )}</Async>
+      {see ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="Company details" onPress={() => go("/settings?section=company")} style={{ backgroundColor: t.primary, borderRadius: 18, padding: 16, flexDirection: "row", alignItems: "center", gap: 14 }}>
+          <View style={{ width: 56, height: 56, borderRadius: 16, backgroundColor: t.surface, alignItems: "center", justifyContent: "center", overflow: "hidden" }}>{logo ? <Image accessibilityLabel="Your logo" source={{ uri: logo }} style={{ width: 48, height: 48 }} resizeMode="contain" /> : <Ico n="store" size={26} color={t.primary} />}</View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Txt size={17} weight="700" tone={t.primaryOnColor} lines={2}>{c?.tradeName || c?.legalName || a.teamName || " "}</Txt>
+            <Txt size={13} tone={t.primaryOnColor}>{c ? [c.gstin || "GSTIN not added", c.city].filter(Boolean).join(" · ") : " "}</Txt>
+          </View>
+          <Ico n="next" size={20} color={t.primaryOnColor} />
+        </Pressable>
+      ) : null}
+      {a.ready && groups.length === 0 ? <Empty title="Nothing to set here" hint="Your owner or manager looks after the settings." /> : groups.map((g) => (
+        <Card key={g.title} title={g.title}>
+          {g.items.map((s, i) => <Row key={s.id} first={i === 0} title={s.label} sub={s.sub} href={`/settings?section=${s.id}`}
+            lead={<View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: t.primaryTint, alignItems: "center", justifyContent: "center" }}><Ico n={s.icon} size={20} color={t.primary} /></View>} />)}
+        </Card>
+      ))}
     </Screen>
   );
 }

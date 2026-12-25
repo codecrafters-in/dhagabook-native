@@ -66,7 +66,7 @@ function Inside() {
             <View style={{ paddingHorizontal: 12, paddingBottom: 6 }}><Field value={q} onChangeText={setQ} placeholder="Search the menu" returnKeyType="search" /></View>
             {!w ? <Line icon="home" label="Home" on={here("/home")} onPress={() => open("/home")} /> : null}
             {a.ready && groups.length === 0 ? <View style={{ padding: 16 }}><Note>Nothing matches. Try another word.</Note></View> : null}
-            {groups.map((g) => <Group key={g.id} g={g} open={!!w || openId === g.id} here={here} onPress={() => setPicked(openId === g.id ? "" : g.id)} />)}
+            {groups.map((g) => g.href && !w ? <Line key={g.id} icon={g.icon} label={g.label} on={here(g.href)} onPress={() => open(g.href!)} /> : <Group key={g.id} g={g} open={!!w || openId === g.id} here={here} onPress={() => setPicked(openId === g.id ? "" : g.id)} />)}
           </>
         )}
       </ScrollView>

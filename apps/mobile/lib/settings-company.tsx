@@ -4,7 +4,8 @@ import { api } from "./client";
 import { friendlyError } from "./errors";
 import { useLoad } from "./hooks";
 import { Select, DateField } from "./ui-forms";
-import { Async, Button, Card, Field, Note } from "./ui";
+import { Intro, SaveBar, type Msg } from "./settings-ui";
+import { Async, Card, Field, Note } from "./ui";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const STATES = [...new Set(Object.values(GST_STATES))].filter((n) => !n.includes("(old)") && n !== "Centre Jurisdiction").sort();
@@ -12,13 +13,13 @@ const STATES = [...new Set(Object.values(GST_STATES))].filter((n) => !n.includes
 /** Company details: shown on every invoice and challan. Same fields and checks as the web page. */
 export function CompanySection() {
   const load = useLoad(() => api.get<Company>("/company"));
-  return <Async load={load}>{(c) => <CompanyForm start={c} />}</Async>;
+  return <><Intro>Printed on every invoice and challan.</Intro><Async load={load}>{(c) => <CompanyForm start={c} />}</Async></>;
 }
 
 function CompanyForm({ start }: { start: Company }) {
   const [c, setC] = useState(start);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
+  const [msg, setMsg] = useState<Msg>(null);
   const set = (p: Partial<Company>) => { setMsg(null); setC({ ...c, ...p }); };
   const text = (k: keyof Company, label: string, extra: object = {}) => <Field label={label} value={String(c[k] ?? "")} onChangeText={(x) => set({ [k]: x } as Partial<Company>)} autoCapitalize="words" {...extra} />;
   const gp = c.gstin.length === 15 ? gstinProblem(c.gstin) : null;
@@ -56,8 +57,7 @@ function CompanyForm({ start }: { start: Company }) {
         <Select label="Year starts" value={String(c.fyStartMonth)} onChange={(v) => set({ fyStartMonth: Number(v) || 4 })} options={MON.map((m, i) => ({ value: String(i + 1), label: `1 ${m}` }))} />
         <DateField label="Books locked till" value={c.booksLockedTill} onChange={(booksLockedTill) => set({ booksLockedTill })} quick={[0]} optional />
       </Card>
-      {msg ? <Note bad={msg.bad}>{msg.text}</Note> : null}
-      <Button label="Save changes" onPress={() => void save()} busy={busy} />
+      <SaveBar msg={msg} busy={busy} onSave={() => void save()} />
     </>
   );
 }

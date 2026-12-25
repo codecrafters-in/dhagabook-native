@@ -119,8 +119,8 @@ export const Card = ({ children, title, sub, action }: { children?: ReactNode; t
   </View>
 );
 
-export function Row({ title, sub, right, rightSub, href, onPress, lead, first, onLongPress, selecting, selected }: {
-  title: string; sub?: string; right?: ReactNode; rightSub?: string; href?: string; onPress?: () => void; lead?: ReactNode; first?: boolean;
+export function Row({ title, sub, right, rightSub, href, onPress, lead, first, next, onLongPress, selecting, selected }: {
+  title: string; sub?: string; right?: ReactNode; rightSub?: string; href?: string; onPress?: () => void; lead?: ReactNode; first?: boolean; /** Show the arrow also when it opens with `onPress`. */ next?: boolean;
   /** Long press to start selecting; while `selecting`, a tap calls onPress to toggle and a checkbox shows. */ onLongPress?: () => void; selecting?: boolean; selected?: boolean;
 }) {
   const bare = useBareRow();
@@ -138,7 +138,7 @@ export function Row({ title, sub, right, rightSub, href, onPress, lead, first, o
         {typeof right === "string" ? <Txt size={14} weight="600">{right}</Txt> : right}
         {rightSub ? <Txt size={12} tone={t.muted}>{rightSub}</Txt> : null}
       </View>
-      {href && right === undefined && !selecting ? <Ico n="next" size={18} color={t.muted} /> : null}
+      {(next || (href && right === undefined)) && !selecting ? <Ico n="next" size={18} color={t.muted} /> : null}
     </Pressable>
   );
 }
