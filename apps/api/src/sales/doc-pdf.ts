@@ -59,7 +59,7 @@ export function docPdf(d: SalesDoc, co: Company): Buffer {
   if (d.partyGstin) { text(`GSTIN: ${d.partyGstin}`, M, 8.5); y += 4; }
   if (d.partyPhone) { text(`Phone: ${d.partyPhone}`, M, 8.5); y += 4; }
   const side: string[] = [];
-  if (d.partyDelivery) side.push(`Ship to: ${d.partyDelivery}`);
+  if (d.partyDelivery) { side.push(`Ship to: ${d.partyDelivery}`); const who = [d.shipTo?.contactName, d.shipTo?.phone].filter(Boolean).join(", "); if (who) side.push(`Contact there: ${who}`); }
   if (d.placeOfSupply) side.push(`Place of supply: ${d.placeOfSupply}`);
   if (d.transporterName) side.push(`Transporter: ${d.transporterName}`);
   if (d.lrNo) side.push(`LR no.: ${d.lrNo}`);

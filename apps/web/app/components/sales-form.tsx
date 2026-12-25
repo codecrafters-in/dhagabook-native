@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GST_STATES, SUPPLY_TYPES, bundledQty, bundlePart, computeTotals, fitBundles, r2, roundQty, type DocBundle, splitAmount, stateOfGstin, type BundleInfo, type PartyContext, type PartyListItem, type PurchaseOrderItem, type SalesDoc, type SalesItem } from "@dhagabook/shared";
 import { ApiError, api, catalog, parties, payments, sales, settings, stock } from "../lib/api";
+import type { ShipTo } from "@dhagabook/shared";
+import { DeliverTo, shipToMissing } from "./deliver-to";
 import { Area, Btn, Card, Chip, Ico, Input, PageHead, Sel, Tbl, SkelBlock } from "./ds";
 import { PartyPicker } from "./party-picker";
 import { StockPill } from "./stock-quick";
@@ -64,7 +66,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   const [terms, setTerms] = useState("0"), [dueDate, setDueDate] = useState(today), [validTill, setValidTill] = useState(addDays(today, 7));
   const [place, setPlace] = useState("");
   const [note, setNote] = useState(""), [transporterId, setTransporter] = useState(""), [lrNo, setLr] = useState("");
-  const [godownId, setGodown] = useState("");
+  const [godownId, setGodown] = useState(""), [ship, setShip] = useState<ShipTo | null>(null);
   const [vendorBillNo, setVbn] = useState(""), [poId, setPoId] = useState("");
   const [chPercent, setCh] = useState(0), [chBook, setChBook] = useState(false);
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
@@ -95,7 +97,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   }, [s.team.id, kind]);
 
   const pickParty = async (p: Pick<PartyListItem, "id" | "name">, keep = false) => {
-    setParty(p);
+    setParty(p); if (!keep) setShip(null);
     try {
       const c = await sales.context(s.team.id, dk, p.id);
       setCtx(c);
@@ -112,14 +114,14 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
       try {
         if (draftId) {
           const d = await sales.drafts.get(s.team.id, dk, draftId);
-          setDate(d.date ?? today); setNote(d.note); setAgentId(d.agentId ?? ""); setTerms(String(d.termsDays ?? 0)); setPlace(d.placeOfSupply ?? ""); setTransporter(d.transporterId ?? ""); setLr(d.lrNo);
+          setDate(d.date ?? today); setNote(d.note); setShip(d.shipTo ?? null); setAgentId(d.agentId ?? ""); setTerms(String(d.termsDays ?? 0)); setPlace(d.placeOfSupply ?? ""); setTransporter(d.transporterId ?? ""); setLr(d.lrNo);
           setGodown(d.godownId ?? ""); setVbn(d.vendorBillNo); setCh(d.chPercent); setChBook(d.book === "ch");
           setLines(await hydrate(d.lines)); setPacks(d.bundles ?? []);
           await pickParty({ id: d.partyId, name: d.partyName }, true);
           if (d.termsDays != null) setDueDate(addDays(d.date ?? today, d.termsDays));
         } else if (fromId || editId) {
           const d = await (kind === "bill" ? sales.getBill : sales.get)(s.team.id, (fromId ?? editId)!);
-          setNote(d.note); setLines(d.lines.map(fromDoc)); setPacks(d.bundles ?? []); setAgentId(d.agentId ?? ""); setTerms(String(d.termsDays ?? 0)); setPlace(d.placeOfSupply ?? ""); setTransporter(d.transporterId ?? ""); setLr(d.lrNo);
+          setNote(d.note); setShip(d.shipTo ?? null); setLines(d.lines.map(fromDoc)); setPacks(d.bundles ?? []); setAgentId(d.agentId ?? ""); setTerms(String(d.termsDays ?? 0)); setPlace(d.placeOfSupply ?? ""); setTransporter(d.transporterId ?? ""); setLr(d.lrNo);
           if (editId) { setOwnNo(d.number); setDate(d.date); if (d.validTill) setValidTill(d.validTill); setCh(d.chPercent ?? 0); }
           await pickParty({ id: d.partyId, name: d.partyName }, true);
         }
@@ -132,11 +134,11 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   useEffect(() => {
     if (!fresh) { restored.current = true; return; }
     try {
-      const raw = sessionStorage.getItem(stash), v = raw ? JSON.parse(raw) as { party: Pick<PartyListItem, "id" | "name"> | null; lines: Line[]; packs?: DocBundle[]; note: string; transporterId: string; lrNo: string; vendorBillNo: string } : null;
+      const raw = sessionStorage.getItem(stash), v = raw ? JSON.parse(raw) as { party: Pick<PartyListItem, "id" | "name"> | null; lines: Line[]; packs?: DocBundle[]; note: string; transporterId: string; lrNo: string; vendorBillNo: string; ship?: ShipTo | null } : null;
       if (v && !new URLSearchParams(window.location.search).get("partyId")) {
         if (v.lines?.length) { setLines(v.lines); setPacks(v.packs ?? []); }
         setNote(v.note ?? ""); setTransporter(v.transporterId ?? ""); setLr(v.lrNo ?? ""); setVbn(v.vendorBillNo ?? "");
-        if (v.party) void pickParty(v.party);
+        if (v.party) { void pickParty(v.party); setShip(v.ship ?? null); }
       }
     } catch { /* an unreadable copy is ignored */ }
     restored.current = true;
@@ -145,8 +147,8 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   }, []);
   useEffect(() => {
     if (!fresh || !restored.current) return;
-    try { if (party || lines.length) sessionStorage.setItem(stash, JSON.stringify({ party, lines, packs, note, transporterId, lrNo, vendorBillNo })); else sessionStorage.removeItem(stash); } catch { /* storage full or blocked */ }
-  }, [fresh, stash, party, lines, packs, note, transporterId, lrNo, vendorBillNo]);
+    try { if (party || lines.length) sessionStorage.setItem(stash, JSON.stringify({ party, lines, packs, note, transporterId, lrNo, vendorBillNo, ship })); else sessionStorage.removeItem(stash); } catch { /* storage full or blocked */ }
+  }, [fresh, stash, party, lines, packs, note, transporterId, lrNo, vendorBillNo, ship]);
 
   // Opened from a customer or vendor page (?partyId=): that party is already chosen, with his agent, terms and place of supply.
   useEffect(() => {
@@ -250,10 +252,10 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
     ...(kind === "quotation" || kind === "order" ? { chPercent: s.team.ch ? chPercent : 0 } : { book, chPercent: book === "gst" ? chPercent : 0, godownId: godownId || undefined }),
     agentId: agentId || null, ...(agentId && agentPct != null ? { agentCommissionPct: agentPct } : {}), termsDays: isBill ? Math.max(0, Math.round((Date.parse(dueDate) - Date.parse(date)) / 86400000)) : termsDays, placeOfSupply: place || null,
     transporterId: transporterId || null, lrNo, ...(kind === "invoice" && supplyType !== "regular" ? { supplyType } : {}), ...(isBill && rcm ? { reverseCharge: true } : {}),
-    ...(kind === "quotation" ? { validTill } : {}), ...(isBill ? { vendorBillNo, purchaseOrderId: poId || null } : {}),
+    ...(isBill ? {} : { shipTo: ship }), ...(kind === "quotation" ? { validTill } : {}), ...(isBill ? { vendorBillNo, purchaseOrderId: poId || null } : {}),
   });
   const fail = (e: unknown) => { setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second document."); setBusy(false); setConfirm(false); };
-  const need = () => (!party ? `Choose a ${isBill ? "vendor" : "customer"} first.` : !lines.length ? "Add at least one item." : stockMove && !godownId ? "Choose the godown." : null);
+  const need = () => (!party ? `Choose a ${isBill ? "vendor" : "customer"} first.` : !lines.length ? "Add at least one item." : stockMove && !godownId ? "Choose the godown." : !isBill && shipToMissing(ship) ? "Write the delivery address, or choose one from the list." : null);
 
   async function saveDraft() {
     if (!party) return setError(`Choose a ${isBill ? "vendor" : "customer"} first.`);
@@ -399,6 +401,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
               <PartyPicker label={isBill ? "Vendor" : "Customer"} kind={isBill ? "vendor" : "customer"} value={party?.name} hint={ctx ? (ctx.gstin ? "Business customer · GSTIN checked" : isBill ? "Vendor" : "Retail customer · no GSTIN") : undefined} onPick={(p) => void pickParty(p)} />
               {isBill ? <Input label="Vendor bill no" value={vendorBillNo} maxLength={60} onChange={(e) => setVbn(e.target.value)} /> : <Input label={kind === "invoice" ? "Invoice no" : kind === "order" ? "Order no" : "Quote no"} readOnly value={ownNo || seriesNo} hint={ownNo ? undefined : "Set when you confirm"} />}
               {dateFld}
+              {!isBill && party && <DeliverTo ctx={ctx} value={ship} onChange={setShip} hint={kind === "order" ? "Some goods to the godown and some to the shop? After saving, use Send in parts on the order and choose the address for each part." : undefined} />}
               <div className={`sl-extra${more ? " open" : ""}`}>
               {isBill ? <>
                 <Input label="Due date" type="date" value={dueDate} hint={Number(terms) > 0 ? `Vendor terms: ${terms} days` : "Vendor terms: due on the bill date"} onChange={(e) => setDueDate(e.target.value)} />

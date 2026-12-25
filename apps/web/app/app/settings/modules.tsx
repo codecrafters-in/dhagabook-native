@@ -15,7 +15,6 @@ export function Modules() {
       <Card title="Optional parts">
         {row("production", "Production", "Production plan, bill of materials and job work. For those who make or dye fabric.")}
         {row("staff", "Staff and payroll", "Employees, attendance, leave and salary.")}
-        {row("crm", "Leads", "Keep track of people who may become customers.")}
         {row("eInvoice", "e-Invoice", "The e-Invoice page, for businesses that must raise e-invoices.")}
         <p className="sub" style={{ margin: 0 }}>Sales, purchase, stock, accounts and GST are always shown. Hiding a part does not delete anything.</p>
       </Card>

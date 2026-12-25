@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { GST_STATES, ewayMaxDays, normVehicleNo, type EWayEvent, type EInvoiceList, type EInvoiceRow, type EWayAddr, type EWayBillDetail, type EWayBillList, type EWayBillRow, type EWayParty, type EWayPartA } from "@dhagabook/shared";
+import { GST_STATES, ewayMaxDays, normVehicleNo, type EWayEvent, type EInvoiceList, type EInvoiceRow, type EWayAddr, type ShipTo, type EWayBillDetail, type EWayBillList, type EWayBillRow, type EWayParty, type EWayPartA } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { insertRow, updateRow } from "../common/rows";
 import { ewayChecks, ewayPartA, type EwayIn } from "./eway-core";
@@ -9,7 +9,7 @@ import { istToday } from "../today";
 
 const stateOf = (gstin: string, code: string | null, name = "") => { if (/^\d\d/.test(gstin)) return gstin.slice(0, 2); if (code && /^\d\d/.test(code)) return code.slice(0, 2); const k = Object.entries(GST_STATES).find(([, n]) => n.toLowerCase() === name.trim().toLowerCase()); return k ? k[0] : ""; };
 interface W { lr_no: string; bales: number; freight_terms: string; id: string; doc_id: string; status: EWayBillRow["status"]; bill_no: string; eway_date: string | null; valid_till: string | null; doc_type: "INV" | "BIL"; sub_type: 1 | 3 | 9; ship_from: EWayAddr | null; ship_to: EWayAddr | null; transporter_id: string | null; mode: EWayBillDetail["mode"]; vehicle_type: "R" | "O"; vehicle_no: string; distance_km: number; trans_doc_no: string; trans_doc_date: string | null; cancel_reason: number | null; cancel_remarks: string;
-  number: string; date: string; dstatus: string; total: number; cgst: number; sgst: number; igst: number; round_off: number; place: string | null; pid: string; pname: string; pgstin: string; pstate: string | null; paddr: string; pcity: string; ppin: string; pdeliv: string; tname: string; tgstin: string }
+  number: string; date: string; dstatus: string; total: number; cgst: number; sgst: number; igst: number; round_off: number; place: string | null; pid: string; pname: string; pgstin: string; pstate: string | null; paddr: string; pcity: string; ppin: string; pdeliv: string; dship: ShipTo | null; tname: string; tgstin: string }
 interface L { doc_id: string; pid: string; name: string; design: string; hsn: string; unit: string; ucode: string; qty: number; taxable: number; tax_pct: number }
 const PENDING = "Only a pending e-way bill can be changed.";
 /** e-Invoice records (no GSP provider is connected, so nothing is sent and no IRN is made up) and e-Way bill Part A: prepared here, made on the portal by the user. */
@@ -80,7 +80,7 @@ export class GstDocsService {
 
   /** One e-way bill per invoice (as in Odoo): a second request returns the first. The new one is pending and prefilled from the invoice (transporter, LR no). */
   async createEway(teamId: string, userId: string, docId: string): Promise<{ id: string; existed: boolean }> {
-    const d = await this.db.one<{ transporter_id: string | null; lr_no: string; pcity: string }>("SELECT d.transporter_id, d.lr_no, p.city AS pcity FROM sales_docs d JOIN parties p ON p.id = d.party_id WHERE d.id = $1 AND d.book = 'gst' AND d.kind = 'invoice' AND d.status = 'confirmed'", [docId]);
+    const d = await this.db.one<{ transporter_id: string | null; lr_no: string; pcity: string }>("SELECT d.transporter_id, d.lr_no, coalesce(nullif(d.ship_to->>'city', ''), p.city) AS pcity FROM sales_docs d JOIN parties p ON p.id = d.party_id WHERE d.id = $1 AND d.book = 'gst' AND d.kind = 'invoice' AND d.status = 'confirmed'", [docId]);
     if (!d) throw new BadRequestException("Only a confirmed GST invoice can have an e-way bill");
     const found = () => this.db.one<{ id: string }>("SELECT id FROM eway_bills WHERE doc_id = $1 ORDER BY (status <> 'cancelled') DESC, created_at DESC LIMIT 1", [docId]);
     const old = await found();
@@ -159,7 +159,7 @@ export class GstDocsService {
     const ws = await this.db.q<W>(`SELECT d.lr_no, d.bales::int AS bales, d.freight_terms, w.id, w.doc_id, w.status, w.bill_no, to_char(w.eway_date, 'YYYY-MM-DD') AS eway_date, to_char(w.valid_till AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS valid_till, w.doc_type, w.sub_type, w.ship_from, w.ship_to, w.transporter_id, w.mode, w.vehicle_type, w.vehicle_no, w.distance_km,
         w.trans_doc_no, to_char(w.trans_doc_date, 'YYYY-MM-DD') AS trans_doc_date, w.cancel_reason, w.cancel_remarks,
         d.number, to_char(d.doc_date, 'YYYY-MM-DD') AS date, d.status AS dstatus, d.total::float8 AS total, d.cgst::float8 AS cgst, d.sgst::float8 AS sgst, d.igst::float8 AS igst, d.round_off::float8 AS round_off, d.place_of_supply AS place,
-        p.id AS pid, p.name AS pname, p.gstin AS pgstin, p.state_code AS pstate, p.address AS paddr, p.city AS pcity, p.pincode AS ppin, p.delivery_address AS pdeliv, coalesce(t.name, '') AS tname, coalesce(t.gstin, '') AS tgstin
+        p.id AS pid, p.name AS pname, p.gstin AS pgstin, p.state_code AS pstate, p.address AS paddr, p.city AS pcity, p.pincode AS ppin, p.delivery_address AS pdeliv, d.ship_to AS dship, coalesce(t.name, '') AS tname, coalesce(t.gstin, '') AS tgstin
       FROM eway_bills w JOIN sales_docs d ON d.id = w.doc_id JOIN parties p ON p.id = d.party_id LEFT JOIN parties t ON t.id = w.transporter_id WHERE w.id = ANY($1)`, [ids]);
     if (ws.length !== new Set(ids).size) throw new NotFoundException();
     const co = (await this.db.one<{ legal_name: string; gstin: string; address: string; city: string; state: string; pincode: string }>("SELECT legal_name, gstin, address, city, state, pincode FROM team_company LIMIT 1")) ?? { legal_name: "", gstin: "", address: "", city: "", state: "", pincode: "" };
@@ -170,8 +170,10 @@ export class GstDocsService {
       const w = ws.find((x) => x.id === id)!;
       const billTo: EWayParty = { name: w.pname, gstin: w.pgstin, address: w.paddr, place: w.pcity, pincode: w.ppin.trim(), state: stateOf(w.pgstin, w.pstate) || stateOf("", w.place) };
       const pick = (a: EWayAddr | null, p: EWayParty): EWayAddr => a ?? { address: p.address, place: p.place, pincode: p.pincode, state: p.state };
+      // The address chosen on the invoice wins; its own city and pincode go with it (a pincode left out stays empty, so it is asked for).
+      const g = w.dship, own: EWayAddr | null = g ? (g.main ? null : { address: g.address || g.city, place: g.city || billTo.place, pincode: g.pincode || (g.city ? "" : billTo.pincode), state: billTo.state }) : w.pdeliv ? { address: w.pdeliv, place: billTo.place, pincode: billTo.pincode, state: billTo.state } : null;
       const input: EwayIn = {
-        userGstin: co.gstin, billFrom, billTo, shipFrom: pick(w.ship_from, billFrom), shipTo: pick(w.ship_to ?? (w.pdeliv ? { address: w.pdeliv, place: billTo.place, pincode: billTo.pincode, state: billTo.state } : null), billTo), shipFromSet: !!w.ship_from, shipToSet: !!w.ship_to || !!w.pdeliv, partyId: w.pid,
+        userGstin: co.gstin, billFrom, billTo, shipFrom: pick(w.ship_from, billFrom), shipTo: pick(w.ship_to ?? own, billTo), shipFromSet: !!w.ship_from, shipToSet: !!w.ship_to || !!own, partyId: w.pid,
         doc: { number: w.number, date: w.date, status: w.dstatus, cgst: w.cgst, sgst: w.sgst, igst: w.igst, roundOff: w.round_off },
         lines: ls.filter((l) => l.doc_id === w.doc_id).map((l) => ({ productId: l.pid, name: l.name, design: l.design, hsn: l.hsn, unit: l.unit, ucode: l.ucode, qty: l.qty, taxable: l.taxable, taxPct: l.tax_pct })),
         f: { docType: w.doc_type, subType: w.sub_type, mode: w.mode, vehicleType: w.vehicle_type, vehicleNo: w.vehicle_no, distanceKm: w.distance_km, transDocNo: w.trans_doc_no, transDocDate: w.trans_doc_date, transporterId: w.transporter_id, transporter: w.tname, tGstin: w.tgstin },

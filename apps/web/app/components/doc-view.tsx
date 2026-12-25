@@ -80,7 +80,7 @@ function Paper({ d, co, br }: { d: SalesDoc; co: Company | null; br: Prefs["bran
       </div>
       <div className="two2">
         <div className="col2"><span className="k">{d.kind === "bill" || d.kind === "debit_note" ? "VENDOR" : "BILL TO"}</span><strong>{d.partyName}</strong><span>{[d.partyAddress, d.partyCity].filter(Boolean).join(", ")}</span>{d.partyGstin && <span>GSTIN {d.partyGstin}</span>}</div>
-        {d.partyDelivery && d.kind !== "bill" && d.kind !== "debit_note" && <div className="col2"><span className="k">SHIP TO</span><strong>{d.partyName}</strong><span>{d.partyDelivery}</span></div>}
+        {d.partyDelivery && d.kind !== "bill" && d.kind !== "debit_note" && <div className="col2"><span className="k">SHIP TO</span><strong>{d.partyName}{d.shipTo?.label ? `, ${d.shipTo.label}` : ""}</strong><span>{d.partyDelivery}</span>{(d.shipTo?.contactName || d.shipTo?.phone) && <span>{[d.shipTo.contactName, d.shipTo.phone && `Phone ${d.shipTo.phone}`].filter(Boolean).join(" · ")}</span>}</div>}
         {(d.kind === "bill" ? !!(d.vendorBillNo || d.vendorBillDate) : !!(place || d.transporterName || d.lrNo || d.vehicleNo)) && <div className="col2"><span className="k">{d.kind === "bill" ? "BILL" : "SUPPLY"}</span>
           {d.kind === "bill" ? <>{d.vendorBillNo && <span>Vendor bill no: {d.vendorBillNo}</span>}{d.vendorBillDate && <span>Vendor bill date: {fmtDay(d.vendorBillDate, true)}</span>}</> : <>{place && <span>Place of supply: {place}</span>}{(d.transporterName || d.lrNo) && <span>Transport: {d.transporterName ?? ""}{d.lrNo ? `${d.transporterName ? ", " : ""}LR ${d.lrNo}` : ""}</span>}{d.vehicleNo && <span>Vehicle: {d.vehicleNo}</span>}</>}</div>}
       </div>

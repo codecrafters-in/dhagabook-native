@@ -13,7 +13,7 @@ import { Modal } from "./acct-ui";
 import type { IconName } from "./icons";
 
 /** The menu, exactly as in the design (Dashboard.dc.html). `mod` gates the entry by role; the API refuses the same requests anyway. */
-type Opt = "production" | "staff" | "crm" | "eInvoice";
+type Opt = "production" | "staff" | "eInvoice";
 type Leaf = { href: string; label: string; opt?: Opt };
 type Group = { id: string; label: string; icon: IconName; mod?: Module; opt?: Opt; items: Leaf[] } | { id: string; label: string; icon: IconName; mod?: Module; opt?: Opt; href: string };
 const MENU: Group[] = [
@@ -33,6 +33,7 @@ const MENU: Group[] = [
   { id: "money", label: "Accounts", icon: "wallet", mod: "payments", items: [
     { href: "/app/payments", label: "Payments" }, { href: "/app/expenses", label: "Expenses" }, { href: "/app/ledger", label: "Ledger" },
     { href: "/app/day-book", label: "Day book" }, { href: "/app/cash-bank", label: "Cash and bank" }, { href: "/app/followups", label: "Follow-ups" }] },
+  { id: "followups", label: "Follow-ups", icon: "target", mod: "crm", href: "/app/followups" }, // only for people who cannot see Accounts, where it normally is
   { id: "gst", label: "GST and e-way", icon: "gst", mod: "reports", items: [
     { href: "/app/e-invoice", label: "e-Invoice", opt: "eInvoice" }, { href: "/app/e-way-bill", label: "e-Way bill" }, { href: "/app/gstr-1", label: "GSTR-1" },
     { href: "/app/gstr-3b", label: "GSTR-3B" }, { href: "/app/hsn-summary", label: "HSN summary" }] },
@@ -40,7 +41,6 @@ const MENU: Group[] = [
     { href: "/app/production-plan", label: "Production" }, { href: "/app/shop-floor", label: "Shop floor" }, { href: "/app/bom", label: "Bill of materials" }, { href: "/app/work-centers", label: "Work centers" }, { href: "/app/job-work", label: "Job work" }] },
   { id: "hr", label: "Staff and payroll", icon: "staff", opt: "staff", items: [
     { href: "/app/employees", label: "Employees" }, { href: "/app/attendance", label: "Attendance" }, { href: "/app/leave", label: "Leave" }, { href: "/app/payroll", label: "Payroll" }] },
-  { id: "crm", label: "Enquiries", icon: "target", opt: "crm", items: [{ href: "/app/followups?tab=enquiries", label: "Enquiries" }] },
   { id: "wa", label: "WhatsApp", icon: "chat", items: [{ href: "/app/whatsapp/chats", label: "Chats" }, { href: "/app/whatsapp/share", label: "Send designs" }, { href: "/app/whatsapp/broadcast", label: "Broadcasts" }, { href: "/app/whatsapp/automation", label: "Automatic messages" }, { href: "/app/whatsapp/messages", label: "Messages" }, { href: "/app/whatsapp/templates", label: "Templates" }, { href: "/app/whatsapp/connection", label: "Number and limits" }] },
   { id: "reports", label: "Reports", icon: "chart", mod: "reports", href: "/app/reports" },
   { id: "settings", label: "Settings", icon: "settings", href: "/app/settings" },
@@ -58,7 +58,7 @@ export function Sidebar({ path, session, onNavigate }: { path: string; session: 
   const [mods, setMods] = useState<Record<Opt, boolean> | null>(null);
   useEffect(() => { if (!emp) void sx.modules(session.team.id).then(setMods, () => undefined); }, [emp, session.team.id, path]);
   const shown = (o?: Opt) => !o || !!mods?.[o];
-  const groups = MENU.filter((g) => (emp ? g.id === "me" : g.id !== "me") && (!g.mod || session.can(g.mod, "view")) && shown(g.opt)).map((g) => ("items" in g ? { ...g, items: g.items.filter((i) => shown(i.opt)) } : g));
+  const groups = MENU.filter((g) => (emp ? g.id === "me" : g.id !== "me") && (!g.mod || session.can(g.mod, "view")) && shown(g.opt) && (g.id !== "followups" || !session.can("payments", "view"))).map((g) => ("items" in g ? { ...g, items: g.items.filter((i) => shown(i.opt)) } : g));
   const { w: tl } = useI18n();
   const activeGroup = groups.find((g) => "items" in g && g.items.some((i) => on(path, i.href)))?.id;
   const [open, setOpen] = useState<Record<string, boolean>>({});

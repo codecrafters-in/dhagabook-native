@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import type { ChallanCover, ChallanDoc, ChallanInput, ChallanRow } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 import { CompanyService } from "../settings/company.service";
+import { deliverySql, shipJson } from "../sales/ship-to";
 import { istToday } from "../today";
 
 const ROWS = `SELECT c.id, c.number, to_char(c.challan_date, 'YYYY-MM-DD') AS date, c.party_id AS "partyId", p.name AS "partyName", c.doc_id AS "docId", d.number AS "docNumber", c.status,
@@ -56,7 +57,7 @@ export class ChallansService {
   async get(id: string): Promise<ChallanDoc> {
     const c = await this.db.one<Omit<ChallanDoc, "lines">>(`SELECT c.id, c.number, to_char(c.challan_date, 'YYYY-MM-DD') AS date, c.party_id AS "partyId", p.name AS "partyName", c.doc_id AS "docId", d.number AS "docNumber", c.status,
         0::float8 AS qty, t.name AS "transporterName", c.lr_no AS "lrNo", c.transporter_id AS "transporterId", c.vehicle_no AS "vehicleNo", c.reason, c.note,
-        concat_ws(', ', nullif(p.address, ''), nullif(p.city, '')) AS "partyAddress", CASE WHEN p.delivery_address <> '' THEN p.delivery_address ELSE '' END AS "partyDelivery", p.gstin AS "partyGstin"
+        concat_ws(', ', nullif(p.address, ''), nullif(p.city, '')) AS "partyAddress", ${deliverySql("c.ship_to")} AS "partyDelivery", c.ship_to AS "shipTo", p.gstin AS "partyGstin"
       FROM delivery_challans c JOIN parties p ON p.id = c.party_id LEFT JOIN sales_docs d ON d.id = c.doc_id LEFT JOIN parties t ON t.id = c.transporter_id WHERE c.id = $1`, [id]);
     if (!c) throw new NotFoundException();
     const lines = await this.db.q<ChallanDoc["lines"][number]>(`SELECT l.id, l.variant_id AS "variantId", pr.design_no || ' ' || pr.name || coalesce(' · ' || co.name, '') || ' · ' || s.name AS label, coalesce(u.name, '') AS unit, l.qty::float8 AS qty, l.pieces
@@ -71,8 +72,8 @@ export class ChallansService {
     if (b.docId && !(await this.db.one("SELECT 1 FROM sales_docs WHERE id = $1 AND kind IN ('order','invoice') AND party_id = $2", [b.docId, b.partyId]))) throw new BadRequestException("That order or invoice is not for this party");
     const date = b.date ?? istToday();
     const number = await this.company.next("challan", "gst", date);
-    const row = await this.db.one<{ id: string }>(`INSERT INTO delivery_challans (team_id, number, doc_id, party_id, challan_date, transporter_id, lr_no, vehicle_no, reason, note, created_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`, [teamId, number, b.docId ?? null, b.partyId, date, b.transporterId ?? null, b.lrNo, b.vehicleNo, b.reason, b.note, userId]);
+    const row = await this.db.one<{ id: string }>(`INSERT INTO delivery_challans (team_id, number, doc_id, party_id, challan_date, transporter_id, lr_no, vehicle_no, reason, note, created_by, ship_to)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $12::boolean THEN $13::jsonb ELSE (SELECT ship_to FROM sales_docs WHERE id = $3) END) RETURNING id`, [teamId, number, b.docId ?? null, b.partyId, date, b.transporterId ?? null, b.lrNo, b.vehicleNo, b.reason, b.note, userId, b.shipTo !== undefined, shipJson(b.shipTo)]);
     let i = 0;
     for (const l of b.lines) {
       await this.db.q("INSERT INTO delivery_challan_lines (team_id, challan_id, variant_id, qty, pieces, sort) VALUES ($1,$2,$3,$4,$5,$6)", [teamId, row!.id, l.variantId, l.qty, l.pieces, i++]);

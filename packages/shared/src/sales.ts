@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DocBundleSchema, type DocBundle } from "./doc-bundles";
 import { qtyNum } from "./qty";
+import type { PartyPlace } from "./parties";
 
 const uuid = z.string().uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
@@ -29,6 +30,12 @@ export const ChargeSchema = z.object({
 });
 export type Charge = z.infer<typeof ChargeSchema>;
 const stateCode = z.string().regex(/^\d{2}$/, "Use the 2-digit GST state code");
+/** Where the goods of one document go. `main` = the customer's own billing address; otherwise one of his shops or godowns, or an address typed for this sale. */
+export const ShipToSchema = z.object({
+  main: z.boolean().default(false), label: z.string().trim().max(60).default(""), address: z.string().trim().max(300).default(""), city: z.string().trim().max(80).default(""), pincode: z.string().trim().max(10).default(""),
+  contactName: z.string().trim().max(80).default(""), phone: z.string().trim().max(30).default(""),
+}).refine((x) => x.main || !!x.address || !!x.city, "Write the delivery address");
+export type ShipTo = z.infer<typeof ShipToSchema>;
 /** Optional header fields of an invoice or vendor bill (design: agent, payment terms, place of supply, transporter, LR number). */
 export const DocExtraSchema = z.object({
   agentId: uuid.nullable().optional(), agentCommissionPct: z.number().min(0).max(100).optional(),
@@ -36,6 +43,8 @@ export const DocExtraSchema = z.object({
   transporterId: uuid.nullable().optional(), lrNo: z.string().trim().max(40).default(""),
   /** Kind of supply for GSTR-1 (invoices) and tax payable by the buyer on reverse charge (vendor bills). */
   supplyType: z.enum(["regular", "sez_with_tax", "sez_without_tax", "export_with_tax", "export_without_tax", "deemed_export"]).optional(), reverseCharge: z.boolean().optional(),
+  /** Delivery address of this document. Left out on an edit = unchanged; null = the customer's usual one. */
+  shipTo: ShipToSchema.nullable().optional(),
   /** Bundles chosen on the document, shown as one row each. Left out on an edit = unchanged. */
   bundles: z.array(DocBundleSchema).max(50).optional(),
 });
@@ -69,8 +78,8 @@ export const DraftSchema = z.object({
 export const FulfilSchema = z.object({ status: z.enum(["to_pack", "ready", "delivered"]) });
 export const FREIGHT_TERMS = ["", "paid", "to_pay", "included"] as const;
 export const FREIGHT_LABEL: Record<string, string> = { "": "Not set", paid: "Paid", to_pay: "To pay", included: "Included in the bill" };
-export const DispatchSchema = z.object({ transporterId: uuid.nullable().optional(), lrNo: z.string().trim().max(40).default(""), vehicleNo: z.string().trim().max(20).default(""), dispatchedOn: date.nullable().optional(), /** The customer note printed on the document; left out = unchanged. */ note: z.string().trim().max(300).optional(), /** Bales or thaan count on the challan; left out = unchanged. */ bales: z.number().int().min(0).max(100000).optional(), freightTerms: z.enum(FREIGHT_TERMS).optional() });
-export const ConvertSchema = z.object({ godownId: uuid.optional(), date: date.optional(), /** Invoice only these quantities now; the rest stays open on the order. Leave out to invoice everything still pending. */ lines: z.array(z.object({ variantId: uuid, qty: z.number().positive().max(99999999) })).max(200).optional() });
+export const DispatchSchema = z.object({ transporterId: uuid.nullable().optional(), lrNo: z.string().trim().max(40).default(""), vehicleNo: z.string().trim().max(20).default(""), dispatchedOn: date.nullable().optional(), /** The customer note printed on the document; left out = unchanged. */ note: z.string().trim().max(300).optional(), /** Bales or thaan count on the challan; left out = unchanged. */ bales: z.number().int().min(0).max(100000).optional(), freightTerms: z.enum(FREIGHT_TERMS).optional(), /** Left out = unchanged. */ shipTo: ShipToSchema.nullable().optional() });
+export const ConvertSchema = z.object({ godownId: uuid.optional(), date: date.optional(), /** Where this part goes; left out = the address of the order. */ shipTo: ShipToSchema.nullable().optional(), /** Invoice only these quantities now; the rest stays open on the order. Leave out to invoice everything still pending. */ lines: z.array(z.object({ variantId: uuid, qty: z.number().positive().max(99999999) })).max(200).optional() });
 /** The reason is optional for a quotation or order (a price offer); the service asks for one on invoices, bills and notes. */
 export const CancelSchema = z.object({ reason: z.string().trim().max(300).default(""), /** Cancel the unfinished production of the cancelled sales orders too. */ production: z.boolean().default(false) });
 /** Production not finished yet, made for a sales order that is being cancelled. */
@@ -124,10 +133,10 @@ export interface SalesDoc extends SalesDocItem, Totals {
   charges: Charge[]; tcsPct: number; bundles?: DocBundle[];
   taxWarning: string | null; placeOfSupply: string | null; chPercent: number | null; parentId: string | null; cancelReason: string; lines: SalesLine[];
   supplyType?: string; reverseCharge?: boolean; agentId: string | null; agentCommissionPct: number; termsDays: number | null; transporterId: string | null; transporterName: string | null; lrNo: string; vehicleNo?: string; dispatchedOn?: string | null; bales?: number; freightTerms?: string;
-  irn: string; /** Signed QR text from the portal, when it was entered. */ irnQr?: string; ackNo: string; ackDate: string | null; vendorBillDate: string | null; partyGstin: string; partyAddress: string; partyCity: string; /** The customer's delivery address when it differs from the billing address (printed as SHIP TO). */ partyDelivery?: string; partyPhone: string; godownId: string | null; related: Pick<SalesDocItem, "id" | "kind" | "book" | "number" | "status" | "total">[]; credited: Record<string, number>; /** Receipts (or payments, for a bill) that settled part of this document. */ payments: { id: string; number: string; amount: number; date: string; mode: string }[] }
+  irn: string; /** Signed QR text from the portal, when it was entered. */ irnQr?: string; ackNo: string; ackDate: string | null; vendorBillDate: string | null; partyGstin: string; partyAddress: string; partyCity: string; /** The customer's delivery address when it differs from the billing address (printed as SHIP TO). */ partyDelivery?: string; /** The address chosen on this document; null = the customer's usual one. */ shipTo?: ShipTo | null; partyPhone: string; godownId: string | null; related: (Pick<SalesDocItem, "id" | "kind" | "book" | "number" | "status" | "total"> & { /** Where those goods went: the name of the place, else its address; "" = the main address. */ deliver?: string })[]; credited: Record<string, number>; /** Receipts (or payments, for a bill) that settled part of this document. */ payments: { id: string; number: string; amount: number; date: string; mode: string }[] }
 export interface SalesItem { thumbUrl: string | null; colourImage: boolean; /** Which price was used for the rate: the customer's price list name, or MRP. */ priceSource?: string; variantId: string; sku: string; label: string; designNo: string; name: string; colour: string; size: string; hex: string | null; rate: number; taxPct: number; stock: number; /** Promised on open sales orders and not yet invoiced. */ committed?: number; unit: string; /** A service or charge: no stock, never out of stock. */ service?: boolean; /** Price slab: above this net unit price the tax rate is slabPct. */ slabLimit?: number | null; slabPct?: number | null }
 /** What the invoice form needs to know about the chosen customer or vendor. */
-export interface PartyContext { id: string; name: string; gstin: string; stateCode: string | null; creditDays: number; creditLimit: number; agentId: string | null; agentName: string | null; /** The transporter this customer usually ships with. */ transporterId?: string | null; /** The godown the customer's goods usually leave from. */ godownId?: string | null; /** Set when the customer's own agent is archived: the sale is Direct until another agent is chosen. */ archivedAgentName?: string | null; agentCommissionPct: number; /** What they owe now, net of advances and credit notes; negative when they have credit with us. */ outstanding: number; /** Credit-note (or debit-note) value above what the documents were worth, not yet refunded. */ refundable: number; phone: string }
+export interface PartyContext { id: string; name: string; gstin: string; stateCode: string | null; creditDays: number; creditLimit: number; agentId: string | null; agentName: string | null; /** The transporter this customer usually ships with. */ transporterId?: string | null; /** The godown the customer's goods usually leave from. */ godownId?: string | null; /** Set when the customer's own agent is archived: the sale is Direct until another agent is chosen. */ archivedAgentName?: string | null; agentCommissionPct: number; /** What they owe now, net of advances and credit notes; negative when they have credit with us. */ outstanding: number; /** Credit-note (or debit-note) value above what the documents were worth, not yet refunded. */ refundable: number; phone: string; /** Billing address, usual delivery address and the extra shops and godowns, to choose where goods go. */ address?: string; city?: string; pincode?: string; deliveryAddress?: string; places?: PartyPlace[] }
 export interface DocSummary { billed: number; billedCount: number; unpaid: number; unpaidParties: number; /** Everything owed, old bills included: the one figure Home, Customers and Vendors show. */ owed: number; owedParties: number; einvPending: number; paid: number; paidCount: number; dueWeek: number; dueWeekCount: number; inputGst: number }
 export type DraftInput = z.infer<typeof DraftSchema>;
 export interface DraftInfo extends DraftInput { id: string; partyName: string; total: number; updatedAt: string }
@@ -140,11 +149,11 @@ export interface UndoPlan { items: { label: string; number: string; href: string
 /** Delivery challan: goods sent without (or before) an invoice, from an order or invoice or on its own. */
 export const ChallanSchema = z.object({
   partyId: uuid, docId: uuid.nullable().optional(), date: date.optional(), transporterId: uuid.nullable().optional(),
-  lrNo: z.string().trim().max(40).default(""), vehicleNo: z.string().trim().max(20).default(""), reason: z.string().trim().max(60).default("Supply of goods"), note: z.string().trim().max(300).default(""),
+  lrNo: z.string().trim().max(40).default(""), vehicleNo: z.string().trim().max(20).default(""), reason: z.string().trim().max(60).default("Supply of goods"), note: z.string().trim().max(300).default(""), shipTo: ShipToSchema.nullable().optional(),
   lines: z.array(z.object({ variantId: uuid, qty: z.number().positive().max(99999999), pieces: z.string().trim().max(200).default("") })).min(1).max(200),
 });
 export type ChallanInput = z.infer<typeof ChallanSchema>;
 export interface ChallanRow { id: string; number: string; date: string; partyId: string; partyName: string; docId: string | null; docNumber: string | null; status: "open" | "cancelled"; qty: number; transporterName: string | null; lrNo: string }
 /** What an order or invoice already has on challans: the open challans for its goods, and the quantity still left to send per line id. */
 export interface ChallanCover { rows: ChallanRow[]; left: Record<string, number> }
-export interface ChallanDoc extends ChallanRow { transporterId: string | null; vehicleNo: string; reason: string; note: string; partyAddress: string; partyDelivery?: string; partyGstin: string; lines: { id: string; variantId: string; label: string; unit: string; qty: number; pieces: string }[] }
+export interface ChallanDoc extends ChallanRow { transporterId: string | null; vehicleNo: string; reason: string; note: string; partyAddress: string; partyDelivery?: string; shipTo?: ShipTo | null; partyGstin: string; lines: { id: string; variantId: string; label: string; unit: string; qty: number; pieces: string }[] }

@@ -2064,3 +2064,7 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
  .pf-save .btn{flex:1 1 auto;min-width:0;padding:4px 10px;line-height:1.2}
  .plc{padding:12px}.plc-add .btn{min-height:44px;flex:1 1 calc(50% - 8px)}
 }
+/* Deliver to: one full row in the form, the boxes for a typed address under it. */
+.dlv { grid-column: 1 / -1; min-width: 0; display: grid; gap: 14px; }
+.dlv select { max-width: 100%; text-overflow: ellipsis; }
+.dlv-a { grid-column: 1 / -1; }
