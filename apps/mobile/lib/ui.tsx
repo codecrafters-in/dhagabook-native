@@ -154,9 +154,9 @@ export const Badge = ({ label, tone = "muted" }: { label: string; tone?: "muted"
   </View>
 );
 
-export function Chips<V extends string>({ items, value, onChange }: { items: { value: V; label: string }[]; value: V; onChange: (v: V) => void }) {
+export function Chips<V extends string>({ items, value, onChange, inset = 0 }: { items: { value: V; label: string }[]; value: V; onChange: (v: V) => void; /** Space at both ends when the row runs to the screen edge. */ inset?: number }) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} style={{ flexGrow: 0 }}>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: inset }} style={{ flexGrow: 0, flexShrink: 0 }}>
       {items.map((i) => (
         <Pressable key={i.value} accessibilityRole="button" onPress={() => onChange(i.value)}
           style={[s.chip, i.value === value ? { backgroundColor: t.primary, borderColor: t.primary } : { backgroundColor: t.surface, borderColor: t.line }]}>

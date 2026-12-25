@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeFilters, blankProduct, noFilter, parseBigger, productBody, productQuery, variantCount } from "./product-logic";
+import { activeFilters, stockState, blankProduct, noFilter, parseBigger, productBody, productQuery, variantCount } from "./product-logic";
 import { flatten, labelsDocument, paginate, perSheet, defaultShow, type LabelItem } from "./label-logic";
 
 const item: LabelItem = { variantId: "v", name: "Poplin", designNo: "P1", colour: "Red", size: "44", sku: "P1-44-RED", ean13: "8901234567897", price: 120, unit: "m", count: 3 };
@@ -11,6 +11,9 @@ describe("product list query", () => {
     expect(productQuery({ ...noFilter, drafts: true }).archived).toBe("only");
   });
   it("counts active filters", () => { expect(activeFilters({ ...noFilter, stock: "in", sort: "code" })).toBe(2); });
+});
+describe("stock state", () => {
+  it("says out before low", () => { expect([stockState({ stock: 0, lowCount: 1 }), stockState({ stock: 5, lowCount: 1 }), stockState({ stock: 5, lowCount: 0 }), stockState({ stock: -2, lowCount: 0 })]).toEqual(["out", "low", "ok", "out"]); });
 });
 describe("product body", () => {
   it("parses the bigger unit", () => { expect(parseBigger("1 thaan = 90 m")).toEqual({ name: "thaan", qty: 90 }); expect(parseBigger("")).toBeNull(); expect(parseBigger("nonsense")).toBeUndefined(); });

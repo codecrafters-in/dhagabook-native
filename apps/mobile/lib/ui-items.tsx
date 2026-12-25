@@ -1,8 +1,8 @@
 import { type ReactNode } from "react";
-import { Image, Pressable, Switch, View } from "react-native";
+import { Image, Pressable, Switch, TextInput, View } from "react-native";
 import { Ico } from "./icons";
 import { Select as FormSelect, SheetFrame } from "./ui-forms";
-import { Button, Field, Txt, go, t } from "./ui";
+import { Txt, go, t } from "./ui";
 
 export const API_BASE = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000";
 /** Image links from the API are relative to the API origin. */
@@ -101,25 +101,36 @@ export function Thumb({ uri, size = 52, radius = 12, fill }: { uri: string | nul
     : <View style={{ ...box, backgroundColor: t.primaryTint, alignItems: "center", justifyContent: "center" }}><Ico n="image" size={fill ? 34 : Math.round(size * 0.42)} color="#8DBBAA" /></View>;
 }
 
-/** Two-option switch such as Photo grid / List. */
-export function Seg({ items, value, onChange }: { items: { value: string; label: string }[]; value: string; onChange: (v: string) => void }) {
+/** Grid or list, as two small icons. */
+export function ViewSwitch({ value, onChange }: { value: "grid" | "list"; onChange: (v: "grid" | "list") => void }) {
   return (
-    <View style={{ flexDirection: "row", borderWidth: 1, borderColor: t.line, borderRadius: 12, overflow: "hidden" }}>
-      {items.map((i) => (
-        <Pressable key={i.value} accessibilityRole="button" accessibilityState={{ selected: i.value === value }} onPress={() => onChange(i.value)} style={{ minHeight: 44, paddingHorizontal: 14, justifyContent: "center", backgroundColor: i.value === value ? t.primary : t.surface }}>
-          <Txt size={13} weight="600" tone={i.value === value ? t.primaryOnColor : t.ink}>{i.label}</Txt>
-        </Pressable>
+    <View style={{ flexDirection: "row", borderWidth: 1, borderColor: t.line, borderRadius: 12, backgroundColor: t.surface, padding: 3 }}>
+      {(["grid", "list"] as const).map((v) => (
+        <Pressable key={v} accessibilityRole="button" accessibilityLabel={v === "grid" ? "Grid" : "List"} accessibilityState={{ selected: v === value }} hitSlop={{ top: 6, bottom: 6 }} onPress={() => onChange(v)}
+          style={{ width: 40, height: 32, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: v === value ? t.primaryTint : "transparent" }}><Ico n={v} size={18} color={v === value ? t.primary : t.muted} /></Pressable>
       ))}
     </View>
   );
 }
 
-/** Row of search box + Filters button (with a count of active filters). */
-export function SearchBar({ value, onChange, placeholder, onFilters, active }: { value: string; onChange: (v: string) => void; placeholder: string; onFilters?: () => void; active?: number }) {
+const inBox = { width: 44, height: 46, alignItems: "center", justifyContent: "center" } as const;
+/** Search box with its icon, a cross to empty it and (when given) the scanner inside; the filter button beside it shows how many filters are on. */
+export function SearchBar({ value, onChange, placeholder, onFilters, active, onScan }: { value: string; onChange: (v: string) => void; placeholder: string; onFilters?: () => void; active?: number; onScan?: () => void }) {
   return (
-    <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end" }}>
-      <View style={{ flex: 1 }}><Field value={value} onChangeText={onChange} placeholder={placeholder} returnKeyType="search" /></View>
-      {onFilters ? <View style={{ width: 112 }}><Button kind="ghost" label={active ? `Filters (${active})` : "Filters"} onPress={onFilters} /></View> : null}
+    <View style={{ flexDirection: "row", gap: 10 }}>
+      <View style={{ flex: 1, height: 48, flexDirection: "row", alignItems: "center", borderRadius: 14, borderWidth: 1, borderColor: t.line, backgroundColor: t.surface, paddingLeft: 14 }}>
+        <Ico n="search" size={19} color={t.muted} />
+        <TextInput accessibilityLabel={placeholder} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} returnKeyType="search" style={{ flex: 1, minWidth: 0, height: 46, paddingHorizontal: 10, fontSize: 15, color: t.ink }} />
+        {value ? <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => onChange("")} style={inBox}><Ico n="close" size={17} color={t.muted} /></Pressable>
+          : onScan ? <Pressable accessibilityRole="button" accessibilityLabel="Scan" onPress={onScan} style={inBox}><Ico n="scan" size={20} color={t.primary} /></Pressable> : null}
+      </View>
+      {onFilters ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={active ? `Filters (${active})` : "Filters"} onPress={onFilters}
+          style={{ width: 48, height: 48, borderRadius: 14, borderWidth: 1, borderColor: active ? t.primary : t.line, backgroundColor: active ? t.primaryTint : t.surface, alignItems: "center", justifyContent: "center" }}>
+          <Ico n="filter" size={20} color={active ? t.primary : t.ink} />
+          {active ? <View style={{ position: "absolute", top: -6, right: -6, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, backgroundColor: t.primary, alignItems: "center", justifyContent: "center" }}><Txt size={11} weight="700" tone={t.primaryOnColor}>{active}</Txt></View> : null}
+        </Pressable>
+      ) : null}
     </View>
   );
 }

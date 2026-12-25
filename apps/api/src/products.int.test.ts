@@ -309,12 +309,12 @@ describe("catalogue UI fields (migration 020)", () => {
     expect((await api.call<ProductDetail>("GET", `${T()}/products/${row.id}`, { token: o.token })).body.priceLowest).toBe(130);
   });
 
-  it("lists can be narrowed by price range and GST rate", async () => {
+  it("lists can be narrowed by price range (the sale price shown on the list, else the MRP) and GST rate", async () => {
     const res = (q: string) => api.call<ProductPage>("GET", `${T()}/products?${q}`, { token: o.token });
-    const cheap = (await res("q=IMP-W1&minPrice=160&maxPrice=170")).body.items.map((x) => x.designNo);
+    const cheap = (await res("q=IMP-W1&minPrice=140&maxPrice=150")).body.items.map((x) => x.designNo);
     expect(cheap).toEqual(["IMP-W1"]);
-    expect((await res("q=IMP-W1&minPrice=170")).body.items).toHaveLength(0);
-    expect((await res("q=IMP-W1&maxPrice=160")).body.items).toHaveLength(0);
+    expect((await res("q=IMP-W1&minPrice=150")).body.items).toHaveLength(0);
+    expect((await res("q=IMP-W1&maxPrice=140")).body.items).toHaveLength(0);
     const tax = (await api.call<{ id: string }[]>("GET", `${T()}/masters/taxes`, { token: o.token })).body[0]!.id;
     expect((await res(`taxRateId=${tax}&limit=1`)).status).toBe(200);
   });

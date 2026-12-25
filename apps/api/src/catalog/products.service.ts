@@ -47,8 +47,10 @@ export class ProductsService {
     if (f.sizeId) where.push(`EXISTS (SELECT 1 FROM product_variants v WHERE v.team_id = p.team_id AND v.product_id = p.id AND v.size_id = ANY(${arg(f.sizeId.split(","))}::uuid[]))`);
     if (f.vendorId) where.push(`p.vendor_id = ${arg(f.vendorId)}`);
     if (f.taxRateId) where.push(`p.tax_rate_id = ${arg(f.taxRateId)}`);
-    if (f.minPrice != null) where.push(`p.mrp >= ${arg(f.minPrice)}`);
-    if (f.maxPrice != null) where.push(`p.mrp <= ${arg(f.maxPrice)}`);
+    // The price the lists show: the sale price, or the MRP when there is none.
+    const price = "COALESCE(NULLIF(p.price_wholesale, 0), p.mrp)";
+    if (f.minPrice != null) where.push(`${price} >= ${arg(f.minPrice)}`);
+    if (f.maxPrice != null) where.push(`${price} <= ${arg(f.maxPrice)}`);
     if (f.stock === "low") where.push("s.low_count > 0");
     if (f.stock === "out") where.push("s.stock <= 0");
     if (f.stock === "in") where.push("s.stock > 0");

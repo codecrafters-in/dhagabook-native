@@ -17,6 +17,11 @@ export const noFilter: ProductFilter = { q: "", categoryId: "", price: "", stock
 /** Count of filters that are not at their default (shown on the Filters button). */
 export const activeFilters = (f: ProductFilter): number => [f.categoryId, f.price, f.stock].filter(Boolean).length + (f.sort !== "newest" ? 1 : 0);
 
+/** The stock chips above the list; Drafts is the last one. */
+export const CHIPS = [["", "All"], ["in", "In stock"], ["low", "Low stock"], ["out", "Out of stock"], ["d", "Drafts"]] as const;
+/** What a product's stock says: nothing left, some colour below its alert, or fine. */
+export const stockState = (i: { stock: number; lowCount: number }): "out" | "low" | "ok" => (i.stock <= 0 ? "out" : i.lowCount ? "low" : "ok");
+
 /** Query string pieces for GET /products, the same names the web list sends. */
 export function productQuery(f: ProductFilter, cursor?: string): Record<string, string | number | undefined> {
   const price = PRICES.find(([id]) => id === f.price)?.[2] ?? {};

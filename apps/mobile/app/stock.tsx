@@ -36,7 +36,7 @@ export default function Stock() {
       <Chips value={tab} onChange={setTab} items={[{ value: "levels", label: "Stock levels" }, { value: "transfers", label: "Transfers" }]} />
       <View style={{ flexDirection: "row", gap: 10 }}>
         <View style={{ flex: 1 }}><Button kind="ghost" label="Transfer stock" onPress={() => go(`/product/transfer${godown ? `?from=${godown}` : ""}`)} /></View>
-        <View style={{ flex: 1 }}><Button kind="ghost" label="Items" onPress={() => go("/catalog")} /></View>
+        <View style={{ flex: 1 }}><Button kind="ghost" label="Products" onPress={() => go("/catalog")} /></View>
       </View>
       {tab === "levels" ? (
         <>
@@ -48,7 +48,7 @@ export default function Stock() {
               <Card>
                 <Txt size={12} weight="600" tone={t.muted}>Stock value</Txt>
                 <Txt size={26} weight="700">{rupees(kpis.stockValue)}</Txt>
-                <Txt size={13} tone={t.muted}>{kpis.belowAlert} low · {kpis.slowMoving} slow · {kpis.designs} designs · {kpis.totals.map((x) => `${inr(x.qty)} ${x.unit}`).join(" + ") || "nothing"} on hand</Txt>
+                <Txt size={13} tone={t.muted}>{kpis.belowAlert} low · {kpis.slowMoving} slow · {kpis.designs} designs · {kpis.totals.map((x) => `${inr(x.qty)} ${x.unit}`.trim()).join(" + ") || "nothing"} on hand</Txt>
                 {kpis.inTransit?.length ? <Txt size={13} tone={t.muted}>On the way: {kpis.inTransit.map((x) => `${inr(x.qty)} ${x.unit}`).join(" + ")}</Txt> : null}
               </Card>
               {items.length === 0 ? <Empty title="No stock found" hint="Try another search or filter." /> : items.map((i, n) => (
