@@ -4,7 +4,7 @@ import { SET_GROUPS } from "./settings-nav";
 
 type Part = "production" | "staff" | "eInvoice";
 /** `part`: an optional part of the menu (Settings, Menu parts). `mod`: what the role must be allowed to see. */
-export interface MenuLeaf { label: string; href: string; hint?: string; part?: Part; mod?: Module }
+interface MenuLeaf { label: string; href: string; hint?: string; part?: Part; mod?: Module }
 export interface MenuGroup { id: string; label: string; icon: IconName; items: MenuLeaf[]; mod?: Module; part?: Part; /** Tapping it opens this page at once, with nothing to unfold. */ href?: string }
 
 /** The whole web menu, grouped the way the web groups it. Words match the web app. */

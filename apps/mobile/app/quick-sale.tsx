@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { GST_SLABS, GST_STATES, SUPPLY_TYPES, type AccountInfo, type DraftInfo, type PartyContext, type PartyDetail, type SalesDoc, type SalesItem } from "@dhagabook/shared";
+import { GST_SLABS, GST_STATES, SUPPLY_TYPES, type AccountInfo, type DraftInfo, type PartyContext, type SalesDoc, type SalesItem } from "@dhagabook/shared";
 import { useAccess } from "../lib/access";
 import { api, idemKey } from "../lib/client";
 import { addBundles, cartBundles, clearCart, setBundleCount, isSalesDoc, patchCart, resetCart, patchLine, removeLine, setKind, setNote, setParty, setVendorBillNo, startCart, useCart, type CartLine } from "../lib/cart";
@@ -61,7 +61,6 @@ export default function QuickSale() {
   const access = useAccess();
   const key = useRef(idemKey());
   const [ctx, setCtx] = useState<PartyContext | null>(null);
-  const [detail, setDetail] = useState<PartyDetail | null>(null);
 
   useEffect(() => { if (!cart.date) patchCart({ date: todayIso() }); }, [cart.date]);
   useEffect(() => { if (lk.data && !cart.godownId && lk.data.godowns[0]) patchCart({ godownId: lk.data.godowns[0].id }); }, [lk.data, cart.godownId]);
@@ -69,14 +68,11 @@ export default function QuickSale() {
   // The chosen party brings its agent, credit days, place of supply, transporter and godown (as on web). Applied once per party.
   const pid = cart.party?.id ?? "";
   useEffect(() => {
-    if (!pid) { setCtx(null); setDetail(null); applied.current = ""; return; }
+    if (!pid) { setCtx(null); applied.current = ""; return; }
     let live = true;
-    void Promise.all([
-      api.get<PartyContext>(buying ? "/purchase/party-context" : "/sales/party-context", { partyId: pid }).catch(() => null),
-      api.get<PartyDetail>(`/parties/${pid}`).catch(() => null),
-    ]).then(([c, d]) => {
+    void api.get<PartyContext>(buying ? "/purchase/party-context" : "/sales/party-context", { partyId: pid }).catch(() => null).then((c) => {
       if (!live) return;
-      setCtx(c); setDetail(d);
+      setCtx(c);
       if (c && applied.current === "skip") applied.current = pid; // opened from a draft, edit or duplicate: keep what was saved
       else if (c && applied.current !== pid) {
         applied.current = pid;

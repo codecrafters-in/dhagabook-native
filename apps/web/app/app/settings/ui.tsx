@@ -96,7 +96,6 @@ export function SaveBar({ busy, saved, error, onSave, onCancel, disabled, label 
   );
 }
 
-export const NotConnected = ({ children }: { children?: ReactNode }) => <p className="set-note" role="note">{children ?? "Not connected. You can save these details now; they start working once the connection is set up by the Dhagabook team."}</p>;
 
 /** Fixes a typo in a list row without deleting and re-adding it. */
 export function RenameBtn({ name, onSave }: { name: string; onSave: (name: string) => Promise<boolean> }) {

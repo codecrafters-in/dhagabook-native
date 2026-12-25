@@ -4,7 +4,7 @@ import { Ico } from "./icons";
 import { Select as FormSelect, SheetFrame } from "./ui-forms";
 import { Txt, go, t } from "./ui";
 
-export const API_BASE = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000";
+const API_BASE = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000";
 /** Image links from the API are relative to the API origin. */
 export const imgUrl = (path: string | null | undefined): string | null => (path ? (/^https?:|^data:|^blob:|^file:/.test(path) ? path : `${API_BASE}${path}`) : null);
 
@@ -99,18 +99,6 @@ export function Lines({ items, value, onChange }: { items: { value: string; labe
   );
 }
 
-/** A card that opens and closes; on a detail screen the heading has an Edit link that goes straight to that part of the form. */
-export function Section({ title, open, onToggle, children, hint }: { title: string; open: boolean; onToggle: () => void; children: ReactNode; hint?: string }) {
-  return (
-    <View style={{ backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: 20, overflow: "hidden" }}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={onToggle} style={{ minHeight: 52, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <View style={{ flex: 1 }}><Txt size={16} weight="700">{title}</Txt>{!open && hint ? <Txt size={12} tone={t.muted}>{hint}</Txt> : null}</View>
-        <Ico n={open ? "chevron" : "edit"} size={18} color={t.primary} />
-      </Pressable>
-      {open ? <View style={{ padding: 14, paddingTop: 2, gap: 12 }}>{children}</View> : null}
-    </View>
-  );
-}
 
 /** Card with a heading and an Edit link. */
 export function EditCard({ title, href, children }: { title: string; href?: string; children: ReactNode }) {

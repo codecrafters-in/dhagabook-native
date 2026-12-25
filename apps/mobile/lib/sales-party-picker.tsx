@@ -14,10 +14,10 @@ type Kind = Extract<PartyKind, "customer" | "vendor">;
 
 const KEY = (k: Kind) => `dhagabook.recent.${k}`;
 /** The last few parties picked on this phone, newest first. */
-export async function loadRecent(kind: Kind): Promise<PickedParty[]> {
+async function loadRecent(kind: Kind): Promise<PickedParty[]> {
   try { const v = JSON.parse((await kvGet(KEY(kind))) ?? "[]") as PickedParty[]; return Array.isArray(v) ? v.filter((p) => p && typeof p.id === "string").slice(0, 6) : []; } catch { return []; }
 }
-export const remember = async (kind: Kind, p: PickedParty) => kvSet(KEY(kind), JSON.stringify([p, ...(await loadRecent(kind)).filter((x) => x.id !== p.id)].slice(0, 6)));
+const remember = async (kind: Kind, p: PickedParty) => kvSet(KEY(kind), JSON.stringify([p, ...(await loadRecent(kind)).filter((x) => x.id !== p.id)].slice(0, 6)));
 
 /** The customer (or vendor) box on the bill screen: shows the chosen party, or opens a searchable list with recent ones first and "Add new" at the end. */
 export function PartyDropdown({ kind, value, onChange, label, extra }: { kind: Kind; value: PickedParty | null; onChange: (p: PickedParty | null) => void; label?: string; extra?: string }) {

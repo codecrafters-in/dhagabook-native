@@ -7,7 +7,7 @@ import { Btn, Card, Input } from "../../../components/ds";
 export interface PlaceRow extends PartyPlaceInput { key: string; id?: string; dirty?: boolean }
 
 let n = 0;
-export const newPlace = (kind: PartyPlaceInput["kind"], label = ""): PlaceRow => ({ key: `n${++n}`, kind, label, contactName: "", phone: "", address: "", city: "", pincode: "", dirty: true });
+const newPlace = (kind: PartyPlaceInput["kind"], label = ""): PlaceRow => ({ key: `n${++n}`, kind, label, contactName: "", phone: "", address: "", city: "", pincode: "", dirty: true });
 export const fromPlace = ({ id, ...p }: PartyPlace): PlaceRow => ({ ...p, id, key: id });
 export const placeText = (p: Pick<PartyPlaceInput, "address" | "city" | "pincode">) => [p.address, p.city, p.pincode].map((x) => x.trim()).filter(Boolean).join(", ").slice(0, 300);
 /** A box that was opened and left empty is not an error, it is simply not saved. */

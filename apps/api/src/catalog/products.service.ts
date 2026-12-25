@@ -11,7 +11,7 @@ const like = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const MAX_IMAGES = 8;
 
 /** "44 inch" and "44", "Meter" and "Metre" are the same list entry when a file is imported, so the lists do not fill with near-duplicates. */
-export const masterKey = (v: string): string => v.toLowerCase().replace(/\s+/g, "").replace(/(?<=\d)(inches|inch|in|")$/, "").replace(/^(meters?|metres?|mtrs?|mtr)$/, "metre");
+const masterKey = (v: string): string => v.toLowerCase().replace(/\s+/g, "").replace(/(?<=\d)(inches|inch|in|")$/, "").replace(/^(meters?|metres?|mtrs?|mtr)$/, "metre");
 
 @Injectable()
 export class ProductsService {

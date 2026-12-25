@@ -18,7 +18,7 @@ const live = <T extends { archived?: boolean }>(l: T[]) => l.filter((x) => !x.ar
 interface Masters { cats: CategoryRow[]; units: MasterItem[]; taxes: MasterItem[]; sizes: MasterItem[]; colours: MasterItem[]; godowns: MasterItem[]; groups: OptionGroup[]; vendors: { id: string; name: string }[] }
 const safe = <T,>(p: Promise<T>, d: T) => p.catch(() => d);
 
-export type ProductSection = "basics" | "prices" | "colours" | "gst" | "about" | "stock" | "extra";
+type ProductSection = "basics" | "prices" | "colours" | "gst" | "about" | "stock" | "extra";
 
 /** Add or edit a product with the same fields as the web form. The photo and the everyday fields come first; the rest are one-line rows that open in place.
  *  `section` shows that part on its own, opened (the Edit links on the product screen). */

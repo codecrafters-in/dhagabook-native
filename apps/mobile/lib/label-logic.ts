@@ -11,7 +11,7 @@ export const defaultShow = (): Record<ShowKey, boolean> => ({ "Product name": tr
 
 export const sizeMm = (size: string): [number, number] => { const [w, h] = (size.match(/\d+/g) ?? ["50", "25"]).map(Number); return [w ?? 50, h ?? 25]; };
 export const isRoll = (paper: string) => paper.startsWith("Roll");
-export const acrossOf = (paper: string) => PAPERS.find(([p]) => p === paper)?.[1] ?? 3;
+const acrossOf = (paper: string) => PAPERS.find(([p]) => p === paper)?.[1] ?? 3;
 /** Labels that fit on one A4 sheet (277 mm usable height). */
 export const perSheet = (paper: string, size: string): number => (isRoll(paper) ? 0 : acrossOf(paper) * Math.max(1, Math.floor(277 / sizeMm(size)[1])));
 export const totalLabels = (items: LabelItem[]): number => items.reduce((n, i) => n + i.count, 0);
@@ -51,7 +51,7 @@ export function qrSvg(code: string, mm: number): string {
 export interface LabelOpts { mode: LabelMode; size: string; code: "CODE128" | "EAN13"; show: Record<ShowKey, boolean>; company: string }
 
 /** One label as HTML, sized in mm. */
-export function labelHtml(i: LabelItem, o: LabelOpts): string {
+function labelHtml(i: LabelItem, o: LabelOpts): string {
   const [w, h] = sizeMm(o.size);
   const sub = [o.show["Product code"] && i.designNo, o.show.Color && i.colour, o.show.Width && i.size].filter(Boolean).join(" · ");
   const value = o.mode === "qr" ? i.sku : o.code === "EAN13" ? i.ean13 : i.sku;

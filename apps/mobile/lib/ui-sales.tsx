@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { Badge, Button, Field, Ico, InCard, Txt, t, useBareRow } from "./ui";
+import { Badge, Field, Ico, InCard, Txt, t, useBareRow } from "./ui";
 import { DateBox } from "./ui-forms";
 import { plusDays as addDaysIso } from "./sales-calc";
 
@@ -135,7 +135,6 @@ export function Fold({ title, summary, children, open: start = false }: { title:
   );
 }
 
-export { Button };
 
 /** A date chosen on a calendar, with quick days counted from `from` (due in 30 days...). */
 export function DateInput({ label, value, onChange, quick, from }: { label: string; value: string; onChange: (iso: string) => void; quick?: { label: string; days: number }[]; from: string }) {

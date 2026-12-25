@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { Linking, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import type { AccountBalance, CommissionAgentDetail, CommissionStatement, PartyPage, SalesDocPage } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";

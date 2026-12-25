@@ -13,8 +13,8 @@ const uuid = new ParseUUIDPipe();
 const Target = z.object({ kind: z.enum(KINDS), entityId: z.string().uuid() });
 const FileBody = Target.extend({ name: z.string().trim().min(1).max(120), mime: z.enum(MIMES as [string, ...string[]]), data: z.string().min(1).max(3_000_000) });
 const NoteBody = Target.extend({ body: z.string().trim().min(1, "Write the note").max(1000) });
-export interface AttachmentRow { id: string; name: string; mime: string; size: number; at: string; who: string | null }
-export interface NoteRow { id: string; body: string; at: string; who: string | null }
+interface AttachmentRow { id: string; name: string; mime: string; size: number; at: string; who: string | null }
+interface NoteRow { id: string; body: string; at: string; who: string | null }
 
 @Controller("teams/:tid")
 @TeamScoped()

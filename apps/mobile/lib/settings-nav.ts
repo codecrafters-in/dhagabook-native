@@ -1,4 +1,4 @@
-import type { Action, Module } from "@dhagabook/shared";
+import type { Module } from "@dhagabook/shared";
 import type { IconName } from "./icons";
 
 export interface SetItem { id: string; label: string; sub: string; icon: IconName; need: Module }
@@ -27,7 +27,6 @@ export const SET_GROUPS = [
   ] },
 ] as const satisfies { title: string; items: SetItem[] }[];
 export type SectionId = (typeof SET_GROUPS)[number]["items"][number]["id"];
-export type Can = (m: Module, a: Action) => boolean;
 /** The settings pages this person's role may open. */
 export const settingsFor = (can: (m: Module, a: "view") => boolean): { title: string; items: SetItem[] }[] =>
   SET_GROUPS.map((g) => ({ title: g.title, items: (g.items as readonly SetItem[]).filter((i) => can(i.need, "view")) })).filter((g) => g.items.length > 0);

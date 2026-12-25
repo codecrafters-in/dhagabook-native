@@ -49,7 +49,7 @@ export function TabBar({ tab }: { tab?: TabId }) {
 }
 
 /** The mobile "New" menu: the same list as web's New button, in a sheet, one tap to start anything. */
-export function QuickCreate({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+function QuickCreate({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const me = useAccess(), groups = newFor(me.can, me.mods);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>

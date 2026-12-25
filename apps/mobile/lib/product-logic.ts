@@ -3,7 +3,6 @@ import { designNoFrom } from "./forms";
 
 /** The same list options as the web Products page. */
 export const SORTS = [["newest", "Newest"], ["name", "Name"], ["code", "Code"], ["stock", "Most stock"]] as const;
-export const STOCKS = [["", "All stock"], ["low", "Low stock"], ["in", "In stock"], ["out", "Out of stock"]] as const;
 export const PRICES = [
   ["", "Any price", {}], ["u500", "Under ₹500", { maxPrice: "499.99" }], ["500", "₹500 to ₹1,000", { minPrice: "500", maxPrice: "1000" }],
   ["1000", "₹1,000 to ₹2,000", { minPrice: "1000.01", maxPrice: "2000" }], ["2000", "Above ₹2,000", { minPrice: "2000.01" }],
@@ -67,10 +66,3 @@ export function productBody(f: ProductForm): Record<string, unknown> {
 /** How many variants picking these widths and colours makes (at least one colour slot). */
 export const variantCount = (sizes: number, colours: number): number => sizes * Math.max(1, colours);
 
-/** Which colours and widths a product has, for the stock grid. */
-export function matrixOf(p: Pick<ProductDetail, "variants">) {
-  const vs = p.variants.filter((v) => !v.archived);
-  const widths = [...new Map(vs.map((v) => [v.sizeId, v.size])).entries()].map(([id, name]) => ({ id, name }));
-  const colours = [...new Map(vs.map((v) => [v.colourId ?? "", { name: v.colour ?? "No colour", hex: v.colourHex }])).entries()].map(([id, c]) => ({ id, ...c }));
-  return { vs, widths, colours };
-}

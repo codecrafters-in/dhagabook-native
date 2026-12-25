@@ -20,6 +20,7 @@ export async function pickAnyFile(mimeTypes: string[], ext: string): Promise<Any
     return f && { name: f.name, mime: f.type, size: f.size, text: () => f.text(), base64: () => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.onerror = () => no(new Error("Could not read the file.")); r.readAsDataURL(f); }) };
   }
   // require, not import(): see save-file.ts.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { File: PhoneFile } = require("expo-file-system") as typeof import("expo-file-system");
   const got = await PhoneFile.pickFileAsync({ mimeTypes });
   if (got.canceled) return null;

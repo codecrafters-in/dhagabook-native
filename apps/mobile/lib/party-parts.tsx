@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Image, Modal, Pressable, View } from "react-native";
+import { Image, Modal, Pressable } from "react-native";
 import type { OpeningBill, PartyListItem } from "@dhagabook/shared";
 import { api } from "./client";
 import { friendlyError } from "./errors";

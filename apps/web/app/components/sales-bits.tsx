@@ -13,7 +13,7 @@ import { ymd } from "../lib/ymd";
 export { ymd };
 export const addDays = (iso: string, n: number) => ymd(new Date(Date.parse(`${iso}T00:00:00`) + n * 86400000));
 
-export { PERIODS, PERIODS_CUSTOM, periodRange, type Period } from "../lib/period";
+export { PERIODS_CUSTOM, periodRange, type Period } from "../lib/period";
 
 /** A toolbar button that opens a small list of choices (the design's "This month", "All customers"). */
 export function FilterMenu({ label, value, options, onChange }: { label: string; value: string; options: { id: string; label: string }[]; onChange: (v: string) => void }) {

@@ -5,7 +5,7 @@ import { plusDays } from "./sales-calc";
 type Patch = Partial<Cart>;
 
 /** A saved line, as the bill screen holds it. `stock` is unknown here. */
-export const lineFromDoc = (l: SalesDoc["lines"][number]): CartLine => ({
+const lineFromDoc = (l: SalesDoc["lines"][number]): CartLine => ({
   variantId: l.variantId, label: l.label, qty: l.qty, rate: l.rate, taxPct: l.taxPct, discPct: l.discPct,
   name: l.name || l.label, colour: l.colour, size: l.size, designNo: l.designNo, unit: l.unit, stock: null, slabLimit: null, slabPct: null, ...(l.cessPct ? { cessPct: l.cessPct } : {}),
 });

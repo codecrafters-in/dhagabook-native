@@ -1,7 +1,7 @@
 import type { MasterKind } from "@dhagabook/shared";
 
-export type FieldKind = "text" | "number" | "choice";
-export interface MasterField { key: string; label: string; kind: FieldKind; placeholder?: string; options?: { value: string; label: string }[]; required?: boolean; max?: number }
+type FieldKind = "text" | "number" | "choice";
+interface MasterField { key: string; label: string; kind: FieldKind; placeholder?: string; options?: { value: string; label: string }[]; required?: boolean; max?: number }
 export interface MasterConfig { kind: MasterKind; title: string; sub: string; noun: string; fields: MasterField[] }
 
 const APPLIES = ["Sales and purchase", "Sales only", "Purchase only"].map((v) => ({ value: v, label: v }));

@@ -12,7 +12,7 @@ import { Err, VariantPick, errMsg, useLoad } from "./ui";
 export type Line = { component: string; qty: string; unit: string; rate: string; variantId: string; label: string; step: string };
 export type Step = { name: string; workCenterId: string; minutes: string; employeeId: string; instructions: string; files: StepFile[] };
 export const blankLine = (): Line => ({ component: "", qty: "", unit: "m", rate: "", variantId: "", label: "", step: "" });
-export const blankStep = (): Step => ({ name: "", workCenterId: "", minutes: "", employeeId: "", instructions: "", files: [] });
+const blankStep = (): Step => ({ name: "", workCenterId: "", minutes: "", employeeId: "", instructions: "", files: [] });
 const round = (n: number) => Math.round(n * 1000) / 1000;
 /** `times` turns the amounts of one batch into the amounts of an order. */
 export const linesOf = (rows: BomRow["lines"], times = 1): Line[] => rows.map((l) => ({ component: l.component, qty: String(round(l.qty * times)), unit: l.unit, rate: String(l.rate ?? ""), variantId: l.variantId ?? "", label: "", step: l.step ? String(l.step) : "" }));

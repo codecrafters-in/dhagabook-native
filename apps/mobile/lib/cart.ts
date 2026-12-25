@@ -10,7 +10,7 @@ export interface CartLine {
   slabLimit: number | null; slabPct: number | null; /** Cess on top of GST, percent. */ cessPct?: number;
 }
 export type CartKind = "invoice" | "bill" | "quotation" | "order";
-export interface CartParty { id: string; name: string; phone?: string }
+interface CartParty { id: string; name: string; phone?: string }
 export interface Cart {
   kind: CartKind; party: CartParty | null; lines: CartLine[]; vendorBillNo: string; validTill: string; note: string;
   /** B2C: the bill goes to the walk-in customer and the money is taken at the counter. */ retail: boolean;
@@ -27,7 +27,7 @@ export interface Cart {
   /** Cash book: the whole bill, or a share of it in percent. */ chBook: boolean; chPercent: string;
   /** More payments taken with the bill, each its own way. */ more: { mode: string; amount: string }[];
 }
-export interface CartCharge { label: string; amount: string; taxPct: number; sac?: string }
+interface CartCharge { label: string; amount: string; taxPct: number; sac?: string }
 
 const blank = (kind: CartKind): Cart => ({
   kind, party: null, lines: [], vendorBillNo: "", validTill: "", note: "", retail: false, date: "", termsDays: "0", dueDate: "", place: "",
@@ -81,7 +81,6 @@ export const resetCart = (kind: CartKind) => set(blank(kind));
 export const clearCart = () => set(blank("invoice"));
 /** Switch between quote, order and invoice while keeping the customer and items. */
 export const setKind = (kind: CartKind) => set({ ...cart, kind });
-export const setValidTill = (validTill: string) => set({ ...cart, validTill });
 export const setNote = (note: string) => set({ ...cart, note });
 /** Quotes and orders go to /sales/docs; invoices and bills have their own endpoints. */
 export const isSalesDoc = (k: CartKind): boolean => k === "quotation" || k === "order";

@@ -31,7 +31,7 @@ export const exportItems = (onExport?: () => void, disabled?: boolean): MoreItem
 ];
 
 /** The "⋯ More" button and its menu: every secondary action of a page lives here. 44px targets. */
-export function MoreMenu({ items, label = "More actions" }: { items: MoreItem[]; label?: string }) {
+function MoreMenu({ items, label = "More actions" }: { items: MoreItem[]; label?: string }) {
   const p = usePop();
   const [at, setAt] = useState<CSSProperties>();
   const shown = items.filter((i) => !i.hidden);
@@ -215,9 +215,6 @@ export function SearchBox({ value, onChange, placeholder, label, width }: { valu
   return <label className="searchbox" style={width ? { width } : undefined}><Ico n="search" size={18} /><input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={label ?? placeholder} /></label>;
 }
 
-export function Pills<T extends string>({ items, value, onChange, label }: { items: { id: T; label: string }[]; value: T; onChange: (v: T) => void; label?: string }) {
-  return <div className="pills" role="group" aria-label={label}>{items.map((i) => <button type="button" key={i.id} aria-pressed={value === i.id} onClick={() => onChange(i.id)}>{i.label}</button>)}</div>;
-}
 export function Seg<T extends string>({ items, value, onChange, label }: { items: { id: T; label: string }[]; value: T; onChange: (v: T) => void; label?: string }) {
   return <div className="seg2" role="group" aria-label={label}>{items.map((i) => <button type="button" key={i.id} aria-pressed={value === i.id} onClick={() => onChange(i.id)}>{i.label}</button>)}</div>;
 }

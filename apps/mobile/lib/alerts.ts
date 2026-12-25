@@ -2,7 +2,7 @@ import type { SalesDocItem } from "@dhagabook/shared";
 import { addDays } from "./forms";
 import { rupees, shortDate } from "./format";
 
-export type AlertKind = "overdue" | "bill" | "low" | "einv";
+type AlertKind = "overdue" | "bill" | "low" | "einv";
 export interface Alert { id: string; kind: AlertKind; title: string; text: string; href: string }
 export interface AlertState { read: string[]; seen: Record<string, string> }
 

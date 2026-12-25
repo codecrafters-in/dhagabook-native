@@ -34,7 +34,7 @@ export async function syncPlaces(api: PlacesApi, rows: PlaceRow[], gone: string[
   const known = new Set(rows.flatMap((r) => (r.id ? [r.id] : [])).concat(gone));
   const todo = rows.filter((r) => r.dirty && !isBlank(r));
   if (todo.length) for (const x of await api.list()) known.add(x.id);
-  for (const { key, id, dirty: _d, ...body } of todo) {
+  for (const { key, id, dirty: _d, ...body } of todo) { // eslint-disable-line @typescript-eslint/no-unused-vars -- the rest is what is sent
     const made = (await api.add(body)).find((x) => !known.has(x.id))?.id;
     if (made) known.add(made);
     list = list.map((x) => (x.key === key ? { ...x, id: made, dirty: false } : x));

@@ -32,16 +32,6 @@ export function FSel({ label, value, onChange, options }: { label: string; value
   return <span className="xt-fsel"><select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>{options.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}</select><Ico n="chevron" size={16} /></span>;
 }
 
-/** A filter bar. On a phone only the search box shows; everything else sits behind one "Filters" button that counts the filters that are on. */
-export function XtBar({ active = 0, children }: { active?: number; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className={`xt-bar${open ? " fopen" : ""}`}>
-      <button type="button" className="tbtn fil-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Filters{active ? <span className="fcount">{active}</span> : null}{open ? " ▴" : " ▾"}</button>
-      {children}
-    </div>
-  );
-}
 
 /** Export and print buttons on the right of a filter bar. */
 export function ExportPrint({ onExport, local }: { onExport?: () => void; local?: boolean }) {
@@ -118,13 +108,7 @@ export function MonthPick({ value, onChange }: { value: string; onChange: (v: st
   return <FSel label="Month" value={value} onChange={onChange} options={monthOpts(24).map((m) => ({ v: m.v, label: m.label }))} />;
 }
 
-import type { PartyListItem } from "@dhagabook/shared";
-import { parties, settings, stock } from "../../lib/api";
-export function usePartyOptions(tid: string, kind: string) {
-  const [list, setList] = useState<PartyListItem[]>([]);
-  useEffect(() => { void parties.search(tid, "", kind).then(setList).catch(() => undefined); }, [tid, kind]);
-  return list;
-}
+import { settings, stock } from "../../lib/api";
 
 /** 95 -> "1h 35m", 0 -> "0m" */
 export const hrs = (min: number) => (min >= 60 ? `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, "0")}m` : `${min}m`);

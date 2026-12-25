@@ -4,7 +4,7 @@ import { api } from "./client";
 import { useDebounced, useLoad } from "./hooks";
 import { Select, SheetFrame } from "./ui-forms";
 import { Ico } from "./icons";
-import { Badge, Field, Note, Txt, t } from "./ui";
+import { Field, Note, Txt, t } from "./ui";
 
 interface VariantHit { variantId: string; label: string; unit?: string }
 
@@ -44,7 +44,6 @@ export function GodownSelect({ label, value, onChange, empty = "Default godown" 
   return <Select label={label} value={value} onChange={(v) => onChange(v)} allowEmpty emptyLabel={empty} placeholder={empty} options={(list.data ?? []).filter((g) => !g.archived).map((g) => ({ value: g.id, label: g.name }))} />;
 }
 
-export const StatusBadge = ({ label, tone }: { label: string; tone: "muted" | "good" | "warn" }) => <Badge label={label} tone={tone} />;
 
 /** Label and value on one line, for detail screens. */
 export const Fact = ({ label, value }: { label: string; value: string }) => (

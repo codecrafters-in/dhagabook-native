@@ -60,7 +60,7 @@ export function Select<V extends string>({ label, value, options, onChange, plac
 const DAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const pad = (n: number) => String(n).padStart(2, "0");
 /** The cells of a month, Sunday first: empty strings before the 1st, then yyyy-mm-dd. */
-export function monthCells(month: string): string[] {
+function monthCells(month: string): string[] {
   const y = Number(month.slice(0, 4)), m = Number(month.slice(5, 7));
   return [...Array.from({ length: new Date(y, m - 1, 1).getDay() }, () => ""), ...Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => `${month}-${pad(i + 1)}`)];
 }
@@ -131,9 +131,4 @@ export function Stepper({ value, onChange, step = 1, min = 0 }: { value: number;
   );
 }
 
-/** Status/sort chips with the same look everywhere, plus a sort row. */
-export function SortChips<V extends string>({ value, onChange, items }: { value: V; onChange: (v: V) => void; items: { value: V; label: string }[] }) {
-  return (<View style={{ gap: 6 }}><Txt size={12} weight="600" tone={t.muted}>Sort by</Txt><Chips value={value} onChange={onChange} items={items} /></View>);
-}
 
-export { Button };

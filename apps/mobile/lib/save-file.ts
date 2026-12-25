@@ -15,7 +15,9 @@ export async function saveFile(name: string, data: Uint8Array | string, mime: st
     return;
   }
   // require, not import(): import() is fetched as a separate piece on the phone, and there File came back empty.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { File, Paths } = require("expo-file-system") as typeof import("expo-file-system");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const Sharing = require("expo-sharing") as typeof import("expo-sharing");
   const file = new File(Paths.cache, name);
   if (file.exists) file.delete();

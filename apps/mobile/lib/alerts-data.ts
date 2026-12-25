@@ -6,7 +6,7 @@ import { kvGet, kvSet } from "./store";
 
 const KEY = "dhagabook.alerts";
 
-export async function loadState(): Promise<AlertState> {
+async function loadState(): Promise<AlertState> {
   try {
     const v = JSON.parse((await kvGet(KEY)) ?? "{}") as Partial<AlertState>;
     return { read: Array.isArray(v.read) ? v.read : [], seen: v.seen && typeof v.seen === "object" ? v.seen : {} };

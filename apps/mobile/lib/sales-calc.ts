@@ -12,7 +12,7 @@ export const effDisc = (lineDisc: number, billDisc: number): number => (billDisc
 export const lineTaxPct = (l: CalcInput, billDisc = 0): number => (l.slabLimit != null && l.slabPct != null && l.rate * (1 - effDisc(l.discPct, billDisc) / 100) > l.slabLimit ? l.slabPct : l.taxPct);
 
 /** Value of a line after its own discount, before the bill discount and tax. */
-export const lineNet = (l: CalcInput): number => r2(l.qty * l.rate * (1 - l.discPct / 100));
+const lineNet = (l: CalcInput): number => r2(l.qty * l.rate * (1 - l.discPct / 100));
 
 /** Turn what the user typed for the bill discount into a percentage. `amt` is a rupee amount taken off the value after line discounts. */
 export function billDiscPct(lines: CalcInput[], mode: "pct" | "amt", value: number): number {

@@ -1,7 +1,7 @@
 import { ymd } from "./ymd";
 
 export type Period = "week" | "month" | "last" | "quarter" | "year" | "all" | "custom";
-export const PERIODS: { id: Period; label: string }[] = [{ id: "week", label: "This week" }, { id: "month", label: "This month" }, { id: "last", label: "Last month" }, { id: "quarter", label: "This quarter" }, { id: "year", label: "This financial year" }, { id: "all", label: "All time" }];
+const PERIODS: { id: Period; label: string }[] = [{ id: "week", label: "This week" }, { id: "month", label: "This month" }, { id: "last", label: "Last month" }, { id: "quarter", label: "This quarter" }, { id: "year", label: "This financial year" }, { id: "all", label: "All time" }];
 /** The same list with a From-To choice, for screens that show the two date boxes. */
 export const PERIODS_CUSTOM: { id: Period; label: string }[] = [...PERIODS, { id: "custom", label: "Custom range" }];
 export function periodRange(p: Period, now = new Date(), custom?: { from?: string; to?: string }): { from?: string; to?: string } {

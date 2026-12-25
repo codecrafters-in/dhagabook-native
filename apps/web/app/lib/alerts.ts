@@ -39,11 +39,11 @@ export async function buildAlerts(teamId: string, who: { email: string; emailVer
 export const READ_KEY = "dhagabook.notifications.read";
 export const readSet = (): Set<string> => { try { return new Set(JSON.parse(localStorage.getItem(READ_KEY) ?? "[]") as string[]); } catch { return new Set(); } };
 
-export const SNOOZE_KEY = "dhagabook.notifications.snooze";
-export const OFF_KEY = "dhagabook.notifications.off";
+const SNOOZE_KEY = "dhagabook.notifications.snooze";
+const OFF_KEY = "dhagabook.notifications.off";
 const read = <T,>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) ?? "") as T; } catch { return d; } };
 /** Alerts put off until tomorrow (id to time in ms). Past ones are dropped. */
-export const snoozed = (): Record<string, number> => Object.fromEntries(Object.entries(read<Record<string, number>>(SNOOZE_KEY, {})).filter(([, t]) => t > Date.now()));
+const snoozed = (): Record<string, number> => Object.fromEntries(Object.entries(read<Record<string, number>>(SNOOZE_KEY, {})).filter(([, t]) => t > Date.now()));
 export const snooze = (id: string, days = 1) => { try { localStorage.setItem(SNOOZE_KEY, JSON.stringify({ ...snoozed(), [id]: Date.now() + days * 86400000 })); } catch { /* private mode */ } };
 /** Kinds of alert the person turned off on this device. */
 export const offCats = (): AlertCat[] => read<AlertCat[]>(OFF_KEY, []);

@@ -16,7 +16,7 @@ export interface PartyFormState {
 export const blankParty: PartyFormState = { name: "", gstin: "", pan: "", contactPerson: "", phone: "", email: "", address: "", city: "", stateCode: "", pincode: "", delivery: "same", deliveryAddress: "", creditDays: "30", creditLimit: "", pricelistId: "", agentId: "", transporterId: "", godownId: "", opening: "", openingType: "receivable", bankAccountName: "", bankAccountNo: "", bankIfsc: "", commissionRate: "", notes: "", vehicle: "", extra: [] };
 
 /** The vehicle number is kept as an extra detail, like the web transporter form. */
-export const VEHICLE_LABEL = "Vehicle number";
+const VEHICLE_LABEL = "Vehicle number";
 export function stateFromParty(p: PartyDetail): PartyFormState {
   const open = p.openings.find((o) => o.ref === "Opening balance");
   return {
