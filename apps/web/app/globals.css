@@ -2068,3 +2068,14 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 .dlv { grid-column: 1 / -1; min-width: 0; display: grid; gap: 14px; }
 .dlv select { max-width: 100%; text-overflow: ellipsis; }
 .dlv-a { grid-column: 1 / -1; }
+/* Settings on a computer: the page scrolls inside its own panel, so the table heading stops at the top of that panel (not below the top bar), and a dialog covers the whole screen, not only the page width. */
+@media screen and (min-width:1001px){
+ .set-body .card:has(>.tw,>.roles-desk){overflow:clip}
+ .main .set-body .tw[data-fits] thead th{top:-24px}
+ .set-body>:is(.set-bg,.xt-modal-bg,.mdl-bg){max-width:none}
+}
+/* Settings dialogs: the same space inside every one, also when opened from a table cell; field rows inside a card line up with its text. */
+.set-mdl{text-align:start;white-space:normal}
+.set-mdl>:not(.set-mh,.set-mb,.set-mf){padding:22px}
+.set-mdl>:not(.set-mh,.set-mb,.set-mf)+.set-mb,.set-mdl>.set-mb+:not(.set-mf){padding-top:0}
+.set-body .card>.set-mb{padding:0;align-items:end}.set-body .card>.set-mb>.btn{justify-self:start}
