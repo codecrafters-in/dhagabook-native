@@ -90,7 +90,12 @@ export function ActionBar({ children }: { children: ReactNode }) {
 }
 
 /** Opens the side menu. */
-export const MenuButton = () => <Pressable accessibilityRole="button" accessibilityLabel="Menu" style={s.icon} onPress={() => setDrawer(true)}><Ico n="menu" size={24} color={t.ink} /></Pressable>;
+/** A small framed button; the area that takes the tap stays 44. */
+export const MenuButton = () => (
+  <Pressable accessibilityRole="button" accessibilityLabel="Menu" style={s.icon} onPress={() => setDrawer(true)}>
+    <View style={{ width: 34, height: 34, borderRadius: 11, borderWidth: 1, borderColor: t.line, backgroundColor: t.surface, alignItems: "center", justifyContent: "center" }}><Ico n="menu" size={17} color={t.ink} /></View>
+  </Pressable>
+);
 
 /** The menu is always on the upper left; a page inside another one has the back arrow before it. */
 function Header({ title, back, right }: { title: string; back?: string; right?: ReactNode }) {
