@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Animated, BackHandler, Platform, Pressable, ScrollView, TextInput, View, useWindowDimensions } from "react-native";
+import { Animated, BackHandler, Platform, Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 import { usePathname } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ROLE_LABEL } from "@dhagabook/shared";
@@ -9,9 +9,9 @@ import { api } from "./client";
 import { setDrawer, useDrawer } from "./drawer-state";
 import { useLoad } from "./hooks";
 import { Ico, type IconName } from "./icons";
-import { filterMenu, menuFor, type MenuGroup } from "./nav-menu";
+import { menuFor, type MenuGroup } from "./nav-menu";
 import { useSignOut } from "./signout";
-import { Note, Txt, go, t } from "./ui";
+import { Txt, go, t } from "./ui";
 
 const shut = () => setDrawer(false);
 const open = (href: string) => { shut(); go(href); };
@@ -44,8 +44,8 @@ function Inside() {
   useEffect(() => { void refreshAccess(); }, []);
   const worker = a.role === "employee", all = a.ready && !worker ? menuFor(a.can, a.mods) : [];
   const here = (href: string) => href === path;
-  const [q, setQ] = useState(""), [picked, setPicked] = useState<string | null>(null);
-  const w = q.trim(), groups = filterMenu(q, all), openId = picked ?? all.find((g) => g.items.some((i) => here(i.href)))?.id ?? "";
+  const [picked, setPicked] = useState<string | null>(null);
+  const openId = picked ?? all.find((g) => g.items.some((i) => here(i.href)))?.id ?? "";
   const me = who.data?.me, name = me?.name || me?.email.split("@")[0] || "", role = ROLE_LABEL[a.role as keyof typeof ROLE_LABEL] ?? a.role;
   return (
     <>
@@ -63,13 +63,8 @@ function Inside() {
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingVertical: 10 }} keyboardShouldPersistTaps="handled">
         {worker ? <Line icon="staff" label="My attendance" on={here("/my-attendance")} onPress={() => open("/my-attendance")} /> : (
           <>
-            <View style={{ marginHorizontal: 12, marginBottom: 8, height: 44, borderRadius: 12, backgroundColor: t.bg, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12 }}>
-              <Ico n="search" size={17} color={t.muted} />
-              <TextInput accessibilityLabel="Search the menu" value={q} onChangeText={setQ} placeholder="Search the menu" placeholderTextColor={t.muted} returnKeyType="search" autoCorrect={false} style={{ flex: 1, height: 44, fontSize: 15, color: t.ink, padding: 0 }} />
-            </View>
-            {!w ? <Line icon="home" label="Home" on={here("/home")} onPress={() => open("/home")} /> : null}
-            {a.ready && groups.length === 0 ? <View style={{ padding: 16 }}><Note>Nothing matches. Try another word.</Note></View> : null}
-            {groups.map((g) => g.href && !w ? <View key={g.id} style={{ borderTopWidth: 1, borderTopColor: t.line, marginTop: 6, paddingTop: 6 }}><Line icon={g.icon} label={g.label} on={here(g.href)} onPress={() => open(g.href!)} /></View> : <Group key={g.id} g={g} open={!!w || openId === g.id} here={here} onPress={() => setPicked(openId === g.id ? "" : g.id)} />)}
+            <Line icon="home" label="Home" on={here("/home")} onPress={() => open("/home")} />
+            {all.map((g) => g.href ? <View key={g.id} style={{ borderTopWidth: 1, borderTopColor: t.line, marginTop: 6, paddingTop: 6 }}><Line icon={g.icon} label={g.label} on={here(g.href)} onPress={() => open(g.href!)} /></View> : <Group key={g.id} g={g} open={openId === g.id} here={here} onPress={() => setPicked(openId === g.id ? "" : g.id)} />)}
           </>
         )}
       </ScrollView>

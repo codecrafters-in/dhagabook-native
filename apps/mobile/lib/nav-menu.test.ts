@@ -1,14 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { can } from "@dhagabook/shared";
 import { existsSync } from "node:fs";
-import { filterMenu, menuFor, newFor, tabFor, MENU, NEW_GROUPS } from "./nav-menu";
+import { menuFor, newFor, tabFor, MENU, NEW_GROUPS } from "./nav-menu";
 
-describe("filterMenu", () => {
-  it("returns everything for an empty search", () => expect(filterMenu("  ")).toEqual(MENU));
-  it("matches item names", () => expect(filterMenu("debit").flatMap((g) => g.items.map((i) => i.label))).toEqual(["Debit notes"]));
-  it("matches a group name and keeps all its items", () => expect(filterMenu("production")[0]?.items.length).toBe(5));
-  it("finds nothing for gibberish", () => expect(filterMenu("zzzz")).toEqual([]));
-});
 describe("tabFor", () => {
   it("keeps the bar on purchase and production screens outside the four tabs", () => { expect(tabFor("/purchase/abc")).toBe("more"); expect(tabFor("/production")).toBe("more"); });
   it("maps sell, stock, parties", () => { expect(tabFor("/invoice/1")).toBe("sell"); expect(tabFor("/product/new")).toBe("stock"); expect(tabFor("/party/3")).toBe("parties"); });

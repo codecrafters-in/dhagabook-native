@@ -76,16 +76,6 @@ export const NEW_GROUPS: { title: string; items: NewItem[] }[] = [
 export const newFor = (can: (m: Module, a: "create") => boolean, parts: Record<Part, boolean>) =>
   NEW_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => can(i.mod, "create") && (!i.part || parts[i.part])) })).filter((g) => g.items.length > 0);
 
-/** Filter the More menu by what was typed (matches group or item names, case-insensitive). Empty query returns everything. */
-export function filterMenu(q: string, menu: MenuGroup[] = MENU): MenuGroup[] {
-  const w = q.trim().toLowerCase();
-  if (!w) return menu;
-  return menu.flatMap((g) => {
-    const items = g.label.toLowerCase().includes(w) ? g.items : g.items.filter((i) => i.label.toLowerCase().includes(w) || (i.hint ?? "").toLowerCase().includes(w));
-    return items.length ? [{ ...g, items }] : [];
-  });
-}
-
 export type TabId = "home" | "sell" | "stock" | "parties" | "more";
 /** Which bottom-bar tab a screen belongs to, from its path: so the bar is the same on every screen. */
 export function tabFor(path: string): TabId | null {

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useLocalSearchParams } from "expo-router";
 import { View } from "react-native";
 import type { DocSummary, SalesDocItem, SalesDocPage } from "@dhagabook/shared";
 import { api } from "../../lib/client";
@@ -14,7 +15,8 @@ const FILTER: Record<Status, Record<string, string>> = { all: {}, draft: { statu
 
 /** Vendor bills: what you bought and still owe. Search, status chips, sort, date filter, pay in one tap. */
 export default function Purchases() {
-  const [f, setF] = useState<Status>("all");
+  const { f: start } = useLocalSearchParams<{ f?: string }>();
+  const [f, setF] = useState<Status>(start && start in FILTER ? (start as Status) : "all");
   const [sort, setSort] = useState<Sort>("new");
   const [q, setQ] = useState("");
   const [from, setFrom] = useState("");

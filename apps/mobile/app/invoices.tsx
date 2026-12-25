@@ -29,10 +29,10 @@ const chipBtn = (on: boolean) => ({ minHeight: 44, paddingHorizontal: 14, border
 const NOUN = { invoice: "invoices", quotation: "quotes", order: "orders" } as const;
 
 export default function Invoices() {
-  const params = useLocalSearchParams<{ type?: string }>();
+  const params = useLocalSearchParams<{ type?: string; /** Which filter to open with. */ f?: string }>();
   useEffect(() => { if (params.type === "return") router.replace("/credit-notes"); else if (params.type === "pos") router.replace("/quick-sale"); }, [params.type]);
   const [type, setType] = useState<Type>(params.type === "quotation" || params.type === "order" ? params.type : "invoice");
-  const [f, setF] = useState("all");
+  const [f, setF] = useState(FILTERS[type].some((x) => x.value === params.f) ? params.f! : "all");
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
   const [period, setPeriod] = useState<Period>("all");
