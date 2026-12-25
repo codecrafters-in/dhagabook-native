@@ -89,6 +89,13 @@ describe("split order (S6-AT-02, S6-TC-01, BC3)", () => {
     expect(order).toMatchObject({ kind: "order", status: "confirmed", parentId: q.body.id });
     expect((await get<SalesDoc>(`/sales/docs/${q.body.id}`)).body.status).toBe("converted");
     const edited = await api.call<SalesDoc>("PUT", `${T()}/sales/docs/${order.id}`, { token: o.token, body: { partyId: party, chPercent: 40, lines: [line(vS, 10)] } });
+    // with the CH book hidden, the edit neither shows nor wipes the split: it is there again when the book is shown
+    const books = (chEnabled: boolean) => api.call("PUT", `${T()}/books`, { token: o.token, body: { chEnabled } });
+    await books(false);
+    const hidden = await api.call<SalesDoc>("PUT", `${T()}/sales/docs/${order.id}`, { token: o.token, body: { partyId: party, chPercent: 0, lines: [line(vS, 10)] } });
+    expect(hidden.body.chPercent).toBeNull();
+    await books(true);
+    expect((await get<SalesDoc>(`/sales/docs/${order.id}`)).body.chPercent).toBe(40);
     expect(edited.body.total).toBe(10500);
     expect((await post(`/sales/docs/${order.id}/convert`, {})).status).toBe(400); // needs a godown
     const i = await post<SalesDoc>(`/sales/docs/${order.id}/convert`, { godownId: godown });

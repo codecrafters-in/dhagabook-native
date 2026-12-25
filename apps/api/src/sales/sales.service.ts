@@ -135,10 +135,10 @@ export class SalesService {
     const { intra, place } = await this.intra(party, b.placeOfSupply);
     const ppl = await this.people(b, b.partyId);
     const t = computeTotals([...b.lines, ...chargeLines(b.charges ?? [], "gst")], { book: "gst", intra, tcsPct: b.tcsPct ?? 0 });
-    await this.db.q(`UPDATE sales_docs SET party_id=$2, doc_date=coalesce($3::date, doc_date), note=$4, ch_percent=$5, place_of_supply=$6, subtotal=$7, cgst=$8, sgst=$9, igst=$10, round_off=$11, total=$12,
+    await this.db.q(`UPDATE sales_docs SET party_id=$2, doc_date=coalesce($3::date, doc_date), note=$4, ch_percent=coalesce($5::numeric, ch_percent), place_of_supply=$6, subtotal=$7, cgst=$8, sgst=$9, igst=$10, round_off=$11, total=$12,
         agent_id=$13, agent_commission_pct=$14, terms_days=$15, transporter_id=$16, lr_no=$17, valid_till=coalesce($18::date, valid_till),
         ship_to = CASE WHEN $19::boolean THEN $20::jsonb WHEN party_id <> $2 THEN NULL ELSE ship_to END WHERE id = $1`,
-      [id, b.partyId, b.date ?? null, b.note, b.chPercent, place, t.subtotal, t.cgst, t.sgst, t.igst, t.roundOff, t.total, ppl.agentId, ppl.commission, b.termsDays ?? null, ppl.transporterId, b.lrNo ?? "", b.validTill ?? null, b.shipTo !== undefined, shipJson(b.shipTo)]);
+      [id, b.partyId, b.date ?? null, b.note, ctx.ch ? b.chPercent : null /* they cannot see the split, so their edit must not wipe it */, place, t.subtotal, t.cgst, t.sgst, t.igst, t.roundOff, t.total, ppl.agentId, ppl.commission, b.termsDays ?? null, ppl.transporterId, b.lrNo ?? "", b.validTill ?? null, b.shipTo !== undefined, shipJson(b.shipTo)]);
     await this.db.q("DELETE FROM sales_lines WHERE doc_id = $1", [id]);
     let i = 0;
     for (const l of b.lines) await this.db.q(`INSERT INTO sales_lines (team_id, doc_id, book, variant_id, qty, rate, tax_pct, taxable, tax, sort, disc_pct, cess_pct, cess) VALUES ($1,$2,'gst',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [ctx.teamId, id, l.variantId, l.qty, l.rate, l.taxPct, lineTaxable(l), lineTax(l, intra), i++, l.discPct ?? 0, l.cessPct ?? 0, lineCess(l)]);

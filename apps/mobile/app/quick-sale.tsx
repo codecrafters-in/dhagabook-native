@@ -93,6 +93,8 @@ export default function QuickSale() {
   const billDisc = cartBillDisc(cart);
   const intra = isIntra(cart.place, lk.data?.companyState);
   const chargeRows = cartCharges(cart);
+  // The cash book was switched off since this bill was started: it goes on as a normal bill.
+  useEffect(() => { if (access.ready && !access.ch && (cart.chBook || cart.chPercent)) patchCart({ chBook: false, chPercent: "" }); }, [access.ready, access.ch, cart.chBook, cart.chPercent]);
   const tcs = cartTcs(cart), ch = isCh(cart), share = cartShare(cart);
   const calc = useMemo(() => docCalc(live, { intra, billDisc, tcsPct: tcs, charges: chargeRows, ch, chPercent: share }), [live.map((l) => `${l.variantId}:${l.qty}:${l.rate}:${l.discPct}:${l.taxPct}:${l.cessPct ?? 0}`).join("|"), intra, billDisc, tcs, JSON.stringify(chargeRows), ch, share]);
   const gstin = ctx?.gstin ?? "";

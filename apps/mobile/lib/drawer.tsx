@@ -10,6 +10,7 @@ import { setDrawer, useDrawer } from "./drawer-state";
 import { useLoad } from "./hooks";
 import { Ico, type IconName } from "./icons";
 import { menuFor, type MenuGroup } from "./nav-menu";
+import { useQuietSwitch } from "./quiet-switch";
 import { useSignOut } from "./signout";
 import { Txt, go, t } from "./ui";
 
@@ -39,7 +40,7 @@ export function Drawer() {
 }
 
 function Inside() {
-  const a = useAccess(), path = usePathname(), safe = useSafeAreaInsets(), out = useSignOut(shut);
+  const a = useAccess(), path = usePathname(), safe = useSafeAreaInsets(), out = useSignOut(shut), quiet = useQuietSwitch(shut);
   const who = useLoad(async () => { const [me, teams] = await Promise.all([api.me(), api.teams()]); return { me, teams }; });
   useEffect(() => { void refreshAccess(); }, []);
   const worker = a.role === "employee", all = a.ready && !worker ? menuFor(a.can, a.mods) : [];
@@ -50,7 +51,7 @@ function Inside() {
   return (
     <>
       <View style={{ backgroundColor: t.primary, paddingTop: safe.top + 16 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel="My profile" onPress={() => open("/profile")} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingBottom: 16 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="My profile" onPress={() => open("/profile")} onLongPress={quiet.hold} delayLongPress={2000} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingBottom: 16 }}>
           <View style={{ padding: 2, borderRadius: 32, borderWidth: 2, borderColor: "rgba(255,255,255,0.45)" }}><PersonPhoto name={name} uri={me?.avatar} size={52} /></View>
           <View style={{ flex: 1, gap: 1 }}>
             <Txt size={17} weight="700" tone={white} lines={1} style={{ paddingRight: 32 }}>{name || " "}</Txt>
@@ -73,6 +74,7 @@ function Inside() {
         <Line icon="logout" label="Sign out" onPress={out.ask} />
       </View>
       {out.sheet}
+      {quiet.sheet}
     </>
   );
 }

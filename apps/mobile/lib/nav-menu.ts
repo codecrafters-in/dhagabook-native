@@ -11,7 +11,7 @@ export interface MenuGroup { id: string; label: string; icon: IconName; items: M
 export const MENU: MenuGroup[] = [
   { id: "sales", label: "Sales", icon: "receipt", mod: "sales", items: [
     { label: "Quotations", href: "/invoices?type=quotation" }, { label: "Sales orders", href: "/invoices?type=order" }, { label: "Invoices", href: "/invoices" },
-    { label: "Delivery challans", href: "/challans" }, { label: "Credit notes", href: "/credit-notes" }, { label: "Point of sale", href: "/quick-sale", hint: "Quick bill" },
+    { label: "Delivery challans", href: "/challans" }, { label: "Credit notes", href: "/credit-notes" },
   ] },
   { id: "purchase", label: "Purchase", icon: "cart", mod: "purchase", items: [
     { label: "Purchase orders", href: "/purchase/orders" }, { label: "Vendor bills", href: "/purchase" }, { label: "Debit notes", href: "/purchase/debit-notes" },
@@ -82,7 +82,7 @@ export function tabFor(path: string): TabId | null {
   const p = path.split("?")[0] ?? "";
   if (/^\/(login|otp|forgot)(\/|$)|^\/$/.test(p) || p === "/index") return null;
   if (p === "/home" || p.startsWith("/notifications") || p.startsWith("/search")) return "home";
-  if (/^\/(invoices|invoice|quick-sale|challans|credit-notes|pos)(\/|$)/.test(p)) return "sell";
+  if (/^\/(invoices|invoice|quick-sale|challans|credit-notes)(\/|$)/.test(p)) return "sell";
   if (/^\/(catalog|stock|product|labels|scan|transfers|stock-count|bundles|categories)(\/|$)/.test(p)) return "stock";
   if (/^\/(parties|party)(\/|$)/.test(p)) return "parties";
   return "more";

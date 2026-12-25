@@ -30,7 +30,7 @@ const NOUN = { invoice: ["invoice", "invoices"], quotation: ["quote", "quotes"],
 
 export default function Invoices() {
   const params = useLocalSearchParams<{ type?: string; /** Which filter to open with. */ f?: string }>();
-  useEffect(() => { if (params.type === "return") router.replace("/credit-notes"); else if (params.type === "pos") router.replace("/quick-sale"); }, [params.type]);
+  useEffect(() => { if (params.type === "return") router.replace("/credit-notes"); }, [params.type]);
   const [type, setType] = useState<Type>(params.type === "quotation" || params.type === "order" ? params.type : "invoice");
   const [f, setF] = useState(FILTERS[type].some((x) => x.value === params.f) ? params.f! : "all");
   const [q, setQ] = useState("");
