@@ -8,7 +8,7 @@ import { unreadCount } from "../lib/alerts";
 import { fetchAlerts } from "../lib/alerts-data";
 import { api } from "../lib/client";
 import { rupees } from "../lib/format";
-import { ProductionCard, PurchaseCard, SalesCard, StockCard, type Dash } from "../lib/home-cards";
+import { AttendanceCard, MoneyCard, ProductionCard, PurchaseCard, SalesCard, StockCard, type Dash } from "../lib/home-cards";
 import { useLoad } from "../lib/hooks";
 import { Async, Ico, MenuButton, Screen, Txt, go, t } from "../lib/ui";
 
@@ -16,7 +16,7 @@ import { Async, Ico, MenuButton, Screen, Txt, go, t } from "../lib/ui";
 const mayFail = <T,>(p: Promise<T>): Promise<T | null> => p.catch((x: unknown) => { if (x instanceof ApiError && x.status === 403) return null; throw x; });
 const icon = { width: 44, height: 44, alignItems: "center", justifyContent: "center" } as const;
 
-/** Home: money to come and go, then each department with its own figures. Making something new is under +. */
+/** Home: money to come and go, then a short summary of each department. Making something new is under +. */
 export default function Home() {
   const a = useAccess(), [tick, setTick] = useState(0), seen = useRef(false);
   const load = useLoad(async () => {
@@ -55,7 +55,9 @@ export default function Home() {
           {sales ? <SalesCard dash={dash} tick={tick} /> : null}
           {purchase ? <PurchaseCard tick={tick} /> : null}
           {making ? <ProductionCard tick={tick} /> : null}
-          {a.ready && !sales && !purchase && a.can("stock", "view") ? <StockCard /> : null}
+          {a.mods.staff && a.can("hr", "view") ? <AttendanceCard tick={tick} /> : null}
+          {a.can("payments", "view") ? <MoneyCard dash={dash} tick={tick} /> : null}
+          {a.can("stock", "view") ? <StockCard tick={tick} /> : null}
         </>
       )}</Async>
     </Screen>
