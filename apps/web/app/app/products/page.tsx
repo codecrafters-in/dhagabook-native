@@ -37,8 +37,8 @@ export default function Products() {
   const [price, setPrice] = useState("");
   const [stockLevel, setStockLevel] = useState(""), [sort, setSort] = useState("newest");
   const [view, setViewRaw] = useState<"grid" | "list">("grid"), [drafts, setDrafts] = useState(false);
-  // The choice is remembered; on a phone, where one photo card fills the screen, the compact list is the first choice.
-  useEffect(() => { try { const v = localStorage.getItem("dhagabook.products.view"); setViewRaw(v === "grid" || v === "list" ? v : window.innerWidth < 700 ? "list" : "grid"); } catch { /* private mode */ } }, []);
+  // Photos first on every screen size; a choice of List is remembered.
+  useEffect(() => { try { const v = localStorage.getItem("dhagabook.products.view"); if (v === "grid" || v === "list") setViewRaw(v); } catch { /* private mode */ } }, []);
   const setView = (v: "grid" | "list") => { setViewRaw(v); try { localStorage.setItem("dhagabook.products.view", v); } catch { /* private mode */ } };
   const [cats, setCats] = useState<CategoryRow[]>([]);
   const [items, setItems] = useState<ProductListItem[] | null>(null);
