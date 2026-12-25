@@ -95,9 +95,10 @@ export const KV = ({ k, v }: { k: string; v: string }) => (
 );
 
 /** Product or party photo with a grey box when there is none. */
-export function Thumb({ uri, size = 52, radius = 12 }: { uri: string | null | undefined; size?: number; radius?: number }) {
-  const u = imgUrl(uri);
-  return u ? <Image source={{ uri: u }} style={{ width: size, height: size, borderRadius: radius, backgroundColor: t.chartBar }} resizeMode="cover" accessibilityIgnoresInvertColors /> : <View style={{ width: size, height: size, borderRadius: radius, backgroundColor: t.chartBar }} />;
+export function Thumb({ uri, size = 52, radius = 12, fill }: { uri: string | null | undefined; size?: number; radius?: number; /** A square as wide as its card. */ fill?: boolean }) {
+  const u = imgUrl(uri), box = { ...(fill ? { width: "100%" as const, aspectRatio: 1 } : { width: size, height: size }), borderRadius: radius };
+  return u ? <Image source={{ uri: u }} style={{ ...box, backgroundColor: t.chartBar }} resizeMode="cover" accessibilityIgnoresInvertColors />
+    : <View style={{ ...box, backgroundColor: t.primaryTint, alignItems: "center", justifyContent: "center" }}><Ico n="image" size={fill ? 34 : Math.round(size * 0.42)} color="#8DBBAA" /></View>;
 }
 
 /** Two-option switch such as Photo grid / List. */

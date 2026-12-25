@@ -12,7 +12,7 @@ import { activeFilters, noFilter, PRICES, productQuery, SORTS, STOCKS, type Prod
 import { BottomSheet, Select, SearchBar, Seg, Thumb } from "../lib/ui-items";
 import { ActionBar, Async, Button, Chips, Empty, IconButton, Row, Screen, Txt, go, t } from "../lib/ui";
 
-let savedView: "grid" | "list" = "list";
+let savedView: "grid" | "list" = "grid";
 
 export default function Catalog() {
   const params = useLocalSearchParams<{ cat?: string }>();
@@ -64,13 +64,13 @@ export default function Catalog() {
       ) : null}
       <Async load={list}>{(p) => items.length === 0 ? <Empty title={dq || activeFilters(f) || f.drafts ? "No items found" : "No products yet"} hint={dq || activeFilters(f) ? "Try another search or filter." : f.drafts ? "Archived products show here." : "Add your first product."} action={dq || activeFilters(f) || f.drafts ? undefined : fab} /> : (
         <>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}><Txt size={12} tone={t.muted} style={{ flex: 1 }}>{p.total} designs{pick.active ? "" : ". Press and hold to select"}</Txt><Seg value={view} onChange={(v) => setView(v as "grid" | "list")} items={[{ value: "list", label: "List" }, { value: "grid", label: "Grid" }]} /></View>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}><Txt size={12} tone={t.muted} style={{ flex: 1 }}>{p.total} designs{pick.active ? "" : ". Press and hold to select"}</Txt><Seg value={view} onChange={(v) => setView(v as "grid" | "list")} items={[{ value: "grid", label: "Grid" }, { value: "list", label: "List" }]} /></View>
           {view === "grid" ? (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 12 }}>
               {items.map((i) => (
                 <Pressable key={i.id} accessibilityRole="button" accessibilityLabel={i.name} onPress={() => (pick.active ? pick.toggle(i.id) : go(`/product/${i.id}`))} onLongPress={() => pick.toggle(i.id)}
-                  style={{ width: "48%", borderWidth: pick.has(i.id) ? 2 : 1, borderColor: pick.has(i.id) ? t.primary : t.line, borderRadius: 16, overflow: "hidden", backgroundColor: t.surface }}>
-                  <Thumb uri={i.thumbUrl} size={170} radius={0} />
+                  style={{ width: "48.5%", borderWidth: pick.has(i.id) ? 2 : 1, borderColor: pick.has(i.id) ? t.primary : t.line, borderRadius: 16, overflow: "hidden", backgroundColor: t.surface }}>
+                  <Thumb uri={i.thumbUrl} fill radius={0} />
                   <View style={{ padding: 10, gap: 2 }}>
                     <Txt size={14} weight="600">{i.name}</Txt>
                     <Txt size={12} tone={t.muted}>{i.designNo}</Txt>
