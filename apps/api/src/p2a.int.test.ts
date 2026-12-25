@@ -170,11 +170,16 @@ describe("shop attendance link limits", () => {
     const key = (await call("POST", "/punch-link", {})).body.key as string;
     const go = (kind: string) => api.app.inject({ method: "POST", url: `/public/punch/${key}`, headers: { "content-type": "application/json", "user-agent": "P2-Phone/1.0" }, payload: { employeeId: id, pin: "4821", kind, photo: selfie } });
     expect((await go("in")).statusCode).toBe(200);
-    let last = 200, n = 1;
-    for (; n < 40 && last === 200; n++) { last = (await go(n % 2 ? "break_start" : "break_end")).statusCode; }
-    expect(last).toBe(409);
-    expect(n).toBeLessThanOrEqual(22);
-    const row = (await call<{ photoId: string | null }[]>("GET", `/employees/${id}/punch-photos?day=${todayIst}`)).body;
-    expect(row.length).toBe(20);
+    expect((await go("break_start")).statusCode).toBe(200);
+    expect((await go("break_end")).statusCode).toBe(200);
+    const second = await go("break_start"); // one break a day
+    expect(second.statusCode).toBe(409); expect(second.body).toMatch(/already taken your break/);
+    const photos = async () => (await call<{ photoId: string | null }[]>("GET", `/employees/${id}/punch-photos?day=${todayIst}`)).body.length;
+    expect(await photos()).toBe(3);
+    // 17 more link punches today make 20: the next one is refused, although punching out would otherwise be fine
+    const db = api.app.get(Db);
+    await db.scoped({ "app.team_id": o.teamId }, () => db.q("INSERT INTO attendance_events (team_id, employee_id, day, kind, source) SELECT $1, $2, $3::date, 'break_end', 'link' FROM generate_series(1, 17)", [o.teamId, id, todayIst]));
+    const over = await go("out");
+    expect(over.statusCode).toBe(409); expect(over.body).toMatch(/Too many punches/);
   });
 });
