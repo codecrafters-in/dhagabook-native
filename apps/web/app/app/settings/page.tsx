@@ -8,7 +8,7 @@ import { itemHref, SET_GROUPS } from "./nav";
 export default function SettingsHome() {
   const s = useSession(), r = useRouter();
   useEffect(() => {
-    const first = SET_GROUPS.flatMap((g) => g.items).find((i) => !i.need || s.can(i.need, "view"));
+    const first = SET_GROUPS.flatMap((g) => g.items).find((i) => s.can(i.need, "view"));
     r.replace(first ? itemHref(first) : "/app");
   }, [s, r]);
   return null;

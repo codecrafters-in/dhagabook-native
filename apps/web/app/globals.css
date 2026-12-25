@@ -1560,7 +1560,17 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
   .set-pick{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mut);font-weight:500}
   .set-pick select{min-height:48px;border:1px solid var(--ctl);border-radius:12px;padding:0 12px;background:#fff;font:600 15px Inter,system-ui,sans-serif;color:var(--ink)}
 }
-.set-nav{position:sticky;top:12px;align-self:start}
+/* the whole list fits a laptop screen without scrolling; on a very low window the list itself scrolls, never the page for its sake */
+.set-wrap{grid-template-columns:212px minmax(0,1fr)}
+.set-nav{position:sticky;top:16px;align-self:start;gap:0;max-height:calc(100dvh - 32px);overflow-y:auto}
+.set-nav>div{display:flex;flex-direction:column}
+.set-nav>div+div{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
+.set-nav a{min-height:34px;gap:10px;padding:0 10px;border-radius:10px;flex:none}
+/* Save stays in sight on a long page */
+.set-body>.set-foot{position:sticky;bottom:0;z-index:5;margin:0 -4px;padding:12px 4px;background:var(--bg);align-items:center}
+.roles-desk .tb th,.roles-desk .tb td{padding:7px 6px;height:auto}.roles-desk .tb th:first-child,.roles-desk .tb td:first-child{padding-inline-start:14px}.roles-desk .pill{padding:3px 8px;font-size:11.5px}
+@media(max-width:900px){.set-wrap{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.set-body .ph-t{max-width:100%}.set-body .ph-t .sub{white-space:normal}.set-body>.set-foot{bottom:calc(56px + env(safe-area-inset-bottom))}}
 /* ---- settings hub: grouped cards with a tone per group ---- */
 .set-find{margin-bottom:16px}
 .set-hub2{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px;align-items:start}

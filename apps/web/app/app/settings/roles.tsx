@@ -14,7 +14,7 @@ export function Roles() {
       <PageHead title="Roles and access" sub="What each role can do. Pick a role when you add someone to your team." crumbs={[{ href: "/app/settings", label: "Settings" }]} />
       <Card>
         <div className="roles-desk">
-          <Tbl head={[{ label: "Area" }, ...ROLE_MATRIX_ROLES.map((r) => ({ label: ROLE_LABEL[r] }))]} min={820}>
+          <Tbl head={[{ label: "Area" }, ...ROLE_MATRIX_ROLES.map((r) => ({ label: ROLE_LABEL[r] }))]} min={700}>
             {ROLE_MATRIX.map((r) => (
               <tr key={r.area}><td className="b">{r.area}</td>{r.access.map((a, i) => <td key={i}><Chip tone={TONE[a]}>{a}</Chip></td>)}</tr>
             ))}
