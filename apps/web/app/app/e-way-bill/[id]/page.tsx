@@ -127,7 +127,7 @@ export default function EwayForm() {
             {d.history.map((h) => (
               <li key={h.id}>{day(h.at)} · {h.kind === "part_b"
                 ? <>Vehicle changed to <strong>{h.vehicleNo}</strong> ({EWAY_PARTB_REASONS[h.reason as 1] ?? "Others"}{h.remarks ? `, ${h.remarks}` : ""})</>
-                : <>Validity extended to <strong>{day(h.validTill)}</strong> from {h.fromPlace || "-"}, {h.distanceKm} km to go ({EWAY_EXTEND_REASONS[h.reason as 1] ?? "Others"}{h.remarks ? `, ${h.remarks}` : ""})</>}</li>
+                : <>Validity extended to <strong>{day(h.validTill)}</strong> from {h.fromPlace || "–"}, {h.distanceKm} km to go ({EWAY_EXTEND_REASONS[h.reason as 1] ?? "Others"}{h.remarks ? `, ${h.remarks}` : ""})</>}</li>
             ))}
           </ul>
         </Card>
@@ -173,7 +173,7 @@ function PinFix({ tid, href, onSaved }: { tid: string; href: string; onSaved: ()
 
 function Party({ title, p, href }: { title: string; p: EWayParty; href: string }) {
   return (
-    <div className="ewb-p"><span className="k">{title}</span><strong>{p.name || "-"}</strong><span>GSTIN: {p.gstin || "URP (unregistered)"}</span>
+    <div className="ewb-p"><span className="k">{title}</span><strong>{p.name || "–"}</strong><span>GSTIN: {p.gstin || "URP (unregistered)"}</span>
       <span>{line(p.address, p.place, p.pincode) || "No address"}</span><span>{p.state ? `${GST_STATES[p.state] ?? p.state} (${p.state})` : "State not set"}</span><Link href={href} aria-label={`Edit ${title.toLowerCase()}`}>Edit</Link></div>
   );
 }

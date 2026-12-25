@@ -71,8 +71,8 @@ function Faces({ tid, e, onClose }: { tid: string; e: TodayRow; onClose: () => v
   return (
     <Modal title={`${e.name}, today`} onClose={onClose} footer={<Btn onClick={onClose}>Close</Btn>}>
       <div className="photo-grid">
-        <figure>{e.inPhotoId ? <PunchImg tid={tid} id={e.inPhotoId} alt={`${e.name} punched in at ${e.inAt}`} /> : <div className="nophoto">No photo</div>}<figcaption>Punched in {e.inAt ?? "-"}</figcaption></figure>
-        {(e.outAt || e.outPhotoId) && <figure>{e.outPhotoId ? <PunchImg tid={tid} id={e.outPhotoId} alt={`${e.name} punched out at ${e.outAt}`} /> : <div className="nophoto">No photo</div>}<figcaption>Punched out {e.outAt ?? "-"}</figcaption></figure>}
+        <figure>{e.inPhotoId ? <PunchImg tid={tid} id={e.inPhotoId} alt={`${e.name} punched in at ${e.inAt}`} /> : <div className="nophoto">No photo</div>}<figcaption>Punched in {e.inAt ?? "–"}</figcaption></figure>
+        {(e.outAt || e.outPhotoId) && <figure>{e.outPhotoId ? <PunchImg tid={tid} id={e.outPhotoId} alt={`${e.name} punched out at ${e.outAt}`} /> : <div className="nophoto">No photo</div>}<figcaption>Punched out {e.outAt ?? "–"}</figcaption></figure>}
       </div>
     </Modal>
   );

@@ -77,7 +77,7 @@ export function QuickPay({ d, onClose, onDone, refund }: { d: SalesDoc; onClose:
             <div className="fld span2" role="radiogroup" aria-label="How"><span>How</span>
               <div className="qp-modes">{MODES.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={mode === k} className={mode === k ? "on" : ""} onClick={() => pickMode(k)}>{l}</button>)}</div></div>
             <Sel label={out ? "Paid from" : "Into"} value={accountId} onChange={(e) => setAccountId(e.target.value)}>{accounts.length === 0 && <option value="">No account</option>}{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
-            <Input label="Date" type="date" icon="calendar" max={ymd(new Date())} value={date} onChange={(e) => setDate(e.target.value || ymd(new Date()))} />
+            <Input label="Date" type="date" max={ymd(new Date())} value={date} onChange={(e) => setDate(e.target.value || ymd(new Date()))} />
             {mode !== "cash" && <Input label="Reference (UTR or cheque no)" value={reference} maxLength={60} onChange={(e) => setReference(e.target.value)} />}
           </div>
           {hasPaise && !back && <label className="chk"><input type="checkbox" checked={roundUp} onChange={(e) => setRoundUp(e.target.checked)} />Round off: take {rs(Math.ceil(typedAmt))} instead of {rs(typedAmt)}{roundUp && roundExtra > 0 ? ` (${rs(roundExtra)} extra is kept as advance)` : ""}</label>}

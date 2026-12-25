@@ -211,7 +211,7 @@ export default function CashBank() {
       {!accs && <Card title="Accounts"><ListSkel cols={4} rows={4} compact bare /></Card>}
       {accs && accs.length > 0 && (edit || s.can("payments", "delete")) && (
         <Card title="Manage accounts" action={<Btn kind="secondary" onClick={() => setShowArchived((v) => !v)}>{showArchived ? "Hide archived" : "Show archived"}</Btn>}>
-          <Tbl cards min={520} head={[{ label: "Account" }, { label: "Type" }, { label: "Balance", right: true }, { label: <span className="sr">Actions</span>, w: 56 }]}>
+          <Tbl cards compact={{ t: "Account", a: "Balance", s: "Type" }} min={520} head={[{ label: "Account" }, { label: "Type" }, { label: "Balance", right: true }, { label: <span className="sr">Actions</span>, w: 56 }]}>
             {sorted.map((a) => (
               <tr key={a.id}><td className="b">{name(a)}{a.id === defaultId ? " (on invoices)" : ""}</td><td>{a.kind === "cash" ? "Cash" : "Bank"}</td><td className="r">{rs(a.balance)}</td>
                 <td className="r"><RowMenu items={[...(edit ? [{ label: "Rename", onClick: () => setRename(a) }, { label: "Bank details", onClick: () => setBankOf(a) }, { label: "Archive", onClick: () => { if (window.confirm(`Archive ${a.name}? It holds ${rs(a.balance)}. It will stop showing in lists and dropdowns, and its history stays.`)) void parties.updateAccount(s.team.id, a.id, { archived: true }).then(load, (e) => setError(fail(e))); } }] : []), ...(s.can("payments", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop(a) }] : [])]} /></td></tr>

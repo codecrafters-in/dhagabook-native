@@ -30,7 +30,7 @@ function InvoicePicker({ taken, limit, onClose }: { taken: Set<string>; limit: n
       <Tbl cards min={560} head={[{ label: "Invoice" }, { label: "Date" }, { label: "Customer" }, { label: "Value", right: true }, { label: "" , w: 110 }]}>
         {!docs ? <SkelRows cols={5} /> : shown.length === 0 ? <tr><td colSpan={5}><Empty>Every invoice already has an e-way bill, or none is saved yet.</Empty></td></tr> : shown.slice(0, 60).map((d) => (
           <tr key={d.id}><td className="b">{d.number}</td><td>{d.date}</td><td>{d.partyName}</td>
-            <td className="r">{`₹${d.total.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`}{d.total > limit && <small className="sub" style={{ display: "block" }}>Needed</small>}</td>
+            <td className="r">{`₹${d.total.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(d.total) ? 0 : 2, maximumFractionDigits: 2 })}`}{d.total > limit && <small className="sub" style={{ display: "block" }}>Needed</small>}</td>
             <td className="r"><Btn kind="secondary" onClick={() => router.push(`/app/e-way-bill/new?doc=${d.id}`)}>Choose</Btn></td></tr>
         ))}
       </Tbl>
@@ -69,7 +69,7 @@ export function EWayList() {
                 <td><CheckRow id={r.id} sel={sel} toggle={toggle} /></td>
                 <td className="b"><Link href={`/app/e-way-bill/${r.id}`}>{r.billNo || "Not made yet"}</Link></td><td><Link href={`/app/invoices/${r.docId}`}>{r.invoice}</Link></td><td><Link href={`/app/parties/${r.partyId}`}>{r.party}</Link></td><td className="r">{`₹${r.total.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`}{r.total <= ewayLimit && r.status === "draft" && <small className="sub" style={{ display: "block" }}>Within ₹{ewayLimit.toLocaleString("en-IN")}: not required</small>}</td>
                 <td><Chip tone={TONE[st]}>{r.status === "active" && r.validTill?.startsWith(today) ? "Ends today" : st}</Chip></td>
-                <td>{stamp(r.validTill) || "-"}</td><td>{r.vehicleNo || "-"}</td>
+                <td>{stamp(r.validTill) || "–"}</td><td>{r.vehicleNo || "–"}</td>
                 <td className="r"><RowMenu items={[
                   { label: "Open", onClick: () => router.push(`/app/e-way-bill/${r.id}`) },
                   { label: "Print challan", onClick: () => router.push(`/app/e-way-bill/${r.id}/print`) },

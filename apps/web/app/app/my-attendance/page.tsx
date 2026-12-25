@@ -60,7 +60,7 @@ export default function MyAttendance() {
           </div>
           {view === "calendar" ? <Card><AttendanceCalendar month={month} rows={d.month.rows} /></Card> : d.month.rows.length === 0 ? <Card><Empty>Your days will show here after you punch in.</Empty></Card> : (
             <Tbl cards min={560} head={[{ label: "Date" }, { label: "Status" }, { label: "In" }, { label: "Out" }, { label: "Break", right: true }, { label: "Worked", right: true }]}>
-              {d.month.rows.map((r) => <tr key={r.date}><td className="b">{dmy(r.date)}</td><td>{MARK[r.mark]}</td><td>{r.inAt ?? "-"}</td><td>{r.outAt ?? "-"}</td><td className="r">{hrs(r.breakMin)}</td><td className="r">{hrs(r.workedMin)}</td></tr>)}
+              {d.month.rows.map((r) => <tr key={r.date}><td className="b">{dmy(r.date)}</td><td>{MARK[r.mark]}</td><td>{r.inAt ?? "–"}</td><td>{r.outAt ?? "–"}</td><td className="r">{hrs(r.breakMin)}</td><td className="r">{hrs(r.workedMin)}</td></tr>)}
             </Tbl>
           )}
         </>

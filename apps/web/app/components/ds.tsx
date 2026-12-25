@@ -250,6 +250,9 @@ export function Tbl({ head, children, min = 640, foot, cards, compact, sort, onS
   useEffect(() => {
     // Short cells (dates, numbers, status pills) never wrap onto two lines; long text such as names still can.
     ref.current?.querySelectorAll("tbody td").forEach((td) => { const el = td as HTMLElement; if ((td as HTMLTableCellElement).colSpan <= 1 && !el.querySelector("a:not(.num),button,input,select,textarea") && (el.textContent ?? "").trim().length <= 18) el.dataset.nw = "1"; else delete el.dataset.nw; });
+    // A cell with nothing in it shows a dash (see .tb td[data-blank]), so every empty value in the app looks the same.
+    const cols = [...(ref.current?.querySelectorAll("thead th") ?? [])].map((th) => (th.querySelector("input") || /^(Actions)?$/.test((th.textContent ?? "").trim()) ? "" : "1"));
+    ref.current?.querySelectorAll("tbody tr").forEach((tr) => [...tr.children].forEach((td, i) => { const el = td as HTMLElement; if (cols[i] && (td as HTMLTableCellElement).colSpan <= 1 && tr.children.length === cols.length && !el.firstElementChild && !(el.textContent ?? "").trim()) el.dataset.blank = "1"; else delete el.dataset.blank; }));
     if (!cards || !ref.current) return;
     const names = [...ref.current.querySelectorAll("thead th")].map((th) => (th.textContent ?? "").replace(/\s*[▲▼]$/, "").trim());
     const slot = (n: string) => (compact ? (Object.entries(compact).find(([, v]) => v && new RegExp(`^(${v})$`, "i").test(n))?.[0] ?? "x") : undefined);
@@ -258,6 +261,8 @@ export function Tbl({ head, children, min = 640, foot, cards, compact, sort, onS
       if (el.dataset.label !== names[i] && names[i] && (td as HTMLTableCellElement).colSpan <= 1) el.dataset.label = names[i]!;
       if (compact && names[i] && (td as HTMLTableCellElement).colSpan <= 1 && !el.matches(".act,.chkc,.ck") && !el.querySelector("[aria-label='Row actions'],input[type=checkbox]")) { const sl = slot(names[i]!); const keep = sl === "x" && el.querySelector("button,a,input,select"); const v = keep ? "e" : sl; if (v && el.dataset.slot !== v) el.dataset.slot = v; }
     }));
+    // On a phone the total row is a card too: each figure carries its column name.
+    ref.current.querySelectorAll("tfoot tr").forEach((tr) => { let col = 0; [...tr.children].forEach((td) => { const el = td as HTMLTableCellElement; if (col > 0 && names[col] && el.colSpan <= 1) el.dataset.label = names[col]!; col += el.colSpan; }); });
   });
   return (
     <div className={cards ? "tw cards" : "tw"} tabIndex={0}>
@@ -285,8 +290,8 @@ export const Swatch = ({ hex, size = 36 }: { hex: string; size?: number }) => <s
  * (A table scrolls sideways, which clips anything hanging below its last row.)
  */
 export function menuPlace(btn: HTMLElement, items: number): CSSProperties {
-  const r = btn.getBoundingClientRect(), need = items * 40 + 24;
-  const up = window.innerHeight - r.bottom < need && r.top > need;
+  const r = btn.getBoundingClientRect(), need = items * 46 + 28;
+  const up = window.innerHeight - r.bottom < need && r.top > window.innerHeight - r.bottom;
   return { position: "fixed", insetInlineEnd: "auto", insetInlineStart: "auto", left: "auto", right: Math.max(8, window.innerWidth - r.right), ...(up ? { top: "auto", bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4, bottom: "auto" }), maxHeight: Math.max(160, (up ? r.top : window.innerHeight - r.bottom) - 16), overflowY: "auto" };
 }
 
@@ -307,6 +312,7 @@ export function usePop() {
     if (!open) return;
     const el = ref.current?.querySelector<HTMLElement>(".pop"), host = ref.current;
     if (!el || !host) return;
+    if (getComputedStyle(el).position === "fixed") return; // already placed by menuPlace; moving it again threw it off the screen
     el.classList.remove("pop-up"); el.style.maxHeight = "";
     const r = el.getBoundingClientRect();
     if (r.bottom <= window.innerHeight - 8) return;

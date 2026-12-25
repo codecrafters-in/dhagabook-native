@@ -24,7 +24,7 @@ export default function ChallanView() {
           <thead><tr><th style={{ textAlign: "left" }}>Item</th><th style={{ textAlign: "right" }}>Quantity</th><th style={{ textAlign: "left" }}>Thaan numbers</th></tr></thead>
           <tbody>{c.lines.map((l) => <tr key={l.id}><td>{l.label}</td><td style={{ textAlign: "right" }}>{l.qty} {l.unit}</td><td>{l.pieces}</td></tr>)}</tbody>
         </table>
-        <p>Transporter: {c.transporterName ?? "-"} · LR no: {c.lrNo || "-"} · Vehicle: {c.vehicleNo || "-"}</p>
+        <p>Transporter: {c.transporterName ?? "–"} · LR no: {c.lrNo || "–"} · Vehicle: {c.vehicleNo || "–"}</p>
         {c.note && <p>{c.note}</p>}
         <p className="muted">Goods are not sold by this challan. It does not change stock or accounts.</p>
       </Card>

@@ -28,7 +28,7 @@ export default function WorkCenters() {
         </Card>
       ) : (
         <Card>
-          <Tbl cards min={460} head={[{ label: "Work center" }, { label: "People" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
+          <Tbl cards compact={{ t: "Work center", a: "Status", v: "People" }} min={460} head={[{ label: "Work center" }, { label: "People" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
             {rows.map((r) => (
               <tr key={r.id}><td className="b">{r.name}{r.note && <span className="sub" style={{ display: "block" }}>{r.note}</span>}</td><td>{r.staff.length ? r.staff.map((p) => p.name).join(", ") : <span className="sub">Nobody yet</span>}{r.staff.some((p) => !p.hasPin) && <span className="sub late" style={{ display: "block" }}>No PIN: {r.staff.filter((p) => !p.hasPin).map((p) => p.name).join(", ")}</span>}{manage && !r.archived && <button type="button" className="lnk" style={{ display: "block", marginTop: 4 }} onClick={() => setPeople(r)}>{r.staff.length ? "Change people and PINs" : "Add people"}</button>}</td><td>{r.archived ? <Chip tone="grey">Not used</Chip> : <Chip tone="green">In use</Chip>}</td>
                 <td className="r">{can && <RowMenu items={[{ label: "Rename", onClick: () => setEdit(r) }, { label: r.archived ? "Use again" : "Stop using", onClick: () => archive(r) }]} />}</td></tr>

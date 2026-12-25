@@ -99,5 +99,5 @@ export const PayChip = ({ d }: { d: { paid: number; outstanding: number; chDue?:
 export const EinvChip = ({ s }: { s: string }) => s === "done" ? <span className="pill green">IRN done</span> : s === "pending" ? <span className="pill yellow">e-invoice pending</span> : <span className="pill grey">Not needed</span>;
 
 /** ₹1,26,500 (whole rupees drop the decimals, as in the design's lists) and ₹17,760.00 (always two decimals, as in the forms). */
-export const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+export const rs = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 export const rs2 = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

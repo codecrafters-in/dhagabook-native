@@ -47,7 +47,7 @@ export function PoPaper({ po, co, vendor }: { po: PurchaseOrder; co: Company | n
         <div><span className="k">DELIVER TO</span><strong>{name}</strong><span>{cAddr}</span>{co?.gstin && <span>GSTIN {co.gstin}</span>}</div>
       </div>
       <div className="tw" tabIndex={0}>
-        <table className="tb po-tb" style={{ minWidth: 640 }}>
+        <table className="tb po-tb" style={{ minWidth: 520 }}>
           <thead><tr><th className="n">#</th><th>Item</th><th>HSN</th><th className="r">Qty{u}</th>{showRecv && <th className="r">Received{u}</th>}<th className="r">Rate</th><th className="r">GST</th><th className="r">Amount</th></tr></thead>
           <tbody>{po.lines.map((l, i) => <tr key={l.id}><td className="n">{i + 1}</td><td>{l.label}</td><td>{l.hsn}</td><td className="r">{l.qty}</td>{showRecv && <td className="r">{l.receivedQty}</td>}<td className="r">{n2(l.rate)}</td><td className="r">{l.taxPct}%</td><td className="r">{n2(l.taxable)}</td></tr>)}</tbody>
           <tfoot><tr><td /><td colSpan={2}><strong>Total quantity</strong></td><td className="r"><strong>{qtyTotal}</strong></td>{showRecv && <td />}<td colSpan={3} /></tr></tfoot>
@@ -63,7 +63,7 @@ export function PoPaper({ po, co, vendor }: { po: PurchaseOrder; co: Company | n
           {inter
             ? <div className="tr"><span>IGST{rates.length === 1 ? ` ${rates[0]}%` : ""}</span><span>{n2(po.tax)}</span></div>
             : <><div className="tr"><span>CGST{rates.length === 1 ? ` ${(rates[0] ?? 0) / 2}%` : ""}</span><span>{n2(po.tax / 2)}</span></div><div className="tr"><span>SGST{rates.length === 1 ? ` ${(rates[0] ?? 0) / 2}%` : ""}</span><span>{n2(po.tax - po.tax / 2)}</span></div></>}
-          {roundOff !== 0 && <div className="tr"><span>Round off</span><span>{roundOff > 0 ? "+" : "-"}{n2(Math.abs(roundOff))}</span></div>}
+          {roundOff !== 0 && <div className="tr"><span>Round off</span><span>{roundOff > 0 ? "+" : "–"}{n2(Math.abs(roundOff))}</span></div>}
           <div className="grand"><strong>Total</strong><strong data-testid="total">{rupee(po.total)}</strong></div>
         </div>
       </div>

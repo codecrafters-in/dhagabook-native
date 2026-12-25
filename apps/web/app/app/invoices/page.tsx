@@ -36,7 +36,7 @@ export default function Invoices() {
         <td>{d.status === "draft" || d.status === "cancelled" ? null : <EinvChip s={d.einv} />}</td>
         <td>{d.status !== "confirmed" ? null : ew[d.number]
           ? <Link href={`/app/e-way-bill/${ew[d.number]!.id}`} className={`pill ${ew[d.number]!.status === "cancelled" ? "grey" : ew[d.number]!.status === "draft" ? "yellow" : "green"}`}>{ew[d.number]!.status === "cancelled" ? "Cancelled" : ew[d.number]!.status === "draft" ? "Pending" : ew[d.number]!.billNo || "Made"}</Link>
-          : d.total > ewayLimit ? <Link href={`/app/e-way-bill/new?doc=${d.id}`} className="pill yellow">Needed</Link> : <span className="muted">-</span>}</td>
+          : d.total > ewayLimit ? <Link href={`/app/e-way-bill/new?doc=${d.id}`} className="pill yellow">Needed</Link> : <span className="muted">–</span>}</td>
       </>),
     kpis: (
       <div className="kpis">

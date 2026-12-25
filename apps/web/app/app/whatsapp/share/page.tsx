@@ -51,7 +51,7 @@ function Share() {
 
   return (
     <>
-      <PageHead title="Share designs" sub="Send photos with price, or a catalogue PDF, to a customer" more={[{ label: "Chats", href: "/app/whatsapp/chats", keep: true }]} />
+      <PageHead title="Send designs" sub="Send photos with price, or a catalogue PDF, to a customer" more={[{ label: "Chats", href: "/app/whatsapp/chats", keep: true }]} />
       <div className="wa-share">
         <Card title="1. Pick designs">
           <div className="wa-sbar"><input className="ch-search" type="search" placeholder="Search design number or name" aria-label="Search designs" value={q} onChange={(e) => setQ(e.target.value)} /><span className="hint" aria-live="polite">{pick.length} of {MAX} picked</span></div>

@@ -10,7 +10,7 @@ import { RSheet } from "../../../components/rsheet";
 import { useSession } from "../../session";
 import { isoLocal } from "../../../lib/dates";
 
-const dash = (n: number) => (n ? rupee(n) : "-");
+const dash = (n: number) => (n ? rupee(n) : "–");
 const b030 = (r: AgeingRow) => r.notDue + r.d1_30;
 const iso = (d: Date) => isoLocal(d);
 

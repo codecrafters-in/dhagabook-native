@@ -5,7 +5,7 @@ import type { AccountBalance } from "@dhagabook/shared";
 import { Attachments } from "../../../components/attachments";
 import { PunchImg } from "../../../components/punch-photo";
 import { payments } from "../../../lib/api";
-import { Btn, Card, Empty, Input, Kpi, ListSkel, PageHead, Sel, Tbl, ListToolbar } from "../../../components/ds";
+import { Btn, Card, Empty, Input, Kpi, ListSkel, PageHead, Sel, Tbl } from "../../../components/ds";
 import { hr } from "../../../lib/ext-api";
 import { useSession } from "../../session";
 import { AttendanceCalendar } from "../../_ext/calendar";
@@ -102,17 +102,16 @@ export default function EmployeeDetail() {
   const remove = async () => { setErr(undefined); try { await hr.removeLogin(s.team.id, id); await reload(); } catch (e) { setErr(errMsg(e)); } };
   return (
     <>
-      <PageHead title={d?.employee.name ?? "Employee"} sub={`Attendance for ${monthName(month)}`} more={[{ label: "Edit details", href: `/app/employees/${id}/edit`, keep: true, hidden: !s.can("hr", "edit") }, { label: "All employees", href: "/app/employees" }]} />
-      <ListToolbar><MonthPick value={month} onChange={setMonth} /></ListToolbar>
+      <PageHead title={d?.employee.name ?? "Employee"} sub={`Attendance for ${monthName(month)}`} more={[{ label: "Edit details", href: `/app/employees/${id}/edit`, keep: true, hidden: !s.can("hr", "edit") }, { label: "All employees", href: "/app/employees" }]}><MonthPick value={month} onChange={setMonth} /></PageHead>
       <Err>{error ?? err}</Err>
       {d && (
         <>
           {prof && <Card title="Profile and salary">
             <div className="sl-rows">
-              <div className="tr"><span>Role</span><strong>{prof.role || "-"}</strong></div>
-              <div className="tr"><span>Place</span><strong>{prof.place || "-"}</strong></div>
-              <div className="tr"><span>Phone</span><strong>{prof.phone || "-"}</strong></div>
-              <div className="tr"><span>Joined</span><strong>{prof.joinedOn ? dmy(prof.joinedOn) : "-"}</strong></div>
+              <div className="tr"><span>Role</span><strong>{prof.role || "–"}</strong></div>
+              <div className="tr"><span>Place</span><strong>{prof.place || "–"}</strong></div>
+              <div className="tr"><span>Phone</span><strong>{prof.phone || "–"}</strong></div>
+              <div className="tr"><span>Joined</span><strong>{prof.joinedOn ? dmy(prof.joinedOn) : "–"}</strong></div>
               <div className="tr"><span>Basic salary (per month)</span><strong>{rs(prof.basic)}</strong></div>
               <div className="tr"><span>Advance to be cut</span><strong>{rs(prof.advance)}</strong></div>
               <div className="tr"><span>Daily hours</span><strong>{prof.shiftHours} h, break {prof.breakMin} min</strong></div>
@@ -139,7 +138,7 @@ export default function EmployeeDetail() {
           </div>
           {view === "calendar" ? <Card><AttendanceCalendar month={month} rows={d.rows} onDay={setPhotoDay} /></Card> : d.rows.length === 0 ? <Card><Empty>No attendance for this month yet.</Empty></Card> : (
             <Tbl cards min={560} head={[{ label: "Date" }, { label: "Status" }, { label: "In" }, { label: "Out" }, { label: "Break", right: true }, { label: "Worked", right: true }, { label: "Selfies" }]}>
-              {d.rows.map((r) => <tr key={r.date}><td className="b">{dmy(r.date)}</td><td>{MARK[r.mark]}</td><td>{r.inAt ?? "-"}</td><td>{r.outAt ?? "-"}</td><td className="r">{r.inAt ? hrs(r.breakMin) : "-"}</td><td className="r">{r.inAt ? hrs(r.workedMin) : "-"}</td><td>{r.inAt ? <button type="button" className="xt-act" onClick={() => setPhotoDay(r.date)}>View</button> : null}</td></tr>)}
+              {d.rows.map((r) => <tr key={r.date}><td className="b">{dmy(r.date)}</td><td>{MARK[r.mark]}</td><td>{r.inAt ?? "–"}</td><td>{r.outAt ?? "–"}</td><td className="r">{r.inAt ? hrs(r.breakMin) : "–"}</td><td className="r">{r.inAt ? hrs(r.workedMin) : "–"}</td><td>{r.inAt ? <button type="button" className="xt-act" onClick={() => setPhotoDay(r.date)}>View</button> : null}</td></tr>)}
             </Tbl>
           )}
         </>

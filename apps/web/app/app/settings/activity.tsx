@@ -29,7 +29,7 @@ export function Activity() {
         </div>
         {rows === null ? <ListSkel cols={[16,16,44,20]} /> : rows.length === 0 ? <Empty>Nothing logged for these filters.</Empty> : (
           <Tbl head={[{ label: "When" }, { label: "Who" }, { label: "What" }, { label: "Where" }]} min={640}>
-            {rows.map((r) => <tr key={r.id}><td>{when(r.at)}</td><td>{r.who ?? "-"}</td><td>{r.action}</td><td>{r.entity}{r.detail ? <small className="sub" style={{ display: "block" }}>{r.detail}</small> : null}</td></tr>)}
+            {rows.map((r) => <tr key={r.id}><td>{when(r.at)}</td><td>{r.who ?? "–"}</td><td>{r.action}</td><td>{r.entity}{r.detail ? <small className="sub" style={{ display: "block" }}>{r.detail}</small> : null}</td></tr>)}
           </Tbl>)}
       </Card>
     </>

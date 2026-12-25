@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { CategoryRow, MasterItem, OptionGroup } from "@dhagabook/shared";
 import { ApiError, catalog, settings } from "../../lib/api";
 import { Btn, Card, Empty, Ico, Input, PageHead, Sel, Swatch, SkelBlock } from "../../components/ds";
+import { RowMenu } from "../_ext/ui";
 import { Modal } from "../../components/catalog-ui";
 import { ErrorText, Notice } from "../../components/ui";
 import { useSession } from "../session";
@@ -44,12 +45,13 @@ export default function Categories() {
   const row = (c: CategoryRow, depth: number): React.ReactNode => (
     <div key={c.id} style={{ display: "contents" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-        <Link className="crow" href={`/app/products?category=${c.id}`} style={{ paddingInlineStart: 12 + depth * 20, flex: 1 }}><span>{c.name}</span><span className="muted">{c.products}</span></Link>
-        {canEdit && <>
-          <button type="button" className="lnk" aria-label={`Rename ${c.name}`} onClick={() => { const n = window.prompt("New name for this category", c.name)?.trim(); if (n && n !== c.name) void guard(() => catalog.updateCategory(tid, c.id, { name: n })); }}>Rename</button>
-          <button type="button" className="lnk" aria-label={`GST and HSN for ${c.name}`} onClick={() => setDefFor(c)}>GST and HSN</button>
-          <button type="button" className="lnk" aria-label={`Remove ${c.name}`} title={c.products > 0 || kids(c.id).length > 0 ? "Move its products to another category first" : undefined} disabled={c.products > 0 || kids(c.id).length > 0}
-            onClick={() => { if (window.confirm(`Remove the category ${c.name}?`)) void guard(() => catalog.updateCategory(tid, c.id, { archived: true })); }}>Remove</button></>}
+        <Link className="crow" href={`/app/products?category=${c.id}`} style={{ paddingInlineStart: 12 + depth * 20, flex: 1, minWidth: 0 }}><span>{c.name}</span><span className="muted">{c.products}</span></Link>
+        {canEdit && <RowMenu items={[
+          { label: "Rename", onClick: () => { const n = window.prompt("New name for this category", c.name)?.trim(); if (n && n !== c.name) void guard(() => catalog.updateCategory(tid, c.id, { name: n })); } },
+          { label: "GST and HSN", onClick: () => setDefFor(c) },
+          { label: "Remove", danger: true, onClick: () => {
+            if (c.products > 0 || kids(c.id).length > 0) { setDone(undefined); setError(kids(c.id).length > 0 ? `${c.name} has categories inside it. Remove those first.` : `${c.name} has ${c.products} product${c.products === 1 ? "" : "s"}. Move them to another category first.`); window.scrollTo({ top: 0 }); return; }
+            if (window.confirm(`Remove the category ${c.name}?`)) void guard(() => catalog.updateCategory(tid, c.id, { archived: true })); } }]} />}
       </div>
       {kids(c.id).map((k) => row(k, depth + 1))}
     </div>

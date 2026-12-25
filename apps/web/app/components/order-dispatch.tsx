@@ -25,7 +25,7 @@ export function OrderDispatch({ d, godownId, onDone }: { d: SalesDoc; godownId: 
         {d.lines.map((l) => (
           <div className="tr" key={l.id} style={{ gap: 8, alignItems: "center" }}>
             <span style={{ flex: 1 }}>{l.name} {[l.colour, l.size].filter(Boolean).join(" ")}<small className="muted" style={{ display: "block" }}>Ordered {l.qty} · Invoiced {l.dispatchedQty ?? 0} · {pend(l) === 0 ? "Done" : (l.availableQty ?? 0) >= pend(l) ? "Ready now" : `Short: ${Math.max(0, l.availableQty ?? 0)} free`}</small></span>
-            {pend(l) > 0 && <input aria-label={`Send now: ${l.name}`} type="number" min={0} max={pend(l)} step="any" style={{ width: 90 }} value={val(l)} onChange={(e) => setPick({ ...pick, [l.id]: e.target.value })} />}
+            {pend(l) > 0 && <input aria-label={`Send now: ${l.name}`} type="number" min={0} max={pend(l)} step="any" className="numbox" value={val(l)} onChange={(e) => setPick({ ...pick, [l.id]: e.target.value })} />}
           </div>
         ))}
       </div>

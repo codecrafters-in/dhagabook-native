@@ -372,7 +372,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   );
 
   const godownSel = godowns.length > 1 && <Sel label={isBill ? "Godown" : "Goods leave from"} value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>;
-  const dateFld = <Input label={isBill ? "Bill date" : "Date"} type="date" icon="calendar" value={date} onChange={(e) => { setDate(e.target.value || today); }} />;
+  const dateFld = <Input label={isBill ? "Bill date" : "Date"} type="date" value={date} onChange={(e) => { setDate(e.target.value || today); }} />;
   const accountCard = ctx && (
     <Card title={`${ctx.name} account`}>
       <div className="sl-rows">
@@ -401,7 +401,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
               {dateFld}
               <div className={`sl-extra${more ? " open" : ""}`}>
               {isBill ? <>
-                <Input label="Due date" type="date" icon="calendar" value={dueDate} hint={Number(terms) > 0 ? `Vendor terms: ${terms} days` : "Vendor terms: due on the bill date"} onChange={(e) => setDueDate(e.target.value)} />
+                <Input label="Due date" type="date" value={dueDate} hint={Number(terms) > 0 ? `Vendor terms: ${terms} days` : "Vendor terms: due on the bill date"} onChange={(e) => setDueDate(e.target.value)} />
                 {godownSel || <Input label="Godown" readOnly value={godowns[0]?.name ?? ""} />}
                 <Sel label="Purchase order" value={poId} onChange={(e) => void pickPo(e.target.value)} hint={party && pos.length === 0 ? "No open orders for this vendor" : undefined}>
                   <option value="">None</option>{pos.map((o) => <option key={o.id} value={o.id}>{o.number}</option>)}
@@ -411,7 +411,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
                 </Sel>
                 {agentId && <Input label="Commission %" type="number" inputMode="decimal" min={0} max={100} step="any" value={agentPct ?? ""} hint="From the agent. Change it for this bill only." onChange={(e) => setAgentPct(e.target.value === "" ? 0 : Math.min(100, Math.max(0, Number(e.target.value) || 0)))} />}
                 {archivedAgent && !agentId && <p className="err" role="status" style={{ gridColumn: "1 / -1", margin: 0 }}>{archivedAgent} was this customer&apos;s agent but is archived, so this sale is Direct (no commission). Pick another agent above if someone should earn on it.</p>}
-                {kind === "quotation" && <Input label="Valid till" type="date" icon="calendar" value={validTill} onChange={(e) => setValidTill(e.target.value)} />}
+                {kind === "quotation" && <Input label="Valid till" type="date" value={validTill} onChange={(e) => setValidTill(e.target.value)} />}
                 <Sel label="Payment terms" value={terms} onChange={(e) => setTerms(e.target.value)} hint={kind === "quotation" ? "Carried to the order and invoice" : `Due on ${fmtDay(due, true)}`}>
                   {[...termList.map((x) => ({ k: x.id, v: x.days, n: x.name })), ...(termList.some((x) => x.days === termsDays) ? [] : [{ k: "cur", v: termsDays, n: termsDays === 0 ? "Immediate" : `Net ${termsDays}` }])].map((x) => <option key={x.k} value={x.v}>{x.n}</option>)}
                 </Sel>

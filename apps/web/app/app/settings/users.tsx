@@ -50,7 +50,7 @@ export function Users() {
           {(list ?? []).map((u) => (
             <tr key={`${u.kind}${u.id}`}>
               <td className="b">{u.name}{u.id === s.userId ? " (you)" : ""}<div className="sub" style={{ fontWeight: 400 }}>{u.email}</div></td>
-              <td>{u.phone || "-"}</td><td>{isOwner && u.kind === "member" && u.role !== "owner" && u.id !== s.userId ? (
+              <td>{u.phone || "–"}</td><td>{isOwner && u.kind === "member" && u.role !== "owner" && u.id !== s.userId ? (
                 <span className="flex">
                   <select aria-label={`Role of ${u.name}`} value={u.role} onChange={(e) => void act(() => teams.updateMember(s.team.id, u.id, { role: e.target.value }))}>{ROLES.filter((x) => x !== "owner").map((x) => <option key={x} value={x}>{ROLE_LABEL[x]}</option>)}</select>
                   {s.team.ch && mem(u.id) && <>

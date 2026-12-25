@@ -39,7 +39,7 @@ export function OpeningBills({ tid, party, canEdit, canDelete, onChanged }: { ti
       {party.openings.length === 0 ? <Empty>No old bills.</Empty> : (
         <Tbl cards min={520} head={[{ label: "Bill" }, { label: "Date" }, { label: "Due" }, { label: "Amount", right: true }, { label: "Paid", right: true }, { label: <span className="sr">Actions</span>, w: 80 }]}>
           {party.openings.map((o) => (
-            <tr key={o.id}><td className="b">{o.ref || "Opening balance"}{o.type === "payable" ? " (you owe)" : ""}</td><td>{day(o.billDate)}</td><td>{o.dueDate ? day(o.dueDate) : "-"}</td><td className="r">{rs(o.amount)}</td><td className="r">{rs(o.settled ?? 0)}</td>
+            <tr key={o.id}><td className="b">{o.ref || "Opening balance"}{o.type === "payable" ? " (you owe)" : ""}</td><td>{day(o.billDate)}</td><td>{o.dueDate ? day(o.dueDate) : "–"}</td><td className="r">{rs(o.amount)}</td><td className="r">{rs(o.settled ?? 0)}</td>
               <td className="r">{canDelete && !(o.settled && o.settled > 0) && <Btn kind="secondary" onClick={() => { if (window.confirm("Remove this old bill?")) void parties.removeOpening(tid, o.id).then(onChanged, (e) => setErr(e instanceof ApiError ? e.message : "Could not remove.")); }}>Remove</Btn>}</td></tr>
           ))}
         </Tbl>

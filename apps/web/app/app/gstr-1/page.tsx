@@ -44,8 +44,8 @@ export default function Gstr1() {
             <Btn kind="secondary" icon="download" onClick={csv} disabled={!g}>This section (CSV)</Btn>
             <Btn kind="secondary" icon="print" onClick={() => { setSheet(true); setTimeout(() => { window.print(); setSheet(false); }, 150); }} disabled={!g}>Print filing sheet</Btn>
           </div></details>
-        <span className="hint" style={{ flexBasis: "100%" }}>Filing from here needs a GST provider connection, which is not set up. Download the JSON and upload it on the GST portal.</span>
       </PageHead>
+      <p className="hint" style={{ margin: 0 }}>Filing from here needs a GST provider connection, which is not set up. Download the JSON and upload it on the GST portal.</p>
       <Err>{error ?? err}</Err>
       <div className="kpis fs-hide">
         <Kpi tone="green" label="Invoices, before credit notes" value={rs(g?.taxable ?? 0)} note={`${g?.invoiceCount ?? 0} invoices · after credit notes ${rs(r2((g?.taxable ?? 0) - (g?.creditNotes ?? []).reduce((a, n) => a + n.taxable, 0)))} (same as GSTR-3B)`} testId="g1-taxable" />
@@ -75,7 +75,7 @@ export default function Gstr1() {
       {g && tab === "adv" && ((g.advances ?? []).length === 0 ? <Card><Empty>No advances this month: every receipt was set against an invoice.</Empty></Card> : <Card title="Advances received, not yet set against an invoice" sub="Report these in Table 11 for services; for goods tax is due when the invoice is made."><Tbl cards min={480} head={[{ label: "Receipt" }, { label: "Date" }, { label: "Customer" }, { label: "Amount not set against a bill", right: true }]}>
         {(g.advances ?? []).map((a) => <tr key={a.number}><td className="b">{a.number}</td><td>{dmy(a.date)}</td><td>{a.party}</td><td className="r">{rs(a.amount)}</td></tr>)}</Tbl></Card>)}
       {g && tab === "docs" && <Tbl min={560} head={[{ label: "Document type" }, { label: "From" }, { label: "To" }, { label: "Total", right: true }, { label: "Cancelled", right: true }]}>
-        {g.documents.map((d) => <tr key={d.type + d.series}><td className="b">{d.type}</td><td>{d.from || "-"}</td><td>{d.to || "-"}</td><td className="r">{d.total}</td><td className="r">{d.cancelled}</td></tr>)}</Tbl>}
+        {g.documents.map((d) => <tr key={d.type + d.series}><td className="b">{d.type}</td><td>{d.from || "–"}</td><td>{d.to || "–"}</td><td className="r">{d.total}</td><td className="r">{d.cancelled}</td></tr>)}</Tbl>}
       </div>
       {g && sheet && (
         <div className="fs-only">
@@ -95,7 +95,7 @@ export default function Gstr1() {
             <tbody>{g.hsn.map((h) => <tr key={h.hsn + h.rate + h.uqc}><td>{h.hsn || "Missing"}</td><td>{h.description}</td><td>{h.uqc}</td><td className="r">{h.qty}</td><td className="r">{h.rate}%</td><td className="r">{rs(h.taxable)}</td><td className="r">{rs(h.igst)}</td><td className="r">{rs(h.cgst)}</td><td className="r">{rs(h.sgst)}</td></tr>)}</tbody></table>
           <h3>13. Documents issued</h3>
           <table className="tb"><thead><tr><th>Type</th><th>From</th><th>To</th><th className="r">Total</th><th className="r">Cancelled</th></tr></thead>
-            <tbody>{g.documents.map((d) => <tr key={d.type + d.series}><td>{d.type}</td><td>{d.from || "-"}</td><td>{d.to || "-"}</td><td className="r">{d.total}</td><td className="r">{d.cancelled}</td></tr>)}</tbody></table>
+            <tbody>{g.documents.map((d) => <tr key={d.type + d.series}><td>{d.type}</td><td>{d.from || "–"}</td><td>{d.to || "–"}</td><td className="r">{d.total}</td><td className="r">{d.cancelled}</td></tr>)}</tbody></table>
         </div>
       )}
     </>

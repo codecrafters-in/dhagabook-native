@@ -148,7 +148,7 @@ function PaymentDues({ all, reload }: { all: FollowupRow[]; reload: () => Promis
               <td><input type="checkbox" aria-label={`Select ${r.name}`} disabled={!phones[r.partyId]} checked={picked.has(r.partyId)} onChange={(e) => setPicked((o) => { const n = new Set(o); if (e.target.checked) n.add(r.partyId); else n.delete(r.partyId); return n; })} /></td>
               <td className="b"><Link href={`/app/parties/${r.partyId}`}>{r.name}</Link><small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>{phones[r.partyId] || "No phone saved"}</small></td>
               <td className="r">{rs(r.over)}</td><td>{oldest(r)}</td>
-              <td><Chip tone={TONE[r.lv]}>{LEVELS[r.lv]![0]}, {LEVELS[r.lv]![1]}</Chip></td>
+              <td><Chip tone={TONE[r.lv]}>{r.lv}. {LEVELS[r.lv]![1]}</Chip></td>
               <td>{r.last ? `${dm(r.last.dueAt.slice(0, 10))}: ${r.last.about}` : "Not contacted"}</td>
               <td>{r.open ? <Chip tone="green">Promised {dm(r.open.dueAt.slice(0, 10))}</Chip> : r.said ? <Chip tone="green">Promised, no date</Chip> : r.broken ? <Chip tone="red">Promise broken ({dm(r.broken)})</Chip> : <Chip tone="yellow">Needs action</Chip>}</td>
               <td className="r fu-acts">

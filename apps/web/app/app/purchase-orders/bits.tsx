@@ -93,4 +93,4 @@ export function Combo<T extends { key: string }>({ label, value, onQuery, result
 }
 
 /** ₹1,41,600 (Indian grouping, paise only when present), as in the design. */
-export const rupee = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+export const rupee = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;

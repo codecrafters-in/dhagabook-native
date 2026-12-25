@@ -69,7 +69,7 @@ export default function Ledger() {
             <Btn type="submit" disabled={!(Number(gf.amount) > 0)}>Record payment</Btn>
           </form>
           {gerr && <p className="err" role="alert">{gerr}</p>}
-          {gp.length > 0 && <Tbl head={[{ label: "Date" }, { label: "Challan" }, { label: "Amount", right: true }, { label: "" }]} min={420}>{gp.map((x) => <tr key={x.id}><td>{x.date}</td><td>{x.challan || "-"}</td><td className="r">{rupee(x.amount)}</td><td className="r">{s.can("payments", "delete") && <Btn kind="ghost" className="sm" onClick={() => void reports.removeGstPayment(s.team.id, x.id).then((l) => { setGp(l); reloadGst(); }, () => undefined)}>Remove</Btn>}</td></tr>)}</Tbl>}
+          {gp.length > 0 && <Tbl head={[{ label: "Date" }, { label: "Challan" }, { label: "Amount", right: true }, { label: "" }]} min={420}>{gp.map((x) => <tr key={x.id}><td>{x.date}</td><td>{x.challan || "–"}</td><td className="r">{rupee(x.amount)}</td><td className="r">{s.can("payments", "delete") && <Btn kind="ghost" className="sm" onClick={() => void reports.removeGstPayment(s.team.id, x.id).then((l) => { setGp(l); reloadGst(); }, () => undefined)}>Remove</Btn>}</td></tr>)}</Tbl>}
         </Card>)}
       {grp && grp.rows.length > 0 && (
         <RSheet company={s.team.name} title={`Ledger: ${title}`} period={`As on ${longDate(isoLocal(new Date()))}${s.team.ch ? ` · Book: ${book === "both" ? "GST and CH" : book.toUpperCase()}` : ""} · Account total ${tot ? rupee(sel === "gst" ? tot.gstMonthPayable : (tot[ACC.find((a) => a.id === sel)!.key] as number)) : ""}`}

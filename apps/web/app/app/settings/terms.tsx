@@ -5,7 +5,7 @@ import { Btn, Card, Input, PageHead, Tbl, SkelRows } from "../../components/ds";
 import { Modal, useMasters, RenameBtn } from "./ui";
 
 const due = (t: MasterItem) => (t.onAgent ? "When agent collects" : Number(t.days) === 0 ? "Same day" : `${t.days} days after invoice`);
-const early = (t: MasterItem) => (Number(t.earlyDiscountPct) > 0 ? `${t.earlyDiscountPct}% if paid in ${t.earlyDiscountDays} days` : "-");
+const early = (t: MasterItem) => (Number(t.earlyDiscountPct) > 0 ? `${t.earlyDiscountPct}% if paid in ${t.earlyDiscountDays} days` : "–");
 const empty = { name: "", days: "0", pct: "", pctDays: "" };
 
 export function Terms() {

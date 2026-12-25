@@ -79,7 +79,7 @@ function Chat({ peer, tid }: { peer: string; tid: string }) {
         <b>{t.partyName ?? `+${t.peer}`}</b>
         <small className="muted"> +{t.peer}</small>
         {t.partyId && <Link href={`/app/parties/${t.partyId}`} className="ch-link">Open customer</Link>}
-        <Link href={`/app/whatsapp/share?peer=${t.peer}`} className="ch-link">Share designs</Link>
+        <Link href={`/app/whatsapp/share?peer=${t.peer}`} className="ch-link">Send designs</Link>
         {t.optedOut && <Chip tone="grey">Opted out</Chip>}
       </header>
       <div className="ch-msgs" role="log" aria-label="Messages">

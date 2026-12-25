@@ -51,7 +51,7 @@ function Inner() {
               <Tbl min={900} head={[{ label: "Date" }, { label: "Number" }, { label: side === "sales" ? "Customer" : "Vendor" }, { label: "GSTIN" }, { label: "Place" }, { label: "Taxable", right: true }, { label: "CGST", right: true }, { label: "SGST", right: true }, { label: "IGST", right: true }, { label: "Total", right: true }]}
                 foot={<tfoot><tr><td colSpan={5}>Total</td><td className="r">{rs2(r.totals.taxable)}</td><td className="r">{rs2(r.totals.cgst)}</td><td className="r">{rs2(r.totals.sgst)}</td><td className="r">{rs2(r.totals.igst)}</td><td className="r">{rs2(r.totals.total)}</td></tr></tfoot>}>
                 {r.rows.map((x) => (
-                  <tr key={x.id}><td>{fmtDay(x.date)}</td><td className="b">{x.number}{x.kind.endsWith("note") ? " (note)" : ""}</td><td>{x.party}</td><td>{x.gstin || "-"}</td><td>{st(x.place) || "-"}</td>
+                  <tr key={x.id}><td>{fmtDay(x.date)}</td><td className="b">{x.number}{x.kind.endsWith("note") ? " (note)" : ""}</td><td>{x.party}</td><td>{x.gstin || "–"}</td><td>{st(x.place) || "–"}</td>
                     <td className="r">{rs2(x.taxable)}</td><td className="r">{rs2(x.cgst)}</td><td className="r">{rs2(x.sgst)}</td><td className="r">{rs2(x.igst)}</td><td className="r">{rs2(x.total)}</td></tr>))}
               </Tbl>)}
           </Card>
