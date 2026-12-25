@@ -133,10 +133,10 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
     patch: async <T>(path: string, body: unknown) => request<T>("PATCH", await team(path), body),
     del: async <T = void>(path: string) => request<T>("DELETE", await team(path)),
     /** Send a file as the raw request body (product photos), like the web app does. */
-    upload: async <T>(path: string, body: Blob, contentType: string): Promise<T> => {
+    upload: async <T>(path: string, body: Uint8Array, contentType: string): Promise<T> => {
       await load();
       const url = `${baseUrl}${await team(path)}`;
-      const run = () => fetchImpl(url, { method: "POST", body, headers: { "content-type": contentType, accept: "application/json", ...(tokens ? { authorization: `Bearer ${tokens.accessToken}` } : {}) } });
+      const run = () => fetchImpl(url, { method: "POST", body: body as unknown as BodyInit, headers: { "content-type": contentType, accept: "application/json", ...(tokens ? { authorization: `Bearer ${tokens.accessToken}` } : {}) } });
       let res = await run();
       if (res.status === 401 && tokens && (await refresh())) res = await run();
       if (!res.ok) { const j = (await res.json().catch(() => ({}))) as { message?: string | string[] }; throw new ApiError(res.status, (Array.isArray(j.message) ? j.message[0] : j.message) ?? `Upload failed (${res.status})`); }

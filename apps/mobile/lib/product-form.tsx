@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { router } from "expo-router";
 import type { CategoryRow, MasterItem, OptionGroup, ProductDetail } from "@dhagabook/shared";
 import { api } from "./client";
@@ -45,9 +45,12 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
   const [godownId, setGodownId] = useState(m0.godowns[0]?.id ?? "");
   const [photos, setPhotos] = useState<Picked[]>([]);
   const [newName, setNewName] = useState<{ kind: "sizes" | "colours"; name: string } | null>(null);
+  const [newCat, setNewCat] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState(""); // saved, but something with it (stock, a photo) was not
+  const [left, setLeft] = useState<{ p: Picked; slot: string }[]>([]); // photos still to send
+  const [step, setStep] = useState("");
   const only = id && section && section !== "basics" ? section : "";
   const [open, setOpen] = useState(only);
   const row = (k: ProductSection) => ({ open: open === k, onToggle: () => setOpen((o) => (o === k ? "" : k)) });
@@ -73,6 +76,34 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
     } catch (x) { setError(friendlyError(x)); }
   }
 
+  async function addCategory() {
+    const name = newCat?.trim(); if (!name) return;
+    setError("");
+    try {
+      const have = m.cats.find((c) => !c.parentId && c.name.toLowerCase() === name.toLowerCase());
+      const c = have ?? (await api.post<CategoryRow>("/categories", { name }));
+      if (!have) setM((o) => ({ ...o, cats: [...o.cats, c] }));
+      set("categoryId", c.id); setNewCat(null);
+    } catch (x) { setError(friendlyError(x)); }
+  }
+
+  /** Send the photos one by one; gives back those that did not go, and why. */
+  async function sendPhotos(pid: string, list: { p: Picked; slot: string }[]) {
+    const failed: typeof list = []; let why = "";
+    for (const [n, x] of list.entries()) {
+      setStep(`Uploading photo ${n + 1} of ${list.length}`);
+      try { await uploadProductPhoto(pid, x.p, { slot: x.slot }); } catch (e) { failed.push(x); why = friendlyError(e); }
+    }
+    setStep(""); setLeft(failed);
+    return { failed, why };
+  }
+  async function retryPhotos() {
+    setBusy(true); setError("");
+    const { failed, why } = await sendPhotos(made, left);
+    setBusy(false);
+    if (failed.length) setError(`${failed.length > 1 ? `${failed.length} photos were` : "The photo was"} not uploaded: ${why}`); else router.replace(`/product/${made}`);
+  }
+
   async function addPhoto(source: "camera" | "gallery") {
     try { const r = await pickPhotos(source, true); if (r) setPhotos((o) => [...o, ...r].slice(0, SLOTS.length)); } catch (x) { setError(friendlyError(x)); }
   }
@@ -93,8 +124,9 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
         const g = godownId || m.godowns[0]?.id;
         if (g) try { await api.post("/stock/adjust", { godownId: g, reason: "Opening stock", note: "Opening stock", lines: (created.variants ?? []).map((v) => ({ variantId: v.id, qty: oq })) }); } catch (x) { warn.push(`opening stock not saved (${friendlyError(x)})`); }
       }
-      for (const [n, p] of photos.slice(0, SLOTS.length).entries()) try { await uploadProductPhoto(created.id, p, { slot: SLOTS[n]![0] }); } catch { warn.push("a photo was not uploaded"); }
-      if (warn.length) { setMade(created.id); setError(`Product saved, but ${[...new Set(warn)].join(" and ")}. Add it from the product screen.`); setBusy(false); return; }
+      const { failed, why } = await sendPhotos(created.id, photos.slice(0, SLOTS.length).map((p, n) => ({ p, slot: SLOTS[n]![0] })));
+      if (failed.length) warn.push(`${failed.length > 1 ? `${failed.length} photos were` : "a photo was"} not uploaded (${why.replace(/\.$/, "")})`);
+      if (warn.length) { setMade(created.id); setError(`Product saved, but ${warn.join(" and ")}.`); setBusy(false); return; }
       router.replace(`/product/${created.id}`);
     } catch (x) { setError(friendlyError(x)); setBusy(false); return; }
     setBusy(false);
@@ -112,8 +144,11 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
   return (
     <Screen title={id ? "Edit product" : "New product"} back={id ? `/product/${id}` : "/catalog"} bar={false} bottom={(
       <View style={{ padding: 12, gap: 8, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>
-        {error ? <Note bad>{error}</Note> : null}
-        <Button label={made ? "Open product" : id ? "Save changes" : "Save product"} onPress={() => void save()} busy={busy} />
+        {error ? <View accessibilityRole="alert" style={{ backgroundColor: "#FDECEC", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 }}><Txt size={13} weight="600" tone={t.alert}>{error}</Txt></View> : null}
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          {made && left.length ? <View style={{ flex: 1 }}><Button label={step || "Try photo again"} onPress={() => void retryPhotos()} busy={busy} /></View> : null}
+          {made && busy ? null : <View style={{ flex: 1 }}><Button kind={made && left.length ? "ghost" : "primary"} label={made ? "Open product" : step || (busy ? "Saving" : id ? "Save changes" : "Save product")} onPress={() => void save()} busy={busy} /></View>}
+        </View>
       </View>
     )}>
       {!id ? <PhotoHero photos={photos} onChange={setPhotos} onAdd={(from) => void addPhoto(from)} /> : null}
@@ -123,10 +158,18 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
         <Card>
           <Field label="Product name *" value={f.name} onChangeText={(v) => { set("name", v); if (error && !made) setError(""); }} autoCapitalize="words" maxLength={120} placeholder="Cotton saree" />
           <View style={{ flexDirection: "row", gap: 10 }}>
-            <View style={{ flex: 1 }}>{money("wholesale", "Sale price")}</View>
+            <View style={{ flex: 1 }}>{money("wholesale", `Sale price${short ? ` per ${short}` : ""}`)}</View>
             <View style={{ flex: 1 }}><Select label="Sold in" value={f.unitId} onChange={(v) => set("unitId", v)} options={[{ value: "", label: "None" }, ...m.units.map((u) => ({ value: u.id, label: String(u.name) }))]} /></View>
           </View>
           <Select label="Category" value={f.categoryId} onChange={pickCategory} options={[{ value: "", label: "None" }, ...m.cats.map((c) => ({ value: c.id, label: cat(c) }))]} />
+          {newCat === null ? (
+            <Pressable accessibilityRole="button" onPress={() => setNewCat("")} hitSlop={8} style={{ alignSelf: "flex-start", minHeight: 28, justifyContent: "center" }}><Txt size={14} weight="700" tone={t.primary}>+ New category</Txt></Pressable>
+          ) : (
+            <View style={{ gap: 8 }}>
+              <Field label="New category name" value={newCat} onChangeText={setNewCat} autoCapitalize="words" autoFocus maxLength={60} onSubmitEditing={() => void addCategory()} placeholder="Sarees" />
+              <View style={{ flexDirection: "row", gap: 8 }}><View style={{ flex: 1 }}><Button label="Add" onPress={() => void addCategory()} disabled={!newCat.trim()} /></View><View style={{ flex: 1 }}><Button kind="ghost" label="Cancel" onPress={() => setNewCat(null)} /></View></View>
+            </View>
+          )}
           {!id && !f.isService ? (
             <>
               <Field label={`Stock today${short ? ` (${short})` : ""}${count > 1 ? ", for each colour and size" : ""}`} value={openStock} onChangeText={(v) => setOpenStock(v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="0" />
