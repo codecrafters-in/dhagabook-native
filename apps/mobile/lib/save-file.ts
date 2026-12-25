@@ -14,7 +14,9 @@ export async function saveFile(name: string, data: Uint8Array | string, mime: st
     setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
     return;
   }
-  const [{ File, Paths }, Sharing] = await Promise.all([import("expo-file-system"), import("expo-sharing")]);
+  // require, not import(): import() is fetched as a separate piece on the phone, and there File came back empty.
+  const { File, Paths } = require("expo-file-system") as typeof import("expo-file-system");
+  const Sharing = require("expo-sharing") as typeof import("expo-sharing");
   const file = new File(Paths.cache, name);
   if (file.exists) file.delete();
   file.create();

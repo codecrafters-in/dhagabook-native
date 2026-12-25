@@ -1,7 +1,7 @@
-import { Platform } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as Manip from "expo-image-manipulator";
 import { api } from "./client";
+import { fromBase64 } from "./sales-pdf-util";
 import type { ImageInfo } from "@dhagabook/shared";
 
 export type PhotoSource = "camera" | "gallery";
@@ -19,19 +19,13 @@ export async function pickPhotos(source: PhotoSource, multiple = false): Promise
   return r.canceled ? null : r.assets.map((a) => ({ uri: a.uri, width: a.width, height: a.height }));
 }
 
-/** The bytes of a photo on the phone. Not fetch(uri).blob(): inside Expo Go the folder name has % signs, Android's fetch then finds no file and answers "File not found" as if it were the photo. */
-async function readBytes(uri: string): Promise<Uint8Array> {
-  if (Platform.OS === "web") return new Uint8Array(await (await fetch(uri)).arrayBuffer());
-  const { File } = await import("expo-file-system");
-  return new File(uri).bytes();
-}
-
-/** Shrink to 2000px JPEG (Vercel caps request bodies at 4.5 MB), then post the raw bytes to the same endpoint the web app uses. */
+/** Shrink to 2000px JPEG (Vercel caps request bodies at 4.5 MB), then post the raw bytes to the same endpoint the web app uses.
+ *  The picture comes back from the resizer itself: reading its file again fails on Android inside Expo Go. */
 export async function uploadPhotoTo<T>(path: string, p: Picked): Promise<T> {
   const k = Math.min(1, 2000 / Math.max(p.width || 2000, p.height || 2000));
   for (const q of [0.85, 0.7, 0.5]) {
-    const m = await Manip.manipulateAsync(p.uri, k < 1 ? [{ resize: { width: Math.round((p.width || 2000) * k) } }] : [], { compress: q, format: Manip.SaveFormat.JPEG });
-    const bytes = await readBytes(m.uri);
+    const m = await Manip.manipulateAsync(p.uri, k < 1 ? [{ resize: { width: Math.round((p.width || 2000) * k) } }] : [], { compress: q, format: Manip.SaveFormat.JPEG, base64: true });
+    const bytes = fromBase64(m.base64 ?? "");
     if (!bytes.length) throw new Error("That photo could not be read. Choose it again.");
     if (bytes.length < 4_000_000) return api.upload<T>(path, bytes, "image/jpeg");
   }

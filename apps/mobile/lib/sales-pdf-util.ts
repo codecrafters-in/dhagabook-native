@@ -16,3 +16,15 @@ export const pdfFileName = (number: string, fallback = "document"): string => `$
 /** The API path of a document's PDF: sales documents and purchase bills have their own route, the PDF is the same. */
 export const pdfPath = (id: string, bill: boolean): string => `${bill ? "/purchase" : "/sales"}/docs/${id}/pdf`;
 
+
+/** Base64 to bytes (a data URL prefix must be cut off first). */
+export function fromBase64(s: string): Uint8Array {
+  const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", at = new Uint8Array(128);
+  for (let i = 0; i < 64; i++) at[abc.charCodeAt(i)] = i;
+  const text = s.replace(/[\s=]+/g, ""), out = new Uint8Array(Math.floor((text.length * 3) / 4));
+  for (let i = 0, n = 0; i < text.length; i += 4) {
+    const v = (at[text.charCodeAt(i)]! << 18) | ((at[text.charCodeAt(i + 1)] ?? 0) << 12) | ((at[text.charCodeAt(i + 2)] ?? 0) << 6) | (at[text.charCodeAt(i + 3)] ?? 0);
+    if (n < out.length) out[n++] = v >> 16; if (n < out.length) out[n++] = (v >> 8) & 255; if (n < out.length) out[n++] = v & 255;
+  }
+  return out;
+}
