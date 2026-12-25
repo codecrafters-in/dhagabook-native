@@ -49,7 +49,7 @@ export default function DebitNotes() {
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl cards compact={{ t: "Vendor", a: "Amount", s: "Debit note", d: "Date", u: "Against" }} min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Debit note" }, { label: "Date" }, { label: "Vendor" }, { label: "Against" }, { label: "Reason" }, { label: "Amount", right: true }, { label: "", w: 56 }]}>
         {items === null && !error ? <SkelRows cols={8} />
-          : rows.length === 0 ? <tr><td colSpan={8}><Empty>No debit notes yet. Use New debit note to return goods or claim from a vendor.</Empty></td></tr>
+          : rows.length === 0 ? <tr><td colSpan={8}><Empty icon="receipt" add={{ label: "Make a debit note", href: "/app/debit-notes/new", hidden: !!q || vendor !== "all" || !(s.can("sales", "create") && s.can("purchase", "create")) }}>{q || vendor !== "all" ? "Nothing matches these filters." : "No debit notes here yet. Make one to return goods or claim from a vendor."}</Empty></td></tr>
           : pg.view.map((r) => (
             <tr key={r.id}>
               <td className="chkc"><input type="checkbox" aria-label="Select row" checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>

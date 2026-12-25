@@ -15,7 +15,7 @@ export default function Broadcasts() {
   return (
     <>
       <PageHead crumbs={[{ href: "/app/whatsapp", label: "WhatsApp" }, { label: "Broadcasts" }]} title="Broadcasts" sub="Send one message to many customers, and see who got it" primary={{ label: "New broadcast", href: "/app/whatsapp/broadcast/new" }} />
-      {!list ? <SkelBlock lines={5} /> : list.length === 0 ? <Empty>No broadcast yet. Make one to tell your customers about new designs or an offer.</Empty> : (
+      {!list ? <SkelBlock lines={5} /> : list.length === 0 ? <Empty icon="chat" add={{ label: "Make a broadcast", href: "/app/whatsapp/broadcast/new", hidden: false }}>No broadcast yet. Make one to tell your customers about new designs or an offer.</Empty> : (
         <ul className="bc-list" aria-label="Broadcasts">
           {list.map((b) => (
             <li key={b.id} className="wa-tcard">

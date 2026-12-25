@@ -43,7 +43,7 @@ export function EnquiriesPanel() {
           <FSel label="Source" value={src} onChange={setSrc} options={[{ v: "", label: "All sources" }, ...uniq("source").map((p) => ({ v: p, label: p }))]} />
         </>} actions={<ExportPrint onExport={() => exportRows("leads.csv", ["Name", "Phone", "Source", "Interest", "Stage", "Owner", "Added"], shown.map((r) => [r.name, r.phone, r.source, r.interest, LABEL[r.stage], r.ownerName, r.createdAt]))} />} />
       {msg && <p className="muted" role="status">{msg}</p>}
-      {!data && !error ? <ListSkel cols={[4,22,14,14,14,12,10]} /> : shown.length === 0 ? <Card><Empty>No leads here yet.{s.can("crm", "create") && <> <Btn kind="secondary" onClick={() => setEdit("new")}>Add a lead</Btn></>}</Empty></Card> : (
+      {!data && !error ? <ListSkel cols={[4,22,14,14,14,12,10]} /> : shown.length === 0 ? <Card><Empty icon="target" add={{ label: "Add a lead", onClick: () => setEdit("new"), hidden: !s.can("crm", "create") }}>No leads here yet.</Empty></Card> : (
         <Tbl cards compact={{ t: "Name", a: "Stage", s: "Phone", d: "Added", u: "Source", v: "Interested in" }} min={860} head={[{ label: shown.length > 1 ? <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} /> : "", w: 44 }, { label: "Name" }, { label: "Phone" }, { label: "Source" }, { label: "Interested in" }, { label: "Owner" }, { label: "Added" }, { label: "Stage" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={`clk${sel.has(r.id) ? " sel" : ""}`} onClick={(e) => { if (!s.can("crm", "edit") || (e.target as HTMLElement).closest("a,button,input,select,textarea,label,[role=menu],[role=menuitem],[role=button]")) return; setEdit(r); }}>

@@ -125,7 +125,7 @@ export default function Products() {
       {!items ? (view === "list" ? <ListSkel cols={[4,30,14,14,12,12]} /> :
         <div className="pcg" aria-busy="true">{Array.from({ length: 8 }, (_, i) => <div key={i} className="pcd"><Skeleton h={176} /><div className="pb"><Skeleton w="70%" h={16} /><Skeleton w="40%" h={12} /></div></div>)}</div>
       ) : items.length === 0 ? (
-        <div className="card"><Empty>No products found.</Empty></div>
+        <div className="card"><Empty icon="box" add={{ label: "Add a product", href: "/app/products/new", hidden: !!(q || categoryId || price || stockLevel || drafts) || !s.can("products", "create") }}>{q || categoryId || price || stockLevel || drafts ? "No products found." : "No products yet."}</Empty></div>
       ) : view === "grid" ? (
         <div className="pcg">
           {pg.view.map((p) => (

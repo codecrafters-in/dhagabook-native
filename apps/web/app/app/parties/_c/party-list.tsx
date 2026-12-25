@@ -108,7 +108,7 @@ export function PartyList({ kind }: { kind: PartyKind }) {
         <span className="sp" /><button type="button" className="lnk" onClick={() => setSel([])}>Clear</button>
       </div>}
       {error && <p className="err" role="alert">{error}</p>}
-      {!items ? <ListSkel cols={[4,26,16,12,14,14,10]} /> : items.length === 0 ? <Card><Empty>No {c.title.toLowerCase()} found.</Empty></Card> : (
+      {!items ? <ListSkel cols={[4,26,16,12,14,14,10]} /> : items.length === 0 ? <Card><Empty icon="users" add={{ label: `Add ${/^[aeiou]/i.test(c.one) ? "an" : "a"} ${c.one}`, href: `/app/parties/new?kind=${kind}`, hidden: !!(q || city || agent || bal || arch) || !s.can("parties", "create") }}>No {c.title.toLowerCase()} {q || city || agent || bal || arch ? "found" : "yet"}.</Empty></Card> : (
         <Tbl cards sort={srt.sort} onSort={srt.onSort} compact={{ t: head[0]!, a: "Owes you|You owe|Commission due|E-way bills this month", s: "City", d: "Last bill|Customers", p: "Agent|Terms|Commission|Phone" }} min={760} head={[{ label: <input type="checkbox" aria-label="Select all" checked={sel.length === items.length} onChange={(e) => (e.target.checked ? pg.selectAll((all) => setSel(all.map((p) => p.id))) : setSel([]))} />, w: 44 }, ...head.map((h, i) => ({ label: h, right: i >= rightFrom, sortKey: i === 0 ? "name" : i === 1 && kind !== "transporter" ? "city" : h === c.owed && c.owed ? "owed" : undefined })), { label: "", w: 44 }]}>
           {srt.rows.map((p) => (
             <tr key={p.id}>

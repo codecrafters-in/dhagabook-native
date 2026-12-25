@@ -134,9 +134,10 @@ export function Card({ title, sub, action, children, className, tone }: { title?
 }
 
 export function Kpi({ tone, label, value, note, testId, onClick, active }: { tone: "green" | "blue" | "orange" | "purple" | "red" | "yellow"; label: string; value: ReactNode; note?: ReactNode; testId?: string; /** Makes the whole card touchable. */ onClick?: () => void; active?: boolean }) {
+  const long = typeof value === "string" && value.length > 14 && /[^\d₹,.\s-]/.test(value); // a long name is written smaller, so the cards stay one height
   const inner = <><span className="k-l">{label}</span><span className="k-v">{value}</span>{note && <span className="k-n">{note}</span>}</>;
   if (onClick) return <button type="button" className={`kpi ${tone} kpi-btn${active ? " on" : ""}`} data-testid={testId} aria-pressed={active} onClick={onClick}>{inner}</button>;
-  return <div className={`kpi ${tone}`} data-testid={testId}>{inner}</div>;
+  return <div className={`kpi ${tone}${long ? " k-long" : ""}`} data-testid={testId} title={long ? String(value) : undefined}>{inner}</div>;
 }
 
 export function Chip({ tone = "green", children }: { tone?: "green" | "yellow" | "red" | "grey" | "blue" | "purple"; children: ReactNode }) { return <span className={`pill ${tone}`}>{children}</span>; }
@@ -220,8 +221,20 @@ export function Pills<T extends string>({ items, value, onChange, label }: { ite
 export function Seg<T extends string>({ items, value, onChange, label }: { items: { id: T; label: string }[]; value: T; onChange: (v: T) => void; label?: string }) {
   return <div className="seg2" role="group" aria-label={label}>{items.map((i) => <button type="button" key={i.id} aria-pressed={value === i.id} onClick={() => onChange(i.id)}>{i.label}</button>)}</div>;
 }
-export function TabsBar({ items, value, onChange }: { items: { id: string; label: string }[]; value: string; onChange: (v: string) => void }) {
-  return <div className="tabsbar" role="tablist">{items.map((i) => <button type="button" role="tab" key={i.id} aria-selected={value === i.id} onClick={() => onChange(i.id)}>{i.label}</button>)}</div>;
+export function TabsBar({ items: all, value, onChange, max }: { items: { id: string; label: string }[]; value: string; onChange: (v: string) => void; /** With more tabs than this, the rest go into a More list. */ max?: number }) {
+  const { open, setOpen, ref } = usePop();
+  const cut = max && all.length > max + 1 ? max : all.length, items = all.slice(0, cut), rest = all.slice(cut), inMore = rest.find((i) => i.id === value);
+  const bar = <div className="tabsbar" role="tablist">{items.map((i) => <button type="button" role="tab" key={i.id} aria-selected={value === i.id} onClick={() => onChange(i.id)}>{i.label}</button>)}</div>;
+  if (!rest.length) return bar;
+  return (
+    <div className="tabsmore">
+      {bar}
+      <div className="tm" ref={ref}>
+        <button type="button" className="tm-b" data-on={inMore ? "1" : undefined} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{inMore ? inMore.label : "More"}<Ico n="chevron" size={16} /></button>
+        {open && <div className="pop r" role="menu">{rest.map((i) => <button key={i.id} type="button" className="pi" role="menuitemradio" aria-checked={value === i.id} onClick={() => { setOpen(false); onChange(i.id); }}>{i.label}</button>)}</div>}
+      </div>
+    </div>
+  );
 }
 
 /** Phone only: the Buy tab's three lists side by side (the bottom bar has one Buy tab for all of them). */
@@ -264,6 +277,14 @@ export function Tbl({ head, children, min = 640, foot, cards, compact, sort, onS
     // On a phone the total row is a card too: each figure carries its column name.
     ref.current.querySelectorAll("tfoot tr").forEach((tr) => { let col = 0; [...tr.children].forEach((td) => { const el = td as HTMLTableCellElement; if (col > 0 && names[col] && el.colSpan <= 1) el.dataset.label = names[col]!; col += el.colSpan; }); });
   });
+  // A table that fits its box lets the heading row stay at the top while the page scrolls (a wide one keeps its own sideways scroll).
+  useEffect(() => {
+    const t = ref.current, box = t?.parentElement;
+    if (!t || !box) return;
+    const fit = () => box.toggleAttribute("data-fits", t.offsetWidth <= box.clientWidth + 1);
+    const ro = new ResizeObserver(fit); ro.observe(t); ro.observe(box); fit();
+    return () => ro.disconnect();
+  }, []);
   return (
     <div className={cards ? "tw cards" : "tw"} tabIndex={0}>
       <table className={cards ? (compact ? "tb cards cmp" : "tb cards") : "tb"} style={{ minWidth: min }} ref={ref}>
@@ -278,7 +299,17 @@ export function Tbl({ head, children, min = 640, foot, cards, compact, sort, onS
     </div>
   );
 }
-export const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>;
+/** Nothing to show. A main list passes `icon` and `add`, so an empty page says what belongs there and starts it in one tap. */
+export function Empty({ children, icon, add }: { children: ReactNode; icon?: IconName; add?: { label: string; href?: string; onClick?: () => void; hidden?: boolean } }) {
+  if (!icon) return <p className="empty">{children}</p>;
+  return (
+    <div className="empty empty-big">
+      <span className="empty-ic" aria-hidden="true"><Ico n={icon} size={26} /></span>
+      <p>{children}</p>
+      {add && !add.hidden && (add.href ? <LinkBtn kind="secondary" icon="plus" href={add.href}>{add.label}</LinkBtn> : <Btn kind="secondary" icon="plus" onClick={add.onClick}>{add.label}</Btn>)}
+    </div>
+  );
+}
 export function Avatar({ name, src }: { name: string; src?: string | null }) {
   if (src) return <img className="av" src={src} alt="" style={{ objectFit: "cover" }} />;
   return <span className="av" aria-hidden="true">{name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}</span>;

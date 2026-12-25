@@ -16,7 +16,7 @@ import { MergeParty } from "../../../components/merge-party";
 import { DeleteParty } from "../../../components/delete-party";
 import { Modal } from "../../_ext/ui";
 
-const TABS = [{ id: "ledger", label: "Ledger" }, { id: "invoices", label: "Invoices" }, { id: "payments", label: "Payments" }, { id: "orders", label: "Orders and quotes" }, { id: "items", label: "Items bought" }, { id: "followups", label: "Follow-ups" }, { id: "notes", label: "Notes" }, { id: "shipments", label: "Shipments" }, { id: "places", label: "Addresses and contacts" }];
+const TABS = [{ id: "ledger", label: "Ledger" }, { id: "invoices", label: "Invoices" }, { id: "payments", label: "Payments" }, { id: "orders", label: "Orders and quotes" }, { id: "items", label: "Items bought" }, { id: "followups", label: "Follow-ups" }, { id: "notes", label: "Notes" }, { id: "shipments", label: "Shipments" }, { id: "places", label: "Addresses" }];
 const TABS_OTHER = TABS.filter((t) => t.id === "ledger" || t.id === "payments" || t.id === "followups" || t.id === "notes" || t.id === "shipments" || t.id === "places");
 const KIND = { customer: "Customer", vendor: "Vendor", agent: "Agent", transporter: "Transporter" } as const;
 const DOC_PATH: Record<string, string> = { invoice: "invoices", credit_note: "credit-notes", bill: "vendor-bills", debit_note: "debit-notes", receipt: "payments", payment: "payments" };
@@ -121,7 +121,7 @@ export default function PartyPage() {
           {(edit || s.can("parties", "delete")) && <div className="flex">{edit && <Btn kind="secondary" className="sm" onClick={async () => { if (!p.archived && (p.owes > 0 || p.owe > 0) && !window.confirm(`${p.name} still has a balance (${p.owes > 0 ? `owes you ${rupee(p.owes)}` : ""}${p.owes > 0 && p.owe > 0 ? ", " : ""}${p.owe > 0 ? `you owe ${rupee(p.owe)}` : ""}). Archived parties are hidden from lists but the money still counts, and you can find them under Archived. Archive anyway?`)) return; setError(undefined); try { setP(await parties.update(s.team.id, id, { archived: !p.archived })); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not archive."); } }}>{p.archived ? "Unarchive" : "Archive"}</Btn>}{s.can("parties", "delete") && !p.archived && <Btn kind="secondary" className="sm" onClick={() => setAskMerge(true)}>Merge into...</Btn>}{s.can("parties", "delete") && <Btn kind="danger" className="sm" onClick={() => setAskDel(true)}>Delete</Btn>}</div>}
         </Card>
         <Card>
-          <TabsBar items={[...(isCust || isVend ? TABS : TABS_OTHER).filter((t) => (t.id !== "orders" || !vendor) && (t.id !== "shipments" || p.kinds.includes("transporter"))), ...(canJobs ? [{ id: "jobwork", label: "Job work" }] : [])]} value={tab} onChange={setTab} />
+          <TabsBar items={[...(isCust || isVend ? TABS : TABS_OTHER).filter((t) => (t.id !== "orders" || !vendor) && (t.id !== "shipments" || p.kinds.includes("transporter"))), ...(canJobs ? [{ id: "jobwork", label: "Job work" }] : [])]} value={tab} onChange={setTab} max={5} />
           {tab === "ledger" && (!canPay ? <Empty>You do not have access to the ledger.</Empty> : (
             <>
               {s.team.ch && <Seg label="Book" items={[{ id: "gst", label: "GST" }, { id: "ch", label: "CH" }]} value={book} onChange={setBook} />}

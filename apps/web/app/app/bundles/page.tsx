@@ -75,7 +75,7 @@ export default function Bundles() {
         </Tbl>
       ) : tab === "set" ? (
         <Tbl cards min={640} head={[{ label: "Set" }, { label: "Pieces" }, { label: "Bundles" }, { label: "Made", right: true }, { label: "", w: 56 }]}>
-          {!sets ? <SkelRows cols={5} /> : shownSets.length === 0 ? <tr><td colSpan={5}><Empty>No sets yet. Press New set: add the pieces and the bundles are made for you.</Empty></td></tr> : shownSets.map((x) => (
+          {!sets ? <SkelRows cols={5} /> : shownSets.length === 0 ? <tr><td colSpan={5}><Empty icon="layers" add={{ label: "Make a set", onClick: () => router.push("/app/bundles/sets/new"), hidden: !!t || !create }}>{t ? "Nothing matches this search." : "No sets yet. Add the pieces and the bundles are made for you."}</Empty></td></tr> : shownSets.map((x) => (
             <tr key={x.id} className="clk" style={{ cursor: "pointer" }} onClick={(e) => { if (!(e.target as HTMLElement).closest("button,a")) router.push(`/app/bundles/sets/${x.id}`); }}><td className="b">{x.name}</td>
               <td>{x.pieces.map((p) => `${p.name}${p.qty > 1 ? ` ×${p.qty}` : ""}`).join(" + ")}</td>
               <td>{x.rule === "per_colour" ? `${x.bundles} · one colour, all sizes` : x.rule === "per_size" ? `${x.bundles} · one size, all colours` : "No bundle"}{x.rule !== "none" && x.qtyEach > 1 ? ` · ${x.qtyEach} sets each` : ""}</td>

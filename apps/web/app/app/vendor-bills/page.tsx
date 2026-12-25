@@ -27,7 +27,7 @@ export default function VendorBills() {
   const [tick, setTick] = useState(0), [payBill, setPayBill] = useState<SalesDoc | null>(null);
   useEffect(() => { void sales.summary(s.team.id, "bill").then(setSum, () => undefined); }, [s.team.id, tick]);
   const cfg: ListCfg = {
-    kind: "bill", title: "Vendor bills", sub: "What you owe to vendors", searchPh: "Search bill or vendor", empty: "No vendor bills yet. Use New bill when goods arrive.",
+    kind: "bill", title: "Vendor bills", sub: "What you owe to vendors", searchPh: "Search bill or vendor", empty: "No vendor bills here yet. Add one when goods arrive.",
     newLabel: "New bill", newHref: "/app/vendor-bills/new", canCreate: s.can("purchase", "create"), who: "vendor", allStatus: "All status",
     status: [{ id: "draft", label: "Draft", f: { status: "draft" } }, { id: "due", label: "Due", f: { pay: "unpaid" } }, { id: "part", label: "Part paid", f: { pay: "part" } }, { id: "paid", label: "Paid", f: { pay: "paid" } }],
     slots: { u: "Due", v: "Vendor bill no" },

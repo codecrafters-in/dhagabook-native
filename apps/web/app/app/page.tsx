@@ -90,7 +90,7 @@ function Home() {
       </div>
       <div className="grid2">
         <Card title="Recent invoices" action={<Link href="/app/invoices">See all</Link>}>
-          {d.recent.length === 0 ? <Empty>No invoices yet.</Empty> : (
+          {d.recent.length === 0 ? <Empty icon="receipt" add={{ label: "Make an invoice", href: "/app/invoices/new", hidden: !s.can("sales", "create") }}>No invoices yet.</Empty> : (
             <Tbl min={420} head={[{ label: "Invoice" }, { label: "Party" }, { label: "Amount", right: true }, { label: "Status" }]}>
               {d.recent.map((r) => <tr key={r.id}><td className="b"><Link href={`/app/invoices/${r.id}`}>{r.number}</Link></td><td>{r.party}</td><td className="r">{rupee(r.total)}</td><td><Chip tone={STATUS[r.status][0]}>{STATUS[r.status][1]}</Chip></td></tr>)}
             </Tbl>
@@ -118,7 +118,7 @@ function SetupCard() {
     void settings.company(s.team.id).then((c) => setTodo([!c.legalName && "your business name", !c.gstin && "your GSTIN", !c.address && "your address", !c.bankAccount && !c.upiId && "a bank account or UPI id for payments"].filter((x): x is string => !!x)), () => setTodo(null));
   }, [s]);
   if (!todo || todo.length === 0) return null;
-  return <Card title="Finish setting up your shop" sub="These print on every invoice"><p style={{ margin: "0 0 10px" }}>Still to add: {todo.join(", ")}.</p><Link className="btn" href="/app/settings/company">Add company details</Link></Card>;
+  return <Card title="Finish setting up your shop" sub="These print on every invoice"><p style={{ margin: "0 0 10px" }}>Still to add: {todo.join(", ")}.</p><Link className="btn" style={{ alignSelf: "flex-start" }} href="/app/settings/company">Add company details</Link></Card>;
 }
 
 export default function Dashboard() {

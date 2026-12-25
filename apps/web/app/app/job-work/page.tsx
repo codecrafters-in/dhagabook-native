@@ -46,7 +46,7 @@ export default function JobWork() {
             <Btn kind="secondary" onClick={clear}>Clear</Btn>
           </>
         ) : <ExportPrint onExport={() => exportRows("job-work.csv", ["Job", "Party", "Work", "Sent", "Received", "Wastage", "With party now", "Job charge", "Unit", "Due", "Status"], shown.map((r) => [r.number, r.party, r.workType, r.sentM, r.receivedM, r.wastageM, r.balanceM, r.jobCharge, r.materialUnit || "m", r.dueDate ?? "", LABEL[r.status]]))} />} />
-      {!data && !error ? <ListSkel cols={[4,12,20,14,10,10,12,12]} /> : shown.length === 0 ? <Card><Empty>No job work here yet.</Empty></Card> : (
+      {!data && !error ? <ListSkel cols={[4,12,20,14,10,10,12,12]} /> : shown.length === 0 ? <Card><Empty icon="truck" add={{ label: "Send goods for job work", onClick: () => router.push("/app/job-work/new"), hidden: !!(q || party || work) || !s.can("production", "create") }}>{q || party || work ? "Nothing matches these filters." : "No job work here yet."}</Empty></Card> : (
         <Tbl cards min={1040} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Job" }, { label: "Party" }, { label: "Work" }, { label: "Sent", right: true }, { label: "Received", right: true }, { label: "With party now", right: true }, { label: "Job charge", right: true }, { label: "Due" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={`clk${sel.has(r.id) ? " sel" : ""}`} onClick={openOnClick(() => router.push(`/app/job-work/${r.id}`))}>

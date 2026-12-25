@@ -24,6 +24,7 @@ export interface ListCfg {
 }
 
 /** The list screen every sales and purchase document shares: tiles, tabs, search, filters, table, row menu. */
+const ADD: Record<string, string> = { invoice: "Make an invoice", quotation: "Make a quotation", order: "Add a sales order", bill: "Add a vendor bill", credit_note: "Make a credit note" };
 export function DocList(props: { cfg: ListCfg; renderMenu: (d: SalesDocItem, reload: () => void) => ReactNode }) { return <Suspense><DocListInner {...props} /></Suspense>; }
 
 /** What each heading sorts by, picked from the heading's own name. Only the rows already loaded are re-ordered. */
@@ -130,7 +131,7 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl cards compact={slots} min={680} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => void pickAll(e.target.checked)} />, w: 44 }, ...cfg.head.map((h) => ({ label: h.label, right: h.right, sortKey: sortFor(h.label) ? h.label : undefined })), { label: "", w: 56 }]} sort={sort} onSort={(k) => setSort((c) => (c?.key === k ? (c.dir === "asc" ? { key: k, dir: "desc" } : null) : { key: k, dir: "asc" }))}>
         {items === null && !error ? <SkelRows cols={cols} />
-          : rows.length === 0 ? <tr><td colSpan={cols}><Empty>{cfg.tabs?.find((x) => x.id === tab)?.drafts ? "No drafts. A bill you save without confirming shows up here." : q || party !== "all" || status !== "all" ? "Nothing matches these filters." : cfg.empty}</Empty></td></tr>
+          : rows.length === 0 ? <tr><td colSpan={cols}><Empty icon="receipt" add={{ label: ADD[cfg.kind] ?? "Make one", href: cfg.newHref, hidden: !cfg.newHref || !cfg.canCreate || !!cfg.tabs?.find((x) => x.id === tab)?.drafts || !!q || party !== "all" || status !== "all" }}>{cfg.tabs?.find((x) => x.id === tab)?.drafts ? "No drafts. A bill you save without confirming shows up here." : q || party !== "all" || status !== "all" ? "Nothing matches these filters." : cfg.empty}</Empty></td></tr>
           : pg.view.map((r) => (
             <tr key={r.id}>
               <td className="chkc"><input type="checkbox" aria-label="Select row" checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>

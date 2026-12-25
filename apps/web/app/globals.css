@@ -1980,3 +1980,44 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
  /* its only button is the bar at the bottom of the phone, so the empty box goes away */
  .sl-form.dv .card:has(>.stack):not(:has(>.stack>:not(.dv-hide-phone))){display:none}
 }
+
+/* ===== Professional finish: headings that stay, totals in sight, friendly empty pages ===== */
+.empty-big{display:flex;flex-direction:column;align-items:center;gap:12px;padding:36px 16px}
+.empty-big>p{margin:0;max-width:420px;font-size:15px;white-space:normal}
+.empty-ic{width:56px;height:56px;border-radius:16px;background:var(--g-t);color:var(--g);display:inline-flex;align-items:center;justify-content:center}
+.rp-tile>svg:last-child{transform:rotate(-90deg)}
+.kpi.k-long .k-v{font-size:18px;line-height:1.3;letter-spacing:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.tabsmore{display:flex;min-width:0;border-bottom:1px solid var(--line)}
+.tabsmore>.tabsbar{border-bottom:0;min-width:0}
+.tm{position:relative;flex:none;display:flex}
+.tm-b{min-height:44px;padding:0 14px;display:inline-flex;align-items:center;gap:6px;font:500 14px Inter,system-ui,sans-serif;color:var(--mut);border:0;border-bottom:3px solid transparent;background:transparent;cursor:pointer;white-space:nowrap}
+.tm-b[data-on]{color:var(--g);border-bottom-color:var(--g);font-weight:600}
+.tm .pop{top:48px;min-width:210px}.tm .pop.pop-up{top:auto}
+.tm .pi[aria-checked=true]{color:var(--g);font-weight:600;background:var(--g-t)}
+.fb-t{display:flex;flex-direction:column;line-height:1.25;white-space:nowrap}
+.fb-t small{font-size:12px;color:var(--mut)}.fb-t b{font-size:20px;font-variant-numeric:tabular-nums}
+@media screen and (max-width:700px){.sl-confirm.form-bar{align-items:center;gap:10px}.fb-t{flex:none}.fb-t b{font-size:17px}.form-bar .btn{padding-inline:10px;min-width:0}
+ .tabsmore>.tabsbar{flex:1}}
+@media screen and (min-width:701px){
+ .qa{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .form-bar{position:sticky;bottom:0;z-index:6;display:flex;align-items:center;justify-content:flex-end;gap:12px;margin:auto -16px -40px;padding:12px 16px;background:#fff;border-top:1px solid var(--line)}
+ .fb-t{margin-inline-end:auto}
+ .main>form:has(>.form-bar){flex:1;display:flex;flex-direction:column}
+ .main>form:has(>.form-bar)>.sl-form{margin-bottom:20px}
+ .tb td .chk2,.tb th input[type=checkbox],.tb td input[type=checkbox],.tbl td input[type=checkbox],.tbl th input[type=checkbox]{width:18px;height:18px}
+ /* the heading row stays at the top while a long list scrolls */
+ .main .tw[data-fits]{overflow:visible}
+ .main .tw[data-fits] thead th{position:sticky;top:0;z-index:4;box-shadow:0 1px 0 var(--line)}
+ .main .tw[data-fits] thead th:first-child{border-start-start-radius:13px}.main .tw[data-fits] thead th:last-child{border-start-end-radius:13px}
+ .main .tw[data-fits] tbody tr:last-child td:first-child{border-end-start-radius:13px}.main .tw[data-fits] tbody tr:last-child td:last-child{border-end-end-radius:13px}
+ .main .mdl .tw[data-fits] thead th,.main .sl-inv .tw[data-fits] thead th{position:static;box-shadow:none}
+}
+@media screen and (min-width:1001px){
+ .qa{grid-template-columns:repeat(6,minmax(0,1fr))}.qa a{padding:0 12px;gap:10px;line-height:1.25}
+ .form-bar{margin:auto -32px -48px;padding:12px 32px}
+ /* the same places are in the menu at the side; on a phone the menu is closed, so the strip stays there */
+ .wa-subnav{display:none}
+}
+.tabsmore>.tabsbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.tabsmore>.tabsbar button{padding:0 10px;white-space:nowrap;flex:none}
+.tm-b{padding:0 10px;max-width:170px;overflow:hidden}
+@media screen and (max-width:700px){.kpi.k-long .k-v{font-size:13px;line-height:1.3;overflow-wrap:break-word}}

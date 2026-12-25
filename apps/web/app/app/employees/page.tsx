@@ -47,7 +47,7 @@ export default function Employees() {
           <FSel label="Role" value={role} onChange={setRole} options={[{ v: "", label: "All roles" }, ...uniq("role").map((p) => ({ v: p, label: p }))]} />
           <FSel label="Place" value={place} onChange={setPlace} options={[{ v: "", label: "All godowns" }, ...uniq("place").map((p) => ({ v: p, label: p }))]} />
         </>} />
-      {!data && !error ? <ListSkel cols={[4,22,14,14,14,12,10]} /> : shown.length === 0 ? <Card><Empty>No employees yet. Add the people who work with you.</Empty></Card> : (
+      {!data && !error ? <ListSkel cols={[4,22,14,14,14,12,10]} /> : shown.length === 0 ? <Card><Empty icon="staff" add={{ label: "Add an employee", onClick: () => router.push("/app/employees/new"), hidden: rows.length > 0 || !s.can("hr", "create") }}>{rows.length ? "Nobody matches these filters." : "No employees yet. Add the people who work with you."}</Empty></Card> : (
         <Tbl cards compact={{ t: "Name", a: "Today", s: "Role", d: "Phone" }} min={820} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Role" }, { label: "Place" }, { label: "Phone" }, { label: "Joined" }, { label: "Today" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={`clk${sel.has(r.id) ? " sel" : ""}`} onClick={openOnClick(() => router.push(`/app/employees/${r.id}`))}>

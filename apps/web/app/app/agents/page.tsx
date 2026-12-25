@@ -29,7 +29,7 @@ export default function Agents() {
         <Kpi tone="orange" label="Commission due" value={rupee(data?.due ?? 0)} note={`${rupee(data?.paid ?? 0)} paid so far`} testId="kpi-due" />
       </div>
       <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search name, city or phone" }} />
-      {!data ? <ListSkel cols={[26,14,24,12,16,16]} /> : rows.length === 0 ? <Card><Empty>No agents found. Add an agent to start tracking commission.</Empty></Card> : (
+      {!data ? <ListSkel cols={[26,14,24,12,16,16]} /> : rows.length === 0 ? <Card><Empty icon="users" add={{ label: "Add an agent", href: "/app/parties/new?kind=agent", hidden: !!q || !s.can("parties", "create") }}>{q ? "Nobody matches this search." : "No agents yet. Add one to start tracking commission."}</Empty></Card> : (
         <Tbl cards sort={sort} onSort={onSort} min={900} head={[{ label: "Agent", sortKey: "agent" }, { label: "City", sortKey: "city" }, { label: "Commission" }, { label: "Customers", right: true, sortKey: "customers" }, { label: "Sales this month (before GST)", right: true, sortKey: "sales" }, { label: "Net earned", right: true, sortKey: "earned" }, { label: "Paid", right: true, sortKey: "paid" }, { label: "Commission due", right: true, sortKey: "due" }, { label: "", w: 160 }]}>
           {rows.map((a) => (
             <tr key={a.id} className="rowlink" onClick={() => r.push(`/app/agents/${a.id}`)}>

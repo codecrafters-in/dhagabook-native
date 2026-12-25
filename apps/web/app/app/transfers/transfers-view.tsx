@@ -94,7 +94,7 @@ export function TransfersView({ openNew }: { openNew?: boolean }) {
         </>} />
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl min={760} head={[{ label: "Transfer" }, { label: "Date" }, { label: "From" }, { label: "To" }, { label: "Items", right: true }, { label: "Qty", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
-        {!rows ? <SkelRows cols={8} /> : rows.length === 0 ? <tr><td colSpan={8}><Empty>No transfers here yet.</Empty></td></tr> : rows.map((r) => (
+        {!rows ? <SkelRows cols={8} /> : rows.length === 0 ? <tr><td colSpan={8}><Empty icon="swap" add={{ label: "Move stock", onClick: () => setAdding(true), hidden: !!(q || from || to) || !create }}>{q || from || to ? "Nothing matches these filters." : "No transfers here yet."}</Empty></td></tr> : rows.map((r) => (
           <tr key={r.id}><td className="b"><Link href={`/app/transfers/${r.docId}`}>{r.number}</Link></td><td>{dmy(r.date)}</td><td>{r.from}</td><td>{r.to}</td><td className="r">{r.items}</td><td className="r">{qty(r.qty)}</td>
             <td><Chip tone={r.status === "transit" ? "yellow" : r.status === "cancelled" ? "grey" : "green"}>{r.status === "transit" ? "On the way" : r.status === "cancelled" ? "Cancelled" : "Received"}</Chip></td>
             <td className="r">{r.status === "transit" && create ? <Btn kind="secondary" onClick={() => void stock.receiveTransfer(s.team.id, r.docId).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not receive."))}>Receive</Btn> : null}

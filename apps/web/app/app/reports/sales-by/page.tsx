@@ -49,7 +49,7 @@ function Inner() {
       <Tbl min={420} head={[{ label: k.col }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Share", right: true }]}>
         {rows === null && !error ? <SkelRows cols={4} /> : rows?.length === 0 ? <tr><td colSpan={4}><Empty>Nothing in this period.</Empty></td></tr> : rows?.map((r) => (
           <tr key={r.label}><td>{r.label}</td><td className="r">{qtyText(r.qty, unitShort(r.unit, r.unitCode))}</td><td className="r">{rs(r.amount)}</td><td className="r"><span className="shr"><i style={{ width: `${total > 0 ? Math.max(2, Math.round((r.amount / total) * 100)) : 0}%` }} /><span>{total > 0 ? Math.round((r.amount / total) * 100) : 0}%</span></span></td></tr>))}
-        {rows && rows.length > 0 && <tr><td><strong>Total</strong></td><td className="r"><strong>{qtyText(rows.reduce((a, r) => a + r.qty, 0), same(rows))}</strong></td><td className="r"><strong>{rs(total)}</strong></td><td /></tr>}
+        {rows && rows.length > 0 && <tr><td><strong>Total</strong></td><td className="r"><strong>{qtyText(rows.reduce((a, r) => a + r.qty, 0), same(rows))}</strong></td><td className="r"><strong>{rs(total)}</strong></td><td className="r"><strong>{total > 0 ? "100%" : ""}</strong></td></tr>}
       </Tbl>
     </>
   );

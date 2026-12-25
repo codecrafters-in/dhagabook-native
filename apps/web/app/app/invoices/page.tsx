@@ -22,7 +22,7 @@ export default function Invoices() {
   useEffect(() => { void gst.eways(s.team.id).then((l) => setEw(l.rows.reduce<Record<string, (typeof l.rows)[number]>>((m, r) => { const c = m[r.invoice]; if (!c || (c.status === "cancelled" && r.status !== "cancelled")) m[r.invoice] = r; return m; }, {})), () => undefined); }, [s.team.id, tick]);
   useEffect(() => { void sales.summary(s.team.id, "invoice").then(setSum, () => undefined); }, [s.team.id, tick]);
   const cfg: ListCfg = {
-    kind: "invoice", title: "Invoices", sub: "Tax invoices for business and retail customers", searchPh: "Search invoice or customer", empty: "No invoices yet. Use New invoice to make the first one.",
+    kind: "invoice", title: "Invoices", sub: "Tax invoices for business and retail customers", searchPh: "Search invoice or customer", empty: "No invoices here yet.",
     newLabel: "New invoice", newHref: "/app/invoices/new", canCreate: s.can("sales", "create"), who: "customer", agents: true, allStatus: "All status",
     tabs: [{ id: "all", label: "All" }, { id: "draft", label: "Draft", drafts: true }, { id: "unpaid", label: "Unpaid", f: { pay: "unpaid" } }, { id: "paid", label: "Paid", f: { pay: "paid" } }, { id: "einv", label: "e-Invoice pending", f: { einv: "pending" } }],
     status: [{ id: "due", label: "Due", f: { pay: "unpaid" } }, { id: "overdue", label: "Overdue", f: { pay: "overdue" } }, { id: "part", label: "Part paid", f: { pay: "part" } }, { id: "paid", label: "Paid", f: { pay: "paid" } }, { id: "cancelled", label: "Cancelled", f: { status: "cancelled" } }],

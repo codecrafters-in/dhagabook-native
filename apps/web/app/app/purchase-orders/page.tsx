@@ -62,7 +62,7 @@ export default function PurchaseOrders() {
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl cards compact={{ t: "Vendor", a: "Amount", s: "Order", d: "Date", p: "Status" }} min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Order" }, { label: "Date" }, { label: "Vendor" }, { label: "Expected" }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
         {items === null && !error ? <SkelRows cols={9} />
-          : rows.length === 0 ? <tr><td colSpan={9}><Empty>No purchase orders yet. Use New order to place one with a vendor.</Empty></td></tr>
+          : rows.length === 0 ? <tr><td colSpan={9}><Empty icon="cart" add={{ label: "Order from a vendor", href: "/app/purchase-orders/new", hidden: !!q || vendor !== "all" || !s.can("purchase", "create") }}>{q || vendor !== "all" ? "Nothing matches these filters." : "No purchase orders here yet."}</Empty></td></tr>
           : pg.view.map((r) => (
             <tr key={r.id}>
               <td className="chkc"><input type="checkbox" aria-label="Select row" checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>

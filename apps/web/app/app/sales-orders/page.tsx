@@ -27,7 +27,7 @@ export default function SalesOrders() {
     void sales.convert(s.team.id, d.id, { godownId: g.id }, crypto.randomUUID()).then(bump, fail);
   };
   const cfg: ListCfg = {
-    kind: "order", title: "Sales orders", sub: "Confirmed orders waiting to be packed and billed", searchPh: "Search order or customer", empty: "No sales orders yet. Use New order to add one.",
+    kind: "order", title: "Sales orders", sub: "Confirmed orders waiting to be packed and billed", searchPh: "Search order or customer", empty: "No sales orders here yet.",
     newLabel: "New order", newHref: "/app/sales-orders/new", canCreate: s.can("sales", "create"), who: "customer", agents: true,
     tabs: [{ id: "all", label: "All" }, { id: "to_pack", label: "To pack", f: { state: "to_pack" } }, { id: "ready", label: "Ready to ship", f: { state: "ready" } }, { id: "delivered", label: "Delivered", f: { state: "delivered" } }],
     head: [{ label: "Order" }, { label: "Date" }, { label: "Customer" }, { label: "Agent" }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Status" }],

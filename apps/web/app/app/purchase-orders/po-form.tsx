@@ -135,12 +135,12 @@ export function PoForm({ edit, copy, prefillDesign }: { edit?: PurchaseOrder; co
         </div>
       </div>
       {!ready && <p className="sub" role="status" style={{ textAlign: "end", margin: "12px 0 0" }}>{!vendor ? "Choose the vendor to continue." : "Add at least one item to continue."}</p>}
-      <div className="ph-a" style={{ justifyContent: "flex-end", marginTop: 20 }}>
+      {bundles && <BundleDialog onClose={() => setBundles(false)} onAdd={addBundles} />}
+      {browse && <ItemBrowser purchase partyId={vendor?.id} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={setQty} onClose={() => setBrowse(false)} />}
+      <div className="sl-confirm form-bar"><div className="fb-t"><small>Total</small><b>{rupee(t.total)}</b></div>
         <Btn kind="secondary" disabled={!ready || busy} onClick={() => void save("draft")}>Save as draft</Btn>
         <Btn type="submit" busy={busy} disabled={!ready}>{edit ? "Save order" : "Place order"}</Btn>
       </div>
-      {bundles && <BundleDialog onClose={() => setBundles(false)} onAdd={addBundles} />}
-      {browse && <ItemBrowser purchase partyId={vendor?.id} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={setQty} onClose={() => setBrowse(false)} />}
     </form>
   );
 }

@@ -18,7 +18,7 @@ export default function Quotations() {
   const [tick, setTick] = useState(0);
   const [err, setErr] = useState<string>();
   const cfg: ListCfg = {
-    kind: "quotation", title: "Quotations", sub: "Send a price, turn it into an order in one tap", searchPh: "Search quotation or customer", empty: "No quotations yet. Use New quotation to send a price.",
+    kind: "quotation", title: "Quotations", sub: "Send a price, turn it into an order in one tap", searchPh: "Search quotation or customer", empty: "No quotations here yet.",
     newLabel: "New quotation", newHref: "/app/quotations/new", canCreate: s.can("sales", "create"), who: "customer", agents: true,
     tabs: [{ id: "all", label: "All" }, { id: "open", label: "Open", f: { state: "open" } }, { id: "won", label: "Won", f: { state: "won" } }, { id: "expired", label: "Expired", f: { state: "expired" } }],
     head: [{ label: "Quote" }, { label: "Date" }, { label: "Customer" }, { label: "Valid till" }, { label: "Amount", right: true }, { label: "Status" }],

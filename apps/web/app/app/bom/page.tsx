@@ -38,7 +38,7 @@ export default function Bom() {
             <Btn kind="secondary" onClick={clear}>Clear</Btn>
           </>
         ) : <ExportPrint onExport={() => exportRows("bom.csv", ["Item", "Makes", "Unit", "Components", "Cost per batch"], shown.map((r) => [r.name, r.outputQty, r.unit, r.lines.length, r.cost]))} />} />
-      {!data && !error ? <ListSkel cols={[4,24,10,24,14,10]} /> : shown.length === 0 ? <Card><Empty>No bill of materials here yet.</Empty></Card> : (
+      {!data && !error ? <ListSkel cols={[4,24,10,24,14,10]} /> : shown.length === 0 ? <Card><Empty icon="layers" add={{ label: "Make a bill of materials", onClick: () => router.push("/app/bom/new"), hidden: !!q || !s.can("production", "create") }}>{q ? "Nothing matches this search." : "No bill of materials here yet."}</Empty></Card> : (
         <Tbl cards min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Item" }, { label: "Makes", right: true }, { label: "Components" }, { label: "Cost per batch", right: true }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
             <tr key={r.id} className={`clk${sel.has(r.id) ? " sel" : ""}`} onClick={openOnClick(s.can("production", "edit") ? () => router.push(`/app/bom/${r.id}/edit`) : null)}>
