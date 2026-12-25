@@ -135,7 +135,7 @@ export function Card({ title, sub, action, children, className, tone }: { title?
 
 export function Kpi({ tone, label, value, note, testId, onClick, active }: { tone: "green" | "blue" | "orange" | "purple" | "red" | "yellow"; label: string; value: ReactNode; note?: ReactNode; testId?: string; /** Makes the whole card touchable. */ onClick?: () => void; active?: boolean }) {
   const long = typeof value === "string" && value.length > 14 && /[^\d₹,.\s-]/.test(value); // a long name is written smaller, so the cards stay one height
-  const inner = <><span className="k-l">{label}</span><span className="k-v">{value}</span>{note && <span className="k-n">{note}</span>}</>;
+  const inner = <><span className="k-l">{label}</span><span className="k-v">{value}</span>{note && <span className="k-n" title={typeof note === "string" ? note : undefined}>{note}</span>}</>;
   if (onClick) return <button type="button" className={`kpi ${tone} kpi-btn${active ? " on" : ""}`} data-testid={testId} aria-pressed={active} onClick={onClick}>{inner}</button>;
   return <div className={`kpi ${tone}${long ? " k-long" : ""}`} data-testid={testId} title={long ? String(value) : undefined}>{inner}</div>;
 }
@@ -281,7 +281,7 @@ export function Tbl({ head, children, min = 640, foot, cards, compact, sort, onS
   useEffect(() => {
     const t = ref.current, box = t?.parentElement;
     if (!t || !box) return;
-    const fit = () => box.toggleAttribute("data-fits", t.offsetWidth <= box.clientWidth + 1);
+    const fit = () => { box.toggleAttribute("data-fits", t.offsetWidth <= box.clientWidth + 1); box.style.setProperty("--rows", `${t.offsetHeight + 2}px`); };
     const ro = new ResizeObserver(fit); ro.observe(t); ro.observe(box); fit();
     return () => ro.disconnect();
   }, []);

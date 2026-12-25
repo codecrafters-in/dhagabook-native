@@ -31,6 +31,8 @@ export function usePager<T>(rows: T[], more: boolean, loadMore: () => void | Pro
   const view = printing ? rows : rows.slice(page * size, (page + 1) * size);
   const hasNext = (page + 1) * size < rows.length;
   const next = () => setPage(page + 1);
+  // On a computer the rows scroll inside their own box: a new page starts at its first row.
+  useEffect(() => { document.querySelectorAll("main .tw, main .pcg").forEach((x) => { x.scrollTop = 0; }); }, [page, size]);
   const node = rows.length === 0 ? null : (
     <nav className="pager" aria-label="Pages">
       <span className="pg-info">Showing {page * size + 1} to {page * size + view.length}{more ? "" : ` of ${rows.length}`}</span>

@@ -386,7 +386,9 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   return (
     <>
       <PageHead title={editId ? TITLE[kind].replace("New", "Edit") : TITLE[kind]} crumbs={[{ label: LIST[kind][0], href: LIST[kind][1] }, { label: editId ? "Edit" : "New" }]}
-        more={[{ label: "Save draft", onClick: () => void saveDraft(), keep: true, disabled: busy || !canSave, hidden: !(kind === "invoice" || isBill) }]} />
+        more={[{ label: "Save draft", onClick: () => void saveDraft(), keep: true, disabled: busy || !canSave, hidden: !(kind === "invoice" || isBill) }]}>
+        <span className="sl-confirm"><Btn busy={busy} disabled={!canSave} onClick={() => { const m = need(); if (m) return setError(m); setError(undefined); if (kind === "invoice" || isBill) setConfirm(true); else void go(); }}>{confirmLabel}</Btn></span>
+      </PageHead>
       {taxWarn && <p className="err" role="status">{taxWarn}</p>}
       {dateWarn && <p className="err" role="status">{dateWarn}</p>}
       {error && <p className="err" role="alert">{error}</p>}
@@ -470,7 +472,6 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
       {browse && <ItemBrowser partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={(i, n) => setLines((l) => (n <= 0 ? l.filter((x) => x.variantId !== i.variantId) : l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: n } : x)) : [...l, { ...fromItem(i), qty: n }]))} onClose={() => setBrowse(false)} />}
       {bundles && <BundleDialog onClose={() => setBundles(false)} onAdd={addBundles} />}
       {isBill && <Link className="btn ghost lbl-phone" href="/app/barcode-labels">Print labels for these rolls</Link>}
-      <div className="sl-confirm form-bar"><div className="fb-t"><small>{split ? "GST bill total" : "Total"}</small><b>{isBill ? rs(t.total) : rs2(t.total)}</b></div><Btn busy={busy} disabled={!canSave} onClick={() => { const m = need(); if (m) return setError(m); setError(undefined); if (kind === "invoice" || isBill) setConfirm(true); else void go(); }}>{confirmLabel}</Btn></div>
     </>
   );
 }
