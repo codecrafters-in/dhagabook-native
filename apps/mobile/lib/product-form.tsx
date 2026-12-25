@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Image, Pressable, View } from "react-native";
+import { useState } from "react";
+import { View } from "react-native";
 import { router } from "expo-router";
 import type { CategoryRow, MasterItem, OptionGroup, ProductDetail } from "@dhagabook/shared";
 import { api } from "./client";
@@ -9,17 +9,19 @@ import { parseAmount } from "./forms";
 import { colourHex } from "./product-colours";
 import { blankProduct, formFromProduct, productBody, SLOTS, TAX_KINDS, variantCount, type ProductForm } from "./product-logic";
 import { pickPhotos, uploadProductPhoto, type Picked } from "./product-photos";
-import { Select, MultiChips, Section, Toggle } from "./ui-items";
-import { Async, Button, Field, Note, Txt, t } from "./ui";
+import { FormRow, PhotoHero } from "./product-form-parts";
+import { Select, MultiChips, Toggle } from "./ui-items";
+import { Async, Button, Card, Field, Note, Screen, Txt, t } from "./ui";
 
 const masters = (kind: string) => api.get<MasterItem[]>(`/masters/${kind}`);
 const live = <T extends { archived?: boolean }>(l: T[]) => l.filter((x) => !x.archived);
 interface Masters { cats: CategoryRow[]; units: MasterItem[]; taxes: MasterItem[]; sizes: MasterItem[]; colours: MasterItem[]; godowns: MasterItem[]; groups: OptionGroup[]; vendors: { id: string; name: string }[] }
 const safe = <T,>(p: Promise<T>, d: T) => p.catch(() => d);
 
-export type ProductSection = "basics" | "prices" | "colours" | "stock" | "extra" | "photos";
+export type ProductSection = "basics" | "prices" | "colours" | "gst" | "about" | "stock" | "extra";
 
-/** Add or edit a product with the same fields as the web form. `section` opens just that part (the Edit links on the product screen). */
+/** Add or edit a product with the same fields as the web form. The photo and the everyday fields come first; the rest are one-line rows that open in place.
+ *  `section` shows that part on its own, opened (the Edit links on the product screen). */
 export function ProductFormScreen({ id, copyFrom, section }: { id?: string; copyFrom?: string; section?: string }) {
   const load = useLoad(async () => {
     const [cats, units, taxes, sizes, colours, godowns, groups, vendors, product] = await Promise.all([
@@ -30,7 +32,8 @@ export function ProductFormScreen({ id, copyFrom, section }: { id?: string; copy
     const m: Masters = { cats: live(cats), units: live(units), taxes: live(taxes), sizes: live(sizes), colours: live(colours), godowns: live(godowns), groups, vendors };
     return { m, product };
   }, [id, copyFrom]);
-  return <Async load={load}>{(d) => <Form m={d.m} product={d.product} id={id} copy={!id && !!copyFrom} section={section} />}</Async>;
+  if (load.data) return <Form m={load.data.m} product={load.data.product} id={id} copy={!id && !!copyFrom} section={section} />;
+  return <Screen title={id ? "Edit product" : "New product"} back={id ? `/product/${id}` : "/catalog"} bar={false}><Async load={load}>{() => null}</Async></Screen>;
 }
 
 function Form({ m: m0, product, id, copy, section }: { m: Masters; product: ProductDetail | null; id?: string; copy: boolean; section?: string }) {
@@ -44,9 +47,10 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
   const [newName, setNewName] = useState<{ kind: "sizes" | "colours"; name: string } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<Record<string, boolean>>(() => (id && section ? { [section]: true } : { basics: true, prices: true, colours: !id, stock: false, extra: false, photos: !id }));
-  const isOpen = (k: ProductSection) => !!open[k];
-  const flip = (k: ProductSection) => setOpen((o) => ({ ...o, [k]: !o[k] }));
+  const [made, setMade] = useState(""); // saved, but something with it (stock, a photo) was not
+  const only = id && section && section !== "basics" ? section : "";
+  const [open, setOpen] = useState(only);
+  const row = (k: ProductSection) => ({ open: open === k, onToggle: () => setOpen((o) => (o === k ? "" : k)) });
   const set = <K extends keyof ProductForm>(k: K, v: ProductForm[K]) => setF((o) => ({ ...o, [k]: v }));
   const unit = m.units.find((u) => u.id === f.unitId);
   const short = String(unit?.code ?? unit?.name ?? "");
@@ -74,6 +78,7 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
   }
 
   async function save() {
+    if (made) return router.replace(`/product/${made}`);
     if (!f.name.trim()) return setError("Enter a product name.");
     setBusy(true); setError("");
     try {
@@ -89,7 +94,7 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
         if (g) try { await api.post("/stock/adjust", { godownId: g, reason: "Opening stock", note: "Opening stock", lines: (created.variants ?? []).map((v) => ({ variantId: v.id, qty: oq })) }); } catch (x) { warn.push(`opening stock not saved (${friendlyError(x)})`); }
       }
       for (const [n, p] of photos.slice(0, SLOTS.length).entries()) try { await uploadProductPhoto(created.id, p, { slot: SLOTS[n]![0] }); } catch { warn.push("a photo was not uploaded"); }
-      if (warn.length) setError(`Product saved, but ${warn.join(" and ")}. Add it from the product screen.`);
+      if (warn.length) { setMade(created.id); setError(`Product saved, but ${[...new Set(warn)].join(" and ")}. Add it from the product screen.`); setBusy(false); return; }
       router.replace(`/product/${created.id}`);
     } catch (x) { setError(friendlyError(x)); setBusy(false); return; }
     setBusy(false);
@@ -98,34 +103,43 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
   const usedExtra = new Set(f.extra.map((e) => e.name.toLowerCase()));
   const freeGroups = m.groups.filter((g) => !usedExtra.has(g.name.toLowerCase()));
   const [custom, setCustom] = useState("");
-  const rows = useMemo(() => (id ? m.godowns : m.godowns), [id, m.godowns]);
+  const names = (l: MasterItem[], ids: string[]) => l.filter((x) => ids.includes(x.id)).map((x) => x.name).join(", ");
+  const count = variantCount(Math.max(1, sizes.length), colours.length);
+  const said = (parts: (string | false | undefined)[], none: string) => parts.filter(Boolean).join(" · ") || none;
+  const tax = m.taxes.find((x) => x.id === f.taxRateId);
+  const noTax = !f.taxRateId && !f.isService && f.taxKind === "taxable";
 
   return (
-    <View style={{ gap: 14 }}>
+    <Screen title={id ? "Edit product" : "New product"} back={id ? `/product/${id}` : "/catalog"} bar={false} bottom={(
+      <View style={{ padding: 12, gap: 8, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>
+        {error ? <Note bad>{error}</Note> : null}
+        <Button label={made ? "Open product" : id ? "Save changes" : "Save product"} onPress={() => void save()} busy={busy} />
+      </View>
+    )}>
+      {!id ? <PhotoHero photos={photos} onChange={setPhotos} onAdd={(from) => void addPhoto(from)} /> : null}
       {copy ? <Note>Copy of {product?.name}: colours, widths and prices come along; stock and photos do not.</Note> : null}
-      <Section title="Basics" open={isOpen("basics")} onToggle={() => flip("basics")} hint="Name, category, unit, HSN, GST">
-        <Field label="Product name" value={f.name} onChangeText={(v) => set("name", v)} autoCapitalize="words" maxLength={120} autoFocus={!id} />
-        <Field label="Product code (empty = made from the name)" value={f.designNo} onChangeText={(v) => set("designNo", v)} autoCapitalize="characters" maxLength={40} />
-        <Select label="Category" value={f.categoryId} onChange={pickCategory} options={[{ value: "", label: "None" }, ...m.cats.map((c) => ({ value: c.id, label: cat(c) }))]} />
-        <Select label="Main unit" value={f.unitId} onChange={(v) => set("unitId", v)} options={[{ value: "", label: "None" }, ...m.units.map((u) => ({ value: u.id, label: String(u.name) }))]} />
-        <Field label="Bigger unit" value={f.bigger} onChangeText={(v) => set("bigger", v)} placeholder="1 thaan = 90 m" autoCapitalize="none" />
-        <Field label="HSN code (4, 6 or 8 digits)" value={f.hsn} onChangeText={(v) => set("hsn", v.replace(/\D/g, ""))} keyboardType="number-pad" maxLength={8} />
-        <Select label="GST rate" value={f.taxRateId} onChange={(v) => set("taxRateId", v)} options={[{ value: "", label: "None" }, ...m.taxes.map((x) => ({ value: x.id, label: rate(x) }))]} />
-        {!f.taxRateId && !f.isService ? <Note>No GST rate: invoices will charge no tax on this product.</Note> : null}
-        <Field label="Higher GST above this price (optional)" value={f.slabLimit} onChangeText={(v) => set("slabLimit", v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="₹2500" />
-        {f.slabLimit ? <Field label="Higher GST rate %" value={f.slabPct} onChangeText={(v) => set("slabPct", v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="18" /> : null}
-        <Select label="On GST returns" value={f.taxKind} onChange={(v) => set("taxKind", v as ProductForm["taxKind"])} options={TAX_KINDS.map(([value, label]) => ({ value, label }))} />
-        <Toggle label="Service or charge" hint="Freight, packing, stitching: no stock to count" value={f.isService} onChange={(v) => set("isService", v)} />
-        <Select label="Usual vendor" value={f.vendorId} onChange={(v) => set("vendorId", v)} options={[{ value: "", label: "None" }, ...(product?.vendorId && !m.vendors.some((v) => v.id === product.vendorId) ? [{ value: product.vendorId, label: product.vendorName ?? "Vendor" }] : []), ...m.vendors.map((v) => ({ value: v.id, label: v.name }))]} />
-        <Field label="Description" value={f.description} onChangeText={(v) => set("description", v)} multiline autoCapitalize="sentences" />
-      </Section>
 
-      <Section title={`Prices${short ? ` per ${short}` : ""}`} open={isOpen("prices")} onToggle={() => flip("prices")} hint="Wholesale, retail, purchase cost, lowest allowed">
-        {money("wholesale", "Wholesale")}{money("retail", "Retail (MRP)")}{money("cost", "Purchase cost")}{money("lowest", "Lowest allowed")}
-      </Section>
+      {!only ? (
+        <Card>
+          <Field label="Product name *" value={f.name} onChangeText={(v) => { set("name", v); if (error && !made) setError(""); }} autoCapitalize="words" maxLength={120} placeholder="Cotton saree" />
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <View style={{ flex: 1 }}>{money("wholesale", "Sale price")}</View>
+            <View style={{ flex: 1 }}><Select label="Sold in" value={f.unitId} onChange={(v) => set("unitId", v)} options={[{ value: "", label: "None" }, ...m.units.map((u) => ({ value: u.id, label: String(u.name) }))]} /></View>
+          </View>
+          <Select label="Category" value={f.categoryId} onChange={pickCategory} options={[{ value: "", label: "None" }, ...m.cats.map((c) => ({ value: c.id, label: cat(c) }))]} />
+          {!id && !f.isService ? (
+            <>
+              <Field label={`Stock today${short ? ` (${short})` : ""}${count > 1 ? ", for each colour and size" : ""}`} value={openStock} onChangeText={(v) => setOpenStock(v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="0" />
+              {m.godowns.length > 1 && parseAmount(openStock) ? <Select label="In which godown" value={godownId} onChange={setGodownId} options={m.godowns.map((g) => ({ value: g.id, label: g.name }))} /> : null}
+            </>
+          ) : null}
+        </Card>
+      ) : null}
 
-      {!id ? (
-        <Section title="Colours and sizes" open={isOpen("colours")} onToggle={() => flip("colours")} hint="Each colour and width gets its own stock, SKU and barcode">
+      {!only ? <Txt size={13} weight="600" tone={t.muted} style={{ marginTop: 4 }}>More details (optional)</Txt> : null}
+      <View style={{ backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: 20, overflow: "hidden" }}>
+        {!id ? (
+          <FormRow first icon="layers" title="Colours and sizes" value={said([names(m.colours, colours), names(m.sizes, sizes)], "Each one gets its own stock and barcode")} {...row("colours")}>
           <Txt size={13} weight="600" tone={t.muted}>Widths</Txt>
           <MultiChips items={m.sizes.map((s) => ({ value: s.id, label: s.name }))} picked={sizes} onChange={setSizes} />
           <Txt size={13} weight="600" tone={t.muted}>Colours (optional)</Txt>
@@ -139,21 +153,30 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
             <View style={{ flexDirection: "row", gap: 8 }}><View style={{ flex: 1 }}><Button kind="ghost" label="New width" onPress={() => setNewName({ kind: "sizes", name: "" })} /></View><View style={{ flex: 1 }}><Button kind="ghost" label="New colour" onPress={() => setNewName({ kind: "colours", name: "" })} /></View></View>
           )}
           <Note>{sizes.length ? `This makes ${variantCount(sizes.length, colours.length)} variant${variantCount(sizes.length, colours.length) > 1 ? "s" : ""} (${sizes.length} width x ${Math.max(1, colours.length)} colour).` : "Pick at least one width, or leave empty for a single Standard size."}</Note>
-        </Section>
-      ) : null}
-
-      <Section title="Stock alerts" open={isOpen("stock")} onToggle={() => flip("stock")} hint="Alert below, reorder to, opening stock">
-        <Field label={`Alert below${short ? ` (${short})` : ""}`} value={f.alertBelow} onChangeText={(v) => set("alertBelow", v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="0" />
-        <Field label={`Reorder to${short ? ` (${short})` : ""}`} value={f.reorderTo} onChangeText={(v) => set("reorderTo", v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="0" />
-        {!id && !f.isService ? (
-          <>
-            <Field label="Opening stock (for each option)" value={openStock} onChangeText={(v) => setOpenStock(v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="0" />
-            {rows.length > 1 && parseAmount(openStock) ? <Select label="In which godown" value={godownId} onChange={setGodownId} options={rows.map((g) => ({ value: g.id, label: g.name }))} /> : null}
-          </>
+          </FormRow>
         ) : null}
-      </Section>
-
-      <Section title="Extra details" open={isOpen("extra")} onToggle={() => flip("extra")} hint={f.extra.length ? f.extra.map((e) => e.name).join(", ") : "GSM, weight, fabric and more"}>
+        <FormRow first={!!id} icon="wallet" title={only ? "Prices" : "Other prices"} value={said([!!f.retail && `Retail ₹${f.retail}`, !!f.cost && `Cost ₹${f.cost}`, !!f.lowest && `Lowest ₹${f.lowest}`], "Retail (MRP), purchase cost, lowest allowed")} {...row("prices")}>
+          {only ? money("wholesale", "Sale price (wholesale)") : null}{money("retail", "Retail (MRP)")}{money("cost", "Purchase cost")}{money("lowest", "Lowest allowed")}
+        </FormRow>
+        <FormRow icon="gst" title="GST and HSN" warn={noTax} value={noTax ? "No GST rate: bills will charge no tax" : said([f.taxKind !== "taxable" ? TAX_KINDS.find(([k]) => k === f.taxKind)?.[1] : tax && `GST ${rate(tax)}`, !!f.hsn && `HSN ${f.hsn}`], "Rate and HSN code")} {...row("gst")}>
+          <Select label="GST rate" value={f.taxRateId} onChange={(v) => set("taxRateId", v)} options={[{ value: "", label: "None" }, ...m.taxes.map((x) => ({ value: x.id, label: rate(x) }))]} />
+          <Field label="HSN code (4, 6 or 8 digits)" value={f.hsn} onChangeText={(v) => set("hsn", v.replace(/\D/g, ""))} keyboardType="number-pad" maxLength={8} />
+          <Field label="Higher GST above this price (optional)" value={f.slabLimit} onChangeText={(v) => set("slabLimit", v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="₹2500" />
+          {f.slabLimit ? <Field label="Higher GST rate %" value={f.slabPct} onChangeText={(v) => set("slabPct", v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="18" /> : null}
+          <Select label="On GST returns" value={f.taxKind} onChange={(v) => set("taxKind", v as ProductForm["taxKind"])} options={TAX_KINDS.map(([value, label]) => ({ value, label }))} />
+        </FormRow>
+        <FormRow icon="edit" title="Code, vendor and description" value={said([f.designNo, m.vendors.find((v) => v.id === f.vendorId)?.name, f.bigger, f.isService && "Service", f.description], "Code is made from the name if left empty")} {...row("about")}>
+          <Field label="Product code (empty = made from the name)" value={f.designNo} onChangeText={(v) => set("designNo", v)} autoCapitalize="characters" maxLength={40} />
+          <Select label="Usual vendor" value={f.vendorId} onChange={(v) => set("vendorId", v)} options={[{ value: "", label: "None" }, ...(product?.vendorId && !m.vendors.some((v) => v.id === product.vendorId) ? [{ value: product.vendorId, label: product.vendorName ?? "Vendor" }] : []), ...m.vendors.map((v) => ({ value: v.id, label: v.name }))]} />
+          <Field label="Description" value={f.description} onChangeText={(v) => set("description", v)} multiline autoCapitalize="sentences" />
+          <Field label="Bigger unit" value={f.bigger} onChangeText={(v) => set("bigger", v)} placeholder="1 thaan = 90 m" autoCapitalize="none" />
+          <Toggle label="Service or charge" hint="Freight, packing, stitching: no stock to count" value={f.isService} onChange={(v) => set("isService", v)} />
+        </FormRow>
+        <FormRow icon="bell" title="Low stock alert" value={said([!!f.alertBelow && `Alert below ${f.alertBelow}`, !!f.reorderTo && `Reorder to ${f.reorderTo}`], "Tell me when stock runs low")} {...row("stock")}>
+          <Field label={`Alert below${short ? ` (${short})` : ""}`} value={f.alertBelow} onChangeText={(v) => set("alertBelow", v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="0" />
+          <Field label={`Reorder to${short ? ` (${short})` : ""}`} value={f.reorderTo} onChangeText={(v) => set("reorderTo", v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="0" />
+        </FormRow>
+        <FormRow icon="tag" title="Extra details" value={f.extra.length ? f.extra.map((e) => e.name).join(", ") : "GSM, weight, fabric and more"} {...row("extra")}>
         {f.extra.map((e, i) => {
           const g = m.groups.find((x) => x.name.toLowerCase() === e.name.toLowerCase());
           return (
@@ -171,29 +194,8 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
           <View style={{ flex: 1 }}><Field label="Another field" value={custom} onChangeText={setCustom} placeholder="Field name" autoCapitalize="words" maxLength={40} /></View>
           <View style={{ width: 84 }}><Button kind="ghost" label="Add" disabled={!custom.trim() || usedExtra.has(custom.trim().toLowerCase())} onPress={() => { set("extra", [...f.extra, { name: custom.trim(), value: "" }]); setCustom(""); }} /></View>
         </View>
-      </Section>
-
-      {!id ? (
-        <Section title="Photos" open={isOpen("photos")} onToggle={() => flip("photos")} hint="Take or choose up to 4; saved with the product">
-          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-            {photos.map((p, i) => (
-              <Pressable key={p.uri} accessibilityLabel={`Remove photo ${i + 1}`} onPress={() => setPhotos(photos.filter((_, j) => j !== i))}>
-                <Image source={{ uri: p.uri }} style={{ width: 88, height: 88, borderRadius: 12 }} />
-                <Txt size={11} tone={t.muted}>{i === 0 ? "Main · tap to remove" : "Tap to remove"}</Txt>
-              </Pressable>
-            ))}
-          </View>
-          {photos.length < SLOTS.length ? (
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <View style={{ flex: 1 }}><Button kind="ghost" label="Take photo" onPress={() => void addPhoto("camera")} /></View>
-              <View style={{ flex: 1 }}><Button kind="ghost" label="From gallery" onPress={() => void addPhoto("gallery")} /></View>
-            </View>
-          ) : null}
-        </Section>
-      ) : null}
-
-      {error ? <Note bad>{error}</Note> : null}
-      <Button label={id ? "Save changes" : "Save product"} onPress={() => void save()} busy={busy} disabled={!f.name.trim()} />
-    </View>
+        </FormRow>
+      </View>
+    </Screen>
   );
 }
