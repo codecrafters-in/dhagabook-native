@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Linking, Pressable, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { whatsappLink, whatsappNumber, type AccountInfo, type OpenBill, type PartyDetail, type PaymentInfo } from "@dhagabook/shared";
+import { useAccess } from "../lib/access";
 import { api, idemKey } from "../lib/client";
 import { useLoad } from "../lib/hooks";
 import { friendlyError } from "../lib/errors";
@@ -11,17 +12,22 @@ import { loadWaSetup, pickReceiptTemplate, sendReceiptTemplate, type WaSetup } f
 import { allocate, r2 } from "../lib/sales-calc";
 import { PartyDropdown, type PickedParty } from "../lib/sales-party-picker";
 import { DateInput, Pick, Seg, Sheet, TotalLine } from "../lib/ui-sales";
+import { Toggle } from "../lib/ui-items";
 import { Button, Card, Chips, Field, Note, Screen, Txt, goBack, t } from "../lib/ui";
 
 type Mode = "cash" | "upi" | "bank" | "cheque" | "card";
-type Settle = "balance" | "discount" | "kasar";
+type Settle = "balance" | "discount" | "kasar" | "vatav";
+const KINDS: { value: Exclude<Settle, "balance">; label: string }[] = [{ value: "kasar", label: "Kasar" }, { value: "vatav", label: "Vatav" }, { value: "discount", label: "Discount" }];
 const MODES: { value: Mode; label: string }[] = [{ value: "cash", label: "Cash" }, { value: "upi", label: "UPI" }, { value: "bank", label: "Bank" }, { value: "cheque", label: "Cheque" }, { value: "card", label: "Card" }];
 
 /** Receive money from a customer (default) or pay a vendor (`?kind=payment`). `partyId`, `againstId` and `amount` prefill it from a bill or party. */
 export default function Payment() {
   const p = useLocalSearchParams<{ kind?: string; partyId?: string; againstId?: string; amount?: string }>();
   const paying = p.kind === "payment";
+  const ch = useAccess().ch;
   const [party, setParty] = useState<PickedParty | null>(null);
+  const [book, setBook] = useState<"gst" | "ch">("gst");
+  const [cut, setCut] = useState(""), [cutKind, setCutKind] = useState<Exclude<Settle, "balance">>("kasar"), [cutOpen, setCutOpen] = useState(false), [note, setNote] = useState(""), [saved, setSaved] = useState(""), [again, setAgain] = useState(0);
   const [against, setAgainst] = useState(p.againstId ?? "");
   const [amount, setAmount] = useState(p.amount ?? "");
   const [mode, setMode] = useState<Mode>("cash");
@@ -41,8 +47,8 @@ export default function Payment() {
     setParty((cur) => cur ?? { id: d.id, name: d.name, phone: d.phone });
     return d;
   }, [p.partyId]);
-  const bills = useLoad(() => (party ? api.get<OpenBill[]>(`/parties/${party.id}/open-bills`, { kind: paying ? "payment" : "receipt" }) : Promise.resolve([] as OpenBill[])), [party?.id, paying]);
-  const accounts = useLoad(() => api.get<AccountInfo[]>("/accounts").then((a) => a.filter((x) => x.book === "gst" && !x.archived)), []);
+  const bills = useLoad(() => (party ? api.get<OpenBill[]>(`/parties/${party.id}/open-bills`, { kind: paying ? "payment" : "receipt", book }) : Promise.resolve([] as OpenBill[])), [party?.id, paying, book, again]);
+  const accounts = useLoad(() => api.get<AccountInfo[]>("/accounts").then((a) => a.filter((x) => x.book === book && !x.archived)), [book]);
   const open = bills.data ?? [];
   const mine = open.find((b) => b.id === against) ?? null;
   const amt = parseAmount(amount) ?? 0;
@@ -55,7 +61,9 @@ export default function Payment() {
   const left = mine ? r2(mine.outstanding - amt) : 0;
   const short = !!mine && left > 0.005;
   const over = !!mine && amt > mine.outstanding ? r2(amt - mine.outstanding) : 0;
-  const deduction = short && settle !== "balance" ? left : 0;
+  const deduction = mine ? (short && settle !== "balance" ? left : 0) : cutOpen ? r2(parseAmount(cut) ?? 0) : 0;
+  const dKind = mine ? settle : cutKind;
+  const paise = amt > 0 && r2(amt % 1) > 0;
   const others = open.filter((b) => b.id !== mine?.id);
   const otherDues = r2(others.reduce((a, b) => a + b.outstanding, 0));
   const plan = allocate(open, amt, { againstId: mine?.id, rest, deduction });
@@ -63,18 +71,18 @@ export default function Payment() {
 
   const pickBill = (b: OpenBill | null) => { setAgainst(b?.id ?? ""); setSettle("balance"); if (b) setAmount(String(b.outstanding)); };
 
-  async function save() {
+  async function save(more = false) {
     if (!party) return setError(`Choose a ${paying ? "vendor" : "customer"} first.`);
     if (!amt && !deduction) return setError("Enter the amount.");
-    if (!accountId) return setError("Add a cash or bank account on the web app first.");
+    if (!accountId) return setError(`Add a cash or bank account${book === "ch" ? " in the CH book" : ""} first, under Cash and bank.`);
     setBusy(true); setError("");
     try {
       const r = await api.post<PaymentInfo>("/payments", {
-        kind: paying ? "payment" : "receipt", mode, partyId: party.id, accountId, book: "gst", amount: amt, reference: mode === "cash" ? "" : reference.trim(), date,
-        ...(deduction > 0 ? { deduction, deductionKind: settle === "discount" ? "discount" : "kasar" } : {}),
+        kind: paying ? "payment" : "receipt", mode, partyId: party.id, accountId, book, note: note.trim(), amount: amt, reference: mode === "cash" ? "" : reference.trim(), date,
+        ...(deduction > 0 ? { deduction, deductionKind: dKind } : {}),
         ...(mine ? { againstId: mine.id, rest } : {}),
       }, key.current);
-      setDone(r);
+      if (more) { setSaved(`${rupees(amt)} saved for ${party.name}. Add the next one.`); key.current = idemKey(); setAgainst(""); setAmount(""); setReference(""); setNote(""); setCut(""); setCutOpen(false); setSettle("balance"); setAgain((n) => n + 1); } else setDone(r);
     } catch (x) { setError(friendlyError(x)); } finally { setBusy(false); }
   }
 
@@ -84,13 +92,16 @@ export default function Payment() {
     <Screen title={paying ? "Pay vendor" : "Receive payment"} back="/home"
       bottom={(
         <View style={{ padding: 12, gap: 8, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>
-          {error ? <Note bad>{error}</Note> : null}
+          {error ? <Note bad>{error}</Note> : saved && !amt ? <Note>{saved}</Note> : null}
           <Button label={`${paying ? "Record payment" : "Receive"} ${amt ? rupees(amt) : ""}`.trim()} onPress={() => void save()} busy={busy} disabled={!party || (!amt && !deduction)} />
+          {!p.againstId ? <Button kind="ghost" label="Save and add another" onPress={() => void save(true)} disabled={busy || !party || (!amt && !deduction)} /> : null}
         </View>
       )}>
+      {ch ? <Seg value={book} onChange={(b) => { setBook(b); setAgainst(""); }} items={[{ value: "gst", label: "GST book" }, { value: "ch", label: "CH book" }]} /> : null}
       <PartyDropdown kind={paying ? "vendor" : "customer"} value={party} onChange={(x) => { setParty(x); setAgainst(""); }} />
       {pre.error ? <Note bad>{pre.error.message}</Note> : null}
       <Field label="Amount" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0" />
+      {paise ? <Button kind="ghost" label={`Round off to ${rupees(Math.ceil(amt))}`} onPress={() => setAmount(String(Math.ceil(amt)))} /> : null}
 
       <Card title={`Set against ${paying ? "bills" : "invoices"}`}>
         {!party ? <Note>{`Pick a ${paying ? "vendor" : "customer"} to see what is due.`}</Note> : open.length === 0 ? <Note>Nothing is due. The amount is kept as an advance.</Note> : (
@@ -104,8 +115,8 @@ export default function Payment() {
       {short ? (
         <Card title={`${rupees(left)} will remain on ${mine?.ref}`}>
           <Note>The amount is less than the bill. What should happen to the rest?</Note>
-          <Chips value={settle} onChange={setSettle} items={[{ value: "balance", label: "Keep as balance" }, { value: "discount", label: "Settle as discount" }, { value: "kasar", label: "Write off (kasar)" }]} />
-          {settle !== "balance" ? <Note>{`${rupees(left)} is taken off as ${settle === "discount" ? "a discount" : "a write-off"} and the bill is closed.`}</Note> : <Note>{`${mine?.ref} stays open for ${rupees(left)}.`}</Note>}
+          <Chips value={settle} onChange={setSettle} items={[{ value: "balance", label: "Keep as balance" }, { value: "discount", label: "Settle as discount" }, { value: "kasar", label: "Write off (kasar)" }, { value: "vatav", label: "Vatav" }]} />
+          {settle !== "balance" ? <Note>{`${rupees(left)} is taken off as ${settle === "discount" ? "a discount" : settle === "vatav" ? "vatav" : "a write-off"} and the bill is closed.`}</Note> : <Note>{`${mine?.ref} stays open for ${rupees(left)}.`}</Note>}
         </Card>
       ) : null}
       {over > 0 ? (
@@ -113,10 +124,16 @@ export default function Payment() {
           <Seg value={rest} onChange={setRest} items={[{ value: "advance", label: "Keep as advance" }, ...(otherDues > 0 ? [{ value: "oldest" as const, label: "Settle other bills" }] : [])]} />
         </Card>
       ) : null}
+      {!mine && party ? (
+        <Card>
+          <Toggle label="Add a deduction" hint="Kasar, vatav or discount, taken off the dues with this payment" value={cutOpen} onChange={setCutOpen} />
+          {cutOpen ? <><Field label="Deduction amount" value={cut} onChangeText={setCut} keyboardType="decimal-pad" placeholder="0" /><Chips value={cutKind} onChange={setCutKind} items={KINDS} /></> : null}
+        </Card>
+      ) : null}
       {amt > 0 && party ? (
         <Card title="Where it goes">
           {plan.rows.map((r) => <TotalLine key={r.id} sub label={refOf(r.id)} value={rupees(r.amount)} />)}
-          {deduction > 0 ? <TotalLine sub label={settle === "discount" ? "Discount" : "Write-off"} value={rupees(deduction)} /> : null}
+          {deduction > 0 ? <TotalLine sub label={KINDS.find((k) => k.value === dKind)?.label ?? "Deduction"} value={rupees(deduction)} /> : null}
           {plan.advance > 0 ? <TotalLine sub label="Kept as advance" value={rupees(plan.advance)} /> : null}
           {plan.rows.length === 0 && plan.advance === 0 ? <Note>Nothing to settle yet.</Note> : null}
         </Card>
@@ -126,6 +143,7 @@ export default function Payment() {
       {choices.length > 1 ? <Pick label={paying ? "Paid from" : "Into account"} value={accountId} onChange={setAccountId} options={choices.map((a) => ({ value: a.id, label: a.name, sub: a.bankName || undefined }))} /> : choices[0] ? <Note>{`${paying ? "Paid from" : "Into"} ${choices[0].name}`}</Note> : null}
       {mode !== "cash" ? <Field label="Reference (UTR or cheque no.)" value={reference} onChangeText={setReference} autoCapitalize="characters" maxLength={60} /> : null}
       <DateInput label="Date" value={date} onChange={setDate} from={todayIso()} quick={[{ label: "Today", days: 0 }, { label: "Yesterday", days: -1 }]} />
+      <Field label="Note (optional)" value={note} onChangeText={setNote} autoCapitalize="sentences" maxLength={300} />
     </Screen>
   );
 }

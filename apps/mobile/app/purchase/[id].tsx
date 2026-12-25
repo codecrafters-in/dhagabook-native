@@ -2,7 +2,9 @@ import { useState } from "react";
 import { Pressable, Share, View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import type { SalesDoc } from "@dhagabook/shared";
+import { useAccess } from "../../lib/access";
 import { api } from "../../lib/client";
+import { Files } from "../../lib/party-parts";
 import { friendlyError } from "../../lib/errors";
 import { useLoad } from "../../lib/hooks";
 import { inr, rupees, shortDate, todayIso } from "../../lib/format";
@@ -16,6 +18,7 @@ import { Actions, Async, Badge, Button, Card, IconButton, Note, Row, Screen, Txt
 /** One vendor bill: lines, GST, due date, payments, pay, debit note, share, print, duplicate, cancel. */
 export default function VendorBill() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const canEdit = useAccess().can("sales", "edit");
   const load = useLoad(() => api.get<SalesDoc>(`/purchase/docs/${id}`), [id]);
   const [menu, setMenu] = useState(false);
   const [cancel, setCancel] = useState(false);
@@ -92,6 +95,7 @@ export default function VendorBill() {
                 {debits.map((r, i) => <Row key={r.id} first={i === 0} title={r.number} right={rupees(r.total)} href={`/purchase/debit-notes/${r.id}`} />)}
               </Card>
             ) : null}
+            <Files kind="sales_doc" id={d.id} canEdit={canEdit} />
             {d.note ? <Card title="Notes"><Txt>{d.note}</Txt></Card> : null}
             {d.status === "draft" ? <Button label="Edit draft" onPress={() => go(`/purchase/new?draft=${d.id}`)} /> : null}
           </>

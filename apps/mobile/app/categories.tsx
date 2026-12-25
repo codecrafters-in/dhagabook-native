@@ -4,8 +4,11 @@ import type { CategoryRow, MasterItem, OptionGroup } from "@dhagabook/shared";
 import { api } from "../lib/client";
 import { useLoad } from "../lib/hooks";
 import { friendlyError } from "../lib/errors";
+import { colourHex } from "../lib/product-colours";
 import { Select, SheetFrame } from "../lib/ui-forms";
 import { Async, Button, Card, Chips, Field, IconButton, Note, Row, Screen, Txt, go, t } from "../lib/ui";
+
+const SHADES = ["#C62828", "#E91E63", "#F48FB1", "#EF6C00", "#F9A825", "#FFF59D", "#2E7D32", "#2E8B7A", "#00ACC1", "#1565C0", "#1A237E", "#6A1B9A", "#6D4C41", "#C8B08A", "#FFFFFF", "#9E9E9E", "#212121"];
 
 /** Categories (with default GST and HSN) and the choices products can have: colours, widths, extra options. Same calls as the web page. */
 export default function Categories() {
@@ -76,22 +79,37 @@ function OptCard({ title, hint, items, onAdd, onRemove }: { title: string; hint:
 
 function NewOption({ open, spec, onClose, onDone }: { open: boolean; spec: { kind: string; title: string } | null; onClose: () => void; onDone: () => void }) {
   const [name, setName] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [hex, setHex] = useState(""), shade = hex || colourHex(name) || "#2E8B7A";
   async function save() {
     if (!spec || !name.trim()) return;
     setBusy(true); setErr("");
     try {
-      if (spec.kind === "colours") await api.post("/masters/colours", { name: name.trim(), hex: null });
+      if (spec.kind === "colours") await api.post("/masters/colours", { name: name.trim(), hex: shade });
       else if (spec.kind === "sizes") await api.post("/masters/sizes", { name: name.trim() });
       else await api.post(`/option-groups/${spec.kind}/values`, { name: name.trim() });
-      setName(""); onClose(); onDone();
+      setName(""); setHex(""); onClose(); onDone();
     } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); }
   }
   return (
     <SheetFrame visible={open} title={`New ${spec?.title.toLowerCase() ?? ""}`} onClose={onClose}>
       <Field label="Name" value={name} onChangeText={setName} autoCapitalize="words" maxLength={40} autoFocus onSubmitEditing={() => void save()} />
+      {spec?.kind === "colours" ? <Swatches value={shade} onChange={setHex} /> : null}
       {err ? <Note bad>{err}</Note> : null}
       <Button label="Add" onPress={() => void save()} busy={busy} disabled={!name.trim()} />
     </SheetFrame>
+  );
+}
+
+/** The shade shown next to a colour name: guessed from the name, or tapped here. */
+function Swatches({ value, onChange }: { value: string; onChange: (hex: string) => void }) {
+  const list = SHADES.some((x) => x.toLowerCase() === value.toLowerCase()) ? SHADES : [value, ...SHADES];
+  return (
+    <View style={{ gap: 8 }}>
+      <Txt size={13} weight="600" tone={t.muted}>Shade</Txt>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {list.map((h) => { const on = h.toLowerCase() === value.toLowerCase(); return <Pressable key={h} accessibilityRole="button" accessibilityLabel={`Shade ${h}`} accessibilityState={{ selected: on }} onPress={() => onChange(h)} style={{ width: 44, height: 44, borderRadius: 22, borderWidth: on ? 3 : 1, borderColor: on ? t.primary : t.line, backgroundColor: h }} />; })}
+      </View>
+    </View>
   );
 }
 

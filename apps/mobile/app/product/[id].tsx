@@ -8,7 +8,7 @@ import { useLoad } from "../../lib/hooks";
 import { meters, rupees } from "../../lib/format";
 import { friendlyError } from "../../lib/errors";
 import { ActionSheet, ConfirmSheet, InfoSheet } from "../../lib/sheets";
-import { Movements, PhotoStrip, PriceLists, VariantsCard } from "../../lib/product-detail-parts";
+import { ColourPhotos, Movements, PhotoStrip, PriceLists, VariantsCard } from "../../lib/product-detail-parts";
 import { EditCard, KV } from "../../lib/ui-items";
 import { Actions, Async, Badge, Button, IconButton, Screen, Txt, go, t } from "../../lib/ui";
 
@@ -72,6 +72,7 @@ export default function Product() {
             </EditCard>
             <PriceLists id={p.id} />
             <VariantsCard p={p} short={unit} onChange={load.reload} />
+            <ColourPhotos p={p} onChange={load.reload} />
             <EditCard title="Stock alerts" href={edit("stock")}>
               <KV k="Alert below" v={p.alertBelow ? `${p.alertBelow} ${unit}` : ""} /><KV k="Reorder to" v={p.reorderTo ? `${p.reorderTo} ${unit}` : ""} /><KV k="Where" v={p.godowns.join(", ")} />
             </EditCard>

@@ -22,7 +22,7 @@ export type ProductSection = "basics" | "prices" | "colours" | "gst" | "about" |
 
 /** Add or edit a product with the same fields as the web form. The photo and the everyday fields come first; the rest are one-line rows that open in place.
  *  `section` shows that part on its own, opened (the Edit links on the product screen). */
-export function ProductFormScreen({ id, copyFrom, section }: { id?: string; copyFrom?: string; section?: string }) {
+export function ProductFormScreen({ id, copyFrom, section, saved }: { id?: string; copyFrom?: string; section?: string; /** The one before was just saved with "Save and new". */ saved?: boolean }) {
   const load = useLoad(async () => {
     const [cats, units, taxes, sizes, colours, godowns, groups, vendors, product] = await Promise.all([
       safe(api.get<CategoryRow[]>("/categories"), []), safe(masters("units"), []), safe(masters("taxes"), []), safe(masters("sizes"), []), safe(masters("colours"), []), safe(masters("godowns"), []),
@@ -32,16 +32,16 @@ export function ProductFormScreen({ id, copyFrom, section }: { id?: string; copy
     const m: Masters = { cats: live(cats), units: live(units), taxes: live(taxes), sizes: live(sizes), colours: live(colours), godowns: live(godowns), groups, vendors };
     return { m, product };
   }, [id, copyFrom]);
-  if (load.data) return <Form m={load.data.m} product={load.data.product} id={id} copy={!id && !!copyFrom} section={section} />;
+  if (load.data) return <Form m={load.data.m} product={load.data.product} id={id} copy={!id && !!copyFrom} section={section} saved={saved} />;
   return <Screen title={id ? "Edit product" : "New product"} back={id ? `/product/${id}` : "/catalog"} bar={false}><Async load={load}>{() => null}</Async></Screen>;
 }
 
-function Form({ m: m0, product, id, copy, section }: { m: Masters; product: ProductDetail | null; id?: string; copy: boolean; section?: string }) {
+function Form({ m: m0, product, id, copy, section, saved }: { m: Masters; product: ProductDetail | null; id?: string; copy: boolean; section?: string; saved?: boolean }) {
   const [m, setM] = useState(m0);
   const [f, setF] = useState<ProductForm>(() => (product ? (copy ? { ...formFromProduct(product), designNo: "", name: `${product.name} copy` } : formFromProduct(product)) : blankProduct));
   const [sizes, setSizes] = useState<string[]>(() => (copy && product ? [...new Set(product.variants.map((v) => v.sizeId))] : []));
   const [colours, setColours] = useState<string[]>(() => (copy && product ? [...new Set(product.variants.map((v) => v.colourId).filter((x): x is string => !!x))] : []));
-  const [openStock, setOpenStock] = useState("");
+  const [openStock, setOpenStock] = useState(""), [each, setEach] = useState(false), [openVals, setOpenVals] = useState<Record<string, string>>({}); // opening stock: one number for all, or typed per colour and width
   const [godownId, setGodownId] = useState(m0.godowns[0]?.id ?? "");
   const [photos, setPhotos] = useState<Picked[]>([]);
   const [newName, setNewName] = useState<{ kind: "sizes" | "colours"; name: string } | null>(null);
@@ -108,7 +108,7 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
     try { const r = await pickPhotos(source, true); if (r) setPhotos((o) => [...o, ...r].slice(0, SLOTS.length)); } catch (x) { setError(friendlyError(x)); }
   }
 
-  async function save() {
+  async function save(more = false) {
     if (made) return router.replace(`/product/${made}`);
     if (!f.name.trim()) return setError("Enter a product name.");
     setBusy(true); setError("");
@@ -120,14 +120,15 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
       const created = await api.post<ProductDetail>("/products", { ...body, sizeIds, colourIds: colours });
       const warn: string[] = [];
       const oq = parseAmount(openStock);
-      if (oq && !f.isService) {
+      const lines = (created.variants ?? []).map((v) => ({ variantId: v.id, qty: (each ? parseAmount(openVals[`${v.colourId ?? ""}|${v.sizeId}`] ?? "") : oq) ?? 0 })).filter((l) => l.qty > 0);
+      if (lines.length && !f.isService) {
         const g = godownId || m.godowns[0]?.id;
-        if (g) try { await api.post("/stock/adjust", { godownId: g, reason: "Opening stock", note: "Opening stock", lines: (created.variants ?? []).map((v) => ({ variantId: v.id, qty: oq })) }); } catch (x) { warn.push(`opening stock not saved (${friendlyError(x)})`); }
+        if (g) try { await api.post("/stock/adjust", { godownId: g, reason: "Opening stock", note: "Opening stock", lines }); } catch (x) { warn.push(`opening stock not saved (${friendlyError(x)})`); }
       }
       const { failed, why } = await sendPhotos(created.id, photos.slice(0, SLOTS.length).map((p, n) => ({ p, slot: SLOTS[n]![0] })));
       if (failed.length) warn.push(`${failed.length > 1 ? `${failed.length} photos were` : "a photo was"} not uploaded (${why.replace(/\.$/, "")})`);
       if (warn.length) { setMade(created.id); setError(`Product saved, but ${warn.join(" and ")}.`); setBusy(false); return; }
-      router.replace(`/product/${created.id}`);
+      router.replace(more ? `/product/new?after=${created.id}` : `/product/${created.id}`);
     } catch (x) { setError(friendlyError(x)); setBusy(false); return; }
     setBusy(false);
   }
@@ -137,6 +138,7 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
   const [custom, setCustom] = useState("");
   const names = (l: MasterItem[], ids: string[]) => l.filter((x) => ids.includes(x.id)).map((x) => x.name).join(", ");
   const count = variantCount(Math.max(1, sizes.length), colours.length);
+  const combos = (colours.length ? colours : [""]).flatMap((c) => sizes.map((z) => ({ key: `${c}|${z}`, label: [m.colours.find((x) => x.id === c)?.name, m.sizes.find((x) => x.id === z)?.name].filter(Boolean).join(" · ") })));
   const said = (parts: (string | false | undefined)[], none: string) => parts.filter(Boolean).join(" · ") || none;
   const tax = m.taxes.find((x) => x.id === f.taxRateId);
   const noTax = !f.taxRateId && !f.isService && f.taxKind === "taxable";
@@ -148,9 +150,11 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
         <View style={{ flexDirection: "row", gap: 10 }}>
           {made && left.length ? <View style={{ flex: 1 }}><Button label={step || "Try photo again"} onPress={() => void retryPhotos()} busy={busy} /></View> : null}
           {made && busy ? null : <View style={{ flex: 1 }}><Button kind={made && left.length ? "ghost" : "primary"} label={made ? "Open product" : step || (busy ? "Saving" : id ? "Save changes" : "Save product")} onPress={() => void save()} busy={busy} /></View>}
+          {!id && !made && !busy ? <View style={{ flex: 1 }}><Button kind="ghost" label="Save and new" onPress={() => void save(true)} /></View> : null}
         </View>
       </View>
     )}>
+      {saved ? <Note>Product saved. Add the next one.</Note> : null}
       {!id ? <PhotoHero photos={photos} onChange={setPhotos} onAdd={(from) => void addPhoto(from)} /> : null}
       {copy ? <Note>Copy of {product?.name}: colours, widths and prices come along; stock and photos do not.</Note> : null}
 
@@ -172,8 +176,8 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
           )}
           {!id && !f.isService ? (
             <>
-              <Field label={`Stock today${short ? ` (${short})` : ""}${count > 1 ? ", for each colour and size" : ""}`} value={openStock} onChangeText={(v) => setOpenStock(v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="0" />
-              {m.godowns.length > 1 && parseAmount(openStock) ? <Select label="In which godown" value={godownId} onChange={setGodownId} options={m.godowns.map((g) => ({ value: g.id, label: g.name }))} /> : null}
+              {each ? <Note>Opening stock is typed for each one under Colours and sizes.</Note> : <Field label={`Stock today${short ? ` (${short})` : ""}${count > 1 ? ", for each colour and size" : ""}`} value={openStock} onChangeText={(v) => setOpenStock(v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="0" />}
+              {m.godowns.length > 1 && (parseAmount(openStock) || each) ? <Select label="In which godown" value={godownId} onChange={setGodownId} options={m.godowns.map((g) => ({ value: g.id, label: g.name }))} /> : null}
             </>
           ) : null}
         </Card>
@@ -196,6 +200,10 @@ function Form({ m: m0, product, id, copy, section }: { m: Masters; product: Prod
             <View style={{ flexDirection: "row", gap: 8 }}><View style={{ flex: 1 }}><Button kind="ghost" label="New width" onPress={() => setNewName({ kind: "sizes", name: "" })} /></View><View style={{ flex: 1 }}><Button kind="ghost" label="New colour" onPress={() => setNewName({ kind: "colours", name: "" })} /></View></View>
           )}
           <Note>{sizes.length ? `This makes ${variantCount(sizes.length, colours.length)} variant${variantCount(sizes.length, colours.length) > 1 ? "s" : ""} (${sizes.length} width x ${Math.max(1, colours.length)} colour).` : "Pick at least one width, or leave empty for a single Standard size."}</Note>
+          {sizes.length > 0 && count > 1 && !f.isService ? <Toggle label="Different opening stock for each" hint="Type the stock of every colour and width" value={each} onChange={setEach} /> : null}
+          {each && sizes.length > 0 ? combos.map((c) => (
+            <View key={c.key} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}><Txt size={14} weight="600" style={{ flex: 1 }}>{c.label}</Txt><View style={{ width: 110 }}><Field accessibilityLabel={`Stock of ${c.label}`} value={openVals[c.key] ?? ""} onChangeText={(v) => setOpenVals({ ...openVals, [c.key]: v.replace(/[^\d.]/g, "") })} keyboardType="decimal-pad" placeholder="0" /></View></View>
+          )) : null}
           </FormRow>
         ) : null}
         <FormRow first={!!id} icon="wallet" title={only ? "Prices" : "Other prices"} value={said([!!f.retail && `Retail ₹${f.retail}`, !!f.cost && `Cost ₹${f.cost}`, !!f.lowest && `Lowest ₹${f.lowest}`], "Retail (MRP), purchase cost, lowest allowed")} {...row("prices")}>

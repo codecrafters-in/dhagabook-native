@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Image, Pressable, View } from "react-native";
 import type { ImageInfo, MasterItem, ProductDetail, ProductMoveRow } from "@dhagabook/shared";
+import { useAccess } from "./access";
 import { api } from "./client";
 import { useLoad } from "./hooks";
 import { friendlyError } from "./errors";
@@ -10,7 +11,8 @@ import { meters, shortDate } from "./format";
 import { SLOTS } from "./product-logic";
 import { pickPhotos, uploadProductPhoto } from "./product-photos";
 import { ActionSheet } from "./sheets";
-import { BottomSheet, EditCard, MultiChips, Select, imgUrl } from "./ui-items";
+import { SheetFrame } from "./ui-forms";
+import { BottomSheet, EditCard, MultiChips, Select, Thumb, imgUrl } from "./ui-items";
 import { Async, Button, Field, Note, Txt, go, t } from "./ui";
 
 /** Photo slots: tap a tile to take, choose, replace or remove that photo. The Front photo is the main one. */
@@ -66,6 +68,35 @@ export function PhotoStrip({ p, onChange }: { p: ProductDetail; onChange: () => 
         ...(slot && slotOf(slot) ? [{ label: "Remove photo", danger: true, onPress: () => void remove() }] : []),
       ]} />
     </View>
+  );
+}
+
+/** One photo for every colour: it is the picture shown when that colour is picked on a bill (as on web). */
+export function ColourPhotos({ p, onChange }: { p: ProductDetail; onChange: () => void }) {
+  const canEdit = useAccess().can("products", "edit"), [pick, setPick] = useState<{ id: string; name: string } | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const colours = [...new Map(p.variants.filter((v) => !v.archived && v.colourId).map((v) => [v.colourId!, v.colour ?? "Colour"])).entries()];
+  const of = (id: string) => p.images.find((i) => i.colourId === id);
+  if (!colours.length) return null;
+  const run = async (fn: () => Promise<unknown>) => { setBusy(true); setError(""); try { await fn(); onChange(); } catch (x) { setError(friendlyError(x)); } finally { setBusy(false); } };
+  const add = (id: string, from: "camera" | "gallery") => run(async () => { const r = await pickPhotos(from); if (!r?.[0]) return; const old = of(id); await uploadProductPhoto(p.id, r[0], { colourId: id }); if (old) await api.del(`/images/${old.id}`).catch(() => undefined); });
+  const old = pick ? of(pick.id) : undefined;
+  return (
+    <EditCard title="Photo of each colour">
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+        {colours.map(([id, name]) => (
+          <Pressable key={id} accessibilityRole="button" accessibilityLabel={`${name} photo`} disabled={!canEdit || busy} onPress={() => setPick({ id, name })} style={{ width: 72, gap: 4, alignItems: "center" }}>
+            {of(id) ? <Thumb uri={of(id)!.thumbUrl} size={72} radius={14} /> : <View style={{ width: 72, height: 72, borderRadius: 14, borderWidth: 1, borderColor: t.line, backgroundColor: t.chartBar, alignItems: "center", justifyContent: "center" }}><Txt size={22} tone={t.muted}>+</Txt></View>}
+            <Txt size={12} lines={1} tone={t.muted}>{name}</Txt>
+          </Pressable>
+        ))}
+      </View>
+      <Note>{busy ? "Working on the photo" : "Shown when you pick this colour on an invoice or order."}</Note>
+      {error ? <Note bad>{error}</Note> : null}
+      <ActionSheet visible={!!pick} onClose={() => setPick(null)} title={`${pick?.name ?? ""} photo`} actions={pick ? [
+        { label: "Take photo", onPress: () => void add(pick.id, "camera") }, { label: "Choose from gallery", onPress: () => void add(pick.id, "gallery") },
+        ...(old ? [{ label: "Remove photo", danger: true, onPress: () => void run(() => api.del(`/images/${old.id}`)) }] : []),
+      ] : []} />
+    </EditCard>
   );
 }
 
@@ -163,18 +194,31 @@ export function PriceLists({ id }: { id: string }) {
   const load = useLoad(() => api.get<{ id: string; name: string; priceCode: string; price: number | null }[]>(`/products/${id}/pricelists`), [id]);
   const [vals, setVals] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState(""), [bad, setBad] = useState(false), [busy, setBusy] = useState(false);
+  const canAdd = useAccess().can("products", "create"), [add, setAdd] = useState(false), [name, setName] = useState(""), [code, setCode] = useState("");
+  async function create() {
+    setBusy(true); setMsg("");
+    try { await api.post("/pricelists", { name: name.trim(), priceCode: code.trim() }); setName(""); setCode(""); setAdd(false); setBad(false); setMsg("Price list added. Type this product's price in it."); load.reload(); } catch (x) { setBad(true); setMsg(friendlyError(x)); } finally { setBusy(false); }
+  }
   return (
     <EditCard title="Price lists">
-      <Async load={load}>{(lists) => lists.length === 0 ? <Note>No price lists yet. Make one on the web app, then set prices here.</Note> : (
+      <Async load={load}>{(lists) => lists.length === 0 ? <Note>No price lists yet. Make one for wholesale parties, agents or a festival offer.</Note> : (
         <>
           {lists.map((l) => <Field key={l.id} label={`${l.name}${l.priceCode ? ` (${l.priceCode})` : ""}`} value={vals[l.id] ?? (l.price === null ? "" : String(l.price))} onChangeText={(v) => setVals({ ...vals, [l.id]: v.replace(/[^\d.]/g, "") })} keyboardType="decimal-pad" placeholder="Not set" />)}
           <Button kind="ghost" label="Save list prices" busy={busy} disabled={!lists.some((l) => vals[l.id] !== undefined && vals[l.id] !== "" && Number(vals[l.id]) !== l.price)} onPress={() => {
             setBusy(true); setMsg("");
             void (async () => { try { for (const l of lists) { const v = vals[l.id]; if (v !== undefined && v !== "" && Number(v) !== l.price) await api.put(`/pricelists/${l.id}/items`, { items: [{ productId: id, price: Number(v) }] }); } setVals({}); setBad(false); setMsg("Prices saved."); load.reload(); } catch (x) { setBad(true); setMsg(friendlyError(x)); } finally { setBusy(false); } })();
           }} />
-          {msg ? <Note bad={bad}>{msg}</Note> : null}
         </>
       )}</Async>
+      {msg ? <Note bad={bad}>{msg}</Note> : null}
+      {canAdd ? <Button kind="ghost" icon="plus" label="New price list" onPress={() => { setMsg(""); setAdd(true); }} /> : null}
+      <SheetFrame visible={add} title="New price list" onClose={() => setAdd(false)}>
+        <Field label="Name" value={name} onChangeText={setName} maxLength={60} autoCapitalize="words" placeholder="Agent rate" />
+        <Field label="Label code (optional)" value={code} onChangeText={setCode} maxLength={20} autoCapitalize="characters" />
+        <Note>The code is printed on tags instead of the price.</Note>
+        {bad && msg ? <Note bad>{msg}</Note> : null}
+        <Button label="Add price list" onPress={() => void create()} busy={busy} disabled={!name.trim()} />
+      </SheetFrame>
     </EditCard>
   );
 }

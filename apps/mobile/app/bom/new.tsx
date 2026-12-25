@@ -10,7 +10,9 @@ import { VariantSelect } from "../../lib/prod-ui";
 import { LinesEditor, StepsEditor } from "../../lib/recipe";
 import { linesOf, recipeBody, recipeError, stepsOf, type Line, type Step } from "../../lib/recipe-logic";
 import { PartyDropdown, type PickedParty } from "../../lib/sales-party-picker";
-import { Async, Button, Card, Chips, Field, Note, Screen } from "../../lib/ui";
+import { Async, Button, Card, Chips, Field, Note, Row, Screen, t } from "../../lib/ui";
+import { rupees } from "../../lib/format";
+import { KV } from "../../lib/ui-items";
 
 /** New bill of materials, or edit one (?id=): the product, where it is made, its steps and materials. */
 export default function BomForm() {
@@ -29,8 +31,9 @@ function Form({ row, others }: { row?: BomRow; others: BomRow[] }) {
   const [lines, setLines] = useState<Line[]>(row ? linesOf(row.lines) : []), [steps, setSteps] = useState<Step[]>(row ? stepsOf(row.operations) : []);
   const [out, setOut] = useState({ id: row?.outputVariantId ?? "", label: row?.name ?? "" }), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   const dup = others.filter((o) => !!out.id && o.outputVariantId === out.id && o.id !== row?.id), outside = makeBy === "jobwork";
+  const cost = lines.reduce((a, l) => a + num(l.qty) * num(l.rate), 0);
   async function save() {
-    const bad = !f.name.trim() ? "Choose the product, or write a name." : num(f.outputQty) <= 0 ? "Enter how many one batch makes." : recipeError(lines);
+    const bad = !out.id ? "Choose the finished product." : !lines.some((l) => l.component.trim()) ? "Add at least one material." : !f.name.trim() ? "Choose the product, or write a name." : num(f.outputQty) <= 0 ? "Enter how many one batch makes." : recipeError(lines);
     if (bad) return setErr(bad);
     setBusy(true); setErr("");
     try {
@@ -43,7 +46,7 @@ function Form({ row, others }: { row?: BomRow; others: BomRow[] }) {
     <>
       <Card title="Finished product">
         <VariantSelect label="Product" value={out.id} current={out.label || f.name} onChange={(id, label, unit) => { setF((x) => ({ ...x, name: !x.name || x.name === out.label ? label || x.name : x.name, ...(id && unit ? { unit } : {}) })); setOut({ id, label }); }} />
-        {dup.length > 0 ? <Note>This product already has a bill of materials: {dup.map((d) => d.name).join(", ")}.</Note> : null}
+        {dup.length > 0 ? <><Note>This product already has a bill of materials. Tap to open it.</Note>{dup.map((d) => <Row key={d.id} title={d.name} sub={`${d.lines.length} ${d.lines.length === 1 ? "material" : "materials"}`} onPress={() => router.push(`/bom/${d.id}` as Href)} next />)}</> : null}
         <Field label="Name" value={f.name} onChangeText={(name) => setF({ ...f, name })} maxLength={120} autoCapitalize="words" />
         <View style={{ flexDirection: "row", gap: 10 }}>
           <View style={{ flex: 1 }}><Field label="One batch makes" value={f.outputQty} onChangeText={(outputQty) => setF({ ...f, outputQty })} keyboardType="decimal-pad" /></View>
@@ -59,7 +62,7 @@ function Form({ row, others }: { row?: BomRow; others: BomRow[] }) {
         </> : null}
       </Card>
       {outside ? null : <Card title="Steps" sub="The work in order, and the section that does it."><StepsEditor steps={steps} onSteps={setSteps} lines={lines} onLines={setLines} /></Card>}
-      <Card title="Materials" sub={`What goes into one batch of ${f.outputQty || "0"} ${f.unit}. Link each to a stock item so it is counted.`}><LinesEditor lines={lines} onLines={setLines} steps={outside ? [] : steps} rates /></Card>
+      <Card title="Materials" sub={`What goes into one batch of ${f.outputQty || "0"} ${f.unit}. Link each to a stock item so it is counted.`}><LinesEditor lines={lines} onLines={setLines} steps={outside ? [] : steps} rates />{cost > 0 ? <View style={{ gap: 6, borderTopWidth: 1, borderTopColor: t.line, paddingTop: 10 }}><KV k="Cost of one batch" v={rupees(cost)} />{num(f.outputQty) > 0 ? <KV k={`Cost of one ${f.unit || "piece"}`} v={rupees(cost / num(f.outputQty))} /> : null}</View> : null}</Card>
       <Field label="Note (optional)" value={f.note} onChangeText={(note) => setF({ ...f, note })} maxLength={300} autoCapitalize="sentences" />
       {err ? <Note bad>{err}</Note> : null}
       <Button label={row ? "Save changes" : "Save bill of materials"} onPress={() => void save()} busy={busy} />

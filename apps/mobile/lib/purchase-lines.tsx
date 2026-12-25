@@ -74,6 +74,7 @@ export function LinesEditor({ lines, onChange, onAdd, withDisc, amounts }: { lin
             <View style={{ gap: 4 }}><Txt size={12} weight="600" tone={t.muted}>Qty{l.unit ? ` (${l.unit})` : ""}</Txt><Stepper value={l.qty} onChange={(n) => (n <= 0 ? onChange(lines.filter((x) => x.variantId !== l.variantId)) : patch(l.variantId, { qty: n }))} /></View>
             <View style={{ width: 92 }}><Field label="Cost" value={String(l.rate)} onChangeText={(x) => patch(l.variantId, { rate: Math.max(0, num(x)) })} keyboardType="decimal-pad" /></View>
             {withDisc ? <View style={{ width: 70 }}><Field label="Disc %" value={l.discPct ? String(l.discPct) : ""} placeholder="0" onChangeText={(x) => patch(l.variantId, { discPct: Math.min(99.99, Math.max(0, num(x))) })} keyboardType="decimal-pad" /></View> : null}
+            {withDisc ? <View style={{ width: 70 }}><Field label="Cess %" value={l.cessPct ? String(l.cessPct) : ""} placeholder="0" onChangeText={(x) => patch(l.variantId, { cessPct: Math.min(100, Math.max(0, num(x))) })} keyboardType="decimal-pad" /></View> : null}
             <View style={{ width: 64 }}><Field label="GST %" value={String(l.taxPct)} onChangeText={(x) => patch(l.variantId, { taxPct: Math.min(100, Math.max(0, num(x))) })} keyboardType="decimal-pad" /></View>
           </View>
         </View>

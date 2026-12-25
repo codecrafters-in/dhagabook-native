@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { MasterItem } from "@dhagabook/shared";
 import { useAccess } from "./access";
+import { EwayLimit } from "./eway-limit";
 import { api } from "./client";
 import { friendlyError } from "./errors";
 import { useLoad } from "./hooks";
@@ -46,6 +47,7 @@ export function MastersSection({ which }: { which: keyof typeof MASTERS }) {
         ))}</Card>
       )}</Async>
       {which === "units" && edit ? <NegativeStock /> : null}
+      {which === "taxes" ? <EwayLimit /> : null}
       <MasterSheet cfg={cfg} state={form} onClose={() => setForm(null)} onDone={() => { setForm(null); list.reload(); }} onDelete={(r) => { setForm(null); setDel(r); }} />
       <ConfirmSheet visible={!!del} title={`Delete "${del?.name ?? ""}"?`} message="This cannot be undone. A row that is already used cannot be deleted." confirmLabel="Delete" onConfirm={async () => { if (del) await api.del(`/masters/${cfg.kind}/${del.id}`); list.reload(); }} onClose={() => setDel(null)} />
     </>

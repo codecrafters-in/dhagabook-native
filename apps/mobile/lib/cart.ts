@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from "react";
-import { computeTotals, type SalesItem, type ShipTo, type Totals } from "@dhagabook/shared";
+import { computeTotals, fitBundles, roundQty, type DocBundle, type SalesItem, type ShipTo, type Totals } from "@dhagabook/shared";
+import { mergeBundles, moveBundle, type AddedBundles } from "./doc-bundle-logic";
 
 export interface CartLine {
   variantId: string; label: string; qty: number; rate: number; taxPct: number;
   /** Line discount in percent. */ discPct: number;
   name: string; colour: string; size: string; designNo: string; unit: string;
   /** Stock on hand when the line was added (null for services and purchases). */ stock: number | null;
-  slabLimit: number | null; slabPct: number | null;
+  slabLimit: number | null; slabPct: number | null; /** Cess on top of GST, percent. */ cessPct?: number;
 }
 export type CartKind = "invoice" | "bill" | "quotation" | "order";
 export interface CartParty { id: string; name: string; phone?: string }
@@ -22,13 +23,16 @@ export interface Cart {
   tcsPct: string; supplyType: string; /** Reverse charge on a purchase. */ rcm: boolean;
   /** Set when this screen continues a saved draft or edits a quote or order. */ draftId: string; editId: string;
   /** Where the goods go; null = the usual address of the customer. */ shipTo: ShipTo | null;
+  /** Bundles on the bill; their goods are on the lines. */ bundles: DocBundle[];
+  /** Cash book: the whole bill, or a share of it in percent. */ chBook: boolean; chPercent: string;
+  /** More payments taken with the bill, each its own way. */ more: { mode: string; amount: string }[];
 }
-export interface CartCharge { label: string; amount: string; taxPct: number }
+export interface CartCharge { label: string; amount: string; taxPct: number; sac?: string }
 
 const blank = (kind: CartKind): Cart => ({
   kind, party: null, lines: [], vendorBillNo: "", validTill: "", note: "", retail: false, date: "", termsDays: "0", dueDate: "", place: "",
   agentId: "", agentName: "", agentPct: null, transporterId: "", transporterName: "", lrNo: "", vehicleNo: "", bales: "", freightTerms: "",
-  billDiscMode: "pct", billDisc: "", recv: "", recvMode: "cash", godownId: "", charges: [], tcsPct: "", supplyType: "regular", rcm: false, draftId: "", editId: "", shipTo: null,
+  billDiscMode: "pct", billDisc: "", recv: "", recvMode: "cash", godownId: "", charges: [], tcsPct: "", supplyType: "regular", rcm: false, draftId: "", editId: "", shipTo: null, bundles: [], chBook: false, chPercent: "", more: [],
 });
 let cart: Cart = blank("invoice");
 const listeners = new Set<() => void>();
@@ -49,12 +53,23 @@ const lineOf = (i: ItemLike, qty: number, rate: number): CartLine => ({
 /** Put an item on the bill with this quantity (replaces the quantity if the item is already there; a discount already set is kept). */
 export const addLine = (i: ItemLike, qty: number, rate: number) => {
   const old = cart.lines.find((l) => l.variantId === i.variantId);
-  const next = { ...lineOf(i, qty, rate), discPct: old?.discPct ?? 0 };
+  const next = { ...lineOf(i, qty, rate), discPct: old?.discPct ?? 0, ...(old?.cessPct ? { cessPct: old.cessPct } : {}) };
   set({ ...cart, lines: old ? cart.lines.map((l) => (l.variantId === i.variantId ? next : l)) : [...cart.lines, next] });
 };
 /** Change one line: quantity, rate, discount, GST. */
-export const patchLine = (variantId: string, p: Partial<Pick<CartLine, "qty" | "rate" | "discPct" | "taxPct">>) =>
+export const patchLine = (variantId: string, p: Partial<Pick<CartLine, "qty" | "rate" | "discPct" | "taxPct" | "cessPct">>) =>
   set({ ...cart, lines: cart.lines.map((l) => (l.variantId === variantId ? { ...l, ...p } : l)) });
+/** Goods of the chosen bundles go on the lines (added to what is there), and the bundles are remembered with them. */
+export const addBundles = (r: AddedBundles) => {
+  for (const { item, qty } of r.items) { const old = cart.lines.find((l) => l.variantId === item.variantId); addLine(item, roundQty((old?.qty ?? 0) + qty), old?.rate ?? item.rate); }
+  set({ ...cart, bundles: mergeBundles(cartBundles(cart), r.bundles) });
+};
+/** The bundles the lines still hold: lowering a line lowers or drops its bundle. */
+export const cartBundles = (c: Pick<Cart, "bundles" | "lines">): DocBundle[] => fitBundles(c.bundles, c.lines);
+export const setBundleCount = (i: number, count: number) => {
+  const now = cartBundles(cart), b = now[i];
+  if (b) set({ ...cart, lines: moveBundle(cart.lines, b, count), bundles: count > 0 ? now.map((x, k) => (k === i ? { ...x, count } : x)) : now.filter((_, k) => k !== i) });
+};
 /** The +/- buttons: quantity never goes below zero; at zero the line stays (remove is its own action). */
 export const stepQty = (variantId: string, by: number) => {
   const l = cart.lines.find((x) => x.variantId === variantId);

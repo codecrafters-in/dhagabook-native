@@ -2,7 +2,9 @@ import { useState } from "react";
 import { View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import type { AccountBalance, EmployeeList, EmployeeLog } from "@dhagabook/shared";
+import { useAccess } from "../../lib/access";
 import { api } from "../../lib/client";
+import { Files } from "../../lib/party-parts";
 import { friendlyError } from "../../lib/errors";
 import { useLoad } from "../../lib/hooks";
 import { initials, rupees, shortDate, todayIso } from "../../lib/format";
@@ -20,6 +22,7 @@ export default function EmployeeDetail() {
   const log = useLoad(() => api.get<EmployeeLog>(`/employees/${id}/attendance-log`, { month }), [id, month]);
   const emps = useLoad(() => api.get<EmployeeList>("/employees"), [id]);
   const adv = useLoad(() => api.get<Advance[]>(`/employees/${id}/advances`), [id]);
+  const canEdit = useAccess().can("hr", "edit");
   const [menu, setMenu] = useState(false);
   const [del, setDel] = useState(false);
   const [left, setLeft] = useState(false);
@@ -40,7 +43,7 @@ export default function EmployeeDetail() {
                 <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: t.primaryTint, alignItems: "center", justifyContent: "center" }}><Txt size={22} weight="700" tone={t.primary}>{initials(prof.name)}</Txt></View>
                 <Txt tone={t.muted}>{prof.active ? "Working" : "Left"}</Txt>
               </View>
-              <Line label="Role" value={prof.role} /><Line label="Place" value={prof.place} /><Line label="Phone" value={prof.phone} />
+              <Line label="Role" value={prof.role} /><Line label="Place" value={prof.place} />{prof.workCenter ? <Line label="Works in" value={prof.workCenter} /> : null}<Line label="Phone" value={prof.phone} />
               <Line label="Joined" value={prof.joinedOn ? shortDate(prof.joinedOn, true) : ""} />
               <Line label="Basic salary (per month)" value={rupees(prof.basic)} /><Line label="Advance to be cut" value={rupees(prof.advance)} />
               <Line label="Daily hours" value={`${prof.shiftHours} h, break ${prof.breakMin} min`} />
@@ -67,6 +70,7 @@ export default function EmployeeDetail() {
             <Actions><Button kind="ghost" label={d.employee.loginEmail ? "Reset login" : "Give a login"} onPress={() => setLogin(true)} /><Button kind="ghost" label={d.employee.hasPin ? "Change PIN" : "Set PIN"} onPress={() => setPin(true)} /></Actions>
             {d.employee.loginEmail ? <Button kind="ghost" label="Remove login" onPress={() => { setMsg(""); void api.del(`/employees/${id}/login`).then(reloadAll, (x) => setMsg(friendlyError(x))); }} /> : null}
           </Card>
+          <Files kind="employee" id={id} canEdit={canEdit} title="Documents and notes" />
           {msg ? <Note bad>{msg}</Note> : null}
         </>
       )}</Async>

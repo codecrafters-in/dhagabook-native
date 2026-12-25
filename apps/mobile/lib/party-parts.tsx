@@ -52,7 +52,7 @@ interface NoteRow { id: string; body: string; at: string }
 const MAX = 2 * 1024 * 1024;
 
 /** Photos, PDFs and private notes on a record (up to 5 files of 2 MB). */
-export function Files({ kind, id, canEdit }: { kind: "party"; id: string; canEdit: boolean }) {
+export function Files({ kind, id, canEdit, title = "Files and notes" }: { kind: "party" | "expense" | "employee" | "payment" | "sales_doc"; id: string; canEdit: boolean; title?: string }) {
   const load = useLoad(() => api.get<{ files: FileRow[]; notes: NoteRow[] }>("/attachments", { kind, entityId: id }), [kind, id]);
   const [add, setAdd] = useState(false), [note, setNote] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState(""), [show, setShow] = useState<{ name: string; uri: string } | null>(null), [drop, setDrop] = useState<{ path: string; name: string } | null>(null);
   const run = async (fn: () => Promise<unknown>) => { setBusy(true); setErr(""); try { await fn(); load.reload(); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); } };
@@ -71,7 +71,7 @@ export function Files({ kind, id, canEdit }: { kind: "party"; id: string; canEdi
   const d = load.data;
   if (!d || (!canEdit && !d.files.length && !d.notes.length)) return null;
   return (
-    <Card title="Files and notes" sub="Only your team sees these.">
+    <Card title={title} sub="Only your team sees these.">
       {d.files.map((f, i) => <Row key={f.id} first={i === 0} title={f.name} sub={`${Math.max(1, Math.round(f.size / 1024))} KB · ${shortDate(f.at.slice(0, 10), true)}`} onPress={() => void open(f)} right={canEdit ? <Remove label={`Remove ${f.name}`} onPress={() => setDrop({ path: `/attachments/${f.id}`, name: f.name })} /> : undefined} />)}
       {d.notes.map((n, i) => <Row key={n.id} first={i === 0 && !d.files.length} title={n.body} sub={shortDate(n.at.slice(0, 10), true)} right={canEdit ? <Remove label="Remove note" onPress={() => setDrop({ path: `/record-notes/${n.id}`, name: "this note" })} /> : undefined} />)}
       {canEdit ? (

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EmployeeRow, LeaveRow } from "@dhagabook/shared";
 import { addMonths, blankEmployee, employeeBody, filterEmployees, hrs, leaveProblem, leaveTab, monthEnded, monthName } from "./staff-logic";
 
-const emp = (o: Partial<EmployeeRow>): EmployeeRow => ({ loginEmail: null, hasPin: false, id: "1", name: "Ravi", role: "", place: "", phone: "98", joinedOn: null, basic: 0, advance: 0, breakMin: 0, shiftHours: 0, active: true, today: "unmarked", ...o });
+const emp = (o: Partial<EmployeeRow>): EmployeeRow => ({ workCenterId: null, workCenter: "", loginEmail: null, hasPin: false, id: "1", name: "Ravi", role: "", place: "", phone: "98", joinedOn: null, leftOn: null, leftReason: "", basic: 0, advance: 0, breakMin: 0, shiftHours: 0, active: true, today: "unmarked", ...o });
 describe("months", () => {
   it("names and moves months", () => { expect(monthName("2026-12")).toBe("December 2026"); expect(addMonths("2026-12", 1)).toBe("2027-01"); expect(addMonths("2026-01", -1)).toBe("2025-12"); });
   it("pays only after the month is over", () => { expect(monthEnded("2026-11", "2026-12-01")).toBe(true); expect(monthEnded("2026-12", "2026-12-31")).toBe(false); });

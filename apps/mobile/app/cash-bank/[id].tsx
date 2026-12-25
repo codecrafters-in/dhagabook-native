@@ -2,6 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import type { AccountBalance, AccountInfo, BankEntry, TransferItem } from "@dhagabook/shared";
+import { useAccess } from "../../lib/access";
 import { api } from "../../lib/client";
 import { useLoad } from "../../lib/hooks";
 import { BankDetailsSheet, TransferSheet } from "../../lib/cf-cash";
@@ -24,8 +25,8 @@ export default function Passbook() {
     ]);
     return { account: balances.find((a) => a.id === id), balances, info: infos.find((a) => a.id === id) ?? null, lines: passbook(id, [...open, ...matched], transfers) };
   }, [id]);
-  const [menu, setMenu] = useState(false), [rename, setRename] = useState(false), [name, setName] = useState(""), [bank, setBank] = useState(false), [archive, setArchive] = useState(false), [tr, setTr] = useState(false);
-  const [error, setError] = useState("");
+  const [menu, setMenu] = useState(false), [rename, setRename] = useState(false), [name, setName] = useState(""), [bank, setBank] = useState(false), [archive, setArchive] = useState(false), [del, setDel] = useState(false), [tr, setTr] = useState(false);
+  const [error, setError] = useState(""), canDel = useAccess().can("payments", "delete");
   async function saveName() {
     setError("");
     if (!name.trim()) return setError("Enter a name.");
@@ -50,9 +51,11 @@ export default function Passbook() {
           <TransferSheet visible={tr} accounts={balances} onClose={() => setTr(false)} onDone={load.reload} />
           <BankDetailsSheet visible={bank} account={info} onClose={() => setBank(false)} onDone={load.reload} />
           <ActionSheet visible={menu} title={account.name} onClose={() => setMenu(false)} actions={[
-            { label: "Rename", onPress: () => { setName(account.name); setRename(true); } }, { label: "Bank details", onPress: () => setBank(true) }, { label: "Archive", danger: true, onPress: () => setArchive(true) }]} />
+            { label: "Rename", onPress: () => { setName(account.name); setRename(true); } }, { label: "Bank details", onPress: () => setBank(true) }, { label: "Archive", danger: true, onPress: () => setArchive(true) }, ...(canDel ? [{ label: "Delete account", danger: true, onPress: () => setDel(true) }] : [])]} />
           <ConfirmSheet visible={archive} title={`Archive ${account.name}?`} message={`It holds ${rupees(account.balance)}. It stops showing in lists and dropdowns; its history stays.`} confirmLabel="Archive"
             onConfirm={async () => { await api.patch(`/accounts/${id}`, { archived: true }); router.replace("/cash-bank"); }} onClose={() => setArchive(false)} />
+          <ConfirmSheet visible={del} title={`Delete ${account.name}?`} message="Only an account that was never used can be deleted. Archive it instead if it has entries." confirmLabel="Delete account"
+            onConfirm={async () => { await api.del(`/accounts/${id}`); router.replace("/cash-bank"); }} onClose={() => setDel(false)} />
         </>
       )}</Async>
       <SheetFrame visible={rename} title="Rename account" onClose={() => setRename(false)}>

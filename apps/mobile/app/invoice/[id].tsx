@@ -14,6 +14,7 @@ import { shareText } from "../../lib/sales-send";
 import { taxByRate } from "../../lib/sales-calc";
 import { OrderParts, OrderStockCard } from "../../lib/order-cards";
 import { useAccess } from "../../lib/access";
+import { Files } from "../../lib/party-parts";
 import { CopyNumber, TotalLine } from "../../lib/ui-sales";
 import { Actions, Async, Badge, Button, Card, Ico, Note, Row, Screen, Txt, go, t } from "../../lib/ui";
 const TITLE: Record<string, string> = { invoice: "Invoice", bill: "Purchase bill", quotation: "Quote", order: "Order" };
@@ -50,7 +51,7 @@ export default function InvoiceDetail() {
       let body: Record<string, string> = {};
       if (d.kind === "order") {
         const [g] = await api.get<StockSummaryRow[]>("/stock/summary");
-        if (!g) throw new Error("Add a godown on the web app first.");
+        if (!g) throw new Error("Add a godown first, under Settings, Godowns.");
         body = { godownId: g.godownId };
       }
       const made = await api.post<SalesDoc>(`/sales/docs/${d.id}/convert`, body, convertKey.current);
@@ -154,6 +155,7 @@ export default function InvoiceDetail() {
               </Card>
             ) : null}
             {details.length ? <Card title="Details">{details.map(([k, v]) => <View key={k} style={{ flexDirection: "row", justifyContent: "space-between", gap: 16 }}><Txt size={13} tone={t.muted}>{k}</Txt><Txt size={14} weight="600" style={{ flexShrink: 1, textAlign: "right" }}>{v}</Txt></View>)}</Card> : null}
+            <Files kind="sales_doc" id={d.id} canEdit={access.can("sales", "edit")} />
             {d.payments.length > 0 ? <Card title={isBill ? "Payments made" : "Payments received"}>{d.payments.map((p, i) => <Row key={p.id} first={i === 0} href={`/payment/${p.id}`} title={p.number || "Payment"} sub={`${shortDate(p.date)} · ${p.mode}`} right={rupees(p.amount)} />)}</Card> : null}
           </>
         );

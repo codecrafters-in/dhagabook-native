@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
-import type { EmployeeList } from "@dhagabook/shared";
+import type { EmployeeList, WorkCenterRow } from "@dhagabook/shared";
 import { api } from "../../lib/client";
 import { friendlyError } from "../../lib/errors";
 import { useLoad } from "../../lib/hooks";
@@ -22,6 +22,8 @@ export default function EmployeeFormScreen() {
 function Form({ id, start }: { id?: string; start: EmployeeForm }) {
   const [f, setF] = useState(start);
   const [busy, setBusy] = useState(false);
+  const sections = useLoad(() => api.get<WorkCenterRow[]>("/work-centers").catch(() => [] as WorkCenterRow[]));
+  const choices = (sections.data ?? []).filter((c) => !c.archived || c.id === start.workCenterId);
   const [error, setError] = useState("");
   const set = (p: Partial<EmployeeForm>) => setF({ ...f, ...p });
   async function save() {
@@ -43,6 +45,8 @@ function Form({ id, start }: { id?: string; start: EmployeeForm }) {
         <Field label="Name" value={f.name} onChangeText={(name) => set({ name })} autoCapitalize="words" maxLength={120} autoFocus={!id} />
         <Field label="Role" value={f.role} onChangeText={(role) => set({ role })} placeholder="Salesman" autoCapitalize="words" maxLength={60} />
         <Field label="Place" value={f.place} onChangeText={(place) => set({ place })} placeholder="Shop, Surat godown" autoCapitalize="words" maxLength={80} />
+        {choices.length ? <><Select label="Works in (section)" value={f.workCenterId} onChange={(workCenterId) => set({ workCenterId })} allowEmpty emptyLabel="Not in a section" placeholder="Not in a section" options={choices.map((c) => ({ value: c.id, label: c.name }))} />
+        <Note>When they log in they see only the work of this section.</Note></> : null}
         <Field label="Phone" value={f.phone} onChangeText={(phone) => set({ phone })} keyboardType="phone-pad" maxLength={20} />
         {!id ? <Field label="PIN for punching in (4 to 6 digits)" value={f.pin} onChangeText={(pin) => set({ pin: pin.replace(/\D/g, "") })} keyboardType="number-pad" maxLength={6} /> : null}
         <DateField label="Joined" value={f.joinedOn} onChange={(joinedOn) => set({ joinedOn })} quick={[0]} optional />

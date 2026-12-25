@@ -15,7 +15,7 @@ export function billDiscPct(lines: Pick<PLine, "qty" | "rate" | "discPct">[], mo
   return base > 0 ? Math.min(99.99, Math.round((value / base) * 10000) / 100) : 0;
 }
 
-export interface Charge { label: string; amount: number; taxPct: number }
+export interface Charge { label: string; amount: number; taxPct: number; sac?: string }
 export interface BillCalc extends Totals { lineAmounts: number[]; qty: number; byRate: { rate: number; taxable: number; tax: number }[] }
 
 /** Totals of a bill: matches the server (same shared computeTotals). `intra` = vendor in the same state (CGST + SGST), otherwise IGST. */

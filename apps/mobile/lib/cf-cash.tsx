@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import type { AccountBalance, AccountInfo, TransferItem } from "@dhagabook/shared";
+import { useAccess } from "./access";
 import { api } from "./client";
 import { friendlyError } from "./errors";
 import { accountName, needsConfirm, transferProblem } from "./cf-logic";
@@ -10,19 +11,21 @@ import { Button, Chips, Field, Note, Txt, t } from "./ui";
 
 /** Add a cash or bank account (web: Add account). */
 export function AddAccountSheet({ visible, onClose, onDone }: { visible: boolean; onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState({ name: "", kind: "bank", opening: "0", last4: "", note: "" });
+  const ch = useAccess().ch;
+  const [f, setF] = useState({ name: "", kind: "bank", book: "gst", opening: "0", last4: "", note: "" });
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
-  useEffect(() => { if (visible) { setF({ name: "", kind: "bank", opening: "0", last4: "", note: "" }); setError(""); } }, [visible]);
+  useEffect(() => { if (visible) { setF({ name: "", kind: "bank", book: "gst", opening: "0", last4: "", note: "" }); setError(""); } }, [visible]);
   async function save() {
     if (!f.name.trim()) return setError("Enter a name.");
     setBusy(true); setError("");
-    try { await api.post("/accounts", { name: f.name.trim(), kind: f.kind, book: "gst", openingAmount: Number(f.opening) || 0, last4: f.last4, note: f.note }); onDone(); onClose(); } catch (x) { setError(friendlyError(x)); } finally { setBusy(false); }
+    try { await api.post("/accounts", { name: f.name.trim(), kind: f.kind, book: ch ? f.book : "gst", openingAmount: Number(f.opening) || 0, last4: f.last4, note: f.note }); onDone(); onClose(); } catch (x) { setError(friendlyError(x)); } finally { setBusy(false); }
   }
   return (
     <SheetFrame visible={visible} title="Add account" onClose={onClose}>
       <Field label="Name" value={f.name} onChangeText={(v) => setF({ ...f, name: v })} placeholder="State Bank" autoCapitalize="words" maxLength={80} />
       <Txt size={13} weight="600" tone={t.muted}>Type</Txt>
       <Chips value={f.kind} onChange={(v) => setF({ ...f, kind: v })} items={[{ value: "bank", label: "Bank" }, { value: "cash", label: "Cash" }]} />
+      {ch ? <><Txt size={13} weight="600" tone={t.muted}>Book</Txt><Chips value={f.book} onChange={(v) => setF({ ...f, book: v })} items={[{ value: "gst", label: "GST book" }, { value: "ch", label: "CH book" }]} /></> : null}
       <Field label="Opening balance" value={f.opening} onChangeText={(v) => setF({ ...f, opening: v })} keyboardType="decimal-pad" />
       <Field label="Last 4 digits" value={f.last4} onChangeText={(v) => setF({ ...f, last4: v.replace(/\D/g, "").slice(0, 4) })} keyboardType="number-pad" />
       <Field label="Note" value={f.note} onChangeText={(v) => setF({ ...f, note: v })} placeholder="Shop counter" maxLength={60} />
