@@ -18,7 +18,8 @@ test("W7 overview: tools, quality, Meta-friendly sending limits that can be chan
   await page.route("**/teams/t1/whatsapp/health", (r) => r.fulfill({ json: health() }));
   await page.route("**/teams/t1/whatsapp/usage", (r) => r.fulfill({ json: usage }));
   await page.route("**/teams/t1/whatsapp/limits", (r) => { saved = r.request().postData() ?? ""; return r.fulfill({ json: { ...usage, perMinute: 10, effectiveCap: 100, dailyCap: 100 } }); });
-  await page.goto("/app/whatsapp");
+  await page.goto("/app/whatsapp/connection");
+  await expect(page.getByRole("heading", { name: "Number and limits" })).toBeVisible();
   await test.step("quality and Meta's daily limit show", async () => {
     await expect(page.getByText("Good", { exact: true })).toBeVisible();
     await expect(page.getByText("Meta allows 1,000 customers a day")).toBeVisible();
@@ -40,14 +41,14 @@ test("W7 message log: customer, template, time and the reason a send failed; fil
   await boot(page);
   const urls: string[] = [];
   await page.route("**/teams/t1/whatsapp/messages?*", (r) => { const u = r.request().url(); urls.push(u); const failedOnly = u.includes("status=failed"); return r.fulfill({ json: { rows: failedOnly ? [rows[1]] : rows, total: failedOnly ? 1 : 2, failed: 1, templates: ["invoice", "payment_reminder"] } }); });
-  await page.goto("/app/whatsapp/log");
-  await expect(page.getByRole("heading", { name: "Message log" })).toBeVisible();
+  await page.goto("/app/whatsapp/log"); // the old address opens Messages
+  await expect(page).toHaveURL(/\/app\/whatsapp\/messages$/);
+  await expect(page.getByRole("heading", { name: "Messages", exact: true })).toBeVisible();
   await expect(page.getByRole("cell", { name: /Mehta Fabrics/ })).toBeVisible();
   await expect(page.getByRole("cell", { name: /Unknown number/ })).toBeVisible();
   await expect(page.getByText("That number is not on WhatsApp")).toBeVisible();
   await expect(page.getByText("Meta code 131026")).toBeVisible();
-  await page.getByRole("button", { name: /All statuses/ }).click();
-  await page.getByRole("option", { name: "Failed" }).click();
+  await page.getByRole("tab", { name: "Failed" }).click();
   await expect.poll(() => urls.at(-1)).toContain("status=failed");
   await expect(page.getByRole("cell", { name: /Mehta Fabrics/ })).toHaveCount(0);
   await shot(page, info, "message log");
@@ -57,12 +58,16 @@ test("W7 message log: customer, template, time and the reason a send failed; fil
 test("W7 overview: not connected shows the connect button", async ({ page }) => {
   await boot(page);
   await page.route("**/teams/t1/whatsapp/status", (r) => r.fulfill({ json: { ...base, connected: false } }));
-  await page.goto("/app/whatsapp");
-  await expect(page.getByRole("link", { name: "Connect WhatsApp" })).toBeVisible();
+  await page.goto("/app/whatsapp/connection");
+  await expect(page.getByText("Not connected", { exact: true })).toBeVisible();
+  const link = page.getByRole("link", { name: "Connect WhatsApp" }), more = page.getByRole("button", { name: "More actions" });
+  await expect(link.or(more).first()).toBeVisible();
+  if (await more.isVisible()) await more.click(); // on a phone it is in the More menu
+  await expect(page.getByRole("link", { name: "Connect WhatsApp" }).or(page.getByRole("menuitem", { name: "Connect WhatsApp" })).first()).toHaveAttribute("href", "/app/settings/whatsapp");
   await clean(page);
 });
 
-test("W7 every WhatsApp page has the same menu, so you can go back and across in one tap", async ({ page }) => {
+test("W7 every WhatsApp page has the same menu, so you can go back and across in one tap", async ({ page }, info) => {
   await boot(page);
   await page.route("**/teams/t1/whatsapp/status", (r) => r.fulfill({ json: base }));
   await page.route("**/teams/t1/whatsapp/health", (r) => r.fulfill({ json: health() }));
@@ -70,12 +75,15 @@ test("W7 every WhatsApp page has the same menu, so you can go back and across in
   await page.route("**/teams/t1/whatsapp/templates", (r) => r.fulfill({ json: [] }));
   await page.route("**/teams/t1/whatsapp/messages?*", (r) => r.fulfill({ json: { rows: [], total: 0, failed: 0, templates: [] } }));
   await page.goto("/app/whatsapp/templates");
-  const nav = page.getByRole("navigation", { name: "WhatsApp sections" });
+  // On a computer the places are in the side menu (once only); on a phone that menu is closed, so a strip shows them.
+  const nav = page.getByRole("navigation", { name: info.project.name === "phone" ? "WhatsApp sections" : "Menu" });
+  await expect(page.getByRole("navigation", { name: "WhatsApp sections" })).toBeVisible({ visible: info.project.name === "phone" });
   await expect(nav.getByRole("link", { name: "Templates" })).toHaveAttribute("aria-current", "page");
-  await nav.getByRole("link", { name: "Overview" }).click();
-  await expect(page).toHaveURL(/\/app\/whatsapp$/);
-  await nav.getByRole("link", { name: "Message log" }).click();
-  await expect(page.getByRole("heading", { name: "Message log" })).toBeVisible();
+  await nav.getByRole("link", { name: "Number and limits" }).click();
+  await expect(page).toHaveURL(/\/app\/whatsapp\/connection$/);
+  await expect(page.getByRole("heading", { name: "Number and limits" })).toBeVisible();
+  await nav.getByRole("link", { name: "Messages", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Messages", exact: true })).toBeVisible();
   await nav.getByRole("link", { name: "Templates" }).click();
   await expect(page.getByRole("heading", { name: "Templates" })).toBeVisible();
   await clean(page);

@@ -29,6 +29,8 @@ function Filter({ label, active, children, width = 260 }: { label: string; activ
 
 const csvCell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
 
+/** The stock words on a product photo; also part of the link's spoken name. */
+const badge = (p: Pick<ProductListItem, "lowCount" | "lowColour" | "stock">) => (p.lowCount ? `Low: ${p.lowColour}` : p.stock > 0 ? "In stock" : "Out of stock");
 export default function Products() {
   const s = useSession();
   const [q, setQ] = useState("");
@@ -130,10 +132,10 @@ export default function Products() {
         <div className="pcg">
           {pg.view.map((p) => (
             <div key={p.id} className="pcd pcm" data-picked={picked.includes(p.id) || undefined}>
-              <Link href={`/app/products/${p.id}`} className="pim" aria-label={`Open ${p.name}`}>
+              <Link href={`/app/products/${p.id}`} className="pim" aria-label={`Open ${p.name}, ${badge(p)}`}>
                 <div className="im">
                   <Photo src={p.thumbUrl} lqip={p.lqip} alt="" ratio="3 / 2" />
-                  <span className={`bd${p.lowCount ? " low" : ""}`} data-sel={selecting || undefined}>{p.lowCount ? `Low: ${p.lowColour}` : p.stock > 0 ? "In stock" : "Out of stock"}</span>
+                  <span className={`bd${p.lowCount ? " low" : ""}`} data-sel={selecting || undefined}>{badge(p)}</span>
                 </div>
               </Link>
               {selecting && canDelete && <label className="pcd-chk"><input type="checkbox" aria-label={`Select ${p.name}`} checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} /></label>}

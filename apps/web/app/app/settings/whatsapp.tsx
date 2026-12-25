@@ -85,7 +85,7 @@ export function WhatsApp() {
           <div style={{ alignSelf: "end" }}><a className="btn soft" target="_blank" rel="noreferrer" aria-disabled={!whatsappNumber(v.number)} href={whatsappNumber(v.number) ? whatsappLink(v.number, "Test message from Dhagabook. WhatsApp is working.") : undefined}>Open a test chat</a></div></div>
       </Card>
       <Card title="Automatic messages">
-        <p className="sub" style={{ margin: 0 }}>Choose which messages go out by themselves (invoice on confirm, reminders before and after the due date, thank you after payment) on the <Link href="/app/whatsapp/automation">Automatic messages</Link> page.</p>
+        <p className="sub" style={{ margin: 0 }}>Choose which messages go out by themselves (invoice on confirm, reminders before and after the due date, thank you after payment) on the <Link href="/app/whatsapp/automation" style={{ textDecoration: "underline" }}>Automatic messages</Link> page.</p>
       </Card>
       {!off && <SaveBar busy={p.busy} saved={p.saved} error={p.error} onSave={() => void p.save()} />}
     </>

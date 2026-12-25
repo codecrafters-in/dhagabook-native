@@ -455,7 +455,7 @@ function Matrix({ p, short, canCreate, godowns, tid, onStock, onAdd }: { p: Prod
           {colours.map(([c, info]) => (
             <tr key={c}>
               <td><span className="cellp"><Swatch hex={info.hex ?? "#DCE8E1"} size={34} /><b>{info.name}</b></span></td>
-              {widths.map(([w]) => { const v = cell(c, w); const text = low(v!) ? `Low ${v!.stock}` : v!.stock.toLocaleString("en-IN"); return <td key={w} className="r" data-vid={v?.id}>{!v ? "–" : canStock ? <button type="button" className="ib-stk bare" title="Add stock" aria-label={`Add stock, ${info.name} ${widths.find(([id]) => id === w)?.[1] ?? ""}, ${v.stock} now`} onClick={() => setBulk(v.id)}>{text}</button> : text}</td>; })}
+              {widths.map(([w]) => { const v = cell(c, w); const text = low(v!) ? `Low ${v!.stock}` : v!.stock.toLocaleString("en-IN"); return <td key={w} className="r" data-vid={v?.id}>{!v ? "–" : canStock ? <button type="button" className="ib-stk bare" title="Add stock" aria-label={`Add stock, ${info.name} ${widths.find(([id]) => id === w)?.[1] ?? ""}, ${text} now`} onClick={() => setBulk(v.id)}>{text}</button> : text}</td>; })}
               {!onlyStd && <td className="r">{total(shown.filter((v) => (v.colourId ?? "") === c)).toLocaleString("en-IN")}</td>}
             </tr>
           ))}

@@ -26,6 +26,8 @@ export default function PurchaseOrderView() {
   const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]);
   const [godownId, setGodown] = useState("");
   const [recv, setRecv] = useState<Record<string, number>>({});
+  /** Items the person typed or scanned. The rest still show the full quantity due, which the first scan clears: scanning counts from zero. */
+  const counted = useRef<Set<string> | null>(null);
   const [billNo, setBillNo] = useState(""), [reason, setReason] = useState("");
   const [code, setCode] = useState(""), [scanMsg, setScanMsg] = useState<{ ok: boolean; t: string }>(), [makeBill, setMakeBill] = useState(false);
   const [bills, setBills] = useState<SalesDoc[]>([]), [pay, setPay] = useState<SalesDoc | null>(null);
@@ -41,7 +43,7 @@ export default function PurchaseOrderView() {
 
   const open = (m: Mode) => {
     setError(undefined); key.current = crypto.randomUUID(); setMode(m === mode ? "" : m);
-    if (m === "receive") { setRecv(Object.fromEntries(po!.lines.map((l) => [l.variantId, roundQty(l.qty - l.receivedQty)]))); setScanMsg(undefined); setCode(""); }
+    if (m === "receive") { counted.current = null; setRecv(Object.fromEntries(po!.lines.map((l) => [l.variantId, roundQty(l.qty - l.receivedQty)]))); setScanMsg(undefined); setCode(""); }
     window.scrollTo({ top: 0, behavior: "smooth" }); // the form opens at the top of the page; take the person there
   };
   async function run(f: () => Promise<unknown>) {
@@ -58,9 +60,11 @@ export default function PurchaseOrderView() {
     if (!f) return setScanMsg({ ok: false, t: `No product has the barcode ${q}.` });
     const l = po.lines.find((x) => x.variantId === f.variantId);
     if (!l) return setScanMsg({ ok: false, t: `${f.name} ${f.colour} ${f.size} is not on this order.` });
-    const dueQty = roundQty(l.qty - l.receivedQty), have = recv[l.variantId] ?? 0;
+    const dueQty = roundQty(l.qty - l.receivedQty), have = counted.current?.has(l.variantId) ? recv[l.variantId] ?? 0 : 0;
     if (have >= dueQty) return setScanMsg({ ok: false, t: `${l.label}: all ${fmtQty(dueQty)} have already been counted in.` });
-    setRecv((r) => ({ ...r, [l.variantId]: roundQty(have + 1) }));
+    const kept = counted.current ?? new Set<string>();
+    counted.current = new Set([...kept, l.variantId]);
+    setRecv((r) => ({ ...Object.fromEntries(Object.entries(r).map(([v, n]) => [v, kept.has(v) ? n : 0])), [l.variantId]: roundQty(have + 1) }));
     setScanMsg({ ok: true, t: `${l.label}: ${fmtQty(have + 1)} of ${fmtQty(dueQty)}` });
   }
   const vendorId = po?.partyId;
@@ -102,7 +106,7 @@ export default function PurchaseOrderView() {
       {notice && <p className="ok" role="status">{notice}</p>}
       {error && <p className="err" role="alert">{error}</p>}
       {mode === "receive" && (
-        <Card title="Receive goods" sub="Type what came in for each item, or scan each roll or piece. Stock goes up when you confirm." action={<Btn kind="secondary" onClick={() => setRecv(Object.fromEntries(po.lines.map((l) => [l.variantId, roundQty(l.qty - l.receivedQty)])))}>Receive everything due</Btn>}>
+        <Card title="Receive goods" sub="Type what came in for each item, or scan each roll or piece. Stock goes up when you confirm." action={<Btn kind="secondary" onClick={() => { counted.current = new Set(po.lines.map((l) => l.variantId)); setRecv(Object.fromEntries(po.lines.map((l) => [l.variantId, roundQty(l.qty - l.receivedQty)]))); }}>Receive everything due</Btn>}>
           <div className="fgrid c2" style={{ marginTop: 4 }}>
             <Sel label="Goods arrive in" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
             <form onSubmit={(e) => void scanIn(e)}><Input label="Scan barcode or SKU" autoFocus value={code} onChange={(e) => setCode(e.target.value)} placeholder="Scan, or type the code and press Enter" /></form>
@@ -115,7 +119,7 @@ export default function PurchaseOrderView() {
                 return (
                   <tr key={l.variantId}>
                     <td className="b">{l.label}</td><td className="r">{fmtQty(l.qty)}</td><td className="r">{fmtQty(l.receivedQty)}</td><td className="r">{fmtQty(dueQty)}</td>
-                    <td className="r"><input className="r" style={{ width: 110, minHeight: 40, textAlign: "end", border: "1px solid var(--ctl)", borderRadius: 10, padding: "0 10px", font: "400 14px Inter,system-ui,sans-serif" }} aria-label={`Received now of ${l.label}`} type="number" min={0} step="any" inputMode="decimal" max={dueQty} value={recv[l.variantId] ?? 0} onChange={(e) => setRecv({ ...recv, [l.variantId]: Math.min(dueQty, Math.max(0, roundQty(Number(e.target.value) || 0))) })} /></td>
+                    <td className="r"><input className="r" style={{ width: 110, minHeight: 40, textAlign: "end", border: "1px solid var(--ctl)", borderRadius: 10, padding: "0 10px", font: "400 14px Inter,system-ui,sans-serif" }} aria-label={`Received now of ${l.label}`} type="number" min={0} step="any" inputMode="decimal" max={dueQty} value={recv[l.variantId] ?? 0} onChange={(e) => { counted.current = new Set([...(counted.current ?? []), l.variantId]); setRecv({ ...recv, [l.variantId]: Math.min(dueQty, Math.max(0, roundQty(Number(e.target.value) || 0))) }); }} /></td>
                   </tr>);
               })}
             </Tbl>

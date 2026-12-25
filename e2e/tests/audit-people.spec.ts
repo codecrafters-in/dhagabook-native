@@ -14,32 +14,46 @@ const clean = async (page: Page) => {
   expect(axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious")).toEqual([]);
 };
 
-test("team: roles use shop words with a plain description, an invite gives a link to send on WhatsApp, waiting invites can be cancelled", async ({ page }, info) => {
+test("team: roles use shop words, an invite gives a link to send on WhatsApp, waiting invites can be cancelled", async ({ page }, info) => {
   await boot(page);
-  let pending = [{ id: "i1", email: "ravi@example.com", role: "salesperson", expiresAt: "2026-12-17T10:00:00Z" }];
-  let revoked = "";
+  const person = (id: string, name: string, email: string, role: string, kind = "member") => ({ id, kind, name, email, phone: "", role, godown: "All", lastSeen: null, status: kind === "member" ? "Active" : "Invited" });
+  let list = [person("u1", "Asha", "asha@example.com", "owner"), person("u2", "Mohan", "mohan@example.com", "staff"), person("i1", "Ravi", "ravi@example.com", "salesperson", "invite")];
+  let revoked = "", patched: unknown, sent: unknown;
+  await page.route("**/teams/t1/masters/godowns*", (r) => r.fulfill({ json: [] }));
   await page.route("**/teams/t1/members", (r) => r.fulfill({ json: [{ userId: "u1", name: "Asha", email: "asha@example.com", role: "owner", chAccess: true, chManager: true }, { userId: "u2", name: "Mohan", email: "mohan@example.com", role: "staff", chAccess: false, chManager: false }] }));
-  await page.route("**/teams/t1/invites", (r) => (r.request().method() === "POST" ? r.fulfill({ status: 201, json: { id: "i2", link: "https://app.example.com/invite?token=abc", mailed: false } }) : r.fulfill({ json: pending })));
-  await page.route("**/teams/t1/invites/i1", (r) => { revoked = r.request().url(); pending = []; return r.fulfill({ status: 204, body: "" }); });
-  await page.goto("/app/team");
-  await expect(page.getByRole("option", { name: "Godown keeper" })).toHaveCount(2); // member row and invite form
-  await expect(page.getByText("Stock, goods in and out.")).toBeVisible();
-  await page.getByLabel("Role", { exact: true }).selectOption("salesperson");
-  await expect(page.getByText(/Sales, customers, products, follow-ups/)).toBeVisible();
+  await page.route("**/teams/t1/members/u2", (r) => { patched = r.request().postDataJSON(); return r.fulfill({ json: {} }); });
+  await page.route("**/teams/t1/users", (r) => { if (r.request().method() !== "POST") return r.fulfill({ json: list }); sent = r.request().postDataJSON(); return r.fulfill({ status: 201, json: { users: list, link: "https://app.example.com/invite?token=abc", mailed: false } }); });
+  await page.route("**/teams/t1/invites/i1", (r) => { revoked = `${r.request().method()} ${r.request().url()}`; list = list.filter((x) => x.id !== "i1"); return r.fulfill({ status: 204, body: "" }); });
+  await page.goto("/app/team"); // opens Settings, Users
+  const role = page.getByLabel("Role of Mohan");
+  await expect(role).toHaveValue("staff");
+  await expect(role.locator("option", { hasText: "Godown keeper" })).toHaveCount(1);
+  await role.selectOption("accountant");
+  await expect.poll(() => patched).toEqual({ role: "accountant" });
   await expect(page.getByText("ravi@example.com")).toBeVisible();
-  await page.getByLabel("Email").fill("new@example.com");
-  await page.getByRole("button", { name: "Send invite" }).click();
-  await expect(page.getByText(/could not be sent to new@example.com/)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Send on WhatsApp" })).toHaveAttribute("href", /wa\.me\/\?text=.*invite%3Ftoken%3Dabc/);
+  await page.getByRole("button", { name: "Add user" }).filter({ visible: true }).click();
+  const add = page.getByRole("dialog", { name: "Add user" });
+  await add.getByLabel("Name", { exact: true }).fill("Neha");
+  await add.getByLabel("Email").fill("new@example.com");
+  await add.getByRole("button", { name: "Role" }).click();
+  await expect(add.getByRole("option")).toHaveText(["Salesman", "Accountant", "Godown keeper", "Manager"]);
+  await add.getByRole("option", { name: "Godown keeper" }).click();
+  await add.getByRole("button", { name: "Send invite" }).click();
+  const ready = page.getByRole("dialog", { name: "Invite ready" });
+  await expect(ready.getByText(/No email was sent.*Send Neha this link yourself/)).toBeVisible();
+  expect(sent).toEqual({ name: "Neha", email: "new@example.com", phone: "", role: "staff", godownId: null });
+  await expect(ready.getByRole("link", { name: "Send on WhatsApp" })).toHaveAttribute("href", /wa\.me\/\?text=.*invite%3Ftoken%3Dabc/);
   await shot(page, info, "team invite");
+  await ready.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Cancel invite for ravi@example.com" }).click();
-  await expect.poll(() => revoked).toContain("/invites/i1");
+  await expect.poll(() => revoked).toMatch(/^DELETE .*\/invites\/i1$/);
+  await expect(page.getByText("ravi@example.com")).toHaveCount(0);
   await clean(page);
 });
 
 test("notifications: built from overdue, cheques and stock; Mark all as read clears them", async ({ page }, info) => {
   await boot(page, "owner", false);
-  await page.route("**/teams/t1/reports/ageing*", (r) => r.fulfill({ json: [{ partyId: "p1", name: "Mehta", notDue: 0, d1_30: 10000, d31_60: 20000, d61_90: 0, d90: 0, total: 30000 }] }));
+  await page.route("**/teams/t1/reports/ageing*", (r) => new URL(r.request().url()).searchParams.get("book") === "ch" ? r.fulfill({ status: 403, json: { message: "No access" } }) : r.fulfill({ json: [{ partyId: "p1", name: "Mehta", notDue: 0, d1_30: 10000, d31_60: 20000, d61_90: 0, d90: 0, total: 30000 }] }));
   await page.route("**/teams/t1/payments-summary*", (r) => r.fulfill({ json: { received: 0, receivedCount: 0, paid: 0, paidCount: 0, chequesPending: 42000, chequesPendingCount: 2 } }));
   await page.route("**/teams/t1/stock/overview*", (r) => r.fulfill({ json: { kpis: { stockValue: 0, totalOnHand: 0, designs: 0, belowAlert: 3, slowMoving: 1 }, items: [], nextOffset: null } }));
   await page.goto("/app/notifications");
@@ -48,10 +62,13 @@ test("notifications: built from overdue, cheques and stock; Mark all as read cle
   await expect(page.getByText("3 designs are below the alert level")).toBeVisible();
   await expect(page.getByRole("link", { name: "Chase payments" })).toHaveAttribute("href", "/app/followups");
   await shot(page, info, "notifications");
-  await page.getByRole("button", { name: "Stock", exact: true }).click();
+  await page.getByRole("tab", { name: "Stock", exact: true }).click();
   await expect(page.getByText("₹30,000 is overdue")).toBeHidden();
-  await page.getByRole("button", { name: "All", exact: true }).click();
-  await page.getByRole("button", { name: "Mark all as read" }).click();
+  await page.getByRole("tab", { name: "All", exact: true }).click();
+  if (info.project.name === "phone") { // in the More menu on a phone
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Mark all as read" }).click();
+  } else await page.getByRole("button", { name: "Mark all as read" }).click();
   await expect(page.getByText("You are all caught up.")).toBeVisible();
   await clean(page);
 });
@@ -80,7 +97,8 @@ test("leads and follow-ups can be deleted from the row menu, with a designed con
   await page.route("**/teams/t1/leads/L1", (r) => { gone.push("lead"); leads = []; return r.fulfill({ status: 204, body: "" }); });
   await page.route("**/teams/t1/followups", (r) => r.fulfill({ json: fus }));
   await page.route("**/teams/t1/followups/F1", (r) => { gone.push("followup"); fus = []; return r.fulfill({ status: 204, body: "" }); });
-  await page.goto("/app/leads");
+  await page.goto("/app/leads"); // enquiries live on the Follow-ups page
+  await expect(page).toHaveURL(/\/app\/followups\?tab=enquiries$/);
   await page.getByRole("button", { name: "Row actions" }).click();
   await page.getByRole("menuitem", { name: "Delete lead" }).click();
   const dlg = page.getByRole("dialog", { name: "Delete Fashion Hub?" });
@@ -88,7 +106,8 @@ test("leads and follow-ups can be deleted from the row menu, with a designed con
   await dlg.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("No leads here yet.")).toBeVisible();
   await page.goto("/app/followups");
-  await page.getByRole("tab", { name: "Overdue" }).or(page.getByRole("button", { name: "Overdue" })).first().click();
+  await page.getByRole("tab", { name: "Tasks" }).click();
+  await page.getByRole("tab", { name: "Overdue 1" }).click();
   await page.getByRole("button", { name: "Row actions" }).first().click();
   await page.getByRole("menuitem", { name: "Delete follow-up" }).click();
   await page.getByRole("dialog", { name: "Delete this follow-up?" }).getByRole("button", { name: "Delete" }).click();

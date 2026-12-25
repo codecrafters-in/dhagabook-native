@@ -171,13 +171,15 @@ export function Sel({ label, hint, children, value, onChange, disabled, ...p }: 
   if (label) return <DropSel label={label} hint={hint} value={cur} onChange={pick} options={options} disabled={disabled} />;
   return <PopSel label={name} value={cur} onChange={pick} options={options} disabled={disabled} />;
 }
+/** What a screen reader says for a choice button: the field and what is chosen now. */
+const spoken = (label: string, chosen?: string) => chosen && chosen !== label ? `${label}: ${chosen}` : label;
 /** The label-less version for toolbars: a button with the current choice that opens the soft list. */
 function PopSel({ label, value, options, onChange, disabled }: { label: string; value: string; options: { id: string; label: string }[]; onChange: (v: string) => void; disabled?: boolean }) {
   const { open, setOpen, ref } = usePop();
   const cur = options.find((o) => o.id === value);
   return (
     <div className="po-menu" ref={ref}>
-      <button type="button" className="tbtn" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-label={label} onClick={() => setOpen(!open)}>{cur?.label ?? options[0]?.label ?? label}<Ico n="chevron" size={16} /></button>
+      <button type="button" className="tbtn" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-label={spoken(label, cur?.label ?? options[0]?.label)} onClick={() => setOpen(!open)}>{cur?.label ?? options[0]?.label ?? label}<Ico n="chevron" size={16} /></button>
       {open && <div className="pop sl-pop" role="listbox" aria-label={label}>{options.map((o) => <button key={o.id} type="button" role="option" aria-selected={o.id === value} className={`pi${o.id === value ? " cur" : ""}`} onClick={() => { onChange(o.id); setOpen(false); }}>{o.label}</button>)}</div>}
     </div>
   );
@@ -195,7 +197,7 @@ export function DropSel({ label, hint, value, onChange, options, disabled, onAdd
   return (
     <div className="fld dsel" ref={p.ref}>
       <span>{label}</span>
-      <button type="button" className="dsel-btn" aria-haspopup="listbox" aria-expanded={p.open} aria-label={label} disabled={disabled} onClick={() => { p.setOpen(!p.open); setAdding(false); setErr(undefined); }}><span>{cur?.label ?? options[0]?.label ?? ""}</span><Ico n="chevron" size={16} /></button>
+      <button type="button" className="dsel-btn" aria-haspopup="listbox" aria-expanded={p.open} aria-label={spoken(label, cur?.label ?? options[0]?.label)} disabled={disabled} onClick={() => { p.setOpen(!p.open); setAdding(false); setErr(undefined); }}><span>{cur?.label ?? options[0]?.label ?? ""}</span><Ico n="chevron" size={16} /></button>
       {p.open && (
         <div className="pop sl-pop mf-pop dsel-pop" role="listbox" aria-label={label}>
           <div className="mf-list">{options.map((o) => <button key={o.id} type="button" role="option" aria-selected={o.id === value} className={`pi mf-row${o.id === value ? " on" : ""}`} onClick={() => { onChange(o.id); p.setOpen(false); }}>{o.label}</button>)}</div>
@@ -364,9 +366,9 @@ export function ListSkel({ cols = 6, rows = 8, head = true, compact = false, bar
       <tbody>{Array.from({ length: rows }, (_, r) => <tr key={r} className="skelrow">{Array.from({ length: n }, (_, c) => <td key={c}><div className="skel" style={{ height: 14, width: `${w(c, r)}%` }} /></td>)}</tr>)}</tbody>
     </table>
   );
-  return bare ? <div aria-busy="true" aria-label="Loading">{table}</div> : <div className="tw" aria-busy="true" aria-label="Loading">{table}</div>;
+  return bare ? <div role="group" aria-busy="true" aria-label="Loading">{table}</div> : <div className="tw" role="group" aria-busy="true" aria-label="Loading">{table}</div>;
 }
 /** A few shimmering lines for a card or a page. */
 export function SkelBlock({ lines = 4, h = 18 }: { lines?: number; h?: number }) {
-  return <div className="skelblock" aria-busy="true" aria-label="Loading">{Array.from({ length: lines }, (_, i) => <div key={i} className="skel" style={{ height: h, width: i === lines - 1 ? "55%" : "100%" }} />)}</div>;
+  return <div className="skelblock" role="group" aria-busy="true" aria-label="Loading">{Array.from({ length: lines }, (_, i) => <div key={i} className="skel" style={{ height: h, width: i === lines - 1 ? "55%" : "100%" }} />)}</div>;
 }

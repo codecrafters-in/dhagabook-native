@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { bundlePart, type BundleInfo, type MasterItem, type ProductDetail, type SetInfo } from "@dhagabook/shared";
@@ -87,10 +88,10 @@ export default function Bundles() {
         !bundles ? <div className="card"><SkelBlock /></div> : shownBundles.length === 0 ? <div className="card"><Empty>No bundles yet.</Empty></div> : (
           <div className="pcg">
             {shownBundles.map((b) => { const made = b.onHand.reduce((a, o) => a + o.qty, 0); return (
-              <div key={b.id} className="pcd" role="link" tabIndex={0} aria-label={`Open ${b.name}`} style={{ cursor: "pointer", ...(sel.includes(b.id) ? { borderColor: "var(--g)", boxShadow: "0 0 0 2px var(--g-t2)" } : {}) }} onClick={(e) => { if (!(e.target as HTMLElement).closest("button,a,input,label")) router.push(`/app/bundles/${b.id}`); }} onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) router.push(`/app/bundles/${b.id}`); }}>
+              <div key={b.id} className="pcd" style={{ cursor: "pointer", ...(sel.includes(b.id) ? { borderColor: "var(--g)", boxShadow: "0 0 0 2px var(--g-t2)" } : {}) }} onClick={(e) => { if (!(e.target as HTMLElement).closest("button,a,input,label")) router.push(`/app/bundles/${b.id}`); }}>
                 <div className="im">{canDel && selecting && <label className="pcd-chk"><input type="checkbox" aria-label={`Select ${b.name}`} checked={sel.includes(b.id)} onChange={(e) => toggle(b.id, e.target.checked)} /></label>}<Photo src={b.thumbUrl} lqip={b.lqip} alt={`${b.name} photo`} ratio="3 / 2" /></div>
                 <div className="pb">
-                  <strong>{b.name}</strong>
+                  <strong><Link href={`/app/bundles/${b.id}`}>{b.name}</Link></strong>
                   <span className="cd">{contents(b)}</span>
                   <span className="cd"><b>₹{bundlePrice(b).toLocaleString("en-IN")}</b></span>
                   <span className="cd">{[...new Set(b.items.map((i) => i.piece))].join(" + ")}</span>
@@ -105,8 +106,8 @@ export default function Bundles() {
               </div>); })}
           </div>)
       ) : tab === "bundle" ? (
-        <Tbl cards min={760} head={[...(canDel ? [{ label: <input type="checkbox" aria-label="Select all" checked={shownBundles.length > 0 && picked.length === shownBundles.length} onChange={(e) => setSel(e.target.checked ? shownBundles.map((b) => b.id) : [])} />, w: 44 }] : []), { label: "Bundle" }, { label: "Contains" }, { label: "Ready", right: true }, { label: "Can make", right: true }, { label: "Price", right: true }, { label: "", w: 190 }]}>
-          {!bundles ? <SkelRows cols={7} /> : shownBundles.length === 0 ? <tr><td colSpan={7}><Empty>No bundles yet. Make a set and its bundles are made for you.</Empty></td></tr> : shownBundles.map((b) => (
+        <Tbl cards min={760} head={[...(canDel ? [{ label: <input type="checkbox" aria-label="Select all" checked={shownBundles.length > 0 && picked.length === shownBundles.length} onChange={(e) => setSel(e.target.checked ? shownBundles.map((b) => b.id) : [])} />, w: 44 }] : []), { label: "Bundle" }, { label: "Contains" }, { label: "Ready", right: true }, { label: "Can make", right: true }, { label: "Price", right: true }, { label: "", w: 160 }, { label: "", w: 56 }]}>
+          {!bundles ? <SkelRows cols={8} /> : shownBundles.length === 0 ? <tr><td colSpan={8}><Empty>No bundles yet. Make a set and its bundles are made for you.</Empty></td></tr> : shownBundles.map((b) => (
             <tr key={b.id} className="clk" style={{ cursor: "pointer" }} onClick={(e) => { if (!(e.target as HTMLElement).closest("button,a,input,label")) router.push(`/app/bundles/${b.id}`); }}>
               {canDel && <td className="chkc"><input type="checkbox" aria-label={`Select ${b.name}`} checked={sel.includes(b.id)} onChange={(e) => toggle(b.id, e.target.checked)} /></td>}
               <td className="b">{b.name}<small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>{[...new Set(b.items.map((i) => i.piece))].join(" + ")}</small></td>
@@ -114,7 +115,7 @@ export default function Bundles() {
               <td className="r">{b.onHand.reduce((a, o) => a + o.qty, 0)}</td>
               <td className="r">{canMake(b) ?? "…"}</td>
               <td className="r">₹{bundlePrice(b).toLocaleString("en-IN")}</td>
-              <td className="r">{create && <><Btn kind="soft" className="sm" onClick={() => setMove({ b, kind: "make" })}>Make</Btn> <Btn kind="secondary" className="sm" onClick={() => setMove({ b, kind: "open" })}>Open</Btn></>}{edit && <RowMenu items={[{ label: "Move to Drafts", danger: true, onClick: () => setGone([b]) }]} />}</td></tr>
+              <td className="r">{create && <><Btn kind="soft" className="sm" onClick={() => setMove({ b, kind: "make" })}>Make</Btn> <Btn kind="secondary" className="sm" onClick={() => setMove({ b, kind: "open" })}>Open</Btn></>}</td><td className="act">{edit && <RowMenu items={[{ label: "Move to Drafts", danger: true, onClick: () => setGone([b]) }]} />}</td></tr>
           ))}
         </Tbl>
       ) : null}

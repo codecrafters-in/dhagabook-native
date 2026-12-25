@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 // Purchase orders and debit notes UI. API mocked; stock, receipts and bill conversion are proven by apps/api/src/purchase-orders.int.test.ts.
 const tokenPair = { accessToken: "a", refreshToken: "r", expiresIn: 900 };
-const po = (o: object = {}) => ({ id: "p1", number: "PO-0092", status: "sent", partyId: "v1", partyName: "Navkar Mills", date: "2026-12-06", expectedDate: "2026-12-12", qty: 1200, receivedQty: 0, total: 141600, godownId: null, billId: null, billNumber: null, note: "", cancelReason: "", subtotal: 120000, tax: 21600, lines: [{ id: "l1", variantId: "x1", sku: "K1", label: "K-1 · 44 inch", qty: 1200, receivedQty: 0, rate: 100, taxPct: 18, taxable: 120000, tax: 21600 }], ...o });
+const po = (o: object = {}) => ({ id: "p1", number: "PO-0092", status: "sent", partyId: "v1", partyName: "Navkar Mills", date: "2026-12-06", expectedDate: "2026-12-12", qty: 1200, receivedQty: 0, total: 141600, godownId: null, bills: [], note: "", cancelReason: "", subtotal: 120000, tax: 21600, lines: [{ id: "l1", variantId: "x1", sku: "K1", label: "K-1 · 44 inch", qty: 1200, receivedQty: 0, billedQty: 0, rate: 100, taxPct: 18, taxable: 120000, tax: 21600 }], ...o });
 const dn = (o: object = {}) => ({ id: "d1", kind: "debit_note", book: "gst", number: "DN-0006", status: "confirmed", partyId: "v1", partyName: "Navkar Mills", date: "2026-11-30", total: 4720, against: "BL-0186", note: "Shade mismatch, 40 m", ...o });
 
 async function boot(page: Page) {
@@ -35,12 +35,12 @@ test("purchase orders list: tabs filter by status, rows, export, no axe issues",
 
 test("purchase order form places an order; detail receives goods with a retry-safe key", async ({ page }) => {
   await boot(page);
-  const sent: Record<string, unknown>[] = [], keys: string[] = [];
+  const sent: Record<string, unknown>[] = [], keys: string[] = [], received: Record<string, unknown>[] = [];
   await page.route("**/teams/t1/parties/search*", (r) => r.fulfill({ json: [{ id: "v1", name: "Navkar Mills", kinds: ["vendor"], phone: "9", city: "Surat", gstin: "", archived: false }] }));
   await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [{ variantId: "x1", sku: "K1", label: "K-1 · 44 inch", designNo: "K-1", name: "Kora Cotton", colour: "Ivory", size: "44 inch", hex: null, rate: 100, taxPct: 18, stock: 0 }] }));
   await page.route("**/teams/t1/purchase/orders", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ status: 201, json: po() }); });
   await page.route("**/teams/t1/purchase/orders/p1", (r) => r.fulfill({ json: po() }));
-  await page.route("**/teams/t1/purchase/orders/p1/receive", (r) => { keys.push(r.request().headers()["idempotency-key"] ?? ""); return r.fulfill({ status: 201, json: po({ status: "part_received", receivedQty: 500 }) }); });
+  await page.route("**/teams/t1/purchase/orders/p1/receive", (r) => { keys.push(r.request().headers()["idempotency-key"] ?? ""); received.push(r.request().postDataJSON()); return r.fulfill({ status: 201, json: po({ status: "part_received", receivedQty: 500 }) }); });
   await page.goto("/app/purchase-orders/new");
   await page.getByLabel("Vendor", { exact: true }).fill("nav");
   await page.getByRole("option", { name: /Navkar Mills/ }).click();
@@ -53,11 +53,12 @@ test("purchase order form places an order; detail receives goods with a retry-sa
   await expect(page).toHaveURL(/\/app\/purchase-orders\/p1$/);
   expect(sent[0]).toMatchObject({ partyId: "v1", status: "sent", lines: [{ variantId: "x1", qty: 1200, rate: 100, taxPct: 18 }] });
   await page.getByRole("button", { name: "Receive goods" }).click();
-  await page.getByLabel("Make the vendor bill now from what was counted").uncheck();
-  await page.getByLabel(/K-1 · 44 inch/).fill("500");
+  await expect(page.getByLabel(/make the bill now from what was counted/)).not.toBeChecked(); // the bill is made only when it has arrived
+  await page.getByLabel("Received now of K-1 · 44 inch").fill("500");
   await page.getByRole("button", { name: "Confirm receipt" }).click();
   await expect.poll(() => keys.length).toBe(1);
   expect(keys[0]).toMatch(/\w{8,}/);
+  expect(received[0]).toMatchObject({ godownId: "g1", lines: [{ variantId: "x1", qty: 500 }] });
 });
 
 test("debit notes list shows against and reason; new debit note picks a bill and returns items", async ({ page }) => {
@@ -81,7 +82,7 @@ test("debit notes list shows against and reason; new debit note picks a bill and
   await page.getByLabel("Reason").fill("Shade mismatch");
   await expect(page.getByTestId("total")).toHaveText("₹1,180");
   await page.getByRole("button", { name: "Create debit note" }).click();
-  await expect(page).toHaveURL(/\/app\/debit-notes\/d1$/);
+  await expect(page).toHaveURL(/\/app\/debit-notes$/); // saving goes back to the page the form was opened from
   expect(sent[0]).toMatchObject({ reason: "Shade mismatch", lines: [{ variantId: "x1", qty: 10 }] });
 });
 
@@ -94,20 +95,22 @@ test("no horizontal overflow at 390px", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test("purchase order page: receive and make the bill in one click, then pay the vendor from the same page", async ({ page }) => {
+test("purchase order page: receive and make the bill in one go, then pay the vendor from the same page", async ({ page }) => {
   await boot(page);
   let billed = false; let billBody: unknown; let payBody: Record<string, unknown> | undefined;
-  await page.route("**/teams/t1/purchase/orders/p1", (r) => r.fulfill({ json: po(billed ? { status: "received", receivedQty: 1200, billId: "b1", billNumber: "BL-0200" } : {}) }));
-  await page.route("**/teams/t1/purchase/orders/p1/bill", (r) => { billBody = r.request().postDataJSON(); billed = true; return r.fulfill({ status: 201, json: { billId: "b1", order: po({ billId: "b1" }) } }); });
+  await page.route("**/teams/t1/purchase/orders/p1", (r) => r.fulfill({ json: po(billed ? { status: "received", receivedQty: 1200, bills: [{ id: "b1", number: "BL-0200" }], lines: [{ ...po().lines[0]!, receivedQty: 1200, billedQty: 1200 }] } : {}) }));
+  await page.route("**/teams/t1/purchase/orders/p1/bill", (r) => { billBody = r.request().postDataJSON(); billed = true; return r.fulfill({ status: 201, json: { billId: "b1", order: po() } }); });
   await page.route("**/teams/t1/purchase/docs/b1", (r) => r.fulfill({ json: { id: "b1", kind: "bill", book: "gst", number: "BL-0200", status: "confirmed", partyId: "v1", partyName: "Navkar Mills", total: 141600, paid: 0, outstanding: 141600, dueDate: null, lines: [], related: [] } }));
   await page.route("**/teams/t1/accounts", (r) => r.fulfill({ json: [{ id: "a1", name: "HDFC", kind: "bank", book: "gst", openingAmount: 0, openingDate: "2026-04-01", archived: false }] }));
   await page.route("**/teams/t1/payments", (r) => { payBody = r.request().postDataJSON(); return r.fulfill({ status: 201, json: {} }); });
   await page.goto("/app/purchase-orders/p1");
+  await page.getByRole("button", { name: "Receive goods" }).click();
+  await page.getByLabel(/make the bill now from what was counted/).check();
   await page.getByLabel("Vendor bill number (optional)").fill("NM/77");
-  await page.getByRole("button", { name: "Receive and make bill" }).click();
-  expect(billBody).toMatchObject({ godownId: "g1", vendorBillNo: "NM/77" });
+  await page.getByRole("button", { name: "Confirm receipt" }).click();
+  await expect.poll(() => billBody).toMatchObject({ godownId: "g1", vendorBillNo: "NM/77", lines: [{ variantId: "x1", qty: 1200 }] });
   await expect(page).toHaveURL(/\/app\/purchase-orders\/p1$/);
-  await page.getByRole("button", { name: /Pay vendor/ }).click();
+  await page.getByRole("button", { name: "Pay BL-0200 ₹1,41,600" }).click();
   await page.getByRole("button", { name: /^Record payment/ }).click();
   await expect.poll(() => payBody).toMatchObject({ kind: "payment", partyId: "v1", accountId: "a1", amount: 141600 });
 });
@@ -143,7 +146,7 @@ test("receive goods by scanning: each scan counts a piece, then one click takes 
   let billBody: Record<string, unknown> = {};
   await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [{ variantId: "x1", sku: "K1", label: "K-1 · 44 inch", designNo: "K-1", name: "Kora Cotton", colour: "Ivory", size: "44 inch", hex: null, rate: 100, taxPct: 18, stock: 0 }] }));
   await page.route("**/teams/t1/purchase/orders/p1", (r) => r.fulfill({ json: po() }));
-  await page.route("**/teams/t1/purchase/orders/p1/bill", (r) => { billBody = r.request().postDataJSON(); return r.fulfill({ status: 201, json: { billId: "b1", order: po({ status: "part_received", receivedQty: 2, billId: "b1", billNumber: "BL-1" }) } }); });
+  await page.route("**/teams/t1/purchase/orders/p1/bill", (r) => { billBody = r.request().postDataJSON(); return r.fulfill({ status: 201, json: { billId: "b1", order: po({ status: "part_received", receivedQty: 2, bills: [{ id: "b1", number: "BL-1" }] }) } }); });
   await page.route("**/teams/t1/sales/docs/b1", (r) => r.fulfill({ status: 404, json: {} }));
   await page.goto("/app/purchase-orders/p1");
   await page.getByRole("button", { name: "Receive goods" }).click();
@@ -152,6 +155,7 @@ test("receive goods by scanning: each scan counts a piece, then one click takes 
   await page.getByLabel("Scan barcode or SKU").fill("K1");
   await page.getByLabel("Scan barcode or SKU").press("Enter");
   await expect(page.getByRole("status")).toContainText("2 of 1200");
+  await page.getByLabel(/make the bill now from what was counted/).check();
   await page.getByRole("button", { name: "Confirm receipt" }).click();
   await expect.poll(() => billBody).toMatchObject({ lines: [{ variantId: "x1", qty: 2 }] });
 });

@@ -49,7 +49,8 @@ test("several customers at once: the free ones are deleted, the others are left 
   await page.route("**/teams/t1/parties/q2", (r) => { gone.push("q2"); return r.fulfill({ status: 204, body: "" }); });
   await page.goto("/app/customers");
   await page.getByRole("checkbox", { name: "Select all" }).check();
-  await page.getByRole("button", { name: "Delete 2 selected" }).click();
+  await page.getByRole("status", { name: "Selected rows" }).getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete 2 selected" }).click();
   const dlg = page.getByRole("dialog", { name: /Delete 2 customers\?/ });
   await expect(dlg.getByText("1 can be deleted now, 1 cannot yet.")).toBeVisible();
   await expect(dlg.getByText("Receipt RC-0007")).toBeVisible();
@@ -59,27 +60,55 @@ test("several customers at once: the free ones are deleted, the others are left 
   expect(gone).toEqual(["q2"]);
 });
 
-test("several invoices at once: one reason, blocked ones are listed, the rest are cancelled", async ({ page }) => {
+const docRow = (kind: "invoice" | "bill", id: string, n: string) => ({ id, kind, book: "gst", number: n, status: "confirmed", partyId: "p1", partyName: "Mehta Fabrics", date: "2026-12-07", total: 1000, pairId: null, paid: 0, outstanding: 1000, dueDate: "2026-12-30", validTill: null, agentName: null, fulfil: "to_pack", einv: "none", note: "", against: null, vendorBillNo: "", qty: 10 });
+
+test("several invoices at once: one reason; an invoice with a receipt is undone together with it, the other is cancelled", async ({ page }) => {
   await boot(page);
-  const item = (id: string, n: string) => ({ id, kind: "invoice", book: "gst", number: n, status: "confirmed", partyId: "p1", partyName: "Mehta Fabrics", date: "2026-12-07", total: 1000, pairId: null, paid: 0, outstanding: 1000, dueDate: "2026-12-30", validTill: null, agentName: null, fulfil: "to_pack", einv: "none", note: "", against: null, vendorBillNo: "", qty: 10 });
   const cancelled: Record<string, unknown> = {};
-  await page.route("**/teams/t1/sales/docs?*", (r) => r.fulfill({ json: { items: [item("d1", "INV-0001"), item("d2", "INV-0002")], nextCursor: null } }));
+  await page.route("**/teams/t1/sales/docs?*", (r) => r.fulfill({ json: { items: [docRow("invoice", "d1", "INV-0001"), docRow("invoice", "d2", "INV-0002")], nextCursor: null } }));
   await page.route("**/teams/t1/sales/summary*", (r) => r.fulfill({ json: { billed: 0, billedCount: 0, unpaid: 0, unpaidParties: 0, einvPending: 0, paid: 0, paidCount: 0, dueWeek: 0, dueWeekCount: 0, inputGst: 0 } }));
-  await page.route("**/teams/t1/sales/docs/d1/delete-check", (r) => r.fulfill({ json: { blockers: [{ text: "Receipt RC-0001 was recorded against this. Go there and cancel it first.", href: "/app/payments/pm1" }] } }));
-  await page.route("**/teams/t1/sales/docs/d2/delete-check", (r) => r.fulfill({ json: { blockers: [] } }));
+  const inv = (n: string, id: string) => ({ label: "Invoice", number: n, href: `/app/invoices/${id}` });
+  const plan = { items: [inv("INV-0001", "d1"), { label: "Receipt", number: "RC-0001", href: "/app/payments/pm1", detail: "₹1,000" }], released: [], blockers: [] };
+  await page.route("**/teams/t1/sales/docs/d1/undo-check", (r) => r.fulfill({ json: plan }));
+  await page.route("**/teams/t1/sales/docs/d2/undo-check", (r) => r.fulfill({ json: { ...plan, items: [inv("INV-0002", "d2")] } }));
+  await page.route("**/teams/t1/sales/docs/d1/undo", (r) => { cancelled.d1 = r.request().postDataJSON(); return r.fulfill({ json: plan }); });
   await page.route("**/teams/t1/sales/docs/d2/cancel", (r) => { cancelled.d2 = r.request().postDataJSON(); return r.fulfill({ json: {} }); });
   await page.goto("/app/invoices");
   await expect(page.getByRole("checkbox", { name: "Select row" })).toHaveCount(2);
   for (const b of await page.getByRole("checkbox", { name: "Select row" }).all()) await b.check();
   await page.getByRole("button", { name: "Cancel 2 selected" }).click();
   const dlg = page.getByRole("dialog", { name: /Cancel 2 documents\?/ });
+  await expect(dlg.getByText("2 can be deleted now.")).toBeVisible();
+  await expect(dlg.getByText(/Receipts and other papers linked to an invoice are cancelled with it/)).toBeVisible();
+  const go = dlg.getByRole("button", { name: "Delete 2 documents" });
+  await expect(go).toBeDisabled(); // a reason is needed first
+  await dlg.getByLabel("Reason").fill("Duplicate entries");
+  await go.click();
+  await expect(dlg.getByText("2 deleted.")).toBeVisible();
+  expect(cancelled).toEqual({ d1: { reason: "Duplicate entries", production: false }, d2: { reason: "Duplicate entries", production: false } });
+});
+
+test("several vendor bills at once: one reason, blocked ones are listed, the rest are cancelled", async ({ page }) => {
+  await boot(page);
+  const cancelled: Record<string, unknown> = {};
+  await page.route("**/teams/t1/purchase/docs?*", (r) => r.fulfill({ json: { items: [docRow("bill", "d1", "BILL-0001"), docRow("bill", "d2", "BILL-0002")], nextCursor: null } }));
+  await page.route("**/teams/t1/sales/summary*", (r) => r.fulfill({ json: { billed: 0, billedCount: 0, unpaid: 0, unpaidParties: 0, einvPending: 0, paid: 0, paidCount: 0, dueWeek: 0, dueWeekCount: 0, inputGst: 0 } }));
+  await page.route("**/teams/t1/sales/docs/d1/delete-check", (r) => r.fulfill({ json: { blockers: [{ text: "Payment PY-0001 was recorded against this. Go there and cancel it first.", href: "/app/payments/pm1" }] } }));
+  await page.route("**/teams/t1/sales/docs/d2/delete-check", (r) => r.fulfill({ json: { blockers: [] } }));
+  for (const id of ["d1", "d2"]) await page.route(`**/teams/t1/sales/docs/${id}/cancel`, (r) => { cancelled[id] = r.request().postDataJSON(); return r.fulfill({ json: {} }); });
+  await page.goto("/app/vendor-bills");
+  await expect(page.getByRole("checkbox", { name: "Select row" })).toHaveCount(2);
+  for (const b of await page.getByRole("checkbox", { name: "Select row" }).all()) await b.check();
+  await page.getByRole("button", { name: "Cancel 2 selected" }).click();
+  const dlg = page.getByRole("dialog", { name: /Cancel 2 documents\?/ });
   await expect(dlg.getByText("1 can be deleted now, 1 cannot yet.")).toBeVisible();
+  await expect(dlg.getByText("Payment PY-0001")).toBeVisible();
   const go = dlg.getByRole("button", { name: "Delete 1 document" });
   await expect(go).toBeDisabled(); // a reason is needed first
   await dlg.getByLabel("Reason").fill("Duplicate entries");
   await go.click();
   await expect(dlg.getByText("1 deleted.")).toBeVisible();
-  expect(cancelled.d2).toEqual({ reason: "Duplicate entries" });
+  expect(cancelled).toEqual({ d2: { reason: "Duplicate entries", production: false } });
 });
 
 test("purchase order: cancel from the list opens the order with the blocker shown when goods were received", async ({ page }) => {

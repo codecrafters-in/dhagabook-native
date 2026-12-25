@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { ROLES, whatsappLink, type MasterItem, type MemberInfo, type TeamUser } from "@dhagabook/shared";
+import { ROLE_INFO, ROLES, whatsappLink, type MasterItem, type MemberInfo, type TeamUser } from "@dhagabook/shared";
 import { teams } from "../../lib/api";
 import { Btn, Card, Chip, Input, PageHead, Sel, Tbl, SkelRows } from "../../components/ds";
 import { useSession } from "../session";
@@ -90,7 +90,7 @@ export function Users() {
             <Input label="Name" placeholder="Meena Joshi" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
             <Input label="Mobile number" type="tel" inputMode="tel" autoComplete="tel" placeholder="+91 98XXX XXXXX" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
             <Input label="Email" type="email" placeholder="meena@example.com" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
-            <Sel label="Role" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{["salesperson", "accountant", "staff", "manager"].map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</Sel>
+            <Sel label="Role" hint={ROLE_INFO[f.role as keyof typeof ROLE_INFO]} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{["salesperson", "accountant", "staff", "manager"].map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</Sel>
             <Sel label="Godown access" value={f.godownId} onChange={(e) => setF({ ...f, godownId: e.target.value })}><option value="">All</option>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
             <p className="sub" style={{ margin: 0, alignSelf: "end" }}>The user gets an email invite to join. No password to remember.</p>
             {error && <p className="set-err" role="alert" style={{ gridColumn: "1 / -1" }}>{error}</p>}

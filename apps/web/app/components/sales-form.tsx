@@ -363,7 +363,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
           <div className="grand"><strong>{split ? "GST bill total" : "Total"}</strong><strong data-testid="total">{rs2(t.total)}</strong></div>
           {calc.ch && <div className="tr"><span>CH bill (no tax)</span><span data-testid="ch-total">{rs2(calc.ch.total)}</span></div>}
         </div>)}
-      {s.team.ch && kind === "invoice" && (
+      {s.team.ch && chKind && (
         <details className="sl-ch" open><summary>Cash book (CH)</summary>
           <div className="sl-ch">
             {kind === "invoice" && <label className="chk"><input type="checkbox" checked={chBook} onChange={(e) => { setChBook(e.target.checked); if (e.target.checked) setCh(0); }} />Bill this fully in the CH book (no tax)</label>}

@@ -102,7 +102,7 @@ export function RenameBtn({ name, onSave }: { name: string; onSave: (name: strin
   const [open, setOpen] = useState(false), [v, setV] = useState(name), [busy, setBusy] = useState(false);
   return (
     <>
-      <Btn kind="secondary" className="sm" aria-label={`Rename ${name}`} onClick={() => { setV(name); setOpen(true); }}>Edit</Btn>{" "}
+      <Btn kind="secondary" className="sm" aria-label={`Edit ${name}`} onClick={() => { setV(name); setOpen(true); }}>Edit</Btn>{" "}
       {open && <Modal title={`Edit ${name}`} onClose={() => setOpen(false)} footer={<><Btn kind="secondary" onClick={() => setOpen(false)}>Cancel</Btn><Btn busy={busy} disabled={!v.trim()} onClick={() => { setBusy(true); void onSave(v.trim()).then((ok) => { setBusy(false); if (ok) setOpen(false); }); }}>Save</Btn></>}>
         <Input label="Name" value={v} maxLength={60} onChange={(e) => setV(e.target.value)} />
       </Modal>}

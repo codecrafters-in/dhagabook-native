@@ -17,10 +17,12 @@ const clean = async (page: Page) => {
 test("reports hub: every tile opens its own page, and nothing points back at the hub", async ({ page }) => {
   await boot(page);
   await page.goto("/app/reports");
-  const hrefs = await page.locator(".pr-rl1 a").evaluateAll((a) => a.map((x) => (x as HTMLAnchorElement).getAttribute("href")));
+  await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
+  const hrefs = await page.locator(".rp-tile").evaluateAll((a) => a.map((x) => (x as HTMLAnchorElement).getAttribute("href")));
   expect(hrefs.length).toBeGreaterThan(10);
   expect(hrefs.filter((h) => h === "/app/reports")).toEqual([]);
-  await expect(page.getByRole("link", { name: "Balance sheet" })).toHaveCount(0);
+  expect(new Set(hrefs).size).toBe(hrefs.length);
+  await expect(page.getByRole("link", { name: "Trial balance and balance sheet" })).toHaveAttribute("href", "/app/reports/trial-balance");
   await clean(page);
 });
 

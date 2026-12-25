@@ -1686,7 +1686,7 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 
 /* Product form on a phone: Save and Discard stay in reach above the tab bar while scrolling a long form. */
 .pf-bar{display:none}
-@media(max-width:700px){.pf-bar{display:flex;gap:10px;justify-content:flex-end;position:fixed;inset-inline:12px;bottom:72px;z-index:20;padding:10px 12px;background:var(--bg,#fff);border:1px solid var(--line);border-radius:12px;box-shadow:0 4px 16px rgba(0,0,0,.12)}}
+@media(max-width:700px){.app .main:has(>.pf-bar){padding-bottom:168px}.pf-bar{display:flex;gap:10px;justify-content:flex-end;position:fixed;inset-inline:12px;bottom:72px;z-index:20;padding:10px 12px;background:var(--bg,#fff);border:1px solid var(--line);border-radius:12px;box-shadow:0 4px 16px rgba(0,0,0,.12)}}
 
 /* On a phone the Status and Next steps card (Receive payment, Convert, Cancel) comes before the printed paper, not 1,000 px below it */
 @media(max-width:700px){.sl-form.dv{display:flex;flex-direction:column}.sl-form.dv .sl-side{order:-1}}

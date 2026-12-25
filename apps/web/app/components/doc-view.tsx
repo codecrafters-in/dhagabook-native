@@ -15,6 +15,7 @@ import { unitOf } from "../lib/catalog";
 import QRCode from "qrcode";
 import { rupeesInWords } from "../lib/words";
 import { useSession } from "../app/session";
+import { useEwayLimit } from "./eway-limit";
 import { Attachments } from "./attachments";
 import { DispatchEdit } from "./dispatch-edit";
 import { OrderDispatch } from "./order-dispatch";
@@ -231,6 +232,7 @@ function EwayAction({ row, busy, onCreate, canCreate = true }: { row?: EWayBillR
 function Inner({ kind }: { kind: DocKind }) {
   const { id } = useParams<{ id: string }>();
   const s = useSession();
+  const ewayLimit = useEwayLimit();
   const r = useRouter();
   const sp = useSearchParams();
   const [d, setD] = useState<SalesDoc | null>(null);
@@ -292,7 +294,7 @@ function Inner({ kind }: { kind: DocKind }) {
   const qty = d.lines.reduce((a, l) => a + l.qty, 0);
   const paid = d.outstanding <= 0 ? "Paid" : d.paid > 0 ? `Part paid, ${rs(d.outstanding)} left` : d.dueDate ? `Due ${fmtDay(d.dueDate)}` : "Due";
   const status: [string, string][] = d.kind === "invoice" || d.kind === "bill" ? [
-    ["Payment", live ? paid : "Cancelled"], ...(d.kind === "invoice" ? [["e-Invoice", d.einv === "done" ? "IRN done" : d.einv === "pending" ? "IRN pending" : "Not needed"] as [string, string], ["e-Way bill", ewayText(ewayBy[d.number]) ?? (d.total >= 50000 ? "Needed" : "Not needed")] as [string, string]] : []),
+    ["Payment", live ? paid : "Cancelled"], ...(d.kind === "invoice" ? [["e-Invoice", d.einv === "done" ? "IRN done" : d.einv === "pending" ? "IRN pending" : "Not needed"] as [string, string], ["e-Way bill", ewayText(ewayBy[d.number]) ?? (d.total > ewayLimit ? "Needed" : "Not needed")] as [string, string]] : []),
     ["Stock", !live ? "Put back" : d.kind === "bill" ? `Raised by ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}${Object.values(d.credited).some((n) => n > 0) ? `, returned ${Object.values(d.credited).reduce((x, n) => x + n, 0)}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}` : ""}` : `Reduced by ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}`], ...((d.kind === "invoice" || d.kind === "bill") && Object.values(d.credited).some((n) => n > 0) ? [["Returned", `${Object.values(d.credited).reduce((a, n) => a + n, 0)}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}, ${d.kind === "bill" ? "debit note" : "credit note"} made`] as [string, string]] : [])] : d.kind === "order" ? [["Order", d.status === "cancelled" ? "Cancelled" : "Confirmed"], ["Delivery", d.status === "invoiced" || d.fulfil === "delivered" ? "Delivered" : d.fulfil === "ready" ? "Packed, ready to ship" : "To pack"], ["Invoice", linked ? `${linked.number}, ${rs(linked.total)}` : "Not made yet"], ["Payment", linked ? (linked.outstanding <= 0 ? "Paid" : linked.paid > 0 ? `Part paid, ${rs(linked.outstanding)} left` : `${rs(linked.outstanding)} to receive`) : "–"]] : d.kind === "credit_note" || d.kind === "debit_note" ? [["Status", live ? "Confirmed" : "Cancelled"], ["Against", d.against ? `${d.kind === "credit_note" ? "Invoice" : "Vendor bill"} ${d.against}` : "–"], ["Stock", !live ? "Put back as before" : d.kind === "debit_note" ? `Went back to the vendor: ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}` : `Came back: ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}`], ...(d.kind === "debit_note" && d.tax > 0 ? [["Input GST reversed", rs(d.tax)] as [string, string]] : [])] : [["Status", d.status === "cancelled" ? "Cancelled" : d.status === "converted" ? "Won" : d.validTill && d.validTill < new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10) ? "Expired" : "Open"]];
   const sub = d.status === "draft" ? `Saved on ${fmtDay(d.date, true)}` : `${live ? "Confirmed" : "Cancelled"} on ${fmtDay(d.date, true)}${d.kind === "invoice" && d.einv === "done" ? " · e-invoice created" : ""}`;
 

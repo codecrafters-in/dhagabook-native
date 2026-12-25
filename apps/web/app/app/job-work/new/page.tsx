@@ -12,7 +12,7 @@ import { WORK } from "../forms";
 /** Send for job work, as a page like New production: what comes back, the materials that go out (from its bill of materials), then who does it. */
 export default function NewJobWork() {
   const s = useSession(), router = useRouter();
-  const boms = useLoad(() => production.boms(s.team.id), [s.team.id]), godowns = useGodowns(s.team.id);
+  const boms = useLoad(() => production.boms(s.team.id), [s.team.id]), godowns = useGodowns(s.team.id), history = useLoad(() => production.jobWorks(s.team.id), [s.team.id]);
   const [out, setOut] = useState({ id: "", label: "" }), [bomId, setBomId] = useState(""), [qty, setQty] = useState("");
   const [mat, setMat] = useState({ id: "", label: "", unit: "m" }), [sent, setSent] = useState("");
   const [partyName, setPartyName] = useState(""), [f, setF] = useState({ partyId: "", workType: "Dyeing", dueDate: "", vehicleNo: "", note: "" }), [godown, setGodown] = useState("");
@@ -28,6 +28,14 @@ export default function NewJobWork() {
     setOut({ id, label }); setBomId(""); setMat({ id: "", label: "", unit: "m" });
     const m = active.filter((b) => !!id && b.outputVariantId === id);
     if (m.length === 1) useBom(m[0]!);
+  };
+  /** The last job with the same material says what it became and who did it. Only empty boxes are filled. */
+  const pickMat = (id: string, label: string, unit?: string) => {
+    setMat({ id, label, unit: unit || "m" });
+    const last = (history.data ?? []).find((h) => !!id && h.materialVariantId === id && h.status !== "cancelled");
+    if (!last) return;
+    if (!out.id && last.outputVariantId && !active.some((b) => b.outputVariantId === last.outputVariantId)) setOut({ id: last.outputVariantId, label: last.outputLabel ?? "" });
+    if (!f.partyId) { setPartyName(last.party); setF((x) => ({ ...x, partyId: last.partyId, workType: last.workType })); }
   };
   const n = Number(qty) > 0 ? Number(qty) : 0;
   const rows = useMemo(() => (chosen?.lines ?? []).map((l) => ({ name: l.component, unit: l.unit, variantId: l.variantId ?? null, need: Math.round(((n * l.qty) / (chosen!.outputQty || 1)) * 1000) / 1000 })), [chosen, n]);
@@ -76,7 +84,7 @@ export default function NewJobWork() {
               </>
             ) : (
               <div className="fgrid">
-                <VariantPick tid={s.team.id} label="Material sent" value={mat.id} current={mat.label} onChange={(id, label, unit) => setMat({ id, label, unit: unit || "m" })} />
+                <VariantPick tid={s.team.id} label="Material sent" value={mat.id} current={mat.label} onChange={pickMat} />
                 <Input label={`Quantity sent (${mat.unit})`} type="number" min={0} step="any" inputMode="decimal" value={sent} onChange={(e) => setSent(e.target.value)} />
               </div>
             )}

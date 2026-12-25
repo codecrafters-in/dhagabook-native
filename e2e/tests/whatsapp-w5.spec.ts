@@ -19,7 +19,7 @@ test("W5 share designs: pick up to 10, caption preview, send photos with price",
   await page.route("**/teams/t1/whatsapp/conversations/*/share", (r) => { bodies.push(r.request().postData() ?? ""); return r.fulfill({ json: { ...thread, sent: 2 } }); });
   await page.goto("/app/whatsapp/share");
   const grid = page.getByRole("list", { name: "Designs" });
-  await test.step("designs show a photo, number, name and price", async () => { await expect(grid.getByRole("button")).toHaveCount(12); await expect(grid.getByText("AK-101")).toBeVisible(); await expect(grid.getByText("Rs 1,101").first()).toBeVisible(); });
+  await test.step("designs show a photo, number, name and price", async () => { await expect(grid.getByRole("button")).toHaveCount(12); await expect(grid.getByText("AK-101")).toBeVisible(); await expect(grid.getByText("₹1,101", { exact: true })).toBeVisible(); });
   await test.step("sending with no customer or no design says what is missing", async () => {
     await page.getByRole("button", { name: /Send .*photo/ }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Choose the customer first" })).toBeVisible();
