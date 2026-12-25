@@ -141,13 +141,13 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
       {pg.node}
       {paying && <BulkPay docs={payable} bill={cfg.kind === "bill"} onClose={() => setPaying(false)} onDone={() => { setPaying(false); setSel(new Set()); void load(); }} />}
       {bulk && <BulkDelete title={`${verb} ${pickedDocs.length} ${pickedDocs.length === 1 ? "document" : "documents"}?`} noun="document" needReason={!draftsTab}
-        hint={keeps && !draftsTab ? `A cancelled number stays in your records as Cancelled. Stock and balances are corrected.${cfg.kind === "invoice" ? " Receipts and other papers linked to an invoice are cancelled with it." : ""}` : undefined}
+        hint={keeps && !draftsTab ? `A cancelled number stays in your records as Cancelled. Stock and balances are corrected.${cfg.kind === "invoice" ? " Receipts and other papers linked to an invoice are cancelled with it." : ""}` : cfg.kind === "order" && s.can("production", "edit") ? "Production still open for these orders is cancelled too, and its material goes back to stock." : undefined}
         items={pickedDocs.map((d) => ({ id: d.id, name: d.number === "Draft" || draftsTab ? `Draft for ${d.partyName}` : d.number }))}
         check={async (id) => (draftsTab || cfg.kind === "invoice" ? [] : (await sales.deleteCheck(s.team.id, id)).blockers)}
         remove={async (id, reason) => {
           if (draftsTab) await sales.drafts.remove(s.team.id, cfg.kind as "invoice" | "bill", id);
           else if (cfg.kind === "invoice") { const plan = await sales.undoCheck(s.team.id, id); if (plan.items.length > 1) await sales.undo(s.team.id, id, reason); else await sales.cancel(s.team.id, id, reason); } // the same rules as the single Cancel dialog: receipts and other linked papers are cancelled with it
-          else await sales.cancel(s.team.id, id, reason);
+          else await sales.cancel(s.team.id, id, reason, cfg.kind === "order" && s.can("production", "edit"));
         }}
         onClose={() => setBulk(false)} onDone={() => setTick((t) => t + 1)} />}
     </>

@@ -72,7 +72,9 @@ export const FREIGHT_LABEL: Record<string, string> = { "": "Not set", paid: "Pai
 export const DispatchSchema = z.object({ transporterId: uuid.nullable().optional(), lrNo: z.string().trim().max(40).default(""), vehicleNo: z.string().trim().max(20).default(""), dispatchedOn: date.nullable().optional(), /** The customer note printed on the document; left out = unchanged. */ note: z.string().trim().max(300).optional(), /** Bales or thaan count on the challan; left out = unchanged. */ bales: z.number().int().min(0).max(100000).optional(), freightTerms: z.enum(FREIGHT_TERMS).optional() });
 export const ConvertSchema = z.object({ godownId: uuid.optional(), date: date.optional(), /** Invoice only these quantities now; the rest stays open on the order. Leave out to invoice everything still pending. */ lines: z.array(z.object({ variantId: uuid, qty: z.number().positive().max(99999999) })).max(200).optional() });
 /** The reason is optional for a quotation or order (a price offer); the service asks for one on invoices, bills and notes. */
-export const CancelSchema = z.object({ reason: z.string().trim().max(300).default("") });
+export const CancelSchema = z.object({ reason: z.string().trim().max(300).default(""), /** Cancel the unfinished production of the cancelled sales orders too. */ production: z.boolean().default(false) });
+/** Production not finished yet, made for a sales order that is being cancelled. */
+export interface OpenProduction { id: string; number: string; item: string; status: string; step: string }
 export const CreditNoteSchema = z.object({
   reason: z.string().trim().min(3, "Say why").max(300), godownId: uuid.nullable().optional(),
   lines: z.array(z.object({ variantId: uuid, qty: qtyNum(0.001) })).min(1).max(200),

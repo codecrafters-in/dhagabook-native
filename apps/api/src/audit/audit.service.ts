@@ -9,7 +9,7 @@ export interface AuditRow { id: string; action: string; entity: string; entityId
 @Injectable()
 export class AuditService {
   constructor(private readonly db: Db) {}
-  log(teamId: string, userId: string, action: string, entity: string, entityId: string, detail = "", book: "gst" | "ch" = "gst"): Promise<unknown> {
+  log(teamId: string, userId: string | null, action: string, entity: string, entityId: string, detail = "", book: "gst" | "ch" = "gst"): Promise<unknown> {
     return this.db.q("INSERT INTO audit_log (team_id, user_id, book, action, entity, entity_id, detail) VALUES ($1,$2,$3,$4,$5,$6,$7)", [teamId, userId, book, action, entity, entityId, detail.slice(0, 300)]);
   }
   list(limit: number, entityId?: string, f: { from?: string; to?: string; who?: string; q?: string } = {}): Promise<AuditRow[]> {

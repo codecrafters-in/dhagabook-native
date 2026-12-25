@@ -1,7 +1,7 @@
 "use client";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SHOP_PASS_OVER, type FloorPage, type FloorStep, type ShopPass } from "@dhagabook/shared";
+import { SHOP_PASS_OVER, wholeUnit, type FloorPage, type FloorStep, type ShopPass } from "@dhagabook/shared";
 import { api, ApiError } from "../../lib/api";
 import { useLive } from "../../lib/live";
 import { todayIso } from "../../lib/dates";
@@ -9,7 +9,7 @@ import { Avatar, Btn, Chip, Input } from "../../components/ds";
 import { MiniPager, usePages } from "../../components/mini-pager";
 import { FileLinks } from "../../app/_ext/step-files";
 import { Err, Modal, dm, errMsg } from "../../app/_ext/ui";
-import { STEP_TONE, StepTime, stepLabel } from "../../app/production-plan/step-work";
+import { ALL_BAD, STEP_TONE, StepTime, goodErr, goodHint, stepLabel } from "../../app/production-plan/step-work";
 
 /** The page locks itself when nobody has touched it for this long, so the next person cannot work under this name. */
 const IDLE_MIN = 15;
@@ -67,7 +67,7 @@ function Work({ base, me, team, onLock }: { base: string; me: ShopPass; team: st
     window.addEventListener("pointerdown", seen); window.addEventListener("keydown", seen);
     return () => { clearInterval(t); window.removeEventListener("pointerdown", seen); window.removeEventListener("keydown", seen); };
   }, [onLock]);
-  const act = async (o: FloorStep, what: "start" | "pause" | "done", more: object = {}) => { setErr(undefined); await api(`${base}/steps/${o.id}/${what}`, { body: { ...by, ...more } }); await load(); };
+  const act = async (o: FloorStep, what: "start" | "pause" | "done" | "read", more: object = {}) => { setErr(undefined); await api(`${base}/steps/${o.id}/${what}`, { body: { ...by, ...more } }); await load(); };
   const open = (rows ?? []).filter((o) => o.status !== "done").sort((a, b) => RANK[a.status] - RANK[b.status]), done = usePages((rows ?? []).filter((o) => o.status === "done").sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? "")), 3);
   return (
     <>
@@ -77,38 +77,39 @@ function Work({ base, me, team, onLock }: { base: string; me: ShopPass; team: st
       {rows && open.length === 0 && <p className="sf-none">You have no work right now</p>}
       <div className="sf-cards">{open.map((o) => <Step key={o.id} o={o} me={me} act={act} fail={fail} onError={setErr} file={(id) => api(`${base}/files/${id}`, { body: by })} />)}</div>
       {done.total > 0 && <div className="sf-done"><span className="sub">Finished by you</span>{done.rows.map((o) => <div key={o.id}><span><b>{o.item}</b><span className="sub">{o.name} · {o.planNumber}{o.rejectQty > 0 ? ` · ${o.rejectQty} rejected` : ""}</span></span><b>{o.doneQty ?? o.inQty} {o.unit}</b></div>)}<MiniPager p={done} label="More finished work" /></div>}
-      <p className="sub" style={{ margin: 0 }}>Press Lock when you leave. The page also locks after {IDLE_MIN} minutes without use.</p>
+      <p className="sub" style={{ margin: 0 }}>One step runs at a time: starting another pauses the one before. Press Lock when you leave. The page also locks after {IDLE_MIN} minutes without use.</p>
     </>
   );
 }
 
-type Act = (o: FloorStep, what: "start" | "pause" | "done", more?: object) => Promise<void>;
+type Act = (o: FloorStep, what: "start" | "pause" | "done" | "read", more?: object) => Promise<void>;
 function Step({ o, me, act, fail, onError, file }: { o: FloorStep; me: ShopPass; act: Act; fail: (e: unknown) => void; onError: (m?: string) => void; file: (id: string) => Promise<{ name: string; mime: string; data: string }> }) {
   const [busy, setBusy] = useState(false), [finish, setFinish] = useState(false), [read, setRead] = useState(false);
-  const told = !!o.instructions || o.files.length > 0;
+  const told = !!o.instructions || o.files.length > 0 || o.unread;
   const late = !!o.dueDate && o.dueDate < todayIso(), doing = o.status === "in_progress", other = doing && !!o.workerId && o.workerId !== me.id;
-  const go = async (what: "start" | "pause") => { setBusy(true); try { await act(o, what); } catch (e) { fail(e); } finally { setBusy(false); } };
+  const go = async (what: "start" | "pause" | "read") => { setBusy(true); try { await act(o, what); } catch (e) { fail(e); } finally { setBusy(false); } };
   return (
     <article className={`sf-card ${o.status}`}>
       <div className="sf-top"><b>{o.item}</b><span className="sf-qty">{o.inQty} <small>{o.unit}</small></span></div>
       <div className="sf-meta"><Chip tone={STEP_TONE[o.status]}>{stepLabel(o)}</Chip><span>{o.name}, step {o.seq} of {o.steps}</span><span>{o.planNumber}</span></div>
       {o.dueDate && <span className={late ? "sub late" : "sub"}>{late ? "Late, was due" : "Needed by"} {dm(o.dueDate)}</span>}
-      {told && <div className="sf-note"><b>Read this first</b>{o.instructions && <p>{o.instructions}</p>}{o.files.length > 0 && <FileLinks files={o.files} load={file} onError={onError} />}</div>}
+      {told && <div className="sf-note"><b>{o.unread ? "Your manager changed this" : "Read this first"}</b>{o.instructions && <p>{o.instructions}</p>}{o.files.length > 0 && <FileLinks files={o.files} load={file} onError={onError} />}</div>}
       {o.uses.length > 0 && <ul className="sf-uses" aria-label="Material">{o.uses.map((u, i) => <li key={i}><span>{u.name}</span><b>{u.qty} {u.unit}</b></li>)}</ul>}
       {o.short.length > 0 && <span className="sub late">Not enough in stock: {o.short.join(", ")}</span>}
       {(doing || (o.status === "ready" && o.minutes > 0)) && <span className="sub">{other && `${o.worker} · `}<StepTime w={o} /></span>}
       {o.status === "waiting" ? <span className="sub">Opens when step {o.seq - 1} is finished</span> : (
         <div className="sf-btns">
           {o.status === "ready" && <Btn busy={busy} onClick={() => (told ? setRead(true) : void go("start"))}>Start</Btn>}
-          {doing && !o.runningSince && <Btn busy={busy} onClick={() => void go("start")}>Carry on</Btn>}
-          {doing && !other && <Btn kind={o.runningSince ? "primary" : "secondary"} onClick={() => setFinish(true)}>Finish</Btn>}
+          {doing && !other && o.unread && <Btn onClick={() => setRead(true)}>Read the change</Btn>}
+          {doing && !o.runningSince && (other || !o.unread) && <Btn busy={busy} onClick={() => (told && other ? setRead(true) : void go("start"))}>Carry on</Btn>}
+          {doing && !other && !o.unread && <Btn kind={o.runningSince ? "primary" : "secondary"} onClick={() => setFinish(true)}>Finish</Btn>}
           {doing && o.runningSince && <Btn kind="secondary" busy={busy} onClick={() => void go("pause")}>Pause</Btn>}
         </div>
       )}
       {read && (
-        <Modal title={`Before you start ${o.name}`} onClose={() => setRead(false)} footer={<><Btn kind="secondary" onClick={() => setRead(false)}>Not now</Btn><Btn busy={busy} onClick={() => void go("start").then(() => setRead(false))}>I have read it, start</Btn></>}>
+        <Modal title={o.unread && !other ? `Changed for ${o.name}` : `Before you start ${o.name}`} onClose={() => setRead(false)} footer={<><Btn kind="secondary" onClick={() => setRead(false)}>Not now</Btn><Btn busy={busy} onClick={() => void go(o.unread && !other ? "read" : "start").then(() => setRead(false))}>{o.unread && !other ? "I have read it" : "I have read it, start"}</Btn></>}>
           <p className="sub" style={{ margin: 0 }}>{o.item} · {o.inQty} {o.unit} · {o.planNumber}</p>
-          {o.instructions && <p className="sf-read">{o.instructions}</p>}
+          {o.instructions ? <p className="sf-read">{o.instructions}</p> : o.unread && <p className="sf-read">The earlier instruction was taken away.</p>}
           {o.files.length > 0 && <FileLinks files={o.files} load={file} onError={onError} />}
         </Modal>
       )}
@@ -119,16 +120,16 @@ function Step({ o, me, act, fail, onError, file }: { o: FloorStep; me: ShopPass;
 
 function Finish({ o, act, onClose, fail }: { o: FloorStep; act: Act; onClose: () => void; fail: (e: unknown) => void }) {
   const [good, setGood] = useState(String(o.inQty)), [note, setNote] = useState(""), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
-  const g = Number(good), rejected = Math.round((o.inQty - g) * 1000) / 1000;
   const save = async () => {
-    if (!(g > 0)) return setErr("Enter how many came out good. If none did, tell your manager.");
-    if (g > o.inQty) return setErr(`Only ${o.inQty} ${o.unit} came in.`);
+    const bad = goodErr(good, o.inQty, o.unit);
+    if (bad) return setErr(bad);
     setBusy(true); setErr(undefined);
-    try { await act(o, "done", { goodQty: g, note: note.trim() }); onClose(); } catch (e) { if (errMsg(e) === SHOP_PASS_OVER) return fail(e); setErr(errMsg(e)); setBusy(false); }
+    try { await act(o, "done", { goodQty: Number(good), note: note.trim() }); onClose(); } catch (e) { if (errMsg(e) === SHOP_PASS_OVER) return fail(e); setErr(errMsg(e)); setBusy(false); }
   };
   return (
     <Modal title={`Finish ${o.name}`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Not yet</Btn><Btn busy={busy} onClick={() => void save()}>Finish</Btn></>}>
-      <Input label={`How many are good? (${o.unit})`} type="number" min={0} max={o.inQty} step="any" inputMode="decimal" autoFocus value={good} onChange={(e) => setGood(e.target.value)} hint={g > 0 && rejected > 0 ? `${rejected} ${o.unit} rejected` : `${o.inQty} ${o.unit} came in`} />
+      <Input label={`How many are good? (${o.unit})`} type="number" min={0} max={o.inQty} step={wholeUnit(o.unit) ? 1 : "any"} inputMode="decimal" autoFocus value={good} onChange={(e) => setGood(e.target.value)} hint={goodHint(good, o.inQty, o.unit)} />
+      {good.trim() && Number(good) === 0 && <p className="warnbox" role="note" style={{ margin: 0 }}>{ALL_BAD}</p>}
       <Input label="Note (optional)" value={note} maxLength={300} placeholder="Why some were rejected" onChange={(e) => setNote(e.target.value)} />
       <Err>{err}</Err>
     </Modal>

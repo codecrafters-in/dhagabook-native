@@ -5,6 +5,7 @@ import { PaymentsService } from "../payments/payments.service";
 import type { Ctx } from "../sales/sales.service";
 import type { AttendanceGrid, DayLog, DayStatus, EmployeeList, EmployeeLog, EmployeeRow, LeaveRow, MyDay, NoEmployee, PayrollView, PublicPunchPage, PunchFound, PunchLinkInfo, PunchPhoto, TodayRow } from "@dhagabook/shared";
 import type { PUNCH_KINDS } from "@dhagabook/shared";
+import { WORKED } from "../common/step-time";
 import { Db } from "../db/db.service";
 import { insertRow, updateRow } from "../common/rows";
 
@@ -157,6 +158,9 @@ export class HrService {
       if ((n?.p ?? 0) >= LINK_PUNCHES_PER_PERSON_DAY || (n?.t ?? 0) >= LINK_PUNCHES_PER_LINK_DAY) throw new ConflictException("Too many punches today. Ask your manager.");
     }
     await this.db.q("INSERT INTO attendance_events (team_id, employee_id, day, kind, source, photo, ip, device) VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8)", [teamId, e.id, day, kind, source, photo, origin.ip?.slice(0, 64) ?? null, origin.device?.slice(0, 200) ?? null]);
+    // Gone home: the clock of a step still running under this name stops, so the night is not counted.
+    if (kind === "out") await this.db.q(`WITH x AS (UPDATE work_orders SET worked_sec = ${WORKED}, running_since = NULL WHERE employee_id = $2 AND status = 'in_progress' AND running_since IS NOT NULL RETURNING name, plan_id)
+      INSERT INTO audit_log (team_id, book, action, entity, entity_id, detail) SELECT $1, 'gst', 'Paused', 'shop floor', x.plan_id, $3 || ': ' || x.name || ', ' || p.number || ' (punched out)' FROM x JOIN production_plans p ON p.id = x.plan_id`, [teamId, e.id, e.name]);
     if (kind === "in") await this.db.q("INSERT INTO attendance (team_id, employee_id, day, mark) VALUES ($1, $2, $3::date, 'P') ON CONFLICT (team_id, employee_id, day) DO UPDATE SET mark = 'P' WHERE attendance.mark = 'A'", [teamId, e.id, day]);
     return this.dayFor(e);
   }

@@ -48,7 +48,7 @@ describe("production without a bill of materials", () => {
     expect((await act(d.steps[0]!.id, "done", { goodQty: 9, note: "torn" })).status).toBe(200);
     let s = (await plan(id)).steps; expect(s[0]).toMatchObject({ doneQty: 9, rejectQty: 1, note: "torn" }); expect(s[1]).toMatchObject({ status: "ready", inQty: 9 });
     expect((await act(s[0]!.id, "undo")).status).toBe(200);
-    s = (await plan(id)).steps; expect(s.map((x) => [x.status, x.inQty, x.rejectQty])).toEqual([["ready", 10, 0], ["waiting", 10, 0]]);
+    s = (await plan(id)).steps; expect(s.map((x) => [x.status, x.inQty, x.rejectQty])).toEqual([["in_progress", 10, 0], ["waiting", 10, 0]]); expect(s[0]).toMatchObject({ worker: "Ravi", runningSince: null });
     await act(s[0]!.id, "done", { goodQty: 9 }); await act(s[1]!.id, "start");
     expect((await act(s[0]!.id, "undo")).status).toBe(409);
     expect((await act(s[1]!.id, "done", { goodQty: 8 })).status).toBe(200);
@@ -197,5 +197,77 @@ describe("shop floor and buying", () => {
     const r = await call("POST", `/production-plans/${id}/buy`, {}); expect(r.status, JSON.stringify(r.body)).toBe(200); expect(r.body.purchaseOrders).toHaveLength(1);
     expect((await plan(id)).purchaseOrders).toHaveLength(1);
     expect((await call("POST", `/production-plans/${id}/buy`, {})).status).toBe(409);
+  });
+});
+
+describe("when things go wrong", () => {
+  const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10), sf = async () => (await call<ShopFloor>("GET", "/shop-floor")).body;
+  const by = (e: string, name: string) => ({ employeeId: e, pin: PIN[name] });
+  const salesOrder = async (qty: number) => {
+    const partyId = (await call("POST", "/parties", { name: `Buyer ${++n}`, kinds: ["customer"], phone: `92${String(Date.now()).slice(-8)}` })).body.id;
+    const r = await call("POST", "/sales/docs", { kind: "order", partyId, date: today(), godownId: godown, lines: [{ variantId: kurta, qty, rate: 100 }] }); expect(r.status, JSON.stringify(r.body)).toBe(201); return r.body.id as string;
+  };
+  it("cancelling a sales order asks about its production, and stops it only when told to", async () => {
+    const so = await salesOrder(10), id = await make({ salesOrderId: so }), step = (await plan(id)).steps[0]!.id;
+    expect((await raw(step, "start", by(ravi, "Ravi"))).status).toBe(200); expect(await lvl(cloth)).toBe(80);
+    const open = (await call("GET", `/sales/docs/${so}/open-production`)).body; expect(open).toHaveLength(1); expect(open[0]).toMatchObject({ id, status: "in_progress", step: "Cutting, doing" });
+    expect((await call("POST", `/sales/docs/${so}/cancel`, { reason: "buyer said no", production: true })).status).toBe(200);
+    expect((await plan(id)).plan).toMatchObject({ status: "cancelled", cancelReason: "Sales order cancelled: buyer said no" }); expect(await lvl(cloth)).toBe(100);
+    expect((await raw(step, "done", by(ravi, "Ravi"))).status).toBe(409);
+    const so2 = await salesOrder(10), kept = await make({ salesOrderId: so2 });
+    expect((await call("POST", `/sales/docs/${so2}/cancel`, { reason: "buyer said no" })).status).toBe(200); expect((await plan(kept)).plan.status).toBe("planned");
+    // Cancelled together with its other papers.
+    const so3 = await salesOrder(10), third = await make({ salesOrderId: so3 });
+    expect((await call("POST", `/sales/docs/${so3}/undo`, { reason: "buyer said no", production: true })).status).toBe(200); expect((await plan(third)).plan.status).toBe("cancelled");
+  });
+  it("lists open orders that have no steps", async () => {
+    const id = await make({ operations: [] }), has = async () => (await sf()).noSteps.find((x) => x.id === id);
+    expect(await has()).toMatchObject({ item: "Kurta", qty: 10, unit: "pcs", started: false });
+    await call("PATCH", `/production-plans/${id}`, { operations: steps() }); expect(await has()).toBeUndefined();
+  });
+  it("the last step can be opened again to correct the count, and the other steps stay", async () => {
+    const id = await make(), [a, b] = (await plan(id)).steps;
+    await act(a!.id, "start"); await act(a!.id, "done", { goodQty: 9 }); await act(b!.id, "start"); await act(b!.id, "done", { goodQty: 5 });
+    expect([await lvl(cloth), await lvl(kurta)]).toEqual([80, 5]);
+    expect((await act(a!.id, "undo")).status).toBe(409);
+    expect((await act(b!.id, "undo")).status).toBe(200);
+    const d = await plan(id); expect(d.plan).toMatchObject({ status: "in_progress", madeQty: null });
+    expect(d.steps.map((x) => [x.status, x.doneQty, x.worker])).toEqual([["done", 9, "Ravi"], ["in_progress", null, "Meena"]]); expect([await lvl(cloth), await lvl(kurta)]).toEqual([80, 0]);
+    expect((await act(b!.id, "done", { goodQty: 8 })).status).toBe(200); expect((await plan(id)).plan).toMatchObject({ status: "done", madeQty: 8 }); expect([await lvl(cloth), await lvl(kurta)]).toEqual([80, 8]);
+  });
+  it("punching out and starting another step stop the clock", async () => {
+    const p = (await plan(await make())).steps[0]!.id, q = (await plan(await make())).steps[0]!.id, of = async (id: string) => (await sf()).orders.find((x) => x.id === id)!;
+    await raw(p, "start", by(ravi, "Ravi")); expect((await raw(q, "start", by(ravi, "Ravi"))).status).toBe(200);
+    expect((await of(p)).runningSince).toBeNull(); expect((await of(q)).runningSince).not.toBeNull();
+    const email = `ravi-${Date.now()}@example.com`, password = "correct-horse-battery"; expect((await call("PUT", `/employees/${ravi}/login`, { email, password })).status).toBeLessThan(300);
+    const first = (await api.call("POST", "/auth/login", { body: { email, password } })).body.accessToken as string, token = (await api.call("POST", `/teams/${o.teamId}/switch`, { token: first })).body.accessToken as string, punch = (kind: string) => api.call("POST", `/teams/${o.teamId}/me/attendance/punch`, { token, body: { kind } });
+    expect((await punch("in")).status).toBeLessThan(300); expect((await of(q)).runningSince).not.toBeNull();
+    expect((await punch("out")).status).toBeLessThan(300); expect(await of(q)).toMatchObject({ runningSince: null, status: "in_progress", worker: "Ravi" });
+    expect((await raw(q, "start", by(ravi, "Ravi"))).status).toBe(200); expect((await sf()).away).toEqual([{ id: ravi, today: "left" }]);
+    const log = (await call("GET", "/audit?limit=100&q=shop floor")).body as { action: string; detail: string }[];
+    for (const [action, detail] of [["Started", /^Ravi: Cutting, /], ["Paused", /started another step/], ["Paused", /^Ravi: Cutting, .*punched out/], ["Carried on", /^Ravi/]] as const) expect(log.some((x) => x.action === action && detail.test(x.detail)), `${action} ${detail}`).toBe(true);
+    await raw(q, "pause", by(ravi, "Ravi"));
+  });
+  it("all rejected ends the order with nothing in stock; half a piece is refused", async () => {
+    const id = await make(), [a, b] = (await plan(id)).steps;
+    await raw(a!.id, "start", by(ravi, "Ravi"));
+    expect((await raw(a!.id, "done", { ...by(ravi, "Ravi"), goodQty: 1.5 })).body.message).toMatch(/whole number/);
+    expect((await raw(a!.id, "done", { ...by(ravi, "Ravi"), goodQty: 0 })).status).toBe(200);
+    const d = await plan(id); expect(d.plan).toMatchObject({ status: "done", madeQty: 0 }); expect(d.steps.map((x) => [x.status, x.rejectQty])).toEqual([["done", 10], ["waiting", 0]]);
+    expect([await lvl(cloth), await lvl(kurta)]).toEqual([80, 0]); expect((await sf()).orders.some((x) => x.id === b!.id)).toBe(false);
+    // Typed by mistake: open it again with the right count, and the work goes on.
+    expect((await act(a!.id, "undo")).status).toBe(200); expect((await raw(a!.id, "done", { ...by(ravi, "Ravi"), goodQty: 10 })).status).toBe(200); expect((await plan(id)).steps[1]!.status).toBe("ready");
+    const bare = await make({ operations: [] }); expect((await call("PATCH", `/production-plans/${bare}`, { status: "done", madeQty: 2.5 })).status).toBe(400);
+    expect((await call("PATCH", `/production-plans/${bare}`, { status: "done", madeQty: 0 })).status).toBe(200); expect([await lvl(cloth), await lvl(kurta)]).toEqual([60, 0]);
+    expect((await call("PATCH", `/production-plans/${bare}`, { status: "planned" })).status).toBe(200); expect(await lvl(cloth)).toBe(80);
+  });
+  it("a changed instruction has to be read again", async () => {
+    const pub = (path: string, body: unknown) => api.call("POST", `/public/floor/${path}`, { body }), key = (await call("POST", "/floor-link", {})).body.key;
+    const pass = { employeeId: ravi, pass: (await pub(`${key}/open`, by(ravi, "Ravi"))).body.pass }, id = (await plan(await make())).steps[0]!.id, seen = async () => (await pub(`${key}/work`, pass)).body.find((x: { id: string }) => x.id === id).unread;
+    await call("PATCH", `/work-orders/${id}`, { instructions: "Blue thread" }); expect(await seen()).toBe(false); // not started: read before Start anyway
+    await pub(`${key}/steps/${id}/start`, pass); await call("PATCH", `/work-orders/${id}`, { instructions: "Blue thread" }); expect(await seen()).toBe(false);
+    await call("PATCH", `/work-orders/${id}`, { instructions: "Red thread" }); expect(await seen()).toBe(true);
+    expect((await pub(`${key}/steps/${id}/read`, { employeeId: meena, pass: (await pub(`${key}/open`, by(meena, "Meena"))).body.pass })).status).toBe(400); expect(await seen()).toBe(true);
+    expect((await pub(`${key}/steps/${id}/read`, pass)).status).toBe(200); expect(await seen()).toBe(false);
   });
 });

@@ -1,12 +1,13 @@
 import { createHmac } from "node:crypto";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable } from "@nestjs/common";
-import { SHOP_PASS_OVER, roundQty, type FloorLinkInfo, type FloorPage, type FloorStep, type ShopPass, type ShopPerson, type StepFile, type Itc04Row, type BomRow, type JobWorkRow, type OrderStock, type PlanDetail, type PlanRow, type PlanSuggestion, type ShopFloor, type StepPeople, type StepPerson, type WorkCenterRow, type WorkOrderRow } from "@dhagabook/shared";
+import { SHOP_PASS_OVER, badCount, roundQty, type OpenProduction, type FloorLinkInfo, type FloorPage, type FloorStep, type ShopPass, type ShopPerson, type StepFile, type Itc04Row, type BomRow, type JobWorkRow, type OrderStock, type PlanDetail, type PlanRow, type PlanSuggestion, type ShopFloor, type StepPeople, type StepPerson, type WorkCenterRow, type WorkOrderRow } from "@dhagabook/shared";
 import { randomToken, safeEqual } from "../auth/crypto";
 import { CONFIG, type AppConfig } from "../config";
 import { Db } from "../db/db.service";
 import { AuditService } from "../audit/audit.service";
 import { StockService } from "../stock/stock.service";
 import { UNIT_SQL } from "../common/unit-sql";
+import { WORKED } from "../common/step-time";
 import { insertRow, nextNumber, updateRow } from "../common/rows";
 import { istToday } from "../today";
 import { CompanyService } from "../settings/company.service";
@@ -26,9 +27,7 @@ type Step = { name: string; workCenterId?: string | null; minutes?: number; empl
 const noNames = (steps?: Step[]) => steps?.map((o) => ({ ...o, employeeId: null }));
 /** How long a PIN entered on the shop floor holds: one working day. The page itself locks much sooner when nobody touches it. */
 const PASS_MS = 12 * 3600_000;
-/** Seconds worked on a step, with the stretch that is running now. */
-const WORKED = "worked_sec + coalesce(extract(epoch FROM now() - running_since), 0)::int";
-const RESET = "started_at = NULL, done_at = NULL, done_by = NULL, worked_sec = 0, running_since = NULL, done_qty = NULL, reject_qty = 0, note = '', employee_id = NULL";
+const RESET = "started_at = NULL, done_at = NULL, done_by = NULL, worked_sec = 0, running_since = NULL, done_qty = NULL, reject_qty = 0, note = '', employee_id = NULL, unread = false";
 /** The step an order `p` is at, like "Stitching, doing"; empty when it has none open. */
 const STEP_NOW = `coalesce((SELECT w.name || ', ' || CASE WHEN w.status = 'in_progress' AND w.running_since IS NULL THEN 'paused' WHEN w.status = 'in_progress' THEN 'doing' ELSE 'ready' END FROM work_orders w WHERE w.plan_id = p.id AND w.status IN ('ready', 'in_progress') ORDER BY w.seq LIMIT 1), '')`;
 const VARIANT = (col: string) => `(SELECT p.name || ', ' || concat_ws(' ', c.name, s.name) FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN colours c ON c.id = v.colour_id LEFT JOIN sizes s ON s.id = v.size_id WHERE v.id = ${col})`;
@@ -369,13 +368,13 @@ export class ProductionService {
   private async workOrders(f: { plan?: string; center?: string | null; userId?: string }): Promise<WorkOrderRow[]> {
     const where = ["p.status <> 'cancelled'"], args: unknown[] = [];
     if (f.plan) { args.push(f.plan); where.push(`w.plan_id = $${args.length}`); }
-    else where.push("(w.status <> 'done' OR w.done_at > now() - interval '2 days')");
+    else where.push("(CASE WHEN w.status = 'done' THEN w.done_at > now() - interval '2 days' ELSE p.status <> 'done' END)"); // an order that ended early (all pieces spoiled) leaves its later steps undone
     if (f.center) { args.push(f.center); args.push(f.userId ?? null); where.push(`(w.work_center_id = $${args.length - 1} OR w.assigned_id IN (SELECT e.id FROM employees e WHERE e.user_id = $${args.length}))`); }
     const rows = await this.db.q<WorkOrderRow & { bomLines: Line[] | null; bomOut: number | null }>(
       `SELECT w.id, w.plan_id AS "planId", p.number AS "planNumber", p.status AS "planStatus", p.item, p.qty::float8 AS qty, coalesce(nullif(b.unit, ''), ${VARIANT_UNIT("p.output_variant_id")}) AS unit, coalesce(so.number, '') AS "orderNumber", coalesce(pt.name, '') AS customer,
               to_char(p.due_date, 'YYYY-MM-DD') AS "dueDate", w.seq, (SELECT count(*) FROM work_orders x WHERE x.plan_id = w.plan_id)::int AS steps, w.name, w.work_center_id AS "workCenterId", coalesce(c.name, '') AS "workCenter",
               round(w.minutes * p.qty / greatest(coalesce(p.lines_for, b.output_qty, p.qty), 0.001), 1)::float8 AS minutes, coalesce(p.lines, b.lines) AS "bomLines", (CASE WHEN p.lines IS NULL THEN b.output_qty ELSE p.lines_for END)::float8 AS "bomOut",
-              coalesce((SELECT x.done_qty FROM work_orders x WHERE x.plan_id = w.plan_id AND x.seq < w.seq AND x.done_qty IS NOT NULL ORDER BY x.seq DESC LIMIT 1), p.qty)::float8 AS "inQty", w.done_qty::float8 AS "doneQty", w.reject_qty::float8 AS "rejectQty", w.note, w.worked_sec AS "workedSec", w.running_since AS "runningSince", w.status, w.started_at AS "startedAt", w.done_at AS "doneAt", coalesce(em.name, (SELECT e.name FROM employees e WHERE e.user_id = w.done_by LIMIT 1), '') AS "doneBy", w.employee_id AS "workerId", coalesce(em.name, '') AS worker, ea.id AS "assignedId", coalesce(ea.name, '') AS assigned, w.instructions, w.files
+              coalesce((SELECT x.done_qty FROM work_orders x WHERE x.plan_id = w.plan_id AND x.seq < w.seq AND x.done_qty IS NOT NULL ORDER BY x.seq DESC LIMIT 1), p.qty)::float8 AS "inQty", w.done_qty::float8 AS "doneQty", w.reject_qty::float8 AS "rejectQty", w.note, w.worked_sec AS "workedSec", w.running_since AS "runningSince", w.status, w.started_at AS "startedAt", w.done_at AS "doneAt", coalesce(em.name, (SELECT e.name FROM employees e WHERE e.user_id = w.done_by LIMIT 1), '') AS "doneBy", w.employee_id AS "workerId", coalesce(em.name, '') AS worker, ea.id AS "assignedId", coalesce(ea.name, '') AS assigned, w.instructions, w.files, w.unread
          FROM work_orders w JOIN production_plans p ON p.id = w.plan_id LEFT JOIN boms b ON b.id = p.bom_id LEFT JOIN work_centers c ON c.id = w.work_center_id LEFT JOIN employees em ON em.id = w.employee_id LEFT JOIN employees ea ON ea.id = w.assigned_id AND ea.active
          LEFT JOIN sales_docs so ON so.id = p.sales_order_id LEFT JOIN parties pt ON pt.id = so.party_id
         WHERE ${where.join(" AND ")} ORDER BY p.due_date NULLS LAST, p.created_at, w.seq LIMIT 500`, args);
@@ -401,12 +400,20 @@ export class ProductionService {
   }
   async shopFloor(userId: string): Promise<ShopFloor> {
     const mine = await this.myCenter(userId), all = await this.workCenters();
-    return { mine, centers: all.filter((c) => !c.archived && (!mine || c.id === mine)), orders: await this.workOrders({ center: mine, userId }) };
+    return { mine, centers: all.filter((c) => !c.archived && (!mine || c.id === mine)), orders: await this.workOrders({ center: mine, userId }), noSteps: mine ? [] : await this.noSteps(), away: await this.awayNow() };
   }
-  private async workOf(userId: string, id: string) {
+  private noSteps(): Promise<ShopFloor["noSteps"]> {
+    return this.db.q(`SELECT p.id, p.number, p.item, p.qty::float8 AS qty, coalesce(nullif(b.unit, ''), ${VARIANT_UNIT("p.output_variant_id")}) AS unit, to_char(p.due_date, 'YYYY-MM-DD') AS "dueDate", p.status = 'in_progress' AS started
+      FROM production_plans p LEFT JOIN boms b ON b.id = p.bom_id WHERE p.status IN ('planned', 'in_progress') AND NOT EXISTS (SELECT 1 FROM work_orders w WHERE w.plan_id = p.id) ORDER BY p.due_date NULLS LAST, p.created_at LIMIT 200`);
+  }
+  private async awayNow(): Promise<ShopFloor["away"]> {
+    const busy = new Set((await this.db.q<{ id: string }>("SELECT DISTINCT employee_id AS id FROM work_orders WHERE status = 'in_progress' AND running_since IS NOT NULL AND employee_id IS NOT NULL")).map((x) => x.id));
+    return busy.size ? (await this.shopPeople()).filter((p) => busy.has(p.id) && p.today !== "here" && p.today !== "unknown").map(({ id, today }) => ({ id, today })) : [];
+  }
+  private async workOf(userId: string, id: string, finished = false) {
     const w = await this.db.one<{ given: boolean; plan: string; seq: number; status: string; center: string | null; planStatus: string; worker: string | null; workerName: string | null }>("SELECT coalesce((SELECT e.user_id = $2 FROM employees e WHERE e.id = w.assigned_id), false) AS given, w.employee_id AS worker, (SELECT e.name FROM employees e WHERE e.id = w.employee_id) AS \"workerName\", w.plan_id AS plan, w.seq, w.status, w.work_center_id AS center, p.status AS \"planStatus\" FROM work_orders w JOIN production_plans p ON p.id = w.plan_id WHERE w.id = $1 FOR UPDATE OF w", [id, userId]);
     if (!w) throw new BadRequestException("Unknown work order");
-    if (w.planStatus === "cancelled" || w.planStatus === "done") throw new ConflictException(w.planStatus === "done" ? "This order is already done" : "This order was cancelled");
+    if (w.planStatus === "cancelled" || (w.planStatus === "done" && !finished)) throw new ConflictException(w.planStatus === "done" ? "This order is already done" : "This order was cancelled");
     return w;
   }
   /** The login of a worker reaches only their own section, and what is given to them. */
@@ -469,7 +476,13 @@ export class ProductionService {
       const s = (o.workCenterId && staff.get(o.workCenterId)) || [];
       return !s.length || s.some((p) => p.id === me);
     };
-    return (await this.workOrders({})).filter(mine).map((o) => ({ id: o.id, planNumber: o.planNumber, item: o.item, unit: o.unit, dueDate: o.dueDate, seq: o.seq, steps: o.steps, name: o.name, workCenter: o.workCenter, minutes: o.minutes, uses: o.uses, inQty: o.inQty, doneQty: o.doneQty, rejectQty: o.rejectQty, workedSec: o.workedSec, runningSince: o.runningSince, short: o.short, status: o.status, doneAt: o.doneAt, workerId: o.workerId, worker: o.worker, instructions: o.instructions, files: o.files }));
+    return (await this.workOrders({})).filter(mine).map((o) => ({ id: o.id, planNumber: o.planNumber, item: o.item, unit: o.unit, dueDate: o.dueDate, seq: o.seq, steps: o.steps, name: o.name, workCenter: o.workCenter, minutes: o.minutes, uses: o.uses, inQty: o.inQty, doneQty: o.doneQty, rejectQty: o.rejectQty, workedSec: o.workedSec, runningSince: o.runningSince, short: o.short, status: o.status, doneAt: o.doneAt, workerId: o.workerId, worker: o.worker, instructions: o.instructions, files: o.files, unread: o.unread }));
+  }
+  /** The worker has read an instruction that was changed during the work. */
+  async floorRead(x: { employeeId: string; pass: string }, id: string): Promise<{ ok: true }> {
+    if (!(await this.floorWork(x)).some((o) => o.id === id)) throw new BadRequestException("Unknown work order");
+    await this.db.q("UPDATE work_orders SET unread = false WHERE id = $1", [id]);
+    return { ok: true };
   }
   /** A photo or PDF of a step this person can see. */
   async floorFile(x: { employeeId: string; pass: string }, fileId: string): Promise<{ name: string; mime: string; data: string }> {
@@ -482,9 +495,9 @@ export class ProductionService {
     await this.needPass(x);
     const no = await this.mayNot(userId, await this.workOf(userId, id), id, x.employeeId, what);
     if (no) throw new BadRequestException(no);
-    if (what === "start") await this.startWork(teamId, userId, id, x.employeeId);
-    else if (what === "pause") await this.pauseWork(userId, id);
-    else await this.doneWork(teamId, userId, id, x.employeeId, { goodQty: x.goodQty, note: x.note });
+    if (what === "start") await this.startWork(teamId, userId, id, x.employeeId, null);
+    else if (what === "pause") await this.pauseWork(teamId, userId, id, x.employeeId, null);
+    else await this.doneWork(teamId, userId, id, x.employeeId, { goodQty: x.goodQty, note: x.note }, null);
     return { ok: true };
   }
   /** The PIN entered once: gives a pass that stands for it until the day is over, the PIN is changed or the person leaves. */
@@ -506,10 +519,12 @@ export class ProductionService {
   }
   /** Who does a step, its instructions and files: can change until the step is finished, also while the order is being made. */
   async setStep(id: string, b: { employeeId?: string | null; instructions?: string; files?: StepFile[] }): Promise<void> {
-    const w = (await this.db.one<{ status: string; planStatus: string }>("SELECT w.status, p.status AS \"planStatus\" FROM work_orders w JOIN production_plans p ON p.id = w.plan_id WHERE w.id = $1 FOR UPDATE OF w", [id]))!;
+    const w = (await this.db.one<{ status: string; instructions: string; files: StepFile[]; planStatus: string }>("SELECT w.status, w.instructions, w.files, p.status AS \"planStatus\" FROM work_orders w JOIN production_plans p ON p.id = w.plan_id WHERE w.id = $1 FOR UPDATE OF w", [id]))!;
     if (w.status === "done" || w.planStatus === "done" || w.planStatus === "cancelled") throw new ConflictException("This step is already finished");
     await this.stepDetails([b]);
-    await updateRow(this.db, "work_orders", id, { assignedId: b.employeeId, instructions: b.instructions, files: b.files });
+    const ids = (f: StepFile[]) => f.map((x) => x.id).join();
+    const changed = (b.instructions !== undefined && b.instructions !== w.instructions) || (b.files !== undefined && ids(b.files) !== ids(w.files));
+    await updateRow(this.db, "work_orders", id, { assignedId: b.employeeId, instructions: b.instructions, files: b.files, ...(changed && w.status === "in_progress" ? { unread: true } : {}) });
   }
   private async stepDetails(steps: { employeeId?: string | null; files?: StepFile[] }[]) {
     for (const o of steps) {
@@ -521,41 +536,59 @@ export class ProductionService {
   private async startPlan(teamId: string, userId: string, plan: string, planStatus: string) {
     if (planStatus === "planned") await this.setStatus(teamId, userId, plan, "in_progress");
   }
-  async startWork(teamId: string, userId: string, id: string, employeeId: string): Promise<void> {
+  /** Writes who did what to a step in the activity log. `login` is null on the workers' own page, where nobody is logged in. */
+  private async logStep(teamId: string, login: string | null, id: string, employeeId: string | null, did: string, more = "") {
+    const w = await this.db.one<{ step: string; number: string; plan: string; who: string | null }>("SELECT w.name AS step, p.number, p.id AS plan, (SELECT e.name FROM employees e WHERE e.id = $2) AS who FROM work_orders w JOIN production_plans p ON p.id = w.plan_id WHERE w.id = $1", [id, employeeId]);
+    if (w) await this.audit.log(teamId, login, did, "shop floor", w.plan, `${w.who ? `${w.who}: ` : ""}${w.step}, ${w.number}${more}`);
+  }
+  /** `login`: who is logged in, for the activity log; null on the workers' own page. */
+  async startWork(teamId: string, userId: string, id: string, employeeId: string, login: string | null = userId): Promise<void> {
     const w = await this.workOf(userId, id);
     if (w.status === "waiting") throw new ConflictException("The step before this one is not done yet");
     if (w.status === "done") throw new ConflictException("This step is already done");
     if (w.status === "in_progress" && (await this.db.one("SELECT 1 FROM work_orders WHERE id = $1 AND running_since IS NOT NULL", [id]))) throw new ConflictException(`${w.workerName ?? "Someone"} is doing this step now`);
+    // One person does one step at a time: what they were doing is paused. The lock makes two starts at the same moment wait for each other.
+    await this.db.q("SELECT 1 FROM employees WHERE id = $1 FOR UPDATE", [employeeId]);
+    for (const o of await this.db.q<{ id: string }>(`UPDATE work_orders SET worked_sec = ${WORKED}, running_since = NULL WHERE employee_id = $1 AND id <> $2 AND status = 'in_progress' AND running_since IS NOT NULL RETURNING id`, [employeeId, id])) await this.logStep(teamId, login, o.id, employeeId, "Paused", " (started another step)");
     await this.startPlan(teamId, userId, w.plan, w.planStatus);
     // Also carries on after a pause: the clock starts again.
-    await this.db.q("UPDATE work_orders SET status = 'in_progress', started_at = coalesce(started_at, now()), running_since = now(), employee_id = $2 WHERE id = $1", [id, employeeId]);
+    await this.db.q("UPDATE work_orders SET status = 'in_progress', started_at = coalesce(started_at, now()), running_since = now(), employee_id = $2, unread = false WHERE id = $1", [id, employeeId]);
+    await this.logStep(teamId, login, id, employeeId, w.status === "ready" ? "Started" : "Carried on");
   }
-  async pauseWork(userId: string, id: string): Promise<void> {
+  async pauseWork(teamId: string, userId: string, id: string, employeeId: string, login: string | null = userId): Promise<void> {
     const w = await this.workOf(userId, id);
     if (w.status !== "in_progress") throw new ConflictException("This step is not being done now");
     await this.db.q(`UPDATE work_orders SET worked_sec = ${WORKED}, running_since = NULL WHERE id = $1`, [id]);
+    await this.logStep(teamId, login, id, employeeId, "Paused");
   }
-  /** A step finished: how many came out good, the rest are rejected. The next step gets only the good ones. */
-  async doneWork(teamId: string, userId: string, id: string, employeeId: string, b: { goodQty?: number; note?: string } = {}): Promise<void> {
+  /** A step finished: how many came out good, the rest are rejected. The next step gets only the good ones; when there are none, the order ends here. */
+  async doneWork(teamId: string, userId: string, id: string, employeeId: string, b: { goodQty?: number; note?: string } = {}, login: string | null = userId): Promise<void> {
     const w = await this.workOf(userId, id);
     if (w.status === "waiting") throw new ConflictException("The step before this one is not done yet");
     if (w.status === "done") return;
-    const came = (await this.workOrders({ plan: w.plan })).find((x) => x.id === id)!.inQty, good = b.goodQty ?? came;
-    if (good > came) throw new BadRequestException(`Only ${came} reached this step`);
+    const { inQty: came, unit } = (await this.workOrders({ plan: w.plan })).find((x) => x.id === id)!, good = b.goodQty ?? came, bad = badCount(good, came, unit);
+    if (bad) throw new BadRequestException(bad);
     await this.startPlan(teamId, userId, w.plan, w.planStatus);
-    await this.db.q(`UPDATE work_orders SET status = 'done', worked_sec = ${WORKED}, running_since = NULL, started_at = coalesce(started_at, now()), done_at = now(), done_by = $2, done_qty = $3, reject_qty = $4, note = $5, employee_id = $6 WHERE id = $1`, [id, userId, good, roundQty(came - good), b.note ?? "", employeeId]);
-    const next = await this.db.one<{ id: string }>("SELECT id FROM work_orders WHERE plan_id = $1 AND status = 'waiting' ORDER BY seq LIMIT 1", [w.plan]);
+    await this.db.q(`UPDATE work_orders SET status = 'done', worked_sec = ${WORKED}, running_since = NULL, started_at = coalesce(started_at, now()), done_at = now(), done_by = $2, done_qty = $3, reject_qty = $4, note = $5, employee_id = $6, unread = false WHERE id = $1`, [id, userId, good, roundQty(came - good), b.note ?? "", employeeId]);
+    await this.logStep(teamId, login, id, employeeId, "Finished", `, ${good} ${unit} good${good < came ? `, ${roundQty(came - good)} rejected` : ""}`);
+    const next = good > 0 && await this.db.one<{ id: string }>("SELECT id FROM work_orders WHERE plan_id = $1 AND status = 'waiting' ORDER BY seq LIMIT 1", [w.plan]);
     if (next) await this.db.q("UPDATE work_orders SET status = 'ready' WHERE id = $1", [next.id]);
     else await this.setStatus(teamId, userId, w.plan, "done", { madeQty: good }); // the last step is done: the order is done and the good pieces come into stock
   }
-  /** Pressed by mistake: the step is ready again, as long as the next one has not started. */
-  async undoWork(userId: string, id: string): Promise<void> {
-    const w = await this.workOf(userId, id);
+  /**
+   * Pressed by mistake, as long as the next step has not started. A step being done is ready again, from zero. A finished one is open again and keeps its person and time,
+   * so only the count is entered anew; when it had finished the order, the finished pieces leave stock and the other steps stay as they are.
+   */
+  async undoWork(teamId: string, userId: string, id: string): Promise<void> {
+    const w = await this.workOf(userId, id, true);
     await this.ownSection(userId, w);
     if (w.status !== "done" && w.status !== "in_progress") throw new ConflictException("This step has not started");
     if (await this.db.one("SELECT 1 FROM work_orders WHERE plan_id = $1 AND seq > $2 AND status IN ('in_progress', 'done')", [w.plan, w.seq])) throw new ConflictException("The next step has already started, so this one cannot be undone");
     await this.db.q(`UPDATE work_orders SET status = 'waiting' WHERE plan_id = $1 AND seq > $2`, [w.plan, w.seq]);
-    await this.db.q(`UPDATE work_orders SET status = 'ready', ${RESET} WHERE id = $1`, [id]);
+    if (w.planStatus === "done") await this.setStatus(teamId, userId, w.plan, "in_progress", {}, true);
+    if (w.status === "done") await this.db.q("UPDATE work_orders SET status = 'in_progress', done_at = NULL, done_by = NULL, done_qty = NULL, reject_qty = 0, running_since = NULL WHERE id = $1", [id]);
+    else await this.db.q(`UPDATE work_orders SET status = 'ready', ${RESET} WHERE id = $1`, [id]);
+    await this.logStep(teamId, userId, id, null, w.status === "done" ? "Opened again" : "Put back to not started");
   }
   private async bom(id: string | null | undefined) {
     if (!id) return;
@@ -639,7 +672,7 @@ export class ProductionService {
     const mat = this.materialLines(p, bom);
     const lines = p.issue ? [] : [...mat];
     if (!mat.length && !out) return; // nothing is linked to stock: the plan is only a record
-    if (out) lines.push({ variantId: out, qty: units(made) });
+    if (out && made > 0) lines.push({ variantId: out, qty: units(made) }); // all spoiled: the material is used up and nothing comes in
     if (!lines.length) return;
     const godown = p.godown_id ?? await this.defaultGodown(mat[0]?.variantId);
     await this.cost(mat, out, made); // rejected pieces make the good ones cost more
@@ -652,7 +685,7 @@ export class ProductionService {
     await this.stock.reverseDoc(p.doc, userId, `${why}, ${p.number}`);
     await this.db.q("UPDATE production_plans SET stock_doc_id = NULL WHERE id = $1", [id]);
   }
-  private async setStatus(_teamId: string, userId: string, id: string, status: string, patch: object = {}) {
+  private async setStatus(_teamId: string, userId: string, id: string, status: string, patch: { madeQty?: number | null; [k: string]: unknown } = {}, keepSteps = false) {
     const cur = (await this.db.one<{ status: string }>("SELECT status FROM production_plans WHERE id = $1 FOR UPDATE", [id]))!;
     const why = status === "cancelled" ? "Plan cancelled" : "Plan reopened";
     if (cur.status === "done" && status !== "done") await this.unmakeStock(userId, id, why);
@@ -664,6 +697,8 @@ export class ProductionService {
     if (status === "in_progress" && cur.status !== "in_progress") await this.issueStock(userId, id);
     if (status === "done" && cur.status !== "done") await this.makeStock(userId, id);
     // The steps follow the order: done when it is done, back to the first step when it is reopened.
+    if (keepSteps) return;
+    if (status === "done" && patch.madeQty === 0) return; // it ended at the step where all were spoiled: the later ones were never done
     if (status === "done") await this.db.q(`UPDATE work_orders SET status = 'done', worked_sec = ${WORKED}, running_since = NULL, done_at = coalesce(done_at, now()), done_by = coalesce(done_by, $2) WHERE plan_id = $1 AND status <> 'done'`, [id, userId]);
     else if (status === "planned" || (cur.status === "done" && status !== "cancelled")) await this.db.q(`UPDATE work_orders w SET status = CASE WHEN w.seq = (SELECT min(x.seq) FROM work_orders x WHERE x.plan_id = w.plan_id) THEN 'ready' ELSE 'waiting' END, ${RESET} WHERE w.plan_id = $1`, [id]);
     else if (status === "cancelled") await this.db.q(`UPDATE work_orders SET worked_sec = ${WORKED}, running_since = NULL WHERE plan_id = $1`, [id]);
@@ -680,6 +715,8 @@ export class ProductionService {
     if (b.madeQty !== undefined) {
       if (next !== "done" || cur.status === "done") throw new BadRequestException("The number made is given when the order is marked done");
       if (b.madeQty > (b.qty ?? cur.qty)) throw new BadRequestException("More were made than the order says. Change the quantity of the order first.");
+      const bad = badCount(b.madeQty, b.qty ?? cur.qty, (await this.planDetail(id)).unit);
+      if (bad) throw new BadRequestException(bad);
     }
     if ((cur.status === "done" || cur.status === "in_progress") && next === cur.status && ((b.qty !== undefined && b.qty !== cur.qty) || (b.bomId !== undefined && b.bomId !== cur.bom) || (b.godownId !== undefined && b.godownId !== cur.godown) || (b.outputVariantId !== undefined && b.outputVariantId !== cur.out)))
       throw new ConflictException(cur.status === "done" ? "This plan is done and its stock is posted. Reopen it before changing the quantity, BOM or godown." : "The material for this plan is already out of stock. Move it back to Planned before changing the quantity, BOM or godown.");
@@ -715,6 +752,14 @@ export class ProductionService {
     if (cur.status === "cancelled") throw new ConflictException("Already cancelled");
     await this.setStatus(teamId, userId, id, "cancelled", { cancelReason: reason });
     await this.audit.log(teamId, userId, "cancel", "production_plan", id, reason);
+  }
+  /** Production not finished yet that was made for these sales orders. */
+  openFor(orderIds: string[]): Promise<OpenProduction[]> {
+    return this.db.q<OpenProduction>(`SELECT p.id, p.number, p.item, p.status, ${STEP_NOW} AS step FROM production_plans p WHERE p.sales_order_id = ANY($1::uuid[]) AND p.status IN ('planned', 'in_progress') ORDER BY p.created_at`, [orderIds]);
+  }
+  /** The sales order was cancelled: its unfinished production stops and the material goes back to stock. */
+  async cancelFor(teamId: string, userId: string, orderIds: string[], reason: string): Promise<void> {
+    for (const p of await this.openFor(orderIds)) await this.cancelPlan(teamId, userId, p.id, `Sales order cancelled${reason.trim() ? `: ${reason.trim()}` : ""}`.slice(0, 300));
   }
   async deletePlan(teamId: string, userId: string, id: string, reason: string) {
     const cur = (await this.db.one<{ number: string; status: string }>("SELECT number, status FROM production_plans WHERE id = $1 FOR UPDATE", [id]))!;

@@ -78,7 +78,8 @@ export default function Order() {
               </Tbl>
             )}
           </Card>
-          {p.status === "done" && p.salesOrderId && <p className="okbox" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "0 0 12px" }}>Ready. {p.item} is in stock now. <Link href={`/app/sales-orders/${p.salesOrderId}`} className="lnk">Open {p.orderNumber} to invoice and deliver</Link>.</p>}
+          {p.status === "done" && p.madeQty === 0 && <p className="warnbox" role="note">All pieces were rejected, so nothing came into stock. The material stays used.{p.salesOrderId ? " Make it again from the sales order." : ""}</p>}
+          {p.status === "done" && p.madeQty !== 0 && p.salesOrderId && <p className="okbox" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "0 0 12px" }}>Ready. {p.item} is in stock now. <Link href={`/app/sales-orders/${p.salesOrderId}`} className="lnk">Open {p.orderNumber} to invoice and deliver</Link>.</p>}
           <Card title="What happens">
             <p style={{ margin: 0 }}><b>{steps.length > 0 ? "Starting the first step" : "Start making"}</b> takes the materials out of stock. <b>{steps.length > 0 ? "Finishing the last step" : "Mark done"}</b> adds the good pieces of {p.item} to stock{d!.godown ? ` in ${d!.godown}` : ""}. Going back puts everything as it was.</p>
             {p.note && <p className="sub" style={{ margin: "8px 0 0" }}>Note: {p.note}</p>}

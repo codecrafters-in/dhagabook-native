@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { SalesDocItem, UndoPlan } from "@dhagabook/shared";
+import type { OpenProduction, SalesDocItem, UndoPlan } from "@dhagabook/shared";
 import { ApiError, sales } from "../lib/api";
 import { Btn, Ico } from "./ds";
 import { useSession } from "../app/session";
@@ -15,11 +15,14 @@ export function CancelDialog({ doc, label, onClose, onDone }: { doc: Pick<SalesD
   const s = useSession();
   const [stop, setStop] = useState<{ text: string; href: string }[] | null>(null), [notes, setNotes] = useState<string[]>([]);
   const [plan, setPlan] = useState<UndoPlan | null>(null), [planErr, setPlanErr] = useState<string>();
+  const [making, setMaking] = useState<OpenProduction[] | null>(null), [stopIt, setStopIt] = useState(true);
+  const mayStop = s.can("production", "edit");
   const note = doc.kind === "credit_note" || doc.kind === "debit_note";
   const money = doc.kind === "invoice" || doc.kind === "bill" || note;
   useEffect(() => {
     void sales.deleteCheck(s.team.id, doc.id).then((r) => { setStop(r.blockers); setNotes(r.notes ?? []); }, () => setStop([]));
-    if (doc.kind === "bill" || note) return;
+    if (doc.kind === "bill" || note) { setMaking([]); return; }
+    void sales.openProduction(s.team.id, doc.id).then(setMaking, () => setMaking([]));
     void sales.undoCheck(s.team.id, doc.id).then(setPlan, (e) => setPlanErr(e instanceof ApiError ? e.message : undefined));
   }, [s.team.id, doc.id, doc.kind, note]);
   const [reason, setReason] = useState(""); const [err, setErr] = useState<string>(); const [busy, setBusy] = useState(false);
@@ -29,7 +32,8 @@ export function CancelDialog({ doc, label, onClose, onDone }: { doc: Pick<SalesD
   const verb = chain ? `Cancel ${label} and everything linked` : `Cancel ${label}`;
   const go = async () => {
     setBusy(true); setErr(undefined);
-    try { if (chain) await sales.undo(s.team.id, doc.id, reason.trim() || "Cancelled"); else await sales.cancel(s.team.id, doc.id, reason.trim()); onDone(); onClose(); }
+    const production = stopIt && mayStop && !!making?.length;
+    try { if (chain) await sales.undo(s.team.id, doc.id, reason.trim() || "Cancelled", production); else await sales.cancel(s.team.id, doc.id, reason.trim(), production); onDone(); onClose(); }
     catch (e) { setErr(e instanceof ApiError ? e.message : "Could not reach the server. Try again."); setBusy(false); }
   };
   const blocked = !chain && stop !== null && stop.length > 0;
@@ -44,11 +48,13 @@ export function CancelDialog({ doc, label, onClose, onDone }: { doc: Pick<SalesD
             {notes.length > 0 && !blockedNow(stop) && <div className="warnbox" role="status"><b>Also cancelled with this {doc.kind === "debit_note" ? "debit note" : doc.kind === "bill" ? "bill" : "invoice"}</b><ul>{[...new Set(notes)].map((n) => <li key={n}>{n}</li>)}</ul></div>}
             {planErr && <div className="warnbox" role="alert"><b>This cannot be undone</b><p style={{ margin: "4px 0 0" }}>{planErr}</p></div>}
             {blocked && !planErr && <div className="warnbox" role="alert"><b>This cannot be cancelled yet</b><ul>{stop.map((b) => <li key={b.href}>{b.text} <Link href={b.href}>Open</Link></li>)}</ul></div>}
+            {!!making?.length && !blocked && !planErr && <div className="warnbox" role="status"><b>Production is still open for this order</b><ul>{making.map((m) => <li key={m.id}>{m.number}, {m.item} ({m.step || (m.status === "in_progress" ? "being made" : "not started")}) <Link href={`/app/production-plan/${m.id}`}>Open</Link></li>)}</ul>
+              {mayStop ? <><label style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 600 }}><input type="checkbox" checked={stopIt} onChange={(e) => setStopIt(e.target.checked)} /> Cancel this production too</label><span>{stopIt ? "Workers cannot go on with it, and its material goes back to stock." : "Workers go on with it, and the pieces come into your stock."}</span></> : <span>It goes on. Ask the person who looks after production to cancel it.</span>}</div>}
             <label className="fld">{needReason ? "Reason" : "Reason (optional)"}<span className="box"><input value={reason} onChange={(e) => setReason(e.target.value)} minLength={needReason ? 3 : undefined} maxLength={300} required={needReason} autoFocus aria-label="Reason" /></span>
-              <span className="hint">{doc.kind === "debit_note" ? "The goods that went back to the vendor come into your stock again and the vendor bill balance is corrected. The number stays in your records as Cancelled." : note ? "The goods that came back go out of stock again and the invoice balance is corrected. The number stays in your records as Cancelled." : money || chain ? "Stock goes back and the balance is corrected. The number stays in your records as Cancelled." : "It moves out of your live list. Nothing else changes."}</span></label>
+              <span className="hint">{doc.kind === "debit_note" ? "The goods that went back to the vendor come into your stock again and the vendor bill balance is corrected. The number stays in your records as Cancelled." : note ? "The goods that came back go out of stock again and the invoice balance is corrected. The number stays in your records as Cancelled." : money || chain ? "Stock goes back and the balance is corrected. The number stays in your records as Cancelled." : making?.length ? "It moves out of your live list." : "It moves out of your live list. Nothing else changes."}</span></label>
             {err && <p className="err" role="alert">{err}</p>}
           </div>
-          <div className="mdl-f"><Btn kind="secondary" onClick={onClose}>Go back</Btn><Btn kind="danger" type="submit" busy={busy} disabled={(needReason && reason.trim().length < 3) || stop === null || blocked}>{verb}</Btn></div>
+          <div className="mdl-f"><Btn kind="secondary" onClick={onClose}>Go back</Btn><Btn kind="danger" type="submit" busy={busy} disabled={(needReason && reason.trim().length < 3) || stop === null || making === null || blocked}>{verb}</Btn></div>
         </form>
       </div>
     </div>

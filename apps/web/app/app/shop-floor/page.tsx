@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import type { StepPerson, WorkOrderRow } from "@dhagabook/shared";
+import type { ShopFloor as Floor, StepPerson, WorkOrderRow } from "@dhagabook/shared";
 import { Avatar, Card, Chip, Empty, Kpi, PageHead, Tbl } from "../../components/ds";
 import { MiniPager, usePages } from "../../components/mini-pager";
 import { production } from "../../lib/ext-api";
@@ -49,11 +49,26 @@ export default function ShopFloor() {
           <ol className="sf-setup"><li>Add your sections, like Cutting and Dyeing, and the people who work in each, in <Link href="/app/work-centers" className="lnk">Work centers</Link>.</li><li>Make a <Link href="/app/production-plan/new" className="lnk">production order</Link> and add its steps.</li><li>The steps show here. Your workers start and finish them from their own page: make its link above and send it to them.</li></ol>
         </Card>
       ) : (
-        <div className="sf-board">{cols.map((c) => <Section key={c.id || "none"} c={c} wide={cols.length === 1} work={!!mine} onPeople={manage && c.id ? () => setPeople({ id: c.id, name: c.name }) : undefined} onChange={reload} onError={setErr} />)}</div>
+        <>{!mine && <NoSteps rows={data?.noSteps ?? []} />}<div className="sf-board">{cols.map((c) => <Section key={c.id || "none"} c={c} wide={cols.length === 1} work={!!mine} away={data?.away ?? []} onPeople={manage && c.id ? () => setPeople({ id: c.id, name: c.name }) : undefined} onChange={reload} onError={setErr} />)}</div></>
       )}
       <Finished rows={orders} />
       {people && <PeopleDialog center={people} onClose={() => { setPeople(undefined); void reload(); }} />}
     </>
+  );
+}
+
+/** Attendance that does not fit with work running under someone's name. */
+const AWAY: Partial<Record<Floor["away"][number]["today"], string>> = { absent: "is marked absent today", leave: "is on leave today", left: "has punched out", not_in: "has not punched in today" };
+
+/** Orders no worker can see yet, because they have no steps. */
+function NoSteps({ rows }: { rows: Floor["noSteps"] }) {
+  const s = useSession(), pages = usePages(rows, 3);
+  if (!pages.total) return null;
+  return (
+    <Card title="Steps not added yet" sub="Workers cannot see these orders until you add their steps">
+      <div className="sf-done">{pages.rows.map((o) => <div key={o.id}><span><Link href={`/app/production-plan/${o.id}`}>{o.item}</Link><span className="sub">{o.number} · {o.qty} {o.unit}{o.dueDate ? ` · needed by ${dm(o.dueDate)}` : ""}</span></span>{o.started ? <span className="sub">Started without steps</span> : s.can("production", "edit") && <Link href={`/app/production-plan/${o.id}/edit`} className="btn secondary">Add steps</Link>}</div>)}</div>
+      <MiniPager p={pages} label="More orders without steps" />
+    </Card>
   );
 }
 
@@ -73,7 +88,7 @@ function Finished({ rows }: { rows: WorkOrderRow[] }) {
 }
 
 /** `work`: the login of a worker, who starts and finishes here. Everyone else only looks on. */
-function Section({ c, wide, work, onPeople, onChange, onError }: { c: Column; wide: boolean; work: boolean; onPeople?: () => void; onChange: () => Promise<unknown>; onError: (m?: string) => void }) {
+function Section({ c, wide, work, away, onPeople, onChange, onError }: { c: Column; wide: boolean; work: boolean; away: Floor["away"]; onPeople?: () => void; onChange: () => Promise<unknown>; onError: (m?: string) => void }) {
   const open = c.orders.filter((o) => o.status !== "done").sort((a, b) => RANK[a.status] - RANK[b.status]), pages = usePages(open, wide ? 6 : 3), count = (st: string) => open.filter((o) => o.status === st).length;
   return (
     <section className={`sf-col${wide ? " wide" : ""}`} aria-label={c.name}>
@@ -85,7 +100,7 @@ function Section({ c, wide, work, onPeople, onChange, onError }: { c: Column; wi
       {open.length === 0 && <p className="sf-none">Nothing to do right now</p>}
       {work ? <div className="sf-cards">{pages.rows.map((o) => <StepCard key={o.id} o={o} section={c.name} onChange={onChange} onError={onError} />)}</div> : GROUPS.map((g) => {
         const list = pages.rows.filter((o) => o.status === g.status);
-        return list.length > 0 && <div key={g.status} className="sf-group"><h3>{g.label}<span>{count(g.status)}</span></h3><div>{list.map((o) => <WatchRow key={o.id} o={o} section={c.name} staff={c.staff} onChange={onChange} onError={onError} />)}</div></div>;
+        return list.length > 0 && <div key={g.status} className="sf-group"><h3>{g.label}<span>{count(g.status)}</span></h3><div>{list.map((o) => <WatchRow key={o.id} o={o} section={c.name} staff={c.staff} away={away.find((a) => a.id === o.workerId)?.today} onChange={onChange} onError={onError} />)}</div></div>;
       })}
       <MiniPager p={pages} label={`More in ${c.name}`} />
     </section>
@@ -104,13 +119,13 @@ function Progress({ o }: { o: WorkOrderRow }) {
 }
 
 /** One step for the owner to look at: who, how long, what is in the way. The work itself is started on the worker page. */
-function WatchRow({ o, section, staff, onChange, onError }: { o: WorkOrderRow; section: string; staff: StepPerson[]; onChange: () => Promise<unknown>; onError: (m?: string) => void }) {
+function WatchRow({ o, section, staff, away, onChange, onError }: { o: WorkOrderRow; section: string; staff: StepPerson[]; away?: Floor["away"][number]["today"]; onChange: () => Promise<unknown>; onError: (m?: string) => void }) {
   const s = useSession(), [edit, setEdit] = useState(false), late = !!o.dueDate && o.dueDate < todayIso(), doing = o.status === "in_progress", told = !!o.instructions || o.files.length > 0;
   return (
     <article className={`sf-row ${o.status}`}>
       <div className="sf-top"><b>{o.item}</b><span className="sf-qty">{o.inQty} <small>{o.unit}</small></span></div>
       <span className="sub"><Link href={`/app/production-plan/${o.planId}`}>{o.planNumber}</Link> · {o.name.toLowerCase() === section.toLowerCase() ? "step" : `${o.name}, step`} {o.seq} of {o.steps}{o.customer ? ` · ${o.customer}` : ""}{o.dueDate && <> · <span className={late ? "late" : undefined}>{late ? "late, was due" : "needed by"} {dm(o.dueDate)}</span></>}</span>
-      {doing && <><div className="sf-now">{o.worker && <Avatar name={o.worker} />}<span><b>{o.worker || "Someone"}</b><span className="sub"><StepTime w={o} /></span></span>{!o.runningSince && <Chip tone="grey">Paused</Chip>}</div><Progress o={o} /></>}
+      {doing && <><div className="sf-now">{o.worker && <Avatar name={o.worker} />}<span><b>{o.worker || "Someone"}</b><span className="sub"><StepTime w={o} /></span></span>{!o.runningSince && <Chip tone="grey">Paused</Chip>}</div><Progress o={o} />{o.runningSince && away && AWAY[away] && <span className="sub late">{o.worker} {AWAY[away]}, but this work is running</span>}</>}
       {o.status === "ready" && <span className="sub">{o.assigned ? <>Waiting for <b>{o.assigned}</b> to start</> : staff.length ? <>Waiting for {staff.slice(0, 3).map((p) => p.name).join(" or ")}{staff.length > 3 ? " or others" : ""} to start</> : <span className="late">Nobody is in this section yet</span>}</span>}
       {o.status === "waiting" && <span className="sub">After step {o.seq - 1}{o.assigned ? `, by ${o.assigned}` : ""}</span>}
       {o.short.length > 0 && <span className="sub late">Not enough in stock: {o.short.join(", ")}</span>}

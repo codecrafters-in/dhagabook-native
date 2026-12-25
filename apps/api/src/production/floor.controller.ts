@@ -25,6 +25,7 @@ export class FloorController {
   }
   @Post("work") @HttpCode(200) work(@Param("key") key: string, @Body() b: unknown) { const x = parse(FloorPassSchema, b); return this.inTeam(key, () => this.s.floorWork(x)); }
   @Post("files/:fileId") @HttpCode(200) file(@Param("key") key: string, @Param("fileId", uuid) id: string, @Body() b: unknown) { const x = parse(FloorPassSchema, b); return this.inTeam(key, () => this.s.floorFile(x, id)); }
+  @Post("steps/:workId/read") @HttpCode(200) read(@Param("key") key: string, @Param("workId", uuid) id: string, @Body() b: unknown) { const x = parse(FloorPassSchema, b); return this.inTeam(key, () => this.s.floorRead(x, id)); }
   @Post("steps/:workId/start") @HttpCode(200) start(@Param("key") key: string, @Param("workId", uuid) id: string, @Body() b: unknown) { const x = parse(FloorPassSchema, b); return this.inTeam(key, (t, u) => this.s.floorStep(t, u, id, x, "start")); }
   @Post("steps/:workId/pause") @HttpCode(200) pause(@Param("key") key: string, @Param("workId", uuid) id: string, @Body() b: unknown) { const x = parse(FloorPassSchema, b); return this.inTeam(key, (t, u) => this.s.floorStep(t, u, id, x, "pause")); }
   @Post("steps/:workId/done") @HttpCode(200) done(@Param("key") key: string, @Param("workId", uuid) id: string, @Body() b: unknown) { const x = parse(FloorDoneSchema, b); return this.inTeam(key, (t, u) => this.s.floorStep(t, u, id, x, "done")); }
