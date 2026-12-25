@@ -9,7 +9,7 @@ import { rupees, todayIso } from "../../lib/format";
 import { PartyPicker, type PickedParty } from "../../lib/party-picker";
 import { billCalc, billDiscPct, daysBetween, dueFrom, sameState, type Charge, type PLine } from "../../lib/purchase-calc";
 import { ItemPicker, LinesEditor, lineFromItem } from "../../lib/purchase-lines";
-import { DateField, Select } from "../../lib/ui-forms";
+import { DateBox, DateField, Select } from "../../lib/ui-forms";
 import { Button, Card, Chips, Field, Note, Screen, Txt, t } from "../../lib/ui";
 
 const num = (s: string) => { const n = Number(s.replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
@@ -123,7 +123,7 @@ export default function NewVendorBill() {
         <DateField label="Bill date" value={date} onChange={(v) => { setDate(v); setDue(dueFrom(v, num(terms))); }} quick={[0]} />
         <View style={{ flexDirection: "row", gap: 10 }}>
           <View style={{ width: 110 }}><Field label="Credit days" value={terms} keyboardType="number-pad" onChangeText={(v) => { userDue.current = true; setTerms(v); setDue(dueFrom(date, num(v))); }} /></View>
-          <View style={{ flex: 1 }}><Field label="Due date" value={due} onChangeText={(v) => { userDue.current = true; setDue(v); if (/^\d{4}-\d{2}-\d{2}$/.test(v)) setTerms(String(daysBetween(date, v))); }} placeholder="yyyy-mm-dd" /></View>
+          <View style={{ flex: 1 }}><DateBox label="Due date" value={due} min={date} onChange={(v) => { userDue.current = true; setDue(v); setTerms(String(daysBetween(date, v))); }} /></View>
         </View>
         <Chips<string> value={terms} onChange={(v) => { userDue.current = true; setTerms(v); setDue(dueFrom(date, num(v))); }} items={[{ value: "0", label: "Immediate" }, { value: "15", label: "Net 15" }, { value: "30", label: "Net 30" }, { value: "45", label: "Net 45" }, { value: "60", label: "Net 60" }]} />
         {(godowns.data?.length ?? 0) > 1 ? <Select label="Goods arrive in" value={godownId} options={(godowns.data ?? []).map((g) => ({ value: g.id, label: g.name }))} onChange={setGodownId} /> : <Note>Goods arrive in {godowns.data?.[0]?.name ?? "your godown"}.</Note>}

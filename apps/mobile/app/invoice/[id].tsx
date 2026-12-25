@@ -1,8 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Pressable, Share, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { GST_STATES, type EWayBillList, type SalesDoc, type StockSummaryRow } from "@dhagabook/shared";
-import { api } from "../../lib/client";
+import { api, idemKey } from "../../lib/client";
 import { useLoad } from "../../lib/hooks";
 import { docChip } from "../../lib/forms";
 import { friendlyError } from "../../lib/errors";
@@ -12,6 +12,8 @@ import { ShareSheet } from "../../lib/sales-share";
 import { downloadPdf } from "../../lib/sales-pdf";
 import { shareText } from "../../lib/sales-send";
 import { taxByRate } from "../../lib/sales-calc";
+import { OrderParts, OrderStockCard } from "../../lib/order-cards";
+import { useAccess } from "../../lib/access";
 import { CopyNumber, TotalLine } from "../../lib/ui-sales";
 import { Actions, Async, Badge, Button, Card, Ico, Note, Row, Screen, Txt, go, t } from "../../lib/ui";
 const TITLE: Record<string, string> = { invoice: "Invoice", bill: "Purchase bill", quotation: "Quote", order: "Order" };
@@ -28,7 +30,9 @@ export default function InvoiceDetail() {
   useFocusEffect(useCallback(() => { load.reload(); }, [id]));
   const [cancel, setCancel] = useState(false);
   const [blocked, setBlocked] = useState("");
+  const convertKey = useRef(idemKey());
   const [convertError, setConvertError] = useState("");
+  const access = useAccess();
   const d0 = load.data;
   const title = TITLE[d0?.kind ?? (bill ? "bill" : "invoice")] ?? "Invoice";
 
@@ -49,7 +53,7 @@ export default function InvoiceDetail() {
         if (!g) throw new Error("Add a godown on the web app first.");
         body = { godownId: g.godownId };
       }
-      const made = await api.post<SalesDoc>(`/sales/docs/${d.id}/convert`, body);
+      const made = await api.post<SalesDoc>(`/sales/docs/${d.id}/convert`, body, convertKey.current);
       router.replace(`/invoice/${made.id}`);
     } catch (x) { setConvertError(friendlyError(x)); }
   }
@@ -98,7 +102,7 @@ export default function InvoiceDetail() {
           d.freightTerms ? ["Freight", { paid: "Paid", to_pay: "To pay", included: "Included" }[d.freightTerms] ?? d.freightTerms] : null,
           isBill && d.vendorBillNo ? ["Vendor bill no.", d.vendorBillNo] : null,
           d.partyGstin ? ["GSTIN", d.partyGstin] : null,
-          d.partyDelivery ? ["Ship to", d.partyDelivery] : null,
+          d.partyDelivery ? ["Deliver to", d.partyDelivery] : null,
           d.note ? ["Note", d.note] : null,
         ] as ([string, string] | null)[]).filter((x): x is [string, string] => x !== null);
         return (
@@ -116,7 +120,7 @@ export default function InvoiceDetail() {
               {d.status === "cancelled" && d.cancelReason && d.cancelReason !== "Cancelled" ? <Txt size={13} tone={t.alert}>Cancelled: {d.cancelReason}</Txt> : null}
             </Card>
             {unpaid ? <Button label={isBill ? "Pay vendor" : "Record payment"} onPress={() => go(`/payment?${isBill ? "kind=payment&" : ""}partyId=${d.partyId}&againstId=${d.id}&amount=${d.outstanding}`)} /> : null}
-            {d.status !== "cancelled" && (d.kind === "quotation" || d.kind === "order") ? <Button label={d.kind === "quotation" ? "Make order" : "Make invoice"} onPress={() => void convert(d)} /> : null}
+            {d.status !== "cancelled" && d.status !== "converted" && (d.kind === "quotation" || d.kind === "order") ? <Button label={d.kind === "quotation" ? "Make order" : "Invoice all that is left"} onPress={() => void convert(d)} /> : null}
             {convertError ? <Txt size={13} tone={t.alert}>{convertError}</Txt> : null}
             {sendable ? (
               <Actions>
@@ -125,6 +129,8 @@ export default function InvoiceDetail() {
               </Actions>
             ) : null}
             {pdfError ? <Note bad>{pdfError}</Note> : null}
+            {d.kind === "order" && d.status === "confirmed" && access.mods.production && access.can("production", "view") ? <OrderStockCard orderId={d.id} onChange={load.reload} /> : null}
+            {d.kind === "order" ? <OrderParts d={d} onDone={load.reload} /> : null}
             <Card title={`Items (${d.lines.length})`}>
               {d.lines.map((l, i) => <Row key={`${l.variantId}-${i}`} first={i === 0} title={l.name || l.label} sub={`${[l.colour, l.size].filter(Boolean).join(" · ")}${l.colour || l.size ? "\n" : ""}${inr(l.qty)}${l.unit ? ` ${l.unit}` : ""} × ${rupees(l.rate)}${l.discPct ? ` · ${l.discPct}% off` : ""} · GST ${l.taxPct}%`} right={rupees(l.taxable)} rightSub={l.tax ? `+ ${rupees(l.tax)} GST` : undefined} />)}
             </Card>

@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
-import type { ChallanCover, ChallanDoc, PartyListItem, SalesDoc, SalesDocPage } from "@dhagabook/shared";
+import type { ChallanCover, ChallanDoc, PartyContext, PartyListItem, SalesDoc, SalesDocPage, ShipTo } from "@dhagabook/shared";
 import { api } from "../../lib/client";
 import { friendlyError } from "../../lib/errors";
 import { useDebounced, useLoad } from "../../lib/hooks";
 import { shortDate } from "../../lib/format";
 import { challanLines } from "../../lib/prod-logic";
+import { SHIP_MISSING, shipToMissing } from "../../lib/deliver-logic";
+import { DeliverTo } from "../../lib/deliver-to";
 import { Select } from "../../lib/ui-forms";
 import { Async, Button, Card, Chips, Empty, Field, Note, Row, Screen, Txt, t } from "../../lib/ui";
 
@@ -45,15 +47,18 @@ function Form({ d, left, trans }: { d: SalesDoc; left: Record<string, number>; t
   const [qty, setQty] = useState<Record<string, string>>({});
   const [pcs, setPcs] = useState<Record<string, string>>({});
   const [f, setF] = useState({ transporterId: d.transporterId ?? "", lrNo: d.lrNo ?? "", vehicleNo: d.vehicleNo ?? "", reason: "Supply of goods", note: "" });
+  const [ship, setShip] = useState<ShipTo | null>(d.shipTo ?? null);
+  const ctx = useLoad(() => api.get<PartyContext>("/sales/party-context", { partyId: d.partyId }).catch(() => null), [d.partyId]);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => { setErr(""); }, [qty]);
   const lines = challanLines(d.lines, left, qty, pcs);
   const val = (l: SalesDoc["lines"][number]) => qty[l.id] ?? String(left[l.id] ?? l.qty);
   async function save() {
+    if (shipToMissing(ship)) return setErr(SHIP_MISSING);
     setBusy(true); setErr("");
     try {
-      const c = await api.post<ChallanDoc>("/challans", { partyId: d.partyId, docId: d.id, transporterId: f.transporterId || null, lrNo: f.lrNo, vehicleNo: f.vehicleNo, reason: f.reason, note: f.note, lines });
+      const c = await api.post<ChallanDoc>("/challans", { partyId: d.partyId, docId: d.id, transporterId: f.transporterId || null, lrNo: f.lrNo, vehicleNo: f.vehicleNo, reason: f.reason, note: f.note, shipTo: ship, lines });
       router.replace(`/challans/${c.id}` as Href);
     } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); }
   }
@@ -73,6 +78,7 @@ function Form({ d, left, trans }: { d: SalesDoc; left: Record<string, number>; t
         ))}
       </Card>
       <Card title="Dispatch">
+        <DeliverTo ctx={ctx.data} value={ship} onChange={setShip} />
         <Select label="Transporter" value={f.transporterId} onChange={(v) => setF({ ...f, transporterId: v })} allowEmpty emptyLabel="None" placeholder="None" options={trans.map((x) => ({ value: x.id, label: x.name, sub: x.city || undefined }))} />
         <Field label="LR number" value={f.lrNo} onChangeText={(v) => setF({ ...f, lrNo: v })} maxLength={40} />
         <Field label="Vehicle number" value={f.vehicleNo} onChangeText={(v) => setF({ ...f, vehicleNo: v.toUpperCase() })} maxLength={20} autoCapitalize="characters" />

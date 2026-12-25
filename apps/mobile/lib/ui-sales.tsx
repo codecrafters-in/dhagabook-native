@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { Button, Field, Ico, Txt, t } from "./ui";
+import { Button, Field, Ico, InCard, Txt, t, useBareRow } from "./ui";
+import { DateBox } from "./ui-forms";
 import { plusDays as addDaysIso } from "./sales-calc";
 
 /** Bottom sheet that scrolls, with a pinned footer (for pickers and small forms on the bill screens). */
@@ -17,7 +18,7 @@ export function Sheet({ visible, title, onClose, children, footer }: { visible: 
               <Pressable accessibilityLabel="Close" onPress={onClose} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", marginRight: -10 }}><Ico n="close" color={t.ink} /></Pressable>
             </View>
           ) : null}
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 10 }}>{children}</ScrollView>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 10 }}><InCard.Provider value={true}>{children}</InCard.Provider></ScrollView>
           {footer}
         </View>
       </KeyboardAvoidingView>
@@ -136,24 +137,9 @@ export function Fold({ title, summary, children, open: start = false }: { title:
 
 export { Button };
 
-/** A date typed as yyyy-mm-dd with quick buttons (today, in 7 days...) so most dates take one tap. */
+/** A date chosen on a calendar, with quick days counted from `from` (due in 30 days...). */
 export function DateInput({ label, value, onChange, quick, from }: { label: string; value: string; onChange: (iso: string) => void; quick?: { label: string; days: number }[]; from: string }) {
-  const bad = value !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(value);
-  return (
-    <View style={{ gap: 6 }}>
-      <Field label={label} value={value} onChangeText={onChange} keyboardType="numbers-and-punctuation" maxLength={10} placeholder="yyyy-mm-dd" />
-      {bad ? <Txt size={12} tone={t.alert}>Use the form 2026-12-31.</Txt> : null}
-      {quick ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {quick.map((q) => (
-            <Pressable key={q.label} accessibilityRole="button" onPress={() => onChange(addDaysIso(from, q.days))} style={{ minHeight: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: t.line, alignItems: "center", justifyContent: "center", backgroundColor: t.surface }}>
-              <Txt size={13} weight="600">{q.label}</Txt>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-    </View>
-  );
+  return <DateBox label={label} value={value} onChange={onChange} quick={quick?.map((q) => ({ label: q.label, iso: addDaysIso(from, q.days) }))} />;
 }
 
 /** One document in a list: the number first (big, with a copy button), then who and when, the amount and status on the right. */
@@ -161,12 +147,12 @@ export function DocRow({ number, party, sub, amount, badge, tone, first, selecti
   number: string; party: string; sub: string; amount: string; badge: string; tone: "muted" | "good" | "warn"; first?: boolean;
   selecting?: boolean; selected?: boolean; onPress: () => void; onLongPress?: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState(false), bare = useBareRow();
   const bg = tone === "good" ? t.receive.bg : tone === "warn" ? t.pay.bg : t.primaryTint;
   const fg = tone === "good" ? t.receive.text : tone === "warn" ? t.pay.text : t.muted;
   return (
     <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} accessibilityLabel={`${number} ${party}`}
-      style={{ minHeight: 76, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 12, borderTopWidth: first ? 0 : 1, borderTopColor: t.line, backgroundColor: selected ? t.primaryTint : "transparent" }}>
+      style={[{ minHeight: 76, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 12, borderTopWidth: first ? 0 : 1, borderTopColor: t.line }, bare, selected ? { backgroundColor: t.primaryTint } : null]}>
       {selecting ? (
         <View style={{ width: 24, height: 24, borderRadius: 7, borderWidth: 2, borderColor: selected ? t.primary : t.muted, backgroundColor: selected ? t.primary : "transparent", alignItems: "center", justifyContent: "center" }}>{selected ? <Ico n="check" size={14} color={t.primaryOnColor} stroke={3} /> : null}</View>
       ) : null}

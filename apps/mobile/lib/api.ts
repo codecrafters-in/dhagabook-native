@@ -35,6 +35,7 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
   let tokens: Tokens | null = null;
   let loaded = false;
   let teamId: string | null = null;
+  let session = 0;
   let refreshing: Promise<boolean> | null = null;
 
   const setTokens = async (t: Tokens | null) => { tokens = t; await store.save(t); };
@@ -86,7 +87,7 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
       await adopt(await request<TokenPair>("POST", `/teams/${first.id}/switch`));
       me = await request<Me>("GET", "/auth/me");
     }
-    teamId = me.teamId;
+    teamId = me.teamId; session++;
     return me;
   }
 
@@ -118,7 +119,7 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
     resetPassword: (email: string, code: string, newPassword: string) => request<void>("POST", "/auth/reset-password", { email, code, newPassword }, undefined, false),
     async logout() {
       try { await request<void>("POST", "/auth/logout"); } catch { /* already signed out */ }
-      teamId = null;
+      teamId = null; session++;
       await setTokens(null);
     },
     me: () => request<Me>("GET", "/auth/me"),
@@ -154,8 +155,10 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
     async switchTeam(id: string): Promise<Me> {
       await adopt(await request<TokenPair>("POST", `/teams/${id}/switch`));
       const me = await request<Me>("GET", "/auth/me");
-      teamId = me.teamId;
+      teamId = me.teamId; session++;
       return me;
     },
+    /** Changes on every sign in, sign out and change of team, so anything kept about the person is read again. */
+    session: () => session,
   };
 }

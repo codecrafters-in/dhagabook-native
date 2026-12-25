@@ -3,13 +3,15 @@ import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { router, usePathname, type Href } from "expo-router";
 import { color, radius } from "@dhagabook/ui";
 import { Ico, type IconName } from "./icons";
-import { NEW_GROUPS, tabFor, type TabId } from "./nav-menu";
+import type { Module } from "@dhagabook/shared";
+import { useAccess } from "./access";
+import { newFor, tabFor, type TabId } from "./nav-menu";
 
-const TABS: { id: TabId; label: string; href: string; icon: IconName }[] = [
+const TABS: { id: TabId; label: string; href: string; icon: IconName; mod?: Module }[] = [
   { id: "home", label: "Home", href: "/home", icon: "home" },
-  { id: "sell", label: "Sell", href: "/invoices", icon: "receipt" },
-  { id: "stock", label: "Stock", href: "/catalog", icon: "box" },
-  { id: "parties", label: "Parties", href: "/parties", icon: "users" },
+  { id: "sell", label: "Sell", href: "/invoices", icon: "receipt", mod: "sales" },
+  { id: "stock", label: "Stock", href: "/catalog", icon: "box", mod: "products" },
+  { id: "parties", label: "Parties", href: "/parties", icon: "users", mod: "parties" },
   { id: "more", label: "More", href: "/menu", icon: "menu" },
 ];
 
@@ -18,7 +20,8 @@ export function TabBar({ tab }: { tab?: TabId }) {
   const path = usePathname();
   const cur = tab ?? tabFor(path);
   const [open, setOpen] = useState(false);
-  if (!cur) return null;
+  const me = useAccess(), tabs = TABS.filter((x) => !x.mod || !me.ready || me.can(x.mod, "view"));
+  if (!cur || me.role === "employee") return null;
   const item = (x: (typeof TABS)[number]) => {
     const on = x.id === cur;
     return (
@@ -32,11 +35,11 @@ export function TabBar({ tab }: { tab?: TabId }) {
   return (
     <>
       <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: color.surface, borderTopWidth: 1, borderTopColor: color.border, paddingTop: 6, paddingBottom: 10, paddingHorizontal: 4 }}>
-        {TABS.slice(0, 2).map(item)}
+        {tabs.slice(0, 2).map(item)}
         <Pressable accessibilityRole="button" accessibilityLabel="New: create a bill, party, payment and more" onPress={() => setOpen(true)} style={{ width: 64, alignItems: "center", justifyContent: "center", minHeight: 52 }}>
           <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" }}><Ico n="plus" size={24} color={color.primaryOnColor} stroke={2.2} /></View>
         </Pressable>
-        {TABS.slice(2).map(item)}
+        {tabs.slice(2).map(item)}
       </View>
       <QuickCreate visible={open} onClose={() => setOpen(false)} />
     </>
@@ -45,6 +48,7 @@ export function TabBar({ tab }: { tab?: TabId }) {
 
 /** The mobile "New" menu: the same list as web's New button, in a sheet, one tap to start anything. */
 export function QuickCreate({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const me = useAccess(), groups = newFor(me.can, me.mods);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: "flex-end" }}>
@@ -55,7 +59,7 @@ export function QuickCreate({ visible, onClose }: { visible: boolean; onClose: (
             <Pressable accessibilityLabel="Close" onPress={onClose} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Ico n="close" size={22} color={color.text} /></Pressable>
           </View>
           <ScrollView contentContainerStyle={{ paddingHorizontal: 18, gap: 14 }}>
-            {NEW_GROUPS.map((g) => (
+            {groups.map((g) => (
               <View key={g.title} style={{ gap: 8 }}>
                 <Text style={{ fontSize: 13, fontWeight: "600", color: color.textMuted }}>{g.title}</Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>

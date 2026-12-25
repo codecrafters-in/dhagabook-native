@@ -1,7 +1,7 @@
 import type { BomRow, ChallanDoc, JobWorkRow, PlanRow } from "@dhagabook/shared";
 import { shortDate } from "./format";
 
-export const PLAN_LABEL = { planned: "Planned", in_progress: "In progress", done: "Done", cancelled: "Cancelled" } as const;
+export const PLAN_LABEL = { planned: "Planned", in_progress: "Making", done: "Done", cancelled: "Cancelled" } as const;
 export const PLAN_TONE = { planned: "muted", in_progress: "warn", done: "good", cancelled: "muted" } as const;
 export const JOB_LABEL = { with_party: "With party", part: "Part received", received: "Received", cancelled: "Cancelled" } as const;
 export const JOB_TONE = { with_party: "warn", part: "warn", received: "good", cancelled: "muted" } as const;
@@ -40,15 +40,6 @@ export const jobOwed = (charge: number, gstPct: number, tdsPct: number): number 
 
 /** Number from a text box; empty or bad text is 0. */
 export const num = (s: string): number => { const n = Number(s.replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
-
-export interface BomLineForm { component: string; qty: string; unit: string; rate: string; variantId: string; label: string }
-export const blankLine = (): BomLineForm => ({ component: "", qty: "", unit: "m", rate: "", variantId: "", label: "" });
-/** The payload web sends for a bill of materials: empty components are dropped, rate defaults to 0. */
-export function bomPayload(f: { name: string; outputQty: string; unit: string; note: string }, lines: BomLineForm[], outputVariantId: string) {
-  return { name: f.name.trim(), outputQty: num(f.outputQty), unit: f.unit, note: f.note,
-    lines: lines.filter((l) => l.component.trim()).map((l) => ({ component: l.component.trim(), qty: num(l.qty), unit: l.unit, rate: num(l.rate), variantId: l.variantId || null })),
-    outputVariantId: outputVariantId || null };
-}
 
 /** Challan lines: the quantity offered is what no earlier challan has taken (`left`, by line id); zero lines are left out. */
 export function challanLines(lines: { id: string; variantId: string; qty: number }[], left: Record<string, number>, qty: Record<string, string>, pcs: Record<string, string>) {

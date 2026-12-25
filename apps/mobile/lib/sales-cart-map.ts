@@ -21,7 +21,7 @@ export function cartFromDoc(d: SalesDoc, o: { edit: boolean; today: string }): P
     transporterId: d.transporterId ?? "", transporterName: d.transporterName ?? "", lrNo: d.lrNo ?? "",
     vendorBillNo: o.edit || d.kind !== "bill" ? d.vendorBillNo ?? "" : "", validTill: d.validTill ?? "", godownId: d.godownId ?? "",
     charges: (d.charges ?? []).map((c) => ({ label: c.label, amount: String(c.amount), taxPct: c.taxPct })), tcsPct: d.tcsPct ? String(d.tcsPct) : "",
-    supplyType: d.supplyType ?? "regular", rcm: !!d.reverseCharge, editId: o.edit ? d.id : "",
+    supplyType: d.supplyType ?? "regular", rcm: !!d.reverseCharge, editId: o.edit ? d.id : "", shipTo: d.shipTo ?? null,
   };
 }
 
@@ -38,6 +38,6 @@ export function cartFromDraft(d: DraftInfo, items: SalesItem[], today: string): 
     termsDays: String(d.termsDays ?? 0), dueDate: plusDays(date, d.termsDays ?? 0), place: d.placeOfSupply ?? "", agentId: d.agentId ?? "", agentPct: d.agentId ? d.agentCommissionPct ?? null : null,
     transporterId: d.transporterId ?? "", lrNo: d.lrNo ?? "", vendorBillNo: d.vendorBillNo ?? "", godownId: d.godownId ?? "",
     charges: (d.charges ?? []).map((c) => ({ label: c.label, amount: String(c.amount), taxPct: c.taxPct })), tcsPct: d.tcsPct ? String(d.tcsPct) : "",
-    supplyType: d.supplyType ?? "regular", rcm: !!d.reverseCharge,
+    supplyType: d.supplyType ?? "regular", rcm: !!d.reverseCharge, shipTo: d.shipTo ?? null,
   };
 }

@@ -7,6 +7,7 @@ import { friendlyError } from "../../lib/errors";
 import { rupees, shortDate } from "../../lib/format";
 import { ConfirmSheet } from "../../lib/sheets";
 import { Actions, Async, Badge, Button, Card, Chips, Field, Note, Screen, Txt, t } from "../../lib/ui";
+import { DateField } from "../../lib/ui-forms";
 
 type Mode = "cash" | "upi" | "bank" | "cheque" | "card";
 const MODES = ["cash", "upi", "bank", "cheque", "card"] as const;
@@ -55,7 +56,7 @@ function Edit({ p, onDone }: { p: PaymentInfo; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function save() {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setError("Write the date as yyyy-mm-dd.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setError("Choose the date.");
     setBusy(true); setError("");
     try { await api.put(`/payments/${p.id}`, { date, mode, reference: reference.trim(), note: note.trim(), accountId: p.accountId }); onDone(); }
     catch (x) { setError(friendlyError(x)); } finally { setBusy(false); }
@@ -63,7 +64,7 @@ function Edit({ p, onDone }: { p: PaymentInfo; onDone: () => void }) {
   return (
     <>
       <Txt tone={t.muted}>The amount and the bills it is set against cannot change here. Cancel it and record a new one for that.</Txt>
-      <Field label="Date (yyyy-mm-dd)" value={date} onChangeText={setDate} keyboardType="numbers-and-punctuation" maxLength={10} />
+      <DateField label="Date" value={date} onChange={setDate} quick={[0, -1]} />
       <Chips value={mode} onChange={setMode} items={MODES.map((m) => ({ value: m, label: m[0]!.toUpperCase() + m.slice(1) }))} />
       <Field label="Reference (optional)" value={reference} onChangeText={setReference} />
       <Field label="Note (optional)" value={note} onChangeText={setNote} autoCapitalize="sentences" />

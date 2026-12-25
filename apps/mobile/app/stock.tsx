@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useLocalSearchParams } from "expo-router";
 import { View } from "react-native";
 import type { MasterItem, StockOverview, StockOverviewRow, TransferRow } from "@dhagabook/shared";
 import { api } from "../lib/client";
@@ -15,7 +16,8 @@ export default function Stock() {
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
   const [godown, setGodown] = useState("");
-  const [low, setLow] = useState(false);
+  const p = useLocalSearchParams<{ low?: string }>();
+  const [low, setLow] = useState(p.low === "1");
   const [slow, setSlow] = useState(false);
   const [row, setRow] = useState<StockOverviewRow | null>(null);
   const godowns = useLoad(() => api.get<MasterItem[]>("/masters/godowns"));

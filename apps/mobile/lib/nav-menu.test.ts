@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { filterMenu, tabFor, MENU, NEW_GROUPS } from "./nav-menu";
+import { can } from "@dhagabook/shared";
+import { existsSync } from "node:fs";
+import { filterMenu, menuFor, newFor, tabFor, MENU, NEW_GROUPS } from "./nav-menu";
 
 describe("filterMenu", () => {
   it("returns everything for an empty search", () => expect(filterMenu("  ")).toEqual(MENU));
   it("matches item names", () => expect(filterMenu("debit").flatMap((g) => g.items.map((i) => i.label))).toEqual(["Debit notes"]));
-  it("matches a group name and keeps all its items", () => expect(filterMenu("production")[0]?.items.length).toBe(3));
+  it("matches a group name and keeps all its items", () => expect(filterMenu("production")[0]?.items.length).toBe(5));
   it("finds nothing for gibberish", () => expect(filterMenu("zzzz")).toEqual([]));
 });
 describe("tabFor", () => {
@@ -13,3 +15,14 @@ describe("tabFor", () => {
   it("has no bar on sign in", () => { expect(tabFor("/login")).toBeNull(); expect(tabFor("/")).toBeNull(); });
 });
 describe("new menu", () => it("has every route start with a slash", () => expect(NEW_GROUPS.flatMap((g) => g.items).every((i) => i.href.startsWith("/"))).toBe(true)));
+describe("what a person sees", () => {
+  const off = { production: false, staff: false, eInvoice: false }, on = { production: true, staff: true, eInvoice: true };
+  const ids = (role: string, parts = on) => menuFor((m, a) => can(role, m, a), parts).map((g) => g.id);
+  it("hides the optional parts that are switched off", () => { expect(ids("owner", off)).not.toContain("production"); expect(ids("owner")).toEqual(MENU.map((g) => g.id)); });
+  it("hides what a role may not open", () => { expect(ids("staff")).not.toContain("sales"); expect(ids("salesperson")).not.toContain("purchase"); });
+  it("offers only what a role may create", () => expect(newFor((m, a) => can("salesperson", m, a), on).flatMap((g) => g.items.map((i) => i.label))).not.toContain("New vendor bill"));
+});
+it("every link in the menus opens a screen that exists", () => {
+  const hrefs = [...MENU.flatMap((g) => g.items), ...NEW_GROUPS.flatMap((g) => g.items)].map((i) => i.href.split("?")[0]!);
+  expect(hrefs.filter((h) => !existsSync(`${__dirname}/../app${h}.tsx`) && !existsSync(`${__dirname}/../app${h}/index.tsx`))).toEqual([]);
+});

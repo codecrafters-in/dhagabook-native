@@ -8,6 +8,7 @@ import { parseAmount } from "../../lib/forms";
 import { todayIso } from "../../lib/format";
 import { ConfirmSheet } from "../../lib/sheets";
 import { Async, Button, Chips, Field, Note, Screen } from "../../lib/ui";
+import { DateField } from "../../lib/ui-forms";
 
 type Mode = "cash" | "upi" | "bank" | "cheque";
 
@@ -41,7 +42,7 @@ function Form({ row, cats }: { row: ExpenseRow; cats: string[] }) {
 
   async function save() {
     if (!amt || !category.trim()) return;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setError("Write the date as yyyy-mm-dd.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setError("Choose the date.");
     setBusy(true); setError("");
     try {
       await api.put(`/expenses/${row.id}`, { mode, accountId: row.accountId, category: category.trim(), amount: amt, paidTo: paidTo.trim(), note: note.trim(), date });
@@ -56,7 +57,7 @@ function Form({ row, cats }: { row: ExpenseRow; cats: string[] }) {
       <Field label="Category" value={category} onChangeText={setCategory} autoCapitalize="sentences" />
       <Field label="Paid to (optional)" value={paidTo} onChangeText={setPaidTo} autoCapitalize="words" />
       <Field label="Note (optional)" value={note} onChangeText={setNote} autoCapitalize="sentences" />
-      <Field label="Date (yyyy-mm-dd)" value={date} onChangeText={setDate} keyboardType="numbers-and-punctuation" maxLength={10} />
+      <DateField label="Date" value={date} onChange={setDate} quick={[0, -1]} />
       <Chips value={mode} onChange={setMode} items={[{ value: "cash", label: "Cash" }, { value: "upi", label: "UPI" }, { value: "bank", label: "Bank" }, { value: "cheque", label: "Cheque" }]} />
       {error ? <Note bad>{error}</Note> : null}
       <Button label="Save changes" onPress={() => void save()} busy={busy} disabled={!amt || !category.trim()} />

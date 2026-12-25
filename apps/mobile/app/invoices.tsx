@@ -10,6 +10,7 @@ import { sendReminders } from "../lib/remind";
 import { PERIODS, SORTS, STATUS_FILTERS, periodRange, sortDocs, type Period, type SortKey } from "../lib/sales-filter";
 import { DocRow, Pick, Sheet } from "../lib/ui-sales";
 import { PartyDropdown, type PickedParty } from "../lib/sales-party-picker";
+import { DateBox } from "../lib/ui-forms";
 import { useLookups } from "../lib/sales-data";
 import { useSelection } from "../lib/selection";
 import { friendlyError } from "../lib/errors";
@@ -101,7 +102,7 @@ export default function Invoices() {
       <Sheet visible={sheet === "filter"} title="Filters" onClose={() => setSheet(null)} footer={<View style={{ flexDirection: "row", gap: 10 }}><View style={{ flex: 1 }}><Button kind="ghost" label="Clear all" onPress={() => { setPeriod("all"); setStatus("all"); setAgent(""); setCust(null); setCustom({ from: "", to: "" }); }} /></View><View style={{ flex: 1 }}><Button label="Show results" onPress={() => setSheet(null)} /></View></View>}>
         {drafts ? <Txt size={12} tone={t.muted}>Drafts are not filtered by date.</Txt> : null}
         <Pick label="Period" value={period} onChange={(v) => setPeriod(v as Period)} options={PERIODS.map(([v, l]) => ({ value: v, label: l }))} />
-        {period === "custom" ? <><Field label="From (yyyy-mm-dd)" value={custom.from} onChangeText={(v) => setCustom({ ...custom, from: v })} keyboardType="numbers-and-punctuation" maxLength={10} /><Field label="To (yyyy-mm-dd)" value={custom.to} onChangeText={(v) => setCustom({ ...custom, to: v })} keyboardType="numbers-and-punctuation" maxLength={10} /></> : null}
+        {period === "custom" ? <><DateBox label="From" value={custom.from} max={custom.to || undefined} onChange={(v) => setCustom({ ...custom, from: v })} /><DateBox label="To" value={custom.to} min={custom.from || undefined} onChange={(v) => setCustom({ ...custom, to: v })} /></> : null}
         {type === "invoice" ? <Pick label="Status" value={status} onChange={setStatus} options={STATUS_FILTERS.map((x) => ({ value: x.value, label: x.label }))} /> : null}
         <Pick label="Agent" value={agent} onChange={setAgent} options={[{ value: "none", label: "Direct (no agent)" }, ...(lk.data?.agents ?? []).map((a) => ({ value: a.id, label: a.name }))]} allowEmpty emptyLabel="All agents" />
         <PartyDropdown kind="customer" value={cust} onChange={setCust} label="Customer" />

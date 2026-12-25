@@ -9,6 +9,8 @@ import { inr, rupees, shortDate, todayIso } from "../lib/format";
 import { docCalc, isIntra, plusDays } from "../lib/sales-calc";
 import { buildDocBody, cartBillDisc, cartCharges, cartDue, cartTcs, dispatchBody } from "../lib/sales-body";
 import { cartFromDoc, cartFromDraft } from "../lib/sales-cart-map";
+import { SHIP_MISSING, shipToMissing } from "../lib/deliver-logic";
+import { DeliverTo } from "../lib/deliver-to";
 import { useLookups } from "../lib/sales-data";
 import { PartyDropdown, type PickedParty } from "../lib/sales-party-picker";
 import { DateInput, Fold, Pick, Qty, Seg, Sheet, TotalLine } from "../lib/ui-sales";
@@ -108,6 +110,7 @@ export default function QuickSale() {
     if (!cart.party) return setError(`Choose a ${buying ? "vendor" : "customer"} first.`);
     if (live.length === 0) return setError("Add at least one item with a quantity.");
     if (!doc && !cart.godownId) return setError("Choose the godown.");
+    if (!buying && shipToMissing(cart.shipTo)) return setError(SHIP_MISSING);
     setBusy(true); setError("");
     try {
       const body = buildDocBody(cart, cart.party.id, cart.godownId);
@@ -246,7 +249,7 @@ export default function QuickSale() {
         {buying ? <Field label="Vendor bill no. (optional)" value={cart.vendorBillNo} onChangeText={setVendorBillNo} /> : null}
         {!doc && (lk.data?.godowns.length ?? 0) > 1 ? <Pick label={buying ? "Receive into" : "Send from"} value={cart.godownId} onChange={(v) => patchCart({ godownId: v })} options={(lk.data?.godowns ?? []).map((g) => ({ value: g.id, label: g.name }))} /> : null}
         <Pick label="Place of supply" value={cart.place} onChange={(v) => patchCart({ place: v })} options={STATE_OPTS} allowEmpty emptyLabel="Same state as my company" hint={`${intra ? "CGST + SGST" : "IGST"} is charged.`} />
-        {detail?.deliveryAddress ? <View style={{ gap: 2 }}><Txt size={13} weight="600" tone={t.muted}>Ship to</Txt><Txt size={14}>{detail.deliveryAddress}</Txt><Txt size={12} tone={t.muted}>Change it on the party page.</Txt></View> : null}
+        {!buying && cart.party && !cart.retail ? <DeliverTo ctx={ctx} value={cart.shipTo} onChange={(shipTo) => patchCart({ shipTo })} /> : null}
       </Fold>
 
       {!buying ? (

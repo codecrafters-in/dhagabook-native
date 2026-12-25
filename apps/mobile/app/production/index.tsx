@@ -7,17 +7,17 @@ import { shortDate } from "../../lib/format";
 import { filterPlans, PLAN_LABEL, PLAN_TONE, type PlanTab } from "../../lib/prod-logic";
 import { Async, Badge, Card, Chips, Empty, Field, Row, Screen, Txt, go, t } from "../../lib/ui";
 
-const KPI = [["planned", "Planned"], ["in_progress", "In progress"], ["done", "Done"]] as const;
+const KPI = [["planned", "Planned"], ["in_progress", "Making"], ["done", "Done"]] as const;
 
-/** Production plan: what to make, how much and by when. */
+/** Production: what to make, how much and by when. */
 export default function Production() {
   const [tab, setTab] = useState<PlanTab>("open");
   const [q, setQ] = useState("");
   const plans = useLoad(() => api.get<PlanRow[]>("/production-plans"));
   const sug = useLoad(() => api.get<PlanSuggestion[]>("/production-suggestions").catch(() => [] as PlanSuggestion[]));
-  const fab = { label: "New plan", href: "/production/new" };
+  const fab = { label: "New production", href: "/production/new" };
   return (
-    <Screen title="Production plan" back="/menu" fab={fab} refresh={plans}>
+    <Screen title="Production" back="/menu" fab={fab} refresh={plans}>
       <Async load={plans}>{(rows) => {
         const shown = filterPlans(rows, tab, q);
         return (
@@ -27,18 +27,18 @@ export default function Production() {
             </View>
             {(sug.data?.length ?? 0) > 0 ? (
               <Card title="Suggested to make">
-                <Txt size={12} tone={t.muted}>Products out of stock or low that have a bill of materials.</Txt>
+                <Txt size={12} tone={t.muted}>Products that are out of stock or low.</Txt>
                 {sug.data!.map((x, i) => {
                   const short = x.components.filter((c) => c.short);
-                  return <Row key={x.bomId} first={i === 0} title={x.item} sub={`${x.reason === "out" ? "Out of stock" : `Low: ${x.onHand} left, alert at ${x.alertBelow}`}${x.openQty > 0 ? ` · ${x.openQty} already planned` : ""} · ${short.length ? `Short of ${short.map((c) => c.name).join(", ")}` : x.components.length ? "Materials in stock" : "No materials listed"}`}
-                    right={<><Txt size={13} weight="700">Make {x.suggestQty}</Txt><Badge label="Plan" tone="good" /></>}
+                  return <Row key={x.bomId} first={i === 0} title={x.item} sub={`${x.reason === "out" ? "Out of stock" : `Low: ${x.onHand} left, alert at ${x.alertBelow}`}${x.openQty > 0 ? ` · ${x.openQty} already being made` : ""} · ${short.length ? `Short of ${short.map((c) => c.name).join(", ")}` : x.components.length ? "Materials in stock" : "No materials listed"}`}
+                    right={<><Txt size={13} weight="700">Make {x.suggestQty}</Txt><Txt size={13} weight="700" tone={t.primary}>Start</Txt></>}
                     onPress={() => go(`/production/new?bomId=${x.bomId}&variantId=${x.variantId}&item=${encodeURIComponent(x.item)}&qty=${x.suggestQty}`)} />;
                 })}
               </Card>
             ) : null}
-            <Field value={q} onChangeText={setQ} placeholder="Search plan or item" returnKeyType="search" />
+            <Field value={q} onChangeText={setQ} placeholder="Search order or item" returnKeyType="search" />
             <Chips value={tab} onChange={setTab} items={[{ value: "open", label: "Open" }, { value: "done", label: "Done" }, { value: "all", label: "All" }]} />
-            {shown.length === 0 ? <Empty title="No production plans here yet" hint="Plan what to make and by when." action={q ? undefined : fab} /> : shown.map((r, i) => (
+            {shown.length === 0 ? <Empty title="No production orders here yet" hint="Say what to make and by when." action={q ? undefined : fab} /> : shown.map((r, i) => (
               <Row key={r.id} first={i === 0} href={`/production/${r.id}`} title={r.item} sub={`${r.number} · Qty ${r.qty}${r.dueDate ? ` · Due ${shortDate(r.dueDate)}` : ""}${r.status === "done" && !r.stockPosted ? " · Stock not updated" : ""}`}
                 right={<Badge label={PLAN_LABEL[r.status]} tone={PLAN_TONE[r.status]} />} />
             ))}

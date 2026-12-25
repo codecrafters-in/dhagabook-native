@@ -29,9 +29,10 @@ export function buildDocBody(c: Cart, partyId: string, godownId?: string): Recor
     partyId, date: c.date || todayIso(), note: c.note.trim(), lines, ...agent, termsDays: cartTerms(c),
     placeOfSupply: c.place || null, transporterId: c.transporterId || null, lrNo: c.lrNo.trim(),
   };
-  if (c.kind === "quotation" || c.kind === "order") return { ...common, kind: c.kind, chPercent: 0, ...(c.kind === "quotation" ? { validTill: c.validTill || plusDays(c.date || todayIso(), 7) } : {}) };
+  const ship = c.kind === "bill" ? {} : { shipTo: c.shipTo };
+  if (c.kind === "quotation" || c.kind === "order") return { ...common, ...ship, kind: c.kind, chPercent: 0, ...(c.kind === "quotation" ? { validTill: c.validTill || plusDays(c.date || todayIso(), 7) } : {}) };
   return {
-    ...common, book: "gst", chPercent: 0, charges: cartCharges(c), tcsPct: cartTcs(c), godownId,
+    ...common, ...ship, book: "gst", chPercent: 0, charges: cartCharges(c), tcsPct: cartTcs(c), godownId,
     ...(c.kind === "invoice" && c.supplyType && c.supplyType !== "regular" ? { supplyType: c.supplyType } : {}),
     ...(c.kind === "bill" ? { vendorBillNo: c.vendorBillNo.trim(), ...(c.rcm ? { reverseCharge: true } : {}) } : {}),
   };

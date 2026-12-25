@@ -9,6 +9,7 @@ import { digits } from "../../lib/forms";
 import { friendlyError } from "../../lib/errors";
 import { rupees, shortDate } from "../../lib/format";
 import { ActionSheet, ConfirmSheet, InfoSheet } from "../../lib/sheets";
+import { PartyPlaces } from "../../lib/party-places";
 import { EditCard, KV } from "../../lib/ui-items";
 import { KIND_LABEL, termLabel } from "../../lib/party-logic";
 import { Actions, Async, Button, Card, IconButton, Label, Row, Screen, Txt, go, t } from "../../lib/ui";
@@ -110,6 +111,7 @@ export default function Party() {
               {p.extra.filter((e) => e.label !== "Vehicle number").map((e) => <KV key={e.label} k={e.label} v={e.value} />)}
               {p.notes ? <Txt size={13} tone={t.muted}>{p.notes}</Txt> : null}
             </EditCard>
+            <PartyPlaces id={p.id} />
             {p.kinds.includes("agent") ? <Button kind="ghost" label="Open agent commission" onPress={() => go(`/agents/${p.id}`)} /> : null}
           </>
         );

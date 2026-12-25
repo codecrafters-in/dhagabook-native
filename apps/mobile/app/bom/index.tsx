@@ -20,8 +20,8 @@ export default function BomList() {
         const shown = filterBoms(rows, tab, q);
         return shown.length === 0 ? <Empty title="No bill of materials here yet" hint="List what goes into one batch of a finished item." action={q ? undefined : fab} /> : (
           <>{shown.map((r, i) => <Row key={r.id} first={i === 0} href={`/bom/${r.id}`} title={r.name}
-            sub={`Makes ${r.outputQty} ${r.unit} · ${r.lines.length === 0 ? "No components" : r.lines.slice(0, 3).map((l) => l.component).join(", ") + (r.lines.length > 3 ? ` +${r.lines.length - 3}` : "")}`}
-            right={rupees(r.cost)} rightSub={r.active ? "per batch" : "Inactive"} />)}</>
+            sub={`Makes ${r.outputQty} ${r.unit} · ${r.lines.length === 0 ? "No materials" : r.lines.slice(0, 3).map((l) => l.component).join(", ") + (r.lines.length > 3 ? ` +${r.lines.length - 3}` : "")}`}
+            right={rupees(r.cost)} rightSub={!r.active ? "Inactive" : r.makeBy === "jobwork" ? "job work" : "per batch"} />)}</>
         );
       }}</Async>
     </Screen>

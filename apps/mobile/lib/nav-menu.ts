@@ -1,59 +1,81 @@
+import type { Module } from "@dhagabook/shared";
 import type { IconName } from "./icons";
 
-export interface MenuLeaf { label: string; href: string; hint?: string }
-export interface MenuGroup { id: string; label: string; icon: IconName; items: MenuLeaf[] }
+type Part = "production" | "staff" | "eInvoice";
+/** `part`: an optional part of the menu (Settings, Menu parts). `mod`: what the role must be allowed to see. */
+export interface MenuLeaf { label: string; href: string; hint?: string; part?: Part }
+export interface MenuGroup { id: string; label: string; icon: IconName; items: MenuLeaf[]; mod?: Module; part?: Part }
 
-/** Everything on the web menu except Reports, grouped the way the web groups it. Words match the web app. */
+/** The whole web menu, grouped the way the web groups it. Words match the web app. */
 export const MENU: MenuGroup[] = [
-  { id: "sales", label: "Sales", icon: "receipt", items: [
-    { label: "Invoices", href: "/invoices" }, { label: "Quotations", href: "/invoices?type=quotation" }, { label: "Sales orders", href: "/invoices?type=order" },
+  { id: "sales", label: "Sales", icon: "receipt", mod: "sales", items: [
+    { label: "Quotations", href: "/invoices?type=quotation" }, { label: "Sales orders", href: "/invoices?type=order" }, { label: "Invoices", href: "/invoices" },
     { label: "Delivery challans", href: "/challans" }, { label: "Credit notes", href: "/credit-notes" }, { label: "Point of sale", href: "/quick-sale", hint: "Quick bill" },
   ] },
-  { id: "purchase", label: "Purchase", icon: "cart", items: [
+  { id: "purchase", label: "Purchase", icon: "cart", mod: "purchase", items: [
     { label: "Purchase orders", href: "/purchase/orders" }, { label: "Vendor bills", href: "/purchase" }, { label: "Debit notes", href: "/purchase/debit-notes" },
   ] },
-  { id: "parties", label: "Parties", icon: "users", items: [
-    { label: "Customers", href: "/parties" }, { label: "Vendors", href: "/parties?kind=vendor" }, { label: "Agents", href: "/agents" }, { label: "Transporters", href: "/transporters" },
-  ] },
-  { id: "inventory", label: "Inventory", icon: "box", items: [
-    { label: "Products", href: "/catalog" }, { label: "Stock", href: "/stock" }, { label: "Categories and options", href: "/categories" }, { label: "Transfers", href: "/product/transfer" },
+  { id: "inventory", label: "Inventory", icon: "box", mod: "products", items: [
+    { label: "Products", href: "/catalog" }, { label: "Categories and options", href: "/categories" }, { label: "Stock", href: "/stock" }, { label: "Transfers", href: "/product/transfer" },
     { label: "Stock count", href: "/stock-count" }, { label: "Sets and bundles", href: "/bundles" }, { label: "Labels", href: "/labels" },
   ] },
-  { id: "accounts", label: "Accounts", icon: "wallet", items: [
+  { id: "parties", label: "Parties", icon: "users", mod: "parties", items: [
+    { label: "Customers", href: "/parties" }, { label: "Vendors", href: "/parties?kind=vendor" }, { label: "Agents", href: "/agents" }, { label: "Transporters", href: "/transporters" },
+  ] },
+  { id: "accounts", label: "Accounts", icon: "wallet", mod: "payments", items: [
     { label: "Payments", href: "/payments" }, { label: "Expenses", href: "/payments?tab=expenses" }, { label: "Ledger", href: "/ledger" },
     { label: "Day book", href: "/day-book" }, { label: "Cash and bank", href: "/cash-bank" }, { label: "Follow-ups", href: "/followups" },
   ] },
-  { id: "production", label: "Production", icon: "factory", items: [
-    { label: "Production plan", href: "/production" }, { label: "Bill of materials", href: "/bom" }, { label: "Job work", href: "/jobwork" },
+  { id: "gst", label: "GST and e-way", icon: "gst", mod: "reports", items: [
+    { label: "e-Invoice", href: "/gst/e-invoice", part: "eInvoice" }, { label: "e-Way bill", href: "/gst/eway" }, { label: "GSTR-1", href: "/gst/gstr-1" }, { label: "GSTR-3B", href: "/gst/gstr-3b" }, { label: "HSN summary", href: "/gst/hsn" },
   ] },
-  { id: "staff", label: "Staff and payroll", icon: "staff", items: [
+  { id: "production", label: "Production", icon: "factory", mod: "production", part: "production", items: [
+    { label: "Production", href: "/production" }, { label: "Shop floor", href: "/shop-floor" }, { label: "Bill of materials", href: "/bom" }, { label: "Work centers", href: "/work-centers" }, { label: "Job work", href: "/jobwork" },
+  ] },
+  { id: "staff", label: "Staff and payroll", icon: "staff", mod: "hr", part: "staff", items: [
     { label: "Employees", href: "/staff" }, { label: "Attendance", href: "/attendance" }, { label: "Leave", href: "/staff/leave" }, { label: "Payroll", href: "/staff/payroll" },
+  ] },
+  { id: "wa", label: "WhatsApp", icon: "chat", items: [
+    { label: "Chats", href: "/whatsapp" }, { label: "Broadcasts", href: "/whatsapp/broadcasts" }, { label: "Messages", href: "/whatsapp/messages" }, { label: "Templates", href: "/whatsapp/templates" },
+  ] },
+  { id: "reports", label: "Reports", icon: "chart", mod: "reports", items: [
+    { label: "All reports", href: "/reports" }, { label: "Sales register", href: "/reports/register" }, { label: "Profit and loss", href: "/reports/profit-loss" },
+    { label: "Receivable ageing", href: "/reports/ageing" }, { label: "Stock summary", href: "/reports/stock" },
   ] },
   { id: "settings", label: "Settings", icon: "settings", items: [
     { label: "Company", href: "/settings?section=company" }, { label: "Numbering", href: "/settings?section=numbering" }, { label: "Taxes", href: "/settings?section=taxes" },
-    { label: "Godowns", href: "/settings?section=godowns" }, { label: "Units", href: "/settings?section=units" }, { label: "Team", href: "/settings?section=users" },
+    { label: "Godowns", href: "/settings?section=godowns" }, { label: "Units", href: "/settings?section=units" }, { label: "Team", href: "/settings?section=users" }, { label: "All settings", href: "/settings" },
   ] },
 ];
 
+/** What this person sees: groups their role may open, without the optional parts that are switched off. */
+export function menuFor(can: (m: Module, a: "view") => boolean, parts: Record<Part, boolean>, menu: MenuGroup[] = MENU): MenuGroup[] {
+  return menu.filter((g) => (!g.mod || can(g.mod, "view")) && (!g.part || parts[g.part])).map((g) => ({ ...g, items: g.items.filter((i) => !i.part || parts[i.part]) }));
+}
+
 /** The "New" list (web: New menu), grouped. */
-export interface NewItem { label: string; href: string; icon: IconName }
+export interface NewItem { label: string; href: string; icon: IconName; mod: Module; part?: Part }
 export const NEW_GROUPS: { title: string; items: NewItem[] }[] = [
   { title: "Sell", items: [
-    { label: "New bill", href: "/quick-sale", icon: "receipt" }, { label: "New quotation", href: "/quick-sale?kind=quotation", icon: "edit" },
-    { label: "New order", href: "/quick-sale?kind=order", icon: "box" }, { label: "Receive payment", href: "/payment", icon: "wallet" },
+    { label: "New invoice", href: "/quick-sale", icon: "receipt", mod: "sales" }, { label: "New quotation", href: "/quick-sale?kind=quotation", icon: "edit", mod: "sales" },
+    { label: "New order", href: "/quick-sale?kind=order", icon: "box", mod: "sales" }, { label: "Receive payment", href: "/payment", icon: "wallet", mod: "payments" },
   ] },
   { title: "Buy", items: [
-    { label: "New vendor bill", href: "/purchase/new", icon: "cart" }, { label: "Purchase order", href: "/purchase/order-new", icon: "cart" },
-    { label: "Pay vendor", href: "/payment?kind=payment", icon: "wallet" }, { label: "Add expense", href: "/expense/new", icon: "tag" },
+    { label: "New vendor bill", href: "/purchase/new", icon: "cart", mod: "purchase" }, { label: "Purchase order", href: "/purchase/order-new", icon: "cart", mod: "purchase" },
+    { label: "Pay vendor", href: "/payment?kind=payment", icon: "wallet", mod: "payments" }, { label: "Add expense", href: "/expense/new", icon: "tag", mod: "payments" },
   ] },
   { title: "Add", items: [
-    { label: "Add party", href: "/party/new", icon: "users" }, { label: "Add product", href: "/product/new", icon: "box" },
-    { label: "Add employee", href: "/staff/new", icon: "staff" }, { label: "Print labels", href: "/labels", icon: "barcode" },
+    { label: "Add party", href: "/party/new", icon: "users", mod: "parties" }, { label: "Add product", href: "/product/new", icon: "box", mod: "products" },
+    { label: "Add employee", href: "/staff/new", icon: "staff", mod: "hr", part: "staff" }, { label: "Print labels", href: "/labels", icon: "barcode", mod: "products" },
   ] },
   { title: "Make", items: [
-    { label: "Production plan", href: "/production", icon: "factory" }, { label: "Job work", href: "/jobwork", icon: "layers" }, { label: "Delivery challan", href: "/challans/new", icon: "truck" },
+    { label: "New production", href: "/production/new", icon: "factory", mod: "production", part: "production" }, { label: "Job work", href: "/jobwork/new", icon: "layers", mod: "production", part: "production" }, { label: "Delivery challan", href: "/challans/new", icon: "truck", mod: "sales" },
   ] },
 ];
+
+/** The "New" list for this person: only what their role may create. */
+export const newFor = (can: (m: Module, a: "create") => boolean, parts: Record<Part, boolean>) =>
+  NEW_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => can(i.mod, "create") && (!i.part || parts[i.part])) })).filter((g) => g.items.length > 0);
 
 /** Filter the More menu by what was typed (matches group or item names, case-insensitive). Empty query returns everything. */
 export function filterMenu(q: string, menu: MenuGroup[] = MENU): MenuGroup[] {
@@ -69,7 +91,7 @@ export type TabId = "home" | "sell" | "stock" | "parties" | "more";
 /** Which bottom-bar tab a screen belongs to, from its path: so the bar is the same on every screen. */
 export function tabFor(path: string): TabId | null {
   const p = path.split("?")[0] ?? "";
-  if (/^\/(login|otp|forgot)(\/|$)|^\/$/.test(p) || p === "/index") return null;
+  if (/^\/(login|otp|forgot|my-attendance)(\/|$)|^\/$/.test(p) || p === "/index") return null;
   if (p === "/home" || p.startsWith("/notifications") || p.startsWith("/search")) return "home";
   if (/^\/(invoices|invoice|quick-sale|challans|credit-notes|pos)(\/|$)/.test(p)) return "sell";
   if (/^\/(catalog|stock|product|labels|scan|transfers|stock-count|bundles|categories)(\/|$)/.test(p)) return "stock";

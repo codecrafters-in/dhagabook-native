@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JobWorkRow, PlanRow } from "@dhagabook/shared";
-import { blankLine, bomPayload, challanLines, filterJobs, filterPlans, isLate, jobOwed, planMoves } from "./prod-logic";
+import { challanLines, filterJobs, filterPlans, isLate, jobOwed, planMoves } from "./prod-logic";
 
 const plan = (o: Partial<PlanRow>) => ({ id: "1", number: "PP-1", item: "Kurta", status: "planned", ...o }) as PlanRow;
 const job = (o: Partial<JobWorkRow>) => ({ id: "1", number: "JW-1", party: "Rang", workType: "Dyeing", status: "with_party", dueDate: null, ...o }) as JobWorkRow;
@@ -15,8 +15,7 @@ describe("job work", () => {
   it("filters by tab and party", () => expect(filterJobs([job({}), job({ id: "2", party: "Other", status: "received" })], "with", "", "2026-01-01", "Rang")).toHaveLength(1));
   it("owed adds GST and takes off TDS", () => expect(jobOwed(1000, 5, 1)).toBe(1040));
 });
-describe("bom and challan payloads", () => {
-  it("drops empty components", () => { const p = bomPayload({ name: " A ", outputQty: "2", unit: "pcs", note: "" }, [{ ...blankLine(), component: "Cloth", qty: "3" }, blankLine()], ""); expect(p.lines).toHaveLength(1); expect(p.lines[0]?.rate).toBe(0); expect(p.outputVariantId).toBeNull(); });
+describe("challan payload", () => {
   it("challan defaults to the balance and skips zero", () => expect(challanLines([{ id: "a", variantId: "v1", qty: 10 }, { id: "b", variantId: "v2", qty: 5 }], { a: 6, b: 0 }, {}, {})).toEqual([{ variantId: "v1", qty: 6, pieces: "" }]));
 });
 import { challanText } from "./prod-logic";

@@ -5,7 +5,7 @@ import { api } from "./client";
 import { friendlyError } from "./errors";
 import { accountName, needsConfirm, transferProblem } from "./cf-logic";
 import { todayIso, rupees } from "./format";
-import { Select, SheetFrame } from "./ui-forms";
+import { DateField, Select, SheetFrame } from "./ui-forms";
 import { Button, Chips, Field, Note, Txt, t } from "./ui";
 
 /** Add a cash or bank account (web: Add account). */
@@ -59,7 +59,7 @@ export function TransferSheet({ visible, accounts, editing, onClose, onDone }: {
       <Select label="From" value={from} options={accounts.map(opt)} onChange={(v) => { setFrom(v); if (v === to) setTo(accounts.find((x) => x.id !== v)?.id ?? ""); }} />
       <Select label="To" value={to} options={accounts.filter((a) => a.id !== from).map(opt)} onChange={setTo} />
       <Field label="Amount" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0" />
-      <Field label="Date (yyyy-mm-dd)" value={date} onChangeText={setDate} />
+      <DateField label="Date" value={date} onChange={setDate} quick={[0, -1]} />
       <Field label="Note" value={note} onChangeText={setNote} maxLength={300} />
       {error ? <Note bad>{error}</Note> : null}
       {warn ? (<View style={{ gap: 8 }}><Note bad>{warn}</Note><Button label="Yes, transfer" onPress={() => void save(true)} busy={busy} /></View>) : <Button label={editing ? "Save transfer" : "Transfer"} onPress={() => void save()} busy={busy} />}

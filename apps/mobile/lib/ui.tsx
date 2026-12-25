@@ -1,5 +1,4 @@
-import { Children, type ReactNode } from "react";
-import { useState } from "react";
+import { Children, createContext, useContext, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, type Href } from "expo-router";
@@ -19,13 +18,15 @@ export const t = {
 };
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: t.bg },
-  body: { padding: 16, paddingTop: 4, gap: 14 },
+  body: { padding: 16, paddingTop: 4, gap: 12 },
   bone: { backgroundColor: t.chartBar, borderRadius: 8 },
   header: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 8 },
   title: { flex: 1, fontSize: 22, fontWeight: "700", color: t.ink },
   icon: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: radius.lg },
   card: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: radius.xl, padding: 14, gap: 10 },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 60, paddingVertical: 8, borderTopWidth: 1, borderTopColor: t.line },
+  /** A row that is not inside a card is a small card of its own, so no list sits bare on the background. */
+  rowCard: { backgroundColor: t.surface, borderWidth: 1, borderTopWidth: 1, borderColor: t.line, borderRadius: radius.lg, paddingHorizontal: 14, paddingVertical: 10 },
   chip: { paddingHorizontal: 14, minHeight: 40, borderRadius: radius.pill, alignItems: "center", justifyContent: "center", borderWidth: 1 },
   btn: { minHeight: 48, borderRadius: radius.lg, alignItems: "center", justifyContent: "center", paddingHorizontal: 18, flexDirection: "row", gap: 8 },
   input: { minHeight: 48, borderRadius: radius.lg, borderWidth: 1, borderColor: t.line, backgroundColor: t.surface, paddingHorizontal: 14, fontSize: 15, color: t.ink },
@@ -34,11 +35,15 @@ const s = StyleSheet.create({
   fab: { position: "absolute", right: 16, bottom: 84, minHeight: 52, borderRadius: radius.xl, backgroundColor: t.primary, paddingHorizontal: 20, justifyContent: "center" },
 });
 
+/** True for anything drawn inside a Card. */
+export const InCard = createContext(false);
+export const useBareRow = () => (useContext(InCard) ? null : s.rowCard);
+
 export const go = (href: string) => router.push(href as Href);
 export const goBack = (fallback: string) => (router.canGoBack() ? router.back() : router.replace(fallback as Href));
 
-export function Txt({ children, size = 14, weight = "400", tone = t.ink, style }: { children: ReactNode; size?: number; weight?: "400" | "500" | "600" | "700"; tone?: string; style?: object }) {
-  return <Text style={[{ fontSize: size, fontWeight: weight, color: tone }, style]}>{children}</Text>;
+export function Txt({ children, size = 14, weight = "400", tone = t.ink, style, lines }: { children: ReactNode; /** Cut with "…" after this many lines. */ lines?: number; size?: number; weight?: "400" | "500" | "600" | "700"; tone?: string; style?: object }) {
+  return <Text numberOfLines={lines} style={[{ fontSize: size, fontWeight: weight, color: tone }, style]}>{children}</Text>;
 }
 
 export type Tab = "Home" | "Sell" | "Stock" | "Parties" | "More";
@@ -85,7 +90,7 @@ export function ActionBar({ children }: { children: ReactNode }) {
 
 function Header({ title, back, right }: { title: string; back?: string; right?: ReactNode }) {
   return (
-    <View style={s.header}>
+    <View style={[s.header, back ? { paddingLeft: 6, gap: 2 } : null]}>
       {back ? <Pressable accessibilityLabel="Back" style={s.icon} onPress={() => goBack(back)}><Ico n="back" size={24} color={t.ink} /></Pressable> : null}
       <Text style={s.title} numberOfLines={1}>{title}</Text>
       {right}
@@ -99,10 +104,11 @@ export const IconButton = ({ glyph, label, onPress }: { glyph: string; label: st
 );
 export { Ico };
 
-export const Card = ({ children, title, action }: { children: ReactNode; title?: string; action?: { label: string; href: string } }) => (
+export const Card = ({ children, title, sub, action }: { children?: ReactNode; title?: string; /** One line under the title. */ sub?: string; action?: { label: string; href: string } }) => (
   <View style={s.card}>
     {title ? <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}><Txt size={16} weight="700">{title}</Txt>{action ? <Pressable onPress={() => go(action.href)}><Txt size={13} weight="600" tone={t.primary}>{action.label}</Txt></Pressable> : null}</View> : null}
-    {children}
+    {sub ? <Txt size={13} tone={t.muted} style={{ marginTop: -6 }}>{sub}</Txt> : null}
+    <InCard.Provider value={true}>{children}</InCard.Provider>
   </View>
 );
 
@@ -110,10 +116,11 @@ export function Row({ title, sub, right, rightSub, href, onPress, lead, first, o
   title: string; sub?: string; right?: ReactNode; rightSub?: string; href?: string; onPress?: () => void; lead?: ReactNode; first?: boolean;
   /** Long press to start selecting; while `selecting`, a tap calls onPress to toggle and a checkbox shows. */ onLongPress?: () => void; selecting?: boolean; selected?: boolean;
 }) {
+  const bare = useBareRow();
   const press = onPress ?? (href ? () => go(href) : undefined);
   return (
     <Pressable disabled={!press} onPress={press} onLongPress={onLongPress} delayLongPress={350} accessibilityState={selecting ? { selected: !!selected } : undefined}
-      style={[s.row, first ? { borderTopWidth: 0 } : null, selected ? { backgroundColor: t.primaryTint } : null]}>
+      style={[s.row, bare ?? (first ? { borderTopWidth: 0 } : null), selected ? { backgroundColor: t.primaryTint } : null]}>
       {selecting ? <View style={{ width: 24, height: 24, borderRadius: 7, borderWidth: 2, borderColor: selected ? t.primary : t.muted, backgroundColor: selected ? t.primary : "transparent", alignItems: "center", justifyContent: "center" }}>{selected ? <Ico n="check" size={15} color={t.primaryOnColor} stroke={2.4} /> : null}</View> : null}
       {lead}
       <View style={{ flex: 1, gap: 2 }}>
@@ -129,9 +136,9 @@ export function Row({ title, sub, right, rightSub, href, onPress, lead, first, o
   );
 }
 
-export const Badge = ({ label, tone = "muted" }: { label: string; tone?: "muted" | "good" | "warn" }) => (
-  <View style={{ alignSelf: "flex-end", paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: tone === "good" ? t.receive.bg : tone === "warn" ? t.pay.bg : t.primaryTint }}>
-    <Text style={{ fontSize: 12, fontWeight: "600", color: tone === "good" ? t.receive.text : tone === "warn" ? t.pay.text : t.muted }}>{label}</Text>
+export const Badge = ({ label, tone = "muted" }: { label: string; tone?: "muted" | "good" | "warn" | "bad" }) => (
+  <View style={{ alignSelf: "flex-end", paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: tone === "good" ? t.receive.bg : tone === "warn" ? t.pay.bg : tone === "bad" ? "#FDECEC" : t.primaryTint }}>
+    <Text style={{ fontSize: 12, fontWeight: "600", color: tone === "good" ? t.receive.text : tone === "warn" ? t.pay.text : tone === "bad" ? t.alert : t.muted }}>{label}</Text>
   </View>
 );
 
@@ -164,7 +171,7 @@ export function Field({ label, ...props }: { label?: string } & TextInputProps) 
   return (
     <View style={{ gap: 6 }}>
       {label ? <Txt size={13} weight="600" tone={t.muted}>{label}</Txt> : null}
-      <TextInput placeholderTextColor={t.muted} autoCapitalize="none" {...props} style={[s.input, props.style]} />
+      <TextInput accessibilityLabel={label} placeholderTextColor={t.muted} autoCapitalize="none" {...props} style={[s.input, props.style]} />
     </View>
   );
 }
@@ -176,7 +183,7 @@ export function PasswordField({ label = "Password", ...props }: { label?: string
     <View style={{ gap: 6 }}>
       <Txt size={13} weight="600" tone={t.muted}>{label}</Txt>
       <View>
-        <TextInput placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} {...props} secureTextEntry={!show} style={[s.input, { paddingRight: 70 }, props.style]} />
+        <TextInput accessibilityLabel={label} placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} {...props} secureTextEntry={!show} style={[s.input, { paddingRight: 70 }, props.style]} />
         <Pressable accessibilityRole="button" accessibilityLabel={show ? "Hide password" : "Show password"} onPress={() => setShow(!show)} style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 66, alignItems: "center", justifyContent: "center" }}>
           <Txt size={13} weight="700" tone={t.primary}>{show ? "Hide" : "Show"}</Txt>
         </Pressable>
@@ -209,7 +216,7 @@ export const Skeleton = ({ rows = 4 }: { rows?: number }) => (
 export const Note = ({ children, bad }: { children: ReactNode; bad?: boolean }) => <Txt size={13} tone={bad ? t.alert : t.muted}>{children}</Txt>;
 
 /** Spinner, error (with sign-in-again on 401) or the loaded content. */
-export function Async<T>({ load, children }: { load: Loaded<T>; children: (data: T) => ReactNode }) {
+export function Async<T>({ load, children }: { load: Loaded<T>; children: (data: NonNullable<T>) => ReactNode }) {
   if (load.loading && !load.data) return <Skeleton />;
   if (load.error) {
     const expired = load.error instanceof ApiError && load.error.status === 401;
@@ -220,7 +227,7 @@ export function Async<T>({ load, children }: { load: Loaded<T>; children: (data:
       </View>
     );
   }
-  return load.data === null ? null : <>{children(load.data)}</>;
+  return load.data == null ? null : <>{children(load.data)}</>;
 }
 
 /** Small grey heading above a group of rows or fields. */

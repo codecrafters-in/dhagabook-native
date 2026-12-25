@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { computeTotals, type SalesItem, type Totals } from "@dhagabook/shared";
+import { computeTotals, type SalesItem, type ShipTo, type Totals } from "@dhagabook/shared";
 
 export interface CartLine {
   variantId: string; label: string; qty: number; rate: number; taxPct: number;
@@ -21,13 +21,14 @@ export interface Cart {
   /** Freight, packing and other charges, taxed like a service (amount typed as text). */ charges: CartCharge[];
   tcsPct: string; supplyType: string; /** Reverse charge on a purchase. */ rcm: boolean;
   /** Set when this screen continues a saved draft or edits a quote or order. */ draftId: string; editId: string;
+  /** Where the goods go; null = the usual address of the customer. */ shipTo: ShipTo | null;
 }
 export interface CartCharge { label: string; amount: string; taxPct: number }
 
 const blank = (kind: CartKind): Cart => ({
   kind, party: null, lines: [], vendorBillNo: "", validTill: "", note: "", retail: false, date: "", termsDays: "0", dueDate: "", place: "",
   agentId: "", agentName: "", agentPct: null, transporterId: "", transporterName: "", lrNo: "", vehicleNo: "", bales: "", freightTerms: "",
-  billDiscMode: "pct", billDisc: "", recv: "", recvMode: "cash", godownId: "", charges: [], tcsPct: "", supplyType: "regular", rcm: false, draftId: "", editId: "",
+  billDiscMode: "pct", billDisc: "", recv: "", recvMode: "cash", godownId: "", charges: [], tcsPct: "", supplyType: "regular", rcm: false, draftId: "", editId: "", shipTo: null,
 });
 let cart: Cart = blank("invoice");
 const listeners = new Set<() => void>();
@@ -37,7 +38,7 @@ export const getCart = (): Cart => cart;
 export const useCart = (): Cart => useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => cart);
 /** Change any of the header fields in one go. */
 export const patchCart = (p: Partial<Cart>) => set({ ...cart, ...p });
-export const setParty = (party: Cart["party"]) => set({ ...cart, party, ...(party ? {} : { agentId: "", agentName: "", agentPct: null, place: "" }) });
+export const setParty = (party: Cart["party"]) => set({ ...cart, party, ...(party?.id === cart.party?.id ? {} : { shipTo: null }), ...(party ? {} : { agentId: "", agentName: "", agentPct: null, place: "" }) });
 
 type ItemLike = Pick<SalesItem, "variantId" | "label" | "taxPct"> & Partial<Omit<SalesItem, "variantId" | "label" | "taxPct">>;
 const lineOf = (i: ItemLike, qty: number, rate: number): CartLine => ({

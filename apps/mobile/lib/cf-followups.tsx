@@ -8,7 +8,7 @@ import { dayOf, inTaskTab, levelOf, mergeAgeing, oldestLabel, overdueOf, reminde
 import { addDays } from "./forms";
 import { rupees, shortDate, todayIso } from "./format";
 import { ConfirmSheet } from "./sheets";
-import { SheetFrame } from "./ui-forms";
+import { DateField, SheetFrame } from "./ui-forms";
 import { Actions, Async, Badge, Button, Card, Chips, Empty, Field, Note, Row, Txt, go, t } from "./ui";
 
 const open = (url: string) => { void Linking.openURL(url); };
@@ -98,7 +98,7 @@ function CallLog({ row, onClose, onSave }: { row: { name: string; over: number }
     <SheetFrame visible={!!row} title={`Call with ${row?.name ?? ""}`} onClose={onClose}>
       <Txt tone={t.muted}>{rupees(row?.over ?? 0)} is overdue. Write what they said and the date they promised to pay.</Txt>
       <Field label="What they said" value={note} onChangeText={setNote} placeholder="Will pay after the market opens" maxLength={200} />
-      <Field label="Promised to pay on (yyyy-mm-dd)" value={promise} onChangeText={setPromise} placeholder="optional" />
+      <DateField label="Promised to pay on (optional)" value={promise} onChange={setPromise} quick={[1, 3, 7, 15]} optional />
       <Chips<string> value="" onChange={(v) => setPromise(addDays(todayIso(), Number(v)))} items={[{ value: "1", label: "Tomorrow" }, { value: "3", label: "+3 days" }, { value: "7", label: "+7 days" }]} />
       {error ? <Note bad>{error}</Note> : null}
       <Button label="Save call" busy={busy} onPress={() => {
