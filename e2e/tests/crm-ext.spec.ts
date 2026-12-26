@@ -11,7 +11,7 @@ test("leads and follow-ups", async ({ page }) => {
   await expect(page.getByRole("cell", { name: "New", exact: true })).toBeVisible();
   await clean(page);
 
-  const soon = new Date(); soon.setHours(23, 0, 0, 0);
+  const soon = new Date(`${new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}T23:59:00+05:30`); // late today in India, whatever clock the computer runs on
   let patch = "";
   const promise = new Date(soon.getTime() + 2 * 86400_000);
   await page.route("**/teams/t1/followups", (r) => r.fulfill({ json: [{ id: "f2", partyName: "Mehta Fabrics", leadId: null, dueAt: promise.toISOString(), about: "Promised to pay, ₹30,000 overdue", ownerName: "", kind: "reminder", done: false }, { id: "f1", partyName: "Mehta Fabrics", leadId: null, dueAt: soon.toISOString(), about: "Cheque of ₹42,000 due tomorrow", ownerName: "You", kind: "call", done: false }] }));
