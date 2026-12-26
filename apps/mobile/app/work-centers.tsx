@@ -1,3 +1,4 @@
+import { ArchiveFold } from "../lib/archive-list";
 import { useState } from "react";
 import { View } from "react-native";
 import type { EmployeeRow, WorkCenterRow } from "@dhagabook/shared";
@@ -32,6 +33,7 @@ export default function WorkCenters() {
           {add ? <Button label="New work center" onPress={() => setForm("new")} /> : null}
         </>
       )}</Async>
+      <ArchiveFold kinds="section" onChange={load.reload} />
       <ActionSheet visible={!!pick} title={pick?.name} onClose={() => setPick(null)} actions={pick ? [...(a.can("hr", "edit") ? [{ label: "People and PINs", onPress: () => setPeople(pick) }] : []), ...(edit ? [{ label: "Rename", onPress: () => setForm(pick) }, { label: "Delete", danger: true, onPress: () => setGone(pick) }] : [])] : []} />
       <ConfirmSheet visible={!!gone} onClose={() => setGone(null)} title={`Delete ${gone?.name ?? ""}?`} message={toArchive()} confirmLabel="Delete" onConfirm={async () => { await api.patch(`/work-centers/${gone!.id}`, { archived: true }); load.reload(); }} />
       {form ? <Center row={form === "new" ? undefined : form} onClose={() => setForm(null)} onSaved={() => { setForm(null); load.reload(); }} /> : null}

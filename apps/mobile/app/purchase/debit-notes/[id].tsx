@@ -1,3 +1,4 @@
+import { usePaper } from "../../../lib/archive-list";
 import { useState } from "react";
 import { Linking, Share, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
@@ -25,16 +26,19 @@ export default function DebitNote() {
     } catch (x) { setBlocked(friendlyError(x)); }
   }
   const d0 = load.data;
+  const paper = usePaper("debit_note", "purchase", d0, load.reload);
   return (
     <Screen title={d0?.number || "Purchase return"} back="/purchase/debit-notes" refresh={load}
-      right={d0 && d0.status !== "cancelled" ? <IconButton glyph="more" label="More actions" onPress={() => setMenu(true)} /> : undefined}>
+      right={d0 ? <IconButton glyph="more" label="More actions" onPress={() => setMenu(true)} /> : undefined}>
       <ActionSheet visible={menu} onClose={() => setMenu(false)} title={d0?.number} actions={[
         { label: "Print", onPress: () => void Linking.openURL(`${process.env.EXPO_PUBLIC_WEB_URL ?? "https://dhagabook-web.vercel.app"}/app/debit-notes/${id}/print`) },
-        { label: "Cancel purchase return", danger: true, onPress: () => void startCancel() },
+        ...paper.actions,
+        ...(d0?.status !== "cancelled" ? [{ label: "Cancel purchase return", danger: true, onPress: () => void startCancel() }] : []),
       ]} />
       <ConfirmSheet visible={cancel} onClose={() => setCancel(false)} title={`Cancel purchase return ${d0?.number ?? ""}?`} message="Returned stock comes back and the amount is added back to what you owe." confirmLabel="Cancel purchase return"
         reason={{ label: "Why are you cancelling?", required: true }} onConfirm={async (reason) => { await api.post(`/sales/docs/${id}/cancel`, { reason }); load.reload(); }} />
       <InfoSheet visible={!!blocked} title="Cannot cancel yet" message={blocked} onClose={() => setBlocked("")} />
+      {paper.note}
       <Async load={load}>{(d) => (
         <>
           <Card>

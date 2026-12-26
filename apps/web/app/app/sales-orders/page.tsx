@@ -1,4 +1,5 @@
 "use client";
+import { putAway } from "../../components/archive-list";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { SalesDocItem } from "@dhagabook/shared";
@@ -43,7 +44,7 @@ export default function SalesOrders() {
         return <RowMenu items={[{ label: "View order", href: `/app/sales-orders/${d.id}` }, s.can("sales", "create") && { label: "Duplicate", href: `/app/sales-orders/new?from=${d.id}` }, live && s.can("sales", "edit") && { label: "Edit", href: `/app/sales-orders/new?edit=${d.id}` },
           live && d.fulfil === "to_pack" && s.can("sales", "edit") && { label: "Mark ready to ship", onClick: () => void sales.fulfil(s.team.id, d.id, "ready").then(bump, fail) },
           live && d.fulfil === "ready" && s.can("sales", "edit") && { label: "Back to pack", onClick: () => void sales.fulfil(s.team.id, d.id, "to_pack").then(bump, fail) },
-          live && s.can("sales", "create") && { label: "Bill and deliver", onClick: () => invoiceNow(d) }, live && s.can("sales", "create") && { label: "Open order", href: `/app/sales-orders/${d.id}` }, "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Delete order", danger: true, onClick: () => setCancel(d) }]} />;
+          live && s.can("sales", "create") && { label: "Bill and deliver", onClick: () => invoiceNow(d) }, live && s.can("sales", "create") && { label: "Open order", href: `/app/sales-orders/${d.id}` }, s.can("sales", "delete") && { label: "Archive", onClick: () => putAway(s.team.id, "order", d.id, bump) }, "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Delete order", danger: true, onClick: () => setCancel(d) }]} />;
       }} />
       {cancel && <CancelDialog doc={cancel} label="order" onClose={() => setCancel(null)} onDone={bump} />}
     </>

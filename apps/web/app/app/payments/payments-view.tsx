@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveRows, putAway, useArchive } from "../../components/archive-list";
 import { useSort } from "../../components/use-sort";
 import { usePager } from "../../components/pager";
 import Link from "next/link";
@@ -105,7 +106,7 @@ export function PaymentsView({ openNew, presetParty }: { openNew?: "receipt" | "
     const c = (ac.current = new AbortController());
     const r = range(period);
     try {
-      const p = await payments.list(s.team.id, { kind: tab === "cheques" ? "" : tab, cheques: tab === "cheques", mode, partyId, q: dq, from: period === "all" ? "" : r.from, to: period === "all" ? "" : r.to, cursor }, c.signal);
+      const p = await payments.list(s.team.id, { kind: tab === "cheques" ? "" : tab, cheques: tab === "cheques", archived: "0", mode, partyId, q: dq, from: period === "all" ? "" : r.from, to: period === "all" ? "" : r.to, cursor }, c.signal);
       setRows((cur) => (cursor && cur ? [...cur, ...p.items] : p.items)); setNext(p.nextCursor); setError(undefined);
     } catch (e) { if (!c.signal.aborted) setError(e instanceof ApiError ? e.message : "Could not load payments."); }
   }, [s.team.id, tab, mode, partyId, dq, period]);
@@ -122,6 +123,7 @@ export function PaymentsView({ openNew, presetParty }: { openNew?: "receipt" | "
   const exportCsv = () => downloadCsv("payments.csv", [[first, "Date", "Party", "Mode", "Reference", "Against", "Amount", "Status"], ...(rows ?? []).filter((r) => !sel.size || sel.has(r.id)).map((r) => [r.number, r.date, r.partyName, MODE_LABEL[r.mode] ?? r.mode, r.reference, r.against, r.amount, r.status === "cancelled" ? "Cancelled" : "Confirmed"])]);
   const chequeTone = (st: string | null, status: string) => (status === "cancelled" ? "red" : st === "cleared" ? "green" : "yellow") as "red" | "green" | "yellow";
   const cols = head.length;
+  const arc = useArchive(tab === "receipt" ? "receipt" : tab === "payment" ? "payout" : "receipt,payout", () => load());
   return (
     <>
       <PageHead title="Payments" sub="Money received from customers and paid to suppliers"
@@ -133,13 +135,14 @@ export function PaymentsView({ openNew, presetParty }: { openNew?: "receipt" | "
         <Kpi tone="yellow" label="Cheques pending" value={sum ? rs(sum.chequesPending) : "…"} note={sum ? `${sum.chequesPendingCount} cheque${sum.chequesPendingCount === 1 ? "" : "s"}` : ""} />
       </div>
       <TabsBar items={[{ id: "receipt", label: "Received" }, { id: "payment", label: "Paid" }, { id: "cheques", label: "Cheques" }]} value={tab} onChange={(v) => setTab(v as typeof tab)} />
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: `Search ${first.toLowerCase()}s`, label: `Search ${first.toLowerCase()}` }} active={[period !== "month", !!mode, !!partyId].filter(Boolean).length} onClear={() => { setPeriod("month"); setMode(""); setPartyId(""); }}
+      <ListToolbar archive={arc} search={{ value: q, onChange: setQ, placeholder: `Search ${first.toLowerCase()}s`, label: `Search ${first.toLowerCase()}` }} active={[period !== "month", !!mode, !!partyId].filter(Boolean).length} onClear={() => { setPeriod("month"); setMode(""); setPartyId(""); }}
         filters={<>
           <Drop label="Period" value={period} options={PERIODS} onChange={setPeriod} />
           <Drop label="All modes" value={mode} options={[{ id: "", label: "All modes" }, ...MODES]} onChange={setMode} active={!!mode} />
           <Drop label="All parties" value={partyId} options={[{ id: "", label: "All parties" }, ...people.map(([id, n]) => ({ id, label: n }))]} onChange={setPartyId} active={!!partyId} />
         </>} />
       {error && <p className="err" role="alert">{error}</p>}
+      {arc.on ? <ArchiveRows a={arc} q={q} /> : <>
       <Tbl cards sort={srt.sort} onSort={srt.onSort} compact={{ t: "Party", a: "Amount", s: first, d: "Date", p: tab === "cheques" ? "Status" : "Mode" }} min={760} head={head}>
         {!rows ? <SkelRows cols={cols} /> : rows.length === 0 ? <tr><td colSpan={cols}><Empty icon="wallet" add={{ label: tab === "payment" ? "Pay a supplier" : "Receive money", onClick: () => setModal(tab === "payment" ? "payment" : "receipt"), hidden: tab === "cheques" || !!(q || mode || partyId) || !create }}>{q || mode || partyId ? "Nothing matches these filters." : tab === "cheques" ? "No cheques." : "No payments here yet."}</Empty></td></tr> : srt.rows.map((r) => (
           <tr key={r.id} style={r.status === "cancelled" ? { opacity: 0.6 } : undefined} {...open(`/app/payments/${r.id}`)}>
@@ -147,11 +150,12 @@ export function PaymentsView({ openNew, presetParty }: { openNew?: "receipt" | "
             <td className="b"><Link href={`/app/payments/${r.id}`}>{r.number}</Link>{r.status === "cancelled" && tab !== "cheques" && <> <Chip tone="red">Cancelled</Chip></>}{r.book === "ch" && <> <Chip tone="purple">CH</Chip></>}</td><td>{dmy(r.date)}</td><td><Link href={`/app/parties/${r.partyId}`}>{r.partyName}</Link></td><td>{MODE_LABEL[r.mode] ?? r.mode}</td><td>{r.againstDocs?.length ? <>{r.againstDocs.map((d, i) => <span key={d.id}>{i > 0 && ", "}<Link href={`/app/invoices/${d.id}`}>{d.ref}</Link></span>)}{r.against.endsWith("+ Advance") ? " + Advance" : ""}</> : r.against || "Advance"}</td>
             {tab === "cheques" && <td><Chip tone={chequeTone(r.chequeStatus, r.status)}>{r.status === "cancelled" ? "Bounced" : r.chequeStatus === "cleared" ? "Cleared" : "Pending"}</Chip></td>}
             <td className="r" style={r.status === "cancelled" ? { textDecoration: "line-through" } : undefined}>{rs(r.amount)}</td>
-            <td className="act"><RowMenu items={[{ label: "View", href: `/app/payments/${r.id}` }, ...(r.status === "confirmed" && edit && r.chequeStatus === null ? [{ label: "Edit details", href: `/app/payments/${r.id}?edit=1` }] : []), { label: "Print", href: `/app/payments/${r.id}?print=1` }, { label: "Share on WhatsApp", href: `/app/payments/${r.id}?share=1` }, ...(r.status === "confirmed" && s.can("payments", "delete") ? [{ label: r.kind === "receipt" ? "Cancel receipt" : "Cancel payment", danger: true, href: `/app/payments/${r.id}?cancel=1` }] : []), ...(r.chequeStatus === "pending" && edit ? [{ label: "Mark cheque cleared", onClick: () => void payments.cheque(s.team.id, r.id, "cleared").then(() => { void load(); loadSum(); }, (e) => setError(e instanceof ApiError ? e.message : "Could not update.")) }, { label: "Mark cheque bounced", danger: true, onClick: () => void payments.cheque(s.team.id, r.id, "bounced").then(() => { void load(); loadSum(); }, (e) => setError(e instanceof ApiError ? e.message : "Could not update.")) }] : [])]} /></td>
+            <td className="act"><RowMenu items={[{ label: "View", href: `/app/payments/${r.id}` }, ...(r.status === "confirmed" && edit && r.chequeStatus === null ? [{ label: "Edit details", href: `/app/payments/${r.id}?edit=1` }] : []), { label: "Print", href: `/app/payments/${r.id}?print=1` }, { label: "Share on WhatsApp", href: `/app/payments/${r.id}?share=1` }, ...(s.can("payments", "delete") ? [{ label: "Archive", onClick: () => putAway(s.team.id, r.kind === "receipt" ? "receipt" : "payout", r.id, () => load()) }] : []), ...(r.status === "confirmed" && s.can("payments", "delete") ? [{ label: r.kind === "receipt" ? "Cancel receipt" : "Cancel payment", danger: true, href: `/app/payments/${r.id}?cancel=1` }] : []), ...(r.chequeStatus === "pending" && edit ? [{ label: "Mark cheque cleared", onClick: () => void payments.cheque(s.team.id, r.id, "cleared").then(() => { void load(); loadSum(); }, (e) => setError(e instanceof ApiError ? e.message : "Could not update.")) }, { label: "Mark cheque bounced", danger: true, onClick: () => void payments.cheque(s.team.id, r.id, "bounced").then(() => { void load(); loadSum(); }, (e) => setError(e instanceof ApiError ? e.message : "Could not update.")) }] : [])]} /></td>
           </tr>
         ))}
       </Tbl>
       {pg.node}
+      </>}
       {modal && <PaymentModal kind={modal} presetParty={presetParty} onClose={() => setModal(null)} onDone={() => { setModal(null); void load(); loadSum(); }} onRefresh={() => { void load(); loadSum(); }} />}
     </>
   );

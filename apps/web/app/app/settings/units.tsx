@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveFold } from "../../components/archive-list";
 import { useEffect, useState } from "react";
 import { ApiError, stock } from "../../lib/api";
 import { useSession } from "../session";
@@ -41,6 +42,7 @@ export function Units() {
         </Tbl>
         {m.items?.length === 0 && <p className="empty">No units yet.</p>}
       </Card>
+      <ArchiveFold kinds="unit" reload={m.load} />
       {open && (
         <Modal title="Add unit" onClose={close} footer={<><Btn kind="secondary" onClick={close}>Cancel</Btn><Btn disabled={!f.name.trim() || !f.code.trim()} onClick={() => void m.add({ name: f.name, code: f.code, usedFor: f.usedFor, convertsTo: f.convertsTo }).then((ok) => ok && close())}>Save</Btn></>}>
           <div className="set-mb">

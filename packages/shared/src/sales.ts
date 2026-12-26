@@ -129,6 +129,7 @@ export interface SalesDocItem {
 export interface SalesDocPage { items: SalesDocItem[]; nextCursor: string | null; /** Rows on all pages; only when asked by page number. */ found?: number }
 export const SUPPLY_TYPES: Record<string, string> = { regular: "Regular sale", sez_with_tax: "SEZ, with tax", sez_without_tax: "SEZ, without tax", export_with_tax: "Export, with tax", export_without_tax: "Export, without tax (under bond)", deemed_export: "Deemed export" };
 export interface SalesDoc extends SalesDocItem, Totals {
+  /** Taken out of the lists; it still counts. */ archived?: boolean;
   /** Free-text charges on the bill (freight, packing), and the TCS rate that produced the TCS in the totals. */
   charges: Charge[]; tcsPct: number; bundles?: DocBundle[];
   taxWarning: string | null; placeOfSupply: string | null; chPercent: number | null; parentId: string | null; cancelReason: string; lines: SalesLine[];
@@ -155,7 +156,7 @@ export const ChallanSchema = z.object({
   lines: z.array(z.object({ variantId: uuid, qty: z.number().positive().max(99999999), pieces: z.string().trim().max(200).default("") })).min(1).max(200),
 });
 export type ChallanInput = z.infer<typeof ChallanSchema>;
-export interface ChallanRow { id: string; number: string; date: string; partyId: string; partyName: string; docId: string | null; docNumber: string | null; status: "open" | "cancelled"; qty: number; transporterName: string | null; lrNo: string }
+export interface ChallanRow { archived?: boolean; id: string; number: string; date: string; partyId: string; partyName: string; docId: string | null; docNumber: string | null; status: "open" | "cancelled"; qty: number; transporterName: string | null; lrNo: string }
 /** What an order or invoice already has on challans: the open challans for its goods, and the quantity still left to send per line id. */
 export interface ChallanCover { rows: ChallanRow[]; left: Record<string, number> }
 export interface ChallanDoc extends ChallanRow { transporterId: string | null; vehicleNo: string; reason: string; note: string; partyAddress: string; partyDelivery?: string; shipTo?: ShipTo | null; partyGstin: string; lines: { id: string; variantId: string; label: string; unit: string; qty: number; pieces: string }[] }

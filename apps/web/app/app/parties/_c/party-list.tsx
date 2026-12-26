@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveRows, useArchive } from "../../../components/archive-list";
 import { toArchive } from "../../../lib/archive-words";
 import { useSort } from "../../../components/use-sort";
 import { usePager } from "../../../components/pager";
@@ -73,6 +74,7 @@ export function PartyList({ kind }: { kind: PartyKind }) {
     setBulkMsg(`${agentPick ? "Agent assigned to" : "Agent removed from"} ${ok} customer${ok === 1 ? "" : "s"}${ok < pick.length ? `, ${pick.length - ok} could not be changed` : ""}.`);
     setBulkBusy(false); setAssign(false); setSel([]); void run();
   }
+  const arc = useArchive(`party:${kind}`, () => { void run(); parties.kindSummary(s.team.id, kind).then(setSum, () => undefined); });
   return (
     <>
       <PageHead title={c.title} sub={c.sub}
@@ -84,12 +86,13 @@ export function PartyList({ kind }: { kind: PartyKind }) {
         {kind === "vendor" && <><Kpi tone="blue" label="You owe" value={rupee(sum.owed)} note={`${sum.owedParties} suppliers${sum.archivedOwedParties ? `, ${sum.archivedOwedParties} in the Archive (${rupee(sum.archivedOwed ?? 0)})` : ""}`} /><Kpi tone="orange" label="Due this week" value={rupee(sum.dueWeek)} note={`${sum.dueWeekBills} ${sum.dueWeekBills === 1 ? "bill" : "bills"}`} /></>}
         {kind === "agent" && <Kpi tone="orange" label="Commission due" value={rupee(sum.commissionDue)} note={`${sum.commissionAgents} agents`} />}
       </div>}
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search name, phone or GSTIN" }} active={[city, agent, bal].filter(Boolean).length} onClear={() => { setCity(""); setAgent(""); setBal(""); }}
+      <ListToolbar archive={arc} search={{ value: q, onChange: setQ, placeholder: "Search name, phone or GSTIN" }} active={[city, agent, bal].filter(Boolean).length} onClear={() => { setCity(""); setAgent(""); setBal(""); }}
         filters={<>
           <MultiFilter label="All cities" sep="|" value={city || "all"} options={(sum?.cities ?? []).map((x) => ({ id: x, label: x }))} onChange={(v) => setCity(v === "all" ? "" : v)} />
           {kind === "customer" && <MultiFilter label="All agents" value={agent || "all"} options={[{ id: "none", label: "Direct (no agent)" }, ...agents.map((a) => ({ id: a.id, label: a.name }))]} onChange={(v) => setAgent(v === "all" ? "" : v)} />}
           {show && <FilterMenu label="Has balance" value={bal || "any"} options={[{ id: "any", label: "Has balance" }, { id: "1", label: "Has balance only" }]} onChange={(v) => setBal(v === "1" ? "1" : "")} />}
         </>} />
+      {arc.on ? <ArchiveRows a={arc} q={q} /> : <>
       {bulkMsg && <p className="ok" role="status">{bulkMsg}</p>}
       {pick.length > 0 && <div className="selbar sel-sticky" role="status" aria-label="Selected rows">
         <span><b>{pick.length}</b> selected</span>
@@ -112,6 +115,7 @@ export function PartyList({ kind }: { kind: PartyKind }) {
           ))}
         </Tbl>
       )}
+      </>}
       {assign && <Modal title={`Assign an agent to ${pick.length} customer${pick.length === 1 ? "" : "s"}`} onClose={() => setAssign(false)} footer={<><Btn kind="secondary" onClick={() => setAssign(false)}>Cancel</Btn><Btn busy={bulkBusy} onClick={() => void assignPicked()}>Save</Btn></>}>
         <Sel label="Agent" value={agentPick} onChange={(e) => setAgentPick(e.target.value)}><option value="">No agent (direct)</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
       </Modal>}
@@ -128,7 +132,7 @@ export function PartyList({ kind }: { kind: PartyKind }) {
       })()}
       {drop && <DeleteParty tid={s.team.id} id={drop.id} name={drop.name} onClose={() => setDrop(null)} onDone={() => { setDrop(null); void run(); }} />}
       {bulk && <BulkDelete title={`Delete ${pick.length} ${pick.length === 1 ? c.one : c.title.toLowerCase()}?`} noun={c.one} items={pick.map((p) => ({ id: p.id, name: p.name }))} remove={(id) => parties.remove(s.team.id, id)} hint={toArchive("Bills and balances stay in your books.", pick.length > 1)} onClose={() => setBulk(false)} onDone={() => { setSel([]); void run(); }} />}
-      {pg.node}
+      {!arc.on && pg.node}
     </>
   );
 }

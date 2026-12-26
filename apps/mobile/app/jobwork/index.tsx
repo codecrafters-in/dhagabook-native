@@ -25,7 +25,7 @@ export default function JobWork() {
   const names = (xs: string[]) => [...new Set(xs)].sort().map((p) => ({ value: p, label: p }));
   const active = [party, work].filter(Boolean).length;
   return (
-    <ListScreen title="Job work" add={{ label: "Send for job work", href: "/jobwork/new" }} load={list} pages={pages} noun={NOUN}
+    <ListScreen archive="job_work" title="Job work" add={{ label: "Send for job work", href: "/jobwork/new" }} load={list} pages={pages} noun={NOUN}
       search={{ value: q, onChange: setQ, placeholder: "Search job or party", onFilters: () => setSheet(true), active }}
       chips={{ value: tab, onChange: setTab, items: [{ value: "with", label: "With party" }, { value: "late", label: `Overdue${late ? ` (${late})` : ""}` }, { value: "received", label: "Received" }, { value: "all", label: "All" }] }}
       tags={[...(party ? [{ label: party, clear: () => setParty("") }] : []), ...(work ? [{ label: work, clear: () => setWork("") }] : [])]}

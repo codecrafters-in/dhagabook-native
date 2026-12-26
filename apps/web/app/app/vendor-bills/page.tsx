@@ -1,4 +1,5 @@
 "use client";
+import { putAway } from "../../components/archive-list";
 import { toArchive } from "../../lib/archive-words";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -53,7 +54,7 @@ export default function VendorBills() {
       <DocList cfg={cfg} renderMenu={(d) => d.status === "draft"
         ? <RowMenu items={[{ label: "Edit", href: `/app/vendor-bills/new?draft=${d.id}` }, "-", s.can("purchase", "delete") && { label: "Delete draft", danger: true, onClick: () => { if (window.confirm(`Delete this draft? ${toArchive()}`)) void sales.drafts.remove(s.team.id, "bill", d.id).then(() => setTick((t) => t + 1)); } }]} />
         : <RowMenu items={[{ label: "View bill", href: `/app/vendor-bills/${d.id}` }, d.status === "confirmed" && s.can("purchase", "edit") && { label: "Edit", href: `/app/vendor-bills/new?edit=${d.id}` }, { label: "Print", href: `/app/vendor-bills/${d.id}/print` }, { label: "Download PDF", href: `/app/vendor-bills/${d.id}?share=1` }, s.can("purchase", "create") && { label: "Duplicate", href: `/app/vendor-bills/new?from=${d.id}` }, s.can("payments", "create") && { label: "Pay supplier", onClick: () => void sales.getBill(s.team.id, d.id).then(setPayBill, () => undefined) }, s.can("sales", "create") && s.can("purchase", "create") && { label: "Make purchase return", href: `/app/debit-notes/new?bill=${d.id}` },
-          "-", d.status !== "cancelled" && s.can("purchase", "delete") && { label: "Cancel bill", danger: true, onClick: () => setCancel(d) }]} />} />
+          s.can("purchase", "delete") && { label: "Archive", onClick: () => putAway(s.team.id, "bill", d.id, () => setTick((t) => t + 1)) }, "-", d.status !== "cancelled" && s.can("purchase", "delete") && { label: "Cancel bill", danger: true, onClick: () => setCancel(d) }]} />} />
       {payBill && <QuickPay d={payBill} onClose={() => setPayBill(null)} onDone={() => { setPayBill(null); setTick((t) => t + 1); }} />}
       {cancel && <CancelDialog doc={cancel} label="bill" onClose={() => setCancel(null)} onDone={() => setTick((t) => t + 1)} />}
     </>

@@ -24,12 +24,12 @@ export default function PurchaseOrders() {
   const [to, setTo] = useState("");
   const [sheet, setSheet] = useState(false);
   const dq = useDebounced(q);
-  const list = usePages((page) => api.get<PurchaseOrderPage>("/purchase/orders", { q: dq, from, to, status: f === "all" ? undefined : f, page, limit: PAGE, sort }), [f, dq, from, to, sort]);
+  const list = usePages((page) => api.get<PurchaseOrderPage>("/purchase/orders", { archived: "0", q: dq, from, to, status: f === "all" ? undefined : f, page, limit: PAGE, sort }), [f, dq, from, to, sort]);
   const dates = { from, to, setFrom, setTo }, active = from || to ? 1 : 0;
   // A fully received order shows Received even before the status catches up.
   const shown = (o: PurchaseOrderItem) => ((o.status === "sent" || o.status === "part_received") && o.qty > 0 ? (o.receivedQty >= o.qty ? "received" : o.receivedQty > 0 ? "part_received" : o.status) : o.status);
   return (
-    <ListScreen title="Purchase" add={{ label: "New purchase order", href: "/purchase/order-new" }} load={list} pages={list.pages} noun={NOUN} tabs={<BuyTabs current="po" />}
+    <ListScreen archive="po,purchase_order" title="Purchase" add={{ label: "New purchase order", href: "/purchase/order-new" }} load={list} pages={list.pages} noun={NOUN} tabs={<BuyTabs current="po" />}
       search={{ value: q, onChange: setQ, placeholder: "Search order or supplier", onFilters: () => setSheet(true), active }}
       chips={{ value: f, onChange: setF, items: [{ value: "all", label: "All" }, { value: "draft", label: "Draft" }, { value: "sent", label: "Placed" }, { value: "part_received", label: "Part received" }, { value: "received", label: "Received" }, { value: "cancelled", label: "Cancelled" }] }}
       sort={{ value: sort, onChange: setSort, items: SORTS }} tags={dateTags(dates)}

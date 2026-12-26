@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveRows, putAway, useArchive } from "../../components/archive-list";
 import { usePager } from "../../components/pager";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -31,7 +32,7 @@ export default function PurchaseOrders() {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const load = useCallback((cursor?: string) => {
     const r = periodRange(period);
-    return purchaseOrders.list(s.team.id, { status: tab === "all" ? undefined : tab, q: dq.trim(), partyId: vendor === "all" ? undefined : vendor, ...r, cursor }).then(
+    return purchaseOrders.list(s.team.id, { archived: "0", status: tab === "all" ? undefined : tab, q: dq.trim(), partyId: vendor === "all" ? undefined : vendor, ...r, cursor }).then(
       (p) => { setItems((c) => (cursor && c ? [...c, ...p.items] : p.items)); setNext(p.nextCursor); setError(undefined); },
       (e) => setError(e instanceof ApiError ? e.message : "Could not load the orders."));
   }, [s.team.id, tab, dq, period, vendor]);
@@ -48,18 +49,20 @@ export default function PurchaseOrders() {
   const [bulk, setBulk] = useState(false);
   const pickedPo = rows.filter((r) => sel.has(r.id) && r.status !== "cancelled");
 
+  const arc = useArchive("po,purchase_order", () => load());
   return (
     <>
       <BuyTabs current="po" />
       <PageHead title="Purchase orders" sub="Orders placed with suppliers" primary={{ label: "New order", href: "/app/purchase-orders/new", hidden: !s.can("purchase", "create") }} more={exportItems(rows.length ? exportCsv : undefined)} />
       <TabsBar items={TABS} value={tab} onChange={setTab} />
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search order or supplier" }} active={0}
+      <ListToolbar archive={arc} search={{ value: q, onChange: setQ, placeholder: "Search order or supplier" }} active={0}
         filters={<>
           <FilterMenu label="Period" value={period} options={PERIODS} onChange={(v) => setPeriod(v as Period)} />
           <MultiFilter label="All suppliers" value={vendor} options={vendors.map((v) => ({ id: v.id, label: v.name }))} onChange={setVendor} />
         </>} />
                 {canDel && pickedPo.length > 0 && <Btn kind="secondary" onClick={() => setBulk(true)}>Cancel {pickedPo.length} selected</Btn>}
       {error && <p className="err" role="alert">{error}</p>}
+      {arc.on ? <ArchiveRows a={arc} q={q} /> : <>
       <Tbl cards compact={{ t: "Supplier", a: "Amount", s: "Order", d: "Date", p: "Status" }} min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Order" }, { label: "Date" }, { label: "Supplier" }, { label: "Expected" }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
         {items === null && !error ? <SkelRows cols={9} />
           : rows.length === 0 ? <tr><td colSpan={9}><Empty icon="cart" add={{ label: "Order from a supplier", href: "/app/purchase-orders/new", hidden: !!q || vendor !== "all" || !s.can("purchase", "create") }}>{q || vendor !== "all" ? "Nothing matches these filters." : "No purchase orders here yet."}</Empty></td></tr>
@@ -69,10 +72,11 @@ export default function PurchaseOrders() {
               <td><Link className="num" href={`/app/purchase-orders/${r.id}`}>{r.number}</Link></td>
               <td>{fmtDay(r.date)}</td><td><Link href={`/app/parties/${r.partyId}`}>{r.partyName}</Link></td><td>{lateDays(r) > 0 ? <span style={{ color: "#C0392B", fontWeight: 600 }}>{fmtDay(r.expectedDate)} · Late {lateDays(r)}d</span> : fmtDay(r.expectedDate) || "–"}</td>
               <td className="r">{r.qty.toLocaleString("en-IN")}</td><td className="r">{rupee(r.total)}</td><td><StatusChip status={r.status} /></td>
-              <RowMenu items={[{ label: "Open", href: `/app/purchase-orders/${r.id}` }, s.can("purchase", "create") && { label: "Duplicate", href: `/app/purchase-orders/new?copy=${r.id}` }, canEdit && (r.status === "draft" || r.status === "sent") && { label: "Edit", href: `/app/purchase-orders/${r.id}/edit` }, canDel && r.status !== "cancelled" && { label: "Cancel order", href: `/app/purchase-orders/${r.id}?cancel=1` }]} />
+              <RowMenu items={[{ label: "Open", href: `/app/purchase-orders/${r.id}` }, s.can("purchase", "create") && { label: "Duplicate", href: `/app/purchase-orders/new?copy=${r.id}` }, canEdit && (r.status === "draft" || r.status === "sent") && { label: "Edit", href: `/app/purchase-orders/${r.id}/edit` }, canDel && { label: "Archive", onClick: () => putAway(s.team.id, "po", r.id, () => load()) }, canDel && r.status !== "cancelled" && { label: "Cancel order", href: `/app/purchase-orders/${r.id}?cancel=1` }]} />
             </tr>))}
       </Tbl>
-      {pg.node}
+      </>}
+      {!arc.on && pg.node}
       {bulk && <BulkDelete title={`Cancel ${pickedPo.length} purchase ${pickedPo.length === 1 ? "order" : "orders"}?`} noun="order" needReason hint="Orders with goods received or a purchase bill are left alone."
         items={pickedPo.map((o) => ({ id: o.id, name: o.number }))} check={async (id) => (await purchaseOrders.deleteCheck(s.team.id, id)).blockers}
         remove={async (id, reason) => { await purchaseOrders.cancel(s.team.id, id, reason); }} onClose={() => setBulk(false)} onDone={() => { setSel(new Set()); setItems(null); void load(); }} />}

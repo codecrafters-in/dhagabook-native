@@ -1,3 +1,4 @@
+import { ArchiveFold } from "./archive-list";
 import { useAccess } from "./access";
 import { useEffect, useMemo, useState } from "react";
 import { Linking, View } from "react-native";
@@ -137,6 +138,7 @@ export function Tasks({ followups, reload }: { followups: FollowupRow[]; reload:
           ))}
         </Card>
       )}
+      <ArchiveFold kinds="followup" onChange={reload} />
       <ConfirmSheet visible={!!del} title="Delete this follow-up?" message={del ? `${del.partyName}: ${del.about || "follow-up"}. ${toArchive()}` : undefined} confirmLabel="Delete"
         onConfirm={async () => { if (del) { await api.del(`/followups/${del.id}`); reload(); } }} onClose={() => setDel(null)} />
     </>
@@ -171,6 +173,7 @@ export function Enquiries() {
           ))}</Card>
         );
       }}</Async>
+      <ArchiveFold kinds="lead" onChange={load.reload} />
       <LeadSheet row={edit} onClose={() => setEdit(null)} onSaved={load.reload} />
     </>
   );

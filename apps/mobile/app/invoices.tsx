@@ -49,7 +49,7 @@ export default function Invoices() {
   const drafts = type === "invoice" && f === "draft";
   const range = periodRange(period, new Date(), 4, custom);
   const st = STATUS_FILTERS.find((x) => x.value === status)?.q ?? {};
-  const common = { q: dq, limit: PAGE, sort: sort === "new" ? undefined : sort, partyId: cust?.id, agentId: agent || undefined, ...(drafts ? {} : { from: range.from, to: range.to }) };
+  const common = { archived: "0", q: dq, limit: PAGE, sort: sort === "new" ? undefined : sort, partyId: cust?.id, agentId: agent || undefined, ...(drafts ? {} : { from: range.from, to: range.to }) };
   const sig = JSON.stringify([type, f, dq, period, custom, status, agent, cust?.id, sort]), tick = useDraftTick();
   const list = usePages((page) => {
     if (type === "invoice") return f === "draft" ? api.get<SalesDocPage>("/sales/drafts", { q: dq, page, limit: PAGE }) : api.get<SalesDocPage>("/sales/docs", { kind: "invoice", book: "gst", ...common, page, ...(f === "unpaid" ? { pay: "unpaid" } : f === "paid" ? { pay: "paid" } : f === "einv" ? { einv: "pending" } : {}), ...st });
@@ -75,7 +75,7 @@ export default function Invoices() {
   const switchType = (v: Type) => { setType(v); setF("all"); setStatus("all"); pick.clear(); };
 
   return (
-    <ListScreen tab="Sell" title="Sales" add={fab} load={list} pages={list.pages} noun={NOUN[type]}
+    <ListScreen archive={type === "invoice" ? "invoice,sales_draft" : type} tab="Sell" title="Sales" add={fab} load={list} pages={list.pages} noun={NOUN[type]}
       tabs={<Segments value={type} onChange={switchType} items={[{ value: "invoice", label: "Bills" }, { value: "quotation", label: "Estimates" }, { value: "order", label: "Orders" }]} />}
       search={{ value: q, onChange: setQ, placeholder: "Search customer or number", onFilters: () => setSheet(true), active: nFilters }}
       chips={{ value: f, onChange: (v) => { setF(v); pick.clear(); }, items: FILTERS[type] }}
@@ -84,6 +84,7 @@ export default function Invoices() {
       actions={[
         type === "invoice" && !drafts ? <Button key="0" kind="ghost" label="Remind" onPress={() => void remind()} /> : null,
         type === "invoice" && !drafts ? <Button key="1" kind="ghost" label="Share" onPress={() => void shareList()} /> : null,
+        drafts ? null : <Button key="3" kind="ghost" label="Archive" onPress={() => void putAway()} />,
         <Button key="2" kind="danger" label={drafts ? "Delete" : "Cancel"} onPress={() => setCancelling(true)} />,
       ]}
       summary={<>
@@ -110,7 +111,7 @@ export default function Invoices() {
         message={drafts ? toArchive("", pick.count > 1) : type === "invoice" ? "Stock goes back and the amounts leave your books. A bill with a payment against it must have the payment cancelled first." : "They stay in the list as Cancelled."}
         confirmLabel={drafts ? "Delete" : "Cancel them"} reason={drafts || type !== "invoice" ? undefined : { label: "Why are you cancelling?", required: true }}
         onConfirm={cancelAll} />
-      <InfoSheet visible={!!info} title="Reminder" message={info} onClose={() => setInfo("")} />
+      <InfoSheet visible={!!info} title="Please note" message={info} onClose={() => setInfo("")} />
       </>}>
       {rows.map((d) => {
         const chip = docChip(d, todayIso());
@@ -131,6 +132,12 @@ export default function Invoices() {
     }
     pick.clear(); list.reload();
     if (fails.length) throw new Error(`${ids.length - fails.length} of ${ids.length} done. ${fails.join(" ")}`);
+  }
+  async function putAway() {
+    const fails: string[] = [];
+    for (const id of pick.sel) { try { await api.post(`/archive/${type}/${id}`, {}); } catch (x) { fails.push(`${rows.find((d) => d.id === id)?.number ?? "Bill"}: ${friendlyError(x)}`); } }
+    pick.clear(); list.reload();
+    if (fails.length) setInfo(fails.join("\n"));
   }
   async function pending() {
     const docs = (list.data?.items ?? []).filter((d) => pick.has(d.id) && d.status !== "cancelled" && d.outstanding > 0);

@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveRows, useArchive } from "../../components/archive-list";
 import { toArchive } from "../../lib/archive-words";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -24,6 +25,7 @@ export default function Employees() {
   useEffect(() => { const e = new URLSearchParams(window.location.search).get("edit"); if (e) router.replace(`/app/employees/${e}/edit`); }, [router]);
   const shown = useMemo(() => rows.filter((r) => (!role || r.role === role) && (!place || r.place === place) && (!q || `${r.name} ${r.phone}`.toLowerCase().includes(q.toLowerCase()))), [rows, role, place, q]);
   const uniq = (k: "role" | "place") => [...new Set(rows.map((r) => r[k]).filter(Boolean))].sort();
+  const arc = useArchive("employee", reload);
   return (
     <>
       <PageHead title="Employees" sub="People who work with you" primary={{ label: "Add employee", onClick: () => router.push("/app/employees/new"), hidden: !s.can("hr", "create") }}
@@ -33,7 +35,7 @@ export default function Employees() {
         <Kpi tone="green" label="Employees" value={data?.total ?? 0} note={`${data?.presentToday ?? 0} present today`} testId="emp-total" />
         <Kpi tone="yellow" label="On leave" value={data?.onLeaveToday ?? 0} note="Today" />
       </div>
-      <ListToolbar actions={sel.size > 0 ? picked.length === 0 ? undefined : (
+      <ListToolbar archive={arc} actions={sel.size > 0 ? picked.length === 0 ? undefined : (
           <>
             <b className="ltb-n">{picked.length} selected</b>
             {s.can("hr", "edit") && picked.length === 1 && <Btn kind="secondary" onClick={() => router.push(`/app/employees/${picked[0]!.id}/edit`)}>Edit</Btn>}
@@ -48,6 +50,7 @@ export default function Employees() {
           <FSel label="Role" value={role} onChange={setRole} options={[{ v: "", label: "All roles" }, ...uniq("role").map((p) => ({ v: p, label: p }))]} />
           <FSel label="Place" value={place} onChange={setPlace} options={[{ v: "", label: "All godowns" }, ...uniq("place").map((p) => ({ v: p, label: p }))]} />
         </>} />
+      {arc.on ? <ArchiveRows a={arc} q={q} /> : <>
       {!data && !error ? <ListSkel cols={[4,22,14,14,14,12,10]} /> : shown.length === 0 ? <Card><Empty icon="staff" add={{ label: "Add an employee", onClick: () => router.push("/app/employees/new"), hidden: rows.length > 0 || !s.can("hr", "create") }}>{rows.length ? "Nobody matches these filters." : "No employees yet. Add the people who work with you."}</Empty></Card> : (
         <Tbl cards compact={{ t: "Name", a: "Today", s: "Role", d: "Phone" }} min={820} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Name" }, { label: "Role" }, { label: "Place" }, { label: "Phone" }, { label: "Joined" }, { label: "Today" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
@@ -61,6 +64,7 @@ export default function Employees() {
           ))}
         </Tbl>
       )}
+      </>}
       {del && <ConfirmDelete title={`Delete ${del.name}?`} text={toArchive("Their attendance and leave go with them. If salary was ever paid to them, use Mark as left instead.")} onClose={() => setDel(null)} onConfirm={async () => { await hr.deleteEmployee(s.team.id, del.id); setDel(null); clear(); await reload(); }} />}
       {leaving && <LeftDialog rows={leaving} onClose={() => setLeaving(null)} onDone={() => { setLeaving(null); clear(); void reload(); }} />}
     </>

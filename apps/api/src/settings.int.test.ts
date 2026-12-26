@@ -141,7 +141,7 @@ describe("permissions (S2-AT-01, S2-TC-01)", () => {
       }
     }
     expect(wrong).toEqual([]);
-  });
+  }, 240_000); // hundreds of requests: slow on a busy computer
 
   it("only the owner changes roles and CH rights, and never the owner's own row", async () => {
     const s = members.staff!;

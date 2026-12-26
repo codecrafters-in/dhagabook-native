@@ -86,7 +86,8 @@ function SelectHeader({ count, total, onClose, onAll }: SelectState) {
 
 /** Bottom bar with the actions for the selected rows (sits above the keyboard-free bottom edge). */
 export function ActionBar({ children }: { children: ReactNode }) {
-  return <View style={{ flexDirection: "row", gap: 10, padding: 12, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>{Children.toArray(children).map((c, i) => <View key={i} style={{ flex: 1 }}>{c}</View>)}</View>;
+  const all = Children.toArray(children), two = all.length > 3; // four or more do not fit side by side on a phone
+  return <View style={{ flexDirection: "row", flexWrap: two ? "wrap" : "nowrap", gap: 10, padding: 12, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>{all.map((c, i) => <View key={i} style={two ? { flexGrow: 1, flexBasis: "40%" } : { flex: 1 }}>{c}</View>)}</View>;
 }
 
 /** A small framed button; the area that takes the tap stays 44. */

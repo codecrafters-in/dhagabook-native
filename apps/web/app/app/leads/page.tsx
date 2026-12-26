@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveRows, useArchive } from "../../components/archive-list";
 import { toArchive } from "../../lib/archive-words";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -32,18 +33,20 @@ export function EnquiriesPanel() {
   const makeCustomer = async (r: LeadRow) => { setMsg(undefined); try { await parties.create(s.team.id, { name: r.name, kinds: ["customer"], phone: r.phone } as never); await crm.setLead(s.team.id, r.id, { stage: "won" }); setMsg(`${r.name} is now a customer.`); await reload(); } catch (e) { setMsg(errMsg(e)); } };
   const shown = useMemo(() => rows.filter((r) => (tab === "all" || (tab === "open" ? !["won", "lost"].includes(r.stage) : r.stage === tab)) && (!owner || r.ownerName === owner) && (!src || r.source === src) && (!q || `${r.name} ${r.phone}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, owner, src, q]);
   const uniq = (k: "ownerName" | "source") => [...new Set(rows.map((r) => r[k]).filter(Boolean))].sort();
+  const arc = useArchive("lead", reload);
   return (
     <>
       {s.can("crm", "create") && <Fab label="Add lead" onClick={() => setEdit("new")} />}
       <Err>{error}</Err>
       {s.can("crm", "create") && <div className="flex" style={{ justifyContent: "flex-end" }}><Btn icon="plus" className="hide-sm" onClick={() => setEdit("new")}>Add lead</Btn></div>}
       <TabsBar items={[{ id: "open", label: "Open" }, { id: "won", label: "Won" }, { id: "lost", label: "Lost" }, { id: "all", label: "All" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search name or phone" }} active={(owner ? 1 : 0) + (src ? 1 : 0)} onClear={() => { setOwner(""); setSrc(""); }}
+      <ListToolbar archive={arc} search={{ value: q, onChange: setQ, placeholder: "Search name or phone" }} active={(owner ? 1 : 0) + (src ? 1 : 0)} onClear={() => { setOwner(""); setSrc(""); }}
         filters={<>
           <FSel label="Owner" value={owner} onChange={setOwner} options={[{ v: "", label: "All people" }, ...uniq("ownerName").map((p) => ({ v: p, label: p }))]} />
           <FSel label="Source" value={src} onChange={setSrc} options={[{ v: "", label: "All sources" }, ...uniq("source").map((p) => ({ v: p, label: p }))]} />
         </>} actions={<ExportPrint onExport={() => exportRows("leads.csv", ["Name", "Phone", "Source", "Interest", "Stage", "Owner", "Added"], shown.map((r) => [r.name, r.phone, r.source, r.interest, LABEL[r.stage], r.ownerName, r.createdAt]))} />} />
       {msg && <p className="muted" role="status">{msg}</p>}
+      {arc.on ? <ArchiveRows a={arc} q={q} /> : <>
       {!data && !error ? <ListSkel cols={[4,22,14,14,14,12,10]} /> : shown.length === 0 ? <Card><Empty icon="target" add={{ label: "Add a lead", onClick: () => setEdit("new"), hidden: !s.can("crm", "create") }}>No leads here yet.</Empty></Card> : (
         <Tbl cards compact={{ t: "Name", a: "Stage", s: "Phone", d: "Added", u: "Source", v: "Interested in" }} min={860} head={[{ label: shown.length > 1 ? <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} /> : "", w: 44 }, { label: "Name" }, { label: "Phone" }, { label: "Source" }, { label: "Interested in" }, { label: "Owner" }, { label: "Added" }, { label: "Stage" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
@@ -55,6 +58,7 @@ export function EnquiriesPanel() {
           ))}
         </Tbl>
       )}
+      </>}
       {del && <ConfirmDelete title={`Delete ${del.name}?`} text={toArchive("Its follow-ups stay.")} onClose={() => setDel(null)} onConfirm={async () => { await crm.deleteLead(s.team.id, del.id); setDel(null); await reload(); }} />}
       {edit && <LeadForm row={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}
     </>

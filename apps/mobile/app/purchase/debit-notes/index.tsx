@@ -19,9 +19,9 @@ export default function DebitNotes() {
   const [st, setSt] = useState<Status>("all");
   const [sort, setSort] = useState<Sort>("new");
   const dq = useDebounced(q);
-  const list = usePages((page) => api.get<SalesDocPage>("/purchase/docs", { kind: "debit_note", q: dq, status: st === "all" ? undefined : st, page, limit: PAGE, sort }), [dq, st, sort]);
+  const list = usePages((page) => api.get<SalesDocPage>("/purchase/docs", { kind: "debit_note", archived: "0", q: dq, status: st === "all" ? undefined : st, page, limit: PAGE, sort }), [dq, st, sort]);
   return (
-    <ListScreen title="Purchase" add={{ label: "New purchase return", href: "/purchase/debit-notes/new" }} load={list} pages={list.pages} noun={["purchase return", "purchase returns"]} tabs={<BuyTabs current="debit" />}
+    <ListScreen archive="debit_note" title="Purchase" add={{ label: "New purchase return", href: "/purchase/debit-notes/new" }} load={list} pages={list.pages} noun={["purchase return", "purchase returns"]} tabs={<BuyTabs current="debit" />}
       search={{ value: q, onChange: setQ, placeholder: "Search note, bill or supplier" }}
       chips={{ value: st, onChange: setSt, items: [{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "cancelled", label: "Cancelled" }] }}
       sort={{ value: sort, onChange: setSort, items: SORTS }}

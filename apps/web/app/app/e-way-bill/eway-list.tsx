@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveRows, useArchive } from "../../components/archive-list";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -41,12 +42,13 @@ function InvoicePicker({ taken, limit, onClose }: { taken: Set<string>; limit: n
 /** The index of e-way bills. A bill is made from its invoice (one per invoice) and finished on its own page. */
 export function EWayList() {
   const s = useSession(), router = useRouter(), ewayLimit = useEwayLimit();
-  const { data, error } = useLoad(() => gst.eways(s.team.id), [s.team.id]);
+  const { data, error, reload } = useLoad(() => gst.eways(s.team.id), [s.team.id]);
   const [tab, setTab] = useState<Tab>("all"), [q, setQ] = useState(""), { sel, toggle, all } = useSelection(), [fail, setFail] = useState<string>(), [picking, setPicking] = useState(false);
   const rows = data?.rows ?? [], today = todayIso();
   const shown = useMemo(() => rows.filter((r) => (tab === "all" || EWAY_STAGES[r.status] === tab) && (!q || `${r.billNo} ${r.vehicleNo} ${r.invoice} ${r.party}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, q]);
   const picked = rows.filter((r) => sel.has(r.id) && r.status !== "cancelled");
   const bulk = async () => { try { setFail(undefined); downloadJson(picked.length === 1 ? `EWB-${picked[0]!.invoice}.json` : `EWB-bulk-${picked.length}.json`, await gst.ewayPartA(s.team.id, picked.map((r) => r.id))); } catch (e) { setFail(errMsg(e)); } };
+  const arc = useArchive("eway", reload);
   return (
     <>
       <PageHead title="e-Way bill" sub="Make an e-way bill from a GST invoice, move goods worth more than the limit in Settings (normally ₹50,000) with a valid bill" primary={{ label: "New e-way bill", onClick: () => setPicking(true) }} more={[{ label: `Download content JSON (${picked.length})`, icon: "download", onClick: () => void bulk(), keep: true, hidden: picked.length === 0 }]} />
@@ -58,8 +60,9 @@ export function EWayList() {
         <Kpi tone="orange" label="Ending today" value={data?.endingToday ?? 0} note="open the bill to extend" />
       </div>
       <TabsBar items={[{ id: "all", label: "All" }, { id: "Pending", label: "Pending" }, { id: "Generated", label: "Generated" }, { id: "Cancelled", label: "Cancelled" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search bill, invoice or vehicle" }} actions={<ExportPrint onExport={() => exportRows("e-way-bills.csv", ["E-way bill", "Invoice", "Customer", "Status", "Valid upto", "Vehicle"], shown.map((r) => [r.billNo, r.invoice, r.party, EWAY_STAGES[r.status], stamp(r.validTill), r.vehicleNo]))} />} />
+      <ListToolbar archive={arc} search={{ value: q, onChange: setQ, placeholder: "Search bill, invoice or vehicle" }} actions={<ExportPrint onExport={() => exportRows("e-way-bills.csv", ["E-way bill", "Invoice", "Customer", "Status", "Valid upto", "Vehicle"], shown.map((r) => [r.billNo, r.invoice, r.party, EWAY_STAGES[r.status], stamp(r.validTill), r.vehicleNo]))} />} />
       {picking && <InvoicePicker taken={new Set(rows.map((r) => r.docId))} limit={ewayLimit} onClose={() => setPicking(false)} />}
+      {arc.on ? <ArchiveRows a={arc} q={q} /> : <>
       {shown.length === 0 ? <Card><Empty>No e-way bills here yet. <Btn kind="secondary" onClick={() => setPicking(true)}>New e-way bill</Btn> or <Link href="/app/invoices">open your invoices</Link>.</Empty></Card> : (
         <Tbl cards min={900} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "E-way bill" }, { label: "Invoice" }, { label: "Customer" }, { label: "Invoice value", right: true }, { label: "Status" }, { label: "Valid upto" }, { label: "Vehicle" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => {
@@ -79,6 +82,7 @@ export function EWayList() {
           })}
         </Tbl>
       )}
+      </>}
     </>
   );
 }

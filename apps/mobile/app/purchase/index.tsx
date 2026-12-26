@@ -25,11 +25,11 @@ export default function Purchases() {
   const [to, setTo] = useState("");
   const [sheet, setSheet] = useState(false);
   const dq = useDebounced(q);
-  const list = usePages((page) => api.get<SalesDocPage>("/purchase/docs", { kind: "bill", q: dq, from, to, page, limit: PAGE, sort, ...FILTER[f] }), [f, dq, from, to, sort]);
+  const list = usePages((page) => api.get<SalesDocPage>("/purchase/docs", { kind: "bill", archived: "0", q: dq, from, to, page, limit: PAGE, sort, ...FILTER[f] }), [f, dq, from, to, sort]);
   const sum = useLoad(() => api.get<DocSummary>("/purchase/summary").catch(() => null), []);
   const dates = { from, to, setFrom, setTo }, active = from || to ? 1 : 0;
   return (
-    <ListScreen title="Purchase" add={{ label: "New purchase bill", href: "/purchase/new" }} load={list} pages={list.pages} noun={NOUN} tabs={<BuyTabs current="bill" />}
+    <ListScreen archive="bill,purchase_draft" title="Purchase" add={{ label: "New purchase bill", href: "/purchase/new" }} load={list} pages={list.pages} noun={NOUN} tabs={<BuyTabs current="bill" />}
       search={{ value: q, onChange: setQ, placeholder: "Search bill or supplier", onFilters: () => setSheet(true), active }}
       chips={{ value: f, onChange: setF, items: [{ value: "all", label: "All" }, { value: "unpaid", label: "Due" }, { value: "overdue", label: "Overdue" }, { value: "part", label: "Part paid" }, { value: "paid", label: "Paid" }, { value: "draft", label: "Draft" }, { value: "cancelled", label: "Cancelled" }] }}
       sort={f === "draft" ? undefined : { value: sort, onChange: setSort, items: SORTS }} tags={dateTags(dates)}

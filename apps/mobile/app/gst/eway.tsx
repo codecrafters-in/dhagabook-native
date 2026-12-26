@@ -1,3 +1,4 @@
+import { ArchiveFold } from "../../lib/archive-list";
 import { useState } from "react";
 import type { EWayBillList, EWayBillRow, SalesDocPage } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";
@@ -35,6 +36,7 @@ export default function Eways() {
           </>
         );
       }}</Async>
+      <ArchiveFold kinds="eway" onChange={load.reload} />
     </Screen>
   );
 }

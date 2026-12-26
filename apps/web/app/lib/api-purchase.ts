@@ -3,7 +3,7 @@ import { api } from "./api";
 
 /** Purchase orders (apps/api/src/purchase-orders). Debit notes use the sales documents API (kind=debit_note). */
 export const purchaseOrders = {
-  list: (tid: string, f: { status?: string; partyId?: string; q?: string; from?: string; to?: string; cursor?: string }, signal?: AbortSignal) => {
+  list: (tid: string, f: { status?: string; archived?: "0"; partyId?: string; q?: string; from?: string; to?: string; cursor?: string }, signal?: AbortSignal) => {
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]); qs.set("limit", "50");
     return api<PurchaseOrderPage>(`/teams/${tid}/purchase/orders?${qs}`, { auth: true, signal });
   },
@@ -19,7 +19,7 @@ export const purchaseOrders = {
 
 /** Debit notes are bills of kind debit_note in the sales documents tables, read through the purchase document routes. */
 export const debitNotes = {
-  list: (tid: string, f: { kind?: "bill" | "debit_note"; q?: string; partyId?: string; from?: string; to?: string; cursor?: string }, signal?: AbortSignal) => {
+  list: (tid: string, f: { kind?: "bill" | "debit_note"; archived?: "0"; q?: string; partyId?: string; from?: string; to?: string; cursor?: string }, signal?: AbortSignal) => {
     const qs = new URLSearchParams(Object.entries({ kind: "debit_note", ...f }).filter(([, v]) => v) as [string, string][]); qs.set("limit", "50");
     return api<SalesDocPage>(`/teams/${tid}/purchase/docs?${qs}`, { auth: true, signal });
   },

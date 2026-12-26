@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveFold } from "../../components/archive-list";
 import Link from "next/link";
 import { Card, Chip, Empty, PageHead, Tbl, ListSkel } from "../../components/ds";
 import { challans } from "../../lib/api";
@@ -7,8 +8,8 @@ import { Err, dmy, rs, useLoad } from "../_ext/ui";
 
 export default function Challans() {
   const s = useSession();
-  const { data, error } = useLoad(() => challans.list(s.team.id), [s.team.id]);
-  const rows = data ?? [];
+  const { data, error, reload } = useLoad(() => challans.list(s.team.id), [s.team.id]);
+  const rows = (data ?? []).filter((r) => !r.archived);
   return (
     <>
       <PageHead title="Delivery challans" sub="Goods sent with a challan, before or without a bill">{null}</PageHead>
@@ -26,6 +27,7 @@ export default function Challans() {
           </Tbl>
         </Card>
       )}
+      <ArchiveFold kinds="challan" reload={reload} />
     </>
   );
 }

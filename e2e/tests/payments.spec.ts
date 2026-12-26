@@ -35,7 +35,7 @@ test("payments list shows cards and rows; receive payment previews oldest-first 
   await expect(page.getByRole("cell", { name: /RCT-0191/ }).first()).toBeVisible();
   await clean(page);
   await page.getByRole("button", { name: "Receive payment" }).click();
-  await page.getByLabel("Party").fill("raj");
+  await page.getByRole("combobox", { name: "Party" }).fill("raj");
   await page.getByRole("option", { name: /Raj Textiles/ }).click();
   await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("6500"); // starts as all that is owed
   await page.getByLabel("Amount", { exact: true }).fill("5000");
@@ -53,7 +53,7 @@ test("a deduction is sent with its kind and mode; a retry sends the same Idempot
   const sent: { body: Record<string, unknown>; key: string }[] = []; let n = 0;
   await page.route("**/teams/t1/payments", (r) => { if (r.request().method() !== "POST") return r.fallback(); sent.push({ body: r.request().postDataJSON(), key: r.request().headers()["idempotency-key"] ?? "" }); n++; return n === 1 ? r.abort() : r.fulfill({ status: 201, json: { ...item, allocations: [] } }); });
   await page.goto("/app/payments/new");
-  await page.getByLabel("Party").fill("raj");
+  await page.getByRole("combobox", { name: "Party" }).fill("raj");
   await page.getByRole("option", { name: /Raj Textiles/ }).click();
   await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("6500");
   await page.getByLabel("Amount", { exact: true }).fill("950");

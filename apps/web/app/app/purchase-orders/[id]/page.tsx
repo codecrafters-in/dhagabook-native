@@ -1,4 +1,5 @@
 "use client";
+import { ArchivedNote } from "../../../components/archive-list";
 import { toArchive } from "../../../lib/archive-words";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -104,6 +105,7 @@ export default function PurchaseOrderView() {
           { label: "Copy message", icon: "chat", onClick: () => void navigator.clipboard.writeText(msg).then(() => setNotice("Message copied. Paste it in WhatsApp, SMS or email."), () => setError("Could not copy. Select the text and copy it yourself.")), hidden: po.status === "cancelled" },
           { label: "Duplicate order", icon: "receipt", href: `/app/purchase-orders/new?copy=${po.id}`, hidden: !canCreate },
         ]} />
+      <ArchivedNote kind="po" id={po.id} show={po.archived} canEdit={s.can("purchase", "edit")} onBack={load} />
       {notice && <p className="ok" role="status">{notice}</p>}
       {error && <p className="err" role="alert">{error}</p>}
       {mode === "receive" && (

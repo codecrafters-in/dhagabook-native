@@ -15,7 +15,7 @@ export default function BomList() {
   const all = list.data ?? [];
   const { rows, pages } = useSlice(filterBoms(all, tab, q), [tab, q]);
   return (
-    <ListScreen title="Bill of materials" add={{ label: "New bill of materials", href: "/bom/new" }} load={list} pages={pages} noun={["item", "items"]}
+    <ListScreen archive="bom" title="Bill of materials" add={{ label: "New bill of materials", href: "/bom/new" }} load={list} pages={pages} noun={["item", "items"]}
       search={{ value: q, onChange: setQ, placeholder: "Search item" }}
       chips={{ value: tab, onChange: setTab, items: [{ value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }, { value: "all", label: "All" }] }}
       empty={{ narrowed: all.length > 0, title: "No bill of materials yet", hint: "List what goes into one batch of a finished item." }}>

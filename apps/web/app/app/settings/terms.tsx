@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveFold } from "../../components/archive-list";
 import { useState } from "react";
 import type { MasterItem } from "@dhagabook/shared";
 import { Btn, Card, Input, PageHead, Tbl, SkelRows } from "../../components/ds";
@@ -27,6 +28,7 @@ export function Terms() {
         </Tbl>
         {m.items?.length === 0 && <p className="empty">No payment terms yet.</p>}
       </Card>
+      <ArchiveFold kinds="term" reload={m.load} />
       {open && (
         <Modal title="Add payment term" onClose={close} footer={<><Btn kind="secondary" onClick={close}>Cancel</Btn>
           <Btn disabled={!f.name.trim()} onClick={() => void m.add({ name: f.name, days: Number(f.days) || 0, earlyDiscountPct: Number(f.pct) || 0, earlyDiscountDays: Number(f.pctDays) || 0 }).then((ok) => ok && close())}>Save</Btn></>}>

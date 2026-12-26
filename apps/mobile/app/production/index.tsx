@@ -18,7 +18,7 @@ export default function Production() {
   const all = plans.data ?? [];
   const { rows, pages } = useSlice(filterPlans(all, tab, q), [tab, q]);
   return (
-    <ListScreen title="Production" add={{ label: "New production", href: "/production/new" }} load={plans} pages={pages} noun={["order", "orders"]}
+    <ListScreen archive="plan" title="Production" add={{ label: "New production", href: "/production/new" }} load={plans} pages={pages} noun={["order", "orders"]}
       search={{ value: q, onChange: setQ, placeholder: "Search order or item" }}
       chips={{ value: tab, onChange: setTab, items: [{ value: "open", label: "Open" }, { value: "done", label: "Done" }, { value: "all", label: "All" }] }}
       summary={plans.data ? (

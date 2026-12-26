@@ -1,4 +1,5 @@
 "use client";
+import { ArchivedNote } from "../../../components/archive-list";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -58,6 +59,7 @@ export default function PaymentView() {
           { label: "All payments", href: "/app/payments" },
         ]} />
       {error && <p className="err" role="alert">{error}</p>}
+      <ArchivedNote kind={isReceipt ? "receipt" : "payout"} id={p.id} show={p.archived} canEdit={s.can("payments", "edit")} onBack={() => setP({ ...p, archived: false })} />
       {editing && (
         <form className="card" style={{ marginBottom: 12 }} onSubmit={(e) => void saveEdit(e)}>
           <p className="hint">Fix the date, how it was paid, the reference or the account. To change the amount, cancel this and enter it again.</p>

@@ -1,3 +1,4 @@
+import { ArchiveFold } from "../../lib/archive-list";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import type { AccountBalance, TransferItem } from "@dhagabook/shared";
@@ -58,6 +59,7 @@ export default function CashBank() {
           </>
         );
       }}</Async>
+      <ArchiveFold kinds="account,transfer" onChange={load.reload} />
       <ActionSheet visible={!!menu} title={menu ? `${menu.fromName} to ${menu.toName}, ${rupees(menu.amount)}` : undefined} onClose={() => setMenu(null)}
         actions={menu ? [{ label: "Edit transfer", onPress: () => setEdit(menu) }, { label: "Delete", danger: true, onPress: () => setDrop(menu) }] : []} />
       <ConfirmSheet visible={!!drop} title="Delete this transfer?" message={drop ? `The ${rupees(drop.amount)} transfer from ${drop.fromName} to ${drop.toName} is taken out and both balances go back as they were. ${toArchive()}` : undefined}

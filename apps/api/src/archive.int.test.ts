@@ -243,6 +243,56 @@ describe("the price offered on a bill", () => {
   });
 });
 
+describe("Archive: saved papers, and the filter of each list", () => {
+  it("a saved bill can be archived but never deleted: hidden from its list only, still owed, and it comes back", async () => {
+    const c = await party("Paper buyer"), v = (await product("Paper", { trackStock: false })).variants[0]!.id;
+    const d = (await bill("/sales/invoices", c, [line(v, 1, 100)])).body;
+    const ids = async (q: string) => (await ok<{ items: { id: string }[] }>("GET", `/sales/docs?kind=invoice&partyId=${c}${q}`)).items.map((x) => x.id);
+    const owes = async () => (await ok<PartyContext>("GET", `/sales/party-context?partyId=${c}`)).outstanding;
+    const before = await owes();
+    expect((await call("POST", `/archive/bill/${d.id}`)).status).toBe(404); // a sale bill is not a purchase bill
+    expect((await call("POST", `/archive/product/${d.id}`)).status).toBe(404); // products have their own delete
+    expect((await call("POST", `/archive/invoice/${d.id}`)).status).toBe(204);
+    expect(await ids("&archived=0")).toEqual([]);
+    expect(await ids("")).toEqual([d.id]);
+    expect(await owes()).toBe(before);
+    expect((await ok<SalesDoc>("GET", `/sales/docs/${d.id}`)).archived).toBe(true);
+    const row = (await archive(`?kind=invoice&q=${d.number}`)).items[0]!;
+    expect(row).toMatchObject({ id: d.id, title: d.number, type: "Bill", canRestore: true, canRemove: false });
+    expect(row.detail).toMatch(/Paper buyer.*Rs 100\.00/);
+    const no = await purge("invoice", d.id);
+    expect(no.status).toBe(409); expect(no.body.message).toContain("part of your books");
+    expect((await restore("bill", d.id)).status).toBe(404);
+    expect((await restore("invoice", d.id)).status).toBe(204);
+    expect(await ids("&archived=0")).toEqual([d.id]);
+  });
+
+  it("payments and purchase bills too", async () => {
+    const c = await party("Payer"), v = (await product("Bought", { trackStock: false })).variants[0]!.id;
+    const b = (await bill("/purchase/bills", c, [line(v, 1, 50)])).body;
+    const p = await ok<{ id: string; number: string }>("POST", "/payments", { kind: "receipt", partyId: c, accountId: cash, amount: 20, date: today, mode: "cash", allocations: [] }, o, { "idempotency-key": key() });
+    const list = async (path: string) => (await ok<{ items: { id: string }[] }>("GET", path)).items.map((x) => x.id);
+    expect((await call("POST", `/archive/bill/${b.id}`)).status).toBe(204); expect((await call("POST", `/archive/receipt/${p.id}`)).status).toBe(204);
+    expect(await list(`/purchase/docs?partyId=${c}&archived=0`)).toEqual([]); expect(await list(`/payments?partyId=${c}&archived=0`)).toEqual([]);
+    expect(await list(`/payments?partyId=${c}`)).toEqual([p.id]);
+    expect((await archive("?kind=bill,receipt")).items.map((x) => x.id).sort()).toEqual([b.id, p.id].sort());
+  });
+
+  it("each list asks only for its own kinds: suppliers without customers, and the counts stay whole", async () => {
+    const cust = await party("Only buys", { kinds: ["customer"] }), sup = await party("Only sells", { kinds: ["vendor"] });
+    await ok("DELETE", `/parties/${cust}`); await ok("DELETE", `/parties/${sup}`);
+    const page = await archive("?kind=party:vendor"), got = page.items.map((x) => x.id);
+    expect(got).toContain(sup); expect(got).not.toContain(cust);
+    expect(page.kinds.find((k) => k.kind === "party")!.n).toBeGreaterThanOrEqual(2);
+  });
+
+  it("someone who may not delete cannot archive a bill", async () => {
+    const c = await party("Guarded"), v = (await product("Guarded", { trackStock: false })).variants[0]!.id, d = (await bill("/sales/invoices", c, [line(v, 1, 10)])).body;
+    const seen = await api.joinTeam(o, "archstaff2", "staff");
+    expect((await call("POST", `/archive/invoice/${d.id}`, undefined, seen)).status).toBe(403);
+  });
+});
+
 describe("the cash book is locked", () => {
   it("nobody sees it, uses it or switches it on; its rows stay hidden and come back when it is unlocked", async () => {
     const v = (await product("Hidden", { trackStock: false })).variants[0]!.id, c = await party("Second book");

@@ -90,7 +90,7 @@ export default function Parties() {
   };
 
   return (
-    <ListScreen tab="Parties" title="Parties" add={fab} load={list} pages={list.pages} noun={noun}
+    <ListScreen archive={`party:${kind}`} tab="Parties" title="Parties" add={fab} load={list} pages={list.pages} noun={noun}
       tabs={<Segments value={kind} onChange={(k) => { setKind(k); pick.clear(); clear(); if (sort === "balance") setSort("new"); }} items={TABS.map((k) => ({ value: k, label: KIND_PLURAL[k], count: counts[k] }))} />}
       search={{ value: q, onChange: setQ, placeholder: "Search name, phone or GSTIN", onFilters: () => setSheet(true), active: filters }}
       sort={{ value: sort, onChange: setSort, items: kind === "customer" || kind === "vendor" ? SORTS : SORTS.filter(([k]) => k !== "balance") }} tags={tags}

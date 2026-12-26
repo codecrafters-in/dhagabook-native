@@ -1,4 +1,5 @@
 "use client";
+import { ArchivedNote } from "./archive-list";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -315,6 +316,7 @@ function Inner({ kind }: { kind: DocKind }) {
       {live && s.can("sales", "create") && ((d.kind === "quotation" && d.status === "draft") || (d.kind === "order" && d.status === "confirmed")) && <div className="dv-sticky">
         {d.kind === "quotation" ? <Btn block busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and bill</Btn> : <Btn block busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Bill and deliver</Btn>}
       </div>}
+      <ArchivedNote kind={d.kind} id={d.id} show={d.archived} canEdit={s.can(bill || d.kind === "debit_note" ? "purchase" : "sales", "edit")} onBack={load} />
       <div className="sl-form dv">
         <Paper d={d} co={co} br={br} />
         <div className="sl-side">

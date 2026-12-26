@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveRows, useArchive } from "../../components/archive-list";
 import { toArchive } from "../../lib/archive-words";
 import { usePager } from "../../components/pager";
 import Link from "next/link";
@@ -101,6 +102,7 @@ export default function Products() {
     return <div className="fl"><strong>{title}</strong>{list.map(([id, name]) => <button type="button" key={id} className="fo" aria-pressed={value === id} onClick={() => { set(id); close(); }}>{name}{value === id && <Ico n="check" size={16} />}</button>)}</div>;
   };
 
+  const arc = useArchive("product", () => run());
   return (
     <>
       <PageHead title="Products" sub={`${total ?? "…"} products`}
@@ -111,9 +113,8 @@ export default function Products() {
           { label: selecting ? "Done selecting" : "Select products", onClick: () => { setSelecting(!selecting); setPicked([]); }, hidden: !canDelete || !items?.length || view !== "grid" },
           { label: "Export to CSV", icon: "download", onClick: exportCsv, disabled: !items?.length },
           { label: "Print this list", icon: "print", onClick: () => window.print() },
-          { label: "Archive", icon: "box", href: "/app/archive?kind=product" },
         ]} />
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search name, code or barcode" }} active={[categoryId, stockLevel, price].filter(Boolean).length + (sort !== "newest" ? 1 : 0)} onClear={() => { setCategoryId(""); setStockLevel(""); setPrice(""); setSort("newest"); }}
+      <ListToolbar archive={arc} search={{ value: q, onChange: setQ, placeholder: "Search name, code or barcode" }} active={[categoryId, stockLevel, price].filter(Boolean).length + (sort !== "newest" ? 1 : 0)} onClear={() => { setCategoryId(""); setStockLevel(""); setPrice(""); setSort("newest"); }}
         filters={<>
           <Filter label={categoryId ? catName(categoryId) : "All categories"} active={!!categoryId}>{radioPop("Category", [["", "All categories"], ...cats.map((c) => [c.id, c.parentId ? `${catName(c.parentId)} / ${c.name}` : c.name] as const)], categoryId, setCategoryId)}</Filter>
           <Filter label="Stock level" active={!!stockLevel}>{radioPop("Stock level", STOCKS, stockLevel, setStockLevel)}</Filter>
@@ -121,6 +122,7 @@ export default function Products() {
           <Filter label={`Sort: ${SORTS.find(([id]) => id === sort)![1]}`} active={sort !== "newest"}>{radioPop("Sort by", SORTS, sort, setSort)}</Filter>
           <Seg label="View" value={view} onChange={setView} items={[{ id: "grid", label: "Photo grid" }, { id: "list", label: "List" }]} />
         </>} />
+      {arc.on ? <ArchiveRows a={arc} q={q} /> : <>
       <ErrorText>{error}</ErrorText>
       {(selecting || (view === "list" && picked.length > 0)) && canDelete && !!items?.length && <div className="selbar" role="status"><span><b>{picked.length}</b> selected</span><button type="button" className="lnk" onClick={() => setPicked(picked.length === items.length ? [] : items.map((p) => p.id))}>{picked.length === items.length ? "Clear selection" : "Select all"}</button><span className="sp" /><Btn kind="danger" disabled={!picked.length} onClick={() => setGone({ ids: picked, names: `${picked.length} product${picked.length === 1 ? "" : "s"}`})}>Delete{picked.length ? ` (${picked.length})` : ""}</Btn></div>}
       {!items ? (view === "list" ? <ListSkel cols={[4,30,14,14,12,12]} /> :
@@ -162,11 +164,12 @@ export default function Products() {
           ))}
         </Tbl>
       )}
+      </>}
       {gone && <Modal title={`Delete ${gone.names}?`} onClose={() => setGone(null)} footer={<><Btn kind="secondary" onClick={() => setGone(null)}>Keep {gone.ids.length === 1 ? "it" : "them"}</Btn><Btn kind="danger" busy={busy} onClick={() => void confirmDelete()}>Delete</Btn></>}>
         <p style={{ margin: 0 }}>{toArchive("", gone.ids.length > 1)}</p>
       </Modal>}
-      {picked.length > 0 && <p style={{ margin: 0 }}><LinkBtn kind="secondary" icon="barcode" href={`/app/barcode-labels?products=${picked.join(",")}`}>Print labels for {picked.length} selected</LinkBtn></p>}
-      {pg.node}
+      {!arc.on && picked.length > 0 && <p style={{ margin: 0 }}><LinkBtn kind="secondary" icon="barcode" href={`/app/barcode-labels?products=${picked.join(",")}`}>Print labels for {picked.length} selected</LinkBtn></p>}
+      {!arc.on && pg.node}
     </>
   );
 }

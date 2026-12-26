@@ -1,3 +1,4 @@
+import { ArchiveFold } from "../lib/archive-list";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import type { CategoryRow, MasterItem, OptionGroup } from "@dhagabook/shared";
@@ -53,6 +54,7 @@ export default function Categories() {
           </>
         );
       }}</Async>
+      <ArchiveFold key={tab} kinds={tab === "cats" ? "category" : "colour,size,option,option_value"} onChange={load.reload} />
     </Screen>
   );
 }

@@ -33,11 +33,11 @@ export default function Payments() {
       const all = (await api.get<ExpenseReport>("/expenses-report", { from: range.from ?? "2020-01-01", to: range.to ?? todayIso(), q: dq })).items;
       return { items: [] as PaymentItem[], exp: all.slice((page - 1) * PAGE, page * PAGE), found: all.length };
     }
-    return { exp: [], ...await api.get<{ items: PaymentItem[]; found?: number }>("/payments", { kind: tab, q: dq, page, limit: PAGE, sort, from: range.from, to: range.to }) };
+    return { exp: [], ...await api.get<{ items: PaymentItem[]; found?: number }>("/payments", { archived: "0", kind: tab, q: dq, page, limit: PAGE, sort, from: range.from, to: range.to }) };
   }, [tab, dq, period, sort]);
   const active = period === "all" ? 0 : 1, noun = NOUN[tab];
   return (
-    <ListScreen title="Money" add={FAB[tab]} load={list} pages={list.pages} noun={noun}
+    <ListScreen archive={tab === "expense" ? "expense" : tab === "receipt" ? "receipt" : "payout"} title="Money" add={FAB[tab]} load={list} pages={list.pages} noun={noun}
       tabs={<Segments value={tab} onChange={setTab} items={[{ value: "receipt", label: "Received" }, { value: "payment", label: "Paid" }, { value: "expense", label: "Expenses" }]} />}
       search={{ value: q, onChange: setQ, placeholder: tab === "expense" ? "Search expenses" : "Search party or number", onFilters: () => setSheet(true), active }}
       sort={tab === "expense" ? undefined : { value: sort, onChange: setSort, items: SORTS }} tags={active ? [{ label: periodLabel(period), clear: () => setPeriod("all") }] : []}

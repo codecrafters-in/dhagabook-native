@@ -1,3 +1,4 @@
+import { ArchiveRows } from "../lib/archive-list";
 import { useState } from "react";
 import { View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
@@ -20,6 +21,7 @@ type Tab = "set" | "bundle";
 export default function Bundles() {
   const p = useLocalSearchParams<{ tab?: string; q?: string }>(), a = useAccess(), create = a.can("stock", "create"), edit = a.can("stock", "edit");
   const [tab, setTab] = useState<Tab>(p.tab === "bundle" ? "bundle" : "set");
+  const [away, setAway] = useState(false);
   const [q, setQ] = useState(p.q ?? ""); const dq = useDebounced(q).trim().toLowerCase();
   const [gf, setGf] = useState("");
   const godowns = useLoad(() => api.get<MasterItem[]>("/masters/godowns").then((g) => g.filter((x) => !x.archived)));
@@ -38,11 +40,11 @@ export default function Bundles() {
 
   return (
     <Screen title="Sets and bundles" refresh={data} right={create ? <IconButton glyph="plus" label={tab === "set" ? "New set" : "New bundle"} onPress={() => go(tab === "set" ? "/bundles/new-set" : "/bundles/new")} /> : undefined}>
-      <Chips value={tab} onChange={setTab} items={[{ value: "set", label: "Sets" }, { value: "bundle", label: "Bundles" }]} />
+      <Chips<Tab | "away"> value={away ? "away" : tab} onChange={(v) => { setAway(v === "away"); if (v !== "away") setTab(v); }} items={[{ value: "set", label: "Sets" }, { value: "bundle", label: "Bundles" }, { value: "away", label: "Archived" }]} />
       <SearchBar value={q} onChange={setQ} placeholder={tab === "set" ? "Search set or piece" : "Search bundle or design"} />
-      {tab === "bundle" && gl.length > 1 ? <Select label="Godown" value={gf} onChange={setGf} allowEmpty emptyLabel="All godowns" placeholder="All godowns" options={gl.map((g) => ({ value: g.id, label: g.name }))} /> : null}
+      {!away && tab === "bundle" && gl.length > 1 ? <Select label="Godown" value={gf} onChange={setGf} allowEmpty emptyLabel="All godowns" placeholder="All godowns" options={gl.map((g) => ({ value: g.id, label: g.name }))} /> : null}
       {msg ? <Note bad={bad}>{msg}</Note> : null}
-      <Async load={data}>{({ sets, bundles }) => {
+      {away ? <ArchiveRows kinds="set,bundle" q={q} onChange={data.reload} /> : <Async load={data}>{({ sets, bundles }) => {
         if (tab === "set") {
           const rows = sets.filter((x) => !x.archived && (!dq || `${x.name} ${x.pieces.map((p) => p.name).join(" ")}`.toLowerCase().includes(dq)));
           return rows.length === 0 ? <Empty title="No sets yet" hint="Pick its pieces, colours and sizes, and its bundles are made for you." action={create ? { label: "New set", href: "/bundles/new-set" } : undefined} /> : rows.map((x, i) => (
@@ -55,7 +57,7 @@ export default function Bundles() {
           const made = b.onHand.reduce((a, o) => a + o.qty, 0);
           return <Row key={b.id} first={i === 0} onPress={() => setMenuB(b)} lead={<Thumb uri={b.thumbUrl} size={48} />} title={b.name} sub={bundleContents(b)} right={`${made} ready`} rightSub={`₹${inr(bundlePrice(b))}`} />;
         });
-      }}</Async>
+      }}</Async>}
 
       <ActionSheet visible={!!menuB} onClose={() => setMenuB(null)} title={menuB?.name} actions={menuB ? [
         ...(create ? [{ label: "Make bundles", onPress: () => setMove({ b: menuB, kind: "make" }) }, { label: "Open bundles", onPress: () => setMove({ b: menuB, kind: "open" }) }] : []),

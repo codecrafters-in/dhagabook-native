@@ -1,3 +1,4 @@
+import { ArchiveFold } from "./archive-list";
 import { useState } from "react";
 import type { MasterItem } from "@dhagabook/shared";
 import { useAccess } from "./access";
@@ -50,6 +51,7 @@ export function MastersSection({ which }: { which: keyof typeof MASTERS }) {
       {which === "units" && edit ? <NegativeStock /> : null}
       {which === "taxes" ? <EwayLimit /> : null}
       <MasterSheet cfg={cfg} state={form} onClose={() => setForm(null)} onDone={() => { setForm(null); list.reload(); }} onDelete={(r) => { setForm(null); setDel(r); }} />
+      <ArchiveFold kinds={({ units: "unit", taxes: "tax", terms: "term", godowns: "godown", sizes: "size", colours: "colour" } as Record<string, string>)[cfg.kind] ?? cfg.kind} onChange={list.reload} />
       <ConfirmSheet visible={!!del} title={`Delete "${del?.name ?? ""}"?`} message={toArchive("Bills and products that use it keep it.")} confirmLabel="Delete" onConfirm={async () => { if (del) await api.del(`/masters/${cfg.kind}/${del.id}`); list.reload(); }} onClose={() => setDel(null)} />
     </>
   );

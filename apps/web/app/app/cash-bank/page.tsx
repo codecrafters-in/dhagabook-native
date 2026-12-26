@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveFold } from "../../components/archive-list";
 import { toArchive } from "../../lib/archive-words";
 import { useCallback, useEffect, useState } from "react";
 import type { AccountBalance, AccountInfo, BankEntry, PartyListItem, TransferItem } from "@dhagabook/shared";
@@ -228,6 +229,7 @@ export default function CashBank() {
           </Tbl>
         </Card>
       )}
+      <ArchiveFold kinds="account,transfer" reload={load} />
       <Card title="Bank entries" sub={status === "open" ? "Match each line to a payment, a party or an expense, or ignore it." : undefined} action={create && banks.length > 0 ? <Btn kind="secondary" icon="upload" onClick={() => setModal("import")}>Import statement</Btn> : undefined}>
         <TabsBar items={[{ id: "open", label: "To match" }, { id: "matched", label: "Matched" }, { id: "ignored", label: "Ignored" }]} value={status} onChange={(v) => setStatus(v as typeof status)} />
         <Tbl cards min={640} head={[{ label: "Date" }, { label: "Bank text" }, { label: "Amount", right: true }, { label: status === "open" ? "Match with" : status === "matched" ? "Matched to" : "" }]}>

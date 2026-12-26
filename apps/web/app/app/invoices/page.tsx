@@ -1,4 +1,5 @@
 "use client";
+import { putAway } from "../../components/archive-list";
 import { toArchive } from "../../lib/archive-words";
 import { useEwayLimit } from "../../components/eway-limit";
 import Link from "next/link";
@@ -55,7 +56,7 @@ export default function Invoices() {
           { label: "View bill", href: `/app/invoices/${d.id}` }, d.status === "confirmed" && s.can("sales", "edit") && { label: "Edit", href: `/app/invoices/new?edit=${d.id}` }, d.status === "confirmed" && d.outstanding > 0 && s.can("payments", "create") && { label: "Receive payment", href: `/app/invoices/${d.id}?pay=1` }, d.status !== "cancelled" && { label: "Share on WhatsApp", href: `/app/invoices/${d.id}?share=1` }, { label: "Download PDF", href: `/app/invoices/${d.id}/print` }, { label: "Duplicate", href: `/app/invoices/new?from=${d.id}` }, { label: "Print", href: `/app/invoices/${d.id}/print` },
           d.einv === "pending" && { label: "Create e-invoice", href: "/app/e-invoice" }, d.status === "confirmed" && (ew[d.number] ? { label: "Open e-way bill", href: `/app/e-way-bill/${ew[d.number]!.id}` } : s.can("sales", "create") && { label: "Create e-way bill", href: `/app/e-way-bill/new?doc=${d.id}` }),
           d.status !== "cancelled" && s.can("sales", "create") && { label: "Make sale return", href: `/app/credit-notes/new?invoice=${d.id}` },
-          "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Cancel bill", danger: true, onClick: () => setCancel(d) }]} />;
+          s.can("sales", "delete") && { label: "Archive", onClick: () => putAway(s.team.id, "invoice", d.id, reload) }, "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Cancel bill", danger: true, onClick: () => setCancel(d) }]} />;
       }} />
       {cancel && <CancelDialog doc={cancel} label="bill" onClose={() => setCancel(null)} onDone={() => setTick((t) => t + 1)} />}
     </>

@@ -1,3 +1,4 @@
+import { usePaper } from "../../lib/archive-list";
 import { useState } from "react";
 import { Pressable, Share, View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
@@ -36,19 +37,22 @@ export default function VendorBill() {
       setCancel(true);
     } catch (x) { setBlocked(friendlyError(x)); }
   }
+  const paper = usePaper("bill", "purchase", d0, load.reload);
   return (
     <Screen title={d0?.number || "Purchase bill"} back="/purchase" refresh={load}
-      right={d0 && d0.status !== "cancelled" ? <IconButton glyph="more" label="More actions" onPress={() => setMenu(true)} /> : undefined}>
+      right={d0 ? <IconButton glyph="more" label="More actions" onPress={() => setMenu(true)} /> : undefined}>
       <ActionSheet visible={menu} onClose={() => setMenu(false)} title={d0?.number} actions={[
         ...(mayEdit ? [{ label: "Edit bill", onPress: editBill }] : []),
         { label: "Duplicate bill", onPress: () => router.push(`/purchase/new?copy=${id}` as Href) },
         { label: "Download PDF", onPress: () => void downloadPdf(id, true, load.data?.number ?? "").catch((x) => setBlocked(friendlyError(x))) },
-        { label: "Cancel bill", danger: true, onPress: () => void startCancel() },
+        ...paper.actions,
+        ...(d0?.status !== "cancelled" ? [{ label: "Cancel bill", danger: true, onPress: () => void startCancel() }] : []),
       ]} />
       <ConfirmSheet visible={cancel} onClose={() => setCancel(false)} title={`Cancel bill ${d0?.number ?? ""}?`} message="Stock taken in by this bill goes back out and the amount leaves your books. This cannot be undone." confirmLabel="Cancel bill"
         reason={{ label: "Why are you cancelling?", required: true }} onConfirm={async (reason) => { await api.post(`/sales/docs/${id}/cancel`, { reason }); load.reload(); }} />
       <InfoSheet visible={!!blocked} title="Cannot cancel yet" message={blocked} onClose={() => setBlocked("")} />
       <InfoSheet visible={!!noEdit} title="This bill cannot be changed" message={noEdit} onClose={() => setNoEdit("")} />
+      {paper.note}
       <Async load={load}>{(d) => {
         const st = billState(d, todayIso());
         const live = d.status !== "cancelled" && d.status !== "draft";

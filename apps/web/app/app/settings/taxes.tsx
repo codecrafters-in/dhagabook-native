@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveFold } from "../../components/archive-list";
 import { useState } from "react";
 import { GST_STATES } from "@dhagabook/shared";
 import { Btn, Card, Chip, Input, PageHead, Sel, Tbl, SkelRows } from "../../components/ds";
@@ -48,6 +49,7 @@ export function Taxes() {
         </Tbl>
         {m.items?.length === 0 && <p className="empty">No tax rates yet.</p>}
       </Card>
+      <ArchiveFold kinds="tax" reload={m.load} />
       <Card title="How tax is worked out">
         <p className="muted" style={{ margin: 0 }}>Prices on bills, estimates and the counter are before GST, and the tax is added on top, using the rate set on each product. Another state is charged IGST; your own state is charged CGST and SGST. Tax is always shown separately: taxable value, then CGST and SGST (or IGST). If one fabric needs 5% below ₹1,000 and 12% above, give the products different rates.</p>
       </Card>

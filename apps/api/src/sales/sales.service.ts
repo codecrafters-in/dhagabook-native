@@ -676,11 +676,12 @@ export class SalesService {
     return this.get(out, ctx);
   }
 
-  async list(f: { kind?: string; status?: string; state?: string; partyId?: string; transporterId?: string; agentId?: string; q?: string; from?: string; to?: string; book?: string; pay?: string; einv?: string; cursor?: string; page?: number; sort?: string; limit: number }): Promise<SalesDocPage> {
+  async list(f: { kind?: string; status?: string; state?: string; partyId?: string; transporterId?: string; agentId?: string; q?: string; from?: string; to?: string; book?: string; pay?: string; einv?: string; archived?: "0"; cursor?: string; page?: number; sort?: string; limit: number }): Promise<SalesDocPage> {
     if (f.status === "draft" && (f.kind === "invoice" || f.kind === "bill")) return this.listDrafts(f.kind, f.q, f.limit, f.partyId, f.page);
     const where = ["TRUE"]; const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
     if (f.kind) where.push(`d.kind = ${arg(f.kind)}`);
+    if (f.archived === "0") where.push("NOT d.archived");
     if (f.status === "active") where.push("d.status <> 'cancelled'"); else if (f.status) where.push(`d.status = ${arg(f.status)}`);
     if (f.partyId) where.push(`d.party_id = ANY(${arg(f.partyId.split(","))}::uuid[])`);
     if (f.transporterId) where.push(`d.transporter_id = ${arg(f.transporterId)}::uuid`);
@@ -756,7 +757,7 @@ export class SalesService {
 
   async get(id: string, ctx?: Ctx): Promise<SalesDoc> {
     const d = await this.db.one<SalesDocItem & { cess: number; tcs: number; tcsPct: number; charges: Charge[]; bundles: DocBundle[]; subtotal: number; cgst: number; sgst: number; igst: number; roundOff: number; placeOfSupply: string | null; chPercent: number; parentId: string | null; cancelReason: string; agentId: string | null; agentCommissionPct: number; termsDays: number | null; transporterId: string | null; transporterName: string | null; lrNo: string; vendorBillDate: string | null; partyGstin: string; partyAddress: string; partyCity: string; partyPhone: string; partyDelivery: string; godownId: string | null }>(
-      `SELECT ${SEL}, d.subtotal::float8, d.cgst::float8, d.sgst::float8, d.igst::float8, d.cess::float8, d.tcs::float8, d.tcs_pct::float8 AS "tcsPct", d.charges, d.bundles, d.round_off::float8 AS "roundOff", d.place_of_supply AS "placeOfSupply",
+      `SELECT ${SEL}, d.archived, d.subtotal::float8, d.cgst::float8, d.sgst::float8, d.igst::float8, d.cess::float8, d.tcs::float8, d.tcs_pct::float8 AS "tcsPct", d.charges, d.bundles, d.round_off::float8 AS "roundOff", d.place_of_supply AS "placeOfSupply",
               d.ch_percent::float8 AS "chPercent", d.parent_id AS "parentId", d.cancel_reason AS "cancelReason", d.agent_id AS "agentId", d.agent_commission_pct::float8 AS "agentCommissionPct", d.terms_days AS "termsDays",
               d.transporter_id AS "transporterId", tr.name AS "transporterName", d.lr_no AS "lrNo", d.vehicle_no AS "vehicleNo", d.bales::int AS bales, d.freight_terms AS "freightTerms", to_char(d.dispatched_on, 'YYYY-MM-DD') AS "dispatchedOn", to_char(d.vendor_bill_date, 'YYYY-MM-DD') AS "vendorBillDate",
               p.gstin AS "partyGstin", p.address AS "partyAddress", p.city AS "partyCity", p.phone AS "partyPhone", ${deliverySql("d.ship_to")} AS "partyDelivery", d.ship_to AS "shipTo", d.godown_id AS "godownId", d.supply_type AS "supplyType", d.reverse_charge AS "reverseCharge"

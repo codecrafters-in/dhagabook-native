@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveFold } from "../../components/archive-list";
 import { useState } from "react";
 import { Area, Btn, Card, Chip, Input, PageHead, Sel, Tbl, SkelRows } from "../../components/ds";
 import { inr } from "../../lib/money";
@@ -28,6 +29,7 @@ export function Godowns() {
         {m.items?.length === 0 && <p className="empty">No godowns yet.</p>}
         {(m.items ?? []).some((g) => (m.usage[g.id] ?? 0) > 0) && <p className="hint">A godown that still holds stock cannot be deleted: move the stock to another godown first.</p>}
       </Card>
+      <ArchiveFold kinds="godown" reload={m.load} />
       {open && (
         <Modal title="Add godown or shop" onClose={close} footer={<><Btn kind="secondary" onClick={close}>Cancel</Btn>
           <Btn disabled={!f.name.trim()} onClick={() => void m.add({ name: f.name, kind: f.kind, city: f.city, inCharge: f.inCharge, address: f.address || null }).then((ok) => ok && close())}>Save</Btn></>}>

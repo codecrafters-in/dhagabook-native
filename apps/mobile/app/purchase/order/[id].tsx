@@ -1,3 +1,4 @@
+import { usePaper } from "../../../lib/archive-list";
 import { toArchive } from "../../../lib/archive-words";
 import { useRef, useState } from "react";
 import { Linking, Switch, View } from "react-native";
@@ -49,13 +50,15 @@ export default function PurchaseOrderView() {
     } catch (x) { setBlocked(friendlyError(x)); }
   }
   const d0 = load.data?.po;
+  const paper = usePaper("po", "purchase", d0 && d0.status !== "draft" ? d0 : null, load.reload);
   return (
     <Screen title={d0?.number || "Purchase order"} back="/purchase/orders" refresh={load}
-      right={d0 && d0.status !== "cancelled" ? <IconButton glyph="more" label="More actions" onPress={() => setMenu(true)} /> : undefined}>
+      right={d0 ? <IconButton glyph="more" label="More actions" onPress={() => setMenu(true)} /> : undefined}>
       <ActionSheet visible={menu} onClose={() => setMenu(false)} title={d0?.number} actions={[
         ...(d0 && (d0.status === "draft" || d0.status === "sent") ? [{ label: "Edit order", onPress: () => go(`/purchase/order-new?edit=${id}`) }] : []),
         { label: "Duplicate order", onPress: () => go(`/purchase/order-new?copy=${id}`) },
         { label: "Print", onPress: () => void Linking.openURL(`${process.env.EXPO_PUBLIC_WEB_URL ?? "https://dhagabook-web.vercel.app"}/app/purchase-orders/${id}/print?auto=1`) },
+        ...paper.actions,
         ...(d0?.status === "sent" ? [{ label: "Cancel order", danger: true, onPress: () => void startCancel() }] : []),
         ...(d0?.status === "draft" ? [{ label: "Delete draft", danger: true, onPress: () => setDrop(true) }] : []),
       ]} />
@@ -63,6 +66,7 @@ export default function PurchaseOrderView() {
         onConfirm={async (reason) => { await api.post(`/purchase/orders/${id}/cancel`, { reason }); load.reload(); }} />
       <ConfirmSheet visible={drop} onClose={() => setDrop(false)} title="Delete this draft?" message={toArchive()} confirmLabel="Delete" onConfirm={async () => { await api.del(`/purchase/orders/${id}`); router.replace("/purchase/orders" as Href); }} />
       <InfoSheet visible={!!blocked} title="Cannot cancel yet" message={blocked} onClose={() => setBlocked("")} />
+      {paper.note}
       <Async load={load}>{({ po, bills, vendor }) => {
         const shown = poShownStatus(po);
         const due = po.lines.some((l) => l.receivedQty < l.qty);

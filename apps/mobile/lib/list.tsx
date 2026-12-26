@@ -1,3 +1,4 @@
+import { ArchiveRows } from "./archive-list";
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import type { Loaded, Pages } from "./hooks";
@@ -96,19 +97,24 @@ export const countOf = (n: number, noun: Noun) => `${n} ${noun[n === 1 ? 0 : 1]}
  * Every list looks and works like this: views, search with filters, chips, then how many and the sort order. Those stay in place;
  * only the rows scroll, with the page numbers after the last row.
  */
-export function ListScreen<C extends string, S extends string>({ title, tab, add, load, pages, noun, tabs, search, chips, sort, tags = [], summary, more, select, actions, empty, children, sheets }: {
+export function ListScreen<C extends string, S extends string>({ title, tab, add, load, pages, noun, tabs, search, chips, sort, tags = [], summary, more, select, actions, archive, empty, children, sheets }: {
   title: string; tab?: Tab; add?: { label: string; href: string; /** Other words than Add on the button. */ short?: { text: string; icon: IconName } }; load: Loaded<unknown>; pages: Pages; noun: Noun;
   tabs?: ReactNode; search: { value: string; onChange: (v: string) => void; placeholder: string; onFilters?: () => void; active?: number };
   chips?: { value: C; onChange: (v: C) => void; items: { value: C; label: string }[] };
   sort?: { value: S; onChange: (v: S) => void; items: readonly (readonly [S, string])[] };
   /** Filters in force; a tap takes one away. */ tags?: { label: string; clear: () => void }[];
   /** Shown above the rows and scrolls with them. */ summary?: ReactNode; /** Opens more things to do, from a button beside Add. */ more?: () => void;
+  /** The kinds in the Archive that belong to this list, such as "invoice,sales_draft": adds the "Archived" filter. */ archive?: string;
   select?: SelectState; /** Buttons for the chosen rows, side by side. */ actions?: ReactNode[];
   /** `none`: nothing was ever added. With a search or filter on, "nothing found" is said instead. */ empty: { narrowed: boolean; title: string; hint: string };
   children: ReactNode; /** Sheets and dialogs. */ sheets?: ReactNode;
 }) {
   const [sorting, setSorting] = useState(false), [pulled, setPulled] = useState(false);
   const body = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [put, setPut] = useState(false), away = put && !!archive;
+  // "Archived" is the last chip; a list without chips gets All and Archived.
+  const own = chips?.items ?? [{ value: "all" as C, label: "All" }];
+  const row = archive ? { value: (away ? ARCHIVED : chips?.value ?? "all") as C, items: [...own, { value: ARCHIVED as C, label: "Archived" }], onChange: (v: C) => { const on = (v as string) === ARCHIVED; setPut(on); if (!on) chips?.onChange(v); } } : chips;
   const picking = !!select && select.count > 0;
   useEffect(() => { if (!load.loading) setPulled(false); }, [load.loading]);
   useEffect(() => { body.current?.scrollTo({ y: 0, animated: false }); }, [pages.page, pages.key]);
@@ -116,25 +122,25 @@ export function ListScreen<C extends string, S extends string>({ title, tab, add
     <Screen tab={tab} title={title} scroll={false} right={more ? <View style={{ flexDirection: "row", alignItems: "center" }}><IconButton glyph="more" label="More" onPress={more} />{add ? <AddButton {...add} /> : null}</View> : add ? <AddButton {...add} /> : undefined} select={select} bottom={picking && actions ? <ActionBar>{actions}</ActionBar> : undefined}>
       <View style={{ gap: 12, opacity: picking ? 0.35 : 1, pointerEvents: picking ? "none" : "auto" }}>
         {tabs}
-        <SearchBar {...search} />
-        {chips ? <View style={{ marginHorizontal: -16 }}><Chips inset={16} {...chips} /></View> : null}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: sort ? 32 : 20 }}>
+        <SearchBar {...search} onFilters={away ? undefined : search.onFilters} />
+        {row ? <View style={{ marginHorizontal: -16 }}><Chips inset={16} {...row} /></View> : null}
+        {away ? null : <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: sort ? 32 : 20 }}>
           <Txt size={13} weight="600" tone={t.muted} lines={1} style={{ flex: 1 }}>{load.data ? countOf(pages.found, noun) : " "}</Txt>
           {sort ? (
             <Pressable accessibilityRole="button" accessibilityLabel="Sort" hitSlop={8} onPress={() => setSorting(true)} style={{ minHeight: 32, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 4 }}>
               <Ico n="sort" size={16} color={t.primary} /><Txt size={13} weight="700" tone={t.primary}>{sort.items.find(([id]) => id === sort.value)?.[1] ?? "Sort"}</Txt>
             </Pressable>
           ) : null}
-        </View>
-        {tags.length ? <Tags items={tags} /> : null}
+        </View>}
+        {!away && tags.length ? <Tags items={tags} /> : null}
       </View>
       <View style={{ flex: 1, marginHorizontal: -16, marginBottom: -16, opacity: load.loading && load.data && !pulled ? 0.5 : 1 }}>
         <ScrollView ref={body} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 10 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={pulled && load.loading} onRefresh={() => { setPulled(true); load.reload(); }} tintColor={t.primary} />}>
-          {picking ? null : summary}
-          <Async load={load}>{() => pages.found === 0
+          {picking || away ? null : summary}
+          {away ? <ArchiveRows kinds={archive} q={search.value} onChange={load.reload} /> : <Async load={load}>{() => pages.found === 0
             ? <Empty title={empty.narrowed ? `No ${noun[1]} found` : empty.title} hint={empty.narrowed ? "Try another search or filter." : empty.hint} action={empty.narrowed ? undefined : add} />
-            : <>{children}{picking ? null : <Pager pages={pages} />}</>}</Async>
+            : <>{children}{picking ? null : <Pager pages={pages} />}</>}</Async>}
         </ScrollView>
       </View>
       {sort ? <ChoiceSheet visible={sorting} title="Sort by" value={sort.value} options={sort.items.map(([value, label]) => ({ value, label }))} onPick={(v) => sort.onChange(v as S)} onClose={() => setSorting(false)} /> : null}
@@ -142,6 +148,9 @@ export function ListScreen<C extends string, S extends string>({ title, tab, add
     </Screen>
   );
 }
+
+/** The value of the "Archived" chip. */
+export const ARCHIVED = "__archived";
 
 /** The filters in force, each with a cross. */
 export function Tags({ items }: { items: { label: string; clear: () => void }[] }) {

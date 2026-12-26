@@ -1,11 +1,17 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { can, r2, type ArchivePage, type ArchiveRow, type Module } from "@dhagabook/shared";
+import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { can, MODULES, r2, type ArchivePage, type ArchiveRow, type Module } from "@dhagabook/shared";
 import { AuditService } from "../audit/audit.service";
+import { signImage } from "../catalog/images";
+import { CONFIG, type AppConfig } from "../config";
 import { Db } from "../db/db.service";
 import { partyBalance } from "../parties/outstanding";
 
+const paper = (table: string, type: string, module: Module, total: string | null, date: string, is?: string) => ({ table, type, module, is, paper: true, title: "x.number", join: "LEFT JOIN parties p ON p.id = x.party_id",
+  detail: `concat_ws(', ', p.name, to_char(x.${date}, 'DD Mon YYYY')${total ? `, 'Rs ' || to_char(x.${total}, 'FM99,99,99,99,990.00')` : ""})` });
+
 /** Records with an `archived` mark: the row stays, because bills and stock point at it. */
-const MARKED: Record<string, { table: string; type: string; module: Module; title?: string; detail?: string; join?: string; where?: string }> = {
+const MARKED: Record<string, { table: string; type: string; module: Module; title?: string; detail?: string; join?: string; where?: string;
+  /** A saved paper: `is` picks its rows out of a shared table. It can only be archived, never deleted, because the books depend on it. */ paper?: boolean; is?: string }> = {
   product: { table: "products", type: "Product", module: "products", detail: "x.design_no" },
   variant: { table: "product_variants", type: "Colour or size", module: "products", title: "p.name || ', ' || concat_ws(' ', c.name, s.name)", detail: "x.sku", join: "JOIN products p ON p.id = x.product_id JOIN sizes s ON s.id = x.size_id LEFT JOIN colours c ON c.id = x.colour_id", where: "x.deleted AND NOT p.archived" },
   party: { table: "parties", type: "Customer or supplier", module: "parties", detail: "concat_ws(', ', nullif(x.phone, ''), nullif(x.city, ''))" },
@@ -15,6 +21,11 @@ const MARKED: Record<string, { table: string; type: string; module: Module; titl
   size: { table: "sizes", type: "Size", module: "masters" }, colour: { table: "colours", type: "Colour", module: "masters" }, unit: { table: "units", type: "Unit", module: "masters" },
   godown: { table: "godowns", type: "Godown or shop", module: "masters" }, tax: { table: "tax_rates", type: "Tax rate", module: "masters" }, term: { table: "payment_terms", type: "Payment terms", module: "masters" },
   option: { table: "option_groups", type: "Extra detail", module: "products" }, section: { table: "work_centers", type: "Work section", module: "production" },
+  invoice: paper("sales_docs", "Bill", "sales", "total", "doc_date", "x.kind = 'invoice'"), quotation: paper("sales_docs", "Estimate", "sales", "total", "doc_date", "x.kind = 'quotation'"),
+  order: paper("sales_docs", "Sales order", "sales", "total", "doc_date", "x.kind = 'order'"), credit_note: paper("sales_docs", "Sale return", "sales", "total", "doc_date", "x.kind = 'credit_note'"),
+  bill: paper("sales_docs", "Purchase bill", "purchase", "total", "doc_date", "x.kind = 'bill'"), debit_note: paper("sales_docs", "Purchase return", "purchase", "total", "doc_date", "x.kind = 'debit_note'"),
+  po: paper("purchase_orders", "Purchase order", "purchase", "total", "po_date"), challan: paper("delivery_challans", "Delivery challan", "sales", null, "challan_date"),
+  receipt: paper("payments", "Payment received", "payments", "amount", "pay_date", "x.kind = 'receipt'"), payout: paper("payments", "Payment made", "payments", "amount", "pay_date", "x.kind = 'payment'"),
   set: { table: "bundle_sets", type: "Set", module: "stock" }, bundle: { table: "bundles", type: "Bundle", module: "stock", where: "x.set_id IS NULL" },
 };
 export const MARKED_OF_TABLE: Record<string, string> = Object.fromEntries(Object.entries(MARKED).map(([k, v]) => [v.table, k]));
@@ -37,7 +48,7 @@ const code = (e: unknown) => (e as { code?: string }).code;
 
 @Injectable()
 export class ArchiveService {
-  constructor(private readonly db: Db, private readonly audit: AuditService) {}
+  constructor(private readonly db: Db, private readonly audit: AuditService, @Inject(CONFIG) private readonly cfg: AppConfig) {}
 
   /** Put a marked record in the Archive. False when there is no such record. Archiving twice is harmless. */
   async mark(table: string, id: string): Promise<boolean> {
@@ -77,23 +88,39 @@ export class ArchiveService {
   async list(who: Who, f: { q?: string; kind?: string }): Promise<ArchivePage> {
     const see = (m: string) => can(who.role, m as Module, "view");
     const at = (c: string) => `to_char(${c} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
-    const parts = Object.entries(MARKED).filter(([, m]) => see(m.module)).map(([k, m]) => `(SELECT '${k}' AS kind, x.id, ${m.title ?? "x.name"} AS title, ${m.detail ?? "''"} AS detail, '${m.module}' AS module, x.archived_at AS at0, x.archived_by AS by0 FROM ${m.table} x ${m.join ?? ""} WHERE x.archived AND x.purged_at IS NULL${m.where ? ` AND ${m.where}` : ""})`);
-    const kept = "(SELECT kind, id, title, detail, module, archived_at, archived_by FROM archive_items)";
+    const parts = Object.entries(MARKED).filter(([, m]) => see(m.module)).map(([k, m]) => `(SELECT '${k}' AS kind, x.id, ${m.title ?? "x.name"} AS title, ${m.detail ?? "''"} AS detail, '${m.module}' AS module, x.archived_at AS at0, x.archived_by AS by0,
+      ${k === "party" ? "array_remove(ARRAY[CASE WHEN x.is_customer THEN 'customer' END, CASE WHEN x.is_vendor THEN 'vendor' END, CASE WHEN x.is_agent THEN 'agent' END, CASE WHEN x.is_transporter THEN 'transporter' END], NULL)" : "NULL::text[]"} AS roles
+      FROM ${m.table} x ${m.join ?? ""} WHERE x.archived AND x.purged_at IS NULL${[m.is, m.where].filter(Boolean).map((w) => ` AND ${w}`).join("")})`);
+    const kept = "(SELECT kind, id, title, detail, module, archived_at, archived_by, NULL::text[] FROM archive_items WHERE module = ANY($2::text[]))";
     const all = [...parts, kept].join(" UNION ALL ");
-    const like = f.q ? `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
-    const rows = await this.db.q<{ kind: string; id: string; title: string; detail: string; module: string; at: string | null; by: string | null }>(
-      `SELECT a.kind, a.id, a.title, a.detail, a.module, ${at("a.at0")} AS at, (SELECT coalesce(nullif(u.name, ''), u.email) FROM users u WHERE u.id = a.by0) AS by FROM (${all}) a
-       WHERE ($1::text IS NULL OR a.title ILIKE $1 OR a.detail ILIKE $1) ORDER BY a.at0 DESC NULLS LAST, a.title LIMIT 1000`, [like]);
+    const like = f.q ? `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null, found = "($1::text IS NULL OR a.title ILIKE $1 OR a.detail ILIKE $1)";
+    const mine = MODULES.filter(see);
+    // "party:vendor" asks for the parties that are suppliers.
+    const asked = f.kind ? f.kind.split(",") : null, kinds = asked?.filter((k) => !k.includes(":")) ?? null, roles = asked?.filter((k) => k.startsWith("party:")).map((k) => k.slice(6)) ?? [];
+    const rows = await this.db.q<{ kind: string; id: string; title: string; detail: string; module: string; at: string | null; by: string | null; img: string | null }>(
+      `SELECT a.kind, a.id, a.title, a.detail, a.module, ${at("a.at0")} AS at, (SELECT coalesce(nullif(u.name, ''), u.email) FROM users u WHERE u.id = a.by0) AS by,
+              CASE WHEN a.kind = 'product' THEN (SELECT i.id FROM product_images i WHERE i.product_id = a.id ORDER BY (i.slot = 'front') DESC, i.position, i.created_at LIMIT 1) END AS img FROM (${all}) a
+       WHERE ${found} AND ($3::text[] IS NULL OR a.kind = ANY($3::text[]) OR a.roles && $4::text[]) ORDER BY a.at0 DESC NULLS LAST, a.title LIMIT 300`, [like, mine, kinds, roles]);
+    const count = await this.db.q<{ kind: string; n: number }>(`SELECT a.kind, count(*)::int AS n FROM (${all}) a WHERE ${found} GROUP BY a.kind`, [like, mine]);
     const type = (k: string) => MARKED[k]?.type ?? KEPT[k as KeptKind] ?? k;
-    const seen = rows.filter((r) => see(r.module)), n = new Map<string, number>();
-    for (const r of seen) n.set(r.kind, (n.get(r.kind) ?? 0) + 1);
-    const items: ArchiveRow[] = seen.filter((r) => !f.kind || r.kind === f.kind).slice(0, 300).map(({ module, ...r }) => ({ ...r, type: type(r.kind), canRestore: can(who.role, module as Module, "edit"), canRemove: can(who.role, module as Module, "delete") }));
-    return { items, kinds: [...n].map(([kind, k]) => ({ kind, type: type(kind), n: k })).sort((a, b) => a.type.localeCompare(b.type)) };
+    const items: ArchiveRow[] = rows.map(({ module, img, ...r }) => ({ ...r, type: type(r.kind), thumbUrl: img ? `/img/${img}/thumb?s=${signImage(this.cfg.jwtSecret, img)}` : null,
+      canRestore: can(who.role, module as Module, "edit"), canRemove: !MARKED[r.kind]?.paper && can(who.role, module as Module, "delete") }));
+    return { items, kinds: count.map(({ kind, n }) => ({ kind, type: type(kind), n })).sort((a, b) => a.type.localeCompare(b.type)) };
+  }
+
+  /** Take a saved paper out of its list. Everything else goes to the Archive through its own delete, which has its own checks. */
+  async put(who: Who, kind: string, id: string): Promise<void> {
+    const m = isMarked(kind) ? MARKED[kind]! : null;
+    if (!m?.paper) throw new NotFoundException();
+    this.need(who, m.module, "delete");
+    const r = await this.db.one<{ title: string }>(`UPDATE ${m.table} x SET archived = true WHERE x.id = $1${m.is ? ` AND ${m.is}` : ""} RETURNING x.number AS title`, [id]);
+    if (!r) throw new NotFoundException();
+    await this.audit.log(who.teamId, who.userId, "archive", kind, id, r.title);
   }
 
   private need(who: Who, module: string, action: "edit" | "delete") { if (!can(who.role, module as Module, action)) throw new ForbiddenException("You do not have permission to do this"); }
   private async marked(kind: string, id: string) {
-    const m = MARKED[kind]!, r = await this.db.one<{ title: string }>(`SELECT ${m.title ?? "x.name"} AS title FROM ${m.table} x ${m.join ?? ""} WHERE x.id = $1 AND x.archived AND x.purged_at IS NULL FOR UPDATE OF x`, [id]);
+    const m = MARKED[kind]!, r = await this.db.one<{ title: string }>(`SELECT ${m.title ?? "x.name"} AS title FROM ${m.table} x ${m.join ?? ""} WHERE x.id = $1 AND x.archived AND x.purged_at IS NULL${m.is ? ` AND ${m.is}` : ""} FOR UPDATE OF x`, [id]);
     if (!r) throw new NotFoundException("This is no longer in the Archive");
     return { m, title: r.title };
   }
@@ -145,6 +172,7 @@ export class ArchiveService {
     }
     const { m, title } = await this.marked(kind, id);
     this.need(who, m.module, "delete");
+    if (m.paper) throw new ConflictException(`${title} is part of your books, so it cannot be deleted. It stays in the Archive.`);
     if (kind === "party") {
       const bal = r2(await partyBalance(this.db, id));
       if (Math.abs(bal) >= 0.01) throw new ConflictException(`${title} still has a balance of Rs ${Math.abs(bal).toLocaleString("en-IN")}. Settle it first, or your totals would no longer add up.`);

@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveRows, useArchive } from "../../components/archive-list";
 import { toArchive } from "../../lib/archive-words";
 import { useCallback, useEffect, useState } from "react";
 import type { AccountBalance, ExpenseReport } from "@dhagabook/shared";
@@ -62,6 +63,7 @@ export function ExpensesView({ openNew = false }: { openNew?: boolean }) {
   const base = data?.items ?? [];
   const { rows, sort, onSort } = useSort(base, { date: (r) => r.date, type: (r) => r.category, to: (r) => r.paidTo, mode: (r) => r.mode, from: (r) => r.accountName, amount: (r) => r.amount });
   const create = s.can("payments", "create"), del = s.can("payments", "delete");
+  const arc = useArchive("expense", () => load());
   return (
     <>
       <PageHead title="Expenses" sub="Rent, wages, transport and other costs" primary={{ label: "Add expense", onClick: () => setAdding(true), hidden: !create }}
@@ -70,13 +72,14 @@ export function ExpensesView({ openNew = false }: { openNew?: boolean }) {
         <Kpi tone="green" label="This month" value={data ? rs(data.total) : "…"} note={data ? `${data.count} entr${data.count === 1 ? "y" : "ies"}` : ""} />
         <Kpi tone="orange" label="Biggest" value={data?.biggest ? data.biggest.category : "None"} note={data?.biggest ? rs(data.biggest.amount) : ""} />
       </div>
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search expenses" }} active={[period !== "month", !!cat, !!mode].filter(Boolean).length}
+      <ListToolbar archive={arc} search={{ value: q, onChange: setQ, placeholder: "Search expenses" }} active={[period !== "month", !!cat, !!mode].filter(Boolean).length}
         filters={<>
           <Drop label="Period" value={period} options={PERIODS} onChange={setPeriod} />
           <Drop label="All types" value={cat} options={[{ id: "", label: "All types" }, ...types.map((t) => ({ id: t, label: t }))]} onChange={setCat} active={!!cat} />
           <Drop label="All modes" value={mode} options={[{ id: "", label: "All modes" }, ...PAY_MODES.map((m) => ({ id: m as string, label: MODE_LABEL[m]! }))]} onChange={setMode} active={!!mode} />
         </>} />
       {error && <p className="err" role="alert">{error}</p>}
+      {arc.on ? <ArchiveRows a={arc} q={q} /> : <>
       <Tbl cards sort={sort} onSort={onSort} compact={{ t: "Paid to", a: "Amount", s: "Type", d: "Date", p: "Mode" }} min={760} head={[{ label: <input type="checkbox" className="chk2" aria-label="Select all" checked={rows.length > 0 && sel.size === rows.length} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Date", sortKey: "date" }, { label: "Type", sortKey: "type" }, { label: "Paid to", sortKey: "to" }, { label: "Mode", sortKey: "mode" }, { label: "Paid from", sortKey: "from" }, { label: "Note" }, { label: "Amount", right: true, sortKey: "amount" }, { label: "", w: 56 }]}>
         {!data ? <SkelRows cols={9} /> : rows.length === 0 ? <tr><td colSpan={9}><Empty icon="wallet" add={{ label: "Write an expense", onClick: () => setAdding(true), hidden: !!(q || cat || mode) || !create }}>{q || cat || mode ? "Nothing matches these filters." : "No expenses here yet."}</Empty></td></tr> : rows.map((r) => (
           <tr key={r.id}><td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.category} ${r.date}`} checked={sel.has(r.id)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
@@ -84,6 +87,7 @@ export function ExpensesView({ openNew = false }: { openNew?: boolean }) {
             <td className="act">{counts[r.id] ? <span title="Has attached files" aria-label="Has attached files">📎 </span> : null}{del || create ? <RowMenu items={[...(s.can("payments", "edit") ? [{ label: "Edit", onClick: () => setEditing({ row: r, copy: false }) }] : []), ...(create ? [{ label: "Duplicate", onClick: () => setEditing({ row: r, copy: true }) }] : []), ...(del ? [{ label: "Delete expense", danger: true, onClick: () => setDrop({ id: r.id, text: `${r.category} expense of ${rs(r.amount)}` }) }] : [])]} /> : null}</td></tr>
         ))}
       </Tbl>
+      </>}
       {drop && <Modal title="Delete this expense?" onClose={() => setDrop(null)} footer={<><Btn kind="secondary" onClick={() => setDrop(null)}>Keep it</Btn><Btn kind="danger" onClick={() => { const d = drop; setDrop(null); void payments.deleteExpense(s.team.id, d.id).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not delete.")); }}>Delete</Btn></>}><p style={{ margin: 0 }}>{drop.text}. The money goes back to the account. {toArchive()}</p></Modal>}
       {editing && <AddExpense types={types} editId={editing.copy ? undefined : editing.row.id} initial={{ date: editing.copy ? today() : editing.row.date, category: editing.row.category, paidTo: editing.row.paidTo, mode: editing.row.mode, amount: String(editing.row.amount), note: editing.row.note, accountId: editing.row.accountId }} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
       {adding && <AddExpense types={types} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}

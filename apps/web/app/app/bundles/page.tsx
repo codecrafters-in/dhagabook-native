@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveRows, useArchive } from "../../components/archive-list";
 import { toArchive } from "../../lib/archive-words";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -53,6 +54,7 @@ export default function Bundles() {
     catch (e) { setError(fail(e, "Could not delete.")); setGone(null); load(); } finally { setBusy(false); }
   }
   const gopts = [{ id: "", label: "All godowns" }, ...godowns.map((g) => ({ id: g.id, label: g.name }))];
+  const arc = useArchive(tab === "set" ? "set" : "bundle", () => load());
   return (
     <>
       <PageHead title="Sets and bundles" sub="Make a set once and its bundles are made for you" primary={tab === "set" ? { label: "New set", icon: "plus", onClick: () => router.push("/app/bundles/sets/new"), hidden: !create } : { label: "Make bundles", icon: "layers", onClick: () => setWiz("make"), hidden: !create }}
@@ -60,11 +62,12 @@ export default function Bundles() {
       <TabsBar items={[{ id: "set", label: `Sets${sets ? ` (${sets.filter((x) => !x.archived).length})` : ""}` }, { id: "bundle", label: `Bundles${bundles ? ` (${bundles.filter((b) => !b.archived).length})` : ""}` }]} value={tab} onChange={(v) => { setTab(v as Tab); setSel([]); setSelecting(false); }} />
       {done && <p className="ok" role="status">{done}</p>}
       {error && <p className="err" role="alert">{error}</p>}
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: tab === "set" ? "Search set or design" : "Search bundle or design" }} active={gf ? 1 : 0} onClear={() => setGf("")}
+      <ListToolbar archive={arc} search={{ value: q, onChange: setQ, placeholder: tab === "set" ? "Search set or design" : "Search bundle or design" }} active={gf ? 1 : 0} onClear={() => setGf("")}
         filters={<>
           {tab === "bundle" && <Drop label="All godowns" value={gf} options={gopts} onChange={setGf} active={!!gf} />}
           {tab === "bundle" && <Seg label="View" value={view} onChange={setView} items={[{ id: "grid", label: "Photo grid" }, { id: "list", label: "List" }]} />}
         </>} />
+      {arc.on ? <ArchiveRows a={arc} q={q} /> : <>
       {canDel && (selecting || (view === "list" && picked.length > 0)) && shownBundles.length > 0 && <div className="selbar" role="status"><span><b>{picked.length}</b> selected</span><button type="button" className="lnk" onClick={() => setSel(picked.length === shownBundles.length ? [] : shownBundles.map((b) => b.id))}>{picked.length === shownBundles.length ? "Clear selection" : "Select all"}</button><span className="sp" /><Btn kind="danger" disabled={!picked.length} onClick={() => setGone(picked)}>Delete{picked.length ? ` (${picked.length})` : ""}</Btn></div>}
       {tab === "set" ? (
         <Tbl cards min={640} head={[{ label: "Set" }, { label: "Pieces" }, { label: "Bundles" }, { label: "Made", right: true }, { label: "", w: 56 }]}>
@@ -111,6 +114,7 @@ export default function Bundles() {
           ))}
         </Tbl>
       ) : null}
+      </>}
       {goneSet && <Modal title={`Delete ${goneSet.name}?`} onClose={() => setGoneSet(null)} footer={<><Btn kind="secondary" onClick={() => setGoneSet(null)}>Keep it</Btn><Btn kind="danger" busy={busy} onClick={() => { setBusy(true); void stock.archiveSet(s.team.id, goneSet.id, true).then(() => { setDone(`${goneSet.name} moved to the Archive.`); setGoneSet(null); load(); }, (e) => { setError(fail(e)); setGoneSet(null); }).finally(() => setBusy(false)); }}>Delete</Btn></>}><p style={{ margin: 0 }}>{toArchive(`${goneSet.bundles > 0 ? "Its bundles go with it. " : ""}The pieces already in stock stay as they are.`)}</p></Modal>}
       {wiz && <MakeWizard kind={wiz} sets={sets ?? []} bundles={bundles ?? []} godowns={godowns} onClose={() => setWiz(null)} onDone={(m) => { setWiz(null); setDone(m); setProds({}); load(); }} />}
       {cust === "pick" && <Modal title="Custom bundle" onClose={() => setCust(null)}>

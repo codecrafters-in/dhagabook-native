@@ -1,3 +1,4 @@
+import { usePaper } from "../../lib/archive-list";
 import { useState } from "react";
 import { useLocalSearchParams } from "expo-router";
 import type { PaymentInfo } from "@dhagabook/shared";
@@ -24,8 +25,10 @@ export default function PaymentView() {
   const [cancel, setCancel] = useState(false), [bounce, setBounce] = useState(false), [error, setError] = useState("");
   const a = useAccess(), edit = a.can("payments", "edit");
   const cheque = async (status: "cleared" | "bounced") => { setError(""); try { await api.post(`/payments/${id}/cheque`, { status }); load.reload(); } catch (x) { setError(friendlyError(x)); } };
+  const paper = usePaper(load.data?.kind === "payment" ? "payout" : "receipt", "payments", load.data, load.reload);
   return (
     <Screen title="Payment" back="/payments" refresh={load}>
+      {paper.note}
       <Async load={load}>{(p) => {
         const received = p.kind === "receipt";
         return editing ? <Edit p={p} onDone={() => { setEditing(false); load.reload(); }} /> : (
@@ -52,6 +55,7 @@ export default function PaymentView() {
                 <Button kind="danger" label="Cancel payment" onPress={() => setCancel(true)} />
               </Actions>
             ) : null}
+            {paper.actions.map((x) => <Button key={x.label} kind="ghost" label={x.label} onPress={x.onPress} />)}
             <Files kind="payment" id={p.id} canEdit={edit} />
             <ConfirmSheet visible={cancel} onClose={() => setCancel(false)} title={`Cancel ${received ? "receipt" : "payment"} ${p.number}?`} message="The bills it was set against become unpaid again. This cannot be undone."
               confirmLabel="Cancel payment" reason={{ label: "Why are you cancelling?", required: true }}

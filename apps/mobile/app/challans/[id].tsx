@@ -1,3 +1,4 @@
+import { usePaper } from "../../lib/archive-list";
 import { useState } from "react";
 import { Share } from "react-native";
 import { useLocalSearchParams } from "expo-router";
@@ -17,8 +18,10 @@ export default function ChallanDetail() {
   const [menu, setMenu] = useState(false);
   const [drop, setDrop] = useState(false);
   const c = load.data;
+  const paper = usePaper("challan", "sales", c, load.reload);
   return (
     <Screen title={c?.number ?? "Delivery challan"} back="/challans" refresh={load} right={c ? <IconButton glyph="more" label="More" onPress={() => setMenu(true)} /> : undefined}>
+      {paper.note}
       <Async load={load}>{(d) => (
         <>
           <Card>
@@ -44,7 +47,7 @@ export default function ChallanDetail() {
             <Button label="Share" onPress={() => void Share.share({ message: challanText(d) })} />
             {d.docId ? <Button kind="ghost" label={`Open ${d.docNumber ?? "the document"}`} onPress={() => go(`/invoice/${d.docId}`)} /> : null}
           </Actions>
-          <ActionSheet visible={menu} title={d.number} onClose={() => setMenu(false)} actions={[{ label: "Share", onPress: () => void Share.share({ message: challanText(d) }) }, ...(d.status === "open" ? [{ label: "Cancel challan", danger: true, onPress: () => setDrop(true) }] : [])]} />
+          <ActionSheet visible={menu} title={d.number} onClose={() => setMenu(false)} actions={[{ label: "Share", onPress: () => void Share.share({ message: challanText(d) }) }, ...paper.actions, ...(d.status === "open" ? [{ label: "Cancel challan", danger: true, onPress: () => setDrop(true) }] : [])]} />
           <ConfirmSheet visible={drop} title={`Cancel challan ${d.number}?`} message="The challan stays in the list as Cancelled." confirmLabel="Cancel challan" onConfirm={async () => { await api.post(`/challans/${d.id}/cancel`, {}); load.reload(); }} onClose={() => setDrop(false)} />
         </>
       )}</Async>

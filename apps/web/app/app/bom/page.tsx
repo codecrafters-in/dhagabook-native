@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveRows, useArchive } from "../../components/archive-list";
 import { toArchive } from "../../lib/archive-words";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -22,12 +23,13 @@ export default function Bom() {
   const shown = useMemo(() => (data ?? []).filter((r) => (tab === "all" || (tab === "active") === r.active) && (!q || r.name.toLowerCase().includes(q.toLowerCase()))), [data, tab, q]);
   const picked = shown.filter((r) => sel.has(r.id));
   const setActive = (rows: BomRow[], active: boolean) => { setMsg(undefined); void Promise.all(rows.map((r) => production.setBom(s.team.id, r.id, { active }))).then(() => { clear(); void reload(); }, (e) => setMsg(errMsg(e))); };
+  const arc = useArchive("bom", reload);
   return (
     <>
       <PageHead title="Bill of materials" sub="What goes into one batch of a finished item" primary={{ label: "New bill of materials", onClick: () => router.push("/app/bom/new"), hidden: !s.can("production", "create") }} />
       <Err>{error ?? msg}</Err>
       <TabsBar items={[{ id: "active", label: "Active" }, { id: "inactive", label: "Inactive" }, { id: "all", label: "All" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search item" }} active={0}
+      <ListToolbar archive={arc} search={{ value: q, onChange: setQ, placeholder: "Search item" }} active={0}
         actions={picked.length > 0 ? (
           <>
             <b className="ltb-n">{picked.length} selected</b>
@@ -39,6 +41,7 @@ export default function Bom() {
             <Btn kind="secondary" onClick={clear}>Clear</Btn>
           </>
         ) : <ExportPrint onExport={() => exportRows("bom.csv", ["Item", "Makes", "Unit", "Components", "Cost per batch"], shown.map((r) => [r.name, r.outputQty, r.unit, r.lines.length, r.cost]))} />} />
+      {arc.on ? <ArchiveRows a={arc} q={q} /> : <>
       {!data && !error ? <ListSkel cols={[4,24,10,24,14,10]} /> : shown.length === 0 ? <Card><Empty icon="layers" add={{ label: "Make a bill of materials", onClick: () => router.push("/app/bom/new"), hidden: !!q || !s.can("production", "create") }}>{q ? "Nothing matches this search." : "No bill of materials here yet."}</Empty></Card> : (
         <Tbl cards min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Item" }, { label: "Makes", right: true }, { label: "Components" }, { label: "Cost per batch", right: true }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
@@ -51,6 +54,7 @@ export default function Bom() {
           ))}
         </Tbl>
       )}
+      </>}
       {bulk && <ReasonDialog title={`Delete ${bulk.length} bill${bulk.length === 1 ? "" : "s"} of materials`} action="Delete" text={toArchive("", bulk.length > 1)} onClose={() => setBulk(null)}
         onConfirm={async (reason) => { const bad: string[] = []; for (const r of bulk) { try { await production.deleteBom(s.team.id, r.id, reason); } catch (e) { bad.push(`${r.name}: ${errMsg(e)}`); } } clear(); void reload(); if (bad.length) { setBulk(bulk.filter((r) => bad.some((x) => x.startsWith(`${r.name}:`)))); throw new Error(bad.join(" · ")); } setBulk(null); }} />}
       {drop && <ReasonDialog title={`Delete ${drop.name}`} action="Delete" text={toArchive()} onClose={() => setDrop(null)} onConfirm={async (reason) => { await production.deleteBom(s.team.id, drop.id, reason); setDrop(null); void reload(); }} />}

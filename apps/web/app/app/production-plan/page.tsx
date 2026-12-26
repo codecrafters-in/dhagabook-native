@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveRows, useArchive } from "../../components/archive-list";
 import { toArchive } from "../../lib/archive-words";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -29,6 +30,7 @@ export default function ProductionPlan() {
   const shown = useMemo(() => rows.filter((r) => (tab === "all" || (tab === "open" ? r.status === "planned" || r.status === "in_progress" : r.status === "done")) && (!q || `${r.number} ${r.item}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, q]);
   const picked = shown.filter((r) => sel.has(r.id));
   const n = (st: string) => rows.filter((r) => r.status === st).length;
+  const arc = useArchive("plan", reload);
   return (
     <>
       <PageHead title="Production" sub="What you are making, what it needs and where it stands" primary={{ label: "New production", onClick: () => router.push("/app/production-plan/new"), hidden: !s.can("production", "create") }} />
@@ -54,7 +56,7 @@ export default function ProductionPlan() {
           </div>
         </Card>)}
       <TabsBar items={[{ id: "open", label: "Open" }, { id: "done", label: "Done" }, { id: "all", label: "All" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search order or item" }} active={0}
+      <ListToolbar archive={arc} search={{ value: q, onChange: setQ, placeholder: "Search order or item" }} active={0}
         actions={picked.length > 0 ? (
           <>
             <b className="ltb-n">{picked.length} selected</b>
@@ -65,6 +67,7 @@ export default function ProductionPlan() {
             <Btn kind="secondary" onClick={clear}>Clear</Btn>
           </>
         ) : <ExportPrint onExport={() => exportRows("production-plan.csv", ["Plan", "Item", "Bill of materials", "Quantity", "Start", "Due", "Status"], shown.map((r) => [r.number, r.item, r.bom, r.qty, r.startDate ?? "", r.dueDate ?? "", LABEL[r.status]]))} />} />
+      {arc.on ? <ArchiveRows a={arc} q={q} /> : <>
       {!data && !error ? <ListSkel cols={[4,12,22,18,10,12,12]} /> : shown.length === 0 ? <Card><Empty icon="factory" add={{ label: "Start a production", onClick: () => router.push("/app/production-plan/new"), hidden: !!q || !s.can("production", "create") }}>{q ? "Nothing matches this search." : "No production orders here yet."}</Empty></Card> : (
         <Tbl cards compact={{ t: "Item", a: "Quantity", s: "Plan", d: "Due", p: "Status" }} min={820} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Order" }, { label: "Item" }, { label: "Bill of materials" }, { label: "Quantity", right: true }, { label: "Start" }, { label: "Due" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
@@ -78,6 +81,7 @@ export default function ProductionPlan() {
           ))}
         </Tbl>
       )}
+      </>}
       {bulk && <ReasonDialog title={`${bulk.mode === "cancel" ? "Cancel" : "Delete"} ${bulk.rows.length} production order${bulk.rows.length === 1 ? "" : "s"}`} action={bulk.mode === "cancel" ? "Cancel orders" : "Delete"} text={bulk.mode === "cancel" ? "They stay in the list as Cancelled. Material already used goes back to the godown." : toArchive("Material used goes back to the godown and finished goods come out again.", bulk.rows.length > 1)} onClose={() => setBulk(null)}
         onConfirm={async (reason) => { const bad: string[] = []; for (const r of bulk.rows) { try { await (bulk.mode === "cancel" ? production.cancelPlan(s.team.id, r.id, reason) : production.deletePlan(s.team.id, r.id, reason)); } catch (e) { bad.push(`${r.number}: ${errMsg(e)}`); } } clear(); void reload(); if (bad.length) { setBulk({ ...bulk, rows: bulk.rows.filter((r) => bad.some((x) => x.startsWith(`${r.number}:`))) }); throw new Error(bad.join(" · ")); } setBulk(null); }} />}
       {drop && <ReasonDialog title={`${drop.mode === "cancel" ? "Cancel" : "Delete"} ${drop.row.number}`} action={drop.mode === "cancel" ? "Cancel plan" : "Delete"} text={`${drop.mode === "cancel" ? "The plan stays in the list as Cancelled." : toArchive()}${drop.row.stockPosted ? " Raw material used goes back to the godown and the finished goods come out again." : ""}`} onClose={() => setDrop(null)}

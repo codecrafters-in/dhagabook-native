@@ -167,7 +167,7 @@ export class PaymentsService {
     const p = await this.db.one<Omit<PaymentInfo, "allocations">>(
       `SELECT p.id, p.kind, p.book, p.number, p.party_id AS "partyId", pa.name AS "partyName", p.account_id AS "accountId", p.amount::float8 AS amount, p.deduction::float8 AS deduction,
               p.deduction_kind AS "deductionKind", p.advance_left::float8 AS "advanceLeft", to_char(p.pay_date, 'YYYY-MM-DD') AS date, p.note, p.status, p.cancel_reason AS "cancelReason",
-              p.mode, p.reference, p.cheque_status AS "chequeStatus"
+              p.mode, p.reference, p.cheque_status AS "chequeStatus", p.archived
        FROM payments p JOIN parties pa ON pa.id = p.party_id WHERE p.id = $1`, [id]);
     if (!p) throw new NotFoundException();
     const allocations = await this.db.q<PaymentInfo["allocations"][number]>(
@@ -176,12 +176,13 @@ export class PaymentsService {
     return { ...p, allocations };
   }
 
-  async list(f: { partyId?: string; kind?: string; mode?: string; from?: string; to?: string; q?: string; cheques?: boolean; cursor?: string; page?: number; sort?: string; limit: number }): Promise<{ items: PaymentItem[]; nextCursor: string | null; found?: number }> {
+  async list(f: { partyId?: string; kind?: string; mode?: string; from?: string; to?: string; q?: string; cheques?: boolean; archived?: "0"; cursor?: string; page?: number; sort?: string; limit: number }): Promise<{ items: PaymentItem[]; nextCursor: string | null; found?: number }> {
     const where = ["TRUE"]; const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
     if (f.partyId) where.push(`p.party_id = ${arg(f.partyId)}::uuid`);
     if (f.kind) where.push(`p.kind = ${arg(f.kind)}`);
     if (f.mode) where.push(`p.mode = ${arg(f.mode)}`);
+    if (f.archived === "0") where.push("NOT p.archived");
     if (f.cheques) where.push(`p.mode = 'cheque'`);
     if (f.from) where.push(`p.pay_date >= ${arg(f.from)}::date`);
     if (f.to) where.push(`p.pay_date <= ${arg(f.to)}::date`);

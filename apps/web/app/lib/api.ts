@@ -179,6 +179,8 @@ export interface ListFilter { q?: string; categoryId?: string; colourId?: string
 /** Everything that was deleted: bring it back, or remove it for good. */
 export const archive = {
   list: (tid: string, q = "", kind = "") => api<ArchivePage>(`/teams/${tid}/archive?${new URLSearchParams({ ...(q ? { q } : {}), ...(kind ? { kind } : {}) })}`, { auth: true }),
+  /** Takes a saved bill, order, return, payment or challan out of its list. */
+  put: (tid: string, kind: string, id: string) => api<void>(`/teams/${tid}/archive/${kind}/${id}`, { method: "POST", auth: true }),
   restore: (tid: string, kind: string, id: string) => api<void>(`/teams/${tid}/archive/${kind}/${id}/restore`, { method: "POST", auth: true }),
   remove: (tid: string, kind: string, id: string) => api<void>(`/teams/${tid}/archive/${kind}/${id}`, { method: "DELETE", auth: true }),
 };
@@ -334,7 +336,7 @@ export const stock = {
   postCount: (tid: string, id: string) => api<CountDetail>(`/teams/${tid}/stock/counts/${id}/post`, { method: "POST", body: {}, auth: true }),
 };
 
-export interface DocFilter { kind?: string; status?: string; state?: string; q?: string; partyId?: string; transporterId?: string; agentId?: string; from?: string; to?: string; book?: string; pay?: string; einv?: string; cursor?: string }
+export interface DocFilter { kind?: string; status?: string; state?: string; q?: string; partyId?: string; transporterId?: string; agentId?: string; from?: string; to?: string; book?: string; pay?: string; einv?: string; /** "0" leaves the archived ones out. */ archived?: "0"; cursor?: string }
 const qsOf = (f: Record<string, string | undefined>, limit = 30) => { const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]); qs.set("limit", String(limit)); return qs; };
 const idem = (key: string) => ({ "idempotency-key": key });
 /** Sales documents (quotation, order, invoice, credit note). Vendor bills use the same tables, read through /purchase/*. */
@@ -423,7 +425,7 @@ export const sales = {
 };
 
 export const payments = {
-  list: (tid: string, f: { partyId?: string; kind?: string; mode?: string; from?: string; to?: string; q?: string; cheques?: boolean; cursor?: string }, signal?: AbortSignal) => {
+  list: (tid: string, f: { partyId?: string; kind?: string; mode?: string; from?: string; to?: string; q?: string; cheques?: boolean; archived?: "0"; cursor?: string }, signal?: AbortSignal) => {
     const qs = new URLSearchParams(Object.entries({ ...f, cheques: f.cheques ? "1" : "" }).filter(([, v]) => v) as [string, string][]); qs.set("limit", "100");
     return api<{ items: PaymentItem[]; nextCursor: string | null }>(`/teams/${tid}/payments?${qs}`, { auth: true, signal });
   },

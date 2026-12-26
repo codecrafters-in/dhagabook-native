@@ -18,7 +18,7 @@ export default function Employees() {
   const l = list.data;
   const { rows, pages } = useSlice(l ? filterEmployees(l.rows, q, show) : [], [q, show]);
   return (
-    <ListScreen title="Employees" add={{ label: "Add employee", href: "/staff/new" }} load={list} pages={pages} noun={["employee", "employees"]}
+    <ListScreen archive="employee" title="Employees" add={{ label: "Add employee", href: "/staff/new" }} load={list} pages={pages} noun={["employee", "employees"]}
       search={{ value: q, onChange: setQ, placeholder: "Search name or phone" }}
       chips={{ value: show, onChange: setShow, items: [{ value: "working", label: "Working" }, { value: "left", label: "Left" }, { value: "all", label: "All" }] }}
       summary={l ? <Stats items={[{ label: "Present today", value: `${l.presentToday} of ${l.total}` }, { label: "On leave", value: String(l.onLeaveToday) }]} /> : null}

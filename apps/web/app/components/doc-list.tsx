@@ -1,9 +1,10 @@
 "use client";
+import { ArchiveRows, useArchive } from "./archive-list";
 import { usePager } from "./pager";
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { SalesDocItem } from "@dhagabook/shared";
-import { ApiError, sales, type DocFilter } from "../lib/api";
+import { ApiError, archive, sales, type DocFilter } from "../lib/api";
 import { downloadCsv } from "../lib/csv";
 import { DRAFT_KEPT } from "../lib/leave-guard";
 import { Btn, Empty, ListToolbar, PageHead, exportItems, TabsBar, Tbl, SkelRows, type SortState } from "./ds";
@@ -49,6 +50,7 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
     const u = new URLSearchParams();
     const put = (k: string, v: string, d: string) => { if (v && v !== d) u.set(k, v); };
     put("tab", tab, cfg.tabs?.[0]?.id ?? "all"); put("q", q.trim(), ""); put("period", period, "month"); put("from", period === "custom" ? cFrom : "", ""); put("to", period === "custom" ? cTo : "", ""); put("party", party, "all"); put("agent", agent, "all"); put("status", status, "all");
+    if (new URLSearchParams(window.location.search).get("show")) u.set("show", "archived");
     window.history.replaceState(window.history.state, "", u.toString() ? `${path}?${u}` : path);
   }, [tab, q, period, cFrom, cTo, party, agent, status, path, cfg.tabs]);
   const people = useParties(cfg.who);
@@ -66,7 +68,7 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
     const mine = cursor ? gen.current : ++gen.current;
     const t = cfg.tabs?.find((x) => x.id === tab);
     const st = cfg.status?.find((x) => x.id === status);
-    const f: DocFilter = { kind: cfg.kind, q: dq.trim() || undefined, ...periodRange(period, new Date(), { from: cFrom, to: cTo }), partyId: party === "all" ? undefined : party, agentId: agent === "all" ? undefined : agent, book: "gst", ...t?.f, ...st?.f, cursor };
+    const f: DocFilter = { kind: cfg.kind, q: dq.trim() || undefined, ...periodRange(period, new Date(), { from: cFrom, to: cTo }), partyId: party === "all" ? undefined : party, agentId: agent === "all" ? undefined : agent, book: "gst", archived: "0", ...t?.f, ...st?.f, cursor };
     if (t?.drafts) { delete f.from; delete f.to; }
     const run = t?.drafts && (cfg.kind === "invoice" || cfg.kind === "bill") ? sales.drafts.list(s.team.id, cfg.kind, dq.trim()) : sales.list(s.team.id, f);
     const merge = (old: SalesDocItem[], add: SalesDocItem[]) => { const have = new Set(old.map((r) => r.id)); return [...old, ...add.filter((r) => !have.has(r.id))]; };
@@ -105,6 +107,7 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
     const all = seen.current.length ? seen.current : rows;
     downloadCsv(`${cfg.csv[0]!.toLowerCase()}s.csv`, [cfg.csv, ...(sel.size ? all.filter((r) => sel.has(r.id)) : all).map(cfg.csvRow)]);
   };
+  const arc = useArchive({ invoice: "invoice,sales_draft", bill: "bill,purchase_draft", quotation: "quotation", order: "order", credit_note: "credit_note" }[cfg.kind], () => setTick((x) => x + 1));
   const cols = cfg.head.length + 2;
   const nFil = [period !== "month" && !cfg.tabs?.find((x) => x.id === tab)?.drafts, party !== "all", agent !== "all", status !== "all"].filter(Boolean).length;
   const slots = { t: "Customer|Supplier|Party", a: "Amount|Total", s: cfg.head[0]!.label, d: "Date", p: "Payment|Status", ...cfg.slots };
@@ -116,6 +119,11 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
   const keeps = cfg.kind === "invoice" || cfg.kind === "bill";
   const verb = keeps && !draftsTab ? "Cancel" : "Delete";
   const router = useRouter();
+  const putAway = async (docs: SalesDocItem[]) => {
+    setError(undefined);
+    try { for (const d of docs) await archive.put(s.team.id, cfg.kind, d.id); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not reach the server. Try again."); return; } finally { setSel(new Set()); }
+    setTick((t) => t + 1);
+  };
   const [paying, setPaying] = useState(false);
   const payable = keeps && !draftsTab && s.can("payments", "create") ? pickedDocs.filter((r) => r.outstanding > 0) : [];
   return (
@@ -125,7 +133,7 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
       </PageHead>
       {cfg.kpis}
       {cfg.tabs && <TabsBar items={cfg.tabs} value={tab} onChange={setTab} />}
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: cfg.searchPh }} active={nFil} onClear={() => { setPeriod("month"); setCFrom(""); setCTo(""); setParty("all"); setAgent("all"); setStatus("all"); }}
+      <ListToolbar archive={arc} search={{ value: q, onChange: setQ, placeholder: cfg.searchPh }} active={nFil} onClear={() => { setPeriod("month"); setCFrom(""); setCTo(""); setParty("all"); setAgent("all"); setStatus("all"); }}
         filters={<>
           {!draftsTab && <FilterMenu label="Period" value={period} options={PERIODS_CUSTOM} onChange={(v) => setPeriod(v as Period)} />}
           {period === "custom" && !draftsTab && <span className="flex" style={{ gap: 6 }}><input type="date" aria-label="From date" value={cFrom} max={cTo || undefined} onChange={(e) => setCFrom(e.target.value)} /><input type="date" aria-label="To date" value={cTo} min={cFrom || undefined} onChange={(e) => setCTo(e.target.value)} /></span>}
@@ -133,10 +141,12 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
           {cfg.agents && <MultiFilter label="All agents" value={agent} options={[{ id: "none", label: "Direct (no agent)" }, ...agents.map((p) => ({ id: p.id, label: p.name }))]} onChange={setAgent} />}
           {cfg.status && <FilterMenu label={cfg.allStatus ?? "All status"} value={status} options={[{ id: "all", label: cfg.allStatus ?? "All status" }, ...cfg.status.map((x) => ({ id: x.id, label: x.label }))]} onChange={setStatus} />}
         </>} />
-      {sel.size > 0 && (pickedDocs.length > 0 || payable.length > 0) && <div className="selbar" role="status" aria-label="Selected rows">
+      {arc.on ? <ArchiveRows a={arc} q={q} /> : <>
+      {sel.size > 0 && <div className="selbar" role="status" aria-label="Selected rows">
         <span><b>{sel.size}</b> selected</span>
         {pickedDocs.length > 0 && !draftsTab && cfg.newHref && <Btn kind="secondary" onClick={() => router.push(`${cfg.newHref!.replace(/\/new$/, "")}/${pickedDocs[0]!.id}/print?ids=${pickedDocs.map((x) => x.id).join(",")}`)}>Print or PDF of {pickedDocs.length}</Btn>}
         {payable.length > 0 && <Btn kind="secondary" onClick={() => setPaying(true)}>{cfg.kind === "bill" ? "Pay" : "Receive payment on"} {payable.length}</Btn>}
+        {!draftsTab && s.can(mod, "delete") && <Btn kind="secondary" onClick={() => void putAway(rows.filter((r) => sel.has(r.id)))}>Archive {sel.size}</Btn>}
         {canBulk && <Btn kind="secondary" className="bulk" onClick={() => setBulk(true)}>{verb} {pickedDocs.length} selected</Btn>}
         <span className="sp" /><button type="button" className="lnk" onClick={() => setSel(new Set())}>Clear</button>
       </div>}
@@ -153,6 +163,7 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
             </tr>))}
       </Tbl>
       {pg.node}
+      </>}
       {paying && <BulkPay docs={payable} bill={cfg.kind === "bill"} onClose={() => setPaying(false)} onDone={() => { setPaying(false); setSel(new Set()); void load(); }} />}
       {bulk && <BulkDelete title={`${verb} ${pickedDocs.length} ${pickedDocs.length === 1 ? "document" : "documents"}?`} noun="document" needReason={!draftsTab}
         hint={keeps && !draftsTab ? `A cancelled number stays in your records as Cancelled. Stock and balances are corrected.${cfg.kind === "invoice" ? " Receipts and other papers linked to a bill are cancelled with it." : ""}` : cfg.kind === "order" && s.can("production", "edit") ? "Production still open for these orders is cancelled too, and its material goes back to stock." : undefined}

@@ -15,10 +15,10 @@ export default function Challans() {
   const [q, setQ] = useState("");
   const list = useLoad(() => api.get<ChallanRow[]>("/challans"));
   const w = q.trim().toLowerCase();
-  const all = (list.data ?? []).filter((r) => (tab === "all" || r.status === tab) && (!w || `${r.number} ${r.partyName} ${r.lrNo} ${r.docNumber ?? ""}`.toLowerCase().includes(w)));
+  const all = (list.data ?? []).filter((r) => !r.archived && (tab === "all" || r.status === tab) && (!w || `${r.number} ${r.partyName} ${r.lrNo} ${r.docNumber ?? ""}`.toLowerCase().includes(w)));
   const { rows, pages } = useSlice(all, [tab, w]);
   return (
-    <ListScreen title="Delivery challans" add={{ label: "New challan", href: "/challans/new" }} load={list} pages={pages} noun={["challan", "challans"]}
+    <ListScreen archive="challan" title="Delivery challans" add={{ label: "New challan", href: "/challans/new" }} load={list} pages={pages} noun={["challan", "challans"]}
       search={{ value: q, onChange: setQ, placeholder: "Search challan, party or LR no" }}
       chips={{ value: tab, onChange: setTab, items: [{ value: "all", label: "All" }, { value: "open", label: "Sent" }, { value: "cancelled", label: "Cancelled" }] }}
       empty={{ narrowed: !!w || tab !== "all", title: "No challans yet", hint: "Make one against a sales order or bill." }}>

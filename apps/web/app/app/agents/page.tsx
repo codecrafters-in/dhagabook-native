@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveRows, useArchive } from "../../components/archive-list";
 import { useMemo, useState } from "react";
 import { Avatar, Btn, Card, Empty, Kpi, ListToolbar, PageHead, exportItems, Tbl, ListSkel } from "../../components/ds";
 import { downloadCsv } from "../../lib/csv";
@@ -16,6 +17,7 @@ export default function Agents() {
   const [q, setQ] = useState(""), r = useRouter(), [drop, setDrop] = useState<{ id: string; name: string } | null>(null);
   const filtered = useMemo(() => (data?.rows ?? []).filter((r) => !q || `${r.name} ${r.city} ${r.phone}`.toLowerCase().includes(q.toLowerCase())), [data, q]);
   const { rows, sort, onSort } = useSort(filtered, { agent: (a) => a.name, city: (a) => a.city, customers: (a) => a.customers, sales: (a) => a.salesMonth, earned: (a) => a.earned - a.reversed, paid: (a) => a.paid, due: (a) => a.due });
+  const arc = useArchive("party:agent", reload);
   return (
     <>
       <PageHead title="Agents" sub="Brokers who bring customers and earn commission"
@@ -28,7 +30,8 @@ export default function Agents() {
         <Kpi tone="purple" label="Commission earned" value={rupee(data?.earned ?? 0)} note="On payments received" testId="kpi-earned" />
         <Kpi tone="orange" label="Commission due" value={rupee(data?.due ?? 0)} note={`${rupee(data?.paid ?? 0)} paid so far`} testId="kpi-due" />
       </div>
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search name, city or phone" }} />
+      <ListToolbar archive={arc} search={{ value: q, onChange: setQ, placeholder: "Search name, city or phone" }} />
+      {arc.on ? <ArchiveRows a={arc} q={q} /> : <>
       {!data ? <ListSkel cols={[26,14,24,12,16,16]} /> : rows.length === 0 ? <Card><Empty icon="users" add={{ label: "Add an agent", href: "/app/parties/new?kind=agent", hidden: !!q || !s.can("parties", "create") }}>{q ? "Nobody matches this search." : "No agents yet. Add one to start tracking commission."}</Empty></Card> : (
         <Tbl cards sort={sort} onSort={onSort} min={900} head={[{ label: "Agent", sortKey: "agent" }, { label: "City", sortKey: "city" }, { label: "Commission" }, { label: "Customers", right: true, sortKey: "customers" }, { label: "Sales this month (before GST)", right: true, sortKey: "sales" }, { label: "Net earned", right: true, sortKey: "earned" }, { label: "Paid", right: true, sortKey: "paid" }, { label: "Commission due", right: true, sortKey: "due" }, { label: "", w: 160 }]}>
           {rows.map((a) => (
@@ -42,6 +45,7 @@ export default function Agents() {
           ))}
         </Tbl>
       )}
+      </>}
       {drop && <DeleteParty tid={s.team.id} id={drop.id} name={drop.name} onClose={() => setDrop(null)} onDone={() => { setDrop(null); reload(); }} />}
     </>
   );

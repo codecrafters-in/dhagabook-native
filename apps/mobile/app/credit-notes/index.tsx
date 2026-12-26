@@ -18,9 +18,9 @@ export default function CreditNotes() {
   const [st, setSt] = useState<Status>("all");
   const [sort, setSort] = useState<Sort>("new");
   const dq = useDebounced(q);
-  const list = usePages((page) => api.get<SalesDocPage>("/sales/docs", { kind: "credit_note", q: dq, status: st === "all" ? undefined : st, page, limit: PAGE, sort }), [dq, st, sort]);
+  const list = usePages((page) => api.get<SalesDocPage>("/sales/docs", { kind: "credit_note", archived: "0", q: dq, status: st === "all" ? undefined : st, page, limit: PAGE, sort }), [dq, st, sort]);
   return (
-    <ListScreen title="Sale returns" add={{ label: "New sale return", href: "/credit-notes/new" }} load={list} pages={list.pages} noun={["sale return", "sale returns"]}
+    <ListScreen archive="credit_note" title="Sale returns" add={{ label: "New sale return", href: "/credit-notes/new" }} load={list} pages={list.pages} noun={["sale return", "sale returns"]}
       search={{ value: q, onChange: setQ, placeholder: "Search sale return or customer" }}
       chips={{ value: st, onChange: setSt, items: [{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "cancelled", label: "Cancelled" }] }}
       sort={{ value: sort, onChange: setSort, items: SORTS }}

@@ -158,9 +158,10 @@ export class PurchaseOrdersService {
     return { ok: true };
   }
 
-  async list(f: { status?: string; partyId?: string; q?: string; from?: string; to?: string; cursor?: string; page?: number; sort?: string; limit: number }): Promise<PurchaseOrderPage> {
+  async list(f: { status?: string; partyId?: string; q?: string; from?: string; to?: string; archived?: "0"; cursor?: string; page?: number; sort?: string; limit: number }): Promise<PurchaseOrderPage> {
     const where = ["TRUE"]; const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
+    if (f.archived === "0") where.push("NOT o.archived");
     if (f.status) where.push(`o.status = ${arg(f.status)}`);
     if (f.partyId) where.push(`o.party_id = ANY(${arg(f.partyId.split(","))}::uuid[])`);
     if (f.from) where.push(`o.po_date >= ${arg(f.from)}::date`);
@@ -182,7 +183,7 @@ export class PurchaseOrdersService {
 
   async get(id: string): Promise<PurchaseOrder> {
     const d = await this.db.one<Omit<PurchaseOrder, "lines" | "bills" | "source">>(
-      `SELECT ${SEL}, o.godown_id AS "godownId", o.bill_id AS "billId", b.number AS "billNumber", o.note, o.cancel_reason AS "cancelReason", o.subtotal::float8, o.tax::float8
+      `SELECT ${SEL}, o.archived, o.godown_id AS "godownId", o.bill_id AS "billId", b.number AS "billNumber", o.note, o.cancel_reason AS "cancelReason", o.subtotal::float8, o.tax::float8
        FROM purchase_orders o JOIN parties p ON p.id = o.party_id LEFT JOIN sales_docs b ON b.id = o.bill_id WHERE o.id = $1`, [id]);
     if (!d) throw new NotFoundException();
     const lines = await this.db.q<PurchaseOrder["lines"][number]>(

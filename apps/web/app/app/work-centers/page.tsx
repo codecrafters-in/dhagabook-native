@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveFold } from "../../components/archive-list";
 import { toArchive } from "../../lib/archive-words";
 import { useState } from "react";
 import type { WorkCenterRow } from "@dhagabook/shared";
@@ -38,6 +39,7 @@ export default function WorkCenters() {
           <p className="sub" style={{ margin: "10px 0 0" }}>Only the people of a section can start and finish its work, each with their own PIN.</p>
         </Card>
       )}
+      <ArchiveFold kinds="section" reload={reload} />
       {people && <PeopleDialog center={people} onClose={() => { setPeople(undefined); void reload(); }} />}
       {edit && <CenterForm row={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}
     </>

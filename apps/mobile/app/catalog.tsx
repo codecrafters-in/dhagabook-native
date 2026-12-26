@@ -1,5 +1,6 @@
+import { ArchiveRows } from "../lib/archive-list";
 import { useEffect, useRef, useState } from "react";
-import { FlatList, Pressable, RefreshControl, View } from "react-native";
+import { FlatList, Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import type { CategoryRow, ProductListItem, ProductPage } from "@dhagabook/shared";
 import { toArchive } from "../lib/archive-words";
@@ -12,7 +13,7 @@ import { CHIPS, noFilter, PRICES, productQuery, SORTS, type ProductFilter } from
 import { GridCard, GridSkeleton, ListCard } from "../lib/product-cards";
 import { Ico } from "../lib/icons";
 import { SharePhotosSheet } from "../lib/share-photos-sheet";
-import { AddButton, FilterSheet, Pager, Tags, countOf } from "../lib/list";
+import { ARCHIVED, AddButton, FilterSheet, Pager, Tags, countOf } from "../lib/list";
 import { PAGE } from "../lib/pages";
 import { ChoiceSheet, Lines, SearchBar, Tiles, ViewSwitch } from "../lib/ui-items";
 import { ActionBar, Async, Button, Chips, Empty, Screen, Txt, go, t } from "../lib/ui";
@@ -51,7 +52,8 @@ export default function Catalog() {
   const remove = () => each((id) => api.del(`/products/${id}`));
   const labels = () => go(`/labels?products=${[...pick.sel].join(",")}`);
   const set = (p: Partial<ProductFilter>) => { pick.clear(); setF((o) => ({ ...o, ...p })); };
-  const chip = f.stock, extra = [f.categoryId, f.price].filter(Boolean).length;
+  const [away, setAway] = useState(false);
+  const chip = away ? ARCHIVED : f.stock, extra = [f.categoryId, f.price].filter(Boolean).length;
   const on = [f.categoryId ? { k: "categoryId" as const, label: catName(f.categoryId) || "Category" } : null, f.price ? { k: "price" as const, label: PRICES.find(([id]) => id === f.price)?.[1] ?? "" } : null].filter((x) => x !== null);
   const narrowed = !!(dq || extra || chip);
   const found = list.data?.found ?? 0, products = (n: number) => countOf(n, NOUN);
@@ -75,17 +77,18 @@ export default function Catalog() {
         </ActionBar>
       ) : undefined}>
       <View style={[{ gap: 12 }, quiet]}>
-      <SearchBar value={f.q} onChange={(v) => setF({ ...f, q: v })} placeholder="Search products" onScan={() => go("/scan")} onFilters={() => setSheet(true)} active={extra} />
-      <View style={{ marginHorizontal: -16 }}><Chips inset={16} value={chip} onChange={(stock) => set({ stock })} items={CHIPS.map(([value, label]) => ({ value: value as string, label }))} /></View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      <SearchBar value={f.q} onChange={(v) => setF({ ...f, q: v })} placeholder="Search products" onScan={() => go("/scan")} onFilters={away ? undefined : () => setSheet(true)} active={extra} />
+      <View style={{ marginHorizontal: -16 }}><Chips inset={16} value={chip} onChange={(v) => { const on = v === ARCHIVED; setAway(on); if (on) pick.clear(); else set({ stock: v }); }} items={[...CHIPS.map(([value, label]) => ({ value: value as string, label })), { value: ARCHIVED, label: "Archived" }]} /></View>
+      {away ? null : <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <Txt size={13} weight="600" tone={t.muted} lines={1} style={{ flex: 1 }}>{list.data ? products(found) : " "}</Txt>
         <Pressable accessibilityRole="button" accessibilityLabel="Sort" hitSlop={6} onPress={() => setSorting(true)} style={{ minHeight: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4 }}>
           <Ico n="sort" size={16} color={t.primary} /><Txt size={13} weight="700" tone={t.primary}>{SORTS.find(([id]) => id === f.sort)?.[1] ?? "Newest"}</Txt>
         </Pressable>
         <ViewSwitch value={view} onChange={setView} />
+      </View>}
+      {!away && on.length ? <Tags items={on.map((x) => ({ label: x.label, clear: () => set({ [x.k]: "" }) }))} /> : null}
       </View>
-      {on.length ? <Tags items={on.map((x) => ({ label: x.label, clear: () => set({ [x.k]: "" }) }))} /> : null}
-      </View>
+      {away ? <ScrollView style={{ flex: 1, marginHorizontal: -16, marginBottom: -16 }} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 10 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}><ArchiveRows kinds="product" q={f.q} onChange={list.reload} /></ScrollView> :
       <View style={{ flex: 1, marginHorizontal: -16, marginBottom: -16, opacity: list.loading && list.data && !pulled ? 0.5 : 1 }}>
         {list.loading && !list.data ? <GridSkeleton grid={grid} /> : <Async load={list}>{() => (
           <FlatList ref={rows} key={view} data={data} numColumns={grid ? 2 : 1} keyExtractor={(i) => i?.id ?? "end"} {...(grid ? { columnWrapperStyle: { gap: 12 } } : {})}
@@ -99,7 +102,7 @@ export default function Catalog() {
               return grid ? <GridCard {...p} /> : <ListCard {...p} />;
             }} />
         )}</Async>}
-      </View>
+      </View>}
       <ChoiceSheet visible={sorting} title="Sort by" value={f.sort} options={SORTS.map(([value, label]) => ({ value, label }))} onPick={(v) => set({ sort: v })} onClose={() => setSorting(false)} />
       <FilterSheet visible={sheet} onClose={() => setSheet(false)} active={extra} onClear={() => set({ categoryId: "", price: "" })} pages={list.pages} busy={list.loading || !list.data} noun={NOUN}>
         <Txt size={15} weight="700">Price</Txt>

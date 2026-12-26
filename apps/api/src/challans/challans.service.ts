@@ -5,7 +5,7 @@ import { CompanyService } from "../settings/company.service";
 import { deliverySql, shipJson } from "../sales/ship-to";
 import { istToday } from "../today";
 
-const ROWS = `SELECT c.id, c.number, to_char(c.challan_date, 'YYYY-MM-DD') AS date, c.party_id AS "partyId", p.name AS "partyName", c.doc_id AS "docId", d.number AS "docNumber", c.status,
+const ROWS = `SELECT c.id, c.number, c.archived, to_char(c.challan_date, 'YYYY-MM-DD') AS date, c.party_id AS "partyId", p.name AS "partyName", c.doc_id AS "docId", d.number AS "docNumber", c.status,
     coalesce((SELECT sum(l.qty) FROM delivery_challan_lines l WHERE l.challan_id = c.id), 0)::float8 AS qty, t.name AS "transporterName", c.lr_no AS "lrNo"
   FROM delivery_challans c JOIN parties p ON p.id = c.party_id LEFT JOIN sales_docs d ON d.id = c.doc_id LEFT JOIN parties t ON t.id = c.transporter_id`;
 
@@ -55,7 +55,7 @@ export class ChallansService {
   }
 
   async get(id: string): Promise<ChallanDoc> {
-    const c = await this.db.one<Omit<ChallanDoc, "lines">>(`SELECT c.id, c.number, to_char(c.challan_date, 'YYYY-MM-DD') AS date, c.party_id AS "partyId", p.name AS "partyName", c.doc_id AS "docId", d.number AS "docNumber", c.status,
+    const c = await this.db.one<Omit<ChallanDoc, "lines">>(`SELECT c.id, c.number, c.archived, to_char(c.challan_date, 'YYYY-MM-DD') AS date, c.party_id AS "partyId", p.name AS "partyName", c.doc_id AS "docId", d.number AS "docNumber", c.status,
         0::float8 AS qty, t.name AS "transporterName", c.lr_no AS "lrNo", c.transporter_id AS "transporterId", c.vehicle_no AS "vehicleNo", c.reason, c.note,
         concat_ws(', ', nullif(p.address, ''), nullif(p.city, '')) AS "partyAddress", ${deliverySql("c.ship_to")} AS "partyDelivery", c.ship_to AS "shipTo", p.gstin AS "partyGstin"
       FROM delivery_challans c JOIN parties p ON p.id = c.party_id LEFT JOIN sales_docs d ON d.id = c.doc_id LEFT JOIN parties t ON t.id = c.transporter_id WHERE c.id = $1`, [id]);

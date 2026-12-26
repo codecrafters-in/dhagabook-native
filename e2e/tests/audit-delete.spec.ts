@@ -62,6 +62,39 @@ test("the Archive lists what was deleted, brings it back, or removes it for good
 
 const docRow = (kind: "invoice" | "bill", id: string, n: string) => ({ id, kind, book: "gst", number: n, status: "confirmed", partyId: "p1", partyName: "Mehta Fabrics", date: "2026-12-07", total: 1000, pairId: null, paid: 0, outstanding: 1000, dueDate: "2026-12-30", validTill: null, agentName: null, fulfil: "to_pack", einv: "none", note: "", against: null, vendorBillNo: "", qty: 10 });
 
+test("the Archived filter in a list: products come back from it, and bills are archived and restored there", async ({ page }, info) => {
+  await boot(page);
+  const calls: string[] = []; let kind = ""; let docs = [docRow("invoice", "d1", "INV-0001"), docRow("invoice", "d2", "INV-0002")]; const asked: (string | null)[] = [];
+  const row = (k: string, id: string, title: string, canRemove: boolean) => ({ kind: k, id, type: k === "product" ? "Product" : "Bill", title, detail: "", at: "2026-12-20T10:00:00Z", by: "Asha", canRestore: true, canRemove });
+  let put = [row("product", "p7", "Old Kurti", true)];
+  await page.route("**/teams/t1/archive?*", (r) => { kind = new URL(r.request().url()).searchParams.get("kind") ?? ""; return r.fulfill({ json: { items: put, kinds: [] } }); });
+  await page.route("**/teams/t1/archive/**", (r) => { calls.push(new URL(r.request().url()).pathname.split("/archive/")[1]!); put = []; return r.fulfill({ status: 204, body: "" }); });
+  await page.route("**/teams/t1/sales/docs?*", (r) => { asked.push(new URL(r.request().url()).searchParams.get("archived")); return r.fulfill({ json: { items: docs, nextCursor: null } }); });
+  await page.route("**/teams/t1/sales/summary*", (r) => r.fulfill({ json: { billed: 0, billedCount: 0, unpaid: 0, unpaidParties: 0, einvPending: 0, paid: 0, paidCount: 0, dueWeek: 0, dueWeekCount: 0, inputGst: 0 } }));
+  await page.goto("/app/products");
+  await page.getByRole("button", { name: "Archived" }).click();
+  await expect(page.getByText("Old Kurti")).toBeVisible();
+  expect(kind).toBe("product");
+  await clean(page); await shot(page, info, "archived products");
+  await page.getByRole("button", { name: "Restore Old Kurti" }).click();
+  await expect(page.getByText("Old Kurti is back.")).toBeVisible();
+  await expect.poll(() => calls).toEqual(["product/p7/restore"]);
+
+  await page.goto("/app/invoices");
+  await page.getByLabel("Select row").first().check();
+  docs = docs.slice(1); put = [row("invoice", "d1", "INV-0001", false)];
+  await page.getByRole("button", { name: "Archive 1" }).click();
+  await expect(page.getByText("INV-0001")).toHaveCount(0);
+  expect(calls[1]).toBe("invoice/d1"); expect(asked.every((x) => x === "0")).toBe(true);
+  put = [row("invoice", "d1", "INV-0001", false)];
+  await page.getByRole("button", { name: "Archived" }).click();
+  await expect(page.getByText("INV-0001")).toBeVisible();
+  expect(kind).toBe("invoice,sales_draft");
+  await expect(page.getByText(/still count in your balances/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /Delete for good/ })).toHaveCount(0);
+  await clean(page); await shot(page, info, "archived bills");
+});
+
 test("several bills at once: one reason; a bill with a receipt is undone together with it, the other is cancelled", async ({ page }) => {
   await boot(page);
   const cancelled: Record<string, unknown> = {};

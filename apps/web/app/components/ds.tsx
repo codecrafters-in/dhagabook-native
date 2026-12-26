@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveToggle, type ArchiveView } from "./archive-list";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Children, isValidElement, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
@@ -97,15 +98,16 @@ export function PageHead({ title, sub, crumbs, children, primary, more }: { titl
  * On phones the filters open in a panel under the row; on desktop they sit inline beside the search.
  * `actions` are desktop-only extras on the right; on phones those live in the page's More menu.
  */
-export function ListToolbar({ search, filters, active = 0, onClear, actions, children }: { search?: { value: string; onChange: (v: string) => void; placeholder: string; label?: string }; filters?: ReactNode; active?: number; onClear?: () => void; actions?: ReactNode; children?: ReactNode }) {
+export function ListToolbar({ search, filters, active = 0, onClear, actions, archive, children }: { /** Shows the "Archived" filter. */ archive?: ArchiveView; search?: { value: string; onChange: (v: string) => void; placeholder: string; label?: string }; filters?: ReactNode; active?: number; onClear?: () => void; actions?: ReactNode; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className={`ltb${open ? " fopen" : ""}`}>
       {search && <SearchBox value={search.value} onChange={search.onChange} placeholder={search.placeholder} label={search.label} width={300} />}
-      {filters && <button type="button" className="tbtn fil-btn" aria-expanded={open} data-on={active ? "1" : undefined} onClick={() => setOpen((o) => !o)}>Filters{active ? <span className="fcount">{active}</span> : null}{open ? " ▴" : " ▾"}</button>}
-      {filters && <div className={`fil${open ? " open" : ""}`}>{filters}{active > 0 && onClear && <button type="button" className="lnk fil-clear" onClick={onClear}>Clear filters</button>}</div>}
+      {filters && !archive?.on && <button type="button" className="tbtn fil-btn" aria-expanded={open} data-on={active ? "1" : undefined} onClick={() => setOpen((o) => !o)}>Filters{active ? <span className="fcount">{active}</span> : null}{open ? " ▴" : " ▾"}</button>}
+      {filters && !archive?.on && <div className={`fil${open ? " open" : ""}`}>{filters}{active > 0 && onClear && <button type="button" className="lnk fil-clear" onClick={onClear}>Clear filters</button>}</div>}
+      {archive && <ArchiveToggle a={archive} />}
       {children}
-      {actions && <div className="ltb-x">{actions}</div>}
+      {actions && !archive?.on && <div className="ltb-x">{actions}</div>}
     </div>
   );
 }

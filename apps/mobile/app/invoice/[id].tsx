@@ -1,3 +1,4 @@
+import { usePaper } from "../../lib/archive-list";
 import { useCallback, useRef, useState } from "react";
 import { Pressable, Share, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -76,15 +77,16 @@ export default function InvoiceDetail() {
     try { await downloadPdf(d.id, bill || d.kind === "bill", d.number); } catch (x) { setPdfError(`Could not make the PDF. ${friendlyError(x)}`); } finally { setPdfBusy(false); }
   }
 
+  const paper = usePaper(d0?.kind ?? "invoice", bill ? "purchase" : "sales", d0 && d0.status !== "draft" ? d0 : null, load.reload);
   return (
     <Screen title={title} back={bill ? "/purchase" : "/invoices"} refresh={load}
-      right={d0 && d0.status !== "cancelled" ? <Pressable accessibilityLabel="More" accessibilityRole="button" onPress={() => setMenu(true)} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Ico n="more" color={t.ink} /></Pressable> : undefined}>
+      right={d0 ? <Pressable accessibilityLabel="More" accessibilityRole="button" onPress={() => setMenu(true)} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Ico n="more" color={t.ink} /></Pressable> : undefined}>
       <ActionSheet visible={menu} onClose={() => setMenu(false)} title={d0?.number || title} actions={[
         ...(d0 && mayEdit(d0) ? [{ label: `Edit ${title.toLowerCase()}`, onPress: () => editBill(d0) }] : []),
         ...(d0 && d0.kind === "invoice" && d0.status === "confirmed" ? [{ label: "Sale return", onPress: () => go(`/credit-notes/new?invoice=${d0.id}`) }] : []),
         ...(d0 && (d0.kind === "quotation" || d0.kind === "order") && d0.status !== "cancelled" && d0.status !== "converted" ? [{ label: `Edit ${title.toLowerCase()}`, onPress: () => go(`/quick-sale?edit=${d0.id}`) }] : []),
         ...(d0 && d0.status !== "draft" ? [{ label: "Duplicate", onPress: () => go(`/quick-sale?from=${d0.id}${d0.kind === "bill" ? "&kind=bill" : ""}`) }] : []),
-        ...(d0 && d0.status !== "draft" ? [{ label: "Share as text", onPress: () => void Share.share({ message: shareText(d0, title) }) }] : []), { label: `Cancel ${title.toLowerCase()}`, danger: true, onPress: () => void startCancel() }]} />
+        ...(d0 && d0.status !== "draft" ? [{ label: "Share as text", onPress: () => void Share.share({ message: shareText(d0, title) }) }] : []), ...paper.actions, ...(d0 && d0.status !== "cancelled" ? [{ label: `Cancel ${title.toLowerCase()}`, danger: true, onPress: () => void startCancel() }] : [])]} />
       <ConfirmSheet visible={cancel} onClose={() => setCancel(false)} title={`Cancel ${title.toLowerCase()} ${d0?.number ?? ""}?`}
         message={d0?.kind === "invoice" || d0?.kind === "bill" ? "Stock goes back and the amounts leave your books. This cannot be undone." : "It stays in the list as Cancelled."}
         confirmLabel={`Cancel ${title.toLowerCase()}`} reason={{ label: "Why are you cancelling?", required: d0?.kind === "invoice" || d0?.kind === "bill" }}
@@ -92,6 +94,7 @@ export default function InvoiceDetail() {
       <InfoSheet visible={!!blocked} title="Cannot cancel yet" message={blocked} onClose={() => setBlocked("")} />
       <InfoSheet visible={!!noEdit} title="This bill cannot be changed" message={noEdit} onClose={() => setNoEdit("")} />
       {d0 ? <ShareSheet d={d0} bill={bill || d0.kind === "bill"} label={title} visible={wa} onClose={() => setWa(false)} /> : null}
+      {paper.note}
       <Async load={load}>{(d) => {
         const chip = docChip(d, todayIso());
         const isBill = bill || d.kind === "bill";

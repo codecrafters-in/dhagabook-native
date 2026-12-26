@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveFold } from "../../components/archive-list";
 import { toArchive } from "../../lib/archive-words";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -76,6 +77,7 @@ export default function Categories() {
         </Card>
         <div className="cat-col">{blocks.map((b) => <OptionBlock key={b.key} b={b} canEdit={canEdit} canCreate={canCreate} guard={guard} />)}</div>
       </div>
+      <ArchiveFold kinds="category,colour,size,option,option_value" reload={load} />
       {defFor && <CategoryDefaults cat={defFor} taxes={taxes} tid={tid} onClose={() => setDefFor(null)} onDone={async () => { setDefFor(null); await load(); setDone("Saved."); }} />}
       {modal === "category" && <NewCategory cats={cats ?? []} taxes={taxes} tid={tid} onClose={() => setModal(null)} onDone={async () => { setModal(null); await load(); setDone("Category created."); }} />}
       {modal === "option" && <NewOption tid={tid} onClose={() => setModal(null)} onDone={async () => { setModal(null); await load(); setDone("Option added."); }} />}

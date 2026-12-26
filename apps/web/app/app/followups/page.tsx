@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveRows, useArchive } from "../../components/archive-list";
 import { toArchive } from "../../lib/archive-words";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -48,6 +49,7 @@ function FollowupsView() {
   const count = (t: Tab) => { const now = new Date(); return rows.filter((r) => inTab(r, t, now)).length; };
   const [undo, setUndo] = useState<FollowupRow | null>(null);
   const done = async (r: FollowupRow) => { try { await crm.setFollowup(s.team.id, r.id, { done: true }); setUndo(r); setTimeout(() => setUndo((u) => (u?.id === r.id ? null : u)), 8000); await reload(); } catch (e) { setErr(errMsg(e)); } };
+  const arc = useArchive("followup", reload);
   return (
     <>
       <PageHead title="Follow-ups" sub="Who to call today: customers who owe, enquiries and your tasks" primary={{ label: "Add follow-up", onClick: () => setEdit("new"), hidden: !(view === "tasks" && s.can("crm", "create")) }} />
@@ -55,7 +57,8 @@ function FollowupsView() {
       <TabsBar items={[{ id: "collections", label: "Collections" }, { id: "enquiries", label: "Enquiries" }, { id: "tasks", label: "Tasks" }]} value={view} onChange={(v) => { setView(v as View); setTab(v === "collections" ? "dues" : tab === "dues" ? "today" : tab); }} />
       {view === "enquiries" ? <EnquiriesPanel /> : view === "collections" ? <PaymentDues all={data ?? []} reload={reload} /> : <>
       <TabsBar items={[{ id: "today", label: `Today ${count("today")}` }, { id: "week", label: `This week ${count("week")}` }, { id: "overdue", label: `Overdue ${count("overdue")}` }, { id: "done", label: "Done" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search party or lead" }} active={owner ? 1 : 0} filters={<FSel label="Owner" value={owner} onChange={setOwner} options={[{ v: "", label: "All people" }, ...[...new Set(rows.map((r) => r.ownerName).filter(Boolean))].sort().map((p) => ({ v: p, label: p }))]} />} actions={<ExportPrint onExport={() => exportRows("follow-ups.csv", ["When", "Party", "About", "Owner"], shown.map((r) => [r.dueAt, r.partyName, r.about, r.ownerName]))} />} />
+      <ListToolbar archive={arc} search={{ value: q, onChange: setQ, placeholder: "Search party or lead" }} active={owner ? 1 : 0} filters={<FSel label="Owner" value={owner} onChange={setOwner} options={[{ v: "", label: "All people" }, ...[...new Set(rows.map((r) => r.ownerName).filter(Boolean))].sort().map((p) => ({ v: p, label: p }))]} />} actions={<ExportPrint onExport={() => exportRows("follow-ups.csv", ["When", "Party", "About", "Owner"], shown.map((r) => [r.dueAt, r.partyName, r.about, r.ownerName]))} />} />
+      {arc.on ? <ArchiveRows a={arc} q={q} /> : <>
       {!data && !error ? <ListSkel cols={[4,14,22,26,14,8,8]} /> : shown.length === 0 ? <Card><Empty>Nothing due here.</Empty></Card> : (
         <Tbl cards compact={{ t: "Party", s: "When", u: "Owner", v: "About" }} min={760} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "When" }, { label: "Party" }, { label: "About" }, { label: "Owner" }, { label: <span className="sr">Call</span> }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
@@ -67,6 +70,7 @@ function FollowupsView() {
           ))}
         </Tbl>
       )}
+      </>}
       </>}
       {undo && <p role="status" style={{ position: "fixed", insetInline: 0, bottom: 20, margin: "0 auto", width: "fit-content", background: "#16302A", color: "#fff", padding: "8px 16px", borderRadius: 999, zIndex: 60 }}>Marked done. <button type="button" className="lnk" style={{ color: "#fff", textDecoration: "underline" }} onClick={() => { const u = undo; setUndo(null); void crm.setFollowup(s.team.id, u.id, { done: false }).then(() => reload()); }}>Undo</button></p>}
       {del && <ConfirmDelete title="Delete this follow-up?" text={`${del.partyName}: ${del.about || "follow-up"}. ${toArchive()}`} onClose={() => setDel(null)} onConfirm={async () => { await crm.deleteFollowup(s.team.id, del.id); setDel(null); await reload(); }} />}

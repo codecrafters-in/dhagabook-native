@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveRows, useArchive } from "../../components/archive-list";
 import { toArchive } from "../../lib/archive-words";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -25,13 +26,14 @@ export default function JobWork() {
   const rows = data ?? [];
   const shown = useMemo(() => rows.filter((r) => (tab === "all" || (tab === "late" ? isLate(r) : tab === "with" ? r.status === "with_party" || r.status === "part" : r.status === "received")) && (!party || r.party === party) && (!work || r.workType === work) && (!q || `${r.number} ${r.party}`.toLowerCase().includes(q.toLowerCase()))), [rows, tab, party, work, q]);
   const picked = shown.filter((r) => sel.has(r.id));
+  const arc = useArchive("job_work", reload);
   return (
     <>
       <PageHead title="Job work" sub="Fabric sent out for dyeing, printing or embroidery" primary={{ label: "Send for job work", onClick: () => router.push("/app/job-work/new"), hidden: !s.can("production", "create") }} />
       <Err>{error}</Err>
       <TabsBar items={[{ id: "with", label: "With party" }, { id: "late", label: `Overdue${rows.filter(isLate).length ? ` (${rows.filter(isLate).length})` : ""}` }, { id: "received", label: "Received" }, { id: "all", label: "All" }, { id: "itc04", label: "ITC-04 report" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
       {tab === "itc04" ? <Itc04Report /> : <>
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search job or party" }} active={(party ? 1 : 0) + (work ? 1 : 0)}
+      <ListToolbar archive={arc} search={{ value: q, onChange: setQ, placeholder: "Search job or party" }} active={(party ? 1 : 0) + (work ? 1 : 0)}
         filters={<>
           <FSel label="Party" value={party} onChange={setParty} options={[{ v: "", label: "All parties" }, ...[...new Set(rows.map((r) => r.party))].sort().map((p) => ({ v: p, label: p }))]} />
           
@@ -47,6 +49,7 @@ export default function JobWork() {
             <Btn kind="secondary" onClick={clear}>Clear</Btn>
           </>
         ) : <ExportPrint onExport={() => exportRows("job-work.csv", ["Job", "Party", "Work", "Sent", "Received", "Wastage", "With party now", "Job charge", "Unit", "Due", "Status"], shown.map((r) => [r.number, r.party, r.workType, r.sentM, r.receivedM, r.wastageM, r.balanceM, r.jobCharge, r.materialUnit || "m", r.dueDate ?? "", LABEL[r.status]]))} />} />
+      {arc.on ? <ArchiveRows a={arc} q={q} /> : <>
       {!data && !error ? <ListSkel cols={[4,12,20,14,10,10,12,12]} /> : shown.length === 0 ? <Card><Empty icon="truck" add={{ label: "Send goods for job work", onClick: () => router.push("/app/job-work/new"), hidden: !!(q || party || work) || !s.can("production", "create") }}>{q || party || work ? "Nothing matches these filters." : "No job work here yet."}</Empty></Card> : (
         <Tbl cards min={1040} head={[{ label: <CheckAll ids={shown.map((r) => r.id)} sel={sel} all={all} />, w: 44 }, { label: "Job" }, { label: "Party" }, { label: "Work" }, { label: "Sent", right: true }, { label: "Received", right: true }, { label: "With party now", right: true }, { label: "Job charge", right: true }, { label: "Due" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
           {shown.map((r) => (
@@ -62,6 +65,7 @@ export default function JobWork() {
           ))}
         </Tbl>
       )}
+      </>}
       </>}
       {recv && <ReceiveForm row={recv} onClose={() => setRecv(null)} onSaved={() => { setRecv(null); void reload(); }} />}
       {bulk && <ReasonDialog title={`${bulk.mode === "cancel" ? "Cancel" : "Delete"} ${bulk.rows.length} job work${bulk.rows.length === 1 ? "" : "s"}`} action={bulk.mode === "cancel" ? "Cancel job work" : "Delete"} text={bulk.mode === "cancel" ? "They stay in the list as Cancelled. Material sent goes back into stock." : toArchive("Material sent goes back into stock.", bulk.rows.length > 1)} onClose={() => setBulk(null)}
