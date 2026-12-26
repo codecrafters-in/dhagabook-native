@@ -27,7 +27,7 @@ export default function DebitNotes() {
   const load = useCallback((cursor?: string) =>
     debitNotes.list(s.team.id, { q: dq.trim(), partyId: vendor === "all" ? undefined : vendor, ...periodRange(period), cursor }).then(
       (p) => { setItems((c) => (cursor && c ? [...c, ...p.items] : p.items)); setNext(p.nextCursor); setError(undefined); },
-      (e) => setError(e instanceof ApiError ? e.message : "Could not load the debit notes.")), [s.team.id, dq, period, vendor]);
+      (e) => setError(e instanceof ApiError ? e.message : "Could not load the purchase returns.")), [s.team.id, dq, period, vendor]);
   useEffect(() => { setItems(null); setSel(new Set()); void load(); }, [load]);
 
   const rows = items ?? [];
@@ -35,30 +35,30 @@ export default function DebitNotes() {
   const allOn = rows.length > 0 && rows.every((r) => sel.has(r.id));
   const exportCsv = () => {
     const pick = sel.size ? rows.filter((r) => sel.has(r.id)) : rows;
-    downloadCsv("debit-notes.csv", [["Debit note", "Date", "Vendor", "Against", "Reason", "Amount"], ...pick.map((r) => [r.number, r.date, r.partyName, r.against ?? "", r.note, r.total])]);
+    downloadCsv("debit-notes.csv", [["Purchase return", "Date", "Supplier", "Against", "Reason", "Amount"], ...pick.map((r) => [r.number, r.date, r.partyName, r.against ?? "", r.note, r.total])]);
   };
   return (
     <>
       <BuyTabs current="dn" />
-      <PageHead title="Debit notes" sub="Purchase returns and claims on vendors" primary={{ label: "New debit note", href: "/app/debit-notes/new", hidden: !(s.can("sales", "create") && s.can("purchase", "create")) }} more={exportItems(rows.length ? exportCsv : undefined)} />
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search debit note" }} active={0}
+      <PageHead title="Purchase returns" sub="Purchase returns and claims on suppliers" primary={{ label: "New purchase return", href: "/app/debit-notes/new", hidden: !(s.can("sales", "create") && s.can("purchase", "create")) }} more={exportItems(rows.length ? exportCsv : undefined)} />
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search purchase return" }} active={0}
         filters={<>
           <FilterMenu label="Period" value={period} options={PERIODS} onChange={(v) => setPeriod(v as Period)} />
-          <MultiFilter label="All vendors" value={vendor} options={vendors.map((v) => ({ id: v.id, label: v.name }))} onChange={setVendor} />
+          <MultiFilter label="All suppliers" value={vendor} options={vendors.map((v) => ({ id: v.id, label: v.name }))} onChange={setVendor} />
         </>} />
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl cards compact={{ t: "Vendor", a: "Amount", s: "Debit note", d: "Date", u: "Against" }} min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Debit note" }, { label: "Date" }, { label: "Vendor" }, { label: "Against" }, { label: "Reason" }, { label: "Amount", right: true }, { label: "", w: 56 }]}>
+      <Tbl cards compact={{ t: "Supplier", a: "Amount", s: "Purchase return", d: "Date", u: "Against" }} min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Purchase return" }, { label: "Date" }, { label: "Supplier" }, { label: "Against" }, { label: "Reason" }, { label: "Amount", right: true }, { label: "", w: 56 }]}>
         {items === null && !error ? <SkelRows cols={8} />
-          : rows.length === 0 ? <tr><td colSpan={8}><Empty icon="receipt" add={{ label: "Make a debit note", href: "/app/debit-notes/new", hidden: !!q || vendor !== "all" || !(s.can("sales", "create") && s.can("purchase", "create")) }}>{q || vendor !== "all" ? "Nothing matches these filters." : "No debit notes here yet. Make one to return goods or claim from a vendor."}</Empty></td></tr>
+          : rows.length === 0 ? <tr><td colSpan={8}><Empty icon="receipt" add={{ label: "Make a purchase return", href: "/app/debit-notes/new", hidden: !!q || vendor !== "all" || !(s.can("sales", "create") && s.can("purchase", "create")) }}>{q || vendor !== "all" ? "Nothing matches these filters." : "No purchase returns here yet. Make one to return goods or claim from a supplier."}</Empty></td></tr>
           : pg.view.map((r) => (
             <tr key={r.id}>
               <td className="chkc"><input type="checkbox" aria-label="Select row" checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
               <td><Link className="num" href={`/app/debit-notes/${r.id}`}>{r.number}</Link>{r.status === "cancelled" && <> <span className="pill red">Cancelled</span></>}</td>
               <td>{fmtDay(r.date)}</td><td><Link href={`/app/parties/${r.partyId}`}>{r.partyName}</Link></td><td>{r.againstId ? <Link href={`/app/vendor-bills/${r.againstId}`}>{r.against}</Link> : r.against ?? ""}</td><td>{r.note}</td><td className="r">{rupee(r.total)}</td>
-              <RowMenu items={[{ label: "Open", href: `/app/debit-notes/${r.id}` }, { label: "Print", href: `/app/debit-notes/${r.id}?print=1` }, r.status !== "cancelled" && s.can("purchase", "delete") && "-", r.status !== "cancelled" && s.can("purchase", "delete") && { label: "Cancel debit note", danger: true, onClick: () => setCancel(r) }]} />
+              <RowMenu items={[{ label: "Open", href: `/app/debit-notes/${r.id}` }, { label: "Print", href: `/app/debit-notes/${r.id}?print=1` }, r.status !== "cancelled" && s.can("purchase", "delete") && "-", r.status !== "cancelled" && s.can("purchase", "delete") && { label: "Cancel purchase return", danger: true, onClick: () => setCancel(r) }]} />
             </tr>))}
       </Tbl>
-      {cancel && <CancelDialog doc={cancel} label="debit note" onClose={() => setCancel(null)} onDone={() => { setItems(null); void load(); }} />}
+      {cancel && <CancelDialog doc={cancel} label="purchase return" onClose={() => setCancel(null)} onDone={() => { setItems(null); void load(); }} />}
       {pg.node}
     </>
   );

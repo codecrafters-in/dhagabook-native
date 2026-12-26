@@ -39,7 +39,7 @@ export function OrderStock({ tid, orderId, canMake, onChange }: { tid: string; o
   };
   const go = async () => { setBusy(true); setErr(undefined); try { const r = await production.makeForOrder(tid, orderId); setRes({ noVendor: r.noVendor, pos: r.purchaseOrders.map((o) => o.number) }); load(); onChange?.(); } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not start production."); } finally { setBusy(false); } };
   return (
-    <Card title="Stock for this order" sub={short.length === 0 ? "Everything is in stock. You can invoice and deliver." : "Some items are not in stock. Send them to production, then invoice when they are ready."}>
+    <Card title="Stock for this order" sub={short.length === 0 ? "Everything is in stock. You can bill and deliver." : "Some items are not in stock. Send them to production, then bill when they are ready."}>
       <div className="sl-rows">
         {d.lines.map((l) => (
           <div className="tr" key={l.variantId} style={{ alignItems: "flex-start", gap: 8 }}>
@@ -57,11 +57,11 @@ export function OrderStock({ tid, orderId, canMake, onChange }: { tid: string; o
         ))}
       </div>
       {err && <p className="err" role="alert">{err}</p>}
-      {toMake.length > 0 && canMake && <div style={{ marginTop: 10 }}><Btn busy={busy} onClick={() => void go()}>Make {toMake.length === 1 ? "this item" : `${toMake.length} items`}: production and materials</Btn><p className="hint" style={{ margin: "6px 0 0" }}>Makes a production order for each short item. Materials you are short of get a draft purchase order to the vendor set on the product.</p></div>}
+      {toMake.length > 0 && canMake && <div style={{ marginTop: 10 }}><Btn busy={busy} onClick={() => void go()}>Make {toMake.length === 1 ? "this item" : `${toMake.length} items`}: production and materials</Btn><p className="hint" style={{ margin: "6px 0 0" }}>Makes a production order for each short item. Materials you are short of get a draft purchase order to the supplier set on the product.</p></div>}
       {toMake.some((l) => !l.hasBom) && <p className="hint" style={{ margin: "8px 0 0" }}>An item without a bill of materials is made without counting material. Add its bill under Production to count it.</p>}
-      {d.purchaseOrders.length > 0 && <p className="okbox" data-testid="order-pos" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "10px 0 0" }}>Purchase order for the materials: {d.purchaseOrders.map((o, i) => <span key={o.id}>{i > 0 && ", "}<Link href={`/app/purchase-orders/${o.id}`} className="lnk">{o.number}</Link> ({o.party}, {o.status.replace("_", " ")}){canMake && o.status === "draft" && <> <Btn kind="secondary" busy={stepping === o.id} onClick={() => void poStep(o.id, "send")}>Send to vendor</Btn></>}{canMake && (o.status === "sent" || o.status === "part_received") && <> <Btn kind="secondary" busy={stepping === o.id} onClick={() => void poStep(o.id, "receive")}>Receive into stock</Btn></>}</span>)}</p>}
-      {res && res.noVendor.length > 0 && <p className="warnbox" role="note" style={{ margin: "10px 0 0" }}>No purchase order for {res.noVendor.join(", ")}: the product has no vendor. Set the vendor on the product, or buy it yourself.</p>}
-      {plans.length > 0 && plans.every((p) => p.status === "done") && short.length === 0 && <p className="okbox" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "10px 0 0" }}>Production completed: {plans.map((p, i) => <span key={p.id}>{i > 0 && ", "}<Link href={`/app/production-plan/${p.id}`} className="lnk">{p.number}</Link></span>)}. Everything is in stock. Invoice and deliver in the next step.</p>}
+      {d.purchaseOrders.length > 0 && <p className="okbox" data-testid="order-pos" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "10px 0 0" }}>Purchase order for the materials: {d.purchaseOrders.map((o, i) => <span key={o.id}>{i > 0 && ", "}<Link href={`/app/purchase-orders/${o.id}`} className="lnk">{o.number}</Link> ({o.party}, {o.status.replace("_", " ")}){canMake && o.status === "draft" && <> <Btn kind="secondary" busy={stepping === o.id} onClick={() => void poStep(o.id, "send")}>Send to supplier</Btn></>}{canMake && (o.status === "sent" || o.status === "part_received") && <> <Btn kind="secondary" busy={stepping === o.id} onClick={() => void poStep(o.id, "receive")}>Receive into stock</Btn></>}</span>)}</p>}
+      {res && res.noVendor.length > 0 && <p className="warnbox" role="note" style={{ margin: "10px 0 0" }}>No purchase order for {res.noVendor.join(", ")}: the product has no supplier. Set the supplier on the product, or buy it yourself.</p>}
+      {plans.length > 0 && plans.every((p) => p.status === "done") && short.length === 0 && <p className="okbox" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "10px 0 0" }}>Production completed: {plans.map((p, i) => <span key={p.id}>{i > 0 && ", "}<Link href={`/app/production-plan/${p.id}`} className="lnk">{p.number}</Link></span>)}. Everything is in stock. Bill and deliver in the next step.</p>}
     </Card>
   );
 }
@@ -91,7 +91,7 @@ export function QuoteStock({ tid, lines, canMake, busy, onMake, err }: { tid: st
   const short = lines.filter((l) => (have[l.variantId] ?? l.qty) < l.qty);
   if (Object.keys(have).length === 0) return null;
   return (
-    <Card title="Stock for this quotation" sub={short.length === 0 ? "Everything is in stock. You can invoice it now." : "Some items are not in stock. Make them, then invoice."}>
+    <Card title="Stock for this estimate" sub={short.length === 0 ? "Everything is in stock. You can bill it now." : "Some items are not in stock. Make them, then bill."}>
       <div className="sl-rows">
         {lines.map((l) => { const h = have[l.variantId] ?? 0; return <div className="tr" key={l.variantId}><span><b>{l.label}</b><span className="sub" style={{ display: "block" }}>Needs {l.qty} · in stock {Math.max(0, h)}</span></span><strong>{h >= l.qty ? <Chip tone="green">In stock</Chip> : <Chip tone="red">Short {Math.round((l.qty - Math.max(0, h)) * 1000) / 1000}</Chip>}</strong></div>; })}
       </div>

@@ -17,7 +17,7 @@ describe("company contact and bank checks", () => {
 
 import { DOC_TEMPLATE } from "./index";
 describe("document WhatsApp templates", () => {
-  it("a quotation is never sent with the order-confirmed template", () => {
+  it("an estimate is never sent with the order-confirmed template", () => {
     expect(DOC_TEMPLATE.quotation).not.toContain("sale");
     expect(DOC_TEMPLATE.quotation).toEqual(["quotation_ready"]);
   });

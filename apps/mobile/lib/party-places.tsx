@@ -2,6 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import type { PartyPlace } from "@dhagabook/shared";
 import { useAccess } from "./access";
+import { toArchive } from "./archive-words";
 import { api } from "./client";
 import { addressLine } from "./deliver-logic";
 import { friendlyError } from "./errors";
@@ -39,7 +40,7 @@ export function PartyPlaces({ id }: { id: string }) {
         {err ? <Note bad>{err}</Note> : null}
         <Button label="Save" busy={busy} onPress={() => void save()} />
       </SheetFrame>
-      <ConfirmSheet visible={!!drop} title={`Remove ${drop?.label || drop?.contactName || "this"}?`} message="Bills already made keep their address." confirmLabel="Remove" onConfirm={async () => { if (drop) await api.del(`/parties/${id}/places/${drop.id}`); load.reload(); }} onClose={() => setDrop(null)} />
+      <ConfirmSheet visible={!!drop} title={`Delete ${drop?.label || drop?.contactName || "this"}?`} message={toArchive("Bills already made keep their address.")} confirmLabel="Delete" onConfirm={async () => { if (drop) await api.del(`/parties/${id}/places/${drop.id}`); load.reload(); }} onClose={() => setDrop(null)} />
     </Card>
   );
 }

@@ -13,7 +13,7 @@ import { qtyText, unitShort } from "../../../lib/catalog";
 const KINDS = {
   party: { title: "Sales by party", sub: "Who bought the most, before GST", col: "Customer", dim: "customer" },
   agent: { title: "Sales by agent", sub: "What each agent brought in, before GST", col: "Agent", dim: "agent" },
-  vendor: { title: "Purchase by vendor", sub: "Who you bought from, before GST", col: "Vendor", dim: "" },
+  vendor: { title: "Purchase by supplier", sub: "Who you bought from, before GST", col: "Supplier", dim: "" },
 } as const;
 
 /** The unit all the rows share, or "" when they are mixed (then the total carries none). */

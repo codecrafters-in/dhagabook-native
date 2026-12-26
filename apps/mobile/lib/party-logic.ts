@@ -1,7 +1,7 @@
 import { GST_STATES, GSTIN_MESSAGES, gstinProblem, type LedgerRow, type OpenBill, type PartyDetail, type PartyKind, type PartyRow } from "@dhagabook/shared";
 
-export const KIND_LABEL: Record<PartyKind, string> = { customer: "Customer", vendor: "Vendor", agent: "Agent", transporter: "Transporter" };
-export const KIND_PLURAL: Record<PartyKind, string> = { customer: "Customers", vendor: "Vendors", agent: "Agents", transporter: "Transporters" };
+export const KIND_LABEL: Record<PartyKind, string> = { customer: "Customer", vendor: "Supplier", agent: "Agent", transporter: "Transporter" };
+export const KIND_PLURAL: Record<PartyKind, string> = { customer: "Customers", vendor: "Suppliers", agent: "Agents", transporter: "Transporters" };
 export const TERMS = [0, 7, 10, 15, 30, 45, 60, 90];
 export const termLabel = (d: number) => (d ? `Net ${d} days` : "Immediate");
 export const STATE_OPTIONS = Object.entries(GST_STATES).sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => ({ value, label }));
@@ -64,7 +64,7 @@ export function partyProblem(f: PartyFormState, kinds: PartyKind[]): string {
 }
 
 /** What a ledger line is called, and where a tap on it goes. */
-export const ledgerEntry = (r: Pick<LedgerRow, "kind" | "ref">): string => r.kind === "opening" ? (/^Opening( balance)?$/.test(r.ref) ? "Opening balance" : `Opening balance ${r.ref}`) : `${{ receipt: "Receipt ", payment: "Payment ", credit_note: "Credit note ", debit_note: "Debit note " }[r.kind] ?? ""}${r.ref}`;
+export const ledgerEntry = (r: Pick<LedgerRow, "kind" | "ref">): string => r.kind === "opening" ? (/^Opening( balance)?$/.test(r.ref) ? "Opening balance" : `Opening balance ${r.ref}`) : `${{ receipt: "Receipt ", payment: "Payment ", credit_note: "Sale return ", debit_note: "Purchase return " }[r.kind] ?? ""}${r.ref}`;
 const HREF: Record<string, string> = { invoice: "/invoice", credit_note: "/credit-notes", bill: "/purchase", debit_note: "/purchase/debit-notes", receipt: "/payment", payment: "/payment" };
 export const ledgerHref = (r: Pick<LedgerRow, "kind" | "id">): string | undefined => (r.id && HREF[r.kind] ? `${HREF[r.kind]}/${r.id}` : undefined);
 
@@ -79,6 +79,6 @@ export function statementText(p: Pick<PartyDetail, "name" | "kinds" | "owes" | "
 
 /** The list as a spreadsheet, with the same columns as the web export. */
 export function partyCsv(kind: PartyKind, rows: PartyRow[]): (string | number)[][] {
-  const head = { customer: ["Customer", "City", "GSTIN", "Agent", "Owes you", "Last bill"], vendor: ["Vendor", "City", "GSTIN", "Terms", "You owe", "Last bill"], agent: ["Agent", "City", "Commission", "Customers", "Sales this month", "Commission due"], transporter: ["Transporter", "City", "GSTIN", "Phone", "Usually delivers to", "Last used", "E-way bills this month"] }[kind];
+  const head = { customer: ["Customer", "City", "GSTIN", "Agent", "Owes you", "Last bill"], vendor: ["Supplier", "City", "GSTIN", "Terms", "You owe", "Last bill"], agent: ["Agent", "City", "Commission", "Customers", "Sales this month", "Commission due"], transporter: ["Transporter", "City", "GSTIN", "Phone", "Usually delivers to", "Last used", "E-way bills this month"] }[kind];
   return [head, ...rows.map((p) => [p.name, p.city, ...(kind === "customer" ? [p.gstin, p.agentName || "Direct", p.owes, p.lastBill ?? ""] : kind === "vendor" ? [p.gstin, p.creditDays, p.owe, p.lastBill ?? ""] : kind === "agent" ? [p.commissionRate, p.customers, p.salesMonth, p.commissionDue] : [p.gstin, p.phone, p.destinations ?? "", p.lastUsed ?? "", p.ewayMonth ?? 0])])];
 }

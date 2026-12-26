@@ -2,6 +2,7 @@ import { useState } from "react";
 import { router } from "expo-router";
 import type { AccountBalance, ExpenseReport, ExpenseRow } from "@dhagabook/shared";
 import { useAccess } from "./access";
+import { toArchive } from "./archive-words";
 import { api } from "./client";
 import { friendlyError } from "./errors";
 import { parseAmount } from "./forms";
@@ -62,7 +63,7 @@ export function ExpenseForm({ row }: { row?: ExpenseRow }) {
       {error ? <Note bad>{error}</Note> : null}
       <Button label={row ? "Save changes" : "Save expense"} onPress={() => void save()} busy={busy} disabled={!amt || !category.trim()} />
       {row ? <Button kind="danger" label="Delete expense" onPress={() => setDel(true)} /> : null}
-      <ConfirmSheet visible={del} onClose={() => setDel(false)} title="Delete this expense?" message="It is removed from your books and the account balance goes back." confirmLabel="Delete"
+      <ConfirmSheet visible={del} onClose={() => setDel(false)} title="Delete this expense?" message={toArchive("The money goes back into the account.")} confirmLabel="Delete"
         onConfirm={async () => { await api.del(`/expenses/${row!.id}`); router.replace("/payments"); }} />
     </>
   );

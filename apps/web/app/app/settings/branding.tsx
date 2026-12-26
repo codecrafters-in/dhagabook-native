@@ -32,19 +32,19 @@ export function Branding() {
           </span>
         </div>
       </Card>
-      <Card title="Invoice look">
+      <Card title="Bill look">
         <div className="set-g3" style={{ gridTemplateColumns: "repeat(2,minmax(0,1fr))" }}>
           {TEMPLATES.map((t) => <button key={t.id} type="button" className="set-opt" aria-pressed={(v.template === "modern" ? "modern" : "classic") === t.id} disabled={off} onClick={() => p.patch({ template: t.id })}><i aria-hidden="true" />{t.label}</button>)}
         </div>
-        <ToggleRow title="Show UPI QR on unpaid invoices" sub="Customers can pay by scanning. Needs a UPI ID in Company details" on={v.showUpiQr} disabled={off} onChange={(x) => p.patch({ showUpiQr: x })} />
-        <ToggleRow title="Show bank details" sub="Bank and UPI details at the bottom of an invoice" on={v.showTerms} disabled={off} onChange={(x) => p.patch({ showTerms: x })} />
+        <ToggleRow title="Show UPI QR on unpaid bills" sub="Customers can pay by scanning. Needs a UPI ID in Company details" on={v.showUpiQr} disabled={off} onChange={(x) => p.patch({ showUpiQr: x })} />
+        <ToggleRow title="Show bank details" sub="Bank and UPI details at the bottom of a bill" on={v.showTerms} disabled={off} onChange={(x) => p.patch({ showTerms: x })} />
       </Card>
       <Card title="Paper and footer">
         <div className="set-g2">
-          <Sel label="Invoice, quotation and order paper" value={paperOf(v.invoicePaper)} disabled={off} onChange={(e) => p.patch({ invoicePaper: e.target.value })}>{PAPER_SIZES.map((x) => <option key={x} value={x}>{PAPER_LABEL[x]}</option>)}</Sel>
+          <Sel label="Bill, estimate and order paper" value={paperOf(v.invoicePaper)} disabled={off} onChange={(e) => p.patch({ invoicePaper: e.target.value })}>{PAPER_SIZES.map((x) => <option key={x} value={x}>{PAPER_LABEL[x]}</option>)}</Sel>
           <Sel label="Challan paper" value={paperOf(v.challanPaper) === "3 inch" ? "A5" : paperOf(v.challanPaper)} disabled={off} onChange={(e) => p.patch({ challanPaper: e.target.value })}>{(["A4", "A5"] as const).map((x) => <option key={x} value={x}>{PAPER_LABEL[x]}</option>)}</Sel>
         </div>
-        <Area label="Footer note" rows={3} value={v.footerNote} disabled={off} onChange={(e) => p.patch({ footerNote: e.target.value })} hint="Printed at the bottom of every invoice, quotation, order and challan" />
+        <Area label="Footer note" rows={3} value={v.footerNote} disabled={off} onChange={(e) => p.patch({ footerNote: e.target.value })} hint="Printed at the bottom of every bill, estimate, order and challan" />
       </Card>
       {!off && <SaveBar busy={p.busy} saved={p.saved} error={p.error} onSave={() => void p.save()} onCancel={() => window.location.reload()} />}
     </>

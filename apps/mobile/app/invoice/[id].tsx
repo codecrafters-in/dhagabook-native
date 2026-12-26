@@ -19,7 +19,7 @@ import { useAccess } from "../../lib/access";
 import { Files } from "../../lib/party-parts";
 import { CopyNumber, TotalLine } from "../../lib/ui-sales";
 import { Actions, Async, Badge, Button, Card, Ico, Note, Row, Screen, Txt, go, t } from "../../lib/ui";
-const TITLE: Record<string, string> = { invoice: "Invoice", bill: "Purchase bill", quotation: "Quote", order: "Order" };
+const TITLE: Record<string, string> = { invoice: "Bill", bill: "Purchase bill", quotation: "Estimate", order: "Order" };
 
 /** One invoice, purchase bill, quote or order: what it holds, what is due, and ways to share, settle or cancel it. */
 export default function InvoiceDetail() {
@@ -37,7 +37,7 @@ export default function InvoiceDetail() {
   const [convertError, setConvertError] = useState("");
   const access = useAccess();
   const d0 = load.data;
-  const title = TITLE[d0?.kind ?? (bill ? "bill" : "invoice")] ?? "Invoice";
+  const title = TITLE[d0?.kind ?? (bill ? "bill" : "invoice")] ?? "Bill";
 
   /** Opens the bill to correct it, or says why it can no longer be changed. */
   const editBill = (d: SalesDoc) => { if (d.editBlock) setNoEdit(d.editBlock); else go(d.kind === "bill" ? `/purchase/new?edit=${d.id}` : `/quick-sale?edit=${d.id}`); };
@@ -81,7 +81,7 @@ export default function InvoiceDetail() {
       right={d0 && d0.status !== "cancelled" ? <Pressable accessibilityLabel="More" accessibilityRole="button" onPress={() => setMenu(true)} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Ico n="more" color={t.ink} /></Pressable> : undefined}>
       <ActionSheet visible={menu} onClose={() => setMenu(false)} title={d0?.number || title} actions={[
         ...(d0 && mayEdit(d0) ? [{ label: `Edit ${title.toLowerCase()}`, onPress: () => editBill(d0) }] : []),
-        ...(d0 && d0.kind === "invoice" && d0.status === "confirmed" ? [{ label: "Credit note", onPress: () => go(`/credit-notes/new?invoice=${d0.id}`) }] : []),
+        ...(d0 && d0.kind === "invoice" && d0.status === "confirmed" ? [{ label: "Sale return", onPress: () => go(`/credit-notes/new?invoice=${d0.id}`) }] : []),
         ...(d0 && (d0.kind === "quotation" || d0.kind === "order") && d0.status !== "cancelled" && d0.status !== "converted" ? [{ label: `Edit ${title.toLowerCase()}`, onPress: () => go(`/quick-sale?edit=${d0.id}`) }] : []),
         ...(d0 && d0.status !== "draft" ? [{ label: "Duplicate", onPress: () => go(`/quick-sale?from=${d0.id}${d0.kind === "bill" ? "&kind=bill" : ""}`) }] : []),
         ...(d0 && d0.status !== "draft" ? [{ label: "Share as text", onPress: () => void Share.share({ message: shareText(d0, title) }) }] : []), { label: `Cancel ${title.toLowerCase()}`, danger: true, onPress: () => void startCancel() }]} />
@@ -111,7 +111,7 @@ export default function InvoiceDetail() {
           d.kind === "invoice" && d.einv !== "not_needed" ? ["e-Invoice", d.einv === "done" ? "IRN done" : "IRN pending"] : null,
           d.bales ? ["Bales", String(d.bales)] : null,
           d.freightTerms ? ["Freight", { paid: "Paid", to_pay: "To pay", included: "Included" }[d.freightTerms] ?? d.freightTerms] : null,
-          isBill && d.vendorBillNo ? ["Vendor bill no.", d.vendorBillNo] : null,
+          isBill && d.vendorBillNo ? ["Supplier bill no.", d.vendorBillNo] : null,
           d.partyGstin ? ["GSTIN", d.partyGstin] : null,
           d.partyDelivery ? ["Deliver to", d.partyDelivery] : null,
           d.note ? ["Note", d.note] : null,
@@ -130,8 +130,8 @@ export default function InvoiceDetail() {
               {chip.label === "Paid" && d.kind !== "quotation" && d.kind !== "order" ? <Txt size={14} weight="600" tone={t.receive.text}>{isBill ? "Fully paid" : "Fully received"}</Txt> : null}
               {d.status === "cancelled" && d.cancelReason && d.cancelReason !== "Cancelled" ? <Txt size={13} tone={t.alert}>Cancelled: {d.cancelReason}</Txt> : null}
             </Card>
-            {unpaid ? <Button label={isBill ? "Pay vendor" : "Record payment"} onPress={() => go(`/payment?${isBill ? "kind=payment&" : ""}partyId=${d.partyId}&againstId=${d.id}&amount=${d.outstanding}`)} /> : null}
-            {d.kind === "order" && d.status === "confirmed" && access.can("sales", "create") ? <Button label="Invoice all that is left" onPress={() => void convert(d)} /> : null}
+            {unpaid ? <Button label={isBill ? "Pay supplier" : "Record payment"} onPress={() => go(`/payment?${isBill ? "kind=payment&" : ""}partyId=${d.partyId}&againstId=${d.id}&amount=${d.outstanding}`)} /> : null}
+            {d.kind === "order" && d.status === "confirmed" && access.can("sales", "create") ? <Button label="Bill all that is left" onPress={() => void convert(d)} /> : null}
             <PayLinked d={d} />
             {convertError ? <Txt size={13} tone={t.alert}>{convertError}</Txt> : null}
             {sendable ? (

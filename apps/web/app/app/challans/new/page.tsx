@@ -22,7 +22,7 @@ export default function NewChallan() {
     void Promise.all([sales.get(s.team.id, doc), challans.forDoc(s.team.id, doc)]).then(([x, c]) => { setCover(c); setD(x); setShip(x.shipTo ?? null); void sales.context(s.team.id, "invoice", x.partyId).then(setCtx, () => undefined); setF((o) => ({ ...o, transporterId: x.transporterId ?? "", lrNo: x.lrNo ?? "", vehicleNo: x.vehicleNo ?? "" })); }, (e) => setErr(e instanceof ApiError ? e.message : "Could not load."));
     void parties.list(s.team.id, { kind: "transporter" }).then((p) => setTrans(p.items), () => undefined);
   }, [doc, s.team.id]);
-  if (!doc) return <Card><p>Open a sales order or invoice and choose Make delivery challan.</p></Card>;
+  if (!doc) return <Card><p>Open a sales order or bill and choose Make delivery challan.</p></Card>;
   const val = (l: SalesDoc["lines"][number]) => qty[l.id] ?? String(cover.left[l.id] ?? l.qty);
   const taken = (l: SalesDoc["lines"][number]) => Math.round((l.qty - (cover.left[l.id] ?? l.qty)) * 1000) / 1000;
   const allSent = cover.rows.length > 0 && Object.values(cover.left).every((n) => n <= 0);

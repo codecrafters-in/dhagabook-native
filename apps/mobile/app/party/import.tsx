@@ -29,7 +29,7 @@ export default function ImportParties() {
   return (
     <Screen title="Import parties" back="/parties">
       <Card title="From a CSV file">
-        <Txt size={13} tone={t.muted}>The first row must have the column names. Kind can be customer, vendor, agent or transporter, or several with a space between. Add openingAmount, openingType (receivable or payable) and openingDate to bring old dues too.</Txt>
+        <Txt size={13} tone={t.muted}>The first row must have the column names. Kind can be customer, supplier, agent or transporter, or several with a space between. Add openingAmount, openingType (receivable or payable) and openingDate to bring old dues too.</Txt>
         <Button kind="ghost" label="Get a template" onPress={() => void run(() => saveCsv("parties-template.csv", [IMPORT_COLUMNS, ["Raj Textiles", "customer", "9876543210", "", "", "Ring Road", "Surat", "395002", 30, 25000, "receivable", "2026-03-31", "gst"]]))} />
         <Button icon="upload" label="Choose CSV file" busy={busy && !sheet} onPress={() => void choose()} />
       </Card>

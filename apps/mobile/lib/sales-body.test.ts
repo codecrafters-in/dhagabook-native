@@ -5,7 +5,7 @@ import { buildDocBody, cartCharges, cartBillDisc, cartDue, cartTerms, dispatchBo
 const line = (id = "a") => ({ variantId: id, label: id, taxPct: 5 });
 
 describe("sales body", () => {
-  it("builds the invoice the way the web form does", () => {
+  it("builds the bill the way the web form does", () => {
     clearCart(); setParty({ id: "p", name: "P" });
     addLine(line(), 10, 100); addLine(line("b"), 0, 50);
     patchLine("a", { discPct: 10 });
@@ -23,7 +23,7 @@ describe("sales body", () => {
     patchCart({ billDisc: "50", billDiscMode: "amt" });
     expect(cartBillDisc(getCart())).toBe(5);
   });
-  it("a quote carries a valid-till date and no godown", () => {
+  it("an estimate carries a valid-till date and no godown", () => {
     clearCart(); setParty({ id: "p", name: "P" }); addLine(line(), 1, 10); setKind("quotation");
     patchCart({ date: "2026-12-14" });
     const b = buildDocBody(getCart(), "p");

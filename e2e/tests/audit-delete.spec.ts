@@ -4,70 +4,70 @@ import { shot } from "./report";
 
 const row = (i: number) => ({ id: `q${i}`, name: `Raj Textiles ${i}`, kinds: ["customer"], phone: `98765432${i}`, city: "Surat", gstin: "24ABCDE1234F1Z5", archived: false, agentName: "Rakesh Bhai", creditDays: 30, owes: 0, owe: 0, lastBill: "2026-12-07", commissionRate: 2, commissionBasis: "payment", customers: 0, salesMonth: 0, commissionDue: 0 });
 const sum = { count: 2, business: 2, retail: 0, owed: 0, owedParties: 0, overdue: 0, overdueParties: 0, dueWeek: 0, dueWeekBills: 0, commissionDue: 0, commissionAgents: 0, cities: ["Surat"] };
-const blockers = [
-  { step: 1, text: "Receipt RC-0007 (₹500) is recorded. Cancel it first.", href: "/app/payments/pm1" },
-  { step: 2, text: "Invoice INV-0451 is open. Cancel it first.", href: "/app/invoices/d1" },
-  { step: 3, text: "Order SO-0007 is marked Delivered. Cancel the delivery (set it back to To pack) first.", href: "/app/sales-orders/o1" },
-  { step: 4, text: "Quotation QT-0003 is open. Delete it.", href: "/app/quotations/q1" },
-];
-
-test("deleting a customer shows what to clear first, in order, and stays disabled until nothing is open", async ({ page }, info) => {
+test("deleting a customer moves it to the Archive in one step, with nothing to clear first", async ({ page }, info) => {
   await boot(page);
-  let open = true; let removed = 0;
+  let removed = 0;
   await page.route("**/teams/t1/parties?*", (r) => r.fulfill({ json: { items: [row(1), row(2)], nextCursor: null } }));
   await page.route("**/teams/t1/parties/summary*", (r) => r.fulfill({ json: sum }));
-  await page.route("**/teams/t1/parties/q1/delete-check", (r) => r.fulfill({ json: { blockers: open ? blockers : [] } }));
   await page.route("**/teams/t1/parties/q1", (r) => { removed++; return r.fulfill({ status: 204, body: "" }); });
   await page.goto("/app/customers");
   await page.getByRole("row", { name: /Raj Textiles 1/ }).getByRole("button", { name: "Row actions" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
   const dlg = page.getByRole("dialog", { name: "Delete Raj Textiles 1?" });
-  await expect(dlg.getByText("cannot be deleted yet")).toBeVisible();
-  const steps = dlg.getByRole("listitem");
-  await expect(steps).toHaveCount(4);
-  await expect(steps.nth(0)).toContainText("Receipt RC-0007");
-  await expect(steps.nth(2)).toContainText("Cancel the delivery");
-  await expect(steps.nth(0).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/app/payments/pm1");
-  await expect(dlg.getByRole("button", { name: "Delete" })).toBeDisabled();
-  await shot(page, info, "delete customer blockers");
+  await expect(dlg).toContainText("moves to the Archive");
+  await expect(dlg).toContainText("Bills and balances stay in your books.");
+  await shot(page, info, "delete customer");
   await clean(page);
-  open = false;
-  await dlg.getByRole("button", { name: "Keep it" }).click();
-  await page.getByRole("row", { name: /Raj Textiles 1/ }).getByRole("button", { name: "Row actions" }).click();
-  await page.getByRole("menuitem", { name: "Delete" }).click();
-  await page.getByRole("dialog", { name: "Delete Raj Textiles 1?" }).getByRole("button", { name: "Delete" }).click();
+  await dlg.getByRole("button", { name: "Delete" }).click();
   await expect.poll(() => removed).toBe(1);
 });
 
-test("several customers at once: the free ones are deleted, the others are left with the reason", async ({ page }, info) => {
+test("several customers at once move to the Archive; one that fails is named with the reason", async ({ page }, info) => {
   await boot(page);
   const gone: string[] = [];
   await page.route("**/teams/t1/parties?*", (r) => r.fulfill({ json: { items: [row(1), row(2)], nextCursor: null } }));
   await page.route("**/teams/t1/parties/summary*", (r) => r.fulfill({ json: sum }));
-  await page.route("**/teams/t1/parties/q1/delete-check", (r) => r.fulfill({ json: { blockers } }));
-  await page.route("**/teams/t1/parties/q2/delete-check", (r) => r.fulfill({ json: { blockers: [] } }));
+  await page.route("**/teams/t1/parties/q1", (r) => r.fulfill({ status: 409, json: { message: "Commission is still due" } }));
   await page.route("**/teams/t1/parties/q2", (r) => { gone.push("q2"); return r.fulfill({ status: 204, body: "" }); });
   await page.goto("/app/customers");
   await page.getByRole("checkbox", { name: "Select all" }).check();
   await page.getByRole("status", { name: "Selected rows" }).getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Delete 2 selected" }).click();
   const dlg = page.getByRole("dialog", { name: /Delete 2 customers\?/ });
-  await expect(dlg.getByText("1 can be deleted now, 1 cannot yet.")).toBeVisible();
-  await expect(dlg.getByText("Receipt RC-0007")).toBeVisible();
+  await dlg.getByRole("button", { name: "Delete 2 customers" }).click();
+  await expect(dlg.getByText("1 moved to the Archive, 1 could not be deleted:")).toBeVisible();
+  await expect(dlg).toContainText("Commission is still due");
   await shot(page, info, "delete several customers");
-  await dlg.getByRole("button", { name: "Delete 1 customer" }).click();
-  await expect(dlg.getByText("1 deleted.")).toBeVisible();
   expect(gone).toEqual(["q2"]);
+});
+
+const arch = [
+  { kind: "product", id: "p7", type: "Product", title: "Old Kurti", detail: "KP-7", at: "2026-12-20T10:00:00Z", by: "Asha", canRestore: true, canRemove: true },
+  { kind: "party", id: "q1", type: "Customer", title: "Raj Textiles 1", detail: "Surat", at: "2026-12-20T10:00:00Z", by: "Asha", canRestore: true, canRemove: true },
+];
+test("the Archive lists what was deleted, brings it back, or removes it for good after a warning", async ({ page }) => {
+  await boot(page);
+  let left = [...arch]; const calls: string[] = [];
+  await page.route("**/teams/t1/archive**", (r) => r.fulfill({ json: { items: left, kinds: left.map((a) => ({ kind: a.kind, type: a.type, n: 1 })) } }));
+  await page.route("**/teams/t1/archive/**", (r) => { const u = new URL(r.request().url()).pathname; if (r.request().method() === "GET") return r.fallback(); calls.push(`${r.request().method()} ${u.split("/archive/")[1]}`); left = left.filter((a) => !u.includes(a.id)); return r.fulfill({ status: r.request().method() === "DELETE" ? 204 : 201, body: r.request().method() === "DELETE" ? "" : "{}" }); });
+  await page.goto("/app/archive");
+  await expect(page.getByText("Old Kurti")).toBeVisible();
+  await clean(page);
+  await page.getByRole("button", { name: /Restore/ }).first().click();
+  await expect(page.getByRole("button", { name: "Restore Old Kurti" })).toHaveCount(0);
+  await page.getByRole("button", { name: /Delete/ }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: /Delete/ }).click();
+  await expect.poll(() => calls).toEqual(["POST product/p7/restore", "DELETE party/q1"]);
 });
 
 const docRow = (kind: "invoice" | "bill", id: string, n: string) => ({ id, kind, book: "gst", number: n, status: "confirmed", partyId: "p1", partyName: "Mehta Fabrics", date: "2026-12-07", total: 1000, pairId: null, paid: 0, outstanding: 1000, dueDate: "2026-12-30", validTill: null, agentName: null, fulfil: "to_pack", einv: "none", note: "", against: null, vendorBillNo: "", qty: 10 });
 
-test("several invoices at once: one reason; an invoice with a receipt is undone together with it, the other is cancelled", async ({ page }) => {
+test("several bills at once: one reason; a bill with a receipt is undone together with it, the other is cancelled", async ({ page }) => {
   await boot(page);
   const cancelled: Record<string, unknown> = {};
   await page.route("**/teams/t1/sales/docs?*", (r) => r.fulfill({ json: { items: [docRow("invoice", "d1", "INV-0001"), docRow("invoice", "d2", "INV-0002")], nextCursor: null } }));
   await page.route("**/teams/t1/sales/summary*", (r) => r.fulfill({ json: { billed: 0, billedCount: 0, unpaid: 0, unpaidParties: 0, einvPending: 0, paid: 0, paidCount: 0, dueWeek: 0, dueWeekCount: 0, inputGst: 0 } }));
-  const inv = (n: string, id: string) => ({ label: "Invoice", number: n, href: `/app/invoices/${id}` });
+  const inv = (n: string, id: string) => ({ label: "Bill", number: n, href: `/app/invoices/${id}` });
   const plan = { items: [inv("INV-0001", "d1"), { label: "Receipt", number: "RC-0001", href: "/app/payments/pm1", detail: "₹1,000" }], released: [], blockers: [] };
   await page.route("**/teams/t1/sales/docs/d1/undo-check", (r) => r.fulfill({ json: plan }));
   await page.route("**/teams/t1/sales/docs/d2/undo-check", (r) => r.fulfill({ json: { ...plan, items: [inv("INV-0002", "d2")] } }));
@@ -79,7 +79,7 @@ test("several invoices at once: one reason; an invoice with a receipt is undone 
   await page.getByRole("button", { name: "Cancel 2 selected" }).click();
   const dlg = page.getByRole("dialog", { name: /Cancel 2 documents\?/ });
   await expect(dlg.getByText("2 can be deleted now.")).toBeVisible();
-  await expect(dlg.getByText(/Receipts and other papers linked to an invoice are cancelled with it/)).toBeVisible();
+  await expect(dlg.getByText(/Receipts and other papers linked to a bill are cancelled with it/)).toBeVisible();
   const go = dlg.getByRole("button", { name: "Delete 2 documents" });
   await expect(go).toBeDisabled(); // a reason is needed first
   await dlg.getByLabel("Reason").fill("Duplicate entries");
@@ -88,7 +88,7 @@ test("several invoices at once: one reason; an invoice with a receipt is undone 
   expect(cancelled).toEqual({ d1: { reason: "Duplicate entries", production: false }, d2: { reason: "Duplicate entries", production: false } });
 });
 
-test("several vendor bills at once: one reason, blocked ones are listed, the rest are cancelled", async ({ page }) => {
+test("several purchase bills at once: one reason, blocked ones are listed, the rest are cancelled", async ({ page }) => {
   await boot(page);
   const cancelled: Record<string, unknown> = {};
   await page.route("**/teams/t1/purchase/docs?*", (r) => r.fulfill({ json: { items: [docRow("bill", "d1", "BILL-0001"), docRow("bill", "d2", "BILL-0002")], nextCursor: null } }));

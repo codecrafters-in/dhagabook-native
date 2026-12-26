@@ -26,7 +26,7 @@ test("reports hub: every tile opens its own page, and nothing points back at the
   await clean(page);
 });
 
-test("sales by party, sales by agent and purchase by vendor show rows, shares and a total", async ({ page }, info) => {
+test("sales by party, sales by agent and purchase by supplier show rows, shares and a total", async ({ page }, info) => {
   await boot(page);
   await page.route("**/teams/t1/reports/sales-by?*", (r) => r.fulfill({ json: new URL(r.request().url()).searchParams.get("dim") === "agent" ? [{ label: "Direct (no agent)", qty: 40, amount: 80000 }, { label: "Ramesh Agent", qty: 20, amount: 20000 }] : [{ label: "Rajesh Garments", qty: 30, amount: 60000 }, { label: "Mira Fashion", qty: 30, amount: 40000 }] }));
   await page.route("**/teams/t1/reports/purchase-by-vendor?*", (r) => r.fulfill({ json: [{ label: "Navkar Mills", qty: 100, amount: 20000 }] }));
@@ -39,7 +39,7 @@ test("sales by party, sales by agent and purchase by vendor show rows, shares an
   await page.goto("/app/reports/sales-by?kind=agent");
   await expect(page.getByRole("cell", { name: "Direct (no agent)" })).toBeVisible();
   await page.goto("/app/reports/sales-by?kind=vendor");
-  await expect(page.getByRole("heading", { name: "Purchase by vendor" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Purchase by supplier" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Navkar Mills" })).toBeVisible();
   await clean(page);
 });

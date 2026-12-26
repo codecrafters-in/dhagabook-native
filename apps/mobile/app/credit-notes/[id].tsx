@@ -38,7 +38,7 @@ export default function CreditNoteDetail() {
   }
   const d0 = load.data;
   return (
-    <Screen title="Credit note" back="/credit-notes" refresh={load} right={d0 && d0.status !== "cancelled" ? <IconButton glyph="more" label="More" onPress={() => setMenu(true)} /> : undefined}>
+    <Screen title="Sale return" back="/credit-notes" refresh={load} right={d0 && d0.status !== "cancelled" ? <IconButton glyph="more" label="More" onPress={() => setMenu(true)} /> : undefined}>
       <Async load={load}>{(d) => {
         const gst = taxByRate(d.lines);
         const cancelled = d.status === "cancelled";
@@ -63,16 +63,16 @@ export default function CreditNoteDetail() {
               {d.roundOff ? <TotalLine label="Round off" value={rupees(d.roundOff)} /> : null}
               <TotalLine big label="Credit total" value={rupees(d.total)} />
             </Card>
-            {d.againstId ? <Card title="Against"><Row first title={d.against ?? "Invoice"} sub="Open the invoice" href={`/invoice/${d.againstId}`} /></Card> : null}
+            {d.againstId ? <Card title="Against"><Row first title={d.against ?? "Bill"} sub="Open the bill" href={`/invoice/${d.againstId}`} /></Card> : null}
             {msg ? <Note bad>{msg}</Note> : null}
             <Actions>
               <Button kind="ghost" label="Download PDF" busy={pdfBusy} onPress={() => void pdf(d)} />
-              <Button kind="ghost" label="Share" onPress={() => void Share.share({ message: `Credit note ${d.number} for ${rupees(d.total)}${d.against ? ` against ${d.against}` : ""}. ${d.partyName}` })} />
+              <Button kind="ghost" label="Share" onPress={() => void Share.share({ message: `Sale return ${d.number} for ${rupees(d.total)}${d.against ? ` against ${d.against}` : ""}. ${d.partyName}` })} />
             </Actions>
             {!cancelled && d.outstanding > 0 ? <Button label="Refund or adjust" onPress={() => go(`/payment?kind=payment&partyId=${d.partyId}`)} /> : null}
-            <ActionSheet visible={menu} title={d.number} onClose={() => setMenu(false)} actions={[{ label: "Cancel credit note", danger: true, onPress: () => void startCancel() }]} />
+            <ActionSheet visible={menu} title={d.number} onClose={() => setMenu(false)} actions={[{ label: "Cancel sale return", danger: true, onPress: () => void startCancel() }]} />
             <InfoSheet visible={!!blocked} title="Cannot cancel yet" message={blocked} onClose={() => setBlocked("")} />
-            <ConfirmSheet visible={cancel} title="Cancel this credit note?" message="The goods go out of stock again and the customer's balance goes back." confirmLabel="Cancel credit note" reason={{ label: "Reason", required: true }}
+            <ConfirmSheet visible={cancel} title="Cancel this sale return?" message="The goods go out of stock again and the customer's balance goes back." confirmLabel="Cancel sale return" reason={{ label: "Reason", required: true }}
               onConfirm={async (reason) => { await api.post(`/sales/docs/${id}/cancel`, { reason }); load.reload(); }} onClose={() => setCancel(false)} />
           </>
         );

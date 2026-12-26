@@ -9,14 +9,14 @@ type Item = { name: string; desc: string; href: string; icon: IconName; part?: "
 const R = "/reports";
 const GROUPS: { title: string; items: Item[] }[] = [
   { title: "Sales", items: [
-    { name: "Sales register", desc: "Every invoice with taxable value and GST", href: `${R}/register`, icon: "receipt" },
+    { name: "Sales register", desc: "Every bill with taxable value and GST", href: `${R}/register`, icon: "receipt" },
     { name: "Sales by party", desc: "Who bought the most, before GST", href: `${R}/sales-by?kind=party`, icon: "users" },
     { name: "Sales by agent", desc: "What each agent brought in", href: `${R}/sales-by?kind=agent`, icon: "staff" },
     { name: "Sales by design and color", desc: "Which designs and colors sell best", href: `${R}/design`, icon: "chart" },
   ] },
   { title: "Purchase", items: [
-    { name: "Purchase register", desc: "Every vendor bill with input GST", href: `${R}/register?side=purchase`, icon: "receipt" },
-    { name: "Purchase by vendor", desc: "Who you bought from, before GST", href: `${R}/sales-by?kind=vendor`, icon: "cart" },
+    { name: "Purchase register", desc: "Every purchase bill with input GST", href: `${R}/register?side=purchase`, icon: "receipt" },
+    { name: "Purchase by supplier", desc: "Who you bought from, before GST", href: `${R}/sales-by?kind=vendor`, icon: "cart" },
   ] },
   { title: "GST returns", items: [
     { name: "GSTR-1", desc: "Sales for the month", href: "/gst/gstr-1", icon: "gst" }, { name: "GSTR-3B", desc: "Tax to pay and input credit", href: "/gst/gstr-3b", icon: "gst" },
@@ -27,7 +27,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { name: "Stock summary", desc: "What is on hand, by category", href: `${R}/stock`, icon: "box" }, { name: "Low stock", desc: "Items that need re-ordering", href: "/stock?low=1", icon: "layers" },
   ] },
   { title: "Money", items: [
-    { name: "Party ledger", desc: "Every entry for a customer or vendor", href: "/ledger", icon: "receipt" },
+    { name: "Party ledger", desc: "Every entry for a customer or supplier", href: "/ledger", icon: "receipt" },
     { name: "Receivable ageing", desc: "Who owes you, and for how long", href: `${R}/ageing`, icon: "wallet" },
     { name: "Payable ageing", desc: "What you owe, and for how long", href: `${R}/ageing?type=payable`, icon: "cart" },
     { name: "Profit and loss", desc: "Sales less cost and expenses", href: `${R}/profit-loss`, icon: "chart" },

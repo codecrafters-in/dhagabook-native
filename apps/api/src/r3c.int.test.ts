@@ -19,8 +19,8 @@ beforeAll(async () => {
 });
 afterAll(async () => { await api.app.close(); });
 
-describe("dispatch details after the invoice is made", () => {
-  it("LR, vehicle and transporter can be added later and show on the invoice", async () => {
+describe("dispatch details after the bill is made", () => {
+  it("LR, vehicle and transporter can be added later and show on the bill", async () => {
     const c = (await call("POST", "/parties", { name: "Disp Cust", kinds: ["customer"], phone: "9100000001" })).body.id;
     const t = (await call("POST", "/parties", { name: "Disp Road", kinds: ["transporter"], phone: "9100000002" })).body.id;
     const inv = (await call("POST", "/sales/invoices", { partyId: c, godownId: godown, lines: [line(5)] })).body;
@@ -41,7 +41,7 @@ describe("usual godown", () => {
 });
 
 describe("party merge", () => {
-  it("moves invoices to the kept party, keeps the other phone and archives the duplicate", async () => {
+  it("moves bills to the kept party, keeps the other phone and archives the duplicate", async () => {
     const a = (await call("POST", "/parties", { name: "Dup Keep", kinds: ["customer"], phone: "9100000004" })).body.id;
     const b = (await call("POST", "/parties", { name: "Dup Gone", kinds: ["customer"], phone: "9100000005", opening: { amount: 700, type: "receivable" } })).body.id;
     const inv = (await call("POST", "/sales/invoices", { partyId: b, godownId: godown, lines: [line(2)] })).body;
@@ -57,7 +57,7 @@ describe("party merge", () => {
 });
 
 describe("partial dispatch of an order", () => {
-  it("invoices part, keeps the rest open, counts it as promised stock, and reopens on cancel", async () => {
+  it("bills part, keeps the rest open, counts it as promised stock, and reopens on cancel", async () => {
     const c = (await call("POST", "/parties", { name: "Part Cust", kinds: ["customer"], phone: "9100000006" })).body.id;
     const o1 = (await call("POST", "/sales/docs", { kind: "order", partyId: c, lines: [line(100)] })).body;
     expect(o1.status).toBe("confirmed");
@@ -97,7 +97,7 @@ describe("delivery challan", () => {
   const cover = async (id: string) => { const r = await call("GET", `/challans/for-doc/${id}`); expect(r.status, JSON.stringify(r.body)).toBe(200); return { made: r.body.rows.map((x: { number: string }) => x.number), left: Object.values(r.body.left) }; };
   const challan = async (partyId: string, docId: string, qty: number) => (await call("POST", "/challans", { partyId, docId, lines: [{ variantId: v, qty }] })).body;
 
-  it("an order and its invoice share challans, whichever one the challan was made from", async () => {
+  it("an order and its bill share challans, whichever one the challan was made from", async () => {
     const c = (await call("POST", "/parties", { name: "Chal Share", kinds: ["customer"], phone: "9100000059" })).body.id;
     const ord = (await call("POST", "/sales/docs", { kind: "order", partyId: c, lines: [line(10)] })).body;
     const inv = (await call("POST", `/sales/docs/${ord.id}/convert`, { godownId: godown })).body;
@@ -113,7 +113,7 @@ describe("delivery challan", () => {
     expect((await call("GET", `/challans/for-doc/${c}`)).status).toBe(404);
   });
 
-  it("part invoices keep their own challans, and both bills of a split sale count as one", async () => {
+  it("part bills keep their own challans, and both bills of a split sale count as one", async () => {
     const c = (await call("POST", "/parties", { name: "Chal Part", kinds: ["customer"], phone: "9100000060" })).body.id;
     const ord = (await call("POST", "/sales/docs", { kind: "order", partyId: c, lines: [line(10)] })).body;
     const i1 = (await call("POST", `/sales/docs/${ord.id}/convert`, { godownId: godown, lines: [{ variantId: v, qty: 4 }] })).body;
@@ -130,8 +130,8 @@ describe("delivery challan", () => {
   });
 });
 
-describe("vendor last rate", () => {
-  it("the item list for a vendor offers the rate of their last bill", async () => {
+describe("supplier last rate", () => {
+  it("the item list for a supplier offers the rate of their last bill", async () => {
     const ven = (await call("POST", "/parties", { name: "Rate Mill", kinds: ["vendor"], phone: "9100000009" })).body.id;
     const b = await call("POST", "/purchase/bills", { partyId: ven, godownId: godown, vendorBillNo: "RM-1", lines: [{ variantId: v, qty: 5, rate: 77, taxPct: 5 }] });
     expect(b.status, JSON.stringify(b.body)).toBe(201);
@@ -149,7 +149,7 @@ describe("extra addresses and shipments", () => {
     expect((await call("POST", `/parties/${c}/places`, { kind: "contact" })).status).toBe(400);
     expect((await call("DELETE", `/parties/${c}/places/${r.body[0].id}`)).body).toHaveLength(1);
   });
-  it("invoices can be listed by transporter", async () => {
+  it("bills can be listed by transporter", async () => {
     const c = (await call("POST", "/parties", { name: "Ship Cust", kinds: ["customer"], phone: "9100000011" })).body.id;
     const t = (await call("POST", "/parties", { name: "Ship Road", kinds: ["transporter"], phone: "9100000012" })).body.id;
     const inv = (await call("POST", "/sales/invoices", { partyId: c, godownId: godown, transporterId: t, lrNo: "LR-5", lines: [line(1)] })).body;

@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import type { PlanDetail, WorkOrderRow } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";
+import { toArchive } from "../../lib/archive-words";
 import { api } from "../../lib/client";
 import { friendlyError } from "../../lib/errors";
 import { useLoad } from "../../lib/hooks";
@@ -46,7 +47,7 @@ export default function PlanDetailScreen() {
               <Card title="Not enough material">
                 <Note bad>{short.map((c) => `${c.name}: need ${c.need}, have ${c.have ?? 0} ${c.unit}`).join("\n")}</Note>
                 {pos.length === 0 && a.can("production", "create") ? <Button label="Buy what is short" busy={busy} onPress={() => void run(() => api.post(`/production-plans/${id}/buy`, {}))} /> : null}
-                {d.noVendor.length ? <Note>No purchase order for {d.noVendor.join(", ")}: the product has no vendor.</Note> : null}
+                {d.noVendor.length ? <Note>No purchase order for {d.noVendor.join(", ")}: the product has no supplier.</Note> : null}
               </Card>
             ) : null}
             {pos.length ? <Card title="Purchase order for the material">{pos.map((o, i) => <Row key={o.id} first={i === 0} title={o.number} sub={o.party} href={`/purchase/order/${o.id}`} right={<Badge label={o.status === "draft" ? "Draft" : o.status === "received" ? "Received" : o.status === "part_received" ? "Part received" : "Sent"} tone={o.status === "received" ? "good" : "warn"} />} />)}</Card> : null}
@@ -68,7 +69,7 @@ export default function PlanDetailScreen() {
             <Card title="Materials" sub={d.started ? "Taken out of stock when you started." : "What this order needs, and what you have."}>
               {d.components.length === 0 ? <Note>No materials, so nothing is taken out of stock.</Note> : d.components.map((c, i) => <Row key={i} first={i === 0} title={c.name} sub={`Needs ${c.need} ${c.unit}${!d.started && c.have !== null ? ` · in stock ${c.have} ${c.unit}` : ""}`} right={<Badge label={d.started ? "Used" : c.have === null ? "Not counted" : c.short ? `Short ${cut(c.need - c.have)}` : "Ready"} tone={d.started || c.have === null ? "muted" : c.short ? "bad" : "good"} />} />)}
             </Card>
-            {p.status === "done" && p.madeQty !== 0 && p.salesOrderId ? <Button label={`Open ${p.orderNumber} to invoice`} onPress={() => go(`/invoice/${p.salesOrderId}`)} /> : null}
+            {p.status === "done" && p.madeQty !== 0 && p.salesOrderId ? <Button label={`Open ${p.orderNumber} to bill`} onPress={() => go(`/invoice/${p.salesOrderId}`)} /> : null}
             <ActionSheet visible={menu} title={p.number} onClose={() => setMenu(false)} actions={[
               ...(p.status === "planned" ? [{ label: "Change", onPress: () => go(`/production/new?id=${p.id}`) }] : [{ label: p.status === "in_progress" ? "Back to planned (put material back)" : p.status === "done" ? "Reopen (put stock back)" : "Reopen", onPress: () => void move("planned") }]),
               ...(open ? [{ label: "Cancel order", danger: true, onPress: () => setDrop("cancel") }] : []), ...(a.can("production", "delete") ? [{ label: "Delete", danger: true, onPress: () => setDrop("delete") }] : [])]} />
@@ -76,7 +77,7 @@ export default function PlanDetailScreen() {
             {finish ? <FinishSheet title={`Finish ${p.number}`} came={p.qty} unit={d.unit} onClose={() => setFinish(false)} onSave={async (madeQty) => { await api.patch(`/production-plans/${id}`, { status: "done", ...(madeQty < p.qty ? { madeQty } : {}) }); setFinish(false); reload(); }} /> : null}
             {change ? <StepEditSheet w={change} onClose={() => setChange(null)} onDone={() => { setChange(null); reload(); }} /> : null}
             <ConfirmSheet visible={drop !== null} title={drop === "cancel" ? `Cancel ${p.number}?` : `Delete ${p.number}?`} confirmLabel={drop === "cancel" ? "Cancel order" : "Delete"} reason={{ required: true }} onClose={() => setDrop(null)}
-              message={`${drop === "cancel" ? "It stays in the list as Cancelled" : "It is removed from the list"} and any stock it moved is put back.`}
+              message={`${drop === "cancel" ? "It stays in the list as Cancelled." : toArchive()} Any stock it moved is put back.`}
               onConfirm={async (reason) => { if (drop === "cancel") { await api.post(`/production-plans/${p.id}/cancel`, { reason }); reload(); } else { await api.del(`/production-plans/${p.id}?reason=${encodeURIComponent(reason)}`); router.replace("/production"); } }} />
           </>
         );

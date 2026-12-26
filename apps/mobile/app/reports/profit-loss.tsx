@@ -15,7 +15,7 @@ export default function ProfitLossReport() {
         <>
           <Stats items={[{ label: p.net >= 0 ? "Net profit" : "Net loss", value: rupees(Math.abs(p.net)), note: "after expenses", tone: p.net >= 0 ? "good" : "bad", wide: true }, { label: "Sales", value: rupees(p.sales), note: "before GST" }, { label: "Gross profit", value: rupees(p.grossProfit), note: p.sales > 0 ? `${pct(p.grossProfit, p.sales)}% of sales` : "no sales" }]} />
           <Card title="How it adds up">
-            <Sum label="Sales (invoices less credit notes)" value={rupees(p.sales)} />
+            <Sum label="Sales (bills less sale returns)" value={rupees(p.sales)} />
             <Sum label="Cost of goods sold" value={`- ${rupees(p.cogs)}`} />
             <Sum bold label="Gross profit" value={rupees(p.grossProfit)} />
             {p.expenses.map((e) => <Sum key={e.category} label={e.category} value={`- ${rupees(e.amount)}`} />)}

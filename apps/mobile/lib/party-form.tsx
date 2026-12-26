@@ -135,7 +135,7 @@ function Form({ lists, agents, trans, godowns, party, places: had, rules: hadRul
             <Select label="Agent" value={f.agentId} onChange={(v) => set("agentId", v)} options={[{ value: "", label: "Direct (no agent)" }, ...agents.filter((a) => a.id !== id).map((a) => ({ value: a.id, label: a.name }))]} />
             <Select label="Usual godown" value={f.godownId} onChange={(v) => set("godownId", v)} options={[{ value: "", label: "None" }, ...godowns.map((g) => ({ value: g.id, label: g.name }))]} />
             <Select label="Usual transporter" value={f.transporterId} onChange={(v) => set("transporterId", v)} options={[{ value: "", label: "None" }, ...trans.filter((a) => a.id !== id).map((a) => ({ value: a.id, label: a.name }))]} />
-            <Txt size={12} tone={t.muted}>The godown and transporter are filled in on new invoices.</Txt>
+            <Txt size={12} tone={t.muted}>The godown and transporter are filled in on new bills.</Txt>
           </>
         ) : null}
         {has("agent") ? <><Field label="Commission rate (%)" value={f.commissionRate} onChangeText={(v) => set("commissionRate", v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" /><Txt size={12} tone={t.muted}>Commission is earned as the customer pays, on the amount before GST.</Txt></> : null}

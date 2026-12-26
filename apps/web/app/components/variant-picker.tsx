@@ -13,7 +13,7 @@ import { useDebounced } from "./use-debounced";
 export const itemSub = (i: { colour: string; size: string; designNo: string }) => [i.colour, i.size, i.designNo].filter(Boolean).join(" · ");
 
 /** Type-to-add search that lives above the items table. Arrow keys and Enter add the highlighted item and jump to its quantity; a click adds and stays open. */
-export function ItemSearch({ partyId, purchase, qtyOf, onPick, inputRef }: { partyId?: string; purchase?: boolean; qtyOf: (variantId: string) => number; onPick: (i: SalesItem, byKey: boolean) => void; inputRef: React.RefObject<HTMLInputElement | null> }) {
+export function ItemSearch({ partyId, purchase, qtyOf, onPick, onNew, inputRef }: { /** Offers to make a product that is not there yet, with what was typed as its name. */ onNew?: (typed: string) => void; partyId?: string; purchase?: boolean; qtyOf: (variantId: string) => number; onPick: (i: SalesItem, byKey: boolean) => void; inputRef: React.RefObject<HTMLInputElement | null> }) {
   const s = useSession();
   const [q, setQ] = useState(""); const dq = useDebounced(q, 150);
   const [cats, setCats] = useState<MasterItem[]>([]);
@@ -37,10 +37,11 @@ export function ItemSearch({ partyId, purchase, qtyOf, onPick, inputRef }: { par
   useEffect(() => { box.current?.querySelector("[data-hi='1']")?.scrollIntoView({ block: "nearest" }); }, [hi, found]);
   const list = found ?? [];
   const pick = (i: SalesItem, byKey: boolean) => { onPick(i, byKey); if (byKey) { setOpen(false); setQ(""); } };
+  const make = () => { if (!onNew) return; setOpen(false); onNew(q.trim()); setQ(""); };
   const key = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setHi((h) => Math.min(list.length - 1, h + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(0, h - 1)); }
-    else if (e.key === "Enter") { e.preventDefault(); const i = list[hi]; if (open && i) pick(i, true); }
+    else if (e.key === "Enter") { e.preventDefault(); const i = list[hi]; if (open && i) pick(i, true); else if (open && found && q.trim() === dq.trim() && /[^\d\s-]/.test(q)) make(); }
     else if (e.key === "Escape") setOpen(false);
   };
   let last = "";
@@ -55,7 +56,7 @@ export function ItemSearch({ partyId, purchase, qtyOf, onPick, inputRef }: { par
         <div className="fpop sl-ip" style={{ top: "calc(100% + 6px)", width: "min(720px, calc(100vw - 48px))" }}>
           <div className="pills" role="group" aria-label="Category"><button type="button" aria-pressed={cat === ""} onClick={() => setCat("")}>All</button>{cats.map((c) => <button type="button" key={c.id} aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>{c.name}</button>)}</div>
           <div id="item-list" role="listbox" aria-label="Items" style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 360, overflow: "auto" }}>
-            {found === null ? <SkelBlock lines={3} /> : list.length === 0 ? <p className="empty">Nothing matches. Try the design number or colour.</p>
+            {found === null ? <SkelBlock lines={3} /> : list.length === 0 ? <p className="empty">{q.trim() ? `"${q.trim()}" is not in your products yet.` : "No products yet."}</p>
               : list.map((i, n) => {
                 const head = `${i.name}|${i.designNo}`; const showHead = head !== last; last = head; const added = qtyOf(i.variantId);
                 return (
@@ -64,26 +65,29 @@ export function ItemSearch({ partyId, purchase, qtyOf, onPick, inputRef }: { par
                     <button type="button" role="option" aria-selected={n === hi} data-hi={n === hi ? "1" : "0"} className={`row${n === hi ? " hi" : ""}`} onMouseMove={() => setHi(n)} onClick={() => pick(i, false)}>
                       <Thumb src={i.thumbUrl} hex={i.hex} name={i.colour} size={32} />
                       <span className="two"><strong>{[i.colour, i.size].filter(Boolean).join(" · ") || i.name}</strong><small>{i.name}{i.designNo ? ` · ${i.designNo}` : ""}</small></span>
-                      <span className="rt">{i.rate > 0 ? `₹${i.rate.toLocaleString("en-IN")}` : ""}</span>
-                      <span className={`pill ${i.stock > 0 ? "green" : "red"}`}>{i.stock.toLocaleString("en-IN")} m</span>
+                      <span className="rt">{i.rate > 0 ? `₹${i.rate.toLocaleString("en-IN")}` : "No price yet"}</span>
+                      {!i.service && <span className={`pill ${i.stock > 0 ? "green" : "red"}`}>{have(i.stock, i.unit)}</span>}
                       {added > 0 && <span className="pill blue">{added} added</span>}
                     </button>
                   </div>);
               })}
           </div>
+          {onNew && <button type="button" className="ip-new" onClick={make}><Ico n="plus" size={16} />{q.trim() ? `Add "${q.trim()}" as a new item` : "New item"}</button>}
           <span className="muted" style={{ fontSize: 12 }}>↑ ↓ to move, Enter to add and set the quantity, click to add several, Esc to close.</span>
         </div>)}
     </div>
   );
 }
 
+/** "12 pcs": how much is in stock, in the unit the item is sold in. */
+const have = (n: number, unit?: string) => `${n.toLocaleString("en-IN")}${unit ? ` ${unit}` : " in stock"}`;
 const STEP = 1;
 /** A colour or product photo, round and small; falls back to the colour swatch when there is no photo. */
 export function Thumb({ src, hex, size, name }: { src: string | null; hex: string | null; size: number; name?: string | null }) {
   return src ? <img src={imgSrc(src)} alt="" width={size} height={size} loading="lazy" className="ib-img" style={{ width: size, height: size }} /> : <Swatch hex={(hex === "#2E8B7A" ? colourHex(name) : null) ?? hex ?? colourHex(name) ?? "#DDD0B6"} size={size} />;
 }
-/** Full product list for picking: press Add on a row, then use minus and plus (or type) to set the metres. Changes apply to the document straight away. */
-export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { partyId?: string; purchase?: boolean; qtyOf: (variantId: string) => number; onSet: (item: SalesItem, qty: number) => void; onClose: () => void }) {
+/** Full product list for picking: press Add on a row, then use minus and plus (or type) to set the quantity. Changes apply to the document straight away. */
+export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onNew, onClose }: { onNew?: (typed: string) => void; partyId?: string; purchase?: boolean; qtyOf: (variantId: string) => number; onSet: (item: SalesItem, qty: number) => void; onClose: () => void }) {
   const s = useSession();
   const [q, setQ] = useState(""); const dq = useDebounced(q, 200);
   const [cats, setCats] = useState<MasterItem[]>([]);
@@ -111,7 +115,6 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
       </span>);
   };
   const chosen = (found ?? []).filter((i) => qtyOf(i.variantId) > 0);
-  const total = chosen.reduce((a, i) => a + qtyOf(i.variantId), 0);
   return (
     <div className="mdl-bg" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="mdl ib" role="dialog" aria-modal="true" aria-label="Choose products">
@@ -121,24 +124,24 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
           <div className="pills" role="group" aria-label="Category"><button type="button" aria-pressed={cat === ""} onClick={() => setCat("")}>All</button>{cats.map((c) => <button type="button" key={c.id} aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>{c.name}</button>)}</div>
         </div>
         <div className="ib-body">
-          {found === null ? <SkelBlock lines={3} /> : byDesign.size === 0 ? <p className="empty">Nothing matches. Try the design number or colour.</p>
+          {found === null ? <SkelBlock lines={3} /> : byDesign.size === 0 ? <p className="empty">{q.trim() ? `"${q.trim()}" is not in your products yet.` : "No products yet."}</p>
             : [...byDesign.entries()].map(([k, rows]) => {
               const colours = [...new Set(rows.map((i) => i.colour).filter(Boolean))], sizes = [...new Set(rows.map((i) => i.size).filter(Boolean))];
               const nOf = (i: SalesItem) => qtyOf(i.variantId);
               const added = rows.filter((i) => nOf(i) > 0); const m = added.reduce((a, i) => a + nOf(i), 0);
-              const stockSum = rows.reduce((a, i) => a + i.stock, 0);
+              const stockSum = rows.reduce((a, i) => a + i.stock, 0), unit = rows[0]!.unit;
               const sub = [colours.length ? `${colours.length} colour${colours.length > 1 ? "s" : ""}` : "", sizes.length ? `${sizes.length} size${sizes.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
               return (
                 <button type="button" key={k} className={`ib-prod${added.length ? " on" : ""}`} aria-label={`${rows[0]!.name}, choose colour and size`} onClick={() => setPop({ key: k, colour: (added[0] ?? rows[0]!).colour })}>
                   <span className="ib-sw">{rows.find((i) => i.thumbUrl) ? <Thumb src={rows.find((i) => i.thumbUrl)!.thumbUrl} hex={null} size={44} /> : (colours.length ? colours : [""]).slice(0, 4).map((c) => <Swatch key={c} hex={rows.find((i) => i.colour === c)?.hex ?? colourHex(c) ?? "#DDD0B6"} size={22} />)}</span>
                   <span className="two"><strong>{rows[0]!.name}</strong><small>{[rows[0]!.designNo, sub].filter(Boolean).join(" · ")}</small></span>
-                  {added.length > 0 && <span className="pill blue">{added.length} added · {m} m</span>}
-                  <span className={`pill ${stockSum > 0 ? "green" : "red"}`}>{stockSum.toLocaleString("en-IN")} m</span>
+                  {added.length > 0 && <span className="pill blue">{added.length} added · {m}{unit ? ` ${unit}` : ""}</span>}
+                  {!rows[0]!.service && <span className={`pill ${stockSum > 0 ? "green" : "red"}`}>{have(stockSum, unit)}</span>}
                   <Ico n="chevron" size={18} />
                 </button>);
             })}
         </div>
-        <div className="mdl-f"><span className="muted" style={{ marginInlineEnd: "auto", alignSelf: "center" }}>{chosen.length ? `${chosen.length} item${chosen.length > 1 ? "s" : ""} added, ${total.toLocaleString("en-IN")} m` : `Press Add on a row. Plus and minus change the metres by 1, or type a number.`}</span><button type="button" className="btn" onClick={onClose}>Done</button></div>
+        <div className="mdl-f"><span className="muted" style={{ marginInlineEnd: "auto", alignSelf: "center" }}>{chosen.length ? `${chosen.length} item${chosen.length > 1 ? "s" : ""} added` : `Press Add on a row. Plus and minus change it by 1, or type a number.`}</span>{onNew && <button type="button" className="btn ghost" onClick={() => onNew(q.trim())}>New item</button>}<button type="button" className="btn" onClick={onClose}>Done</button></div>
       </div>
       {pop && (() => {
         const rows = byDesign.get(pop.key) ?? []; const colours = [...new Set(rows.map((i) => i.colour).filter(Boolean))];
@@ -156,7 +159,7 @@ export function ItemBrowser({ partyId, purchase, qtyOf, onSet, onClose }: { part
                   {mine.map((i) => (
                     <div className="ib-r" key={i.variantId}>
                       <span className="two"><strong>{i.size || i.colour || "Quantity"}</strong><small>{i.rate > 0 ? `₹${i.rate.toLocaleString("en-IN")}` : ""}</small></span>
-                      <StockPill variantId={i.variantId} label={`${i.name} ${i.colour} ${i.size}`} stock={i.stock} unit=" m" onChange={(n) => setFound((f) => (f ?? []).map((x) => (x.variantId === i.variantId ? { ...x, stock: n } : x)))} />
+                      {!i.service && <StockPill variantId={i.variantId} label={`${i.name} ${i.colour} ${i.size}`} stock={i.stock} unit={i.unit ? ` ${i.unit}` : ""} onChange={(n) => setFound((f) => (f ?? []).map((x) => (x.variantId === i.variantId ? { ...x, stock: n } : x)))} />}
                       {ctl(i)}
                     </div>))}
                 </div>

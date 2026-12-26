@@ -55,7 +55,7 @@ describe("delivery address of one document", () => {
     expect((await call("POST", "/sales/invoices", { partyId: c, godownId: godown, lines: lines(1), shipTo: { label: "Shop" } })).status).toBe(400);
   });
 
-  it("a draft invoice keeps its address until it is confirmed", async () => {
+  it("a draft bill keeps its address until it is confirmed", async () => {
     const c = await party();
     const d = (await call("POST", "/sales/drafts", { kind: "invoice", partyId: c, godownId: godown, lines: lines(1), shipTo: GODOWN })).body;
     expect(d.shipTo).toMatchObject(GODOWN);

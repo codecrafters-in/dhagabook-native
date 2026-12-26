@@ -45,7 +45,7 @@ describe("receive payment, oldest first (S7-AT-01, S7-TC-01, BC1)", () => {
     expect(r.body.number).toMatch(/^RC-\d{4}$/);
   });
 
-  it("an invoice and an opening bill are cleared together in date order", async () => {
+  it("a bill and an opening bill are cleared together in date order", async () => {
     const p = await newParty("Mixed");
     await opening(p, 1000, "2020-01-01");
     const inv = (await post("/sales/invoices", { partyId: p, godownId: godown, lines: [{ variantId: vS, qty: 2, rate: 1000, taxPct: 0 }] })).body;
@@ -55,7 +55,7 @@ describe("receive payment, oldest first (S7-AT-01, S7-TC-01, BC1)", () => {
     expect((await bills(p))[0]).toMatchObject({ target: "invoice", outstanding: 1500 });
   });
 
-  it("paying from an invoice settles that invoice first, even when an older opening balance exists", async () => {
+  it("paying from a bill settles that bill first, even when an older opening balance exists", async () => {
     const p = await newParty("FromInvoice");
     await opening(p, 5000, "2020-01-01");
     const inv = (await post("/sales/invoices", { partyId: p, godownId: godown, lines: [{ variantId: vS, qty: 1, rate: 1000, taxPct: 0 }] })).body;
@@ -217,7 +217,7 @@ describe("payment safety, net balance and refunds", () => {
     expect((await post("/payments", { kind: "payment", partyId: v, accountId: bank, amount: 999_999 }, o, { "idempotency-key": key() })).status).toBe(201); // a bank account may run an overdraft
   });
 
-  it("the invoice-form balance nets advances and credit notes (same as the ledger), and a refund after a credit note on a paid invoice zeroes it", async () => {
+  it("the bill-form balance nets advances and sale returns (same as the ledger), and a refund after a sale return on a paid bill zeroes it", async () => {
     const p = await newParty("Refund");
     const inv = (await post("/sales/invoices", { partyId: p, godownId: godown, lines: [{ variantId: vS, qty: 2, rate: 1000, taxPct: 0 }] })).body;
     await receive(p, 2000, { againstId: inv.id });

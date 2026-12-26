@@ -51,7 +51,7 @@ export default function NewBroadcast() {
             </Card>
             <Card title="Who gets it">
               <div className="wa-two">
-                <label className="fld">Customers who are<span className="box"><select value={kind} onChange={(e) => setKind(e.target.value)}><option value="customer">Customers</option><option value="agent">Agents</option><option value="vendor">Vendors</option></select></span></label>
+                <label className="fld">Customers who are<span className="box"><select value={kind} onChange={(e) => setKind(e.target.value)}><option value="customer">Customers</option><option value="agent">Agents</option><option value="vendor">Suppliers</option></select></span></label>
                 <label className="fld">City (optional)<span className="box"><input value={city} maxLength={60} onChange={(e) => setCity(e.target.value)} placeholder="All cities" /></span></label>
               </div>
               {est && (

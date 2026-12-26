@@ -36,7 +36,7 @@ export function DispatchEdit({ d, onSaved }: { d: SalesDoc; onSaved: () => void 
           <Input label="Bales or thaan" type="number" min={0} inputMode="numeric" value={f.bales} onChange={(e) => setF({ ...f, bales: e.target.value })} />
           <Sel label="Freight" value={f.freightTerms} onChange={(e) => setF({ ...f, freightTerms: e.target.value })}><option value="">Not set</option><option value="paid">Paid</option><option value="to_pay">To pay</option><option value="included">Included in the bill</option></Sel>
         </div>
-        <Input label="Note for the customer (printed on the invoice)" value={f.note} maxLength={300} onChange={(e) => setF({ ...f, note: e.target.value })} />
+        <Input label="Note for the customer (printed on the bill)" value={f.note} maxLength={300} onChange={(e) => setF({ ...f, note: e.target.value })} />
         {err && <p className="err" role="alert">{err}</p>}
       </Modal>}
     </>

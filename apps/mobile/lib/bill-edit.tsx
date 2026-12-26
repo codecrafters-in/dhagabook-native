@@ -16,14 +16,14 @@ export function PaidStays({ saved, total, buying }: { saved: SavedBill | null; t
   return (
     <Card title={buying ? "Already paid" : "Already received"}>
       <Note>{extra > 0
-        ? `${rupees(saved.paid)} was ${buying ? "paid" : "received"}. The new total is less, so ${rupees(extra)} is kept as ${buying ? "your advance with the vendor" : "the customer's advance"}.`
+        ? `${rupees(saved.paid)} was ${buying ? "paid" : "received"}. The new total is less, so ${rupees(extra)} is kept as ${buying ? "your advance with the supplier" : "the customer's advance"}.`
         : `${rupees(saved.paid)} stays on this bill.${total > saved.paid ? ` ${rupees(total - saved.paid)} will be left to ${buying ? "pay" : "receive"}.` : ""}`}</Note>
     </Card>
   );
 }
 
 interface LogRow { id: string; action: string; detail: string; at: string; who: string | null }
-const DID: Record<string, string> = { edit: "Changed", cancel: "Cancelled", dispatch: "Transport details", credit_note: "Credit note", debit_note: "Debit note" };
+const DID: Record<string, string> = { edit: "Changed", cancel: "Cancelled", dispatch: "Transport details", credit_note: "Sale return", debit_note: "Purchase return" };
 /** Who changed this bill and when. Shown to people who may see the activity log, as on web; nothing until something was changed. */
 export function BillHistory({ id, tick }: { id: string; tick: unknown }) {
   const a = useAccess(), see = a.can("settings", "view");

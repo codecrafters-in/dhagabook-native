@@ -18,7 +18,7 @@ test("an employee login sees only their punch screen: in, break, out", async ({ 
   });
   await page.goto("/app");
   await expect(page).toHaveURL(/my-attendance/);                       // everything else is out of reach
-  await expect(page.getByRole("link", { name: "Invoices" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Bills" })).toHaveCount(0);
   await expect(page.getByText("Not punched in")).toBeVisible();
   await clean(page);
   await page.getByRole("button", { name: "Punch in" }).click();

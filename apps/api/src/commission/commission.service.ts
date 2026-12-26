@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { r2, type CommissionAgentDetail, type CommissionAgentList, type CommissionAgentRow, type CommissionRuleRow, type CommissionScope, type CommissionStatement, type CommissionStatementRow } from "@dhagabook/shared";
+import { ArchiveService } from "../archive/archive.service";
 import { Db } from "../db/db.service";
 
 interface Rule { scope: CommissionScope; customer_id: string | null; category_id: string | null; product_id: string | null; rate: number }
@@ -9,7 +10,7 @@ const INV_AGENT = "d.agent_id";
 
 @Injectable()
 export class CommissionService {
-  constructor(private readonly db: Db) {}
+  constructor(private readonly db: Db, private readonly archive: ArchiveService) {}
 
   // ---- earning (called inside the payment / credit note transaction) ----
 
@@ -78,7 +79,7 @@ export class CommissionService {
     const rate = await this.invoiceRate(inv.agent, n.parent, inv.party);
     const amount = Math.min(r2(base * rate / 100), r2(o!.earned));
     if (amount <= 0) return;
-    await this.db.q(`INSERT INTO commission_entries (team_id, agent_id, kind, invoice_id, credit_note_id, base, rate, amount, note) VALUES ($1,$2,'reversed',$3,$4,$5,$6,$7,'Credit note')`,
+    await this.db.q(`INSERT INTO commission_entries (team_id, agent_id, kind, invoice_id, credit_note_id, base, rate, amount, note) VALUES ($1,$2,'reversed',$3,$4,$5,$6,$7,'Sale return')`,
       [teamId, inv.agent, n.parent, noteId, -base, rate, -amount]);
   }
 
@@ -129,7 +130,10 @@ export class CommissionService {
     return r!.id;
   }
 
-  async deleteRule(id: string): Promise<void> { await this.db.q("DELETE FROM commission_rules WHERE id = $1", [id]); }
+  async deleteRule(id: string): Promise<void> {
+    const x = await this.db.one<{ agent: string; rate: number; target: string }>(`SELECT a.name AS agent, r.rate::float8 AS rate, coalesce(c.name, g.name, p.name, '') AS target FROM commission_rules r JOIN parties a ON a.id = r.agent_id LEFT JOIN parties c ON c.id = r.customer_id LEFT JOIN categories g ON g.id = r.category_id LEFT JOIN products p ON p.id = r.product_id WHERE r.id = $1`, [id]);
+    if (x) await this.archive.keep("rule", "commission_rules", id, "parties", `${x.rate}% on ${x.target}`, x.agent);
+    await this.db.q("DELETE FROM commission_rules WHERE id = $1", [id]); }
 
   // ---- statement, payouts ----
 

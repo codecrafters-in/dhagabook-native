@@ -33,7 +33,7 @@ test("follow-ups: each overdue customer has Call, WhatsApp reminder and Log call
 
 test("day book: rows open their receipt, the entry number is a link, and a long day is paged (a phone lists it all as cards)", async ({ page }, info) => {
   await boot(page);
-  const rows = Array.from({ length: 30 }, (_, i) => ({ time: `10:${String(i).padStart(2, "0")}`, date: "2026-12-10", kind: "receipt", type: "Receipt", ref: `RC-${100 + i}`, party: "Walk-in customer", account: "Cash in hand", accountId: "a1", inAmt: 1000, outAmt: 0, book: "gst", docId: `d${i}` }));
+  const rows = Array.from({ length: 30 }, (_, i) => ({ time: `10:${String(i).padStart(2, "0")}`, date: "2026-12-10", kind: "receipt", type: "Receipt", ref: `RC-${100 + i}`, party: "Cash sale", account: "Cash in hand", accountId: "a1", inAmt: 1000, outAmt: 0, book: "gst", docId: `d${i}` }));
   await page.route("**/teams/t1/reports/day-book*", (r) => r.fulfill({ json: { rows, totalIn: 30000, totalOut: 0 } }));
   await page.route("**/teams/t1/payments/d*", (r) => r.fulfill({ status: 404, json: { message: "No such receipt" } }));
   await page.goto("/app/day-book");
@@ -45,7 +45,7 @@ test("day book: rows open their receipt, the entry number is a link, and a long 
     await expect(cards).toHaveCount(30);
     await expect(cards.nth(29)).toContainText("RC-129");
     const layout = await cards.first().evaluate((e) => getComputedStyle(e).display);
-    await cards.nth(29).getByText("Walk-in customer").click();
+    await cards.nth(29).getByText("Cash sale").click();
     await expect(page).toHaveURL(/\/app\/payments\/d29$/);
     await expect(page.getByText("No such receipt")).toBeVisible();
     await clean(page);
@@ -55,20 +55,20 @@ test("day book: rows open their receipt, the entry number is a link, and a long 
   await expect(page.getByText("Showing 1 to 25 of 30")).toBeVisible();
   await page.getByRole("button", { name: "Next page" }).click();
   await expect(page.getByText("Showing 26 to 30 of 30")).toBeVisible();
-  await page.getByRole("cell", { name: "Walk-in customer" }).first().click();
+  await page.getByRole("cell", { name: "Cash sale" }).first().click();
   await expect(page).toHaveURL(/\/app\/payments\/d(2[5-9])$/);
   await expect(page.getByText("No such receipt")).toBeVisible();
   await clean(page);
 });
 
-test("new invoice on a phone starts with customer and date; the rest is behind More details", async ({ page }, info) => {
+test("new bill on a phone starts with customer and date; the rest is behind More details", async ({ page }, info) => {
   test.skip(info.project.name !== "phone", "phone layout only");
   await boot(page);
   await page.route("**/teams/t1/sales/party-context*", (r) => r.fulfill({ json: null }));
   await page.goto("/app/invoices/new");
   await expect(page.getByLabel("Customer", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Payment terms")).toBeHidden();
-  await shot(page, info, "invoice phone collapsed");
+  await shot(page, info, "bill phone collapsed");
   await page.getByRole("button", { name: /More details/ }).click();
   await expect(page.getByLabel("Payment terms")).toBeVisible();
 });

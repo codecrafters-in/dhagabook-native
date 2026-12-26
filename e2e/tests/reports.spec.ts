@@ -23,19 +23,19 @@ const clean = async (page: Page) => {
   expect(axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious")).toEqual([]);
 };
 
-test("home shows the four KPIs, quick actions, chart, attention, recent invoices and running low from real data", async ({ page }) => {
+test("home shows the four KPIs, quick actions, chart, attention, recent bills and running low from real data", async ({ page }) => {
   await boot(page, true);
   const books: string[] = [];
   await page.route("**/teams/t1/reports/dashboard*", (r) => { books.push(new URL(r.request().url()).searchParams.get("book") ?? ""); return r.fulfill({ json: dash }); });
   await page.goto("/app");
   await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
   await expect(page.getByTestId("sales-today")).toHaveText("₹1,26,500");
-  await expect(page.getByText("7 invoices, less 1 return (₹1,500)")).toBeVisible();
+  await expect(page.getByText("7 bills, less 1 return (₹1,500)")).toBeVisible();
   await expect(page.getByText("from 4 parties")).toBeVisible();
-  await expect(page.getByText("to 3 vendors")).toBeVisible();
+  await expect(page.getByText("to 3 suppliers")).toBeVisible();
   await expect(page.getByTestId("stock-value")).toHaveText("₹48,62,300");
   await expect(page.getByText("at purchase cost")).toBeVisible();
-  for (const q of ["New invoice", "Add product", "Receive money", "Print labels", "Add party", "Scan stock"]) await expect(page.getByRole("link", { name: q }).first()).toBeVisible();
+  for (const q of ["New bill", "Add product", "Receive money", "Print labels", "Add party", "Scan stock"]) await expect(page.getByRole("link", { name: q }).first()).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sales, last 7 days" })).toBeVisible();
   await expect(page.getByText("5 designs below minimum")).toBeVisible();
   await expect(page.getByText("₹1,02,800 is overdue")).toBeVisible();

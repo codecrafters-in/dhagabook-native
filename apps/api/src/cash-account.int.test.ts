@@ -37,7 +37,7 @@ describe("a ready Cash account", () => {
 
   it("older shops with no account get one, and shops that have one are left alone", async () => {
     const none = await shop("none"), bankOnly = await shop("bankonly"), second = await shop("second"), renamed = await shop("renamed");
-    for (const s of [none, bankOnly, second]) await api.call("DELETE", `${s.base}/accounts/${(await s.accounts())[0]!.id}`, { token: s.token });
+    for (const s of [none, bankOnly, second]) { const id = (await s.accounts())[0]!.id; for (const at of ["accounts", "archive/account"]) await api.call("DELETE", `${s.base}/${at}/${id}`, { token: s.token }); }
     await api.call("POST", `${bankOnly.base}/accounts`, { token: bankOnly.token, body: { name: "SBI", kind: "bank" } });
     await api.call("PATCH", `${renamed.base}/accounts/${(await renamed.accounts())[0]!.id}`, { token: renamed.token, body: { name: "Galla" } });
     const sql = readFileSync(join(__dirname, "..", "migrations", "178_cash_account.sql"), "utf8");

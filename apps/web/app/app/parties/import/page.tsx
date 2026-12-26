@@ -45,7 +45,7 @@ export default function ImportParties() {
     <>
       <div className="page-h"><div><p className="muted" style={{ margin: 0 }}><Link href="/app/customers">Customers</Link></p><h1>Import parties</h1></div></div>
       <section className="card">
-        <p style={{ marginTop: 0 }}>Upload a CSV file. Add openingAmount, openingType (receivable or payable), openingDate and book (gst or ch) to load old dues at the same time. Kind can list several types separated by a space or comma, for example "customer vendor".</p>
+        <p style={{ marginTop: 0 }}>Upload a CSV file. Add openingAmount, openingType (receivable or payable), openingDate{s.team.ch ? " and book (gst or ch)" : ""} to load old dues at the same time. Kind can list several types separated by a space or comma, for example "customer supplier".</p>
         <p><a href={template} download="parties-template.csv">Download a template</a></p>
         <label className="btn" style={{ cursor: "pointer" }}>Choose CSV file<input type="file" accept=".csv,.txt,text/csv,text/plain,application/vnd.ms-excel" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void onFile(f); }} /></label>
         <ErrorText>{error}</ErrorText>

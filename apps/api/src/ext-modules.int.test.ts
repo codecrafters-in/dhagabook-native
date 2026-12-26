@@ -20,7 +20,7 @@ beforeAll(async () => {
   const v1 = await mk("E-1", "6204"), v2 = await mk("E-2", "");
   await call("POST", "/stock/adjust", { godownId: godown, lines: [{ variantId: v1, qty: 1000 }, { variantId: v2, qty: 1000 }] });
   const buyer = (await call("POST", "/parties", { name: "Mehta Fabrics", kinds: ["customer"], phone: "9100000001", gstin: gstin("27ABCDE1234F1Z"), stateCode: "27" })).body.id;
-  const retail = (await call("POST", "/parties", { name: "Walk-in", kinds: ["customer"], phone: "9100000002" })).body.id;
+  const retail = (await call("POST", "/parties", { name: "Cash sale", kinds: ["customer"], phone: "9100000002" })).body.id;
   vendorParty = (await call("POST", "/parties", { name: "Sahyog Dyeing", kinds: ["vendor", "transporter"], phone: "9100000003", gstin: gstin("27AAACS1234A1Z") })).body.id;
   b2bDoc = (await call("POST", "/sales/invoices", { partyId: buyer, godownId: godown, lines: [{ variantId: v1, qty: 10, rate: 1000, taxPct: 12 }] })).body.id;
   b2cDoc = (await call("POST", "/sales/invoices", { partyId: retail, godownId: godown, chPercent: 40, lines: [{ variantId: v2, qty: 10, rate: 1000, taxPct: 5 }] })).body.id;
@@ -79,7 +79,7 @@ describe("GSTR-1, GSTR-3B and HSN summary from the GST book", () => {
 
 describe("e-Invoice, manual upload (no GSP connected)", () => {
   const irn = "a".repeat(64);
-  it("lists invoices of GSTIN customers as pending; the JSON file is refused until the details are complete", async () => {
+  it("lists bills of GSTIN customers as pending; the JSON file is refused until the details are complete", async () => {
     const l = (await call<EInvoiceList>("GET", `/e-invoices?month=${month}`)).body;
     expect(l.gspConnected).toBe(false);
     expect(l.rows.map((r) => r.number)).toHaveLength(1);   // the walk-in has no GSTIN
@@ -88,7 +88,7 @@ describe("e-Invoice, manual upload (no GSP connected)", () => {
     expect((await call("GET", `/e-invoices/json?ids=${b2cDoc}`)).status).toBe(400);
     expect((await call("GET", "/e-invoices/json")).status).toBe(400);
   });
-  it("Mark as generated stores the IRN the owner typed; a bad IRN, a walk-in and a second try are refused", async () => {
+  it("Mark as generated stores the IRN the owner typed; a bad IRN, a cash sale and a second try are refused", async () => {
     expect((await call("POST", `/e-invoices/${b2bDoc}/done`, { irn: "short", ackNo: "112", ackDate: "2026-12-01" })).status).toBe(400);
     expect((await call("POST", `/e-invoices/${b2bDoc}/done`, { irn, ackNo: "12x", ackDate: "2026-12-01" })).status).toBe(400);
     expect((await call("POST", `/e-invoices/${b2cDoc}/done`, { irn, ackNo: "112", ackDate: "2026-12-01" })).status).toBe(400);
@@ -99,7 +99,7 @@ describe("e-Invoice, manual upload (no GSP connected)", () => {
     expect(after.doneThisMonth).toBe(1);
     expect((await call("POST", `/e-invoices/${b2bDoc}/done`, { irn, ackNo: "1", ackDate: "2026-12-01" })).status).toBe(400);
   });
-  it("an invoice with an IRN cannot be cancelled until the IRN is marked cancelled", async () => {
+  it("a bill with an IRN cannot be cancelled until the IRN is marked cancelled", async () => {
     const chk = (await call("GET", `/sales/docs/${b2bDoc}/delete-check`)).body;
     expect(chk.blockers.map((x: { text: string }) => x.text).join(" ")).toMatch(/IRN/);
     expect((await call("POST", `/sales/docs/${b2bDoc}/cancel`, { reason: "Wrong rate" })).status).toBe(409);
@@ -206,15 +206,15 @@ describe("CRM", () => {
   });
 
   it("leads and follow-ups: create, edit stage, mark done; follow-up needs a real lead", async () => {
-    const lead = await call("POST", "/leads", { name: "Fashion Hub", phone: "9876500000", source: "Walk-in", interest: "Poplin 2,000 m" }, sales);
+    const lead = await call("POST", "/leads", { name: "Fashion Hub", phone: "9876500000", source: "Cash sale", interest: "Poplin 2,000 m" }, sales);
     expect(lead.status).toBe(201);
     expect((await call("PATCH", `/leads/${lead.body.id}`, { stage: "quote" }, sales)).status).toBe(200);
     expect((await call("GET", "/leads")).body[0]).toMatchObject({ name: "Fashion Hub", stage: "quote" });
-    const f = await call("POST", "/followups", { partyName: "Fashion Hub", leadId: lead.body.id, dueAt: "2026-12-08T15:00:00Z", about: "Send quotation", ownerName: "Ravi" });
+    const f = await call("POST", "/followups", { partyName: "Fashion Hub", leadId: lead.body.id, dueAt: "2026-12-08T15:00:00Z", about: "Send estimate", ownerName: "Ravi" });
     expect(f.status).toBe(201);
     expect((await call("POST", "/followups", { partyName: "x", leadId: "00000000-0000-4000-8000-000000000000", dueAt: "2026-12-08T15:00:00Z" })).status).toBe(400);
     expect((await call("PATCH", `/followups/${f.body.id}`, { done: true })).status).toBe(200);
-    expect((await call("GET", "/followups")).body[0]).toMatchObject({ about: "Send quotation", done: true, dueAt: "2026-12-08T15:00:00Z" });
+    expect((await call("GET", "/followups")).body[0]).toMatchObject({ about: "Send estimate", done: true, dueAt: "2026-12-08T15:00:00Z" });
     expect((await call("GET", "/leads", undefined, staff)).status).toBe(403);
     expect((await call("GET", "/leads", undefined, other)).body).toEqual([]);
     expect((await call("PATCH", `/leads/${lead.body.id}`, { stage: "won" }, other)).status).toBe(404);

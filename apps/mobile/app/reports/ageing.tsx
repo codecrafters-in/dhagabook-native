@@ -20,7 +20,7 @@ export default function Ageing() {
   const sum = (rows: AgeingRow[], k: (r: AgeingRow) => number) => rows.reduce((x, r) => x + k(r), 0);
   return (
     <Screen title={type === "payable" ? "Payable ageing" : "Receivable ageing"} back="/reports" refresh={load}>
-      <Chips value={type} onChange={setType} items={[{ value: "receivable", label: "Customers owe you" }, { value: "payable", label: "You owe vendors" }]} />
+      <Chips value={type} onChange={setType} items={[{ value: "receivable", label: "Customers owe you" }, { value: "payable", label: "You owe suppliers" }]} />
       <DateBox label="As on" value={asOf} max={todayIso()} onChange={setAsOf} quick={[{ label: "Today", iso: todayIso() }]} />
       <Books value={book} onChange={setBook} show={a.ch} />
       <Async load={load}>{(all) => {

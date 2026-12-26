@@ -3,6 +3,7 @@ import { z } from "zod";
 import { can, type Module } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { TenantResource } from "../common/tenant-resource";
+import { ArchiveService } from "../archive/archive.service";
 import { Db } from "../db/db.service";
 
 const KINDS = ["sales_doc", "party", "expense", "employee", "payment", "purchase_order", "step"] as const;
@@ -19,7 +20,7 @@ interface NoteRow { id: string; body: string; at: string; who: string | null }
 @Controller("teams/:tid")
 @TeamScoped()
 export class AttachmentsController {
-  constructor(private readonly db: Db) {}
+  constructor(private readonly db: Db, private readonly archive: ArchiveService) {}
   private need(r: AuthedRequest, kind: (typeof KINDS)[number], action: "view" | "edit") {
     if (!can(r.auth.role, MODULE_OF[kind], action)) throw new ForbiddenException("You do not have permission to do this");
   }
@@ -54,9 +55,10 @@ export class AttachmentsController {
     return { name: a.name, mime: a.mime, data: a.data.toString("base64") };
   }
   @TenantResource() @Delete("attachments/:id") @HttpCode(204) async remove(@Req() r: AuthedRequest, @Param("id", uuid) id: string) {
-    const a = await this.db.one<{ kind: (typeof KINDS)[number] }>("SELECT kind FROM attachments WHERE id = $1", [id]);
+    const a = await this.db.one<{ kind: (typeof KINDS)[number]; name: string }>("SELECT kind, name FROM attachments WHERE id = $1", [id]);
     if (!a) throw new NotFoundException();
     this.need(r, a.kind, "edit");
+    await this.archive.keep("file", "attachments", id, MODULE_OF[a.kind], a.name);
     await this.db.q("DELETE FROM attachments WHERE id = $1", [id]);
   }
   @TenantResource() @Post("record-notes") async addNote(@Req() r: AuthedRequest, @Body() b: unknown) {
@@ -66,9 +68,10 @@ export class AttachmentsController {
     return { ok: true };
   }
   @TenantResource() @Delete("record-notes/:id") @HttpCode(204) async removeNote(@Req() r: AuthedRequest, @Param("id", uuid) id: string) {
-    const a = await this.db.one<{ kind: (typeof KINDS)[number] }>("SELECT kind FROM record_notes WHERE id = $1", [id]);
+    const a = await this.db.one<{ kind: (typeof KINDS)[number]; name: string }>("SELECT kind, body AS name FROM record_notes WHERE id = $1", [id]);
     if (!a) throw new NotFoundException();
     this.need(r, a.kind, "edit");
+    await this.archive.keep("note", "record_notes", id, MODULE_OF[a.kind], a.name);
     await this.db.q("DELETE FROM record_notes WHERE id = $1", [id]);
   }
 }

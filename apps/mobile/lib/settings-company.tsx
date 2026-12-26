@@ -13,7 +13,7 @@ const STATES = [...new Set(Object.values(GST_STATES))].filter((n) => !n.includes
 /** Company details: shown on every invoice and challan. Same fields and checks as the web page. */
 export function CompanySection() {
   const load = useLoad(() => api.get<Company>("/company"));
-  return <><Intro>Printed on every invoice and challan.</Intro><Async load={load}>{(c) => <CompanyForm start={c} />}</Async></>;
+  return <><Intro>Printed on every bill and challan.</Intro><Async load={load}>{(c) => <CompanyForm start={c} />}</Async></>;
 }
 
 function CompanyForm({ start }: { start: Company }) {
@@ -30,7 +30,7 @@ function CompanyForm({ start }: { start: Company }) {
     else set({ gstin: g });
   }
   async function save() {
-    if (!c.legalName.trim()) return setMsg({ bad: true, text: "Enter the business name: it is printed on every invoice." });
+    if (!c.legalName.trim()) return setMsg({ bad: true, text: "Enter the business name: it is printed on every bill." });
     const ok = CompanySchema.safeParse(c);
     if (!ok.success) return setMsg({ bad: true, text: ok.error.issues[0]?.message ?? "Check the details." });
     setBusy(true); setMsg(null);
@@ -49,8 +49,8 @@ function CompanyForm({ start }: { start: Company }) {
         <Select label="State" value={c.state} onChange={(state) => set({ state })} placeholder="Choose state" options={STATES.map((n) => ({ value: n, label: n }))} />
         {text("pincode", "Pincode", { maxLength: 6, keyboardType: "number-pad" })}
       </Card>
-      <Card title="Bank for invoices">
-        <Note>Printed on the invoice with a UPI QR. If a bank account under Cash and bank is marked as the invoice bank, that one prints instead.</Note>
+      <Card title="Bank for bills">
+        <Note>Printed on the bill with a UPI QR. If a bank account under Cash and bank is marked as the bill bank, that one prints instead.</Note>
         {text("bankName", "Bank")}{text("bankHolder", "Account holder")}{text("bankAccount", "Account number", { keyboardType: "number-pad" })}{text("bankIfsc", "IFSC", { maxLength: 11, autoCapitalize: "characters" })}{text("upiId", "UPI ID", { autoCapitalize: "none" })}
       </Card>
       <Card title="Financial year">

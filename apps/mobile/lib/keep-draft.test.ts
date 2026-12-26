@@ -15,7 +15,7 @@ describe("leaving a bill without saving", () => {
     expect(post).toHaveBeenCalledWith("/sales/drafts", expect.objectContaining({ partyId: "p1", kind: "invoice", lines: [expect.objectContaining({ variantId: "v1", qty: 2 })] }));
     expect(getCart().lines).toEqual([]);
   });
-  it("holds what cannot be a draft: a quote, or a bill with no customer", async () => {
+  it("holds what cannot be a draft: an estimate, or a bill with no customer", async () => {
     patchCart({ kind: "quotation" }); await keepCart(""); expect(getCart().lines).toHaveLength(1);
     fill(); setParty(null); await keepCart(""); expect(getCart().lines).toHaveLength(1);
     expect(post).not.toHaveBeenCalled();

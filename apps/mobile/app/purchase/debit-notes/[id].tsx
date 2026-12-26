@@ -26,13 +26,13 @@ export default function DebitNote() {
   }
   const d0 = load.data;
   return (
-    <Screen title={d0?.number || "Debit note"} back="/purchase/debit-notes" refresh={load}
+    <Screen title={d0?.number || "Purchase return"} back="/purchase/debit-notes" refresh={load}
       right={d0 && d0.status !== "cancelled" ? <IconButton glyph="more" label="More actions" onPress={() => setMenu(true)} /> : undefined}>
       <ActionSheet visible={menu} onClose={() => setMenu(false)} title={d0?.number} actions={[
         { label: "Print", onPress: () => void Linking.openURL(`${process.env.EXPO_PUBLIC_WEB_URL ?? "https://dhagabook-web.vercel.app"}/app/debit-notes/${id}/print`) },
-        { label: "Cancel debit note", danger: true, onPress: () => void startCancel() },
+        { label: "Cancel purchase return", danger: true, onPress: () => void startCancel() },
       ]} />
-      <ConfirmSheet visible={cancel} onClose={() => setCancel(false)} title={`Cancel debit note ${d0?.number ?? ""}?`} message="Returned stock comes back and the amount is added back to what you owe." confirmLabel="Cancel debit note"
+      <ConfirmSheet visible={cancel} onClose={() => setCancel(false)} title={`Cancel purchase return ${d0?.number ?? ""}?`} message="Returned stock comes back and the amount is added back to what you owe." confirmLabel="Cancel purchase return"
         reason={{ label: "Why are you cancelling?", required: true }} onConfirm={async (reason) => { await api.post(`/sales/docs/${id}/cancel`, { reason }); load.reload(); }} />
       <InfoSheet visible={!!blocked} title="Cannot cancel yet" message={blocked} onClose={() => setBlocked("")} />
       <Async load={load}>{(d) => (
@@ -51,7 +51,7 @@ export default function DebitNote() {
             {d.lines.map((l, i) => <Row key={l.id} first={i === 0} title={l.label || l.name} sub={`${inr(l.qty)}${l.unit ? ` ${l.unit}` : ""} x ${rupees(l.rate)} · GST ${l.taxPct}%`} right={rupees(l.taxable + l.tax)} />)}
             <Line l="Taxable value" v={rupees(d.subtotal)} /><Line l="GST" v={rupees(d.tax)} />{d.roundOff !== 0 ? <Line l="Round off" v={rupees(d.roundOff)} /> : null}<Line l="Total" v={rupees(d.total)} big />
           </Card>
-          <Button kind="ghost" label="Share" onPress={() => void Share.share({ message: `Debit note ${d.number} to ${d.partyName}, ${shortDate(d.date, true)}, ${rupees(d.total)}.` })} />
+          <Button kind="ghost" label="Share" onPress={() => void Share.share({ message: `Purchase return ${d.number} to ${d.partyName}, ${shortDate(d.date, true)}, ${rupees(d.total)}.` })} />
           {d.againstId ? <Button kind="ghost" label="Open the bill" onPress={() => go(`/purchase/${d.againstId}`)} /> : null}
         </>
       )}</Async>

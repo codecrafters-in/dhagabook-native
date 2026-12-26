@@ -50,7 +50,7 @@ export default function Home() {
           </View>
           {dash ? <View style={{ flexDirection: "row", gap: 10 }}>
             {money("To receive", dash.receivable, `from ${dash.receivableParties} ${dash.receivableParties === 1 ? "party" : "parties"}`, "/parties", t.receive)}
-            {money("To pay", dash.payable, `to ${dash.payableParties} ${dash.payableParties === 1 ? "vendor" : "vendors"}`, "/parties?kind=vendor", t.pay)}
+            {money("To pay", dash.payable, `to ${dash.payableParties} ${dash.payableParties === 1 ? "supplier" : "suppliers"}`, "/parties?kind=vendor", t.pay)}
           </View> : null}
           {sales ? <SalesCard dash={dash} tick={tick} /> : null}
           {purchase ? <PurchaseCard tick={tick} /> : null}

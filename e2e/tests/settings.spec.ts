@@ -23,7 +23,7 @@ const PREFS: Record<string, object> = {
   branding: { logo: null, template: "modern", showPhotos: false, showUpiQr: true, showTerms: true, invoicePaper: "A4", challanPaper: "A5 landscape", thermal: "3 inch", labelSize: "50 x 25 mm", footerNote: "Goods once sold will not be taken back. Subject to Surat jurisdiction." },
   attributes: { details: ["GSM", "Weave", "Count", "Season", "Finish"] }, units: { trackRolls: true, cutLength: true }, taxes: { priceBasedFivePct: true, showTaxSeparate: true },
   roles: { hidePurchasePrice: true, discountCap: true, approveOldEdits: false }, language: { appLanguage: "en", invoiceLanguage: "English", itemNameAlso: "ગુજરાતી" },
-  printers: { list: [{ name: "TSC TE244 (USB)", useFor: "Barcode and QR labels", paper: "50 x 25 mm roll" }, { name: "HP LaserJet", useFor: "Invoices and challans", paper: "A4" }], barcodeType: "Code 128", labelShow: "Name, color, price", perRow: 1 },
+  printers: { list: [{ name: "TSC TE244 (USB)", useFor: "Barcode and QR labels", paper: "50 x 25 mm roll" }, { name: "HP LaserJet", useFor: "Bills and challans", paper: "A4" }], barcodeType: "Code 128", labelShow: "Name, color, price", perRow: 1 },
   einvoice: { portalUser: "", autoCreate: false, ewayAbove50k: true, printQr: true },
   whatsapp: { number: "", sendOnConfirm: true, remindBefore: true, remindBeforeDays: 2, remindOverdue: true, overdueEveryDays: 7, thankAfterPayment: true }, backup: { weeklyEmail: true },
   eway: { limit: 50000, stateLimits: { "27": 100000 } }, modules: { production: true, staff: true, crm: true, eInvoice: true },
@@ -85,7 +85,7 @@ test("company details has every field of the design and saves", async ({ page })
   await page.route("**/teams/t1/company", (r) => { if (r.request().method() === "PUT") { saved = r.request().postDataJSON(); return r.fulfill({ json: saved }); } return r.fulfill({ json: company }); });
   await page.goto("/app/settings/company");
   for (const l of ["Business name", "Trade name", "GSTIN", "PAN", "Phone", "Email", "Address", "Bank", "Account holder", "Account number", "IFSC", "UPI ID", "Year starts", "Books locked till"]) await expect(page.getByLabel(named(l))).toBeVisible();
-  for (const h of ["Business", "Bank for invoices", "Financial year"]) await expect(page.locator(".set-body").getByRole("heading", { name: h, exact: true })).toBeVisible();
+  for (const h of ["Business", "Bank for bills", "Financial year"]) await expect(page.locator(".set-body").getByRole("heading", { name: h, exact: true })).toBeVisible();
   await page.getByLabel("PAN", { exact: true }).fill("AAAPA1234A");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
@@ -122,7 +122,7 @@ test("units, taxes, payment terms and godowns match the design", async ({ page }
   for (const l of ["Name", "Rate", "HSN code default", "Applies to"]) await expect(dlg.getByLabel(named(l))).toBeVisible();
   await expect(dlg.getByText("Split into CGST and SGST for same state, IGST for other states")).toBeVisible();
   await page.goto("/app/settings/terms");
-  await expect(page.getByRole("row", { name: /30 days 30 days after invoice 2% if paid in 10 days/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /30 days 30 days after bill 2% if paid in 10 days/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /After agent collection When agent collects/ })).toBeVisible();
   await page.goto("/app/settings/godowns");
   await expect(page.getByRole("row", { name: /Surat godown Godown Surat Imran Khan ₹31,40,000 Active/ })).toBeVisible();
@@ -134,13 +134,13 @@ test("numbering shows prefix, next number and the looks-like preview", async ({ 
   let patch: unknown;
   await page.route("**/teams/t1/numbering/n0", (r) => { patch = r.request().postDataJSON(); return r.fulfill({ json: series[0] }); });
   await page.goto("/app/settings/numbering");
-  await expect(page.getByRole("row", { name: /Quotes, orders and invoices.*INV-0453.*Yes/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Estimates, orders and bills.*INV-0453.*Yes/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /Sales order/ })).toHaveCount(0); // orders share the invoice row
   await expect(page.getByLabel("Next number for Purchase order")).toHaveValue("0077");
-  await page.getByLabel("Prefix for Quotes, orders and invoices").fill("TAX-");
-  await page.getByLabel("Prefix for Quotes, orders and invoices").blur();
+  await page.getByLabel("Prefix for Estimates, orders and bills").fill("TAX-");
+  await page.getByLabel("Prefix for Estimates, orders and bills").blur();
   await expect.poll(() => patch).toEqual({ pattern: "TAX-{####}" });
-  await expect(page.getByText("GST law needs invoice numbers in a running sequence. Gaps are flagged for you.")).toBeVisible();
+  await expect(page.getByText("GST law needs bill numbers in a running sequence. Gaps are flagged for you.")).toBeVisible();
 });
 
 test("users and roles pages", async ({ page }, info) => {
@@ -167,13 +167,13 @@ test("users and roles pages", async ({ page }, info) => {
   await page.goto("/app/settings/roles");
   if (info.project.name === "phone") { // one role at a time
     const row = (t: string) => page.locator(".roles-list li", { hasText: t });
-    await expect(row("Sales and invoices")).toContainText("Full");
+    await expect(row("Sales and bills")).toContainText("Full");
     await page.getByRole("button", { name: "Role" }).click();
     await page.getByRole("option", { name: "Godown keeper" }).click();
-    await expect(row("Sales and invoices")).toContainText("No access");
+    await expect(row("Sales and bills")).toContainText("No access");
     await expect(row("Stock")).toContainText("Add and edit");
   } else {
-    await expect(page.getByRole("row", { name: "Sales and invoices Full Full View Add and edit No access No access" })).toBeVisible();
+    await expect(page.getByRole("row", { name: "Sales and bills Full Full View Add and edit No access No access" })).toBeVisible();
     await expect(page.getByRole("row", { name: /^Team and roles Full \S.* No access No access No access$/ })).toBeVisible();
   }
 });
@@ -198,7 +198,7 @@ test("integrations are clearly marked not connected; WhatsApp link, import and p
   for (const t of ["Classic", "Modern (green header)"]) await expect(page.getByRole("button", { name: t })).toBeVisible();
   await expect(page.getByLabel("Footer note")).toHaveValue(/Subject to Surat jurisdiction/);
   await page.goto("/app/settings/import");
-  await expect(page.getByRole("button", { name: "Export all invoices" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Export all bills" })).toBeVisible();
 });
 
 test("a blocked delete shows the reason from the server", async ({ page }) => {

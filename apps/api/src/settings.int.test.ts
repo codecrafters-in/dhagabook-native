@@ -80,21 +80,16 @@ describe("customise masters (S2-AT-04, S2-TC-04)", () => {
     expect((await api.call("DELETE", `${T()}/masters/sizes/${add.body.id}`, { token: owner.token })).status).toBe(204);
   });
 
-  it("delete is blocked only when something uses the value; archiving still works", async () => {
+  it("delete moves a value to the Archive: used or not, its name is free again", async () => {
     const size = (await api.call<Item>("POST", `${T()}/masters/sizes`, { token: owner.token, body: { name: "UsedSize" } })).body;
-    // A stand-in for the products table that arrives in S3: any table with a foreign key to sizes blocks the delete.
-    const admin = new Client({ connectionString: process.env.TEST_OWNER_URL });
-    await admin.connect();
-    await admin.query("CREATE TABLE IF NOT EXISTS use_probe (team_id uuid NOT NULL, size_id uuid, FOREIGN KEY (team_id, size_id) REFERENCES sizes (team_id, id)); ALTER TABLE use_probe ENABLE ROW LEVEL SECURITY; ALTER TABLE use_probe FORCE ROW LEVEL SECURITY; DROP POLICY IF EXISTS t ON use_probe; CREATE POLICY t ON use_probe USING (team_id = app_tid()) WITH CHECK (team_id = app_tid()); GRANT ALL ON use_probe TO app_user");
-    const used = new Client({ connectionString: process.env.TEST_USER_URL });
-    await used.connect();
-    await used.query("BEGIN"); await used.query("SELECT set_config('app.team_id', $1, true)", [owner.teamId]);
-    await used.query("INSERT INTO use_probe VALUES ($1, $2)", [owner.teamId, size.id]); await used.query("COMMIT"); await used.end();
-    const del = await api.call<{ message: string }>("DELETE", `${T()}/masters/sizes/${size.id}`, { token: owner.token });
-    expect(del.status).toBe(409);
-    expect(del.body.message).toMatch(/UsedSize.*use probe.*Archive/);
-    expect((await api.call("PATCH", `${T()}/masters/sizes/${size.id}`, { token: owner.token, body: { archived: true } })).status).toBe(200);
-    await admin.end();
+    expect((await api.call("DELETE", `${T()}/masters/sizes/${size.id}`, { token: owner.token })).status).toBe(204);
+    const list = async (q = "") => (await api.call<Item[]>("GET", `${T()}/masters/sizes${q}`, { token: owner.token })).body.filter((x) => x.name === "UsedSize");
+    expect(await list()).toEqual([]);
+    expect(await list("?archived=1")).toHaveLength(1);
+    expect((await api.call("POST", `${T()}/masters/sizes`, { token: owner.token, body: { name: "usedsize" } })).status).toBe(201);
+    const clash = await api.call<{ message: string }>("POST", `${T()}/archive/size/${size.id}/restore`, { token: owner.token });
+    expect(clash.status).toBe(409);
+    expect(clash.body.message).toMatch(/another "UsedSize"/);
   });
 
   it("a category with sub-categories cannot be deleted", async () => {

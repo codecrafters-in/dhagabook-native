@@ -27,7 +27,7 @@ export function OrderDispatch({ d, godownId, onDone }: { d: SalesDoc; godownId: 
     if (shipToMissing(ship)) return setErr("Write the delivery address, or choose one from the list.");
     setBusy(true); setErr(undefined);
     try { await sales.convert(s.team.id, d.id, { godownId, lines: chosen, shipTo: ship }, crypto.randomUUID()); setPick({}); onDone(); }
-    catch (e) { setErr(e instanceof ApiError ? e.message : "Could not make the invoice."); } finally { setBusy(false); }
+    catch (e) { setErr(e instanceof ApiError ? e.message : "Could not make the bill."); } finally { setBusy(false); }
   };
   return (
     <Card title="Send in parts" sub="Choose how much goes now and where. The rest stays on the order.">
@@ -35,14 +35,14 @@ export function OrderDispatch({ d, godownId, onDone }: { d: SalesDoc; godownId: 
       <div className="sl-rows">
         {d.lines.map((l) => (
           <div className="tr" key={l.id} style={{ gap: 8, alignItems: "center" }}>
-            <span style={{ flex: 1 }}>{l.name} {[l.colour, l.size].filter(Boolean).join(" ")}<small className="muted" style={{ display: "block" }}>Ordered {l.qty} · Invoiced {l.dispatchedQty ?? 0} · {pend(l) === 0 ? "Done" : (l.availableQty ?? 0) >= pend(l) ? "Ready now" : `Short: ${Math.max(0, l.availableQty ?? 0)} free`}</small></span>
+            <span style={{ flex: 1 }}>{l.name} {[l.colour, l.size].filter(Boolean).join(" ")}<small className="muted" style={{ display: "block" }}>Ordered {l.qty} · Billed {l.dispatchedQty ?? 0} · {pend(l) === 0 ? "Done" : (l.availableQty ?? 0) >= pend(l) ? "Ready now" : `Short: ${Math.max(0, l.availableQty ?? 0)} free`}</small></span>
             {pend(l) > 0 && <input aria-label={`Send now: ${l.name}`} type="number" min={0} max={pend(l)} step="any" className="numbox" value={val(l)} onChange={(e) => setPick({ ...pick, [l.id]: e.target.value })} />}
           </div>
         ))}
       </div>
       {s.can("sales", "create") && <DeliverTo ctx={ctx} value={ship} onChange={setShip} label="Deliver this part to" />}
       {err && <p className="err" role="alert">{err}</p>}
-      {s.can("sales", "create") && <Btn busy={busy} disabled={!godownId || chosen.length === 0} onClick={() => void go()}>Invoice these quantities</Btn>}
+      {s.can("sales", "create") && <Btn busy={busy} disabled={!godownId || chosen.length === 0} onClick={() => void go()}>Bill these quantities</Btn>}
     </Card>
   );
 }

@@ -8,7 +8,7 @@ export const RoleSchema = z.enum(ROLES);
 
 /** Switching the CH book needs the owner's code once one is set. `newCode` sets it the first time or changes it. */
 export const BooksSwitchSchema = z.object({ chEnabled: z.boolean().optional(), code: z.string().max(40).optional(), newCode: z.string().min(4, "Use at least 4 characters").max(40).optional() });
-export interface BooksState { chEnabled: boolean; hasCode: boolean; error?: string }
+export interface BooksState { chEnabled: boolean; hasCode: boolean; /** The cash book is switched off for everyone for now: nothing may offer it. */ locked?: boolean; error?: string }
 /**
  * Creating a business: its name, and (from the one-step setup after signup) GSTIN, state, city and phone. A GSTIN, when given, must be valid; the state code
  * comes from its first two digits, so the state cannot disagree with it. All of these are optional so a team can also be made with just a name.

@@ -64,13 +64,15 @@ describe("products and variants (S3-AT-01, S3-TC-01, S3-TC-02)", () => {
     expect(withV.body.variants).toHaveLength(2);
     expect((await api.call("POST", `${T()}/products/${p.id}/variants`, { token: o.token, body: { sizeId: ids.sizes["60 inch"], colourId: ids.colours["Teal"] } })).status).toBe(409);
     expect((await api.call("DELETE", `${T()}/products/${p.id}`, { token: o.token })).status).toBe(204);
-    expect((await api.call("GET", `${T()}/products/${p.id}`, { token: o.token })).status).toBe(404);
+    expect((await api.call<ProductDetail>("GET", `${T()}/products/${p.id}`, { token: o.token })).body.archived).toBe(true);
   });
 
-  it("a size used by a product can no longer be deleted (found by the catalog, not by a hand-kept list)", async () => {
-    const del = await api.call<{ message: string }>("DELETE", `${T()}/masters/sizes/${ids.sizes["44 inch"]}`, { token: o.token });
-    expect(del.status).toBe(409);
-    expect(del.body.message).toMatch(/product variants/);
+  it("a size used by a product goes to the Archive: the product keeps it, new products cannot pick it", async () => {
+    expect((await api.call("DELETE", `${T()}/masters/sizes/${ids.sizes["44 inch"]}`, { token: o.token })).status).toBe(204);
+    expect((await idsOf(o, "sizes"))["44 inch"]).toBeUndefined();
+    expect((await api.call<{ items: { variantCount: number }[] }>("GET", `${T()}/products?q=K-100`, { token: o.token })).body.items[0]!.variantCount).toBeGreaterThan(0);
+    expect((await api.call("POST", `${T()}/archive/size/${ids.sizes["44 inch"]}/restore`, { token: o.token })).status).toBe(204);
+    expect((await idsOf(o, "sizes"))["44 inch"]).toBe(ids.sizes["44 inch"]);
   });
 });
 
@@ -195,7 +197,7 @@ describe("price lists and labels (S3.4, S3.5)", () => {
 });
 
 describe("catalogue UI fields (migration 020)", () => {
-  it("stores bigger unit, vendor, four prices, alerts and extra details, and returns stock per variant", async () => {
+  it("stores bigger unit, supplier, four prices, alerts and extra details, and returns stock per variant", async () => {
     const vendor = (await api.call<{ id: string; name: string }>("POST", `${T()}/parties`, { token: o.token, body: { name: "Navkar Mills", kinds: ["vendor"], phone: "9876500011" } })).body;
     const made = await api.call<ProductDetail>("POST", `${T()}/products`, { token: o.token, body: {
       designNo: "CP-1042", name: "Cotton Poplin Dobby", hsn: "5208", mrp: 165, cost: 118, priceWholesale: 148, priceLowest: 130,
@@ -212,7 +214,7 @@ describe("catalogue UI fields (migration 020)", () => {
     expect((await api.call("POST", `${T(other)}/products`, { token: other.token, body: { designNo: "X", name: "x", vendorId: vendor.id, sizeIds: [(await idsOf(other, "sizes"))["36 inch"]] } })).status).toBe(400);
   });
 
-  it("list shows stock, counts and the Low colour, and filters by stock level, vendor, colour list and sort", async () => {
+  it("list shows stock, counts and the Low colour, and filters by stock level, supplier, colour list and sort", async () => {
     const godown = (await api.call<Named[]>("GET", `${T()}/masters/godowns`, { token: o.token })).body[0]!;
     const p = (await api.call<ProductDetail>("POST", `${T()}/products`, { token: o.token, body: { designNo: "LOW-1", name: "Low stock design", alertBelow: 45, sizeIds: [ids.sizes["36 inch"], ids.sizes["44 inch"]], colourIds: [ids.colours["Indigo"], ids.colours["Sky blue"]] } })).body;
     const qty: Record<string, number> = { "Indigo|36 inch": 120, "Indigo|44 inch": 42, "Sky blue|36 inch": 80, "Sky blue|44 inch": 110 };

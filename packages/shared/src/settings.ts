@@ -43,7 +43,7 @@ export const PREF_DEFAULTS: Prefs = {
   taxes: { priceBasedFivePct: true, showTaxSeparate: true },
   language: { appLanguage: "en", invoiceLanguage: "English", itemNameAlso: "ગુજરાતી" },
   printers: {
-    list: [{ name: "TSC TE244 (USB)", useFor: "Barcode and QR labels", paper: "50 x 25 mm roll" }, { name: "HP LaserJet", useFor: "Invoices and challans", paper: "A4" }, { name: "Thermal 3 inch", useFor: "POS receipts", paper: "3 inch roll" }],
+    list: [{ name: "TSC TE244 (USB)", useFor: "Barcode and QR labels", paper: "50 x 25 mm roll" }, { name: "HP LaserJet", useFor: "Bills and challans", paper: "A4" }, { name: "Thermal 3 inch", useFor: "POS receipts", paper: "3 inch roll" }],
     barcodeType: "Code 128", labelShow: "Name, color, price", perRow: 1,
   },
   whatsapp: { number: "" },
@@ -67,7 +67,7 @@ export const APP_LANGUAGES = [["en", "English"], ["gu", "ગુજરાતી"]
 export type Access = "Full" | "Add and edit" | "Add only" | "View" | "No access";
 export const ROLE_MATRIX_ROLES: readonly Role[] = ["owner", "manager", "accountant", "salesperson", "staff", "employee"];
 const MATRIX_AREAS: { area: string; modules: readonly Module[] }[] = [
-  { area: "Sales and invoices", modules: ["sales"] }, { area: "Purchase and bills", modules: ["purchase"] }, { area: "Stock", modules: ["stock"] }, { area: "Products", modules: ["products"] },
+  { area: "Sales and bills", modules: ["sales"] }, { area: "Purchase and bills", modules: ["purchase"] }, { area: "Stock", modules: ["stock"] }, { area: "Products", modules: ["products"] },
   { area: "Parties and ledger", modules: ["parties"] }, { area: "Payments and expenses", modules: ["payments"] }, { area: "GST and reports", modules: ["reports"] },
   { area: "Production", modules: ["production"] }, { area: "Staff and payroll", modules: ["hr"] }, { area: "Leads and follow-ups", modules: ["crm"] },
   { area: "Company settings", modules: ["settings"] }, { area: "Lists (sizes, units, godowns, taxes)", modules: ["masters"] }, { area: "Team and roles", modules: ["team"] },

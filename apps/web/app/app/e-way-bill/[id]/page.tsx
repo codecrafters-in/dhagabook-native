@@ -1,4 +1,5 @@
 "use client";
+import { toArchive } from "../../../lib/archive-words";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -144,7 +145,7 @@ export default function EwayForm() {
           <p>The e-way bill number, dates and cancel details are cleared, so you can make a new bill on the portal for this invoice.</p>
         </Modal>
       )}
-      {dlg === "delete" && <ConfirmDelete title="Delete e-way bill" text="This pending e-way bill is removed. You can make a new one from the invoice." onClose={() => setDlg(null)} onConfirm={async () => { await gst.deleteEway(tid, id); router.push("/app/e-way-bill"); }} />}
+      {dlg === "delete" && <ConfirmDelete title="Delete e-way bill" text={toArchive()} onClose={() => setDlg(null)} onConfirm={async () => { await gst.deleteEway(tid, id); router.push("/app/e-way-bill"); }} />}
     </>
   );
 }

@@ -51,13 +51,13 @@ export default function NewCreditNote() {
   }
 
   return (
-    <Screen title="New credit note" back="/credit-notes">
-      <Card title="Against which invoice">
+    <Screen title="New sale return" back="/credit-notes">
+      <Card title="Against which bill">
         {inv ? <Row first title={inv.number} sub={`${inv.partyName} · ${shortDate(inv.date, true)} · ${rupees(inv.total)}`} right={<Txt size={14} weight="600" tone={t.primary}>Change</Txt>} onPress={() => { setInv(null); setBack({}); }} /> : (
           <>
-            <Field value={q} onChangeText={setQ} placeholder="Invoice number or customer" autoFocus />
+            <Field value={q} onChangeText={setQ} placeholder="Bill number or customer" autoFocus />
             {(found.data?.items ?? []).filter((d) => d.status !== "cancelled").map((d, i) => <Row key={d.id} first={i === 0} title={`${d.number} · ${d.partyName}`} sub={`${shortDate(d.date)} · ${rupees(d.total)}`} onPress={() => void api.get<SalesDoc>(`/sales/docs/${d.id}`).then(setInv, (x) => setError(friendlyError(x)))} />)}
-            {!dq.trim() ? <Empty title="Find the invoice" hint="Search for the invoice the goods came back on." /> : null}
+            {!dq.trim() ? <Empty title="Find the bill" hint="Search for the bill the goods came back on." /> : null}
           </>
         )}
       </Card>
@@ -65,7 +65,7 @@ export default function NewCreditNote() {
         <>
           <Card title="What is this credit for">
             <Chips value={type} onChange={setType} items={CN_TYPES} />
-            {type === "rate_difference" ? <Note>Price was too high on the invoice.</Note> : null}
+            {type === "rate_difference" ? <Note>Price was too high on the bill.</Note> : null}
           </Card>
           {type === "return" ? (
             <Card title="Items returned" action={undefined}>
@@ -89,13 +89,13 @@ export default function NewCreditNote() {
           ) : (
             <Card title={type === "debit" ? "Amount to charge" : "Amount to credit"}>
               <Field label="Amount before GST" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0" />
-              <Note>GST is added at the invoice's own rates.</Note>
+              <Note>GST is added at the bill's own rates.</Note>
               <Field label="Reason" value={reason} onChangeText={setReason} autoCapitalize="sentences" maxLength={300} />
             </Card>
           )}
           {tried && missing ? <Note bad>{missing}</Note> : null}
           {error ? <Note bad>{error}</Note> : null}
-          <Button label="Save credit note" onPress={() => void save()} busy={busy} />
+          <Button label="Save sale return" onPress={() => void save()} busy={busy} />
         </>
       ) : error ? <Note bad>{error}</Note> : null}
     </Screen>

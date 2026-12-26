@@ -54,7 +54,7 @@ describe("WhatsApp automatic messages", () => {
     expect(JSON.stringify(r.body)).toMatch(/2 values/);
   });
 
-  it("queues a confirmed invoice once, sends the template with customer, number and amount, and does not repeat", async () => {
+  it("queues a confirmed bill once, sends the template with customer, number and amount, and does not repeat", async () => {
     partyId = (await api.call<{ id: string }>("POST", `/teams/${o.teamId}/parties`, { token: o.token, body: { name: "Mehta Fabrics", kinds: ["customer"], phone: "98765 43210", email: "", gstin: "", address: "", city: "", pincode: "", state: "" } })).body.id;
     await admin("INSERT INTO sales_docs (team_id, kind, book, number, status, party_id, doc_date, due_date, subtotal, total) VALUES ($1,'invoice','gst','INV-1','confirmed',$2,current_date,current_date + 1,10000,12500)", [o.teamId, partyId]);
     const a = (await api.call<WhatsappAutoRun>("POST", `${W()}/automation/run`, { token: o.token })).body;
@@ -67,7 +67,7 @@ describe("WhatsApp automatic messages", () => {
     expect(b).toMatchObject({ queued: 0, sent: 0 });
   });
 
-  it("does not message for invoices that existed before the rule was switched on", async () => {
+  it("does not message for bills that existed before the rule was switched on", async () => {
     await admin("INSERT INTO sales_docs (team_id, kind, book, number, status, party_id, doc_date, subtotal, total, created_at) VALUES ($1,'invoice','gst','INV-OLD','confirmed',$2,current_date,100,100, now() - interval '30 days')", [o.teamId, partyId]);
     expect((await api.call<WhatsappAutoRun>("POST", `${W()}/automation/run`, { token: o.token })).body.queued).toBe(0);
   });
@@ -96,7 +96,7 @@ describe("WhatsApp automatic messages", () => {
     expect((await api.call<WhatsappAutoRun>("POST", `${W()}/automation/run`, { token: o.token })).body.sent).toBe(1);
   });
 
-  it("reminds for an unpaid overdue invoice with the amount still due, and not once it is paid", async () => {
+  it("reminds for an unpaid overdue bill with the amount still due, and not once it is paid", async () => {
     await api.call("PUT", `${W()}/automation/overdue`, { token: o.token, body: { enabled: true, templateId: tplId, days: 7 } });
     const [d] = await admin("INSERT INTO sales_docs (team_id, kind, book, number, status, party_id, doc_date, due_date, subtotal, total) VALUES ($1,'invoice','gst','INV-4','confirmed',$2,current_date - 20,current_date - 5,1000,1000) RETURNING id", [o.teamId, partyId]);
     await admin("UPDATE whatsapp_queue SET status = 'sent' WHERE team_id = $1", [o.teamId]); // keep the earlier ones out of the way
@@ -116,7 +116,7 @@ describe("WhatsApp automatic messages", () => {
     expect((await api.call<WhatsappAutoState>("GET", `${W(other)}/automation`, { token: other.token })).body.queue).toHaveLength(0);
   });
 
-  it("a new invoice made in the app is messaged straight away, without waiting for the daily run", async () => {
+  it("a new bill made in the app is messaged straight away, without waiting for the daily run", async () => {
     const pid = (await api.call<{ id: string }>("POST", `/teams/${o.teamId}/parties`, { token: o.token, body: { name: "Instant Buyer", kinds: ["customer"], phone: "98111 22233", email: "", gstin: "", address: "", city: "", pincode: "", state: "" } })).body.id;
     const sizes = (await api.call("GET", `/teams/${o.teamId}/masters/sizes`, { token: o.token })).body as { id: string }[];
     const godown = ((await api.call("GET", `/teams/${o.teamId}/masters/godowns`, { token: o.token })).body as { id: string }[])[0]!.id;

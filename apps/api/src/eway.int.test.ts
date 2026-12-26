@@ -107,7 +107,7 @@ describe("e-way bill per invoice, pending until generated", () => {
     // cancelled invoice
     const d2 = await invoice(buyer, [{ variantId: v1, qty: 1, rate: 100, taxPct: 5 }]); const e2 = await make(d2);
     expect((await call("POST", `/sales/docs/${d2}/cancel`, { reason: "wrong customer" })).status).toBe(200);
-    expect((await get(e2)).body).toMatchObject({ status: "cancelled", cancelRemarks: "Invoice cancelled" });   // the pending bill goes with its invoice
+    expect((await get(e2)).body).toMatchObject({ status: "cancelled", cancelRemarks: "Bill cancelled" });   // the pending bill goes with its invoice
     expect((await call("POST", `/e-way-bills/${e2}/reset`)).status).toBe(200);                                    // reset to pending: it still cannot be generated
     expect(await texts(e2)).toContain("An e-way bill cannot be generated for a cancelled invoice.");
     // company GSTIN
@@ -286,6 +286,6 @@ describe("after generating: Part B (vehicle change), extend validity, history, v
     const e2 = await make(d2);
     expect((await call("GET", `/sales/docs/${d2}/delete-check`)).body.notes.join(" ")).toMatch(/pending e-way bill/);
     expect((await call("POST", `/sales/docs/${d2}/cancel`, { reason: "Duplicate" })).status).toBe(200);
-    expect((await get(e2)).body).toMatchObject({ status: "cancelled", cancelRemarks: "Invoice cancelled" });
+    expect((await get(e2)).body).toMatchObject({ status: "cancelled", cancelRemarks: "Bill cancelled" });
   });
 });

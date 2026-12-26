@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import { SHOP_PASS_OVER, badCount, roundQty, type OpenProduction, type FloorLinkInfo, type FloorPage, type FloorStep, type ShopPass, type ShopPerson, type StepFile, type Itc04Row, type BomRow, type JobWorkRow, type OrderStock, type PlanDetail, type PlanRow, type PlanSuggestion, type ShopFloor, type StepPeople, type StepPerson, type WorkCenterRow, type WorkOrderRow } from "@dhagabook/shared";
 import { randomToken, safeEqual } from "../auth/crypto";
 import { CONFIG, type AppConfig } from "../config";
+import { ArchiveService } from "../archive/archive.service";
 import { Db } from "../db/db.service";
 import { AuditService } from "../audit/audit.service";
 import { StockService } from "../stock/stock.service";
@@ -34,9 +35,12 @@ const VARIANT = (col: string) => `(SELECT p.name || ', ' || concat_ws(' ', c.nam
 
 const BY_STEPS = "This order has steps. The people doing them start and finish each one on the Shop floor with their PIN.";
 
+/** What stock holds of these items. An item that is not counted has no row, so it is never short. */
+const HAVE = "SELECT v.id AS id, coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = v.id), 0)::float8 AS n FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ANY($1::uuid[]) AND p.track_stock";
+
 @Injectable()
 export class ProductionService {
-  constructor(private readonly db: Db, private readonly stock: StockService, private readonly audit: AuditService, private readonly company: CompanyService, private readonly po: PurchaseOrdersService, private readonly hr: HrService, @Inject(CONFIG) private readonly cfg: AppConfig) {}
+  constructor(private readonly db: Db, private readonly archive: ArchiveService, private readonly stock: StockService, private readonly audit: AuditService, private readonly company: CompanyService, private readonly po: PurchaseOrdersService, private readonly hr: HrService, @Inject(CONFIG) private readonly cfg: AppConfig) {}
 
   private async variant(id: string | null | undefined) { if (id && !(await this.db.one("SELECT 1 FROM product_variants WHERE id = $1", [id]))) throw new BadRequestException("Unknown product variant"); }
   private async godown(id: string | null | undefined) { if (id && !(await this.db.one("SELECT 1 FROM godowns WHERE id = $1 AND NOT archived", [id]))) throw new BadRequestException("Unknown or archived godown"); }
@@ -75,7 +79,7 @@ export class ProductionService {
     if (!ids.length) return out;
     const rows = await this.db.q<{ id: string; label: string; have: number; vendor: string | null; cost: number; tax: number }>(
       `SELECT pv.id, coalesce(${VARIANT("pv.id")}, '') AS label, coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = pv.id), 0)::float8 AS have, pp.vendor_id AS vendor, pp.cost::float8 AS cost, coalesce(tr.rate, 0)::float8 AS tax
-         FROM product_variants pv JOIN products pp ON pp.id = pv.product_id LEFT JOIN tax_rates tr ON tr.id = pp.tax_rate_id WHERE pv.id = ANY($1::uuid[])`, [ids]);
+         FROM product_variants pv JOIN products pp ON pp.id = pv.product_id LEFT JOIN tax_rates tr ON tr.id = pp.tax_rate_id WHERE pv.id = ANY($1::uuid[]) AND pp.track_stock`, [ids]);
     const byVendor = new Map<string, { variantId: string; qty: number; rate: number; taxPct: number }[]>();
     for (const r of rows) {
       const short = roundQty(want.get(r.id)! - Math.max(r.have, 0));
@@ -111,7 +115,7 @@ export class ProductionService {
     // Everything that has left the worker's hands counts: what came back, what was lost (wastage) and what material was returned. Dyeing shrinks cloth, so a job with wastage still closes.
     return r.map(({ cancelled, ...x }) => { const balanceM = r2(x.sentM - x.receivedM - x.wastageM - x.returnedQty); return { ...x, balanceM, status: cancelled ? "cancelled" : x.receivedM + x.wastageM + x.returnedQty <= 0 ? "with_party" : balanceM <= 0 ? "received" : "part" } as JobWorkRow; });
   }
-  private async party(id: string) { if (!(await this.db.one("SELECT 1 FROM parties WHERE id = $1 AND NOT archived AND is_vendor", [id]))) throw new BadRequestException("Choose an active party marked as a vendor"); }
+  private async party(id: string) { if (!(await this.db.one("SELECT 1 FROM parties WHERE id = $1 AND NOT archived AND is_vendor", [id]))) throw new BadRequestException("Choose an active party marked as a supplier"); }
   async createJobWork(teamId: string, userId: string, b: { partyId: string; sentM: number; receivedM: number; godownId?: string | null; materialVariantId?: string | null; outputVariantId?: string | null } & Record<string, unknown>) {
     await this.party(b.partyId);
     if (b.receivedM > b.sentM * OVER) throw new BadRequestException("Received is more than sent");
@@ -197,7 +201,7 @@ export class ProductionService {
   private async reverseJobStock(userId: string, id: string, cur: { number: string; issueDoc: string | null }, why: string) {
     const bills = (await this.db.q<{ b: string }>("SELECT opening_bill_id AS b FROM job_work_receipts WHERE job_work_id = $1 AND opening_bill_id IS NOT NULL", [id])).map((x) => x.b);
     if (bills.length) {
-      if (await this.db.one("SELECT 1 FROM payment_allocations WHERE opening_id = ANY($1::uuid[]) LIMIT 1", [bills])) throw new ConflictException(`The job charge of ${cur.number} has already been paid to the vendor. Cancel that payment first.`);
+      if (await this.db.one("SELECT 1 FROM payment_allocations WHERE opening_id = ANY($1::uuid[]) LIMIT 1", [bills])) throw new ConflictException(`The job charge of ${cur.number} has already been paid to the supplier. Cancel that payment first.`);
       await this.db.q("DELETE FROM opening_bills WHERE id = ANY($1::uuid[])", [bills]);
       await this.db.q("UPDATE job_work_receipts SET opening_bill_id = NULL WHERE job_work_id = $1", [id]);
     }
@@ -215,6 +219,7 @@ export class ProductionService {
   async deleteJobWork(teamId: string, userId: string, id: string, reason: string) {
     const cur = await this.jw(id);
     if (!cur.cancelled) await this.reverseJobStock(userId, id, cur, "Job work deleted");
+    await this.archive.keep("job_work", "job_works", id, "production", cur.number, reason);
     await this.db.q("DELETE FROM job_works WHERE id = $1", [id]);
     await this.audit.log(teamId, userId, "delete", "job_work", id, `${cur.number}: ${reason}`);
   }
@@ -249,6 +254,8 @@ export class ProductionService {
   async deleteBom(teamId: string, userId: string, id: string, reason: string) {
     const used = await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM production_plans WHERE bom_id = $1", [id]);
     if (used && used.n > 0) throw new ConflictException("This bill of materials is used by a production plan. Make it inactive instead.");
+    const b = await this.db.one<{ name: string }>("SELECT name FROM boms WHERE id = $1", [id]);
+    await this.archive.keep("bom", "boms", id, "production", b?.name ?? "", reason);
     await this.db.q("DELETE FROM boms WHERE id = $1", [id]);
     await this.audit.log(teamId, userId, "delete", "bom", id, reason);
   }
@@ -269,9 +276,9 @@ export class ProductionService {
     const unit = (await this.db.one<{ unit: string | null }>(`SELECT coalesce((SELECT nullif(b.unit, '') FROM boms b WHERE b.id = $1), ${VARIANT_UNIT("$2::uuid")}) AS unit`, [p.bom_id, p.out]))?.unit ?? "pcs";
     const lines = bom?.lines ?? [];
     const ids = lines.map((l) => l.variantId).filter((x): x is string => !!x);
-    const have = new Map((ids.length ? await this.db.q<{ id: string; n: number }>("SELECT variant_id AS id, sum(qty)::float8 AS n FROM stock_levels WHERE variant_id = ANY($1::uuid[]) GROUP BY variant_id", [ids]) : []).map((x) => [x.id, x.n]));
+    const have = new Map((ids.length ? await this.db.q<{ id: string; n: number }>(HAVE, [ids]) : []).map((x) => [x.id, x.n]));
     const started = !!p.issue || !!p.doc, per = bom && bom.output_qty > 0 ? bom.output_qty : 1;
-    const components = lines.map((l) => { const need = units((l.qty * p.qty) / per), h = l.variantId ? have.get(l.variantId) ?? 0 : null; return { name: l.component, unit: l.unit, need, have: h, short: !started && h !== null && h < need, per: l.qty / per }; });
+    const components = lines.map((l) => { const need = units((l.qty * p.qty) / per), h = l.variantId ? have.get(l.variantId) ?? null : null; return { name: l.component, unit: l.unit, need, have: h, short: !started && h !== null && h < need, per: l.qty / per }; });
     const tracked = components.filter((c) => c.have !== null && c.per > 0);
     const godown = p.godown_id ? (await this.db.one<{ name: string }>("SELECT name FROM godowns WHERE id = $1", [p.godown_id]))?.name ?? "" : "";
     const purchaseOrders = await this.buying("production", id);
@@ -287,17 +294,17 @@ export class ProductionService {
          coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = b.output_variant_id), 0)::float8 AS "onHand",
          coalesce(nullif((SELECT a.below FROM stock_alerts a WHERE a.variant_id = b.output_variant_id), 0), (SELECT pr.alert_below FROM product_variants pv JOIN products pr ON pr.id = pv.product_id WHERE pv.id = b.output_variant_id), 0)::float8 AS "alertBelow",
          coalesce((SELECT sum(p.qty) FROM production_plans p WHERE p.status IN ('planned','in_progress') AND (p.output_variant_id = b.output_variant_id OR (p.output_variant_id IS NULL AND p.bom_id = b.id))), 0)::float8 AS "openQty"
-       FROM boms b WHERE b.active AND b.make_by = 'inhouse' AND b.output_variant_id IS NOT NULL ORDER BY b.created_at DESC, b.id DESC LIMIT 500`);
+       FROM boms b WHERE b.active AND b.make_by = 'inhouse' AND EXISTS (SELECT 1 FROM product_variants pv JOIN products pr ON pr.id = pv.product_id WHERE pv.id = b.output_variant_id AND pr.track_stock) ORDER BY b.created_at DESC, b.id DESC LIMIT 500`);
     const need = rows.filter((r) => r.onHand <= 0 || (r.alertBelow > 0 && r.onHand < r.alertBelow));
     const ids = [...new Set(need.flatMap((r) => r.lines.map((l) => l.variantId).filter((x): x is string => !!x)))];
-    const have = new Map((ids.length ? await this.db.q<{ id: string; n: number }>("SELECT variant_id AS id, sum(qty)::float8 AS n FROM stock_levels WHERE variant_id = ANY($1::uuid[]) GROUP BY variant_id", [ids]) : []).map((x) => [x.id, x.n]));
+    const have = new Map((ids.length ? await this.db.q<{ id: string; n: number }>(HAVE, [ids]) : []).map((x) => [x.id, x.n]));
     const out: PlanSuggestion[] = [];
     for (const r of need) {
       const batch = r.outputQty > 0 ? r.outputQty : 1;
       const target = Math.max(r.alertBelow * 2, batch), gap = roundQty(target - Math.max(r.onHand, 0) - r.openQty);
       if (gap <= 0) continue;
       const suggestQty = roundQty(Math.ceil(roundQty(gap / batch)) * batch);
-      const components = r.lines.map((l) => { const n = units((l.qty * suggestQty) / batch), h = l.variantId ? have.get(l.variantId) ?? 0 : -1; return { name: l.component, need: n, have: h, short: h >= 0 && h < n, linked: h >= 0, per: l.qty / batch }; });
+      const components = r.lines.map((l) => { const n = units((l.qty * suggestQty) / batch), h = l.variantId ? have.get(l.variantId) ?? -1 : -1; return { name: l.component, need: n, have: h, short: h >= 0 && h < n, linked: h >= 0, per: l.qty / batch }; });
       const linked = components.filter((c) => c.linked);
       out.push({ bomId: r.bomId, bomName: r.bomName, variantId: r.variantId, item: r.item, unit: r.unit, onHand: r.onHand, alertBelow: r.alertBelow, openQty: r.openQty, reason: r.onHand <= 0 ? "out" : "low", batchQty: batch, suggestQty,
         canMake: linked.length ? Math.floor(roundQty(Math.min(...linked.map((c) => (c.per > 0 ? c.have / c.per : Infinity))))) : null,
@@ -314,7 +321,7 @@ export class ProductionService {
       FROM sales_lines l WHERE l.doc_id = $1 AND l.variant_id IS NOT NULL GROUP BY l.variant_id ORDER BY min(l.sort)`, [orderId]);
     const ids = lines.map((l) => l.variantId);
     const q = async (sql: string, args: unknown[]) => new Map((await this.db.q<{ v: string; n: number }>(sql, args)).map((x) => [x.v, x.n]));
-    const have = ids.length ? await q("SELECT variant_id AS v, sum(qty)::float8 AS n FROM stock_levels WHERE variant_id = ANY($1::uuid[]) GROUP BY variant_id", [ids]) : new Map<string, number>();
+    const have = ids.length ? await q(HAVE.replace("AS id", "AS v"), [ids]) : new Map<string, number>();
     const others = ids.length ? await q(`SELECT l.variant_id AS v, sum(l.qty - coalesce((SELECT sum(il.qty) FROM sales_lines il JOIN sales_docs i ON i.id = il.doc_id WHERE i.parent_id = x.id AND i.kind = 'invoice' AND i.status <> 'cancelled' AND il.variant_id = l.variant_id), 0))::float8 AS n
       FROM sales_lines l JOIN sales_docs x ON x.id = l.doc_id WHERE x.kind = 'order' AND x.status = 'confirmed' AND x.id <> $2 AND l.variant_id = ANY($1::uuid[]) GROUP BY l.variant_id`, [ids, orderId]) : new Map<string, number>();
     const plans = await this.db.q<{ id: string; number: string; status: string; qty: number; v: string | null; step: string }>(`SELECT p.id, p.number, p.status, p.qty::float8 AS qty, p.output_variant_id AS v, ${STEP_NOW} AS step FROM production_plans p WHERE p.sales_order_id = $1 AND p.status <> 'cancelled' ORDER BY p.created_at`, [orderId]);
@@ -324,7 +331,7 @@ export class ProductionService {
     return { number: o.number, purchaseOrders, productionPlans, lines: lines.filter((l) => l.pending > 0).map((l) => {
       const inStock = Math.max(0, have.get(l.variantId) ?? 0), free = Math.max(0, inStock - Math.max(0, others.get(l.variantId) ?? 0));
       const mine = plans.filter((p) => p.v === l.variantId), open = mine.filter((p) => p.status === "planned" || p.status === "in_progress").reduce((s, p) => s + p.qty, 0);
-      const short = Math.max(0, roundQty(l.pending - free));
+      const short = have.has(l.variantId) ? Math.max(0, roundQty(l.pending - free)) : 0; // not counted: never short
       return { variantId: l.variantId, label: l.label, pending: l.pending, inStock, short, inProduction: roundQty(open), toMake: Math.max(0, roundQty(short - open)), hasBom: boms.has(l.variantId), plans: mine.map((p) => ({ id: p.id, number: p.number, status: p.status, qty: p.qty, step: p.step })) };
     }) };
   }
@@ -343,15 +350,15 @@ export class ProductionService {
 
   // ---------- work centers and work orders ----------
   async workCenters(): Promise<WorkCenterRow[]> {
-    const r = await this.db.q<Omit<WorkCenterRow, "people">>(`SELECT c.id, c.name, c.note, c.archived, coalesce((SELECT json_agg(json_build_object('id', e.id, 'name', e.name, 'hasPin', e.pin_hash IS NOT NULL) ORDER BY e.name) FROM employees e WHERE e.work_center_id = c.id AND e.active), '[]'::json) AS staff FROM work_centers c ORDER BY c.archived, c.name LIMIT 200`);
+    const r = await this.db.q<Omit<WorkCenterRow, "people">>(`SELECT c.id, c.name, c.note, c.archived, coalesce((SELECT json_agg(json_build_object('id', e.id, 'name', e.name, 'hasPin', e.pin_hash IS NOT NULL) ORDER BY e.name) FROM employees e WHERE e.work_center_id = c.id AND e.active), '[]'::json) AS staff FROM work_centers c WHERE c.purged_at IS NULL ORDER BY c.archived, c.name LIMIT 200`);
     return r.map((c) => ({ ...c, people: c.staff.length }));
   }
   async createWorkCenter(teamId: string, userId: string, b: { name: string }): Promise<string> {
-    if (await this.db.one("SELECT 1 FROM work_centers WHERE lower(name) = lower($1)", [b.name])) throw new ConflictException("A work center with this name already exists");
+    if (await this.db.one("SELECT 1 FROM work_centers WHERE lower(name) = lower($1) AND NOT archived", [b.name])) throw new ConflictException("A work center with this name already exists");
     return insertRow(this.db, "work_centers", teamId, { ...b, createdBy: userId });
   }
   async updateWorkCenter(id: string, b: { name?: string }): Promise<void> {
-    if (b.name && (await this.db.one("SELECT 1 FROM work_centers WHERE lower(name) = lower($1) AND id <> $2", [b.name, id]))) throw new ConflictException("A work center with this name already exists");
+    if (b.name && (await this.db.one("SELECT 1 FROM work_centers WHERE lower(name) = lower($1) AND id <> $2 AND NOT archived", [b.name, id]))) throw new ConflictException("A work center with this name already exists");
     await updateRow(this.db, "work_centers", id, b);
   }
   /** A production order gets one work order per step of its bill of materials; the first one is ready, the rest wait for the one before. */
@@ -387,12 +394,12 @@ export class ProductionService {
       const { bomLines, bomOut, ...w } = r;
       const need = new Map<string, { name: string; n: number }>();
       if (fresh.includes(r)) for (const l of bomLines ?? []) if (l.variantId) need.set(l.variantId, { name: l.component, n: (need.get(l.variantId)?.n ?? 0) + units((l.qty * w.qty) / (bomOut || 1)) });
-      return { ...w, uses: usesOf(r), short: [...need].filter(([v, x]) => x.n > (have.get(v) ?? 0)).map(([, x]) => x.name) };
+      return { ...w, uses: usesOf(r), short: [...need].filter(([v, x]) => x.n > (have.get(v) ?? Infinity)).map(([, x]) => x.name) };
     });
   }
   private async onHand(ids: (string | null | undefined)[]): Promise<Map<string, number>> {
     const v = [...new Set(ids.filter((x): x is string => !!x))];
-    return new Map((v.length ? await this.db.q<{ id: string; n: number }>("SELECT variant_id AS id, sum(qty)::float8 AS n FROM stock_levels WHERE variant_id = ANY($1::uuid[]) GROUP BY variant_id", [v]) : []).map((x) => [x.id, x.n]));
+    return new Map((v.length ? await this.db.q<{ id: string; n: number }>(HAVE, [v]) : []).map((x) => [x.id, x.n]));
   }
   /** The work center of the person logged in, when they work in one. */
   private async myCenter(userId: string): Promise<string | null> {
@@ -744,7 +751,7 @@ export class ProductionService {
     if (p.issue || p.doc) throw new ConflictException("The material for this order is already out of stock");
     if ((await this.buying("production", id)).some((o) => o.status !== "cancelled")) throw new ConflictException("A purchase order for this order's material already exists");
     const r = await this.buyMaterials(teamId, userId, { kind: "production", id, label: `production ${p.number}` }, [id]);
-    if (!r.purchaseOrders.length) throw new ConflictException(r.noVendor.length ? `Choose the usual vendor first, in the product: ${r.noVendor.join(", ")}` : "Nothing is short");
+    if (!r.purchaseOrders.length) throw new ConflictException(r.noVendor.length ? `Choose the usual supplier first, in the product: ${r.noVendor.join(", ")}` : "Nothing is short");
     return r;
   }
   async cancelPlan(teamId: string, userId: string, id: string, reason: string) {
@@ -762,9 +769,10 @@ export class ProductionService {
     for (const p of await this.openFor(orderIds)) await this.cancelPlan(teamId, userId, p.id, `Sales order cancelled${reason.trim() ? `: ${reason.trim()}` : ""}`.slice(0, 300));
   }
   async deletePlan(teamId: string, userId: string, id: string, reason: string) {
-    const cur = (await this.db.one<{ number: string; status: string }>("SELECT number, status FROM production_plans WHERE id = $1 FOR UPDATE", [id]))!;
+    const cur = (await this.db.one<{ number: string; status: string; item: string }>("SELECT number, status, item FROM production_plans WHERE id = $1 FOR UPDATE", [id]))!;
     await this.unmakeStock(userId, id, "Plan deleted");
     await this.returnIssue(userId, id, "Plan deleted");
+    await this.archive.keep("plan", "production_plans", id, "production", `${cur.number}, ${cur.item}`, reason);
     await this.db.q("DELETE FROM production_plans WHERE id = $1", [id]);
     await this.audit.log(teamId, userId, "delete", "production_plan", id, `${cur.number}: ${reason}`);
   }

@@ -9,7 +9,7 @@ import { rupee } from "./parties/_c/fmt";
 import { useSession } from "./session";
 
 const QA: { icon: IconName; label: string; href: string }[] = [
-  { icon: "receipt", label: "New invoice", href: "/app/invoices/new" }, { icon: "box", label: "Add product", href: "/app/products/new" }, { icon: "wallet", label: "Receive money", href: "/app/payments/new" },
+  { icon: "receipt", label: "New bill", href: "/app/invoices/new" }, { icon: "box", label: "Add product", href: "/app/products/new" }, { icon: "wallet", label: "Receive money", href: "/app/payments/new" },
   { icon: "barcode", label: "Print labels", href: "/app/barcode-labels" }, { icon: "users", label: "Add party", href: "/app/parties/new" }, { icon: "scan", label: "Scan stock", href: "/app/stock-count" },
 ];
 type D = DashboardData & DashboardExtra;
@@ -18,11 +18,11 @@ const STATUS = { paid: ["green", "Paid"], due: ["grey", "Due"], draft: ["yellow"
 function Attention({ d }: { d: D }) {
   const a: { tone: string; title: string; sub: string; go: string; href: string }[] = [];
   if (d.overdue.amount > 0) a.push({ tone: "red", title: `${rupee(d.overdue.amount)} is overdue`, sub: `From ${d.overdue.parties} ${d.overdue.parties === 1 ? "party" : "parties"}`, go: "Open", href: "/app/reports/ageing" });
-  if (d.lowCount > 0) a.push({ tone: "orange", title: `${d.lowCount} ${d.lowCount === 1 ? "design" : "designs"} below minimum`, sub: "Reorder from vendors", go: "See list", href: "/app/stock" });
+  if (d.lowCount > 0) a.push({ tone: "orange", title: `${d.lowCount} ${d.lowCount === 1 ? "design" : "designs"} below minimum`, sub: "Reorder from suppliers", go: "See list", href: "/app/stock" });
   if (d.dueWeek.bills > 0) a.push({ tone: "yellow", title: `${rupee(d.dueWeek.amount)} to pay this week`, sub: `${d.dueWeek.bills} ${d.dueWeek.bills === 1 ? "bill" : "bills"} due`, go: "Review", href: "/app/reports/ageing?type=payable" });
   if (d.negativeStock > 0) a.push({ tone: "blue", title: `${d.negativeStock} item(s) have negative stock`, sub: "Check the last stock entries", go: "Open", href: "/app/stock" });
   if (d.todo.ordersToPack > 0) a.push({ tone: "blue", title: `${d.todo.ordersToPack} ${d.todo.ordersToPack === 1 ? "order" : "orders"} to pack`, sub: "Confirmed orders waiting to be packed", go: "Open", href: "/app/sales-orders" });
-  if (d.todo.drafts > 0) a.push({ tone: "grey", title: `${d.todo.drafts} unfinished ${d.todo.drafts === 1 ? "draft" : "drafts"}`, sub: "Saved invoices and bills that are not confirmed", go: "Open", href: "/app/invoices" });
+  if (d.todo.drafts > 0) a.push({ tone: "grey", title: `${d.todo.drafts} unfinished ${d.todo.drafts === 1 ? "draft" : "drafts"}`, sub: "Saved bills that are not confirmed", go: "Open", href: "/app/invoices" });
   if (d.todo.ewayPending > 0) a.push({ tone: "yellow", title: `${d.todo.ewayPending} e-way ${d.todo.ewayPending === 1 ? "bill" : "bills"} not made yet`, sub: "Goods that need an e-way bill before they travel", go: "Open", href: "/app/e-way-bill" });
   return (
     <Card title="Needs attention">
@@ -43,7 +43,7 @@ function GettingStarted() {
   const steps = [
     { done: c.products > 0, label: "Add a product", sub: "A design with its sizes and colours", href: "/app/products/new" },
     { done: c.parties > 0, label: "Add a customer", sub: "Name and phone is enough", href: "/app/parties/new" },
-    { done: c.invoices > 0, label: "Make your first invoice", sub: "Pick the customer and the designs", href: "/app/invoices/new" },
+    { done: c.invoices > 0, label: "Make your first bill", sub: "Pick the customer and the designs", href: "/app/invoices/new" },
   ];
   if (steps.every((x) => x.done)) return null;
   const next = steps.findIndex((x) => !x.done);
@@ -73,9 +73,9 @@ function Home() {
       <GettingStarted />
       {s.team.ch && <div><Seg label="Books" items={[{ id: "gst", label: "GST" }, { id: "ch", label: "CH" }, { id: "both", label: "Both" }]} value={book} onChange={setBook} /></div>}
       <div className="kpis">
-        <Kpi tone="green" label="Sales today" value={<span data-testid="sales-today">{rupee(d.salesToday)}</span>} note={`${d.invoicesToday} ${d.invoicesToday === 1 ? "invoice" : "invoices"}${d.returnsToday.count > 0 ? `, less ${d.returnsToday.count} ${d.returnsToday.count === 1 ? "return" : "returns"} (${rupee(d.returnsToday.amount)})` : ""}`} />
+        <Kpi tone="green" label="Sales today" value={<span data-testid="sales-today">{rupee(d.salesToday)}</span>} note={`${d.invoicesToday} ${d.invoicesToday === 1 ? "bill" : "bills"}${d.returnsToday.count > 0 ? `, less ${d.returnsToday.count} ${d.returnsToday.count === 1 ? "return" : "returns"} (${rupee(d.returnsToday.amount)})` : ""}`} />
         <Kpi tone="blue" label="To receive" value={<span data-testid="receivable">{rupee(d.receivable)}</span>} note={`from ${d.receivableParties} ${d.receivableParties === 1 ? "party" : "parties"}`} />
-        <Kpi tone="orange" label="To pay" value={<span data-testid="payable">{rupee(d.payable)}</span>} note={`to ${d.payableParties} ${d.payableParties === 1 ? "vendor" : "vendors"}`} />
+        <Kpi tone="orange" label="To pay" value={<span data-testid="payable">{rupee(d.payable)}</span>} note={`to ${d.payableParties} ${d.payableParties === 1 ? "supplier" : "suppliers"}`} />
         <Kpi tone="purple" label="Stock value" value={<span data-testid="stock-value">{rupee(d.stockValue)}</span>} note="at purchase cost" />
       </div>
       <div className="qa">{QA.map((q) => <Link key={q.label} href={q.href}><span className="ti"><Ico n={q.icon} size={20} /></span>{q.label}</Link>)}</div>
@@ -89,9 +89,9 @@ function Home() {
         <Attention d={d} />
       </div>
       <div className="grid2">
-        <Card title="Recent invoices" action={<Link href="/app/invoices">See all</Link>}>
-          {d.recent.length === 0 ? <Empty icon="receipt" add={{ label: "Make an invoice", href: "/app/invoices/new", hidden: !s.can("sales", "create") }}>No invoices yet.</Empty> : (
-            <Tbl min={420} head={[{ label: "Invoice" }, { label: "Party" }, { label: "Amount", right: true }, { label: "Status" }]}>
+        <Card title="Recent bills" action={<Link href="/app/invoices">See all</Link>}>
+          {d.recent.length === 0 ? <Empty icon="receipt" add={{ label: "Make a bill", href: "/app/invoices/new", hidden: !s.can("sales", "create") }}>No bills yet.</Empty> : (
+            <Tbl min={420} head={[{ label: "Bill" }, { label: "Party" }, { label: "Amount", right: true }, { label: "Status" }]}>
               {d.recent.map((r) => <tr key={r.id}><td className="b"><Link href={`/app/invoices/${r.id}`}>{r.number}</Link></td><td>{r.party}</td><td className="r">{rupee(r.total)}</td><td><Chip tone={STATUS[r.status][0]}>{STATUS[r.status][1]}</Chip></td></tr>)}
             </Tbl>
           )}
@@ -118,7 +118,7 @@ function SetupCard() {
     void settings.company(s.team.id).then((c) => setTodo([!c.legalName && "your business name", !c.gstin && "your GSTIN", !c.address && "your address", !c.bankAccount && !c.upiId && "a bank account or UPI id for payments"].filter((x): x is string => !!x)), () => setTodo(null));
   }, [s]);
   if (!todo || todo.length === 0) return null;
-  return <Card title="Finish setting up your shop" sub="These print on every invoice"><p style={{ margin: "0 0 10px" }}>Still to add: {todo.join(", ")}.</p><Link className="btn" style={{ alignSelf: "flex-start" }} href="/app/settings/company">Add company details</Link></Card>;
+  return <Card title="Finish setting up your shop" sub="These print on every bill"><p style={{ margin: "0 0 10px" }}>Still to add: {todo.join(", ")}.</p><Link className="btn" style={{ alignSelf: "flex-start" }} href="/app/settings/company">Add company details</Link></Card>;
 }
 
 export default function Dashboard() {

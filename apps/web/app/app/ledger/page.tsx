@@ -11,7 +11,7 @@ import { useSession } from "../session";
 import { isoLocal } from "../../lib/dates";
 
 const ACC: { id: string; key: keyof LedgerTotals; label: string }[] = [
-  { id: "debtors", key: "debtors", label: "Customers (debtors)" }, { id: "creditors", key: "creditors", label: "Vendors (creditors)" }, { id: "cash", key: "cash", label: "Cash in hand" }, { id: "bank", key: "bank", label: "Bank accounts" },
+  { id: "debtors", key: "debtors", label: "Customers (debtors)" }, { id: "creditors", key: "creditors", label: "Suppliers (creditors)" }, { id: "cash", key: "cash", label: "Cash in hand" }, { id: "bank", key: "bank", label: "Bank accounts" },
   { id: "sales", key: "sales", label: "Sales (before GST)" }, { id: "purchases", key: "purchases", label: "Purchases (before GST)" }, { id: "expenses", key: "expenses", label: "Expenses" }, { id: "gst", key: "gst", label: "GST still to pay to the government" },
 ];
 

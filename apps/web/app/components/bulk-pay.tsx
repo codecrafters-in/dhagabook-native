@@ -26,7 +26,7 @@ export function BulkPay({ docs, bill, onClose, onDone }: { docs: SalesDocItem[];
     } catch (x) { setError(`${done.length} of ${open.length} saved. ${x instanceof ApiError || x instanceof Error ? x.message : "Could not reach the server."}${done.length ? " Close this to see what is left." : ""}`); setBusy(false); }
   }
   return (
-    <Modal title={bill ? `Pay ${open.length} bills` : `Receive payment on ${open.length} invoices`} onClose={onClose} footer={<ModalActions onCancel={onClose} save={`${bill ? "Pay" : "Receive"} ${rs(total)}`} busy={busy} disabled={open.length === 0} onSave={() => void go()} />}>
+    <Modal title={bill ? `Pay ${open.length} bills` : `Receive payment on ${open.length} bills`} onClose={onClose} footer={<ModalActions onCancel={onClose} save={`${bill ? "Pay" : "Receive"} ${rs(total)}`} busy={busy} disabled={open.length === 0} onSave={() => void go()} />}>
       {error && <p className="err" role="alert">{error}</p>}
       {open.length === 0 ? <p>Nothing is due on the ticked documents.</p> : <ul style={{ margin: 0, paddingLeft: 18 }}>{open.map((d) => <li key={d.id}>{d.number}, {d.partyName}: <b>{rs(amt(d))}</b></li>)}</ul>}
       {anyPaise && <label className="chk"><input type="checkbox" checked={roundUp} onChange={(e) => setRoundUp(e.target.checked)} />Round off: take each amount up to the next rupee (the few paise extra stay as advance)</label>}

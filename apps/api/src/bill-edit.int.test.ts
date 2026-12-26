@@ -172,7 +172,7 @@ describe("editing a saved sale bill", () => {
     const c = await party("Blocked", { gstin: "24ABCDE1234F1Z6" }), d = await sell(c, [line(pen, 4, 100, 5)]);
     const why = async () => (await call<SalesDoc>("GET", `/sales/docs/${d.id}`)).body.editBlock;
     const cn = (await call<SalesDoc>("POST", `/sales/docs/${d.id}/credit-note`, { reason: "Returned", godownId: godown, lines: [{ variantId: pen, qty: 1 }] })).body;
-    expect(await why()).toContain(`Credit note ${cn.number}`);
+    expect(await why()).toContain(`Sale return ${cn.number}`);
     expect((await edit(d, [line(pen, 3, 100, 5)])).status).toBe(409);
     await call("POST", `/sales/docs/${cn.id}/cancel`, { reason: "Test cancel" });
     expect(await why()).toBeNull();
@@ -227,8 +227,8 @@ describe("editing a saved sale bill", () => {
 describe("editing a saved purchase bill", () => {
   const cost = async () => (await call<{ cost: number }>("GET", `/products/${penId}`)).body.cost;
 
-  it("stock, GST credit, what we owe and the vendor's bill number follow", async () => {
-    const v = await party("Vendor"), s = await stock(), d = await buy(v, [line(pen, 10, 20, 5)], { vendorBillNo: "A-1", vendorBillDate: today });
+  it("stock, GST credit, what we owe and the supplier's bill number follow", async () => {
+    const v = await party("Supplier"), s = await stock(), d = await buy(v, [line(pen, 10, 20, 5)], { vendorBillNo: "A-1", vendorBillDate: today });
     const r = await edit(d, [line(pen, 12, 22, 5), line(book, 1, 40, 5)], { vendorBillNo: "A-2" });
     expect(r.status, r.body.message).toBe(200);
     expect(r.body).toMatchObject({ number: d.number, subtotal: 304, tax: 15.2, total: 319, vendorBillNo: "A-2", vendorBillDate: today });
@@ -239,12 +239,12 @@ describe("editing a saved purchase bill", () => {
     expect((await edit(d, [line(pen, 12, 22, 5)], { vendorBillNo: "A-2" })).status).toBe(200); // its own number is fine
     await call("POST", `/sales/docs/${d.id}/cancel`, { reason: "Test cancel" });
     expect(await stock()).toBe(s);
-    expect((await edit({ ...d2, partyId: await party("Not a vendor", { kinds: ["customer"] }) }, [line(book, 1, 10)])).status).toBe(400);
+    expect((await edit({ ...d2, partyId: await party("Not a supplier", { kinds: ["customer"] }) }, [line(book, 1, 10)])).status).toBe(400);
   });
 
   it("the product's cost follows the corrected price", async () => {
     const p = await product("Costed"), v = p.variants[0].id as string, c = async () => (await call<{ cost: number }>("GET", `/products/${p.id}`)).body.cost;
-    const vendor = await party("Cost vendor");
+    const vendor = await party("Cost supplier");
     await buy(vendor, [line(v, 10, 8)]);
     const d = await buy(vendor, [line(v, 10, 10)]);
     expect(await c()).toBe(9);
@@ -254,7 +254,7 @@ describe("editing a saved purchase bill", () => {
   });
 
   it("goods already sold cannot be taken off the bill, and the reason names them", async () => {
-    const p = await product("Lamp"), v = p.variants[0].id as string, d = await buy(await party("Sold vendor"), [line(v, 10, 10)]);
+    const p = await product("Lamp"), v = p.variants[0].id as string, d = await buy(await party("Sold supplier"), [line(v, 10, 10)]);
     await sell(await party("Buyer"), [line(v, 8, 20)]);
     const r = await edit(d, [line(v, 7, 10)]);
     expect(r.status).toBe(400); expect(r.body.message).toMatch(/^Some of Lamp.* already sold or moved/);
@@ -263,15 +263,15 @@ describe("editing a saved purchase bill", () => {
     expect((await edit(d, [line(v, 8, 11)])).status).toBe(200); // price only, with nothing left in stock
   });
 
-  it("payments made stay, and the extra is an advance with the vendor", async () => {
-    const v = await party("Paid vendor"), d = await buy(v, [line(pen, 10, 10)]);
+  it("payments made stay, and the extra is an advance with the supplier", async () => {
+    const v = await party("Paid supplier"), d = await buy(v, [line(pen, 10, 10)]);
     await pay(d, 100);
     expect((await edit(d, [line(pen, 6, 10)])).body).toMatchObject({ total: 60, paid: 60, outstanding: 0 });
     expect(await owes(v, "purchase")).toBe(-40);
   });
 
   it("made from a purchase order: price and date only", async () => {
-    const v = await party("Order vendor"), po = (await call<PurchaseOrder>("POST", "/purchase/orders", { partyId: v, status: "sent", lines: [line(pen, 10, 10)] })).body;
+    const v = await party("Order supplier"), po = (await call<PurchaseOrder>("POST", "/purchase/orders", { partyId: v, status: "sent", lines: [line(pen, 10, 10)] })).body;
     const d = await buy(v, [line(pen, 10, 10)], { purchaseOrderId: po.id }), s = await stock();
     const no = await edit(d, [line(pen, 9, 10)]);
     expect(no.status).toBe(409); expect(no.body.message).toContain(po.number);
@@ -279,11 +279,11 @@ describe("editing a saved purchase bill", () => {
     expect(await stock()).toBe(s);
   });
 
-  it("not after goods went back to the vendor", async () => {
-    const d = await buy(await party("Return vendor"), [line(pen, 5, 10)]);
+  it("not after goods went back to the supplier", async () => {
+    const d = await buy(await party("Return supplier"), [line(pen, 5, 10)]);
     const dn = await call<SalesDoc>("POST", `/sales/docs/${d.id}/credit-note`, { reason: "Damaged", godownId: godown, lines: [{ variantId: pen, qty: 1 }] });
     expect(dn.status).toBe(201);
-    expect((await call<SalesDoc>("GET", `/purchase/docs/${d.id}`)).body.editBlock).toContain("Debit note");
+    expect((await call<SalesDoc>("GET", `/purchase/docs/${d.id}`)).body.editBlock).toContain("Purchase return");
     expect((await edit(d, [line(pen, 4, 10)])).status).toBe(409);
   });
 });

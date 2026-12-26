@@ -43,7 +43,7 @@ export function PoPaper({ po, co, vendor }: { po: PurchaseOrder; co: Company | n
         </div>
       </div>
       <div className="po-parties">
-        <div><span className="k">VENDOR</span><strong>{po.partyName}</strong><span>{[vendor?.address, vendor?.city, vendor?.pincode].filter(Boolean).join(", ")}</span>{vendor?.gstin && <span>GSTIN {vendor.gstin}</span>}{vendor?.phone && <span>Phone {vendor.phone}</span>}</div>
+        <div><span className="k">SUPPLIER</span><strong>{po.partyName}</strong><span>{[vendor?.address, vendor?.city, vendor?.pincode].filter(Boolean).join(", ")}</span>{vendor?.gstin && <span>GSTIN {vendor.gstin}</span>}{vendor?.phone && <span>Phone {vendor.phone}</span>}</div>
         <div><span className="k">DELIVER TO</span><strong>{name}</strong><span>{cAddr}</span>{co?.gstin && <span>GSTIN {co.gstin}</span>}</div>
       </div>
       <div className="tw" tabIndex={0}>
@@ -68,7 +68,7 @@ export function PoPaper({ po, co, vendor }: { po: PurchaseOrder; co: Company | n
         </div>
       </div>
       {po.status === "cancelled" && <p className="muted" style={{ margin: 0 }}>Cancelled: {po.cancelReason}</p>}
-      <div className="po-sign"><span>Vendor acknowledgement</span><span>For {name}<br /><br /><br />Authorised signatory</span></div>
+      <div className="po-sign"><span>Supplier acknowledgement</span><span>For {name}<br /><br /><br />Authorised signatory</span></div>
     </div>
   );
 }

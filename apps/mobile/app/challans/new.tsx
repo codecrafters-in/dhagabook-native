@@ -25,10 +25,10 @@ function Pick() {
   const list = useLoad(() => api.get<SalesDocPage>("/sales/docs", { kind, q: dq, limit: 30 }), [kind, dq]);
   return (
     <>
-      <Note>Choose the sales order or invoice this delivery is for. A challan does not change stock or accounts.</Note>
-      <Chips value={kind} onChange={setKind} items={[{ value: "order", label: "Sales orders" }, { value: "invoice", label: "Invoices" }]} />
+      <Note>Choose the sales order or bill this delivery is for. A challan does not change stock or accounts.</Note>
+      <Chips value={kind} onChange={setKind} items={[{ value: "order", label: "Sales orders" }, { value: "invoice", label: "Bills" }]} />
       <Field value={q} onChangeText={setQ} placeholder="Search number or party" returnKeyType="search" />
-      <Async load={list}>{(p) => p.items.length === 0 ? <Empty title="Nothing found" hint="Make a sales order or invoice first." /> : (
+      <Async load={list}>{(p) => p.items.length === 0 ? <Empty title="Nothing found" hint="Make a sales order or bill first." /> : (
         <>{p.items.filter((d) => d.status !== "cancelled").map((d, i) => <Row key={d.id} first={i === 0} title={d.partyName} sub={`${d.number || "Draft"} · ${shortDate(d.date)}`} right={`${d.qty}`} onPress={() => router.replace(`/challans/new?doc=${d.id}` as Href)} />)}</>
       )}</Async>
     </>

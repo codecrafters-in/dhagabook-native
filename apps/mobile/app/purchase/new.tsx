@@ -3,8 +3,7 @@ import { Switch, View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import { GST_SLABS, fitBundles, roundQty, type DocBundle, type PurchaseOrder, type PurchaseOrderItem, type Company, type DraftInfo, type PartyContext, type PartyListItem, type SalesDoc, type SalesItem } from "@dhagabook/shared";
 import { api, idemKey } from "../../lib/client";
-import { mergeBundles, moveBundle, type AddedBundles } from "../../lib/doc-bundle-logic";
-import { BundleSheet } from "../../lib/doc-bundles";
+import { moveBundle } from "../../lib/doc-bundle-logic";
 import { friendlyError } from "../../lib/errors";
 import { useLoad } from "../../lib/hooks";
 import { rupees, todayIso } from "../../lib/format";
@@ -36,7 +35,7 @@ export default function NewVendorBill() {
   const [discVal, setDiscVal] = useState("");
   const [note, setNote] = useState("");
   const [more, setMore] = useState(false);
-  const [extras, setExtras] = useState<ChargeText[]>([]), [packs, setPacks] = useState<DocBundle[]>([]), [packing, setPacking] = useState(false), [poId, setPoId] = useState("");
+  const [extras, setExtras] = useState<ChargeText[]>([]), [packs, setPacks] = useState<DocBundle[]>([]), [poId, setPoId] = useState("");
   const setExtra = (i: number, p: Partial<ChargeText>) => setExtras((o) => o.map((x, k) => (k === i ? { ...x, ...p } : x)));
   const [tcs, setTcs] = useState("");
   const [rcm, setRcm] = useState(false);
@@ -112,12 +111,7 @@ export default function NewVendorBill() {
       setPacks([]); if (po.godownId) setGodownId(po.godownId);
     } catch (x) { setPoId(""); setError(friendlyError(x)); }
   }
-  const addPacks = (r: AddedBundles) => {
-    setLines((ls) => r.items.reduce((a, { item, qty }) => (a.some((l) => l.variantId === item.variantId) ? a.map((l) => (l.variantId === item.variantId ? { ...l, qty: roundQty(l.qty + qty) } : l)) : [...a, lineFromItem(item, qty)]), ls));
-    setPacks(mergeBundles(held, r.bundles));
-  };
   const countPack = (i: number, n: number) => { const b = held[i]; if (!b) return; setLines((ls) => moveBundle(ls, b, n)); setPacks(n > 0 ? held.map((x, k) => (k === i ? { ...x, count: n } : x)) : held.filter((_, k) => k !== i)); };
-
   const onSet = (i: SalesItem, qty: number) => setLines((ls) => (qty <= 0 ? ls.filter((l) => l.variantId !== i.variantId) : ls.some((l) => l.variantId === i.variantId) ? ls.map((l) => (l.variantId === i.variantId ? { ...l, qty } : l)) : [...ls, lineFromItem(i, qty)]));
 
   const body = () => ({
@@ -131,7 +125,7 @@ export default function NewVendorBill() {
   const sig = JSON.stringify([vendor?.id, lines.map((l) => [l.variantId, l.qty, l.rate, l.taxPct, l.discPct, l.cessPct]), billNo, date, due, note, extras, tcs, rcm, transporterId, lr, discVal]);
   useEffect(() => { if (saved && !opened.current && vendor && lines.length) opened.current = sig; }, [saved, sig]);
   const { leave, sheet } = useUnsaved(!!saved && !!opened.current && sig !== opened.current);
-  const need = () => (!vendor ? "Choose the vendor first." : lines.length === 0 ? "Add at least one item." : !godownId ? "Choose the godown." : null);
+  const need = () => (!vendor ? "Choose the supplier first." : lines.length === 0 ? "Add at least one item." : !godownId ? "Choose the godown." : null);
 
   async function save(after: "view" | "pay") {
     const m = need(); if (m) return setError(m);
@@ -148,7 +142,7 @@ export default function NewVendorBill() {
     } catch (x) { setError(friendlyError(x)); setBusy(""); }
   }
   async function saveDraft() {
-    if (!vendor) return setError("Choose the vendor first.");
+    if (!vendor) return setError("Choose the supplier first.");
     setBusy("draft"); setError("");
     try {
       const payload = { ...body(), kind: "bill", vendorBillNo: billNo.trim() };
@@ -161,7 +155,7 @@ export default function NewVendorBill() {
     ? [["CGST", calc.cgst], ["SGST", calc.sgst]] as const
     : [["IGST", calc.igst]] as const;
   return (
-    <Screen title={editId ? `Edit bill${saved ? ` ${saved.number}` : ""}` : draftId ? "Edit draft bill" : "New vendor bill"} back="/purchase"
+    <Screen title={editId ? `Edit bill${saved ? ` ${saved.number}` : ""}` : draftId ? "Edit draft bill" : "New purchase bill"} back="/purchase"
       bottom={editId ? (
         <View style={{ padding: 12, gap: 8, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>
           {error ? <Note bad>{error}</Note> : null}
@@ -174,7 +168,7 @@ export default function NewVendorBill() {
       <PartyPicker kind="vendor" value={vendor} onChange={(v) => { if (v?.id !== vendor?.id) setPoId(""); setVendor(v); }} />
       {ctx.data ? <Note>{ctx.data.gstin ? `GSTIN ${ctx.data.gstin}` : "No GSTIN on file"} · You owe {rupees(Math.max(0, ctx.data.outstanding))} · {ctx.data.creditDays} credit days</Note> : null}
       <Card title="Bill details">
-        <Field label="Vendor bill no." value={billNo} onChangeText={setBillNo} placeholder="Number on the vendor's bill" />
+        <Field label="Supplier bill no." value={billNo} onChangeText={setBillNo} placeholder="Number on the supplier's bill" />
         <DateField label="Bill date" value={date} onChange={(v) => { setDate(v); setDue(dueFrom(v, num(terms))); }} quick={[0]} />
         <View style={{ flexDirection: "row", gap: 10 }}>
           <View style={{ width: 110 }}><Field label="Credit days" value={terms} keyboardType="number-pad" onChangeText={(v) => { userDue.current = true; setTerms(v); setDue(dueFrom(date, num(v))); }} /></View>
@@ -184,8 +178,7 @@ export default function NewVendorBill() {
         {(godowns.data?.length ?? 0) > 1 ? <Select label="Goods arrive in" value={godownId} options={(godowns.data ?? []).map((g) => ({ value: g.id, label: g.name }))} onChange={setGodownId} /> : <Note>Goods arrive in {godowns.data?.[0]?.name ?? "your godown"}.</Note>}
       </Card>
       {vendor && !draftId && !editId && (pos.data?.length || poId) ? <Card title="Purchase order" sub="Choose it when these goods came against an order."><Select label="Order" value={poId} onChange={(v) => void pickPo(v)} allowEmpty emptyLabel="None" placeholder="None" options={(pos.data ?? []).map((o) => ({ value: o.id, label: o.number, sub: rupees(o.total) }))} /></Card> : null}
-      <LinesEditor lines={lines} onChange={setLines} onAdd={() => setPicker(true)} withDisc amounts={calc.lineAmounts} packs={{ bundles: held, onCount: countPack, onAdd: () => setPacking(true) }} />
-      <BundleSheet visible={packing} partyId={vendor?.id} purchase onClose={() => setPacking(false)} onAdd={addPacks} />
+      <LinesEditor lines={lines} onChange={setLines} onAdd={() => setPicker(true)} withDisc amounts={calc.lineAmounts} packs={{ bundles: held, onCount: countPack }} />
       <Card title="Discount on the bill">
         <Chips<"pct" | "amt"> value={discMode} onChange={setDiscMode} items={[{ value: "pct", label: "Percent" }, { value: "amt", label: "Amount" }]} />
         <Field label={discMode === "pct" ? "Discount %" : "Discount amount"} value={discVal} onChangeText={setDiscVal} keyboardType="decimal-pad" placeholder="0" />
@@ -206,7 +199,7 @@ export default function NewVendorBill() {
               </View>
             ))}
             <Button kind="ghost" icon="plus" label="Add a charge" onPress={() => setExtras([...extras, { label: extras.length ? "" : "Freight", sac: "", amount: "", taxPct: 18 }])} />
-            <Field label="TCS % (collected by the vendor)" value={tcs} onChangeText={setTcs} keyboardType="decimal-pad" placeholder="0" />
+            <Field label="TCS % (collected by the supplier)" value={tcs} onChangeText={setTcs} keyboardType="decimal-pad" placeholder="0" />
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48 }}><Txt style={{ flex: 1 }}>Reverse charge (you pay the GST)</Txt><Switch value={rcm} onValueChange={setRcm} /></View>
             <Select label="Transporter" value={transporterId} options={(transporters.data ?? []).map((x) => ({ value: x.id, label: x.name, sub: x.city }))} onChange={setTransporterId} allowEmpty emptyLabel="None" placeholder="None" />
             <Field label="LR number" value={lr} onChangeText={setLr} />

@@ -22,7 +22,7 @@ export function Company() {
   const set = (p: Partial<CompanyT>) => { setSt({ busy: false, saved: false }); setC({ ...c, ...p }); };
   const f = (k: keyof CompanyT, label: string, extra: object = {}) => <Input label={label} value={String(c[k])} disabled={!canEdit} onChange={(e) => set({ [k]: e.target.value })} {...extra} />;
   const save = async () => {
-    if (!c.legalName.trim()) return setSt({ busy: false, saved: false, error: "Enter the business name: it is printed on every invoice." });
+    if (!c.legalName.trim()) return setSt({ busy: false, saved: false, error: "Enter the business name: it is printed on every bill." });
     const ok = CompanySchema.safeParse(c);
     if (!ok.success) return setSt({ busy: false, saved: false, error: ok.error.issues[0]?.message ?? "Check the details" });
     setSt({ busy: true, saved: false });
@@ -31,7 +31,7 @@ export function Company() {
   const y = new Date().getMonth() + 1 >= c.fyStartMonth ? new Date().getFullYear() : new Date().getFullYear() - 1;
   return (
     <>
-      <PageHead title="Company details" sub="Shown on every invoice and challan" crumbs={[{ href: "/app/settings", label: "Settings" }]} more={[{ label: "Preview invoice", icon: "eye", href: "/app/settings/branding", keep: true }]} />
+      <PageHead title="Company details" sub="Shown on every bill and challan" crumbs={[{ href: "/app/settings", label: "Settings" }]} more={[{ label: "Preview bill", icon: "eye", href: "/app/settings/branding", keep: true }]} />
       <Card title="Business">
         <div className="set-g3">
           {f("legalName", "Business name")}{f("tradeName", "Trade name")}
@@ -49,7 +49,7 @@ export function Company() {
           {f("pincode", "Pincode", { maxLength: 6, inputMode: "numeric" })}
         </div>
       </Card>
-      <Card title="Bank for invoices" sub="Printed on the invoice with a UPI QR. If a bank account under Cash and bank is marked as the invoice bank, that one prints instead. Type the bank name if it is not in the list.">
+      <Card title="Bank for bills" sub="Printed on the bill with a UPI QR. If a bank account under Cash and bank is marked as the bill bank, that one prints instead. Type the bank name if it is not in the list.">
         <div className="set-g3">
           <><Input label="Bank" list="bank-names" value={c.bankName} disabled={!canEdit} onChange={(e) => set({ bankName: e.target.value })} /><datalist id="bank-names">{BANKS.filter((b) => b !== "Other").map((b) => <option key={b} value={b} />)}</datalist></>
           {f("bankHolder", "Account holder")}{f("bankAccount", "Account number", { inputMode: "numeric" })}{f("bankIfsc", "IFSC", { maxLength: 11 })}{f("upiId", "UPI ID")}

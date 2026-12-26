@@ -35,7 +35,7 @@ it("0% goods go to the nil table by kind, not to b2cs at rate 0, and feed 3B 3.1
 
 it("an export goes to the exp block, an SEZ sale is typed SEWP, and reverse-charge bills feed 3.1(d) and 4A(3)", async () => {
   const p = (await call("POST", "/parties", { name: "Exp Buyer", kinds: ["customer"], phone: "9500000502", gstin: g("27AABCU9603R1Z"), stateCode: "27" })).body.id as string;
-  const q = (await call("POST", "/parties", { name: "Transport Vendor", kinds: ["vendor"], phone: "9500000503" })).body.id as string;
+  const q = (await call("POST", "/parties", { name: "Transport Supplier", kinds: ["vendor"], phone: "9500000503" })).body.id as string;
   const ex = await call<SalesDoc>("POST", "/sales/invoices", { partyId: p, godownId: godown, supplyType: "export_with_tax", lines: [{ variantId: taxable, qty: 1, rate: 1000, taxPct: 18 }] });
   const sez = await call<SalesDoc>("POST", "/sales/invoices", { partyId: p, godownId: godown, supplyType: "sez_with_tax", lines: [{ variantId: taxable, qty: 1, rate: 2000, taxPct: 18 }] });
   expect(ex.status).toBe(201); expect(sez.status).toBe(201);

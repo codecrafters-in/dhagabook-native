@@ -69,7 +69,7 @@ export class ChallansService {
   async create(teamId: string, userId: string, b: ChallanInput): Promise<ChallanDoc> {
     if (!(await this.db.one("SELECT 1 FROM parties WHERE id = $1 AND NOT archived", [b.partyId]))) throw new BadRequestException("Choose a party");
     if (b.transporterId && !(await this.db.one("SELECT 1 FROM parties WHERE id = $1 AND is_transporter AND NOT archived", [b.transporterId]))) throw new BadRequestException("Choose a party marked as a transporter");
-    if (b.docId && !(await this.db.one("SELECT 1 FROM sales_docs WHERE id = $1 AND kind IN ('order','invoice') AND party_id = $2", [b.docId, b.partyId]))) throw new BadRequestException("That order or invoice is not for this party");
+    if (b.docId && !(await this.db.one("SELECT 1 FROM sales_docs WHERE id = $1 AND kind IN ('order','invoice') AND party_id = $2", [b.docId, b.partyId]))) throw new BadRequestException("That order or bill is not for this party");
     const date = b.date ?? istToday();
     const number = await this.company.next("challan", "gst", date);
     const row = await this.db.one<{ id: string }>(`INSERT INTO delivery_challans (team_id, number, doc_id, party_id, challan_date, transporter_id, lr_no, vehicle_no, reason, note, created_by, ship_to)

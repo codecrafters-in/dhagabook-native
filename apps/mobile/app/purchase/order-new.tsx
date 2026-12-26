@@ -47,7 +47,7 @@ export default function NewPurchaseOrder() {
   const onSet = (i: SalesItem, qty: number) => setLines((ls) => (qty <= 0 ? ls.filter((l) => l.variantId !== i.variantId) : ls.some((l) => l.variantId === i.variantId) ? ls.map((l) => (l.variantId === i.variantId ? { ...l, qty } : l)) : [...ls, lineFromItem(i, qty)]));
 
   async function save(status: "draft" | "sent") {
-    if (!vendor) return setError("Choose a vendor first.");
+    if (!vendor) return setError("Choose a supplier first.");
     if (lines.length === 0) return setError("Add at least one item.");
     setBusy(status); setError("");
     const body = { partyId: vendor.id, date, expectedDate: expected || null, godownId: godownId || null, note: note.trim(), status, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, rate: l.rate, taxPct: l.taxPct })) };
@@ -59,22 +59,22 @@ export default function NewPurchaseOrder() {
   return (
     <Screen title={editId ? "Edit purchase order" : "New purchase order"} back="/purchase/orders">
       <PartyPicker kind="vendor" value={vendor} onChange={setVendor} />
-      {ctx.data ? <Note>{ctx.data.gstin ? "GST registered vendor" : "Vendor"} · You owe {rupees(Math.max(0, ctx.data.outstanding))}</Note> : null}
+      {ctx.data ? <Note>{ctx.data.gstin ? "GST registered supplier" : "Supplier"} · You owe {rupees(Math.max(0, ctx.data.outstanding))}</Note> : null}
       <Card title="Order details">
         <DateField label="Order date" value={date} onChange={(v) => setDate(v)} quick={[0]} />
         <DateField label="Expected date" value={expected} onChange={setExpected} quick={[7, 15, 30]} optional />
         {(godowns.data?.length ?? 0) > 1 ? <Select label="Goods arrive in" value={godownId} options={(godowns.data ?? []).map((g) => ({ value: g.id, label: g.name }))} onChange={setGodownId} /> : <Note>Goods arrive in {godowns.data?.[0]?.name ?? "your godown"}.</Note>}
       </Card>
       <LinesEditor lines={lines} onChange={setLines} onAdd={() => setPicker(true)} />
-      <Note>The cost is what this vendor charged last time, or the product cost. Change it if the vendor quoted a different rate.</Note>
-      <Field label="Note to the vendor" value={note} onChangeText={setNote} autoCapitalize="sentences" />
+      <Note>The price is what this supplier charged last time, or the purchase cost of the product. You can type another price.</Note>
+      <Field label="Note to the supplier" value={note} onChangeText={setNote} autoCapitalize="sentences" />
       <Card title="Order total">
         <Row2 l={`Items (${calc.qty})`} v={rupees(calc.subtotal)} />
         <Row2 l="Input GST" v={rupees(calc.tax)} />
         {calc.roundOff !== 0 ? <Row2 l="Round off" v={rupees(calc.roundOff)} /> : null}
         <Row2 l="Total" v={rupees(calc.total)} big />
       </Card>
-      <Note>The order is saved, not sent. Send it to the vendor from the order page. Stock changes only when you receive the goods.</Note>
+      <Note>The order is saved, not sent. Send it to the supplier from the order page. Stock changes only when you receive the goods.</Note>
       {error ? <Note bad>{error}</Note> : null}
       <Button label={editId ? "Save order" : "Place order"} onPress={() => void save("sent")} busy={busy === "sent"} disabled={!!busy} />
       <Button kind="ghost" label="Save as draft" onPress={() => void save("draft")} busy={busy === "draft"} disabled={!!busy} />

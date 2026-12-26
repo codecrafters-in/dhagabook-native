@@ -3,7 +3,7 @@ import { roundQty } from "@dhagabook/shared";
 export type CnType = "return" | "rate_difference" | "discount" | "debit";
 export const CN_TYPES: { value: CnType; label: string }[] = [
   { value: "return", label: "Goods returned" }, { value: "rate_difference", label: "Rate difference" },
-  { value: "discount", label: "Extra discount" }, { value: "debit", label: "Extra charge (debit note)" },
+  { value: "discount", label: "Extra discount" }, { value: "debit", label: "Extra charge" },
 ];
 export interface CnLine { variantId: string; qty: number; taxable: number; tax: number }
 

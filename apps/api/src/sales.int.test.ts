@@ -27,8 +27,8 @@ beforeAll(async () => {
 });
 afterAll(async () => { await api.app.close(); });
 
-describe("GST invoice (S6-AT-01, BC1)", () => {
-  it("issues a GST invoice with tax by line, rounding, a number, and takes the stock out", async () => {
+describe("GST bill (S6-AT-01, BC1)", () => {
+  it("issues a GST bill with tax by line, rounding, a number, and takes the stock out", async () => {
     const r = await post<SalesDoc>("/sales/invoices", inv([line(vS, 10), line(vM, 3, 333.33, 12)]), o, { "idempotency-key": key() });
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ kind: "invoice", book: "gst", status: "confirmed", subtotal: 10999.99, tax: 620, total: 11620, roundOff: 0.01 });
@@ -47,7 +47,7 @@ describe("GST invoice (S6-AT-01, BC1)", () => {
 
 describe("bundles on a document", () => {
   const set = (count: number) => ({ id: "11111111-1111-4111-8111-111111111111", name: "Set 111", count, items: [{ variantId: vS, qty: 2 }, { variantId: vM, qty: 1 }] });
-  it("stay with the order, its edits and its part and final invoices, while stock moves by size", async () => {
+  it("stay with the order, its edits and its part and final bills, while stock moves by size", async () => {
     const before = await stockOf(vS);
     const q = (await post<SalesDoc>("/sales/docs", { kind: "quotation", partyId: party, lines: [line(vS, 6), line(vM, 3)], bundles: [set(3)] })).body;
     expect(q.bundles).toMatchObject([{ name: "Set 111", count: 3 }]);
@@ -67,7 +67,7 @@ describe("bundles on a document", () => {
     expect(r.body.map((i) => i.variantId).sort()).toEqual([vS, vM].sort());
     expect((await get("/sales/items?ids=nope")).status).toBe(400);
   });
-  it("a draft keeps its bundles and gives them to the invoice; a bundle without its goods is left out", async () => {
+  it("a draft keeps its bundles and gives them to the bill; a bundle without its goods is left out", async () => {
     const d = (await post("/sales/drafts", { kind: "invoice", ...inv([line(vS, 2), line(vM, 1)]), bundles: [set(1)] })).body;
     expect(d.bundles).toMatchObject([{ count: 1 }]);
     expect((await post<SalesDoc>(`/sales/drafts/${d.id}/confirm`, {}, o, { "idempotency-key": key() })).body.bundles).toMatchObject([{ count: 1 }]);
@@ -87,7 +87,7 @@ describe("split order (S6-AT-02, S6-TC-01, BC3)", () => {
     expect(await stockOf(vS)).toBe(before - 10);
   });
 
-  it("quotation → order → split invoice; the order can be edited until invoiced", async () => {
+  it("estimate → order → split bill; the order can be edited until billed", async () => {
     const q = await post<SalesDoc>("/sales/docs", { kind: "quotation", partyId: party, chPercent: 40, lines: [line(vS, 5)] });
     expect(q.body).toMatchObject({ kind: "quotation", status: "draft", total: 5250 });
     const order = (await post<SalesDoc>(`/sales/docs/${q.body.id}/convert`, {})).body;
@@ -116,13 +116,13 @@ describe("split order (S6-AT-02, S6-TC-01, BC3)", () => {
 });
 
 describe("idempotency and numbering (S6-AT-03, S6-AT-04, S6-TC-03, S6-TC-05)", () => {
-  it("the same Idempotency-Key sent five times at once makes one invoice and one stock movement", async () => {
+  it("the same Idempotency-Key sent five times at once makes one bill and one stock movement", async () => {
     const before = await stockOf(vM), k = key();
     const rs = await Promise.all(Array.from({ length: 5 }, () => post<SalesDoc>("/sales/invoices", inv([line(vM, 2)]), o, { "idempotency-key": k })));
     expect(new Set(rs.map((r) => r.body.id)).size).toBe(1);
     expect(await stockOf(vM)).toBe(before - 2);
   });
-  it("20 invoices saved at once get distinct numbers with no gaps", async () => {
+  it("20 bills saved at once get distinct numbers with no gaps", async () => {
     const rs = await Promise.all(Array.from({ length: 20 }, () => post<SalesDoc>("/sales/invoices", inv([line(vM, 1)]), o, { "idempotency-key": key() })));
     expect(rs.every((r) => r.status === 201)).toBe(true);
     const nums = rs.map((r) => Number(r.body.number.match(/(\d+)$/)![1])).sort((a, b) => a - b);
@@ -131,8 +131,8 @@ describe("idempotency and numbering (S6-AT-03, S6-AT-04, S6-TC-03, S6-TC-05)", (
   });
 });
 
-describe("cancel and credit notes (S6-TC-04, BC4)", () => {
-  it("a credit note for 2 pieces reduces both books, cannot exceed what was sold, and can return stock", async () => {
+describe("cancel and sale returns (S6-TC-04, BC4)", () => {
+  it("a sale return for 2 pieces reduces both books, cannot exceed what was sold, and can return stock", async () => {
     const r = (await post<SalesDoc>("/sales/invoices", inv([line(vS, 10)], { chPercent: 40 }))).body;
     const before = await stockOf(vS);
     const c = await post<SalesDoc>(`/sales/docs/${r.id}/credit-note`, { reason: "2 returned", godownId: godown, lines: [{ variantId: vS, qty: 2 }] });
@@ -146,7 +146,7 @@ describe("cancel and credit notes (S6-TC-04, BC4)", () => {
     expect((await get<SalesDoc>(`/sales/docs/${r.id}`)).body.credited[vS]).toBe(10);
   });
 
-  it("a cancel needs a reason; the CH bill goes first; cancelling returns the stock; an invoice with credit notes cannot be cancelled", async () => {
+  it("a cancel needs a reason; the CH bill goes first; cancelling returns the stock; a bill with sale returns cannot be cancelled", async () => {
     const before = await stockOf(vS);
     const r = (await post<SalesDoc>("/sales/invoices", inv([line(vS, 4)], { chPercent: 25 }))).body;
     expect((await post(`/sales/docs/${r.id}/cancel`, { reason: "" })).status).toBe(400);
@@ -161,7 +161,7 @@ describe("cancel and credit notes (S6-TC-04, BC4)", () => {
     // The delete check says what to deal with first, and links to it.
     const chk = (await get<{ blockers: { text: string; href: string }[] }>(`/sales/docs/${r2.id}/delete-check`)).body;
     expect(chk.blockers).toHaveLength(1);
-    expect(chk.blockers[0]!.text).toMatch(/credit note .* delete it first/);
+    expect(chk.blockers[0]!.text).toMatch(/sale return .* delete it first/);
     expect(chk.blockers[0]!.href).toMatch(/^\/app\/credit-notes\//);
     expect((await get<{ blockers: unknown[] }>(`/sales/docs/${r.id}/delete-check`)).body.blockers).toEqual([]);
   });
@@ -203,7 +203,7 @@ describe("CH visibility and permissions (BC5)", () => {
 });
 
 describe("Undo this sale", () => {
-  it("lists quotation, order, invoice and receipt; one reason cancels all, stock returns, numbers stay as Cancelled", async () => {
+  it("lists estimate, order, bill and receipt; one reason cancels all, stock returns, numbers stay as Cancelled", async () => {
     const fresh = (await post("/parties", { name: "Undo Traders", kinds: ["customer"], phone: "9000000077" })).body.id;
     const q = (await post<SalesDoc>("/sales/docs", { kind: "quotation", partyId: fresh, lines: [line(vS, 4)] })).body;
     const order = (await post<SalesDoc>(`/sales/docs/${q.id}/convert`, {})).body;
@@ -214,7 +214,7 @@ describe("Undo this sale", () => {
     const rc = await post<{ id: string; number: string }>("/payments", { partyId: fresh, accountId: cash, amount: 500 }, o, { "idempotency-key": key() });
     expect(rc.status, JSON.stringify(rc.body)).toBe(201);
     const plan = (await get<{ items: { label: string; number: string }[] }>(`/sales/docs/${order.id}/undo-check`)).body;
-    expect(plan.items.map((x) => x.label)).toEqual(["Receipt", "Invoice", "Order", "Quotation"]);
+    expect(plan.items.map((x) => x.label)).toEqual(["Receipt", "Bill", "Order", "Estimate"]);
     expect((await post(`/sales/docs/${order.id}/undo`, { reason: "x" })).status).toBe(400); // reason too short
     const done = await post(`/sales/docs/${order.id}/undo`, { reason: "Customer cancelled" });
     expect(done.status).toBe(200);
@@ -223,7 +223,7 @@ describe("Undo this sale", () => {
     const pay = (await get<{ status: string }>(`/payments/${rc.body.id}`)).body;
     expect(pay.status).toBe("cancelled");
   });
-  it("a sale with a credit note is undone together: the note is cancelled first and the goods it returned go out again", async () => {
+  it("a sale with a sale return is undone together: the note is cancelled first and the goods it returned go out again", async () => {
     const before = await stockOf(vS);
     const i = (await post<SalesDoc>("/sales/invoices", inv([line(vS, 3)]), o, { "idempotency-key": key() })).body;
     const cn = (await post<SalesDoc>(`/sales/docs/${i.id}/credit-note`, { reason: "Return", godownId: godown, lines: [{ variantId: vS, qty: 1 }] }, o, { "idempotency-key": key() })).body;
@@ -233,7 +233,7 @@ describe("Undo this sale", () => {
     for (const d of [i, cn]) expect((await get<SalesDoc>(`/sales/docs/${d.id}`)).body.status).toBe("cancelled");
     expect(await stockOf(vS)).toBe(before);
   });
-  it("a credit note can be cancelled on its own: stock goes out again, the item can be credited again, then the invoice can be cancelled", async () => {
+  it("a sale return can be cancelled on its own: stock goes out again, the item can be credited again, then the bill can be cancelled", async () => {
     const i = (await post<SalesDoc>("/sales/invoices", inv([line(vS, 4)]))).body;
     const afterSale = await stockOf(vS);
     const cn = (await post<SalesDoc>(`/sales/docs/${i.id}/credit-note`, { reason: "wrong", godownId: godown, lines: [{ variantId: vS, qty: 2 }] })).body;
@@ -245,7 +245,7 @@ describe("Undo this sale", () => {
     expect(await stockOf(vS)).toBe(afterSale);
     expect((await get<SalesDoc>(`/sales/docs/${i.id}`)).body.credited[vS] ?? 0).toBe(0);
     expect((await post(`/sales/docs/${cn.id}/cancel`, { reason: "again" })).status).toBe(409);
-    expect((await post(`/sales/docs/${i.id}/cancel`, { reason: "now cancel the invoice" })).status).toBe(200);
+    expect((await post(`/sales/docs/${i.id}/cancel`, { reason: "now cancel the bill" })).status).toBe(200);
   });
   it("another team cannot see or undo it", async () => {
     const other = await api.newOwner("sales2");
@@ -254,42 +254,22 @@ describe("Undo this sale", () => {
   });
 });
 
-describe("deleting a customer follows the flow", () => {
-  it("lists the receipt, invoice, delivered order and quotation in the order to clear them; delete is refused until each is done", async () => {
+describe("deleting a customer", () => {
+  it("moves it to the Archive whatever it was used for; its documents stay as they are", async () => {
     const p = (await post("/parties", { name: "Flow Traders", kinds: ["customer"], phone: "9000000088" })).body.id;
     const q = (await post<SalesDoc>("/sales/docs", { kind: "quotation", partyId: p, lines: [line(vS, 2)] })).body;
     const order = (await post<SalesDoc>(`/sales/docs/${q.id}/convert`, {})).body;
     expect((await api.call("POST", `${T()}/sales/docs/${order.id}/fulfil`, { token: o.token, body: { status: "delivered" } })).status).toBeLessThan(300);
-    const check = async () => (await get<{ blockers: { text: string; step: number }[] }>(`/parties/${p}/delete-check`)).body.blockers;
-    const first = await check();
-    expect(first.map((b) => b.text.split(" ")[0])).toEqual(["Order", "Order", "Quotation"]);
-    expect(first[0]!.text).toMatch(/Delivered/); // the delivery is named before the order itself
-    expect(first.map((b) => b.step)).toEqual([3, 3, 4]);
-    const refused = await api.call("DELETE", `${T()}/parties/${p}`, { token: o.token });
-    expect(refused.status).toBe(409);
-    expect(JSON.stringify(refused.body)).toMatch(/Delivered/);
-    // the order itself says the same when you try to cancel it
     expect((await get<{ blockers: { text: string }[] }>(`/sales/docs/${order.id}/delete-check`)).body.blockers[0]!.text).toMatch(/Delivered/);
     expect((await post(`/sales/docs/${order.id}/cancel`, { reason: "try" })).status).toBe(409);
-    await api.call("POST", `${T()}/sales/docs/${order.id}/fulfil`, { token: o.token, body: { status: "to_pack" } });
-    expect((await post(`/sales/docs/${order.id}/cancel`, { reason: "No longer needed" })).status).toBe(200);
-    expect((await check()).map((b) => b.text.split(" ")[0])).toEqual(["Quotation"]);
-    expect((await post(`/sales/docs/${q.id}/cancel`, { reason: "Not going ahead" })).status).toBe(200); // open again once its order was cancelled
-    expect(await check()).toEqual([]);
-    // nothing is open, but cancelled documents stay in the books: the party is archived rather than removed
-    const gone = await api.call("DELETE", `${T()}/parties/${p}`, { token: o.token });
-    expect(gone.status).toBe(409);
-    expect(JSON.stringify(gone.body)).toMatch(/Archive/i);
-  });
-  it("another team cannot ask what blocks the delete", async () => {
-    const other = await api.newOwner("flow2");
-    const p = (await post("/parties", { name: "Flow Two", kinds: ["customer"], phone: "9000000089" })).body.id;
-    expect((await api.call("GET", `/teams/${other.teamId}/parties/${p}/delete-check`, { token: other.token })).status).toBe(404);
+    expect((await api.call("DELETE", `${T()}/parties/${p}`, { token: o.token })).status).toBe(204);
+    expect((await get<{ items: unknown[] }>("/parties?q=Flow%20Traders")).body.items).toEqual([]);
+    expect((await get<SalesDoc>(`/sales/docs/${order.id}`)).body.partyName).toBe("Flow Traders");
   });
 });
 
 describe("P1 list fixes", () => {
-  it("a cancelled invoice is not 'e-invoice pending', and the Overdue filter finds only unpaid invoices past their due date", async () => {
+  it("a cancelled bill is not 'e-invoice pending', and the Overdue filter finds only unpaid bills past their due date", async () => {
     const biz = (await post("/parties", { name: "GST Buyer", kinds: ["customer"], phone: "9000000002", gstin: "24ABCDE1234F1Z6", stateCode: "24" })).body.id as string;
     const mk = async () => (await post<SalesDoc>("/sales/invoices", { partyId: biz, godownId: godown, lines: [line(vS, 1)] }, o, { "idempotency-key": key() })).body;
     const a = await mk(), b = await mk();

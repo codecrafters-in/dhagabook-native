@@ -13,7 +13,7 @@ type Row = [string, number];
 function build(t: T) {
   const gstPay = Math.max(t.gst, 0), gstClaim = Math.max(-t.gst, 0);
   const assets: Row[] = [["Cash in hand", t.cash], ["Bank accounts", t.bank], ["Customers owe you", t.debtors], ["Stock at cost", t.stock], ...(gstClaim > 0 ? [["GST to claim back", gstClaim] as Row] : [])];
-  const owed: Row[] = [["You owe vendors", t.creditors], ...(gstPay > 0 ? [["GST to pay", gstPay] as Row] : [])];
+  const owed: Row[] = [["You owe suppliers", t.creditors], ...(gstPay > 0 ? [["GST to pay", gstPay] as Row] : [])];
   const totalAssets = assets.reduce((a, r) => a + r[1], 0), totalOwed = owed.reduce((a, r) => a + r[1], 0);
   const funds = totalAssets - totalOwed;
   const debit: Row[] = [...assets, ["Purchases", t.purchases], ["Expenses", t.expenses]];

@@ -99,7 +99,7 @@ describe("invoice numbers follow the invoice date", () => {
 });
 
 describe("GSTR-3B input credit", () => {
-  it("leaves out bills of vendors with no GSTIN and lists them as not eligible", async () => {
+  it("leaves out bills of suppliers with no GSTIN and lists them as not eligible", async () => {
     const reg = await party("Registered Mill", { gstin: gstin("29AABCU9603R1Z"), stateCode: "29" }, ["vendor"]);// 
     const unreg = await party("Unregistered Mill", { stateCode: "24" }, ["vendor"]);
     const bill = (partyId: string, n: string) => call("POST", "/purchase/bills", { partyId, godownId: godown, vendorBillNo: n, lines: [{ variantId: v, qty: 10, rate: 100, taxPct: 5 }] });

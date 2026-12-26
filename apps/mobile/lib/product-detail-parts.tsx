@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Image, Pressable, View } from "react-native";
 import type { ImageInfo, MasterItem, ProductDetail, ProductMoveRow } from "@dhagabook/shared";
 import { useAccess } from "./access";
+import { toArchive } from "./archive-words";
 import { api } from "./client";
 import { useLoad } from "./hooks";
 import { friendlyError } from "./errors";
@@ -10,7 +11,7 @@ import { colourHex } from "./product-colours";
 import { meters, shortDate } from "./format";
 import { SLOTS } from "./product-logic";
 import { pickPhotos, uploadProductPhoto } from "./product-photos";
-import { ActionSheet } from "./sheets";
+import { ActionSheet, ConfirmSheet } from "./sheets";
 import { SheetFrame } from "./ui-forms";
 import { BottomSheet, EditCard, MultiChips, Select, Thumb, imgUrl } from "./ui-items";
 import { Async, Button, Field, Note, Txt, go, t } from "./ui";
@@ -90,7 +91,7 @@ export function ColourPhotos({ p, onChange }: { p: ProductDetail; onChange: () =
           </Pressable>
         ))}
       </View>
-      <Note>{busy ? "Working on the photo" : "Shown when you pick this colour on an invoice or order."}</Note>
+      <Note>{busy ? "Working on the photo" : "Shown when you pick this colour on a bill or order."}</Note>
       {error ? <Note bad>{error}</Note> : null}
       <ActionSheet visible={!!pick} onClose={() => setPick(null)} title={`${pick?.name ?? ""} photo`} actions={pick ? [
         { label: "Take photo", onPress: () => void add(pick.id, "camera") }, { label: "Choose from gallery", onPress: () => void add(pick.id, "gallery") },
@@ -104,33 +105,30 @@ export function ColourPhotos({ p, onChange }: { p: ProductDetail; onChange: () =
 export function VariantsCard({ p, short, onChange }: { p: ProductDetail; short: string; onChange: () => void }) {
   const [sheet, setSheet] = useState<"colour" | "width" | null>(null);
   const [vmenu, setVmenu] = useState<string | null>(null);
-  const [error, setError] = useState("");
-  const vs = p.variants;
+  const vs = p.variants.filter((x) => !x.archived), [drop, setDrop] = useState<ProductDetail["variants"][number] | null>(null);
   const low = (stock: number) => p.alertBelow > 0 && stock < p.alertBelow;
   const v = vs.find((x) => x.id === vmenu);
-  async function act(fn: () => Promise<unknown>) { setError(""); try { await fn(); onChange(); } catch (x) { setError(friendlyError(x)); } }
-  return (
-    <EditCard title={`Colours and sizes (${vs.filter((x) => !x.archived).length})`}>
+    return (
+    <EditCard title={`Colours and sizes (${vs.length})`}>
       {vs.length === 0 ? <Note>No colours or widths yet.</Note> : vs.map((x) => (
-        <Pressable key={x.id} accessibilityRole="button" onPress={() => setVmenu(x.id)} style={{ minHeight: 56, flexDirection: "row", alignItems: "center", gap: 10, borderTopWidth: 1, borderTopColor: t.line, opacity: x.archived ? 0.55 : 1 }}>
+        <Pressable key={x.id} accessibilityRole="button" onPress={() => setVmenu(x.id)} style={{ minHeight: 56, flexDirection: "row", alignItems: "center", gap: 10, borderTopWidth: 1, borderTopColor: t.line}}>
           <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: x.colourHex ?? t.chartBar, borderWidth: 1, borderColor: t.line }} />
           <View style={{ flex: 1 }}>
-            <Txt size={14} weight="600">{[x.colour ?? "No colour", x.size].join(" · ")}{x.archived ? " (archived)" : ""}</Txt>
+            <Txt size={14} weight="600">{[x.colour ?? "No colour", x.size].join(" · ")}</Txt>
             <Txt size={11} tone={t.muted}>{x.sku} · {x.ean13}</Txt>
           </View>
-          <Txt size={14} weight="700" tone={low(x.stock) ? t.alert : t.ink}>{meters(x.stock).replace(" m", short ? ` ${short}` : "")}{low(x.stock) ? " low" : ""}</Txt>
+          {p.trackStock !== false ? <Txt size={14} weight="700" tone={low(x.stock) ? t.alert : t.ink}>{meters(x.stock).replace(" m", short ? ` ${short}` : "")}{low(x.stock) ? " low" : ""}</Txt> : null}
         </Pressable>
       ))}
       <View style={{ flexDirection: "row", gap: 8 }}>
         <View style={{ flex: 1 }}><Button kind="ghost" label="Add colour" onPress={() => setSheet("colour")} /></View>
         <View style={{ flex: 1 }}><Button kind="ghost" label="Add width" onPress={() => setSheet("width")} /></View>
       </View>
-      {error ? <Note bad>{error}</Note> : null}
       <ActionSheet visible={!!v} onClose={() => setVmenu(null)} title={v ? `${v.colour ?? ""} ${v.size}`.trim() : ""} actions={v ? [
-        { label: "Adjust stock", onPress: () => go(`/product/adjust?id=${p.id}`) },
-        { label: v.archived ? "Restore" : "Archive", onPress: () => void act(() => api.patch(`/variants/${v.id}`, { archived: !v.archived })) },
-        { label: "Delete", danger: true, onPress: () => void act(() => api.del(`/variants/${v.id}`)) },
+        ...(p.trackStock !== false ? [{ label: "Adjust stock", onPress: () => go(`/product/adjust?id=${p.id}`) }] : []),
+        { label: "Delete", danger: true, onPress: () => setDrop(v) },
       ] : []} />
+      <ConfirmSheet visible={!!drop} onClose={() => setDrop(null)} title={`Delete ${[drop?.colour, drop?.size].filter(Boolean).join(" ")}?`} message={toArchive("Old bills keep it.")} confirmLabel="Delete" onConfirm={async () => { await api.del(`/variants/${drop!.id}`); onChange(); }} />
       <AddColour p={p} short={short} visible={sheet === "colour"} onClose={() => setSheet(null)} onDone={onChange} />
       <AddWidth p={p} visible={sheet === "width"} onClose={() => setSheet(null)} onDone={onChange} />
     </EditCard>

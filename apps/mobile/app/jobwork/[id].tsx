@@ -3,6 +3,7 @@ import { Linking } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import { fmtQty, type JobWorkRow } from "@dhagabook/shared";
 import { PartyLink, PoRows } from "../../lib/doc-links";
+import { toArchive } from "../../lib/archive-words";
 import { api } from "../../lib/client";
 import { useLoad } from "../../lib/hooks";
 import { rupees, shortDate, todayIso } from "../../lib/format";
@@ -58,7 +59,7 @@ export default function JobDetail() {
               ...(open ? [{ label: "Receive goods", onPress: () => go(`/jobwork/receive?id=${r.id}`) }, { label: r.issuedQty > 0 ? "Edit details" : "Edit or receive", onPress: () => go(`/jobwork/new?id=${r.id}`) }, { label: "Cancel job work", danger: true, onPress: () => setDrop("cancel") }] : []),
               { label: "Delete", danger: true, onPress: () => setDrop("delete") }]} />
             <ConfirmSheet visible={drop !== null} title={drop === "cancel" ? `Cancel ${r.number}?` : `Delete ${r.number}?`} confirmLabel={drop === "cancel" ? "Cancel job work" : "Delete"} reason={{ required: true }}
-              message={`${drop === "cancel" ? "The job work stays in the list as Cancelled." : "The job work is removed from the list."}${r.issuedQty > 0 ? " The material sent and anything received go back to the godown ledger." : ""}`}
+              message={`${drop === "cancel" ? "The job work stays in the list as Cancelled." : toArchive()}${r.issuedQty > 0 ? " The material sent and anything received go back to the godown ledger." : ""}`}
               onConfirm={async (reason) => { if (drop === "cancel") { await api.post(`/job-works/${r.id}/cancel`, { reason }); load.reload(); } else { await api.del(`/job-works/${r.id}?reason=${encodeURIComponent(reason)}`); router.replace("/jobwork" as Href); } }} onClose={() => setDrop(null)} />
           </>
         );

@@ -77,7 +77,7 @@ export function WhatsApp() {
   const v = p.v, off = !p.canEdit;
   return (
     <>
-      <PageHead title="WhatsApp number" sub="Send invoices and reminders from your own number" crumbs={[{ href: "/app/settings", label: "Settings" }]} />
+      <PageHead title="WhatsApp number" sub="Send bills and reminders from your own number" crumbs={[{ href: "/app/settings", label: "Settings" }]} />
       <Connection canEdit={!off} />
       <Card title="Without connecting">
         <p className="sub" style={{ margin: 0 }}>Until a business number is connected, every WhatsApp button opens your own WhatsApp with the message typed, and you press Send.</p>
@@ -85,7 +85,7 @@ export function WhatsApp() {
           <div style={{ alignSelf: "end" }}><a className="btn soft" target="_blank" rel="noreferrer" aria-disabled={!whatsappNumber(v.number)} href={whatsappNumber(v.number) ? whatsappLink(v.number, "Test message from Dhagabook. WhatsApp is working.") : undefined}>Open a test chat</a></div></div>
       </Card>
       <Card title="Automatic messages">
-        <p className="sub" style={{ margin: 0 }}>Choose which messages go out by themselves (invoice on confirm, reminders before and after the due date, thank you after payment) on the <Link href="/app/whatsapp/automation" style={{ textDecoration: "underline" }}>Automatic messages</Link> page.</p>
+        <p className="sub" style={{ margin: 0 }}>Choose which messages go out by themselves (bill on confirm, reminders before and after the due date, thank you after payment) on the <Link href="/app/whatsapp/automation" style={{ textDecoration: "underline" }}>Automatic messages</Link> page.</p>
       </Card>
       {!off && <SaveBar busy={p.busy} saved={p.saved} error={p.error} onSave={() => void p.save()} />}
     </>

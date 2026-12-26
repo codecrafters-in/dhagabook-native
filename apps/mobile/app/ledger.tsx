@@ -11,7 +11,7 @@ import { Actions, Async, Button, Card, Chips, Empty, Field, Row, Screen, Txt, t 
 import { DateField } from "../lib/ui-forms";
 
 const ACC = [
-  { id: "debtors", key: "debtors", label: "Customers (debtors)" }, { id: "creditors", key: "creditors", label: "Vendors (creditors)" }, { id: "cash", key: "cash", label: "Cash in hand" }, { id: "bank", key: "bank", label: "Bank accounts" },
+  { id: "debtors", key: "debtors", label: "Customers (debtors)" }, { id: "creditors", key: "creditors", label: "Suppliers (creditors)" }, { id: "cash", key: "cash", label: "Cash in hand" }, { id: "bank", key: "bank", label: "Bank accounts" },
   { id: "sales", key: "sales", label: "Sales (before GST)" }, { id: "purchases", key: "purchases", label: "Purchases (before GST)" }, { id: "expenses", key: "expenses", label: "Expenses" },
 ] as const;
 
@@ -58,7 +58,7 @@ function Statement() {
   const load = useLoad(() => (party ? api.get<{ rows: LedgerRow[]; closing: number }>(`/parties/${party.id}/ledger`, { book: "gst" }) : Promise.resolve(null)), [party?.id]);
   return (
     <>
-      <Chips value={kind} onChange={(k) => { setKind(k); setParty(null); }} items={[{ value: "customer", label: "Customer" }, { value: "vendor", label: "Vendor" }]} />
+      <Chips value={kind} onChange={(k) => { setKind(k); setParty(null); }} items={[{ value: "customer", label: "Customer" }, { value: "vendor", label: "Supplier" }]} />
       <PartyPicker kind={kind} value={party} onChange={setParty} />
       {party ? (
         <>

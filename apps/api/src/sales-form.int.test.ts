@@ -27,7 +27,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await api.app.close(); });
 
-describe("invoice form fields", () => {
+describe("bill form fields", () => {
   it("keeps agent, payment terms, due date, transporter, LR number and the line discount", async () => {
     const r = await post<SalesDoc>("/sales/invoices", { partyId: party, godownId: godown, date: "2026-12-07", agentId: agent, agentCommissionPct: 2, termsDays: 30, transporterId: transporter, lrNo: "LR-9", note: "Thank you", lines: [line(10, 100, { discPct: 10 })] }, { "idempotency-key": key() });
     expect(r.status).toBe(201);
@@ -48,7 +48,7 @@ describe("invoice form fields", () => {
     expect(r.body.subtotal).toBe(5400);
     expect((await get<SalesDoc>(`/sales/docs/${r.body.pairId}`)).body.subtotal).toBe(3600);
   });
-  it("the same idempotency key still makes one invoice", async () => {
+  it("the same idempotency key still makes one bill", async () => {
     const k = key();
     const a = await post<SalesDoc>("/sales/invoices", { partyId: party, godownId: godown, lines: [line(2)] }, { "idempotency-key": k });
     const b = await post<SalesDoc>("/sales/invoices", { partyId: party, godownId: godown, lines: [line(2)] }, { "idempotency-key": k });
@@ -57,7 +57,7 @@ describe("invoice form fields", () => {
 });
 
 describe("drafts", () => {
-  it("a draft has no number, takes no stock and is not in the invoice list; confirming issues it once and removes it", async () => {
+  it("a draft has no number, takes no stock and is not in the bill list; confirming issues it once and removes it", async () => {
     const before = await stockOf();
     const d = await post<{ id: string; total: number }>("/sales/drafts", { partyId: party, godownId: godown, agentId: agent, termsDays: 15, lines: [line(5)] });
     if (d.status !== 201) throw new Error(JSON.stringify(d.body));
@@ -84,7 +84,7 @@ describe("drafts", () => {
     expect((await api.call("DELETE", `${T()}/sales/drafts/${d.body.id}`, { token: o.token })).status).toBe(204);
     expect((await get(`/sales/drafts/${d.body.id}`)).status).toBe(404);
   });
-  it("a vendor bill draft needs a vendor and goes through the purchase routes", async () => {
+  it("a purchase bill draft needs a supplier and goes through the purchase routes", async () => {
     expect((await post("/purchase/drafts", { partyId: party, lines: [] })).status).toBe(400);
     const d = await post<{ id: string }>("/purchase/drafts", { partyId: vendor, godownId: godown, vendorBillNo: "NM/1", lines: [line(3, 50)] });
     const c = await post<SalesDoc>(`/purchase/drafts/${d.body.id}/confirm`, {});
@@ -103,7 +103,7 @@ describe("list, summary and customer context", () => {
     expect(day.length).toBeGreaterThan(0);
     expect(day.every((i) => i.date === "2026-12-07")).toBe(true);
   });
-  it("summary counts the month's invoices and what is unpaid; vendor summary counts what is owed", async () => {
+  it("summary counts the month's bills and what is unpaid; supplier summary counts what is owed", async () => {
     const sr = await get<{ billed: number; unpaid: number; unpaidParties: number; einvPending: number }>("/sales/summary?book=gst");
     const s = sr.body; if (!(s.unpaid > 0)) throw new Error(JSON.stringify(sr));
     expect(s.unpaid).toBeGreaterThan(0);
@@ -117,7 +117,7 @@ describe("list, summary and customer context", () => {
     expect(c).toMatchObject({ agentName: "Rakesh Bhai", creditDays: 30 });
     expect(c.outstanding).toBeGreaterThan(0);
   });
-  it("orders move through packing states and quotations show open / won", async () => {
+  it("orders move through packing states and estimates show open / won", async () => {
     const q = await post<SalesDoc>("/sales/docs", { kind: "quotation", partyId: party, lines: [line(1)] });
     expect(q.body.validTill).toBeTruthy();
     expect((await get<SalesDocPage>("/sales/docs?kind=quotation&state=open")).body.items.map((i) => i.id)).toContain(q.body.id);
@@ -130,7 +130,7 @@ describe("list, summary and customer context", () => {
   });
 });
 describe("a retried convert returns the document already made", () => {
-  it("quotation to order and order to invoice, same Idempotency-Key twice: one document, no 409", async () => {
+  it("estimate to order and order to bill, same Idempotency-Key twice: one document, no 409", async () => {
     const q = (await post<SalesDoc>("/sales/docs", { kind: "quotation", partyId: party, lines: [line(1)] })).body;
     const k1 = key();
     const a = await post<SalesDoc>(`/sales/docs/${q.id}/convert`, {}, { "idempotency-key": k1 });

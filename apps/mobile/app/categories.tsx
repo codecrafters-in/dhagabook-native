@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import type { CategoryRow, MasterItem, OptionGroup } from "@dhagabook/shared";
+import { toArchive } from "../lib/archive-words";
 import { api } from "../lib/client";
 import { useLoad } from "../lib/hooks";
 import { friendlyError } from "../lib/errors";
@@ -63,15 +64,16 @@ function OptCard({ title, hint, items, onAdd, onRemove }: { title: string; hint:
       {hint ? <Txt size={12} tone={t.muted}>{hint}</Txt> : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {items.map((i) => (
-          <Pressable key={i.id} accessibilityRole="button" accessibilityLabel={editing ? `Remove ${i.name}` : i.name} onPress={() => editing && onRemove(i.id)} style={{ minHeight: 40, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: editing ? t.alert : t.line, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: t.surface }}>
+          <Pressable key={i.id} accessibilityRole="button" accessibilityLabel={editing ? `Delete ${i.name}` : i.name} onPress={() => editing && onRemove(i.id)} style={{ minHeight: 40, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: editing ? t.alert : t.line, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: t.surface }}>
             {i.hex ? <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: i.hex, borderWidth: 1, borderColor: t.line }} /> : null}
             <Txt size={13} weight="600" tone={editing ? t.alert : t.ink}>{i.name}{editing ? "  x" : ""}</Txt>
           </Pressable>
         ))}
       </View>
+      {editing ? <Note>{`Tap one to delete it. ${toArchive("Products that use it keep it.")}`}</Note> : null}
       <View style={{ flexDirection: "row", gap: 8 }}>
         <View style={{ flex: 1 }}><Button kind="ghost" label={`Add ${title.toLowerCase()}`} onPress={onAdd} /></View>
-        {items.length > 0 ? <View style={{ flex: 1 }}><Button kind="ghost" label={editing ? "Done" : "Remove"} onPress={() => setEditing(!editing)} /></View> : null}
+        {items.length > 0 ? <View style={{ flex: 1 }}><Button kind="ghost" label={editing ? "Done" : "Delete"} onPress={() => setEditing(!editing)} /></View> : null}
       </View>
     </Card>
   );
@@ -149,9 +151,9 @@ function CatSheet({ cat, cats, taxes, onClose, onDone }: { cat: CategoryRow | "n
   async function remove() {
     if (!c) return;
     setBusy(true); setErr("");
-    try { await api.patch(`/categories/${c.id}`, { archived: true }); onClose(); onDone(); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); }
+    try { await api.del(`/masters/categories/${c.id}`); onClose(); onDone(); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); }
   }
-  const blocked = !!c && (c.products > 0 || cats.some((k) => k.parentId === c.id));
+  const blocked = !!c && cats.some((k) => k.parentId === c.id);
   return (
     <SheetFrame visible={!!cat} title={isNew ? "New category" : `Edit ${c?.name ?? ""}`} onClose={onClose}>
       <Field label="Category name" value={name} onChangeText={setName} autoCapitalize="words" maxLength={60} />
@@ -161,7 +163,7 @@ function CatSheet({ cat, cats, taxes, onClose, onDone }: { cat: CategoryRow | "n
       <Note>New products in this category start with these. Existing products are not changed.</Note>
       {err ? <Note bad>{err}</Note> : null}
       <Button label={isNew ? "Create category" : "Save"} onPress={() => void save()} busy={busy} />
-      {c ? <><Button kind="ghost" label="Show its products" onPress={() => { onClose(); go(`/catalog?cat=${c.id}`); }} /><Button kind="danger" label="Remove category" onPress={() => void remove()} disabled={blocked} />{blocked ? <Note>Move its products and sub-categories elsewhere first.</Note> : null}</> : null}
+      {c ? <><Button kind="ghost" label="Show its products" onPress={() => { onClose(); go(`/catalog?cat=${c.id}`); }} /><Button kind="danger" label="Delete category" onPress={() => void remove()} disabled={blocked} /><Note>{blocked ? "Delete the categories inside it first." : toArchive("Its products stay.")}</Note></> : null}
     </SheetFrame>
   );
 }

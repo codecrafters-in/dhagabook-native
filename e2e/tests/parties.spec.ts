@@ -47,11 +47,11 @@ test("customers list: KPIs, design columns, filters sent to the API, search afte
   await clean(page);
 });
 
-test("vendors and transporters show their own columns", async ({ page }) => {
+test("suppliers and transporters show their own columns", async ({ page }) => {
   await boot(page);
   await page.route("**/teams/t1/parties?*", (r) => r.fulfill({ json: { items: [row(1, { kinds: ["vendor"], owe: 112000 })], nextCursor: null } }));
   await page.goto("/app/vendors");
-  for (const h of ["Vendor", "Terms", "You owe"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
+  for (const h of ["Supplier", "Terms", "You owe"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await expect(page.getByText("Due this week")).toBeVisible();
   await page.goto("/app/transporters");
   for (const h of ["Transporter", "Usually delivers to", "E-way bills this month"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
@@ -100,7 +100,7 @@ test("add party form, with every section open, passes axe and does not overflow"
   await clean(page);
 });
 
-test("add vendor form also asks for the bank account", async ({ page }) => {
+test("add supplier form also asks for the bank account", async ({ page }) => {
   await boot(page);
   await page.route("**/teams/t1/parties?*", (r) => r.fulfill({ json: { items: [], nextCursor: null } }));
   await page.goto("/app/parties/new?kind=vendor");
@@ -124,7 +124,7 @@ test("party detail shows KPIs, details and the ledger tab", async ({ page }) => 
   await expect(ledger.getByRole("cell", { name: "Receipt RCT-0188" })).toBeVisible();
   await expect(page.getByTestId("closing")).toHaveText("₹1,84,500");
   await shot(page, "PartyDetail");
-  for (const t of ["Ledger", "Invoices", "Payments", "Items bought"]) await expect(page.getByRole("tab", { name: t })).toBeVisible();
+  for (const t of ["Ledger", "Bills", "Payments", "Items bought"]) await expect(page.getByRole("tab", { name: t })).toBeVisible();
   await clean(page);
   await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click(); // the tabs that do not fit sit in the More list
   await expect(page.getByRole("menuitemradio", { name: "Notes" })).toBeVisible();

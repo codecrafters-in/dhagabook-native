@@ -4,7 +4,7 @@ export type Linked = SalesDoc["related"][number];
 type Doc = Pick<SalesDoc, "id" | "kind" | "book" | "number" | "status" | "total" | "parentId" | "related">;
 
 const PATH: Record<string, string> = { quotation: "/invoice", order: "/invoice", invoice: "/invoice", bill: "/purchase", credit_note: "/credit-notes", debit_note: "/purchase/debit-notes" };
-const NAME: Record<string, string> = { quotation: "Quote", order: "Sales order", invoice: "Invoice", bill: "Vendor bill", credit_note: "Credit note", debit_note: "Debit note" };
+const NAME: Record<string, string> = { quotation: "Estimate", order: "Sales order", invoice: "Bill", bill: "Purchase bill", credit_note: "Sale return", debit_note: "Purchase return" };
 const STEP = ["quotation", "order", "invoice", "credit_note", "bill", "debit_note"];
 
 export const docHref = (d: Pick<Linked, "id" | "kind">): string => `${PATH[d.kind] ?? "/invoice"}/${d.id}`;

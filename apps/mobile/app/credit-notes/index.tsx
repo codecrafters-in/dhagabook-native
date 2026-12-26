@@ -20,11 +20,11 @@ export default function CreditNotes() {
   const dq = useDebounced(q);
   const list = usePages((page) => api.get<SalesDocPage>("/sales/docs", { kind: "credit_note", q: dq, status: st === "all" ? undefined : st, page, limit: PAGE, sort }), [dq, st, sort]);
   return (
-    <ListScreen title="Credit notes" add={{ label: "New credit note", href: "/credit-notes/new" }} load={list} pages={list.pages} noun={["credit note", "credit notes"]}
-      search={{ value: q, onChange: setQ, placeholder: "Search credit note or customer" }}
+    <ListScreen title="Sale returns" add={{ label: "New sale return", href: "/credit-notes/new" }} load={list} pages={list.pages} noun={["sale return", "sale returns"]}
+      search={{ value: q, onChange: setQ, placeholder: "Search sale return or customer" }}
       chips={{ value: st, onChange: setSt, items: [{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "cancelled", label: "Cancelled" }] }}
       sort={{ value: sort, onChange: setSort, items: SORTS }}
-      empty={{ narrowed: !!dq || st !== "all", title: "No credit notes yet", hint: "Make one when goods come back." }}>
+      empty={{ narrowed: !!dq || st !== "all", title: "No sale returns yet", hint: "Make one when goods come back." }}>
       {list.data?.items.map((d) => (
         <DocRow key={d.id} number={d.number} party={d.partyName} amount={rupees(d.total)} badge={d.status === "cancelled" ? "Cancelled" : undefined}
           sub={[shortDate(d.date), d.against ? `against ${d.against}` : "", d.note].filter(Boolean).join(" · ")} onPress={() => go(`/credit-notes/${d.id}`)} />

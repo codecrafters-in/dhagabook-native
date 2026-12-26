@@ -11,7 +11,7 @@ const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700"], 
 
 export const metadata: Metadata = {
   title: { default: "Dhagabook", template: "%s - Dhagabook" },
-  description: "Billing, stock and accounts for textile traders: invoices in metres, GST, agents and e-way bills.",
+  description: "Billing, stock and accounts for textile traders: bills in metres, GST, agents and e-way bills.",
   applicationName: "Dhagabook",
 };
 export const viewport: Viewport = { themeColor: "#16302A", width: "device-width", initialScale: 1 };

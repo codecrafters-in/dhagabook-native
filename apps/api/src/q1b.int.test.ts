@@ -27,8 +27,8 @@ describe("weekly off and half days", () => {
   });
 });
 
-describe("payments list links the invoices it settled", () => {
-  it("returns againstDocs with the invoice id", async () => {
+describe("payments list links the bills it settled", () => {
+  it("returns againstDocs with the bill id", async () => {
     const sizes = (await call("GET", "/masters/sizes")).body as { id: string }[];
     const godown = (await call("GET", "/masters/godowns")).body[0].id;
     const v = (await call("POST", "/products", { designNo: "Q-1", name: "Q item", sizeIds: [sizes[0]!.id] })).body.variants[0].id as string;

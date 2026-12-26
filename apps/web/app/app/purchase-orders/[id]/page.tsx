@@ -1,4 +1,5 @@
 "use client";
+import { toArchive } from "../../../lib/archive-words";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -94,12 +95,12 @@ export default function PurchaseOrderView() {
   ];
   return (
     <>
-      <PageHead title={po.number} sub={<>{po.partyName} · <StatusChip status={shownStatus} /></>} crumbs={[{ href: "/app/purchase-orders", label: "Purchase orders" }, { label: po.number }]} primary={po.status === "draft" || po.status === "sent" || po.status === "part_received" ? { label: "Send to vendor", icon: "chat", onClick: () => window.open(whatsappLink(vendorPhone, msg), "_blank", "noopener"), inline: true } : undefined}
+      <PageHead title={po.number} sub={<>{po.partyName} · <StatusChip status={shownStatus} /></>} crumbs={[{ href: "/app/purchase-orders", label: "Purchase orders" }, { label: po.number }]} primary={po.status === "draft" || po.status === "sent" || po.status === "part_received" ? { label: "Send to supplier", icon: "chat", onClick: () => window.open(whatsappLink(vendorPhone, msg), "_blank", "noopener"), inline: true } : undefined}
         more={[
           { label: "Edit", icon: "edit", href: `/app/purchase-orders/${po.id}/edit`, keep: true, hidden: !(canEdit && (po.status === "draft" || po.status === "sent")) },
           { label: "Print", icon: "print", href: `/app/purchase-orders/${po.id}/print?auto=1`, keep: true },
           { label: "Download PDF", icon: "download", keep: true, onClick: () => void paperToPdf([...document.querySelectorAll<HTMLElement>(".sl-inv")]).then((b) => downloadBlob(b, `${po.number.replace(/[^\w.-]+/g, "-")}.pdf`), () => setError("Could not make the PDF. Try Print, then Save as PDF.")) },
-          { label: "Email vendor", icon: "share", href: `mailto:${vendor?.email ?? ""}?subject=${encodeURIComponent(`Purchase order ${po.number}`)}&body=${encodeURIComponent(msg)}`, hidden: po.status === "cancelled" || !vendor?.email },
+          { label: "Email supplier", icon: "share", href: `mailto:${vendor?.email ?? ""}?subject=${encodeURIComponent(`Purchase order ${po.number}`)}&body=${encodeURIComponent(msg)}`, hidden: po.status === "cancelled" || !vendor?.email },
           { label: "Copy message", icon: "chat", onClick: () => void navigator.clipboard.writeText(msg).then(() => setNotice("Message copied. Paste it in WhatsApp, SMS or email."), () => setError("Could not copy. Select the text and copy it yourself.")), hidden: po.status === "cancelled" },
           { label: "Duplicate order", icon: "receipt", href: `/app/purchase-orders/new?copy=${po.id}`, hidden: !canCreate },
         ]} />
@@ -124,8 +125,8 @@ export default function PurchaseOrderView() {
               })}
             </Tbl>
           </div>
-          {canCreate && due && <label className="chk" style={{ marginTop: 14 }}><input type="checkbox" checked={makeBill} onChange={() => setMakeBill(!makeBill)} />The vendor bill has arrived: make the bill now from what was counted</label>}
-          {canCreate && due && makeBill && <div style={{ maxWidth: 320, marginTop: 8 }}><Input label="Vendor bill number (optional)" maxLength={60} value={billNo} onChange={(e) => setBillNo(e.target.value)} /></div>}
+          {canCreate && due && <label className="chk" style={{ marginTop: 14 }}><input type="checkbox" checked={makeBill} onChange={() => setMakeBill(!makeBill)} />The purchase bill has arrived: make the bill now from what was counted</label>}
+          {canCreate && due && makeBill && <div style={{ maxWidth: 320, marginTop: 8 }}><Input label="Supplier bill number (optional)" maxLength={60} value={billNo} onChange={(e) => setBillNo(e.target.value)} /></div>}
           <div style={{ margin: "16px 0 0", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
             <span className="muted" style={{ marginInlineEnd: "auto" }}>{receiving.reduce((a, l) => a + l.qty, 0).toLocaleString("en-IN")} counted in</span>
             <Btn kind="secondary" onClick={() => setMode("")}>Close</Btn>
@@ -152,7 +153,7 @@ export default function PurchaseOrderView() {
               {canEdit && open_ && due && <Btn onClick={() => open("receive")}>Receive goods</Btn>}
               {bills.filter((b) => b.outstanding > 0).map((b) => s.can("payments", "create") && <Btn key={`p${b.id}`} onClick={() => setPay(b)}>Pay {b.number} {rupee(b.outstanding)}</Btn>)}
               {bills.map((b) => <LinkBtn key={b.id} kind="secondary" href={`/app/vendor-bills/${b.id}`}>Open bill {b.number}, {rupee(b.total)}{b.outstanding > 0 ? `, ${rupee(b.outstanding)} due` : ", paid"}</LinkBtn>)}
-              {s.can("purchase", "delete") && po.status === "draft" && <Btn kind="danger" busy={busy} onClick={() => { if (window.confirm("Delete this draft? It was never sent, so nothing is kept.")) { setBusy(true); setError(undefined); purchaseOrders.removeDraft(s.team.id, po.id).then(() => router.push("/app/purchase-orders"), (e) => { fail(e); setBusy(false); }); } }}>Delete draft</Btn>}
+              {s.can("purchase", "delete") && po.status === "draft" && <Btn kind="danger" busy={busy} onClick={() => { if (window.confirm(`Delete this draft? ${toArchive()}`)) { setBusy(true); setError(undefined); purchaseOrders.removeDraft(s.team.id, po.id).then(() => router.push("/app/purchase-orders"), (e) => { fail(e); setBusy(false); }); } }}>Delete draft</Btn>}
               {s.can("purchase", "delete") && (po.status === "sent") && <Btn kind="danger" onClick={() => open("cancel")}>Cancel order</Btn>}
             </div>
           </Card>

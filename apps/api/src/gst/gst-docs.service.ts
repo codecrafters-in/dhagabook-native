@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { GST_STATES, ewayMaxDays, normVehicleNo, type EWayEvent, type EInvoiceList, type EInvoiceRow, type EWayAddr, type ShipTo, type EWayBillDetail, type EWayBillList, type EWayBillRow, type EWayParty, type EWayPartA } from "@dhagabook/shared";
+import { ArchiveService } from "../archive/archive.service";
 import { Db } from "../db/db.service";
 import { insertRow, updateRow } from "../common/rows";
 import { ewayChecks, ewayPartA, type EwayIn } from "./eway-core";
@@ -15,7 +16,7 @@ const PENDING = "Only a pending e-way bill can be changed.";
 /** e-Invoice records (no GSP provider is connected, so nothing is sent and no IRN is made up) and e-Way bill Part A: prepared here, made on the portal by the user. */
 @Injectable()
 export class GstDocsService {
-  constructor(private readonly db: Db) {}
+  constructor(private readonly db: Db, private readonly archive: ArchiveService) {}
 
   async einvoices(month: string): Promise<EInvoiceList> {
     // 'queued' and 'failed' rows from the old request flow count as "ready": nothing was ever sent.
@@ -100,9 +101,10 @@ export class GstDocsService {
     await updateRow(this.db, "eway_bills", id, row);
   }
   async deleteEway(id: string) {
-    const r = await this.db.one<{ status: string }>("SELECT status FROM eway_bills WHERE id = $1", [id]);
+    const r = await this.db.one<{ status: string; number: string; party: string }>("SELECT w.status, coalesce(d.number, '') AS number, coalesce(p.name, '') AS party FROM eway_bills w LEFT JOIN sales_docs d ON d.id = w.doc_id LEFT JOIN parties p ON p.id = d.party_id WHERE w.id = $1", [id]);
     if (!r) throw new NotFoundException();
     if (r.status !== "draft") throw new BadRequestException("A generated e-way bill cannot be deleted. Cancel it instead.");
+    await this.archive.keep("eway", "eway_bills", id, "sales", `E-way bill of ${r.number || "a bill"}`, r.party);
     await this.db.q("DELETE FROM eway_bills WHERE id = $1", [id]);
   }
   /** Odoo action_cancel_ewaybill: only a generated bill, with a reason. Cancelled on the portal by the user; here it is only recorded. */

@@ -6,7 +6,7 @@ const doc = (o: Partial<SalesDocItem>) => ({ id: "d1", number: "FT/1", partyName
 const base = { overdue: [], bills: [], lowCount: 0, einv: [] };
 
 describe("alertsFrom", () => {
-  it("builds one alert per overdue invoice", () => {
+  it("builds one alert per overdue bill", () => {
     const a = alertsFrom({ ...base, overdue: [doc({})] }, "2026-12-13");
     expect(a).toHaveLength(1);
     expect(a[0]).toMatchObject({ id: "overdue:d1", href: "/invoice/d1" });

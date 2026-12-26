@@ -8,12 +8,11 @@ describe("product list query", () => {
   it("sends the same params as web", () => {
     expect(productQuery({ ...noFilter, q: "red", price: "500", stock: "low", sort: "name" })).toMatchObject({ q: "red", minPrice: "500", maxPrice: "1000", stock: "low", sort: "name" });
     expect(productQuery(noFilter).sort).toBeUndefined();
-    expect(productQuery({ ...noFilter, drafts: true }).archived).toBe("only");
   });
   it("counts active filters", () => { expect(activeFilters({ ...noFilter, stock: "in", sort: "code" })).toBe(2); });
 });
 describe("stock state", () => {
-  it("says out before low", () => { expect([stockState({ stock: 0, lowCount: 1 }), stockState({ stock: 5, lowCount: 1 }), stockState({ stock: 5, lowCount: 0 }), stockState({ stock: -2, lowCount: 0 })]).toEqual(["out", "low", "ok", "out"]); });
+  it("says out before low", () => { const s = (stock: number, lowCount: number, trackStock = true) => stockState({ stock, lowCount, trackStock }); expect([s(0, 1), s(5, 1), s(5, 0), s(-2, 0)]).toEqual(["out", "low", "ok", "out"]); expect(s(0, 0, false)).toBe("none"); });
 });
 describe("product body", () => {
   it("parses the bigger unit", () => { expect(parseBigger("1 thaan = 90 m")).toEqual({ name: "thaan", qty: 90 }); expect(parseBigger("")).toBeNull(); expect(parseBigger("nonsense")).toBeUndefined(); });

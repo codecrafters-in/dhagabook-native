@@ -92,7 +92,7 @@ test("expenses list with cards and add expense", async ({ page }) => {
 test("day book lists the day's entries with totals", async ({ page }, info) => {
   await boot(page);
   await page.route("**/teams/t1/reports/day-book*", (r) => r.fulfill({ json: { rows: [
-    { time: "10:42", date: "2026-12-07", kind: "invoice", type: "Sale", ref: "INV-0449", party: "Walk-in customer", inAmt: 3250, outAmt: 0, book: "gst", docId: "x" },
+    { time: "10:42", date: "2026-12-07", kind: "invoice", type: "Sale", ref: "INV-0449", party: "Cash sale", inAmt: 3250, outAmt: 0, book: "gst", docId: "x" },
     { time: "14:05", date: "2026-12-07", kind: "bill", type: "Purchase", ref: "BL-0188", party: "Navkar Mills", inAmt: 0, outAmt: 112000, book: "gst", docId: "y" }], totalIn: 3250, totalOut: 112000 } }));
   await page.goto("/app/day-book");
   if (info.project.name === "phone") { // on a phone each entry is a line with its signed amount, not a table row

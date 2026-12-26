@@ -6,7 +6,7 @@ export class PricelistsService {
   constructor(private readonly db: Db) {}
 
   list(includeArchived = false) {
-    return this.db.q(`SELECT id, name, price_code AS "priceCode", archived, (SELECT count(*)::int FROM pricelist_items i WHERE i.pricelist_id = pricelists.id) AS "itemCount" FROM pricelists ${includeArchived ? "" : "WHERE NOT archived"} ORDER BY lower(name)`);
+    return this.db.q(`SELECT id, name, price_code AS "priceCode", archived, (SELECT count(*)::int FROM pricelist_items i WHERE i.pricelist_id = pricelists.id) AS "itemCount" FROM pricelists WHERE ${includeArchived ? "purged_at IS NULL" : "NOT archived"} ORDER BY lower(name)`);
   }
 
   async create(teamId: string, b: { name: string; priceCode?: string }) {
@@ -22,10 +22,8 @@ export class PricelistsService {
     } catch (e) { if ((e as { code?: string }).code === "23505") throw new ConflictException("A price list with that name exists"); throw e; }
   }
 
-  async remove(id: string) {
-    try { if (!(await this.db.one("DELETE FROM pricelists WHERE id = $1 RETURNING id", [id]))) throw new NotFoundException("Price list not found"); }
-    catch (e) { if ((e as { code?: string }).code === "23503") throw new ConflictException("This price list is in use. Archive it instead."); throw e; }
-  }
+  /** Delete = move to the Archive: its customers pay the usual price until it is restored. */
+  async remove(id: string) { await this.update(id, { archived: true }); }
 
   async items(id: string) {
     if (!(await this.db.one("SELECT 1 FROM pricelists WHERE id = $1", [id]))) throw new NotFoundException("Price list not found");

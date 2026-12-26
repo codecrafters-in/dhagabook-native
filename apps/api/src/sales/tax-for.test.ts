@@ -17,7 +17,7 @@ describe("taxFor: one rule for place of supply and tax head", () => {
   it("a place typed on the document wins over the customer's state", () => {
     expect(taxFor({ companyGstin: SURAT, partyState: "24", partyGstin: "", stored: "27" })).toMatchObject({ place: "27", intra: false });
   });
-  it("a credit note takes the place of the invoice it reverses, never the customer's current state", () => {
+  it("a sale return takes the place of the bill it reverses, never the customer's current state", () => {
     expect(taxFor({ companyGstin: SURAT, partyState: "24", partyGstin: "", parentPlace: "27" })).toMatchObject({ place: "27", intra: false });
     expect(taxFor({ companyGstin: SURAT, partyState: "24", partyGstin: "", parentPlace: null, parentInter: true })).toMatchObject({ intra: false });
   });
@@ -38,22 +38,22 @@ describe("GSTR-1 helpers", () => {
     expect(isB2cl({ ...unreg, total: 472_000, gstin: PUNE }, "24")).toBe(false);
     expect(isB2cl({ ...unreg, total: 472_000, kind: "credit_note" }, "24")).toBe(false);
   });
-  it("documents issued: first and last come from the NUMBER, not the date, for 70 invoices with two back-dated", () => {
+  it("documents issued: first and last come from the NUMBER, not the date, for 70 bills with two back-dated", () => {
     // listed in date order: the back-dated 0065 and the future-dated 0066 sit at the ends
     const nums = Array.from({ length: 76 }, (_, i) => i + 1).filter((n) => n !== 65 && n !== 66);
     const docs = [65, ...nums.slice(0, 68), 66].map((n) => ({ number: `FT/26-27/${String(n).padStart(4, "0")}`, status: n % 5 === 0 ? "cancelled" : "confirmed" }));
     expect(docs).toHaveLength(70);
-    const [row, ...rest] = issuedRows("Invoices for outward supply", docs);
+    const [row, ...rest] = issuedRows("Bills for outward supply", docs);
     expect(rest).toHaveLength(0);
     expect(row).toMatchObject({ from: "FT/26-27/0001", to: "FT/26-27/0070", total: 70 });
   });
   it("one row per series when the year changes", () => {
-    const rows = issuedRows("Invoices", [{ number: "FT/26-27/0009", status: "confirmed" }, { number: "FT/25-26/0200", status: "cancelled" }, { number: "FT/26-27/0010", status: "confirmed" }]);
+    const rows = issuedRows("Bills", [{ number: "FT/26-27/0009", status: "confirmed" }, { number: "FT/25-26/0200", status: "cancelled" }, { number: "FT/26-27/0010", status: "confirmed" }]);
     expect(rows.map((r) => [r.from, r.to, r.total, r.cancelled])).toEqual([["FT/25-26/0200", "FT/25-26/0200", 1, 1], ["FT/26-27/0009", "FT/26-27/0010", 2, 0]]);
   });
 });
 
-describe("invoice number year follows the invoice date", () => {
+describe("bill number year follows the bill date", () => {
   const num = (d: string) => formatNumber("FT/{FY}/{####}", 1, financialYear(new Date(`${d}T00:00:00Z`), 4));
   it("1 Apr 2027 is FY 27-28 and 31 Mar 2026 is FY 25-26", () => {
     expect(num("2027-04-01")).toBe("FT/27-28/0001");

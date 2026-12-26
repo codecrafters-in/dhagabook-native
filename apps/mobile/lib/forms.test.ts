@@ -38,7 +38,7 @@ describe("forms helpers", () => {
 
 describe("docChip", () => {
   const d = { status: "draft", outstanding: 0, validTill: "2026-12-20" };
-  it("quote is Open until validity passes", () => {
+  it("estimate is Open until validity passes", () => {
     expect(docChip({ ...d, kind: "quotation" }, "2026-12-13").label).toBe("Open");
     expect(docChip({ ...d, kind: "quotation" }, "2026-12-21").label).toBe("Expired");
     expect(docChip({ ...d, kind: "quotation", status: "converted" }, "2026-12-21").label).toBe("Won");
@@ -48,7 +48,7 @@ describe("docChip", () => {
     expect(docChip({ kind: "order", status: "confirmed", outstanding: 0, fulfil: "delivered" }, "2026-12-13").tone).toBe("good");
   });
   it("cancelled wins", () => expect(docChip({ kind: "invoice", status: "cancelled", outstanding: 0 }, "2026-12-13").label).toBe("Cancelled"));
-  it("invoice is Unpaid or Paid", () => {
+  it("bill is Unpaid or Paid", () => {
     expect(docChip({ kind: "invoice", status: "confirmed", outstanding: 10 }, "2026-12-13").label).toBe("Unpaid");
     expect(docChip({ kind: "invoice", status: "confirmed", outstanding: 0 }, "2026-12-13").label).toBe("Paid");
   });

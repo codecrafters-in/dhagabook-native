@@ -86,7 +86,7 @@ export function BankDetailsSheet({ visible, account, onClose, onDone }: { visibl
       <Field label="Account number" value={f.accountNo} onChangeText={(v) => setF({ ...f, accountNo: v.replace(/\D/g, "") })} keyboardType="number-pad" />
       <Field label="IFSC" value={f.ifsc} onChangeText={(v) => setF({ ...f, ifsc: v.toUpperCase() })} autoCapitalize="characters" maxLength={11} />
       <Field label="UPI id" value={f.upiId} onChangeText={(v) => setF({ ...f, upiId: v })} />
-      {account?.kind === "bank" ? <Chips value={f.isDefaultBank ? "y" : "n"} onChange={(v) => setF({ ...f, isDefaultBank: v === "y" })} items={[{ value: "y", label: "Print on invoices" }, { value: "n", label: "Do not print" }]} /> : null}
+      {account?.kind === "bank" ? <Chips value={f.isDefaultBank ? "y" : "n"} onChange={(v) => setF({ ...f, isDefaultBank: v === "y" })} items={[{ value: "y", label: "Print on bills" }, { value: "n", label: "Do not print" }]} /> : null}
       {error ? <Note bad>{error}</Note> : null}
       <Button label="Save" onPress={() => void save()} busy={busy} />
     </SheetFrame>

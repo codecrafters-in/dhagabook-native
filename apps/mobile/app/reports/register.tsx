@@ -8,7 +8,7 @@ import { useLoad } from "../../lib/hooks";
 import { CsvButton, Stats, useReportFilter } from "../../lib/report-ui";
 import { Async, Button, Empty, Row, Screen } from "../../lib/ui";
 
-const KIND: Record<string, string> = { invoice: "Invoice", credit_note: "Credit note", bill: "Bill", debit_note: "Debit note" };
+const KIND: Record<string, string> = { invoice: "Bill", credit_note: "Sale return", bill: "Bill", debit_note: "Purchase return" };
 const place = (c: string) => (c ? (GST_STATES[c.slice(0, 2)] ?? c) : "");
 
 /** Invoice by invoice, or vendor bill by bill, with the GST split. `?side=purchase` for vendor bills. */
@@ -27,7 +27,7 @@ export default function RegisterReport() {
             {r.rows.slice(0, show).map((d, i) => <Row key={d.id} first={i === 0} href={d.kind === "credit_note" ? `/credit-notes/${d.id}` : d.kind === "debit_note" ? "/purchase/debit-notes" : d.kind === "bill" ? `/purchase/${d.id}` : `/invoice/${d.id}`}
               title={d.party} sub={`${d.kind.endsWith("note") ? `${KIND[d.kind]} ` : ""}${d.number} · ${shortDate(d.date)}${d.gstin ? `\n${d.gstin}` : ""}`} right={rupees(d.total)} rightSub={`GST ${rupees(d.cgst + d.sgst + d.igst)}`} />)}
             {r.rows.length > show ? <Button kind="ghost" label={`Show more (${r.rows.length - show} left)`} onPress={() => setShow(show + 100)} /> : null}
-            <CsvButton name={`${side}-register-${r.from}-to-${r.to}.csv`} rows={() => [["Type", "Number", "Date", side === "sales" ? "Customer" : "Vendor", "GSTIN", "Place of supply", ...(side === "purchase" ? ["Vendor bill no"] : []), "Taxable value", "CGST", "SGST", "IGST", "Total"],
+            <CsvButton name={`${side}-register-${r.from}-to-${r.to}.csv`} rows={() => [["Type", "Number", "Date", side === "sales" ? "Customer" : "Supplier", "GSTIN", "Place of supply", ...(side === "purchase" ? ["Supplier bill no"] : []), "Taxable value", "CGST", "SGST", "IGST", "Total"],
               ...r.rows.map((d) => [KIND[d.kind], d.number, d.date, d.party, d.gstin, place(d.place), ...(side === "purchase" ? [d.vendorBillNo] : []), d.taxable, d.cgst, d.sgst, d.igst, d.total]), ["", "", "", "Total", "", "", ...(side === "purchase" ? [""] : []), x.taxable, x.cgst, x.sgst, x.igst, x.total]]} />
           </>
         );

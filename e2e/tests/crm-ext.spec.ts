@@ -3,7 +3,7 @@ import { boot, clean } from "./ext-helpers";
 
 test("leads and follow-ups", async ({ page }) => {
   await boot(page);
-  await page.route("**/teams/t1/leads", (r) => r.fulfill({ json: [{ id: "L1", name: "Fashion Hub", phone: "9876500000", source: "Walk-in", interest: "Poplin 2,000 m", stage: "new", ownerName: "Ravi", note: "", createdAt: "2026-12-01" }] }));
+  await page.route("**/teams/t1/leads", (r) => r.fulfill({ json: [{ id: "L1", name: "Fashion Hub", phone: "9876500000", source: "Cash sale", interest: "Poplin 2,000 m", stage: "new", ownerName: "Ravi", note: "", createdAt: "2026-12-01" }] }));
   await page.goto("/app/leads");
   await expect(page).toHaveURL(/\/app\/followups\?tab=enquiries$/); // leads live in Follow-ups, under Enquiries
   await expect(page.getByRole("tab", { name: "Enquiries" })).toHaveAttribute("aria-selected", "true");

@@ -11,7 +11,7 @@ import { RuleBuilder, type DraftRule } from "../../agents/_c/rule-builder";
 
 import { AddressFields, ContactFields, fromPlace, isBlank, placesProblem, placeText, syncPlaces, type PlaceRow } from "./place-fields";
 
-const LABEL: Record<PartyKind, string> = { customer: "Customer", vendor: "Vendor", agent: "Agent", transporter: "Transporter" };
+const LABEL: Record<PartyKind, string> = { customer: "Customer", vendor: "Supplier", agent: "Agent", transporter: "Transporter" };
 const TERMS = [0, 7, 10, 15, 30, 45, 60, 90];
 const num = (v: string) => Number(v.replace(/[^\d.]/g, "")) || 0;
 
@@ -145,12 +145,12 @@ export function PartyForm({ id, firstKind }: { id?: string; firstKind?: PartyKin
               <Input label="Credit limit" inputMode="numeric" value={f.creditLimit} onChange={set("creditLimit")} placeholder="₹5,00,000" />
               <Sel label="Price list" value={f.pricelistId} onChange={set("pricelistId")}><option value="">None</option>{lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Sel>
               <Sel label="Agent" value={f.agentId} onChange={set("agentId")}><option value="">Direct</option>{agents.filter((a) => a.id !== id).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
-              <Sel label="Usual godown" value={f.godownId} onChange={set("godownId")} hint="Chosen for new invoices"><option value="">None</option>{gdns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
-              <Sel label="Usual transporter" value={f.transporterId} onChange={set("transporterId")} hint="Filled in on new invoices"><option value="">None</option>{trans.filter((a) => a.id !== id).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
+              <Sel label="Usual godown" value={f.godownId} onChange={set("godownId")} hint="Chosen for new bills"><option value="">None</option>{gdns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
+              <Sel label="Usual transporter" value={f.transporterId} onChange={set("transporterId")} hint="Filled in on new bills"><option value="">None</option>{trans.filter((a) => a.id !== id).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Sel>
             </>}
             {isAgent && <><Input label="Commission rate (%)" inputMode="decimal" value={f.commissionRate} onChange={set("commissionRate")} /><p className="sub" style={{ margin: 0 }}>Commission is earned as the customer pays, on the amount before GST.</p></>}
           </Card>
-          {(kinds.includes("vendor") || kinds.includes("agent")) && <Card title="Bank (for vendors and agents)">
+          {(kinds.includes("vendor") || kinds.includes("agent")) && <Card title="Bank (for suppliers and agents)">
             <Input label="Account name" value={f.bankAccountName} onChange={set("bankAccountName")} maxLength={80} />
             <Input label="Account number" value={f.bankAccountNo} onChange={set("bankAccountNo")} maxLength={30} inputMode="numeric" />
             <Input label="IFSC" value={f.bankIfsc} onChange={set("bankIfsc")} maxLength={11} />

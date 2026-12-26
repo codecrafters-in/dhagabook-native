@@ -1,4 +1,5 @@
 "use client";
+import { partyWord } from "@dhagabook/shared";
 import { useEffect, useId, useRef, useState } from "react";
 import type { PartyListItem } from "@dhagabook/shared";
 import { parties } from "../lib/api";
@@ -50,7 +51,7 @@ export function PartyPicker({ label, kind, value, hint, onPick, disabled }: { la
       {open && (list.length > 0 || canAdd) && (
         <ul id={`${id}-list`} className="res" role="listbox" aria-label={`${label} results`}>
           {list.map((p, n) => <li key={p.id} role="option" aria-selected={n === i} onMouseDown={(e) => { e.preventDefault(); choose(p); }}><span>{p.name}</span><small>{p.phone || p.city}</small></li>)}
-          {canAdd && <li role="option" aria-selected={false} className="res-add" onMouseDown={(e) => { e.preventDefault(); setAdding(typed); setOpen(false); }}><span>{typed ? `+ Add “${typed}” as a new ${who}` : `+ Add a new ${who}`}</span></li>}
+          {canAdd && <li role="option" aria-selected={false} className="res-add" onMouseDown={(e) => { e.preventDefault(); setAdding(typed); setOpen(false); }}><span>{typed ? `+ Add “${typed}” as a new ${partyWord(who!)}` : `+ Add a new ${partyWord(who!)}`}</span></li>}
         </ul>
       )}
       {adding !== null && who && <NewParty kind={who} typed={adding} onClose={() => setAdding(null)} onDone={(p) => { setAdding(null); choose(p); }} />}

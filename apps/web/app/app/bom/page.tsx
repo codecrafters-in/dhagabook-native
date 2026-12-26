@@ -1,4 +1,5 @@
 "use client";
+import { toArchive } from "../../lib/archive-words";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { BomRow } from "@dhagabook/shared";
@@ -50,9 +51,9 @@ export default function Bom() {
           ))}
         </Tbl>
       )}
-      {bulk && <ReasonDialog title={`Delete ${bulk.length} bill${bulk.length === 1 ? "" : "s"} of materials`} action="Delete" text="They are removed. One that a production order uses cannot be deleted: make it inactive instead." onClose={() => setBulk(null)}
+      {bulk && <ReasonDialog title={`Delete ${bulk.length} bill${bulk.length === 1 ? "" : "s"} of materials`} action="Delete" text={toArchive("", bulk.length > 1)} onClose={() => setBulk(null)}
         onConfirm={async (reason) => { const bad: string[] = []; for (const r of bulk) { try { await production.deleteBom(s.team.id, r.id, reason); } catch (e) { bad.push(`${r.name}: ${errMsg(e)}`); } } clear(); void reload(); if (bad.length) { setBulk(bulk.filter((r) => bad.some((x) => x.startsWith(`${r.name}:`)))); throw new Error(bad.join(" · ")); } setBulk(null); }} />}
-      {drop && <ReasonDialog title={`Delete ${drop.name}`} action="Delete" text="The bill of materials is removed. If a production plan uses it, make it inactive instead." onClose={() => setDrop(null)} onConfirm={async (reason) => { await production.deleteBom(s.team.id, drop.id, reason); setDrop(null); void reload(); }} />}
+      {drop && <ReasonDialog title={`Delete ${drop.name}`} action="Delete" text={toArchive()} onClose={() => setDrop(null)} onConfirm={async (reason) => { await production.deleteBom(s.team.id, drop.id, reason); setDrop(null); void reload(); }} />}
     </>
   );
 }

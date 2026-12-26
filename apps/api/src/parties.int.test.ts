@@ -46,7 +46,7 @@ describe("parties (S4-AT-01, S4-TC-01, S4-TC-02)", () => {
     expect((await post("/parties", { name: "Dup Name Co", kinds: ["customer"], phone: nextPhone(), force: true })).status).toBe(201);
   });
 
-  it("one party can be customer and vendor; an agent link must point at an agent; a price list can be attached", async () => {
+  it("one party can be customer and supplier; an agent link must point at an agent; a price list can be attached", async () => {
     const agent = (await post("/parties", { name: "Agent Amit", kinds: ["agent"], phone: nextPhone() })).body as PartyDetail;
     const plain = (await post("/parties", { name: "Not an agent", kinds: ["customer"], phone: nextPhone() })).body as PartyDetail;
     const pl = (await post("/pricelists", { name: "Retail" })).body as { id: string };
@@ -56,18 +56,17 @@ describe("parties (S4-AT-01, S4-TC-01, S4-TC-02)", () => {
     expect((await api.call("GET", `${T()}/parties?kind=vendor&limit=100`, { token: o.token })).body.items.map((p: { name: string }) => p.name)).toContain("Both Ways");
   });
 
-  it("a new vendor without stated terms gets 30 days; a customer stays Immediate; stated terms are kept", async () => {
-    expect(((await post("/parties", { name: "Terms Vendor", kinds: ["vendor"], phone: nextPhone() })).body as PartyDetail).creditDays).toBe(30);
-    expect(((await post("/parties", { name: "Terms Cash Vendor", kinds: ["vendor"], phone: nextPhone(), creditDays: 0 })).body as PartyDetail).creditDays).toBe(0);
+  it("a new supplier without stated terms gets 30 days; a customer stays Immediate; stated terms are kept", async () => {
+    expect(((await post("/parties", { name: "Terms Supplier", kinds: ["vendor"], phone: nextPhone() })).body as PartyDetail).creditDays).toBe(30);
+    expect(((await post("/parties", { name: "Terms Cash Supplier", kinds: ["vendor"], phone: nextPhone(), creditDays: 0 })).body as PartyDetail).creditDays).toBe(0);
     expect(((await post("/parties", { name: "Terms Customer", kinds: ["customer"], phone: nextPhone() })).body as PartyDetail).creditDays).toBe(0);
   });
 
-  it("edits, archives, hides archived from the list and the picker, and blocks deleting a party with balances", async () => {
+  it("edits, archives, hides archived from the list and the picker; delete is the same as archive, also with a balance", async () => {
     const p = (await post("/parties", { name: "Edit Me", kinds: ["customer"], phone: nextPhone() })).body as PartyDetail;
     expect((await api.call<PartyDetail>("PATCH", `${T()}/parties/${p.id}`, { token: o.token, body: { name: "Edited", creditDays: 30 } })).body).toMatchObject({ name: "Edited", creditDays: 30 });
     await post(`/parties/${p.id}/openings`, { type: "receivable", amount: 500, billDate: "2026-03-01" });
-    expect((await api.call("DELETE", `${T()}/parties/${p.id}`, { token: o.token })).status).toBe(409);
-    await api.call("PATCH", `${T()}/parties/${p.id}`, { token: o.token, body: { archived: true } });
+    expect((await api.call("DELETE", `${T()}/parties/${p.id}`, { token: o.token })).status).toBe(204);
     expect((await api.call<PartyPage>("GET", `${T()}/parties?q=Edited`, { token: o.token })).body.items).toHaveLength(0);
     expect((await api.call<PartyPage>("GET", `${T()}/parties/search?q=Edited`, { token: o.token })).body).toEqual([]);
     expect((await api.call<PartyPage>("GET", `${T()}/parties?q=Edited&archived=1`, { token: o.token })).body.items).toHaveLength(1);
@@ -130,7 +129,7 @@ describe("opening balances, ageing and import (S4-AT-03, S4-TC-03, S4-UAT-01)", 
   });
 
   it("adds and removes a dated opening bill; payables are kept apart from receivables; due date drives ageing", async () => {
-    const v = (await post("/parties", { name: "Vendor V", kinds: ["vendor"], phone: nextPhone() })).body as PartyDetail;
+    const v = (await post("/parties", { name: "Supplier V", kinds: ["vendor"], phone: nextPhone() })).body as PartyDetail;
     const r = await post(`/parties/${v.id}/openings`, { type: "payable", amount: 2500.5, billDate: "2026-10-01", dueDate: "2026-12-20", ref: "INV-77" });
     expect(r.body).toMatchObject({ payable: 2500.5, receivable: 0 });
     const age = (await api.call<AgeingRow[]>("GET", `${T()}/reports/ageing?type=payable&book=gst&asOf=2026-12-07`, { token: o.token })).body;
@@ -225,12 +224,12 @@ describe("pickers and the one outstanding figure (link-013, stock-004, people-01
   it("search with nothing typed lists the first parties of that kind, and not archived ones", async () => {
     const t = await api.newOwner("picker");
     for (const n of ["Zed Transport", "Alpha Transport"]) await post("/parties", { name: n, kinds: ["transporter"], phone: nextPhone() }, t);
-    await post("/parties", { name: "Some Vendor", kinds: ["vendor"], phone: nextPhone() }, t);
+    await post("/parties", { name: "Some Supplier", kinds: ["vendor"], phone: nextPhone() }, t);
     const gone = (await post("/parties", { name: "Old Transport", kinds: ["transporter"], phone: nextPhone() }, t)).body as PartyDetail;
     await api.call("PATCH", `${T(t)}/parties/${gone.id}`, { token: t.token, body: { archived: true } });
     const r = (await api.call<{ name: string }[]>("GET", `${T(t)}/parties/search?q=&kind=transporter`, { token: t.token })).body;
     expect(r.map((x) => x.name)).toEqual(["Alpha Transport", "Zed Transport"]);
-    expect((await api.call<{ name: string }[]>("GET", `${T(t)}/parties/search?kind=vendor`, { token: t.token })).body.map((x) => x.name)).toEqual(["Some Vendor"]);
+    expect((await api.call<{ name: string }[]>("GET", `${T(t)}/parties/search?kind=vendor`, { token: t.token })).body.map((x) => x.name)).toEqual(["Some Supplier"]);
     expect((await api.call<{ name: string }[]>("GET", `${T(t)}/parties/search?q=zed&kind=transporter`, { token: t.token })).body.map((x) => x.name)).toEqual(["Zed Transport"]);
   });
 
@@ -256,7 +255,7 @@ describe("pickers and the one outstanding figure (link-013, stock-004, people-01
 describe("party import messages, ledger links and last payment (P1)", () => {
   it("accepts several kinds separated by a space, and words every skipped row in plain English", async () => {
     const rows = [
-      { name: "Both Way Traders", kind: "customer vendor", phone: nextPhone() },
+      { name: "Both Way Traders", kind: "customer supplier", phone: nextPhone() },
       { name: "Short Phone", phone: "12345" },
       { kind: "customer" },
       { name: "Bad Opening", openingAmount: -5, openingDate: "2026-04-01" },

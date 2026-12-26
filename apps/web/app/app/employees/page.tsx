@@ -1,4 +1,5 @@
 "use client";
+import { toArchive } from "../../lib/archive-words";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { EmployeeRow } from "@dhagabook/shared";
@@ -60,7 +61,7 @@ export default function Employees() {
           ))}
         </Tbl>
       )}
-      {del && <ConfirmDelete title={`Delete ${del.name}?`} text="Their attendance and leave are removed too. If salary was ever paid to them they stay in your books: use Mark as left instead." onClose={() => setDel(null)} onConfirm={async () => { await hr.deleteEmployee(s.team.id, del.id); setDel(null); clear(); await reload(); }} />}
+      {del && <ConfirmDelete title={`Delete ${del.name}?`} text={toArchive("Their attendance and leave go with them. If salary was ever paid to them, use Mark as left instead.")} onClose={() => setDel(null)} onConfirm={async () => { await hr.deleteEmployee(s.team.id, del.id); setDel(null); clear(); await reload(); }} />}
       {leaving && <LeftDialog rows={leaving} onClose={() => setLeaving(null)} onDone={() => { setLeaving(null); clear(); void reload(); }} />}
     </>
   );

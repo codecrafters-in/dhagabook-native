@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import type { BomRow } from "@dhagabook/shared";
+import { toArchive } from "../../lib/archive-words";
 import { api } from "../../lib/client";
 import { friendlyError } from "../../lib/errors";
 import { useLoad } from "../../lib/hooks";
@@ -39,7 +40,7 @@ export default function BomDetail() {
           <Actions><Button label="Edit" onPress={() => go(`/bom/new?id=${b.id}`)} /><Button kind="ghost" label={b.active ? "Make inactive" : "Make active"} onPress={() => void toggle(b)} /></Actions>
           {b.active && b.outputVariantId ? <Button kind="ghost" label={b.makeBy === "jobwork" ? "Send for job work" : "Make this"} onPress={() => go(b.makeBy === "jobwork" ? `/jobwork/new?bom=${b.id}&variant=${b.outputVariantId}&label=${encodeURIComponent(b.name)}` : `/production/new?bomId=${b.id}&variantId=${b.outputVariantId}&item=${encodeURIComponent(b.name)}&qty=${b.outputQty}`)} /> : null}
           <ActionSheet visible={menu} title={b.name} onClose={() => setMenu(false)} actions={[{ label: "Edit", onPress: () => go(`/bom/new?id=${b.id}`) }, { label: b.active ? "Make inactive" : "Make active", onPress: () => void toggle(b) }, { label: "Delete", danger: true, onPress: () => setDrop(true) }]} />
-          <ConfirmSheet visible={drop} title={`Delete ${b.name}?`} message="The bill of materials is removed. If a production plan uses it, make it inactive instead." confirmLabel="Delete" reason={{ required: true }}
+          <ConfirmSheet visible={drop} title={`Delete ${b.name}?`} message={toArchive()} confirmLabel="Delete" reason={{ required: true }}
             onConfirm={async (reason) => { await api.del(`/boms/${b.id}?reason=${encodeURIComponent(reason)}`); router.replace("/bom"); }} onClose={() => setDrop(false)} />
         </>
       )}</Async>

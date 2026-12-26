@@ -38,14 +38,14 @@ export function BrandingSection() {
   return (
     <Async load={p.load}>{() => { const v = p.v!; const look = v.template === "modern" ? "modern" : "classic"; return (
       <>
-        <Intro>How your printed invoices, quotations, orders and challans look.</Intro>
+        <Intro>How your printed bills, estimates, orders and challans look.</Intro>
         <Card title="Logo">
           <View style={{ height: 110, borderRadius: 14, borderWidth: 1, borderColor: t.line, backgroundColor: t.bg, alignItems: "center", justifyContent: "center", gap: 6 }}>
             {v.logo ? <Image accessibilityLabel="Your logo" source={{ uri: v.logo }} style={{ width: "80%", height: 86 }} resizeMode="contain" /> : <><Ico n="image" size={26} color={t.muted} /><Txt size={13} tone={t.muted}>No logo yet</Txt></>}
           </View>
           {edit ? <Actions><Button kind="ghost" label={v.logo ? "Change logo" : "Choose logo"} onPress={() => void pick()} />{v.logo ? <Button kind="ghost" label="Remove" onPress={() => p.patch({ logo: null })} /> : null}</Actions> : null}
         </Card>
-        <Card title="Invoice look">
+        <Card title="Bill look">
           <View style={{ flexDirection: "row", gap: 10 }}>{([["classic", "Classic"], ["modern", "Modern"]] as const).map(([id, label]) => (
             <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: look === id }} disabled={!edit} onPress={() => p.patch({ template: id })} style={{ flex: 1, borderRadius: 14, borderWidth: look === id ? 2 : 1, borderColor: look === id ? t.primary : t.line, padding: 10, gap: 8 }}>
               <View style={{ height: 66, borderRadius: 8, borderWidth: 1, borderColor: t.line, overflow: "hidden", backgroundColor: t.surface }}>
@@ -55,11 +55,11 @@ export function BrandingSection() {
               <Txt size={14} weight={look === id ? "700" : "500"} tone={look === id ? t.primary : t.ink} style={{ textAlign: "center" }}>{label}</Txt>
             </Pressable>
           ))}</View>
-          <Toggle label="UPI QR on unpaid invoices" hint="Needs a UPI ID in Company details" value={v.showUpiQr} onChange={(showUpiQr) => edit && p.patch({ showUpiQr })} />
-          <Toggle label="Bank details" hint="Printed at the bottom of an invoice" value={v.showTerms} onChange={(showTerms) => edit && p.patch({ showTerms })} />
+          <Toggle label="UPI QR on unpaid bills" hint="Needs a UPI ID in Company details" value={v.showUpiQr} onChange={(showUpiQr) => edit && p.patch({ showUpiQr })} />
+          <Toggle label="Bank details" hint="Printed at the bottom of a bill" value={v.showTerms} onChange={(showTerms) => edit && p.patch({ showTerms })} />
         </Card>
         <Card title="Paper and footer">
-          <Select label="Invoice, quotation and order paper" value={paperOf(v.invoicePaper)} onChange={(x) => x && edit && p.patch({ invoicePaper: x })} options={PAPER_SIZES.map((x) => ({ value: x, label: PAPER[x] }))} />
+          <Select label="Bill, estimate and order paper" value={paperOf(v.invoicePaper)} onChange={(x) => x && edit && p.patch({ invoicePaper: x })} options={PAPER_SIZES.map((x) => ({ value: x, label: PAPER[x] }))} />
           <Select label="Challan paper" value={paperOf(v.challanPaper) === "A4" ? "A4" : "A5"} onChange={(x) => x && edit && p.patch({ challanPaper: x })} options={(["A4", "A5"] as const).map((x) => ({ value: x, label: PAPER[x] }))} />
           <Field label="Footer note" value={v.footerNote} onChangeText={(footerNote) => p.patch({ footerNote })} editable={edit} multiline maxLength={300} autoCapitalize="sentences" placeholder="Goods once sold are not taken back" style={{ minHeight: 80, paddingTop: 12, textAlignVertical: "top" }} />
         </Card>
@@ -104,12 +104,12 @@ async function everything<T>(path: string, q: Record<string, string> = {}): Prom
 }
 type Doc = { number: string; vendorBillNo: string; date: string; partyName: string; total: number; paid: number; outstanding: number; status: string };
 const COPIES: { id: string; label: string; make: () => Promise<(string | number | null)[][]> }[] = [
-  { id: "invoices", label: "Invoices", make: async () => [["Number", "Date", "Party", "Total", "Paid", "Outstanding", "Status"], ...(await everything<Doc>("/sales/docs", { kind: "invoice" })).map((r) => [r.number, r.date, r.partyName, r.total, r.paid, r.outstanding, r.status])] },
-  { id: "vendor-bills", label: "Vendor bills", make: async () => [["Number", "Vendor bill no", "Date", "Vendor", "Total", "Paid", "Outstanding", "Status"], ...(await everything<Doc>("/purchase/docs", { kind: "bill" })).map((r) => [r.number, r.vendorBillNo, r.date, r.partyName, r.total, r.paid, r.outstanding, r.status])] },
+  { id: "invoices", label: "Bills", make: async () => [["Number", "Date", "Party", "Total", "Paid", "Outstanding", "Status"], ...(await everything<Doc>("/sales/docs", { kind: "invoice" })).map((r) => [r.number, r.date, r.partyName, r.total, r.paid, r.outstanding, r.status])] },
+  { id: "vendor-bills", label: "Purchase bills", make: async () => [["Number", "Supplier bill no", "Date", "Supplier", "Total", "Paid", "Outstanding", "Status"], ...(await everything<Doc>("/purchase/docs", { kind: "bill" })).map((r) => [r.number, r.vendorBillNo, r.date, r.partyName, r.total, r.paid, r.outstanding, r.status])] },
   { id: "payments", label: "Receipts and payments", make: async () => [["Number", "Type", "Date", "Party", "Amount", "How", "Reference", "Status"], ...(await everything<{ number: string; kind: string; date: string; partyName: string; amount: number; mode: string; reference: string; status: string }>("/payments")).map((r) => [r.number, r.kind === "receipt" ? "Received" : "Paid", r.date, r.partyName, r.amount, r.mode, r.reference, r.status])] },
   { id: "expenses", label: "Expenses", make: async () => [["Date", "Type", "Paid to", "How", "Account", "Note", "Amount"], ...(await api.get<{ items: { date: string; category: string; paidTo: string; mode: string; accountName: string; note: string; amount: number }[] }>("/expenses-report")).items.map((r) => [r.date, r.category, r.paidTo, r.mode, r.accountName, r.note, r.amount])] },
   { id: "products", label: "Products", make: async () => [["Design no", "Name", "Category", "Retail (MRP)", "Sale price", "Stock", "Unit"], ...(await everything<{ designNo: string; name: string; categoryName: string | null; mrp: number; priceWholesale: number; stock: number; unitName: string | null }>("/products")).map((r) => [r.designNo, r.name, r.categoryName, r.mrp, r.priceWholesale, r.stock, r.unitName])] },
-  { id: "parties", label: "Parties", make: async () => [["Name", "Type", "Phone", "City", "GSTIN"], ...(await everything<{ name: string; kinds: string[]; phone: string; city: string; gstin: string }>("/parties")).map((r) => [r.name, r.kinds.join(" / "), r.phone, r.city, r.gstin])] },
+  { id: "parties", label: "Parties", make: async () => [["Name", "Type", "Phone", "City", "GSTIN"], ...(await everything<{ name: string; kinds: string[]; phone: string; city: string; gstin: string }>("/parties")).map((r) => [r.name, r.kinds.map((k) => (k === "vendor" ? "supplier" : k)).join(" / "), r.phone, r.city, r.gstin])] },
 ];
 
 /** A copy of the records on this phone, and the way to bring old data in. */
@@ -126,7 +126,7 @@ export function BackupSection() {
       <Told msg={msg} />
       <Card title="Bring in from Excel" sub="Opens the web app in your browser.">
         <Row first title="Products and stock" next onPress={() => openWeb("products/import")} />
-        <Row title="Customers, vendors and opening balances" next onPress={() => openWeb("parties/import")} />
+        <Row title="Customers, suppliers and opening balances" next onPress={() => openWeb("parties/import")} />
       </Card>
     </>
   );

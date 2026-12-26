@@ -2,6 +2,8 @@ import { z } from "zod";
 import { GSTIN_MESSAGES, gstinProblem, GST_STATES } from "./gstin";
 
 export const PARTY_KINDS = ["customer", "vendor", "agent", "transporter"] as const;
+/** What people read for a kind: a vendor is called a supplier everywhere on screen. */
+export const partyWord = (kind: string): string => (kind === "vendor" ? "supplier" : kind);
 export type PartyKind = (typeof PARTY_KINDS)[number];
 const uuid = z.string().uuid();
 const money = z.number().min(0).max(100_000_000_000);

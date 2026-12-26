@@ -57,7 +57,7 @@ export class SettingsController {
   @TenantResource() @Can("settings", "edit") @Put("company")
   putCompany(@Req() r: AuthedRequest, @Body() b: unknown) {
     const c = parse(CompanySchema, b);
-    if (!c.legalName) throw new BadRequestException("Enter the business name: it is printed on every invoice");
+    if (!c.legalName) throw new BadRequestException("Enter the business name: it is printed on every bill");
     return this.company.put(r.auth.teamId!, c);
   }
 

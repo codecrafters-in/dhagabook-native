@@ -1,4 +1,5 @@
 "use client";
+import { toArchive } from "../../../../lib/archive-words";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { type BundleInfo, type MasterItem, type SetInfo } from "@dhagabook/shared";
@@ -43,10 +44,10 @@ function SetView({ id }: { id: string }) {
     <>
       <PageHead title={set.name} sub={`Set · ${set.pieces.map((p) => `${p.name}${p.qty > 1 ? ` ×${p.qty}` : ""}`).join(" + ")}`} crumbs={[{ href: "/app/bundles", label: "Sets and bundles" }, { label: set.name }]}
         primary={create && !set.archived ? { label: "Build custom bundle", icon: "plus", onClick: () => setCustom(true) } : undefined}
-        more={edit ? [{ label: set.archived ? "Restore set" : "Move to Drafts", onClick: () => { if (set.archived) void stock.archiveSet(s.team.id, set.id, false).then(load, (e) => setError(fail(e))); else setGone(true); } }] : []} />
+        more={edit ? [{ label: set.archived ? "Restore set" : "Delete set", onClick: () => { if (set.archived) void stock.archiveSet(s.team.id, set.id, false).then(load, (e) => setError(fail(e))); else setGone(true); } }] : []} />
       {msg && <p className="ok" role="status">{msg}</p>}
       {error && <p className="err" role="alert">{error}</p>}
-      {set.archived && <p className="muted" role="status">This set is in Drafts. Restore it to use it again.</p>}
+      {set.archived && <p className="muted" role="status">This set is in the Archive. Restore it to use it again.</p>}
       <div className="kpis">
         <Kpi tone="purple" label="Bundles" value={String(mine.length)} note={set.rule === "per_colour" ? "one colour, all sizes" : set.rule === "per_size" ? "one size, all colours" : "made by hand"} />
         <Kpi tone="green" label="Bundles made" value={String(made)} note="ready in stock" />
@@ -74,8 +75,8 @@ function SetView({ id }: { id: string }) {
       <Changes set={set} tid={s.team.id} canEdit={edit} reload={load} setMsg={setMsg} setError={setError} />
       {move && <Move b={move.b} kind={move.kind} godowns={godowns} onClose={() => setMove(null)} onDone={(m) => { setMove(null); setMsg(m); load(); }} />}
       {custom && <CustomBundle set={set} tid={s.team.id} onClose={() => setCustom(false)} onDone={(m) => { setCustom(false); setMsg(m); load(); }} />}
-      {gone && <Modal title="Move this set to Drafts?" onClose={() => setGone(false)} footer={<><Btn kind="secondary" onClick={() => setGone(false)}>Keep it</Btn><Btn kind="danger" onClick={() => void stock.archiveSet(s.team.id, set.id, true).then(() => r.replace("/app/bundles"), (e) => { setError(fail(e)); setGone(false); })}>Move to Drafts</Btn></>}>
-        <p style={{ margin: 0 }}>{set.name} and its bundles move to Drafts. You can restore them from the Drafts tab. Stock stays as it is.</p>
+      {gone && <Modal title={`Delete ${set.name}?`} onClose={() => setGone(false)} footer={<><Btn kind="secondary" onClick={() => setGone(false)}>Keep it</Btn><Btn kind="danger" onClick={() => void stock.archiveSet(s.team.id, set.id, true).then(() => r.replace("/app/bundles"), (e) => { setError(fail(e)); setGone(false); })}>Delete</Btn></>}>
+        <p style={{ margin: 0 }}>{toArchive("Its bundles go with it. Stock stays as it is.")}</p>
       </Modal>}
     </>
   );

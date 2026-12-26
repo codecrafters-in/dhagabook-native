@@ -54,7 +54,7 @@ function Inside({ row, buying, onPatch, onRemove, onClose }: SheetProps & { row:
   const ids = new Set(row.parts.map((l) => l.variantId));
   return (
     <>
-      <Field label={buying ? "Cost per piece (Rs)" : "Price per piece (Rs)"} value={rate} onChangeText={(v) => { setRate(v); if (v.trim() && num(v) >= 0) onPatch(ids, { rate: num(v) }); }} keyboardType="decimal-pad" placeholder="Mixed prices" />
+      <Field label={"Price per piece (₹)"} value={rate} onChangeText={(v) => { setRate(v); if (v.trim() && num(v) >= 0) onPatch(ids, { rate: num(v) }); }} keyboardType="decimal-pad" placeholder="Mixed prices" />
       <Field label="Discount (%)" value={disc} onChangeText={(v) => { setDisc(v); onPatch(ids, { discPct: Math.min(buying ? 99.99 : 100, Math.max(0, num(v) || 0)) }); }} keyboardType="decimal-pad" placeholder="0" />
       {buying ? <Field label="GST (%)" value={tax} onChangeText={(v) => { setTax(v); if (v.trim() && num(v) >= 0) onPatch(ids, { taxPct: Math.min(100, num(v)) }); }} keyboardType="decimal-pad" placeholder="Mixed" /> : null}
       <Txt size={13} weight="600" tone={t.muted}>{`Inside ${row.b.count === 1 ? "this bundle" : `these ${row.b.count} bundles`}`}</Txt>

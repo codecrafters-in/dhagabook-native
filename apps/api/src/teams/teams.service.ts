@@ -5,6 +5,7 @@ import { hashPassword, randomToken, sha256, verifyPassword } from "../auth/crypt
 import { MAILER, type Mailer } from "../auth/mailer";
 import { Db } from "../db/db.service";
 import type { AuthInfo } from "../auth/auth.guard";
+import { cashBookOn } from "../common/env";
 import { seedTeam } from "../settings/seed";
 
 const INVITE_DAYS = 7;
@@ -12,6 +13,8 @@ const INVITE_DAYS = 7;
 @Injectable()
 export class TeamsService {
   constructor(private readonly db: Db, private readonly auth: AuthService, @Inject(MAILER) private readonly mailer: Mailer) {}
+
+  private book = () => (cashBookOn() ? "t.ch_enabled" : "false");
 
   private requireActive(a: AuthInfo, teamId: string) {
     // Team data is only reachable through the active team; anything else looks like it does not exist.
@@ -37,11 +40,11 @@ export class TeamsService {
   }
 
   list(a: AuthInfo): Promise<TeamSummary[]> {
-    return this.db.q<TeamSummary>(`SELECT t.id, t.name, m.role, (t.ch_enabled AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS ch, (t.ch_enabled AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = $1 ORDER BY m.last_used_at DESC NULLS LAST, m.created_at DESC, t.name`, [a.userId]);
+    return this.db.q<TeamSummary>(`SELECT t.id, t.name, m.role, (${this.book()} AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS ch, (${this.book()} AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = $1 ORDER BY m.last_used_at DESC NULLS LAST, m.created_at DESC, t.name`, [a.userId]);
   }
 
   async get(a: AuthInfo, id: string): Promise<TeamSummary> {
-    const t = await this.db.one<TeamSummary>(`SELECT t.id, t.name, m.role, (t.ch_enabled AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS ch, (t.ch_enabled AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM teams t JOIN team_members m ON m.team_id = t.id AND m.user_id = $2 WHERE t.id = $1`, [id, a.userId]);
+    const t = await this.db.one<TeamSummary>(`SELECT t.id, t.name, m.role, (${this.book()} AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS ch, (${this.book()} AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM teams t JOIN team_members m ON m.team_id = t.id AND m.user_id = $2 WHERE t.id = $1`, [id, a.userId]);
     if (!t) throw new NotFoundException("Team not found");
     return t;
   }
@@ -53,6 +56,7 @@ export class TeamsService {
    */
   async switchBooks(a: AuthInfo, id: string, b: { chEnabled?: boolean; code?: string; newCode?: string }): Promise<BooksState> {
     const t = await this.get(a, id);
+    if (!cashBookOn()) throw new NotFoundException();
     if (t.role !== "owner") throw new ForbiddenException("Only the owner can change this");
     const c = await this.db.one<{ ch_enabled: boolean; ch_code_hash: string | null; locked: boolean }>("SELECT ch_enabled, ch_code_hash, coalesce(ch_code_locked_until > now(), false) AS locked FROM teams WHERE id = $1", [id]);
     if (!c) throw new NotFoundException();
@@ -73,7 +77,7 @@ export class TeamsService {
   async books(a: AuthInfo, id: string): Promise<BooksState> {
     await this.get(a, id);
     const r = await this.db.one<{ c: boolean; h: boolean }>("SELECT ch_enabled AS c, ch_code_hash IS NOT NULL AS h FROM teams WHERE id = $1", [id]);
-    return { chEnabled: !!r?.c, hasCode: !!r?.h };
+    return cashBookOn() ? { chEnabled: !!r?.c, hasCode: !!r?.h } : { chEnabled: false, hasCode: false, locked: true };
   }
 
   async switchTo(a: AuthInfo, id: string): Promise<TokenPair> {
@@ -88,7 +92,7 @@ export class TeamsService {
     this.requireActive(a, id);
     const canSeeEmail = a.role === "owner" || a.role === "manager"; // staff see names only
     return this.db.q<MemberInfo>(
-      `SELECT u.id AS "userId", u.name, CASE WHEN $2 THEN u.email ELSE '' END AS email, m.role, (m.role = 'owner' OR m.ch_access OR m.ch_manager) AS "chAccess", (m.role = 'owner' OR m.ch_manager) AS "chManager" FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 ORDER BY u.name`, [id, canSeeEmail]);
+      `SELECT u.id AS "userId", u.name, CASE WHEN $2 THEN u.email ELSE '' END AS email, m.role, ($3 AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS "chAccess", ($3 AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 ORDER BY u.name`, [id, canSeeEmail, cashBookOn()]);
   }
 
   /** Invites that were sent and not yet accepted or expired. */
@@ -122,7 +126,8 @@ export class TeamsService {
 
   /** Owner only: change a member's role and CH rights. CH Manager implies CH access. The owner's own row cannot change. */
   async updateMember(a: AuthInfo, userId: string, p: { role?: Role; chAccess?: boolean; chManager?: boolean }): Promise<MemberInfo> {
-    if (a.role !== "owner") throw new ForbiddenException("Only the owner can change roles and CH rights");
+    if (a.role !== "owner") throw new ForbiddenException("Only the owner can change roles");
+    if (!cashBookOn() && (p.chAccess || p.chManager)) throw new NotFoundException();
     const m = await this.db.one<{ role: string }>("SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2", [a.teamId, userId]);
     if (!m) throw new NotFoundException("Member not found");
     if (m.role === "owner") throw new ForbiddenException("The owner's role cannot be changed");

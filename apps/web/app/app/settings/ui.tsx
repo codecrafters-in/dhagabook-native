@@ -1,4 +1,5 @@
 "use client";
+import { toArchive } from "../../lib/archive-words";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { MasterItem, MasterKind, PrefSection, Prefs } from "@dhagabook/shared";
 import { ApiError, settings } from "../../lib/api";
@@ -80,7 +81,7 @@ export function useMasters(kind: MasterKind, withUsage = false) {
     items, usage, error, setError, load,
     add: (body: Record<string, unknown>) => run(() => settings.addMaster(s.team.id, kind, body)),
     update: (id: string, body: Record<string, unknown>) => run(() => settings.updateMaster(s.team.id, kind, id, body)),
-    remove: async (id: string) => { const n = (items ?? []).find((x) => x.id === id)?.name ?? "this row"; if (!window.confirm(`Delete "${n}"? This cannot be undone. A row that is already used cannot be deleted.`)) return false; return run(() => settings.deleteMaster(s.team.id, kind, id)); },
+    remove: async (id: string) => { const n = (items ?? []).find((x) => x.id === id)?.name ?? "this row"; if (!window.confirm(`Delete "${n}"? ${toArchive("What already uses it keeps it.")}`)) return false; return run(() => settings.deleteMaster(s.team.id, kind, id)); },
     canCreate: s.can("masters", "create"), canEdit: s.can("masters", "edit"), canDelete: s.can("masters", "delete"),
   };
 }

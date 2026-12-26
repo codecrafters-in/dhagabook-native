@@ -6,8 +6,8 @@ export type AlertCat = "tax" | "stock" | "pay" | "team";
 export interface Note { id: string; cat: AlertCat; tone: "red" | "yellow" | "blue"; title: string; text: string; href: string; cta: string }
 
 /** Who owes us and for how long across both books (the second book only when the person may see it), one row per customer, the same figures as Home and Customers. */
-export async function receivableAgeing(teamId: string, today: string) {
-  const [g, c] = await Promise.all([parties.ageing(teamId, "receivable", "gst", today), parties.ageing(teamId, "receivable", "ch", today).catch(() => [])]);
+export async function receivableAgeing(teamId: string, today: string, ch: boolean) {
+  const [g, c] = await Promise.all([parties.ageing(teamId, "receivable", "gst", today), ch ? parties.ageing(teamId, "receivable", "ch", today).catch(() => []) : []]);
   const by = new Map<string, (typeof g)[number]>();
   for (const r of [...g, ...c]) {
     const e = by.get(r.partyId);
@@ -18,10 +18,10 @@ export async function receivableAgeing(teamId: string, today: string) {
 }
 
 /** What needs a look right now, built from the books. Shared by the bell in the top bar and the Notifications page so they never disagree. */
-export async function buildAlerts(teamId: string, who: { email: string; emailVerified: boolean }): Promise<Note[]> {
+export async function buildAlerts(teamId: string, who: { email: string; emailVerified: boolean; ch: boolean }): Promise<Note[]> {
   const out: Note[] = [];
   const today = todayIso();
-  const overdue = await receivableAgeing(teamId, today).catch(() => null);
+  const overdue = await receivableAgeing(teamId, today, who.ch).catch(() => null);
   if (overdue) {
     const rows = overdue.filter((r) => r.d1_30 + r.d31_60 + r.d61_90 + r.d90 > 0), sum = rows.reduce((a, r) => a + r.d1_30 + r.d31_60 + r.d61_90 + r.d90, 0);
     if (rows.length) out.push({ id: `overdue:${rows.length}:${Math.round(sum)}`, cat: "pay", tone: "red", title: `${rs(sum)} is overdue`, text: `${rows.length} customer${rows.length > 1 ? "s have" : " has"} not paid on time.`, href: "/app/followups", cta: "Chase payments" });

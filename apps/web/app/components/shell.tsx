@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import type { Module } from "@dhagabook/shared";
+import { partyWord, type Module } from "@dhagabook/shared";
 import { catalog, parties as partiesApi, sales as salesApi, teams as teamsApi } from "../lib/api";
 import { sx } from "../app/settings/api";
 import { useI18n } from "../lib/i18n";
@@ -20,16 +20,16 @@ const MENU: Group[] = [
   { id: "me", label: "My attendance", icon: "staff", href: "/app/my-attendance" },
   { id: "home", label: "Home", icon: "home", href: "/app" },
   { id: "sales", label: "Sales", icon: "receipt", mod: "sales", items: [
-    { href: "/app/sales-docs?type=quote", label: "Quotations" }, { href: "/app/sales-docs?type=order", label: "Sales orders" }, { href: "/app/sales-docs?type=invoice", label: "Invoices" },
-    { href: "/app/challans", label: "Delivery challans" }, { href: "/app/credit-notes", label: "Credit notes" }, { href: "/app/pos", label: "Point of sale" }] },
+    { href: "/app/sales-docs?type=quote", label: "Estimates" }, { href: "/app/sales-docs?type=order", label: "Sales orders" }, { href: "/app/sales-docs?type=invoice", label: "Bills" },
+    { href: "/app/challans", label: "Delivery challans" }, { href: "/app/credit-notes", label: "Sale returns" }, { href: "/app/pos", label: "Point of sale" }] },
   { id: "purchase", label: "Purchase", icon: "cart", mod: "purchase", items: [
-    { href: "/app/purchase-orders", label: "Purchase orders" }, { href: "/app/vendor-bills", label: "Vendor bills" }, { href: "/app/debit-notes", label: "Debit notes" }] },
+    { href: "/app/purchase-orders", label: "Purchase orders" }, { href: "/app/vendor-bills", label: "Purchase bills" }, { href: "/app/debit-notes", label: "Purchase returns" }] },
   { id: "inventory", label: "Inventory", icon: "box", mod: "products", items: [
     { href: "/app/products", label: "Products" }, { href: "/app/categories", label: "Categories and options" }, { href: "/app/stock", label: "Stock" },
     { href: "/app/transfers", label: "Transfers" }, { href: "/app/stock-count", label: "Stock count" }, { href: "/app/bundles", label: "Sets and bundles" },
     { href: "/app/barcode-labels", label: "Labels" }] },
   { id: "parties", label: "Parties", icon: "users", mod: "parties", items: [
-    { href: "/app/customers", label: "Customers" }, { href: "/app/vendors", label: "Vendors" }, { href: "/app/agents", label: "Agents" }, { href: "/app/transporters", label: "Transporters" }] },
+    { href: "/app/customers", label: "Customers" }, { href: "/app/vendors", label: "Suppliers" }, { href: "/app/agents", label: "Agents" }, { href: "/app/transporters", label: "Transporters" }] },
   { id: "money", label: "Accounts", icon: "wallet", mod: "payments", items: [
     { href: "/app/payments", label: "Payments" }, { href: "/app/expenses", label: "Expenses" }, { href: "/app/ledger", label: "Ledger" },
     { href: "/app/day-book", label: "Day book" }, { href: "/app/cash-bank", label: "Cash and bank" }, { href: "/app/followups", label: "Follow-ups" }] },
@@ -43,12 +43,13 @@ const MENU: Group[] = [
     { href: "/app/employees", label: "Employees" }, { href: "/app/attendance", label: "Attendance" }, { href: "/app/leave", label: "Leave" }, { href: "/app/payroll", label: "Payroll" }] },
   { id: "wa", label: "WhatsApp", icon: "chat", items: [{ href: "/app/whatsapp/chats", label: "Chats" }, { href: "/app/whatsapp/share", label: "Send designs" }, { href: "/app/whatsapp/broadcast", label: "Broadcasts" }, { href: "/app/whatsapp/automation", label: "Automatic messages" }, { href: "/app/whatsapp/messages", label: "Messages" }, { href: "/app/whatsapp/templates", label: "Templates" }, { href: "/app/whatsapp/connection", label: "Number and limits" }] },
   { id: "reports", label: "Reports", icon: "chart", mod: "reports", href: "/app/reports" },
+  { id: "archive", label: "Archive", icon: "box", href: "/app/archive" },
   { id: "settings", label: "Settings", icon: "settings", href: "/app/settings" },
 ];
 /** Phone only (shown by CSS): the places used most, as big buttons above the full menu. */
 const QUICK: { href: string; label: string; icon: IconName; mod?: Module }[] = [
   { href: "/app/payments", label: "Payments", icon: "wallet", mod: "payments" }, { href: "/app/expenses", label: "Expenses", icon: "tag", mod: "payments" }, { href: "/app/reports", label: "Reports", icon: "chart", mod: "reports" },
-  { href: "/app/stock", label: "Stock", icon: "box", mod: "products" }, { href: "/app/whatsapp/chats", label: "WhatsApp", icon: "chat" }, { href: "/app/invoices/new", label: "New invoice", icon: "receipt", mod: "sales" },
+  { href: "/app/stock", label: "Stock", icon: "box", mod: "products" }, { href: "/app/whatsapp/chats", label: "WhatsApp", icon: "chat" }, { href: "/app/invoices/new", label: "New bill", icon: "receipt", mod: "sales" },
   { href: "/app/ledger", label: "Ledger", icon: "users", mod: "payments" }, { href: "/app/settings", label: "Settings", icon: "settings" },
 ];
 const on = (path: string, href: string) => (href === "/app" ? path === href : path === href || path.startsWith(href + "/"));
@@ -119,8 +120,8 @@ export function BottomNav({ path, session, onMore, moreOpen }: { path: string; s
 }
 
 const NEW_ITEMS: { href: string; label: string; icon: IconName; mod?: Module }[] = [
-  { href: "/app/invoices/new", label: "New invoice", icon: "receipt", mod: "sales" }, { href: "/app/quotations/new", label: "New quotation", icon: "edit", mod: "sales" },
-  { href: "/app/vendor-bills/new", label: "New vendor bill", icon: "cart", mod: "purchase" }, { href: "/app/products/new", label: "Add product", icon: "box", mod: "products" },
+  { href: "/app/invoices/new", label: "New bill", icon: "receipt", mod: "sales" }, { href: "/app/quotations/new", label: "New estimate", icon: "edit", mod: "sales" },
+  { href: "/app/vendor-bills/new", label: "New purchase bill", icon: "cart", mod: "purchase" }, { href: "/app/products/new", label: "Add product", icon: "box", mod: "products" },
   { href: "/app/parties/new", label: "Add party", icon: "users", mod: "parties" }, { href: "/app/payments/new", label: "Receive payment", icon: "wallet", mod: "payments" },
   { href: "/app/expenses/new", label: "Add expense", icon: "tag", mod: "payments" }, { href: "/app/barcode-labels", label: "Print labels", icon: "barcode", mod: "products" },
 ];
@@ -129,7 +130,7 @@ type Hit = { group: string; key: string; href: string; title: string; sub: strin
 const DOC_BASE: Record<string, string> = { invoice: "/app/invoices", quotation: "/app/quotations", order: "/app/sales-orders", credit_note: "/app/credit-notes", bill: "/app/vendor-bills", debit_note: "/app/debit-notes" };
 const PAGES: { href: string; label: string; mod?: Module }[] = [
   { href: "/app/settings/numbering", label: "Settings: Numbering" }, { href: "/app/settings/company", label: "Settings: Company" }, { href: "/app/settings/users", label: "Settings: Team" },
-  { href: "/app/reports", label: "Reports", mod: "reports" }, { href: "/app/gstr-1", label: "GSTR-1", mod: "reports" }, { href: "/app/gstr-3b", label: "GSTR-3B", mod: "reports" },
+  { href: "/app/archive", label: "Archive (deleted things)" }, { href: "/app/reports", label: "Reports", mod: "reports" }, { href: "/app/gstr-1", label: "GSTR-1", mod: "reports" }, { href: "/app/gstr-3b", label: "GSTR-3B", mod: "reports" },
   { href: "/app/payments", label: "Payments", mod: "payments" }, { href: "/app/expenses", label: "Expenses", mod: "payments" }, { href: "/app/stock", label: "Stock", mod: "products" },
   { href: "/app/e-way-bill", label: "e-Way bill", mod: "reports" }, { href: "/app/whatsapp/chats", label: "WhatsApp chats" },
 ];
@@ -150,17 +151,17 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
     const h = setTimeout(() => {
       const none = Promise.resolve<Hit[]>([]);
       const pages: Hit[] = PAGES.filter((p) => p.label.toLowerCase().includes(t.toLowerCase()) && (!p.mod || s.can(p.mod, "view"))).slice(0, 3).map((p) => ({ group: "Pages", key: p.href, href: p.href, title: p.label, sub: "" }));
-      const parts = s.can("parties", "view") ? partiesApi.search(s.team.id, t, undefined, ac.signal).then((r) => r.slice(0, 4).map<Hit>((p) => ({ group: "Parties", key: p.id, href: `/app/parties/${p.id}`, title: p.name, sub: `${p.kinds.join(", ")}${p.city ? " · " + p.city : ""}` }))).catch(() => []) : none;
+      const parts = s.can("parties", "view") ? partiesApi.search(s.team.id, t, undefined, ac.signal).then((r) => r.slice(0, 4).map<Hit>((p) => ({ group: "Parties", key: p.id, href: `/app/parties/${p.id}`, title: p.name, sub: `${p.kinds.map(partyWord).join(", ")}${p.city ? " · " + p.city : ""}` }))).catch(() => []) : none;
       const prods = s.can("products", "view") ? catalog.list(s.team.id, { q: t, limit: "4" }, ac.signal).then((r) => r.items.map<Hit>((p) => ({ group: "Products", key: p.id, href: `/app/products/${p.id}`, title: `${p.designNo} ${p.name}`.trim(), sub: p.categoryName ?? "" }))).catch(() => []) : none;
-      const docs = s.can("sales", "view") ? salesApi.list(s.team.id, { q: t }, ac.signal).then((r) => r.items.slice(0, 4).map<Hit>((d) => ({ group: "Bills and quotes", key: d.id, href: `${DOC_BASE[d.kind]}/${d.id}`, title: d.number || "Draft", sub: `${d.partyName} · ${d.status}` }))).catch(() => []) : none;
-      const bills = s.can("purchase", "view") ? salesApi.list(s.team.id, { q: t, kind: "bill" }, ac.signal).then((r) => r.items.slice(0, 3).map<Hit>((d) => ({ group: "Bills and quotes", key: d.id, href: `${DOC_BASE[d.kind]}/${d.id}`, title: d.number || d.vendorBillNo || "Draft", sub: `${d.partyName} · ${d.status}` }))).catch(() => []) : none;
+      const docs = s.can("sales", "view") ? salesApi.list(s.team.id, { q: t }, ac.signal).then((r) => r.items.slice(0, 4).map<Hit>((d) => ({ group: "Bills and estimates", key: d.id, href: `${DOC_BASE[d.kind]}/${d.id}`, title: d.number || "Draft", sub: `${d.partyName} · ${d.status}` }))).catch(() => []) : none;
+      const bills = s.can("purchase", "view") ? salesApi.list(s.team.id, { q: t, kind: "bill" }, ac.signal).then((r) => r.items.slice(0, 3).map<Hit>((d) => ({ group: "Bills and estimates", key: d.id, href: `${DOC_BASE[d.kind]}/${d.id}`, title: d.number || d.vendorBillNo || "Draft", sub: `${d.partyName} · ${d.status}` }))).catch(() => []) : none;
       void Promise.all([pages, parts, prods, docs, bills].map((x) => Promise.resolve(x))).then((r) => { if (!ac.signal.aborted) setHits(r.flat()); });
     }, 200);
     return () => { clearTimeout(h); ac.abort(); };
   }, [q, s]);
   useEffect(() => {
     if (session.team.role === "employee") return;
-    void buildAlerts(s.team.id, { email: s.email, emailVerified: s.emailVerified }).then(setAlerts).catch(() => undefined);
+    void buildAlerts(s.team.id, { email: s.email, emailVerified: s.emailVerified, ch: s.team.ch }).then(setAlerts).catch(() => undefined);
   }, [s.team.id, s.email, s.emailVerified, bell.open, session.team.role]);
   const unreadAlerts = unseen(alerts);
   useEffect(() => {
@@ -235,7 +236,7 @@ export function QuietSwitch({ session }: { session: Session }) {
   useEffect(() => {
     if (session.team.role !== "owner") return;
     let timer: ReturnType<typeof setTimeout> | undefined, held = false;
-    const open = () => { void teamsApi.books(session.team.id).then((b) => { setCode(""); setAgain(""); setNext(""); setErr(""); setChange(false); setAsk({ hasCode: b.hasCode, on: b.chEnabled }); }, () => undefined); };
+    const open = () => { void teamsApi.books(session.team.id).then((b) => { if (b.locked) return; setCode(""); setAgain(""); setNext(""); setErr(""); setChange(false); setAsk({ hasCode: b.hasCode, on: b.chEnabled }); }, () => undefined); };
     const key = (e: KeyboardEvent) => { if (e.ctrlKey && e.altKey && e.code === "KeyH") { e.preventDefault(); open(); } };
     const down = (e: PointerEvent) => { if ((e.target as HTMLElement).closest(".brand .lg")) { held = false; timer = setTimeout(() => { held = true; open(); }, 2000); } };
     const up = () => { if (timer) clearTimeout(timer); };

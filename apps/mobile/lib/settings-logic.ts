@@ -19,8 +19,8 @@ export const MASTERS: Record<"taxes" | "godowns" | "units" | "terms", MasterConf
   units: { kind: "units", title: "Units", sub: "How you count and sell", noun: "unit", fields: [
     { key: "name", label: "Unit", kind: "text", required: true }, { key: "code", label: "Short", kind: "text", max: 10, required: true }, { key: "usedFor", label: "Used for", kind: "text" }, { key: "convertsTo", label: "Converts to", kind: "text" },
   ] },
-  terms: { kind: "terms", title: "Payment terms", sub: "When customers and vendors should pay", noun: "payment term", fields: [
-    { key: "name", label: "Name", kind: "text", required: true }, { key: "days", label: "Due (days after invoice)", kind: "number" },
+  terms: { kind: "terms", title: "Payment terms", sub: "When customers and suppliers should pay", noun: "payment term", fields: [
+    { key: "name", label: "Name", kind: "text", required: true }, { key: "days", label: "Due (days after bill)", kind: "number" },
     { key: "earlyDiscountPct", label: "Early payment discount %", kind: "number" }, { key: "earlyDiscountDays", label: "If paid within (days)", kind: "number" },
   ] },
 };
@@ -60,10 +60,10 @@ export function masterSub(kind: keyof typeof MASTERS, r: Record<string, unknown>
   if (kind === "units") return [String(r.code || ""), String(r.usedFor || ""), r.convertsTo ? `converts to ${String(r.convertsTo)}` : ""].filter(Boolean).join(" · ");
   const days = Number(r.days);
   const early = Number(r.earlyDiscountPct) > 0 ? ` · ${r.earlyDiscountPct}% if paid in ${r.earlyDiscountDays} days` : "";
-  return `${r.onAgent ? "When agent collects" : days === 0 ? "Same day" : `${days} days after invoice`}${early} · ${used} parties`;
+  return `${r.onAgent ? "When agent collects" : days === 0 ? "Same day" : `${days} days after bill`}${early} · ${used} parties`;
 }
 
 /** Numbering rows shown on web: GST book, no separate quotation/order rows. */
 export const NUMBERING_ORDER = ["invoice", "challan", "credit_note", "receipt", "purchase_order", "bill", "debit_note", "payment"];
-export const NUMBERING_NAMES: Record<string, string> = { invoice: "Quotes, orders and invoices", challan: "Challan", credit_note: "Credit note", receipt: "Receipt", purchase_order: "Purchase order", bill: "Vendor bill", debit_note: "Debit note", payment: "Payment made" };
+export const NUMBERING_NAMES: Record<string, string> = { invoice: "Estimates, orders and bills", challan: "Challan", credit_note: "Sale return", receipt: "Receipt", purchase_order: "Purchase order", bill: "Purchase bill", debit_note: "Purchase return", payment: "Payment made" };
 export const prefixOf = (p: string): string => p.split("{")[0] ?? "";

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Image, Modal, Pressable } from "react-native";
 import type { OpeningBill, PartyListItem } from "@dhagabook/shared";
+import { toArchive } from "./archive-words";
 import { api } from "./client";
 import { friendlyError } from "./errors";
 import { rupees, shortDate, todayIso } from "./format";
@@ -42,7 +43,7 @@ export function OldBills({ id, openings, vendorOnly, canEdit, canDelete, reload 
         <Select label="Type" value={f.type} onChange={(type) => setF({ ...f, type })} options={[{ value: "receivable", label: "They owe me" }, { value: "payable", label: "I owe them" }]} />
         {err ? <Note bad>{err}</Note> : null}
       </BottomSheet>
-      <ConfirmSheet visible={!!drop} onClose={() => setDrop(null)} title="Remove this old bill?" message={drop ? `${drop.ref || "Opening balance"}, ${rupees(drop.amount)}` : ""} confirmLabel="Remove" onConfirm={async () => { await api.del(`/openings/${drop!.id}`); reload(); }} />
+      <ConfirmSheet visible={!!drop} onClose={() => setDrop(null)} title="Delete this old bill?" message={drop ? `${drop.ref || "Opening balance"}, ${rupees(drop.amount)}. ${toArchive()}` : ""} confirmLabel="Delete" onConfirm={async () => { await api.del(`/openings/${drop!.id}`); reload(); }} />
     </Card>
   );
 }
@@ -83,7 +84,7 @@ export function Files({ kind, id, canEdit, title = "Files and notes" }: { kind: 
       ) : null}
       {err ? <Note bad>{err}</Note> : null}
       <ActionSheet visible={add} title="Add a file" onClose={() => setAdd(false)} actions={[{ label: "Take a photo", onPress: () => void photo("camera") }, { label: "Choose a photo", onPress: () => void photo("gallery") }, { label: "Choose a PDF", onPress: () => void pdf() }]} />
-      <ConfirmSheet visible={!!drop} onClose={() => setDrop(null)} title={`Remove ${drop?.name ?? ""}?`} confirmLabel="Remove" onConfirm={async () => { await api.del(drop!.path); load.reload(); }} />
+      <ConfirmSheet visible={!!drop} onClose={() => setDrop(null)} title={`Delete ${drop?.name ?? ""}?`} message={toArchive()} confirmLabel="Delete" onConfirm={async () => { await api.del(drop!.path); load.reload(); }} />
       <Modal visible={!!show} transparent animationType="fade" onRequestClose={() => setShow(null)}>
         <Pressable accessibilityLabel="Close" onPress={() => setShow(null)} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.9)", justifyContent: "center" }}>{show ? <Image source={{ uri: show.uri }} accessibilityLabel={show.name} resizeMode="contain" style={{ width: "100%", height: "80%" }} /> : null}</Pressable>
       </Modal>
@@ -98,7 +99,7 @@ export function MergeSheet({ id, name, visible, onClose, onDone }: { id: string;
   const go = async () => { if (!pick) return; setBusy(true); setErr(""); try { await api.post(`/parties/${id}/merge`, { intoId: pick.id }); onDone(pick.id); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); } };
   return (
     <BottomSheet visible={visible} title="Merge into another party" onClose={onClose} footer={<Button kind="danger" label={pick ? `Merge into ${pick.name}` : "Merge"} disabled={!pick} busy={busy} onPress={() => void go()} />}>
-      <Txt size={13} tone={t.muted}>All invoices, payments, orders and balances of {name} move to the party you choose. {name} is then archived. This cannot be undone.</Txt>
+      <Txt size={13} tone={t.muted}>All bills, payments, orders and balances of {name} move to the party you choose. {name} is then archived. This cannot be undone.</Txt>
       <SearchBar value={q} onChange={(v) => { setQ(v); setPick(null); }} placeholder="Search the party to keep" />
       <Async load={hits}>{(l) => <>{dq.length > 1 && !l.length ? <Txt size={13} tone={t.muted}>No match.</Txt> : l.map((h, i) => <Row key={h.id} first={i === 0} title={h.name} sub={[h.city, h.phone].filter(Boolean).join(" · ")} onPress={() => setPick(h)} right={pick?.id === h.id ? "Chosen" : undefined} />)}</>}</Async>
       {err ? <Note bad>{err}</Note> : null}

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { bundlePart, type BundleInfo, type MasterItem, type ProductDetail, type SetInfo } from "@dhagabook/shared";
+import { toArchive } from "../lib/archive-words";
 import { api } from "../lib/client";
 import { useDebounced, useLoad } from "../lib/hooks";
 import { friendlyError } from "../lib/errors";
@@ -58,14 +59,14 @@ export default function Bundles() {
 
       <ActionSheet visible={!!menuB} onClose={() => setMenuB(null)} title={menuB?.name} actions={menuB ? [
         ...(create ? [{ label: "Make bundles", onPress: () => setMove({ b: menuB, kind: "make" }) }, { label: "Open bundles", onPress: () => setMove({ b: menuB, kind: "open" }) }] : []),
-        ...(edit ? [{ label: "Change price", onPress: () => setPrice(menuB) }, { label: menuB.imageUrl ? "Change photo" : "Add photo", onPress: () => void photo(menuB) }, { label: "Move to Drafts", danger: true, onPress: () => setGone(menuB) }] : []),
+        ...(edit ? [{ label: "Change price", onPress: () => setPrice(menuB) }, { label: menuB.imageUrl ? "Change photo" : "Add photo", onPress: () => void photo(menuB) }, { label: "Delete", danger: true, onPress: () => setGone(menuB) }] : []),
       ] : []} />
       <ActionSheet visible={!!menuS} onClose={() => setMenuS(null)} title={menuS?.name} actions={menuS ? [
         { label: "Open the set", onPress: () => go(`/bundles/set/${menuS.id}`) },
-        ...(menuS.bundles > 0 ? [{ label: "See its bundles", onPress: () => { setQ(menuS.name); setTab("bundle"); } }] : []), ...(edit ? [{ label: "Move to Drafts", danger: true, onPress: () => setGoneS(menuS) }] : []),
+        ...(menuS.bundles > 0 ? [{ label: "See its bundles", onPress: () => { setQ(menuS.name); setTab("bundle"); } }] : []), ...(edit ? [{ label: "Delete", danger: true, onPress: () => setGoneS(menuS) }] : []),
       ] : []} />
-      <ConfirmSheet visible={!!goneS} onClose={() => setGoneS(null)} title={`Move ${goneS?.name ?? ""} to Drafts?`} message="The set and its bundles go to Drafts on the web, where you can restore them. Stock stays as it is." confirmLabel="Move to Drafts" onConfirm={async () => { await api.patch(`/sets/${goneS!.id}`, { archived: true }).then(data.reload, fail); }} />
-      <ConfirmSheet visible={!!gone} onClose={() => setGone(null)} title={`Move ${gone?.name ?? ""} to Drafts?`} message="It goes to Drafts on the web, where you can restore it. Pieces already in stock stay as they are." confirmLabel="Move to Drafts" onConfirm={async () => { await api.patch(`/bundles/${gone!.id}`, { archived: true }); data.reload(); }} />
+      <ConfirmSheet visible={!!goneS} onClose={() => setGoneS(null)} title={`Delete ${goneS?.name ?? ""}?`} message={toArchive("Its bundles go with it. Stock stays as it is.")} confirmLabel="Delete" onConfirm={async () => { await api.patch(`/sets/${goneS!.id}`, { archived: true }).then(data.reload, fail); }} />
+      <ConfirmSheet visible={!!gone} onClose={() => setGone(null)} title={`Delete ${gone?.name ?? ""}?`} message={toArchive("Stock stays as it is.")} confirmLabel="Delete" onConfirm={async () => { await api.patch(`/bundles/${gone!.id}`, { archived: true }); data.reload(); }} />
       {price ? <PriceSheet b={price} onClose={() => setPrice(null)} onDone={() => { setPrice(null); setBad(false); setMsg("Price saved."); data.reload(); }} /> : null}
       <Move m={move} godowns={gl} onClose={() => setMove(null)} onDone={(m) => { setMove(null); setBad(false); setMsg(m); data.reload(); }} />
     </Screen>
@@ -102,7 +103,7 @@ function Move({ m, godowns, onClose, onDone }: { m: { b: BundleInfo; kind: "make
       {m?.kind === "make" && prod.data ? m.b.items.map((it, k) => {
         const v = prod.data!.find((d) => d.id === it.productId)?.variants.find((x) => x.sizeId === it.sizeId && (x.colourId ?? null) === (it.colourId ?? null) && !x.archived);
         const need = it.qty * n;
-        return <View key={k} style={{ flexDirection: "row", justifyContent: "space-between" }}><Txt size={13}>{bundlePart(m.b, it)}: needs {need}</Txt>{v ? <Badge tone={v.stock < need ? "warn" : "good"} label={v.stock < need ? `short by ${need - v.stock}` : `${v.stock} in stock`} /> : null}</View>;
+        return <View key={k} style={{ flexDirection: "row", justifyContent: "space-between" }}><Txt size={13}>{bundlePart(m.b, it)}: needs {need}</Txt>{v && prod.data!.find((d) => d.id === it.productId)?.trackStock ? <Badge tone={v.stock < need ? "warn" : "good"} label={v.stock < need ? `short by ${need - v.stock}` : `${v.stock} in stock`} /> : null}</View>;
       }) : null}
       {err ? <Note bad>{err}</Note> : null}
       <Button label={m?.kind === "make" ? "Make" : "Open"} onPress={() => void save()} busy={busy} />

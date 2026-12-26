@@ -31,8 +31,8 @@ beforeAll(async () => {
 });
 afterAll(async () => { await api.app.close(); });
 
-describe("sales-001: quotation and order keep place of supply, agent, terms, transporter, LR all the way to the invoice", () => {
-  it("round-trips every header field and the invoice made from the order has them too", async () => {
+describe("sales-001: estimate and order keep place of supply, agent, terms, transporter, LR all the way to the bill", () => {
+  it("round-trips every header field and the bill made from the order has them too", async () => {
     const a = await agent(4), c = await party("Cust");
     const q = (await call<SalesDoc>("POST", "/sales/docs", { kind: "quotation", partyId: c, lines: [line(10, 100)], placeOfSupply: "29", agentId: a, termsDays: 30, transporterId: transporter, lrNo: "LR-77" })).body;
     expect(q).toMatchObject({ placeOfSupply: "29", agentId: a, termsDays: 30, transporterId: transporter, lrNo: "LR-77", cgst: 0, sgst: 0 });
@@ -43,7 +43,7 @@ describe("sales-001: quotation and order keep place of supply, agent, terms, tra
     expect(inv).toMatchObject({ kind: "invoice", placeOfSupply: "29", agentId: a, termsDays: 30, transporterId: transporter, lrNo: "LR-77" });
     expect(inv.dueDate).toBe(new Date(Date.parse(inv.date) + 30 * 86400000).toISOString().slice(0, 10));
   });
-  it("an inter-state quotation is taxed as IGST, and an edit keeps the fields", async () => {
+  it("an inter-state estimate is taxed as IGST, and an edit keeps the fields", async () => {
     const c = await party("Far");
     const q = (await call<SalesDoc>("POST", "/sales/docs", { kind: "quotation", partyId: c, lines: [{ ...line(10, 100), taxPct: 5 }], placeOfSupply: "29" })).body;
     expect(q).toMatchObject({ igst: 50, cgst: 0, sgst: 0 });
@@ -89,7 +89,7 @@ describe("link-001/002/003: the agent is stored on the document", () => {
 });
 
 describe("flow-016: undoing one sale keeps a receipt that also paid other bills", () => {
-  it("only this invoice is un-allocated; the receipt and the other bill stay, commission only for this sale is taken back", async () => {
+  it("only this bill is un-allocated; the receipt and the other bill stay, commission only for this sale is taken back", async () => {
     const a = await agent(10), c = await party("Shared", { agentId: a });
     const i1 = await invoice(c, 10, 100), i2 = await invoice(c, 10, 100); // 1000 each
     const r = (await receive(c, 1500, { againstId: i1.id })).body;
@@ -114,8 +114,8 @@ describe("flow-016: undoing one sale keeps a receipt that also paid other bills"
   });
 });
 
-describe("mna-016 / sales-004: money beyond the chosen invoice never lands silently elsewhere", () => {
-  it("receiving 500 against a 378 invoice keeps the rest as advance; 'oldest' settles older dues on request", async () => {
+describe("mna-016 / sales-004: money beyond the chosen bill never lands silently elsewhere", () => {
+  it("receiving 500 against a 378 bill keeps the rest as advance; 'oldest' settles older dues on request", async () => {
     const c = await party("Over");
     const old = await invoice(c, 1, 122), cur = await invoice(c, 1, 378);
     const r = (await receive(c, 500, { againstId: cur.id })).body;

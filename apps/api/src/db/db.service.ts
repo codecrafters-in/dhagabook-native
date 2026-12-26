@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Inject, Injectable, OnModuleDestroy } from "@nestjs/common";
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
+import { cashBookOn } from "../common/env";
 import { CONFIG, type AppConfig } from "../config";
 
 export interface TenantContext { userId: string; teamId: string | null; email: string | null }
@@ -72,7 +73,8 @@ export class Db implements OnModuleDestroy {
         const row = m.rows[0];
         if (!row) throw new TeamAccessError();
         const owner = row.role === "owner";
-        info.role = row.role; info.chManager = row.ch_enabled && (owner || row.ch_manager); info.ch = row.ch_enabled && (info.chManager || row.ch_access); // an owner can switch the whole CH book off for the team
+        const book = row.ch_enabled && cashBookOn();
+        info.role = row.role; info.chManager = book && (owner || row.ch_manager); info.ch = book && (info.chManager || row.ch_access); // an owner can switch the whole CH book off for the team
         await c.query("SELECT set_config('app.team_id', $1, true), set_config('app.ch', $2, true)", [ctx.teamId, info.ch ? "on" : ""]);
       }
     }, () => fn(info));

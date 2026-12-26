@@ -25,7 +25,7 @@ export interface ListCfg {
 }
 
 /** The list screen every sales and purchase document shares: tiles, tabs, search, filters, table, row menu. */
-const ADD: Record<string, string> = { invoice: "Make an invoice", quotation: "Make a quotation", order: "Add a sales order", bill: "Add a vendor bill", credit_note: "Make a credit note" };
+const ADD: Record<string, string> = { invoice: "Make a bill", quotation: "Make an estimate", order: "Add a sales order", bill: "Add a purchase bill", credit_note: "Make a sale return" };
 export function DocList(props: { cfg: ListCfg; renderMenu: (d: SalesDocItem, reload: () => void) => ReactNode }) { return <Suspense><DocListInner {...props} /></Suspense>; }
 
 /** What each heading sorts by, picked from the heading's own name. Only the rows already loaded are re-ordered. */
@@ -107,7 +107,7 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
   };
   const cols = cfg.head.length + 2;
   const nFil = [period !== "month" && !cfg.tabs?.find((x) => x.id === tab)?.drafts, party !== "all", agent !== "all", status !== "all"].filter(Boolean).length;
-  const slots = { t: "Customer|Vendor|Party", a: "Amount|Total", s: cfg.head[0]!.label, d: "Date", p: "Payment|Status", ...cfg.slots };
+  const slots = { t: "Customer|Supplier|Party", a: "Amount|Total", s: cfg.head[0]!.label, d: "Date", p: "Payment|Status", ...cfg.slots };
   const draftsTab = !!cfg.tabs?.find((x) => x.id === tab)?.drafts;
   const mod = cfg.who === "vendor" ? "purchase" : "sales";
   // Documents that are already cancelled have nothing left to cancel.
@@ -129,7 +129,7 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
         filters={<>
           {!draftsTab && <FilterMenu label="Period" value={period} options={PERIODS_CUSTOM} onChange={(v) => setPeriod(v as Period)} />}
           {period === "custom" && !draftsTab && <span className="flex" style={{ gap: 6 }}><input type="date" aria-label="From date" value={cFrom} max={cTo || undefined} onChange={(e) => setCFrom(e.target.value)} /><input type="date" aria-label="To date" value={cTo} min={cFrom || undefined} onChange={(e) => setCTo(e.target.value)} /></span>}
-          <MultiFilter label={cfg.who === "vendor" ? "All vendors" : "All customers"} value={party} options={people.map((p) => ({ id: p.id, label: p.name }))} onChange={setParty} />
+          <MultiFilter label={cfg.who === "vendor" ? "All suppliers" : "All customers"} value={party} options={people.map((p) => ({ id: p.id, label: p.name }))} onChange={setParty} />
           {cfg.agents && <MultiFilter label="All agents" value={agent} options={[{ id: "none", label: "Direct (no agent)" }, ...agents.map((p) => ({ id: p.id, label: p.name }))]} onChange={setAgent} />}
           {cfg.status && <FilterMenu label={cfg.allStatus ?? "All status"} value={status} options={[{ id: "all", label: cfg.allStatus ?? "All status" }, ...cfg.status.map((x) => ({ id: x.id, label: x.label }))]} onChange={setStatus} />}
         </>} />
@@ -155,7 +155,7 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
       {pg.node}
       {paying && <BulkPay docs={payable} bill={cfg.kind === "bill"} onClose={() => setPaying(false)} onDone={() => { setPaying(false); setSel(new Set()); void load(); }} />}
       {bulk && <BulkDelete title={`${verb} ${pickedDocs.length} ${pickedDocs.length === 1 ? "document" : "documents"}?`} noun="document" needReason={!draftsTab}
-        hint={keeps && !draftsTab ? `A cancelled number stays in your records as Cancelled. Stock and balances are corrected.${cfg.kind === "invoice" ? " Receipts and other papers linked to an invoice are cancelled with it." : ""}` : cfg.kind === "order" && s.can("production", "edit") ? "Production still open for these orders is cancelled too, and its material goes back to stock." : undefined}
+        hint={keeps && !draftsTab ? `A cancelled number stays in your records as Cancelled. Stock and balances are corrected.${cfg.kind === "invoice" ? " Receipts and other papers linked to a bill are cancelled with it." : ""}` : cfg.kind === "order" && s.can("production", "edit") ? "Production still open for these orders is cancelled too, and its material goes back to stock." : undefined}
         items={pickedDocs.map((d) => ({ id: d.id, name: d.number === "Draft" || draftsTab ? `Draft for ${d.partyName}` : d.number }))}
         check={async (id) => (draftsTab || cfg.kind === "invoice" ? [] : (await sales.deleteCheck(s.team.id, id)).blockers)}
         remove={async (id, reason) => {

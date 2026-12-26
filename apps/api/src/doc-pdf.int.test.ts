@@ -19,14 +19,14 @@ beforeAll(async () => {
   const variant = pr.body.variants[0].id;
   await post("/stock/adjust", { godownId: godown, lines: [{ variantId: variant, qty: 100 }] });
   const cust = (await post("/parties", { name: "AUD PDF Customer", kinds: ["customer"], phone: "9000000021" })).body.id;
-  const vend = (await post("/parties", { name: "AUD PDF Vendor", kinds: ["vendor"], phone: "9000000022" })).body.id;
+  const vend = (await post("/parties", { name: "AUD PDF Supplier", kinds: ["vendor"], phone: "9000000022" })).body.id;
   invoiceId = ((await post("/sales/invoices", { partyId: cust, godownId: godown, lines: [{ variantId: variant, qty: 3, rate: 100, taxPct: 5, discPct: 10 }] })).body as SalesDoc).id;
   billId = ((await post("/purchase/bills", { partyId: vend, godownId: godown, vendorBillNo: "V-1", lines: [{ variantId: variant, qty: 5, rate: 50, taxPct: 5 }] })).body as SalesDoc).id;
 });
 afterAll(async () => { await api.app.close(); });
 
 describe("document PDF", () => {
-  it("an invoice comes back as a PDF file named after its number", async () => {
+  it("a bill comes back as a PDF file named after its number", async () => {
     const r = await get(`/sales/docs/${invoiceId}/pdf`);
     expect(r.statusCode).toBe(200);
     expect(r.headers["content-type"]).toBe("application/pdf");

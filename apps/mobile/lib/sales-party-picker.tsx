@@ -25,7 +25,7 @@ export function PartyDropdown({ kind, value, onChange, label, extra }: { kind: K
   const dq = useDebounced(q);
   const [recent, setRecent] = useState<PickedParty[]>([]);
   const [adding, setAdding] = useState(false);
-  const who = kind === "vendor" ? "vendor" : "customer";
+  const who = kind === "vendor" ? "supplier" : "customer";
   useEffect(() => { if (open) void loadRecent(kind).then(setRecent); }, [open, kind]);
   const hits = useLoad(() => (!open ? Promise.resolve([] as PartyListItem[]) : dq.trim() ? api.get<PartyListItem[]>("/parties/search", { q: dq.trim(), kind }) : api.get<{ items: PartyListItem[] }>("/parties", { kind, limit: 30 }).then((p) => p.items)), [open, dq, kind]);
   const close = () => { setOpen(false); setQ(""); setAdding(false); };
@@ -35,7 +35,7 @@ export function PartyDropdown({ kind, value, onChange, label, extra }: { kind: K
   const showRecent = !dq.trim() && recent.length > 0;
   return (
     <View style={{ gap: 6 }}>
-      <Txt size={13} weight="600" tone={t.muted}>{label ?? (kind === "vendor" ? "Vendor" : "Customer")}</Txt>
+      <Txt size={13} weight="600" tone={t.muted}>{label ?? (kind === "vendor" ? "Supplier" : "Customer")}</Txt>
       <Pressable accessibilityRole="button" accessibilityLabel={`Choose ${who}`} onPress={() => setOpen(true)}
         style={{ minHeight: 56, borderRadius: 16, borderWidth: 1, borderColor: value ? t.line : t.primary, backgroundColor: t.surface, paddingHorizontal: 14, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 10 }}>
         <View style={{ flex: 1 }}>

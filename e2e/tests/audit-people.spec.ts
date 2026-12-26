@@ -99,8 +99,8 @@ test("billing a new customer: type a name that is not there and add it from the 
 
 test("leads and follow-ups can be deleted from the row menu, with a designed confirm box", async ({ page }, info) => {
   await boot(page);
-  let leads = [{ id: "L1", name: "Fashion Hub", phone: "9876500000", source: "Walk-in", interest: "Poplin", stage: "new", ownerName: "Ravi", note: "", createdAt: "2026-12-01T10:00:00Z" }];
-  let fus = [{ id: "F1", partyName: "Fashion Hub", leadId: "L1", dueAt: "2026-12-08T15:00:00Z", about: "Send quotation", kind: "call", ownerName: "Ravi", done: false, doneAt: null }];
+  let leads = [{ id: "L1", name: "Fashion Hub", phone: "9876500000", source: "Cash sale", interest: "Poplin", stage: "new", ownerName: "Ravi", note: "", createdAt: "2026-12-01T10:00:00Z" }];
+  let fus = [{ id: "F1", partyName: "Fashion Hub", leadId: "L1", dueAt: "2026-12-08T15:00:00Z", about: "Send estimate", kind: "call", ownerName: "Ravi", done: false, doneAt: null }];
   const gone: string[] = [];
   await page.route("**/teams/t1/leads", (r) => r.fulfill({ json: leads }));
   await page.route("**/teams/t1/leads/L1", (r) => { gone.push("lead"); leads = []; return r.fulfill({ status: 204, body: "" }); });

@@ -22,7 +22,7 @@ test("purchase orders list: tabs filter by status, rows, export, no axe issues",
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/app/purchase-orders");
   await expect(page.getByRole("heading", { name: "Purchase orders" })).toBeVisible();
-  await expect(page.getByText("Orders placed with vendors")).toBeVisible();
+  await expect(page.getByText("Orders placed with suppliers")).toBeVisible();
   await expect(page.getByText("PO-0092")).toBeVisible();
   await expect(page.getByText("₹1,41,600")).toBeVisible();
   await expect(page.getByText("06 Dec").first()).toBeVisible();
@@ -42,7 +42,7 @@ test("purchase order form places an order; detail receives goods with a retry-sa
   await page.route("**/teams/t1/purchase/orders/p1", (r) => r.fulfill({ json: po() }));
   await page.route("**/teams/t1/purchase/orders/p1/receive", (r) => { keys.push(r.request().headers()["idempotency-key"] ?? ""); received.push(r.request().postDataJSON()); return r.fulfill({ status: 201, json: po({ status: "part_received", receivedQty: 500 }) }); });
   await page.goto("/app/purchase-orders/new");
-  await page.getByLabel("Vendor", { exact: true }).fill("nav");
+  await page.getByLabel("Supplier", { exact: true }).fill("nav");
   await page.getByRole("option", { name: /Navkar Mills/ }).click();
   await page.getByLabel("Add item").fill("k-1");
   await page.getByRole("option", { name: /K-1/ }).click();
@@ -61,7 +61,7 @@ test("purchase order form places an order; detail receives goods with a retry-sa
   expect(received[0]).toMatchObject({ godownId: "g1", lines: [{ variantId: "x1", qty: 500 }] });
 });
 
-test("debit notes list shows against and reason; new debit note picks a bill and returns items", async ({ page }) => {
+test("purchase returns list shows against and reason; new purchase return picks a bill and returns items", async ({ page }) => {
   await boot(page);
   const sent: Record<string, unknown>[] = [];
   const bill = { id: "b1", kind: "bill", number: "BL-0186", status: "confirmed", partyName: "Navkar Mills", total: 9440, godownId: "g1", credited: {}, lines: [{ id: "l1", variantId: "x1", sku: "K1", label: "K-1 · 44 inch", qty: 80, rate: 100, taxPct: 18, taxable: 8000, tax: 1440 }] };
@@ -71,17 +71,17 @@ test("debit notes list shows against and reason; new debit note picks a bill and
   await page.route("**/teams/t1/purchase/docs/d1", (r) => r.fulfill({ json: { ...dn(), tax: 720, parentId: "b1", lines: bill.lines } }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/app/debit-notes");
-  await expect(page.getByRole("heading", { name: "Debit notes" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Purchase returns" })).toBeVisible();
   await expect(page.getByText("BL-0186")).toBeVisible();
   await expect(page.getByText("Shade mismatch, 40 m")).toBeVisible();
   await axeClean(page);
-  await page.getByRole("link", { name: "New debit note" }).click();
-  await page.getByLabel("Vendor bill", { exact: true }).fill("bl");
+  await page.getByRole("link", { name: "New purchase return" }).click();
+  await page.getByLabel("Purchase bill", { exact: true }).fill("bl");
   await page.getByRole("option", { name: /BL-0186/ }).click();
   await page.getByLabel("Return quantity of K1").fill("10");
   await page.getByLabel("Reason").fill("Shade mismatch");
   await expect(page.getByTestId("total")).toHaveText("₹1,180");
-  await page.getByRole("button", { name: "Create debit note" }).click();
+  await page.getByRole("button", { name: "Create purchase return" }).click();
   await expect(page).toHaveURL(/\/app\/debit-notes$/); // saving goes back to the page the form was opened from
   expect(sent[0]).toMatchObject({ reason: "Shade mismatch", lines: [{ variantId: "x1", qty: 10 }] });
 });
@@ -95,7 +95,7 @@ test("no horizontal overflow at 390px", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test("purchase order page: receive and make the bill in one go, then pay the vendor from the same page", async ({ page }) => {
+test("purchase order page: receive and make the bill in one go, then pay the supplier from the same page", async ({ page }) => {
   await boot(page);
   let billed = false; let billBody: unknown; let payBody: Record<string, unknown> | undefined;
   await page.route("**/teams/t1/purchase/orders/p1", (r) => r.fulfill({ json: po(billed ? { status: "received", receivedQty: 1200, bills: [{ id: "b1", number: "BL-0200" }], lines: [{ ...po().lines[0]!, receivedQty: 1200, billedQty: 1200 }] } : {}) }));
@@ -106,7 +106,7 @@ test("purchase order page: receive and make the bill in one go, then pay the ven
   await page.goto("/app/purchase-orders/p1");
   await page.getByRole("button", { name: "Receive goods" }).click();
   await page.getByLabel(/make the bill now from what was counted/).check();
-  await page.getByLabel("Vendor bill number (optional)").fill("NM/77");
+  await page.getByLabel("Supplier bill number (optional)").fill("NM/77");
   await page.getByRole("button", { name: "Confirm receipt" }).click();
   await expect.poll(() => billBody).toMatchObject({ godownId: "g1", vendorBillNo: "NM/77", lines: [{ variantId: "x1", qty: 1200 }] });
   await expect(page).toHaveURL(/\/app\/purchase-orders\/p1$/);
@@ -126,7 +126,7 @@ test("purchase order form: choose products opens the full product list, quantiti
   await page.route("**/teams/t1/purchase/orders", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ status: 201, json: po() }); });
   await page.route("**/teams/t1/purchase/orders/p1", (r) => r.fulfill({ json: po() }));
   await page.goto("/app/purchase-orders/new");
-  await page.getByLabel("Vendor", { exact: true }).fill("nav");
+  await page.getByLabel("Supplier", { exact: true }).fill("nav");
   await page.getByRole("option", { name: /Navkar Mills/ }).click();
   await page.getByRole("button", { name: "Choose products" }).click();
   await page.getByRole("button", { name: "Kora Cotton, choose colour and size" }).click();

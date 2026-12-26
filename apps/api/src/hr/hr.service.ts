@@ -6,6 +6,7 @@ import type { Ctx } from "../sales/sales.service";
 import type { AttendanceGrid, DayLog, DayStatus, EmployeeList, EmployeeLog, EmployeeRow, LeaveRow, MyDay, NoEmployee, PayrollView, PublicPunchPage, PunchFound, PunchLinkInfo, PunchPhoto, TodayRow } from "@dhagabook/shared";
 import type { PUNCH_KINDS } from "@dhagabook/shared";
 import { WORKED } from "../common/step-time";
+import { ArchiveService } from "../archive/archive.service";
 import { Db } from "../db/db.service";
 import { insertRow, updateRow } from "../common/rows";
 
@@ -15,7 +16,7 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.p
 
 @Injectable()
 export class HrService {
-  constructor(private readonly db: Db, private readonly payments: PaymentsService) {}
+  constructor(private readonly db: Db, private readonly archive: ArchiveService, private readonly payments: PaymentsService) {}
 
   /** Salary already paid for a month is final: marks, leave and advances for those days cannot change until the payment is undone. */
   private async assertOpen(employeeId: string, from: string, to: string) {
@@ -224,8 +225,10 @@ export class HrService {
 
   /** Removing someone also removes their attendance and leave; a person who was ever paid salary stays in the books (mark them as left). */
   async deleteEmployee(id: string) {
-    await this.removeLogin(id);
     if (await this.db.one("SELECT 1 FROM payroll_entries WHERE employee_id = $1 AND paid_on IS NOT NULL", [id])) throw new ConflictException("Salary has been paid to this person, so they stay in your books. Mark them as left instead.");
+    await this.removeLogin(id);
+    const e = await this.db.one<{ name: string; phone: string }>("SELECT name, coalesce(phone, '') AS phone FROM employees WHERE id = $1", [id]);
+    await this.archive.keep("employee", "employees", id, "hr", e?.name ?? "", e?.phone ?? "", ["payroll_entries", "attendance", "leave_requests"]);
     await this.db.q("DELETE FROM payroll_entries WHERE employee_id = $1", [id]);
     await this.db.q("DELETE FROM attendance WHERE employee_id = $1", [id]);
     await this.db.q("DELETE FROM leave_requests WHERE employee_id = $1", [id]);
@@ -364,10 +367,11 @@ export class HrService {
     return this.db.q<{ id: string; date: string; amount: number; mode: string; note: string }>("SELECT id, to_char(adv_date, 'YYYY-MM-DD') AS date, amount::float8 AS amount, mode, note FROM employee_advances WHERE employee_id = $1 ORDER BY adv_date DESC, created_at DESC LIMIT 100", [empId]);
   }
   async undoAdvance(ctx: Ctx, id: string): Promise<void> {
-    const a = await this.db.one<{ employee_id: string; amount: number; expense_id: string | null }>("SELECT employee_id, amount::float8 AS amount, expense_id FROM employee_advances WHERE id = $1 FOR UPDATE", [id]);
+    const a = await this.db.one<{ employee_id: string; amount: number; expense_id: string | null; date: string }>("SELECT employee_id, amount::float8 AS amount, expense_id, to_char(adv_date, 'DD/MM/YYYY') AS date FROM employee_advances WHERE id = $1 FOR UPDATE", [id]);
     if (!a) throw new NotFoundException();
-    const emp = await this.db.one<{ advance: number }>("SELECT advance::float8 AS advance FROM employees WHERE id = $1 FOR UPDATE", [a.employee_id]);
+    const emp = await this.db.one<{ advance: number; name: string }>("SELECT advance::float8 AS advance, name FROM employees WHERE id = $1 FOR UPDATE", [a.employee_id]);
     if (!emp || emp.advance < a.amount) throw new ConflictException("Part of this advance has already been cut from salary, so it cannot be undone");
+    await this.archive.keep("advance", "employee_advances", id, "hr", `Rs ${a.amount.toLocaleString("en-IN")} to ${emp.name}`, a.date, [], "gst", { table: "expenses", id: a.expense_id });
     await this.db.q("UPDATE employees SET advance = advance - $2 WHERE id = $1", [a.employee_id, a.amount]);
     if (a.expense_id) await this.db.q("DELETE FROM expenses WHERE id = $1", [a.expense_id]);
     await this.db.q("DELETE FROM employee_advances WHERE id = $1", [id]);

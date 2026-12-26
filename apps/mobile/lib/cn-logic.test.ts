@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cnBody, cnMissing, leftToReturn, returnValue } from "./cn-logic";
 
 const lines = [{ variantId: "a", qty: 10, taxable: 1000, tax: 50 }, { variantId: "b", qty: 4, taxable: 400, tax: 20 }];
-describe("credit note logic", () => {
+describe("sale return logic", () => {
   it("leaves what is not yet returned", () => { expect(leftToReturn(10, 3.5)).toBe(6.5); expect(leftToReturn(2, 5)).toBe(0); });
   it("values returned quantities with tax", () => { expect(returnValue(lines, { a: 2, b: 0 })).toEqual({ value: 200, tax: 10, total: 210, picked: true }); expect(returnValue(lines, {}).picked).toBe(false); });
   it("asks for the right thing", () => {

@@ -1,4 +1,5 @@
 "use client";
+import { toArchive } from "../../../lib/archive-words";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import type { AccountBalance } from "@dhagabook/shared";
@@ -72,7 +73,7 @@ function AdvanceCard({ id, outstanding, canEdit }: { id: string; outstanding: nu
       {!data ? <ListSkel cols={4} rows={3} compact bare /> : data.length === 0 ? <Empty>No advances given yet.</Empty> : (
         <Tbl cards min={420} head={[{ label: "Date" }, { label: "Amount", right: true }, { label: "Note" }, { label: <span className="sr">Actions</span>, w: 80 }]}>
           {data.map((a) => <tr key={a.id}><td className="b">{dmy(a.date)}</td><td className="r">{rs(a.amount)}</td><td>{a.note}</td>
-            <td className="r">{canEdit && <Btn kind="secondary" onClick={() => { if (window.confirm(`Undo the ${rs(a.amount)} advance? The money goes back into the account.`)) void hr.undoAdvance(s.team.id, a.id).then(() => reload(), (e) => setErr(errMsg(e))); }}>Undo</Btn>}</td></tr>)}
+            <td className="r">{canEdit && <Btn kind="secondary" onClick={() => { if (window.confirm(`Undo the ${rs(a.amount)} advance? The money goes back into the account. ${toArchive()}`)) void hr.undoAdvance(s.team.id, a.id).then(() => reload(), (e) => setErr(errMsg(e))); }}>Undo</Btn>}</td></tr>)}
         </Tbl>
       )}
       <Err>{err}</Err>

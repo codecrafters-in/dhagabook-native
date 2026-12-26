@@ -21,11 +21,11 @@ export default function DebitNotes() {
   const dq = useDebounced(q);
   const list = usePages((page) => api.get<SalesDocPage>("/purchase/docs", { kind: "debit_note", q: dq, status: st === "all" ? undefined : st, page, limit: PAGE, sort }), [dq, st, sort]);
   return (
-    <ListScreen title="Purchase" add={{ label: "New debit note", href: "/purchase/debit-notes/new" }} load={list} pages={list.pages} noun={["debit note", "debit notes"]} tabs={<BuyTabs current="debit" />}
-      search={{ value: q, onChange: setQ, placeholder: "Search note, bill or vendor" }}
+    <ListScreen title="Purchase" add={{ label: "New purchase return", href: "/purchase/debit-notes/new" }} load={list} pages={list.pages} noun={["purchase return", "purchase returns"]} tabs={<BuyTabs current="debit" />}
+      search={{ value: q, onChange: setQ, placeholder: "Search note, bill or supplier" }}
       chips={{ value: st, onChange: setSt, items: [{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "cancelled", label: "Cancelled" }] }}
       sort={{ value: sort, onChange: setSort, items: SORTS }}
-      empty={{ narrowed: !!dq || st !== "all", title: "No debit notes yet", hint: "Return goods or claim from a vendor against a bill." }}>
+      empty={{ narrowed: !!dq || st !== "all", title: "No purchase returns yet", hint: "Return goods or claim from a supplier against a bill." }}>
       {list.data?.items.map((d) => (
         <DocRow key={d.id} number={d.number} party={d.partyName} amount={rupees(d.total)} badge={d.status === "cancelled" ? "Cancelled" : undefined}
           sub={[shortDate(d.date), d.against ? `against ${d.against}` : "", d.note].filter(Boolean).join(" · ")} onPress={() => go(`/purchase/debit-notes/${d.id}`)} />

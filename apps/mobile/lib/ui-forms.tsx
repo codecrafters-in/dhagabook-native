@@ -4,7 +4,8 @@ import { addDays } from "./forms";
 import { LONG, shortDate, todayIso } from "./format";
 import { addMonths, monthName } from "./staff-logic";
 import { Ico } from "./icons";
-import { Button, Chips, Field, InCard, Txt, t } from "./ui";
+import { friendlyError } from "./errors";
+import { Button, Chips, Field, InCard, Note, Txt, t } from "./ui";
 
 /** Bottom sheet shell with a title and close (X). Content scrolls. */
 export function SheetFrame({ visible, title, onClose, children, footer, action }: { visible: boolean; title: string; onClose: () => void; children: ReactNode; /** Buttons that stay at the bottom while the content scrolls. */ footer?: ReactNode; /** A small text button beside the close cross. */ action?: { label: string; onPress: () => void } }) {
@@ -27,23 +28,31 @@ export function SheetFrame({ visible, title, onClose, children, footer, action }
 }
 
 /** A dropdown field: shows the chosen value, opens a searchable sheet. `options` are filtered on the phone; pass `onSearch` to search on the server instead. */
-export function Select<V extends string>({ label, value, options, onChange, placeholder = "Choose", allowEmpty, emptyLabel = "None", onSearch }: {
-  label?: string; value: V | ""; options: { value: V; label: string; sub?: string }[]; onChange: (v: V | "") => void; placeholder?: string; allowEmpty?: boolean; emptyLabel?: string; onSearch?: (q: string) => void;
+export function Select<V extends string>({ label, value, options, onChange, placeholder = "Choose", allowEmpty, emptyLabel = "None", onSearch, onCreate }: {
+  label?: string; value: V | ""; options: { value: V; label: string; sub?: string }[]; onChange: (v: V | "") => void; placeholder?: string; allowEmpty?: boolean; emptyLabel?: string; onSearch?: (q: string) => void; /** A name that is not in the list can be added right here; gives back its value, which is then chosen. */ onCreate?: (name: string) => Promise<V>;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const cur = options.find((o) => o.value === value);
+  const [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const cur = options.find((o) => o.value === value), name = q.trim(), fresh = !!onCreate && !!name && !options.some((o) => o.label.toLowerCase() === name.toLowerCase());
+  async function create() {
+    if (!onCreate || busy) return;
+    setBusy(true); setErr("");
+    try { onChange(await onCreate(name)); setOpen(false); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); }
+  }
   const shown = onSearch ? options : options.filter((o) => `${o.label} ${o.sub ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <View style={{ gap: 6 }}>
       {label ? <Txt size={13} weight="600" tone={t.muted}>{label}</Txt> : null}
-      <Pressable accessibilityRole="button" accessibilityLabel={label ?? placeholder} onPress={() => { setQ(""); setOpen(true); }}
+      <Pressable accessibilityRole="button" accessibilityLabel={label ?? placeholder} onPress={() => { setQ(""); setErr(""); setOpen(true); }}
         style={{ minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: t.line, backgroundColor: t.surface, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Txt size={15} tone={cur ? t.ink : t.muted} style={{ flex: 1 }}>{cur?.label ?? placeholder}</Txt>
         <Ico n="chevron" size={18} color={t.muted} />
       </Pressable>
       <SheetFrame visible={open} title={label ?? placeholder} onClose={() => setOpen(false)}>
-        {onSearch || options.length > 8 ? <Field value={q} onChangeText={(x) => { setQ(x); onSearch?.(x); }} placeholder="Type to search" /> : null}
+        {onSearch || onCreate || options.length > 8 ? <Field value={q} onChangeText={(x) => { setQ(x); setErr(""); onSearch?.(x); }} placeholder={onCreate ? "Search, or type a new name" : "Type to search"} onSubmitEditing={fresh && !shown.length ? () => void create() : undefined} autoCapitalize={onCreate ? "words" : "none"} /> : null}
+        {fresh ? <Button kind="ghost" icon="plus" label={`Add "${name}"`} onPress={() => void create()} busy={busy} /> : null}
+        {err ? <Note bad>{err}</Note> : null}
         {allowEmpty ? <Pressable onPress={() => { onChange(""); setOpen(false); }} style={{ minHeight: 48, justifyContent: "center" }}><Txt tone={t.muted}>{emptyLabel}</Txt></Pressable> : null}
         {shown.map((o) => (
           <Pressable key={o.value} accessibilityRole="button" onPress={() => { onChange(o.value); setOpen(false); }} style={{ minHeight: 52, justifyContent: "center", borderTopWidth: 1, borderTopColor: t.line, paddingVertical: 6 }}>
@@ -51,7 +60,7 @@ export function Select<V extends string>({ label, value, options, onChange, plac
             {o.sub ? <Txt size={12} tone={t.muted}>{o.sub}</Txt> : null}
           </Pressable>
         ))}
-        {shown.length === 0 ? <Txt tone={t.muted}>No match.</Txt> : null}
+        {shown.length === 0 && !fresh ? <Txt tone={t.muted}>No match.</Txt> : null}
       </SheetFrame>
     </View>
   );

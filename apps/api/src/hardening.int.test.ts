@@ -80,7 +80,7 @@ describe("query budget: no N+1 (S8-AT-02, S8-BC2)", () => {
 });
 
 describe("audit trail (S8.4)", () => {
-  it("cancels and credit notes are recorded with who and why; a clerk cannot read the log", async () => {
+  it("cancels and sale returns are recorded with who and why; a clerk cannot read the log", async () => {
     const inv = (await post("/sales/invoices", { partyId, godownId: godown, lines: [{ variantId: vS, qty: 1, rate: 100, taxPct: 0 }] })).body;
     await post(`/sales/docs/${inv.id}/cancel`, { reason: "wrong customer" });
     const rows = (await get<{ action: string; detail: string; who: string }[]>("/audit")).body;

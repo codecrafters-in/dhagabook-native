@@ -76,7 +76,7 @@ describe("stock count (mnb-036, flow-029, stock-015)", () => {
 });
 
 describe("job charge and production cost reach the books (stock-005)", () => {
-  it("receiving a job work with a charge puts a payable on the vendor ledger and costs the finished item", async () => {
+  it("receiving a job work with a charge puts a payable on the supplier ledger and costs the finished item", async () => {
     const out = (await call("POST", "/products", { designNo: "KUR-9", name: "Kurta", sizeIds: [((await call("GET", "/masters/sizes")).body as { id: string }[])[0]!.id] })).body;
     const jw = (await call("POST", "/job-works", { partyId: vendor, workType: "Stitching", sentM: 20, materialVariantId: cloth2, outputVariantId: out.variants[0].id, godownId: main })).body.id;
     expect((await call("POST", `/job-works/${jw}/receive`, { receivedM: 20, pieces: 10, jobCharge: 300 })).status).toBe(200);

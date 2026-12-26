@@ -41,7 +41,7 @@ describe("commission is earned as the customer pays", () => {
     expect((await detail(a)).agent.earned).toBe(200); // 2% of 10,000, not of 10,500
   });
 
-  it("every statement row of an earning carries the invoice it came from (link-002)", async () => {
+  it("every statement row of an earning carries the bill it came from (link-002)", async () => {
     const a = await agent(10), c = await party("Linked", { agentId: a });
     const inv = await invoice(c, [{ i: 1, qty: 1, rate: 1000 }]);
     await receive(c, 500);
@@ -89,7 +89,7 @@ describe("commission is earned as the customer pays", () => {
     expect((await detail(a)).rules).toHaveLength(2);
   });
 
-  it("a mixed invoice blends the rates by line value", async () => {
+  it("a mixed bill blends the rates by line value", async () => {
     const a = await agent(0), c = await party("Mixed", { agentId: a });
     await call("POST", `/commission/agents/${a}/rules`, { scope: "product", targetId: prodIds[0], rate: 10 });
     await invoice(c, [{ i: 0, qty: 5, rate: 1000 }, { i: 1, qty: 5, rate: 1000 }]); // 5000 at 10% + 5000 at 0%
@@ -105,7 +105,7 @@ describe("commission is earned as the customer pays", () => {
 });
 
 describe("reversals", () => {
-  it("a credit note on cash already received takes commission back; one on an unpaid balance does not", async () => {
+  it("a sale return on cash already received takes commission back; one on an unpaid balance does not", async () => {
     const a = await agent(5), c = await party("CN", { agentId: a });
     const inv = await invoice(c, [{ i: 1, qty: 10, rate: 1000 }]);
     await receive(c, 10000);
@@ -174,14 +174,14 @@ describe("payouts and statement", () => {
   });
 });
 
-describe("deleting an agent lists the real blockers", () => {
-  it("names the customers, rules and commission that still use him", async () => {
+describe("deleting an agent", () => {
+  it("is refused while customers still use them, with how many", async () => {
     const a = await agent(3), c = await party("Tied cust", { agentId: a });
-    await call("POST", `/commission/agents/${a}/rules`, { scope: "customer", targetId: c, rate: 4 });
-    const chk = (await call<{ blockers: { text: string }[] }>("GET", `/parties/${a}/delete-check`)).body;
-    const text = chk.blockers.map((b) => b.text).join(" | ");
-    expect(text).toMatch(/has this party as the agent/);
-    expect(text).toMatch(/commission rule/);
+    const no = await call<{ message: string }>("DELETE", `/parties/${a}`);
+    expect(no.status).toBe(409);
+    expect(no.body.message).toMatch(/still the agent of 1 customer/);
+    await call("DELETE", `/parties/${c}`);
+    expect((await call("DELETE", `/parties/${a}`)).status).toBe(204);
   });
 });
 

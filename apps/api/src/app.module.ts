@@ -1,4 +1,6 @@
 import { Module } from "@nestjs/common";
+import { ArchiveController } from "./archive/archive.controller";
+import { ArchiveService } from "./archive/archive.service";
 import { AttachmentsController } from "./attachments/attachments.controller";
 import { AuditController, AuditService } from "./audit/audit.service";
 import { AuthController } from "./auth/auth.controller";
@@ -61,7 +63,7 @@ import { devMailboxOn } from "./common/env";
 import { WhatsappWebhookService } from "./whatsapp/webhook.service";
 
 @Module({
-  controllers: [FloorController, ChallansController, WhatsappController, WhatsappWebhookController, WhatsappCronController, HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController, SalesController, PaymentsController, AuditController, ReportsController, PurchaseOrdersController, GstController, ProductionController, HrController, PublicPunchController, CrmController, CommissionController, AttachmentsController],
+  controllers: [FloorController, ChallansController, WhatsappController, WhatsappWebhookController, WhatsappCronController, HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController, SalesController, PaymentsController, AuditController, ReportsController, PurchaseOrdersController, GstController, ProductionController, HrController, PublicPunchController, CrmController, CommissionController, AttachmentsController, ArchiveController],
   providers: [
     { provide: CONFIG, useFactory: () => loadConfig() },
     { provide: MAILER, inject: [Db], useFactory: (db: Db) => {
@@ -70,7 +72,7 @@ import { WhatsappWebhookService } from "./whatsapp/webhook.service";
       if (process.env.NODE_ENV === "production" && !devMailboxOn() && process.env.ALLOW_NO_MAIL !== "1") throw new Error("No mail provider is configured: set RESEND_API_KEY and MAIL_FROM (or ALLOW_NO_MAIL=1 to start without email).");
       return devMailboxOn() ? new DbMailer(db) : new ConsoleMailer();
     } },
-    Db, BackupService, ChallansService, WhatsappService, WhatsappInboxService, WhatsappTemplatesService, WhatsappHealthService, WhatsappLogService, WhatsappBroadcastService, WhatsappAutomationService, WhatsappWebhookService, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, UsersService, ProductsService, PricelistsService, PartiesService, StockService, SalesService, PaymentsService, AuditService, ReportsService, PurchaseOrdersService, ReportsGstService, GstDocsService, ProductionService, HrService, CrmService, CommissionService,
+    Db, ArchiveService, BackupService, ChallansService, WhatsappService, WhatsappInboxService, WhatsappTemplatesService, WhatsappHealthService, WhatsappLogService, WhatsappBroadcastService, WhatsappAutomationService, WhatsappWebhookService, AuthService, AuthGuard, TenantInterceptor, TeamsService, MastersService, CompanyService, UsersService, ProductsService, PricelistsService, PartiesService, StockService, SalesService, PaymentsService, AuditService, ReportsService, PurchaseOrdersService, ReportsGstService, GstDocsService, ProductionService, HrService, CrmService, CommissionService,
   ],
 })
 export class AppModule {}

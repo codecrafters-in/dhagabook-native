@@ -11,9 +11,9 @@ export default function Challans() {
   const rows = data ?? [];
   return (
     <>
-      <PageHead title="Delivery challans" sub="Goods sent with a challan, before or without an invoice">{null}</PageHead>
+      <PageHead title="Delivery challans" sub="Goods sent with a challan, before or without a bill">{null}</PageHead>
       <Err>{error}</Err>
-      {!data && !error ? <ListSkel cols={[14,12,26,16,10,12,10]} /> : rows.length === 0 ? <Card><Empty>No challans yet. Open a sales order or invoice and choose Make delivery challan.</Empty></Card> : (
+      {!data && !error ? <ListSkel cols={[14,12,26,16,10,12,10]} /> : rows.length === 0 ? <Card><Empty>No challans yet. Open a sales order or bill and choose Make delivery challan.</Empty></Card> : (
         <Card>
           <Tbl cards min={640} head={[{ label: "Challan" }, { label: "Date" }, { label: "Party" }, { label: "Against" }, { label: "Quantity", right: true }, { label: "LR no" }, { label: "Status" }]}>
             {rows.map((r) => (

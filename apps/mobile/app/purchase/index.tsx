@@ -29,12 +29,12 @@ export default function Purchases() {
   const sum = useLoad(() => api.get<DocSummary>("/purchase/summary").catch(() => null), []);
   const dates = { from, to, setFrom, setTo }, active = from || to ? 1 : 0;
   return (
-    <ListScreen title="Purchase" add={{ label: "New vendor bill", href: "/purchase/new" }} load={list} pages={list.pages} noun={NOUN} tabs={<BuyTabs current="bill" />}
-      search={{ value: q, onChange: setQ, placeholder: "Search bill or vendor", onFilters: () => setSheet(true), active }}
+    <ListScreen title="Purchase" add={{ label: "New purchase bill", href: "/purchase/new" }} load={list} pages={list.pages} noun={NOUN} tabs={<BuyTabs current="bill" />}
+      search={{ value: q, onChange: setQ, placeholder: "Search bill or supplier", onFilters: () => setSheet(true), active }}
       chips={{ value: f, onChange: setF, items: [{ value: "all", label: "All" }, { value: "unpaid", label: "Due" }, { value: "overdue", label: "Overdue" }, { value: "part", label: "Part paid" }, { value: "paid", label: "Paid" }, { value: "draft", label: "Draft" }, { value: "cancelled", label: "Cancelled" }] }}
       sort={f === "draft" ? undefined : { value: sort, onChange: setSort, items: SORTS }} tags={dateTags(dates)}
-      summary={sum.data ? <Stats items={[{ label: "You owe", value: rupees(sum.data.owed), tone: t.pay.text, note: `${sum.data.owedParties} vendor${sum.data.owedParties === 1 ? "" : "s"}` }, { label: "Due this week", value: rupees(sum.data.dueWeek), note: `${sum.data.dueWeekCount} bill${sum.data.dueWeekCount === 1 ? "" : "s"}` }]} /> : null}
-      empty={{ narrowed: !!(dq || active || f !== "all"), title: "No vendor bills yet", hint: "Record what you bought from a vendor when goods arrive." }}
+      summary={sum.data ? <Stats items={[{ label: "You owe", value: rupees(sum.data.owed), tone: t.pay.text, note: `${sum.data.owedParties} supplier${sum.data.owedParties === 1 ? "" : "s"}` }, { label: "Due this week", value: rupees(sum.data.dueWeek), note: `${sum.data.dueWeekCount} bill${sum.data.dueWeekCount === 1 ? "" : "s"}` }]} /> : null}
+      empty={{ narrowed: !!(dq || active || f !== "all"), title: "No purchase bills yet", hint: "Record what you bought from a supplier when goods arrive." }}
       sheets={<FilterSheet visible={sheet} onClose={() => setSheet(false)} active={active} onClear={() => { setFrom(""); setTo(""); }} pages={list.pages} busy={list.loading || !list.data} noun={NOUN}><DateFilter {...dates} /></FilterSheet>}>
       {list.data?.items.map((d) => <BillRow key={d.id} d={d} />)}
     </ListScreen>

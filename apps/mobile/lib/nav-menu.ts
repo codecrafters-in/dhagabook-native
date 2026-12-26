@@ -10,18 +10,18 @@ export interface MenuGroup { id: string; label: string; icon: IconName; items: M
 /** The whole web menu, grouped the way the web groups it. Words match the web app. */
 export const MENU: MenuGroup[] = [
   { id: "sales", label: "Sales", icon: "receipt", mod: "sales", items: [
-    { label: "Quotations", href: "/invoices?type=quotation" }, { label: "Sales orders", href: "/invoices?type=order" }, { label: "Invoices", href: "/invoices" },
-    { label: "Delivery challans", href: "/challans" }, { label: "Credit notes", href: "/credit-notes" },
+    { label: "Estimates", href: "/invoices?type=quotation" }, { label: "Sales orders", href: "/invoices?type=order" }, { label: "Bills", href: "/invoices" },
+    { label: "Delivery challans", href: "/challans" }, { label: "Sale returns", href: "/credit-notes" },
   ] },
   { id: "purchase", label: "Purchase", icon: "cart", mod: "purchase", items: [
-    { label: "Purchase orders", href: "/purchase/orders" }, { label: "Vendor bills", href: "/purchase" }, { label: "Debit notes", href: "/purchase/debit-notes" },
+    { label: "Purchase orders", href: "/purchase/orders" }, { label: "Purchase bills", href: "/purchase" }, { label: "Purchase returns", href: "/purchase/debit-notes" },
   ] },
   { id: "inventory", label: "Inventory", icon: "box", mod: "products", items: [
     { label: "Products", href: "/catalog" }, { label: "Categories and options", href: "/categories" }, { label: "Stock", href: "/stock" }, { label: "Transfers", href: "/product/transfer" },
     { label: "Stock count", href: "/stock-count" }, { label: "Sets and bundles", href: "/bundles" }, { label: "Labels", href: "/labels" },
   ] },
   { id: "parties", label: "Parties", icon: "users", mod: "parties", items: [
-    { label: "Customers", href: "/parties" }, { label: "Vendors", href: "/parties?kind=vendor" }, { label: "Agents", href: "/agents" }, { label: "Transporters", href: "/transporters" },
+    { label: "Customers", href: "/parties" }, { label: "Suppliers", href: "/parties?kind=vendor" }, { label: "Agents", href: "/agents" }, { label: "Transporters", href: "/transporters" },
   ] },
   { id: "accounts", label: "Accounts", icon: "wallet", mod: "payments", items: [
     { label: "Payments", href: "/payments" }, { label: "Expenses", href: "/payments?tab=expenses" }, { label: "Ledger", href: "/ledger" },
@@ -43,6 +43,8 @@ export const MENU: MenuGroup[] = [
     { label: "All reports", href: "/reports" }, { label: "Sales register", href: "/reports/register" }, { label: "Profit and loss", href: "/reports/profit-loss" },
     { label: "Receivable ageing", href: "/reports/ageing" }, { label: "Stock summary", href: "/reports/stock" },
   ] },
+  /** Everything that was deleted, to bring back or delete for good. */
+  { id: "archive", label: "Archive", icon: "trash", href: "/archive", items: [{ label: "Archive", href: "/archive", hint: "Deleted things: bring back or delete for good" }] },
   /** Opens its own page; the items are only for the search and for what a role may see. */
   { id: "settings", label: "Settings", icon: "settings", href: "/settings", items: SET_GROUPS.flatMap((g) => g.items.map((i) => ({ label: i.label, href: `/settings?section=${i.id}`, hint: i.sub, mod: i.need }))) },
 ];
@@ -56,12 +58,12 @@ export function menuFor(can: (m: Module, a: "view") => boolean, parts: Record<Pa
 export interface NewItem { label: string; href: string; icon: IconName; mod: Module; part?: Part }
 export const NEW_GROUPS: { title: string; items: NewItem[] }[] = [
   { title: "Sell", items: [
-    { label: "New invoice", href: "/quick-sale", icon: "receipt", mod: "sales" }, { label: "New quotation", href: "/quick-sale?kind=quotation", icon: "edit", mod: "sales" },
+    { label: "New bill", href: "/quick-sale", icon: "receipt", mod: "sales" }, { label: "New estimate", href: "/quick-sale?kind=quotation", icon: "edit", mod: "sales" },
     { label: "New order", href: "/quick-sale?kind=order", icon: "box", mod: "sales" }, { label: "Receive payment", href: "/payment", icon: "wallet", mod: "payments" },
   ] },
   { title: "Buy", items: [
-    { label: "New vendor bill", href: "/purchase/new", icon: "cart", mod: "purchase" }, { label: "Purchase order", href: "/purchase/order-new", icon: "cart", mod: "purchase" },
-    { label: "Pay vendor", href: "/payment?kind=payment", icon: "wallet", mod: "payments" }, { label: "Add expense", href: "/expense/new", icon: "tag", mod: "payments" },
+    { label: "New purchase bill", href: "/purchase/new", icon: "cart", mod: "purchase" }, { label: "Purchase order", href: "/purchase/order-new", icon: "cart", mod: "purchase" },
+    { label: "Pay supplier", href: "/payment?kind=payment", icon: "wallet", mod: "payments" }, { label: "Add expense", href: "/expense/new", icon: "tag", mod: "payments" },
   ] },
   { title: "Add", items: [
     { label: "Add party", href: "/party/new", icon: "users", mod: "parties" }, { label: "Add product", href: "/product/new", icon: "box", mod: "products" },

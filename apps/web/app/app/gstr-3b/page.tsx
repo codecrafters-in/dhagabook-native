@@ -51,17 +51,17 @@ export default function Gstr3bPage() {
       <Err>{error ?? err}</Err>
       <div className="kpis">
         <Kpi tone="green" label="Outward taxable value" value={rs(g?.outward.taxable ?? 0)} note="sales less credit notes" testId="g3-out" />
-        <Kpi tone="blue" label="Input tax credit" value={rs(itcTotal)} note={g && g.itcBlocked.bills > 0 ? `bills of vendors with a GSTIN, less debit notes. ${rs(g.itcBlocked.igst + g.itcBlocked.cgst + g.itcBlocked.sgst)} on ${g.itcBlocked.bills} bill${g.itcBlocked.bills === 1 ? "" : "s"} from vendors with no GSTIN is not eligible (${g.itcBlocked.numbers.slice(0, 3).join(", ")}${g.itcBlocked.numbers.length > 3 ? "..." : ""})` : "bills of vendors with a GSTIN, less debit notes"} testId="g3-itc" />
+        <Kpi tone="blue" label="Input tax credit" value={rs(itcTotal)} note={g && g.itcBlocked.bills > 0 ? `bills of suppliers with a GSTIN, less debit notes. ${rs(g.itcBlocked.igst + g.itcBlocked.cgst + g.itcBlocked.sgst)} on ${g.itcBlocked.bills} bill${g.itcBlocked.bills === 1 ? "" : "s"} from suppliers with no GSTIN is not eligible (${g.itcBlocked.numbers.slice(0, 3).join(", ")}${g.itcBlocked.numbers.length > 3 ? "..." : ""})` : "bills of suppliers with a GSTIN, less debit notes"} testId="g3-itc" />
         <Kpi tone="orange" label="Tax to pay" value={rs(g?.payable.total ?? 0)} note="after input credit" testId="g3-pay" />
       </div>
-      <Card title="3.1 Outward supplies and inward supplies liable to reverse charge" sub="Sales less credit notes in the GST book. The CH book is not included. A 0% line counts as nil rated.">
+      <Card title="3.1 Outward supplies and inward supplies liable to reverse charge" sub={`Sales less credit notes.${s.team.ch ? " The CH book is not included." : ""} A 0% line counts as nil rated.`}>
         <Tbl cards min={640} head={head("Nature of supply")}>{r31.map(([l, v], i) => <tr key={l}><td className="b">{l}</td><td className="r">{rs(v.taxable)}</td><td className="r">{i === 2 || i === 4 ? "–" : rs(v.igst)}</td><td className="r">{i === 2 || i === 4 ? "–" : rs(v.cgst)}</td><td className="r">{i === 2 || i === 4 ? "–" : rs(v.sgst)}</td></tr>)}</Tbl>
       </Card>
       <Card title="3.2 Supplies to unregistered buyers in other states" sub="By place of supply. Supplies to composition dealers and UIN holders are not tracked.">
         {s32.length === 0 ? <p className="hint">No inter-state supplies to unregistered buyers in this month.</p> : <Tbl cards min={480} head={[{ label: "Place of supply" }, { label: "Taxable value", right: true }, { label: "IGST", right: true }]}>{s32.map((r) => <tr key={r.code || r.place}><td className="b">{r.place}</td><td className="r">{rs(r.taxable)}</td><td className="r">{rs(r.igst)}</td></tr>)}</Tbl>}
       </Card>
-      <Card title="4. Eligible input tax credit" sub="From vendor bills in the GST book, less debit notes and reversals below. Imports and ISD are not tracked and show as zero. Reverse charge comes from vendor bills marked so.">
-        <p className="hint" style={{ margin: "0 0 8px" }}><Link href="/app/reports/register?side=purchase">See the vendor bills behind this credit</Link> · <Link href="/app/reports/gstr2b">Match with the GSTR-2B file from the portal</Link></p>
+      <Card title="4. Eligible input tax credit" sub="From purchase bills in the GST book, less debit notes and reversals below. Imports and ISD are not tracked and show as zero. Reverse charge comes from purchase bills marked so.">
+        <p className="hint" style={{ margin: "0 0 8px" }}><Link href="/app/reports/register?side=purchase">See the purchase bills behind this credit</Link> · <Link href="/app/reports/gstr2b">Match with the GSTR-2B file from the portal</Link></p>
         <Tbl cards min={640} head={tax("Details")}>{itcRows.map((r) => <tr key={r.ref}><td className="b">{r.ref} {r.label}</td><td className="r">{rs(r.igst)}</td><td className="r">{rs(r.cgst)}</td><td className="r">{rs(r.sgst)}</td></tr>)}</Tbl>
       </Card>
       <Card title="ITC reversed this month (4B)" sub="Rule 42 and 43 reversals and section 17(5) blocked credit. The reversed credit is added to cash tax in 6.1.">

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { FlatList, Pressable, RefreshControl, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import type { CategoryRow, ProductListItem, ProductPage } from "@dhagabook/shared";
-import { ApiError } from "../lib/api";
+import { toArchive } from "../lib/archive-words";
 import { api } from "../lib/client";
 import { useDebounced, useLoad, usePages } from "../lib/hooks";
 import { useSelection } from "../lib/selection";
@@ -32,7 +32,7 @@ export default function Catalog() {
   const cats = useLoad(() => api.get<CategoryRow[]>("/categories"));
   const list = usePages((page) => api.get<ProductPage>("/products", { ...productQuery(q), page, limit: PAGE }), [key]);
   const pick = useSelection();
-  const [ask, setAsk] = useState<{ n: number; forGood: boolean } | null>(null), [info, setInfo] = useState(""), [sharing, setSharing] = useState(false);
+  const [ask, setAsk] = useState(0), [info, setInfo] = useState(""), [sharing, setSharing] = useState(false);
   const items = list.data?.items ?? [];
   const add = { label: "Add product", href: "/product/new" };
   const live = (cats.data ?? []).filter((c) => !c.archived);
@@ -44,23 +44,20 @@ export default function Catalog() {
   /** The same thing for every chosen product; those that could not be done are named. */
   async function each(what: (id: string) => Promise<unknown>) {
     const ids = [...pick.sel], fails: string[] = [];
-    for (const id of ids) { try { await what(id); } catch (x) { fails.push(`${items.find((p) => p.id === id)?.name ?? "Product"}: ${x instanceof ApiError && x.status === 409 ? "used in a bill or has stock entries, so it stays in Drafts." : friendlyError(x)}`); } }
+    for (const id of ids) { try { await what(id); } catch (x) { fails.push(`${items.find((p) => p.id === id)?.name ?? "Product"}: ${friendlyError(x)}`); } }
     pick.clear(); list.reload();
     if (fails.length) setInfo(`${ids.length - fails.length} of ${ids.length} done.\n\n${fails.join("\n")}`);
   }
-  const toDrafts = () => each((id) => api.patch(`/products/${id}`, { archived: true }));
-  const restore = () => void each((id) => api.patch(`/products/${id}`, { archived: false }));
-  const forGood = () => each((id) => api.del(`/products/${id}`));
+  const remove = () => each((id) => api.del(`/products/${id}`));
   const labels = () => go(`/labels?products=${[...pick.sel].join(",")}`);
   const set = (p: Partial<ProductFilter>) => { pick.clear(); setF((o) => ({ ...o, ...p })); };
-  const chip = f.drafts ? "d" : f.stock, extra = [f.categoryId, f.price].filter(Boolean).length;
+  const chip = f.stock, extra = [f.categoryId, f.price].filter(Boolean).length;
   const on = [f.categoryId ? { k: "categoryId" as const, label: catName(f.categoryId) || "Category" } : null, f.price ? { k: "price" as const, label: PRICES.find(([id]) => id === f.price)?.[1] ?? "" } : null].filter((x) => x !== null);
   const narrowed = !!(dq || extra || chip);
   const found = list.data?.found ?? 0, products = (n: number) => countOf(n, NOUN);
   const grid = view === "grid";
   // An empty place at the end keeps a lone last card as wide as the others.
   const data: (ProductListItem | null)[] = grid && items.length % 2 ? [...items, null] : items;
-  const close = () => setAsk(null);
   // Categories with the ones under them; a sub-category whose parent is gone still shows.
   const tree = live.filter((c) => !c.parentId || !live.some((x) => x.id === c.parentId)).flatMap((c) => [{ value: c.id, label: c.name }, ...live.filter((x) => x.parentId === c.id).map((x) => ({ value: x.id, label: x.name, inset: true }))]);
   // The bars stay where they are while products are being chosen, only quiet, so nothing jumps under the finger.
@@ -72,14 +69,14 @@ export default function Catalog() {
       select={{ count: pick.count, total: items.length, onClose: pick.clear, onAll: () => pick.all(items.map((i) => i.id)) }}
       bottom={pick.active ? (
         <ActionBar>
-          {f.drafts ? <Button kind="ghost" icon="upload" label="Restore" onPress={restore} /> : <Button icon="share" label="Share" onPress={() => setSharing(true)} />}
-          {f.drafts ? null : <Button kind="ghost" icon="barcode" label="Labels" onPress={labels} />}
-          <Button kind="danger" icon="trash" label="Delete" onPress={() => setAsk({ n: pick.count, forGood: f.drafts })} />
+          <Button icon="share" label="Share" onPress={() => setSharing(true)} />
+          <Button kind="ghost" icon="barcode" label="Labels" onPress={labels} />
+          <Button kind="danger" icon="trash" label="Delete" onPress={() => setAsk(pick.count)} />
         </ActionBar>
       ) : undefined}>
       <View style={[{ gap: 12 }, quiet]}>
       <SearchBar value={f.q} onChange={(v) => setF({ ...f, q: v })} placeholder="Search products" onScan={() => go("/scan")} onFilters={() => setSheet(true)} active={extra} />
-      <View style={{ marginHorizontal: -16 }}><Chips inset={16} value={chip} onChange={(v) => set({ drafts: v === "d", stock: v === "d" ? "" : v })} items={CHIPS.map(([value, label]) => ({ value: value as string, label }))} /></View>
+      <View style={{ marginHorizontal: -16 }}><Chips inset={16} value={chip} onChange={(stock) => set({ stock })} items={CHIPS.map(([value, label]) => ({ value: value as string, label }))} /></View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <Txt size={13} weight="600" tone={t.muted} lines={1} style={{ flex: 1 }}>{list.data ? products(found) : " "}</Txt>
         <Pressable accessibilityRole="button" accessibilityLabel="Sort" hitSlop={6} onPress={() => setSorting(true)} style={{ minHeight: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4 }}>
@@ -95,7 +92,7 @@ export default function Catalog() {
             contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, gap: grid ? 12 : 10 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}
             refreshControl={<RefreshControl refreshing={pulled && list.loading} onRefresh={() => { setPulled(true); list.reload(); }} tintColor={t.primary} />}
             ListFooterComponent={pick.active || !found ? undefined : <Pager pages={list.pages} />}
-            ListEmptyComponent={<Empty title={narrowed ? "No products found" : "No products yet"} hint={dq || extra ? "Try another search or filter." : f.drafts ? "Archived products show here." : chip ? "Nothing here right now." : "Add your first product with its photo and price."} action={narrowed ? undefined : add} />}
+            ListEmptyComponent={<Empty title={narrowed ? "No products found" : "No products yet"} hint={dq || extra ? "Try another search or filter." : chip ? "Nothing here right now." : "Add your first product with its photo and price."} action={narrowed ? undefined : add} />}
             renderItem={({ item: i }) => {
               if (!i) return <View style={{ flex: 1 }} />;
               const p = { item: i, selecting: pick.active, selected: pick.has(i.id), onPress: () => (pick.active ? pick.toggle(i.id) : go(`/product/${i.id}`)), onLongPress: () => pick.toggle(i.id) };
@@ -110,8 +107,7 @@ export default function Catalog() {
         <Txt size={15} weight="700" style={{ marginTop: 8 }}>Category</Txt>
         <Lines items={[{ value: "", label: "All categories" }, ...tree]} value={f.categoryId} onChange={(v) => set({ categoryId: v })} />
       </FilterSheet>
-      <ConfirmSheet visible={!!ask} onClose={close} title={`Delete ${products(ask?.n ?? 0)}${ask?.forGood ? " for good" : ""}?`}
-        message={ask?.forGood ? "They are removed with all their colours and sizes. This cannot be undone. A product used in a bill or with stock entries stays in Drafts." : "They move to Drafts: hidden from lists, bills and scanning. You can restore them from there."} confirmLabel={ask?.forGood ? "Delete for good" : "Delete"} onConfirm={ask?.forGood ? forGood : toDrafts} />
+      <ConfirmSheet visible={!!ask} onClose={() => setAsk(0)} title={`Delete ${products(ask)}?`} message={toArchive("Old bills keep them.", ask > 1)} confirmLabel="Delete" onConfirm={remove} />
       {sharing ? <SharePhotosSheet items={items.filter((i) => pick.has(i.id))} onClose={() => setSharing(false)} onDone={() => { setSharing(false); pick.clear(); }} /> : null}
       <InfoSheet visible={!!info} title="Some products were not changed" message={info} onClose={() => setInfo("")} />
     </Screen>

@@ -1,7 +1,7 @@
 import { jsPDF } from "jspdf";
 import { paperRows, type Company, type SalesDoc } from "@dhagabook/shared";
 
-const TITLE: Record<string, string> = { invoice: "TAX INVOICE", bill: "PURCHASE BILL", quotation: "QUOTATION", order: "SALES ORDER", credit_note: "CREDIT NOTE", debit_note: "DEBIT NOTE" };
+const TITLE: Record<string, string> = { invoice: "TAX INVOICE", bill: "PURCHASE BILL", quotation: "ESTIMATE", order: "SALES ORDER", credit_note: "CREDIT NOTE", debit_note: "DEBIT NOTE" };
 const money = (n: number): string => `Rs. ${new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)}`;
 const qty = (n: number): string => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 }).format(n);
 const day = (iso: string | null | undefined): string => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? ""); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
@@ -46,14 +46,14 @@ export function docPdf(d: SalesDoc, co: Company): Buffer {
   const right: [string, string][] = [["No.", d.number || "Draft"], ["Date", day(d.date)]];
   if (d.dueDate && d.kind === "invoice") right.push(["Due", day(d.dueDate)]);
   if (d.validTill) right.push(["Valid till", day(d.validTill)]);
-  if (d.kind === "bill" && d.vendorBillNo) right.push(["Vendor bill", d.vendorBillNo]);
+  if (d.kind === "bill" && d.vendorBillNo) right.push(["Supplier bill no", d.vendorBillNo]);
   let ry = M + 11;
   for (const [k, v] of right) { const keep = y; y = ry; text(`${k}: ${v}`, R, 9, { align: "right", bold: k === "No." }); y = keep; ry += 4.5; }
   y = Math.max(y, ry) + 2;
   rule(); y += 5;
 
   // Party and transport.
-  text(d.kind === "bill" ? "Vendor" : "Bill to", M, 8); y += 4.5;
+  text(d.kind === "bill" ? "Supplier" : "Bill to", M, 8); y += 4.5;
   text(d.partyName, M, 11, { bold: true }); y += 4.5;
   for (const l of wrap([d.partyAddress, d.partyCity].filter(Boolean).join(", "), 90)) { text(l, M, 8.5); y += 4; }
   if (d.partyGstin) { text(`GSTIN: ${d.partyGstin}`, M, 8.5); y += 4; }

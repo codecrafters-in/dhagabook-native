@@ -59,7 +59,7 @@ export default function Pos() {
       const d = await sales.drafts.get(s.team.id, "invoice", id), all = await sales.items(s.team.id, "");
       const next: Row[] = [], lost: string[] = [];
       for (const l of d.lines) { const it = all.find((i) => i.variantId === l.variantId); if (it) next.push({ item: { ...it, rate: l.rate }, qty: l.qty, disc: l.discPct ? String(l.discPct) : "", tax: l.taxPct }); else lost.push("a product"); }
-      if (lost.length) return setErr("This held bill has products that are no longer available, so it cannot be opened here. Open it under Invoices, Draft.");
+      if (lost.length) return setErr("This held bill has products that are no longer available, so it cannot be opened here. Open it under Bills, Draft.");
       setRows(next); setDisc(""); setOk("Held bill opened. Take payment to finish it.");
       await sales.drafts.remove(s.team.id, "invoice", id); setHeld((h) => h.filter((x) => x.id !== id));
     } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not open the held bill."); }
@@ -70,9 +70,9 @@ export default function Pos() {
     void settings.masters(s.team.id, "godowns").then((g) => setGodown(g[0]?.id ?? ""), () => undefined);
     void parties.accounts(s.team.id).then((a) => setAccounts(a.filter((x) => x.book === "gst")), () => undefined);
     void (async () => {
-      const f = (await parties.search(s.team.id, "Walk-in", "customer").catch(() => [])).find((p) => p.name.toLowerCase().startsWith("walk-in"));
+      const f = (await Promise.all(["Cash sale", "Walk-in"].map((q) => parties.search(s.team.id, q, "customer").catch(() => [])))).flat().find((p) => /^(cash sale|walk-in)/i.test(p.name)); // older shops have it as "Walk-in customer"
       if (f) return setWalkin({ id: f.id, name: f.name });
-      if (s.can("parties", "create")) { const c = await parties.create(s.team.id, { name: "Walk-in customer", kinds: ["customer"], phone: "", email: "", gstin: "", address: "", city: "", pincode: "", creditDays: 0, notes: "Counter sales" }).catch(() => null); if (c) setWalkin({ id: c.id, name: c.name }); }
+      if (s.can("parties", "create")) { const c = await parties.create(s.team.id, { name: "Cash sale", kinds: ["customer"], phone: "", email: "", gstin: "", address: "", city: "", pincode: "", creditDays: 0, notes: "Counter sales" }).catch(() => null); if (c) setWalkin({ id: c.id, name: c.name }); }
     })();
   }, [s]);
   useEffect(() => {
@@ -151,9 +151,9 @@ export default function Pos() {
         </div>
         <div id="pos-bill"><Card title="Bill">
           <div className="stack">
-            <PartyPicker label="Customer" kind="customer" value={named ? named.name : "Walk-in customer"} hint={named ? undefined : "Leave as walk-in, or type a name to bill a regular customer"} onPick={(p) => setNamed({ id: p.id, name: p.name })} />
+            <PartyPicker label="Customer" kind="customer" value={named ? named.name : "Cash sale"} hint={named ? undefined : "Leave as cash sale, or type a name to bill a regular customer"} onPick={(p) => setNamed({ id: p.id, name: p.name })} />
             {named && <label className="chk"><input type="checkbox" checked={onCredit} onChange={(e) => setOnCredit(e.target.checked)} />Pay later (put it on {named.name}'s account)</label>}
-            {named && <Btn kind="ghost" onClick={() => { setNamed(null); setOnCredit(false); }}>Back to walk-in customer</Btn>}
+            {named && <Btn kind="ghost" onClick={() => { setNamed(null); setOnCredit(false); }}>Back to cash sale</Btn>}
             <div className="tw"><table className="tb" style={{ minWidth: 0 }}><thead><tr><th>Item</th><th className="r">Qty</th><th className="r">Amount</th><th /></tr></thead><tbody>
               {rows.length === 0 ? <tr><td colSpan={4}><Empty>Tap a product to add it.</Empty></td></tr> : rows.map((x, n) => { const nm = `${x.item.name} ${x.item.colour}`; return (<Fragment key={x.item.variantId}>
                 <tr className="pos-it"><td>{x.item.name}<br /><small className="muted">{x.item.colour}</small></td>
@@ -202,7 +202,7 @@ function OptionPicker({ d, have, onClose, onApply }: { d: Design; have: Row[]; o
         {shown.map((i) => (
           <li key={i.variantId} data-on={(qty[i.variantId] ?? 0) > 0}>
             <Swatch hex={i.hex ?? "#DDD0B6"} size={36} />
-            <span className="ol-name"><b>{[i.colour, i.size].filter(Boolean).join(" · ") || i.sku}</b><small>{rs(i.rate)}{per([i])} · {i.stock > 0 ? `${i.stock} in stock` : "Out of stock"}</small></span>
+            <span className="ol-name"><b>{[i.colour, i.size].filter(Boolean).join(" · ") || i.sku}</b><small>{rs(i.rate)}{per([i])} · {i.service ? "" : i.stock > 0 ? `${i.stock} in stock` : "Out of stock"}</small></span>
             <span className="stepper">
               <button type="button" aria-label={`Less ${i.colour} ${i.size}`} onClick={() => set(i.variantId, (qty[i.variantId] ?? 0) - 1)} disabled={(qty[i.variantId] ?? 0) === 0}>−</button>
               <input aria-label={`Quantity of ${i.colour} ${i.size}`} type="number" min={0} step="any" inputMode="decimal" value={qty[i.variantId] ?? 0} onChange={(e) => set(i.variantId, Number(e.target.value) || 0)} />

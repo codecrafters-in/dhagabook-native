@@ -24,8 +24,8 @@ export function PartyTabs({ p, vendor, ledger, book, setBook, reload }: { p: Par
   const may = useAccess(), [tab, setTab] = useState<Tab>(may.can("payments", "view") ? "ledger" : "invoices");
   const cust = p.kinds.includes("customer"), vend = p.kinds.includes("vendor"), sales = may.can("sales", "view");
   const tabs: [Tab, string, boolean][] = [
-    ["ledger", "Ledger", may.can("payments", "view")], ["invoices", "Invoices", cust && sales], ["bills", "Bills", vend && may.can("purchase", "view")], ["payments", "Payments", may.can("payments", "view")],
-    ["orders", "Orders and quotes", cust && sales], ["items", "Items bought", cust], ["shipments", "Shipments", p.kinds.includes("transporter") && sales], ["places", "Addresses", true],
+    ["ledger", "Ledger", may.can("payments", "view")], ["invoices", "Bills", cust && sales], ["bills", "Bills", vend && may.can("purchase", "view")], ["payments", "Payments", may.can("payments", "view")],
+    ["orders", "Orders and estimates", cust && sales], ["items", "Items bought", cust], ["shipments", "Shipments", p.kinds.includes("transporter") && sales], ["places", "Addresses", true],
     ["followups", "Follow-ups", may.can("crm", "view")], ["notes", "Notes", true], ["jobwork", "Job work", may.mods.production && may.can("production", "view")],
   ];
   const shown = tabs.filter(([, , on]) => on), at = shown.some(([id]) => id === tab) ? tab : shown[0]![0];
@@ -37,7 +37,7 @@ export function PartyTabs({ p, vendor, ledger, book, setBook, reload }: { p: Par
           {may.ch ? <Segments value={book} onChange={setBook} items={[{ value: "gst", label: "GST" }, { value: "ch", label: "CH" }]} /> : null}
           <Async load={ledger}>{(l) => <Ledger rows={l.rows} vendor={vendor} />}</Async>
         </>
-      ) : at === "invoices" ? <Docs key="i" id={p.id} kinds={["invoice"]} none="No invoices yet." /> : at === "orders" ? <Docs key="o" id={p.id} kinds={["order", "quotation"]} none="No orders or quotations yet." />
+      ) : at === "invoices" ? <Docs key="i" id={p.id} kinds={["invoice"]} none="No bills yet." /> : at === "orders" ? <Docs key="o" id={p.id} kinds={["order", "quotation"]} none="No orders or estimates yet." />
         : at === "bills" ? <Bills id={p.id} /> : at === "payments" ? <Payments id={p.id} /> : at === "items" ? <Items id={p.id} /> : at === "shipments" ? <Shipments id={p.id} />
         : at === "places" ? <PartyPlaces id={p.id} /> : at === "followups" ? <Followups p={p} /> : at === "notes" ? <Notes p={p} canEdit={may.can("parties", "edit")} reload={reload} /> : <Jobs id={p.id} />}
     </View>
@@ -61,7 +61,7 @@ function Ledger({ rows, vendor }: { rows: LedgerRow[]; vendor: boolean }) {
 }
 
 function DocLine({ d }: { d: SalesDocItem }) {
-  const c = docChip(d, todayIso()), kind = d.kind === "order" ? "Order " : d.kind === "quotation" ? "Quote " : "";
+  const c = docChip(d, todayIso()), kind = d.kind === "order" ? "Order " : d.kind === "quotation" ? "Estimate " : "";
   return <DocRow number={d.number || "Draft"} party={`${kind}${d.number || "Draft"}`} amount={rupees(d.total)} badge={c.label} tone={c.tone} plain
     sub={[shortDate(d.date, true), d.outstanding > 0 && d.status !== "cancelled" ? `${rupees(d.outstanding)} left${d.dueDate ? `, due ${shortDate(d.dueDate)}` : ""}` : ""].filter(Boolean).join(" · ")} onPress={() => go(`/invoice/${d.id}`)} />;
 }
@@ -70,14 +70,14 @@ function Docs({ id, kinds, none }: { id: string; kinds: ("invoice" | "order" | "
   const load = usePages((page) => api.get<SalesDocPage>("/sales/docs", { kind, partyId: id, page, limit: PAGE }), [id, kind]);
   return (
     <>
-      {kinds.length > 1 ? <Segments value={kind} onChange={setKind} items={[{ value: "order", label: "Orders" }, { value: "quotation", label: "Quotes" }]} /> : null}
+      {kinds.length > 1 ? <Segments value={kind} onChange={setKind} items={[{ value: "order", label: "Orders" }, { value: "quotation", label: "Estimates" }]} /> : null}
       <Async load={load}>{(d) => d.items.length ? <>{d.items.map((x) => <DocLine key={x.id} d={x} />)}<Pager pages={load.pages} /></> : <Nothing>{none}</Nothing>}</Async>
     </>
   );
 }
 function Bills({ id }: { id: string }) {
   const load = usePages((page) => api.get<SalesDocPage>("/purchase/docs", { kind: "bill", partyId: id, page, limit: PAGE }), [id]);
-  return <Async load={load}>{(d) => d.items.length ? <>{d.items.map((x) => <BillRow key={x.id} d={x} />)}<Pager pages={load.pages} /></> : <Nothing>No vendor bills yet.</Nothing>}</Async>;
+  return <Async load={load}>{(d) => d.items.length ? <>{d.items.map((x) => <BillRow key={x.id} d={x} />)}<Pager pages={load.pages} /></> : <Nothing>No purchase bills yet.</Nothing>}</Async>;
 }
 function Payments({ id }: { id: string }) {
   const load = usePages((page) => api.get<{ items: PaymentItem[]; found?: number }>("/payments", { partyId: id, page, limit: PAGE }), [id]);

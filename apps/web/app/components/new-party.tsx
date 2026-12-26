@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { GST_STATES, GSTIN_MESSAGES, gstinProblem, type PartyListItem } from "@dhagabook/shared";
+import { GST_STATES, GSTIN_MESSAGES, gstinProblem, partyWord, type PartyListItem } from "@dhagabook/shared";
 import { ApiError, parties } from "../lib/api";
 import { useSession } from "../app/session";
 import { Modal } from "./acct-ui";
@@ -30,7 +30,7 @@ export function NewParty({ kind, typed, onClose, onDone }: { kind: "customer" | 
     } catch (e) { setErr(e instanceof ApiError ? e.message : "Could not reach the server. Try again."); setDup(e instanceof ApiError && e.status === 409); setBusy(false); }
   }
   return (
-    <Modal title={`New ${kind}`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn>{dup && <Btn kind="secondary" busy={busy} onClick={() => void save(true)}>Save anyway</Btn>}<Btn busy={busy} onClick={() => void save()}>Save and use</Btn></>}>
+    <Modal title={`New ${partyWord(kind)}`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn>{dup && <Btn kind="secondary" busy={busy} onClick={() => void save(true)}>Save anyway</Btn>}<Btn busy={busy} onClick={() => void save()}>Save and use</Btn></>}>
       <div className="fgrid" onKeyDown={(e) => { if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); if (!busy) void save(); } }}>
         <Input label="Name" maxLength={120} value={f.name} onChange={set("name")} />
         <Input label="Phone" type="tel" inputMode="tel" maxLength={30} value={f.phone} placeholder="10-digit mobile number" onChange={set("phone")} />

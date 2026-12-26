@@ -8,7 +8,7 @@ import { useSession } from "../session";
 export function Books() {
   const s = useSession();
   const [on, setOn] = useState<boolean | null>(null), [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
-  useEffect(() => { void teams.books(s.team.id).then((r) => setOn(r.chEnabled), () => setErr("Could not load this setting.")); }, [s.team.id]);
+  useEffect(() => { void teams.books(s.team.id).then((r) => { if (r.locked) window.location.replace("/app/settings"); else setOn(r.chEnabled); }, () => setErr("Could not load this setting.")); }, [s.team.id]);
   const owner = s.team.role === "owner";
   const [hasCode, setHasCode] = useState(false), [code, setCode] = useState("");
   useEffect(() => { void teams.books(s.team.id).then((r) => setHasCode(r.hasCode), () => undefined); }, [s.team.id]);

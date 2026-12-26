@@ -8,7 +8,7 @@ import { CsvButton, pct, qtyText, Share, Stats, sumByUnit, unitShort, useReportF
 import { Async, Card, Empty, Screen, Txt, t } from "../../lib/ui";
 
 const KINDS = {
-  party: { title: "Sales by party", col: "Customer", dim: "customer" }, agent: { title: "Sales by agent", col: "Agent", dim: "agent" }, vendor: { title: "Purchase by vendor", col: "Vendor", dim: "" },
+  party: { title: "Sales by party", col: "Customer", dim: "customer" }, agent: { title: "Sales by agent", col: "Agent", dim: "agent" }, vendor: { title: "Purchase by supplier", col: "Supplier", dim: "" },
 } as const;
 
 /** Who bought most, what each agent brought in, or who you bought from. `?kind=party|agent|vendor`. */

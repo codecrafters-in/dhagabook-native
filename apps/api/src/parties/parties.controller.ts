@@ -45,11 +45,12 @@ export class PartiesController {
 
   @TenantResource() @Can("parties", "view") @Get("parties/:partyId") get(@Param("partyId", uuid) id: string) { return this.parties.get(id); }
   @TenantResource() @Can("parties", "edit") @Patch("parties/:partyId") update(@Req() r: AuthedRequest, @Param("partyId", uuid) id: string, @Body() b: unknown) { return this.parties.update(id, parse(PartyPatchSchema, b) as never, r.auth.teamId!, !!r.auth.ch); }
-  @TenantResource() @Can("parties", "delete") @Get("parties/:partyId/delete-check") deleteCheck(@Param("partyId", uuid) id: string) { return this.parties.deleteCheck(id); }
   @TenantResource() @Can("parties", "view") @Get("parties/:partyId/places") places(@Param("partyId", uuid) id: string) { return this.parties.places(id); }
   @TenantResource() @Can("parties", "edit") @Post("parties/:partyId/places") addPlace(@Req() r: AuthedRequest, @Param("partyId", uuid) id: string, @Body() b: unknown) { return this.parties.addPlace(r.auth.teamId!, id, parse(PartyPlaceSchema, b)); }
   @TenantResource() @Can("parties", "edit") @Delete("parties/:partyId/places/:placeId") removePlace(@Param("partyId", uuid) id: string, @Param("placeId", uuid) pid: string) { return this.parties.removePlace(id, pid); }
   @TenantResource() @Can("parties", "delete") @Post("parties/:partyId/merge") @HttpCode(200) merge(@Param("partyId", uuid) id: string, @Body() b: unknown) { return this.parties.merge(id, parse(z.object({ intoId: z.string().uuid() }), b).intoId); }
+  /** Copies of the phone app from before the Archive ask this before a delete: nothing stops one any more. */
+  @TenantResource() @Can("parties", "delete") @Get("parties/:partyId/delete-check") deleteCheck() { return { blockers: [] }; }
   @TenantResource() @Can("parties", "delete") @Delete("parties/:partyId") @HttpCode(204) async remove(@Param("partyId", uuid) id: string) { await this.parties.remove(id); }
 
   @TenantResource() @Can("parties", "create") @Post("parties/:partyId/openings")

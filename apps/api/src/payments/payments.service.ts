@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { onceWithin } from "../common/dedupe";
 import { z } from "zod";
 import { r2, type AccountBalance, type BankEntry, type DayEntries, type ExpenseItem, type ExpenseReport, type LedgerRow, type OpenBill, type PaymentInfo, type PaymentItem, type PaymentSummary, type TransferItem } from "@dhagabook/shared";
+import { ArchiveService } from "../archive/archive.service";
 import { Db } from "../db/db.service";
 import { CompanyService } from "../settings/company.service";
 import { AuditService } from "../audit/audit.service";
@@ -14,9 +15,11 @@ const rupee = (n: number) => `Rs ${n.toLocaleString("en-IN", { maximumFractionDi
 const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 interface PayIn { againstId?: string; kind: "receipt" | "payment"; mode?: string; reference?: string; partyId: string; accountId: string; book: Book; amount: number; deduction: number; deductionKind?: string; date?: string; note: string; refund?: boolean; rest?: "advance" | "oldest" }
 
+const rs = (n: number) => `Rs ${n.toLocaleString("en-IN")}`;
+
 @Injectable()
 export class PaymentsService {
-  constructor(private readonly db: Db, private readonly company: CompanyService, private readonly audit: AuditService, private readonly commission: CommissionService) {}
+  constructor(private readonly db: Db, private readonly archive: ArchiveService, private readonly company: CompanyService, private readonly audit: AuditService, private readonly commission: CommissionService) {}
 
   private needBook(book: Book, ctx: Ctx) { if (book === "ch" && !ctx.ch) throw new ForbiddenException("The CH book needs the CH right"); }
 
@@ -68,7 +71,7 @@ export class PaymentsService {
               coalesce((SELECT sum(p.amount) FROM payments p WHERE p.party_id = $1 AND p.book = $2 AND p.refund AND p.kind = $4 AND p.status = 'confirmed'), 0)::float8 AS refunded`,
       [b.partyId, b.book, docKind, b.kind]);
     const room = r2((r?.credit ?? 0) - (r?.refunded ?? 0));
-    if (b.amount > room) throw new BadRequestException(room > 0 ? `Only ${rupee(room)} can be refunded: that is the credit note value above what was owed.` : "There is nothing to refund: no credit note exceeds what this party owed.");
+    if (b.amount > room) throw new BadRequestException(room > 0 ? `Only ${rupee(room)} can be refunded: that is the sale return value above what was owed.` : "There is nothing to refund: no sale return exceeds what this party owed.");
   }
 
   /** One amount, applied to the oldest bills first. What is left over stays as an advance on the party. */
@@ -310,10 +313,11 @@ export class PaymentsService {
     await this.audit.log(ctx.teamId, ctx.userId, "update", "expense", id, `${b.category} ${b.amount}`, acc.book);
   }
   async deleteExpense(ctx: Ctx, id: string): Promise<void> {
-    const e = await this.db.one<{ book: Book }>("SELECT book FROM expenses WHERE id = $1 FOR UPDATE", [id]);
+    const e = await this.db.one<{ book: Book; category: string; amount: number; note: string; date: string }>("SELECT book, category, amount::float8 AS amount, note, to_char(exp_date, 'DD/MM/YYYY') AS date FROM expenses WHERE id = $1 FOR UPDATE", [id]);
     if (!e) throw new NotFoundException();
     if (e.book === "ch" && !ctx.chManager) throw new ForbiddenException("Only a CH manager can delete a CH expense");
     if (await this.db.one("SELECT 1 FROM bank_entries WHERE match_kind = 'expense' AND match_id = $1", [id])) throw new ConflictException("This expense is matched to a bank entry");
+    await this.archive.keep("expense", "expenses", id, "payments", `${e.category}, ${rs(e.amount)}`, [e.date, e.note].filter(Boolean).join(", "), [], e.book);
     await this.db.q("DELETE FROM expenses WHERE id = $1", [id]);
     await this.audit.log(ctx.teamId, ctx.userId, "delete", "expense", id, "", e.book);
   }
@@ -350,9 +354,11 @@ export class PaymentsService {
     return this.balances();
   }
   async deleteTransfer(ctx: Ctx, id: string) {
-    const t = await this.db.one<{ from_book: Book; to_book: Book; amount: number }>("SELECT from_book, to_book, amount::float8 AS amount FROM account_transfers WHERE id = $1 FOR UPDATE", [id]);
+    const t = await this.db.one<{ from_book: Book; to_book: Book; amount: number; date: string; way: string }>(`SELECT t.from_book, t.to_book, t.amount::float8 AS amount, to_char(t.tr_date, 'DD/MM/YYYY') AS date, fa.name || ' to ' || ta.name AS way
+      FROM account_transfers t JOIN accounts fa ON fa.id = t.from_account_id JOIN accounts ta ON ta.id = t.to_account_id WHERE t.id = $1 FOR UPDATE OF t`, [id]);
     if (!t) throw new NotFoundException();
     this.needBook(t.from_book, ctx); this.needBook(t.to_book, ctx);
+    await this.archive.keep("transfer", "account_transfers", id, "payments", `${rs(t.amount)}, ${t.way}`, t.date, [], t.from_book === "ch" || t.to_book === "ch" ? "ch" : "gst");
     await this.db.q("DELETE FROM account_transfers WHERE id = $1", [id]);
     await this.audit.log(ctx.teamId, ctx.userId, "delete", "transfer", id, `${t.amount}`, t.from_book);
     return this.balances();

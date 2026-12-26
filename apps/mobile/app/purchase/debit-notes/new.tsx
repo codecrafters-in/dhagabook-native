@@ -44,13 +44,13 @@ export default function NewDebitNote() {
   }
   const shownBills = dq.trim() ? (found.data ?? []) : (recent.data ?? []);
   return (
-    <Screen title="New debit note" back="/purchase/debit-notes">
+    <Screen title="New purchase return" back="/purchase/debit-notes">
       <Card title="Against which bill?">
         {bill ? (
           <Row first title={`${bill.number} · ${bill.partyName}`} sub={`${shortDate(bill.date, true)} · ${rupees(bill.total)}`} right={<Txt size={14} weight="600" tone={t.primary}>Change</Txt>} onPress={() => { setBill(null); setQ(""); }} />
         ) : (
           <>
-            <Field value={q} onChangeText={setQ} placeholder="Bill number or vendor" autoFocus />
+            <Field value={q} onChangeText={setQ} placeholder="Bill number or supplier" autoFocus />
             {shownBills.map((b, i) => <Row key={b.id} first={i === 0} title={`${b.number} · ${b.partyName}`} sub={shortDate(b.date, true)} right={rupees(b.total)} onPress={() => void pick(b.id)} />)}
             {dq.trim() && !found.loading && shownBills.length === 0 ? <Note>No bill matches.</Note> : null}
           </>
@@ -67,14 +67,14 @@ export default function NewDebitNote() {
               </View>
             );
           })}
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", minHeight: 32 }}><Txt weight="700">Debit note value</Txt><Txt size={20} weight="700">{rupees(amount)}</Txt></View>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", minHeight: 32 }}><Txt weight="700">Purchase return value</Txt><Txt size={20} weight="700">{rupees(amount)}</Txt></View>
         </Card>
       ) : null}
       <Field label="Reason" value={reason} onChangeText={setReason} autoCapitalize="sentences" placeholder="Shade mismatch, short length..." />
       {bill && (godowns.data?.length ?? 0) > 0 ? <Select label="Take returned stock out of" value={godownId} allowEmpty emptyLabel="Do not change stock (money claim only)" placeholder="Do not change stock (money claim only)" options={(godowns.data ?? []).map((g) => ({ value: g.id, label: g.name }))} onChange={setGodownId} /> : null}
       {!ready ? <Note>{!bill ? "Choose a bill to continue." : lines.length === 0 ? "Enter a return quantity for at least one item." : "Write the reason (at least 3 letters)."}</Note> : null}
       {error ? <Note bad>{error}</Note> : null}
-      <Button label="Create debit note" onPress={() => void save()} busy={busy} disabled={!ready} />
+      <Button label="Create purchase return" onPress={() => void save()} busy={busy} disabled={!ready} />
     </Screen>
   );
 }

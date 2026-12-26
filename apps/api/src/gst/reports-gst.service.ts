@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { GST_STATES, r2, type Gstr1, type Gstr1B2bRow, type Gstr1B2cRow, type Gstr1B2clRow, type Gstr1Docs, type Gstr1NoteRow, type Gstr3b, type Gstr3bAmt, type Gstr3bItcRow, type HsnRow, type ItcReversal, type Tax3, type HsnSummary } from "@dhagabook/shared";
+import { ArchiveService } from "../archive/archive.service";
 import { Db } from "../db/db.service";
 
 interface DocRow { id: string; kind: string; number: string; date: string; status: string; total: number; subtotal: number; cgst: number; sgst: number; igst: number; place: string | null; against: string | null; party: string; gstin: string; state: string | null; supply_type: string; reverse_charge: boolean; note_type: string }
@@ -35,7 +36,7 @@ export function issuedRows(label: string, docs: { number: string; status: string
 const ITC_DATE = "(CASE WHEN d.kind IN ('bill', 'debit_note') THEN greatest(d.doc_date, (d.created_at AT TIME ZONE 'Asia/Kolkata')::date) ELSE d.doc_date END)";
 @Injectable()
 export class ReportsGstService {
-  constructor(private readonly db: Db) {}
+  constructor(private readonly db: Db, private readonly archive: ArchiveService) {}
 
   private docs(month: string, kinds: string[]) {
     return this.db.q<DocRow>(`SELECT d.id, d.kind, d.number, to_char(d.doc_date, 'YYYY-MM-DD') AS date, d.status, d.total::float8 AS total, d.subtotal::float8 AS subtotal, d.cgst::float8 AS cgst, d.sgst::float8 AS sgst, d.igst::float8 AS igst,
@@ -133,8 +134,10 @@ export class ReportsGstService {
     return { id: r!.id };
   }
   async deleteReversal(id: string): Promise<void> {
-    const r = await this.db.one<{ id: string }>("DELETE FROM itc_reversals WHERE id = $1 RETURNING id", [id]);
+    const r = await this.db.one<{ n: number; reason: string; date: string }>("SELECT (igst + cgst + sgst)::float8 AS n, reason, to_char(rev_date, 'DD/MM/YYYY') AS date FROM itc_reversals WHERE id = $1", [id]);
     if (!r) throw new NotFoundException("That reversal is already gone");
+    await this.archive.keep("itc_reversal", "itc_reversals", id, "reports", `Rs ${r.n.toLocaleString("en-IN")}`, [r.date, r.reason].filter(Boolean).join(", "));
+    await this.db.q("DELETE FROM itc_reversals WHERE id = $1", [id]);
   }
 
   async gstr3b(month: string): Promise<Gstr3b> {
@@ -181,7 +184,7 @@ export class ReportsGstService {
         available: [row("4A(1)", "Import of goods"), row("4A(2)", "Import of services"), row("4A(3)", "Inward supplies liable to reverse charge", rcm), row("4A(4)", "Inward supplies from ISD"), row("4A(5)", "All other ITC", itc)],
         reversed: [row("4B(1)", "As per rules 38, 42 and 43 of the CGST Rules and section 17(5)", rev175), row("4B(2)", "Others", revOther)],
         net: row("4C", "Net ITC available (A - B)", itcAll),
-        ineligible: [row("4D(1)", "As per section 16(4) ITC restriction"), row("4D(2)", "Others (vendor has no GSTIN)", itcBlocked)],
+        ineligible: [row("4D(1)", "As per section 16(4) ITC restriction"), row("4D(2)", "Others (supplier has no GSTIN)", itcBlocked)],
       },
       s5: [{ label: "From a supplier under composition scheme, exempt and nil rated supply", inter: 0, intra: 0 }, { label: "Non-GST supply", inter: 0, intra: 0 }],
       s61: { liability: { igst: Math.max(outward.igst, 0), cgst: Math.max(outward.cgst, 0), sgst: Math.max(outward.sgst, 0) }, itcUsed: used, cash, carry: { igst: cr.igst, cgst: cr.cgst, sgst: cr.sgst } },

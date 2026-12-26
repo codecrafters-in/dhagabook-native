@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { ImportRowSchema, makeEan13, type CategoryRow, type ImageInfo, type OptionGroup, type ImportResult, type ProductDetail, type ProductListItem, type ProductPage, type VariantInfo } from "@dhagabook/shared";
 import { z } from "zod";
 import { CONFIG, type AppConfig } from "../config";
+import { ArchiveService } from "../archive/archive.service";
 import { Db } from "../db/db.service";
 import { processImage, signImage } from "./images";
 
@@ -9,13 +10,14 @@ type Row = Record<string, unknown>;
 const slug = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]+/g, "");
 const like = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const MAX_IMAGES = 8;
+const COUNTS = "p.track_stock AND NOT p.is_service";
 
 /** "44 inch" and "44", "Meter" and "Metre" are the same list entry when a file is imported, so the lists do not fill with near-duplicates. */
 const masterKey = (v: string): string => v.toLowerCase().replace(/\s+/g, "").replace(/(?<=\d)(inches|inch|in|")$/, "").replace(/^(meters?|metres?|mtrs?|mtr)$/, "metre");
 
 @Injectable()
 export class ProductsService {
-  constructor(private readonly db: Db, @Inject(CONFIG) private readonly cfg: AppConfig) {}
+  constructor(private readonly db: Db, private readonly archive: ArchiveService, @Inject(CONFIG) private readonly cfg: AppConfig) {}
 
   private url = (id: string, size: "large" | "thumb") => `/img/${id}/${size}?s=${signImage(this.cfg.jwtSecret, id)}`;
 
@@ -38,7 +40,7 @@ export class ProductsService {
   }
 
   async list(f: { q?: string; categoryId?: string; colourId?: string; sizeId?: string; vendorId?: string; taxRateId?: string; minPrice?: number; maxPrice?: number; stock?: "low" | "in" | "out"; sort?: "newest" | "name" | "code" | "stock"; archived?: string; cursor?: string; page?: number; limit: number }): Promise<ProductPage> {
-    const where: string[] = [f.archived === "1" ? "TRUE" : f.archived === "only" ? "p.archived" : "NOT p.archived"];
+    const where: string[] = [f.archived === "1" ? "p.purged_at IS NULL" : f.archived === "only" ? "p.archived AND p.purged_at IS NULL" : "NOT p.archived"];
     const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
     if (f.q) { const n = arg(like(f.q)); where.push(`(p.design_no ILIKE ${n} OR p.name ILIKE ${n} OR EXISTS (SELECT 1 FROM product_variants v WHERE v.team_id = p.team_id AND v.product_id = p.id AND (v.ean13 = ${arg(f.q)} OR v.sku ILIKE ${n})))`); }
@@ -51,9 +53,9 @@ export class ProductsService {
     const price = "COALESCE(NULLIF(p.price_wholesale, 0), p.mrp)";
     if (f.minPrice != null) where.push(`${price} >= ${arg(f.minPrice)}`);
     if (f.maxPrice != null) where.push(`${price} <= ${arg(f.maxPrice)}`);
-    if (f.stock === "low") where.push("s.low_count > 0");
-    if (f.stock === "out") where.push("s.stock <= 0");
-    if (f.stock === "in") where.push("s.stock > 0");
+    if (f.stock === "low") where.push("s.low_count > 0", COUNTS);
+    if (f.stock === "out") where.push("s.stock <= 0", COUNTS);
+    if (f.stock === "in") where.push("s.stock > 0", COUNTS);
     const sort = f.sort ?? "newest";
     const order = { newest: "p.created_at DESC, p.id DESC", name: "lower(p.name), p.id", code: "lower(p.design_no), p.id", stock: "s.stock DESC, p.id" }[sort];
     const matching = where.join(" AND "), matchingArgs = args.length; // the filters alone, before the place in the list
@@ -67,17 +69,17 @@ export class ProductsService {
     const stockOf = `LEFT JOIN LATERAL (
          SELECT count(*)::int AS variants, count(DISTINCT v.colour_id)::int AS colours, count(DISTINCT v.size_id)::int AS widths,
                 coalesce(sum(q.qty), 0)::float8 AS stock,
-                count(*) FILTER (WHERE coalesce(nullif(al.below, 0), p.alert_below) > 0 AND q.qty < coalesce(nullif(al.below, 0), p.alert_below))::int AS low_count,
-                (array_agg(coalesce(c.name, 'stock') ORDER BY c.sort NULLS FIRST, v.sku) FILTER (WHERE coalesce(nullif(al.below, 0), p.alert_below) > 0 AND q.qty < coalesce(nullif(al.below, 0), p.alert_below)))[1] AS low_colour
+                count(*) FILTER (WHERE p.track_stock AND coalesce(nullif(al.below, 0), p.alert_below) > 0 AND q.qty < coalesce(nullif(al.below, 0), p.alert_below))::int AS low_count,
+                (array_agg(coalesce(c.name, 'stock') ORDER BY c.sort NULLS FIRST, v.sku) FILTER (WHERE p.track_stock AND coalesce(nullif(al.below, 0), p.alert_below) > 0 AND q.qty < coalesce(nullif(al.below, 0), p.alert_below)))[1] AS low_colour
          FROM product_variants v
          LEFT JOIN colours c ON c.team_id = v.team_id AND c.id = v.colour_id
          LEFT JOIN stock_alerts al ON al.team_id = v.team_id AND al.variant_id = v.id
          LEFT JOIN LATERAL (SELECT coalesce(sum(l.qty), 0) AS qty FROM stock_levels l WHERE l.team_id = v.team_id AND l.variant_id = v.id) q ON TRUE
          WHERE v.team_id = p.team_id AND v.product_id = p.id AND NOT v.archived) s ON TRUE`;
     // One query for the whole page: stock, colour/width counts, low colours and the first photo come along as lateral joins.
-    const rows = await this.db.q<{ id: string; designNo: string; name: string; categoryId: string | null; categoryName: string | null; mrp: string; priceWholesale: string; unitName: string | null; unitCode: string | null; stock: number; colourCount: number; widthCount: number; lowColour: string | null; lowCount: number; archived: boolean; variantCount: number; imageId: string | null; lqip: string | null; createdAt: string }>(
+    const rows = await this.db.q<{ id: string; designNo: string; name: string; categoryId: string | null; categoryName: string | null; mrp: string; priceWholesale: string; unitName: string | null; unitCode: string | null; stock: number; colourCount: number; widthCount: number; lowColour: string | null; lowCount: number; archived: boolean; trackStock: boolean; variantCount: number; imageId: string | null; lqip: string | null; createdAt: string }>(
       `SELECT p.id, p.design_no AS "designNo", p.name, p.category_id AS "categoryId", cat.name AS "categoryName", p.mrp, p.price_wholesale AS "priceWholesale",
-              u.name AS "unitName", u.code AS "unitCode", s.stock, s.colours AS "colourCount", s.widths AS "widthCount", s.low_colour AS "lowColour", s.low_count AS "lowCount", p.archived, s.variants AS "variantCount",
+              u.name AS "unitName", u.code AS "unitCode", s.stock, s.colours AS "colourCount", s.widths AS "widthCount", s.low_colour AS "lowColour", s.low_count AS "lowCount", p.archived, (p.track_stock AND NOT p.is_service) AS "trackStock", s.variants AS "variantCount",
               i.id AS "imageId", i.lqip, to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt"
        FROM products p
        LEFT JOIN categories cat ON cat.team_id = p.team_id AND cat.id = p.category_id
@@ -90,11 +92,11 @@ export class ProductsService {
     const items: ProductListItem[] = page.map((r) => ({
       id: r.id, designNo: r.designNo, name: r.name, categoryId: r.categoryId, categoryName: r.categoryName, mrp: Number(r.mrp), priceWholesale: Number(r.priceWholesale),
       unitName: r.unitName, unitCode: r.unitCode, stock: r.stock, colourCount: r.colourCount, widthCount: r.widthCount, lowColour: r.lowColour, lowCount: r.lowCount,
-      archived: r.archived, variantCount: r.variantCount,
+      archived: r.archived, trackStock: r.trackStock, variantCount: r.variantCount,
       imageId: r.imageId, imageUrl: r.imageId ? this.url(r.imageId, "large") : null, thumbUrl: r.imageId ? this.url(r.imageId, "thumb") : null, lqip: r.lqip,
     }));
     const nextCursor = rows.length > f.limit && last ? Buffer.from(JSON.stringify(sort === "newest" ? { t: last.createdAt, id: last.id } : { o: offset + f.limit })).toString("base64url") : null;
-    const total = f.cursor ? 0 : (await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM products WHERE ${f.archived === "only" ? "archived" : "NOT archived"}`))!.n;
+    const total = f.cursor ? 0 : (await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM products WHERE ${f.archived === "only" ? "archived AND purged_at IS NULL" : "NOT archived"}`))!.n;
     const found = (await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM products p ${f.stock ? stockOf : ""} WHERE ${matching}`, args.slice(0, matchingArgs)))!.n;
     return { items, nextCursor, total, found };
   }
@@ -103,17 +105,17 @@ export class ProductsService {
     const p = await this.db.one<Row>(
       `SELECT p.id, p.design_no AS "designNo", p.name, p.description, p.category_id AS "categoryId", p.tax_rate_id AS "taxRateId", p.unit_id AS "unitId", p.hsn, p.mrp, p.cost, p.archived,
               cat.name AS "categoryName", u.name AS "unitName", u.code AS "unitCode", t.rate AS "taxRate",
-              p.bigger_unit_name AS "biggerUnitName", p.bigger_unit_qty AS "biggerUnitQty", p.vendor_id AS "vendorId", v.name AS "vendorName", p.is_service AS "isService", p.tax_kind AS "taxKind", p.slab_limit::float8 AS "slabLimit", p.slab_pct::float8 AS "slabPct",
+              p.bigger_unit_name AS "biggerUnitName", p.bigger_unit_qty AS "biggerUnitQty", p.vendor_id AS "vendorId", v.name AS "vendorName", p.is_service AS "isService", p.track_stock AS "trackStock", p.tax_kind AS "taxKind", p.slab_limit::float8 AS "slabLimit", p.slab_pct::float8 AS "slabPct",
               p.price_wholesale AS "priceWholesale", p.price_lowest AS "priceLowest", p.alert_below::float8 AS "alertBelow", p.reorder_to::float8 AS "reorderTo", p.extra
        FROM products p LEFT JOIN categories cat ON cat.team_id = p.team_id AND cat.id = p.category_id
        LEFT JOIN units u ON u.team_id = p.team_id AND u.id = p.unit_id LEFT JOIN tax_rates t ON t.team_id = p.team_id AND t.id = p.tax_rate_id
-       LEFT JOIN parties v ON v.team_id = p.team_id AND v.id = p.vendor_id WHERE p.id = $1`, [id]);
+       LEFT JOIN parties v ON v.team_id = p.team_id AND v.id = p.vendor_id WHERE p.id = $1 AND p.purged_at IS NULL`, [id]);
     if (!p) throw new NotFoundException("Product not found");
     const variants = await this.db.q<VariantInfo & { mrp: string | null }>(
       `SELECT v.id, v.sku, v.ean13, v.size_id AS "sizeId", s.name AS size, v.colour_id AS "colourId", c.name AS colour, c.hex AS "colourHex", v.mrp, v.archived,
               (SELECT coalesce(sum(l.qty), 0)::float8 FROM stock_levels l WHERE l.team_id = v.team_id AND l.variant_id = v.id) AS stock
        FROM product_variants v JOIN sizes s ON s.team_id = v.team_id AND s.id = v.size_id LEFT JOIN colours c ON c.team_id = v.team_id AND c.id = v.colour_id
-       WHERE v.product_id = $1 ORDER BY s.sort, c.sort NULLS FIRST, v.sku`, [id]);
+       WHERE v.product_id = $1 AND v.purged_at IS NULL ORDER BY s.sort, c.sort NULLS FIRST, v.sku`, [id]);
     const images = await this.db.q<{ id: string; lqip: string; width: number; height: number; slot: ImageInfo["slot"]; colourId: string | null }>("SELECT id, lqip, width, height, slot, colour_id AS \"colourId\" FROM product_images WHERE product_id = $1 ORDER BY (slot = 'front') DESC, position, created_at", [id]);
     const godowns = await this.db.q<{ name: string }>("SELECT DISTINCT g.name FROM stock_levels l JOIN product_variants v ON v.team_id = l.team_id AND v.id = l.variant_id JOIN godowns g ON g.team_id = l.team_id AND g.id = l.godown_id WHERE v.product_id = $1 AND l.qty > 0 ORDER BY g.name", [id]);
     return {
@@ -125,7 +127,7 @@ export class ProductsService {
     };
   }
 
-  async create(teamId: string, b: { designNo: string; name: string; description?: string; categoryId?: string | null; taxRateId?: string | null; unitId?: string | null; hsn?: string; mrp?: number; cost?: number; priceWholesale?: number; priceLowest?: number; isService?: boolean; taxKind?: string; slabLimit?: number | null; slabPct?: number | null; biggerUnitName?: string; biggerUnitQty?: number; vendorId?: string | null; alertBelow?: number; reorderTo?: number; extra?: { name: string; value: string }[]; sizeIds: string[]; colourIds: string[] }): Promise<ProductDetail> {
+  async create(teamId: string, b: { designNo: string; name: string; description?: string; categoryId?: string | null; taxRateId?: string | null; unitId?: string | null; hsn?: string; mrp?: number; cost?: number; priceWholesale?: number; priceLowest?: number; isService?: boolean; taxKind?: string; slabLimit?: number | null; slabPct?: number | null; trackStock?: boolean; biggerUnitName?: string; biggerUnitQty?: number; vendorId?: string | null; alertBelow?: number; reorderTo?: number; extra?: { name: string; value: string }[]; sizeIds: string[]; colourIds: string[] }): Promise<ProductDetail> {
     const sizeIds = [...new Set(b.sizeIds)], colourIds = [...new Set(b.colourIds)];
     const sizes = await this.db.q<{ id: string; name: string }>("SELECT id, name FROM sizes WHERE id = ANY($1::uuid[])", [sizeIds]);
     const colours = colourIds.length ? await this.db.q<{ id: string; name: string }>("SELECT id, name FROM colours WHERE id = ANY($1::uuid[])", [colourIds]) : [];
@@ -133,22 +135,22 @@ export class ProductsService {
     let id: string;
     try {
       id = (await this.db.one<{ id: string }>(
-        `INSERT INTO products (team_id, design_no, name, description, category_id, tax_rate_id, unit_id, hsn, mrp, cost, price_wholesale, price_lowest, bigger_unit_name, bigger_unit_qty, vendor_id, alert_below, reorder_to, extra, is_service, tax_kind, slab_limit, slab_pct)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19,$20,$21,$22) RETURNING id`,
+        `INSERT INTO products (team_id, design_no, name, description, category_id, tax_rate_id, unit_id, hsn, mrp, cost, price_wholesale, price_lowest, bigger_unit_name, bigger_unit_qty, vendor_id, alert_below, reorder_to, extra, is_service, tax_kind, slab_limit, slab_pct, track_stock)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19,$20,$21,$22,$23) RETURNING id`,
         [teamId, b.designNo, b.name, b.description ?? "", b.categoryId ?? null, b.taxRateId ?? null, b.unitId ?? null, b.hsn ?? "", b.mrp ?? 0, b.cost ?? 0,
-         b.priceWholesale ?? 0, b.priceLowest ?? 0, b.biggerUnitName ?? "", b.biggerUnitQty ?? 0, b.vendorId ?? null, b.alertBelow ?? 0, b.reorderTo ?? 0, JSON.stringify(b.extra ?? []), b.isService ?? false, b.taxKind ?? "taxable", b.slabLimit ?? null, b.slabPct ?? null]))!.id;
+         b.priceWholesale ?? 0, b.priceLowest ?? 0, b.biggerUnitName ?? "", b.biggerUnitQty ?? 0, b.vendorId ?? null, b.alertBelow ?? 0, b.reorderTo ?? 0, JSON.stringify(b.extra ?? []), b.isService ?? false, b.taxKind ?? "taxable", b.slabLimit ?? null, b.slabPct ?? null, b.trackStock ?? true]))!.id;
       const combos = sizes.flatMap((s) => (colours.length ? colours : [null]).map((c) => ({ s, c })));
       const eans = await this.reserveEans(teamId, combos.length);
       await this.db.q(
         `INSERT INTO product_variants (team_id, product_id, size_id, colour_id, sku, ean13) SELECT $1, $2, * FROM unnest($3::uuid[], $4::uuid[], $5::text[], $6::text[])`,
-        [teamId, id, combos.map((x) => x.s.id), combos.map((x) => x.c?.id ?? null), combos.map((x) => [slug(b.designNo), slug(x.s.name), x.c ? slug(x.c.name) : ""].filter(Boolean).join("-")), eans]);
+        [teamId, id, combos.map((x) => x.s.id), combos.map((x) => x.c?.id ?? null), await this.freeSkus(combos.map((x) => [slug(b.designNo), slug(x.s.name), x.c ? slug(x.c.name) : ""].filter(Boolean).join("-"))), eans]);
     } catch (e) { this.fail(e); }
     return this.get(id);
   }
 
   async update(id: string, b: Row): Promise<ProductDetail> {
     const map: Record<string, string> = { designNo: "design_no", name: "name", description: "description", categoryId: "category_id", taxRateId: "tax_rate_id", unitId: "unit_id", hsn: "hsn", mrp: "mrp", cost: "cost", archived: "archived",
-      priceWholesale: "price_wholesale", priceLowest: "price_lowest", biggerUnitName: "bigger_unit_name", biggerUnitQty: "bigger_unit_qty", vendorId: "vendor_id", alertBelow: "alert_below", reorderTo: "reorder_to", extra: "extra", isService: "is_service", taxKind: "tax_kind", slabLimit: "slab_limit", slabPct: "slab_pct" };
+      priceWholesale: "price_wholesale", priceLowest: "price_lowest", biggerUnitName: "bigger_unit_name", biggerUnitQty: "bigger_unit_qty", vendorId: "vendor_id", alertBelow: "alert_below", reorderTo: "reorder_to", extra: "extra", isService: "is_service", taxKind: "tax_kind", slabLimit: "slab_limit", slabPct: "slab_pct", trackStock: "track_stock" };
     const f = Object.keys(b).filter((k) => k in map && b[k] !== undefined);
     if (!f.length) throw new BadRequestException("Nothing to change");
     try {
@@ -158,9 +160,20 @@ export class ProductsService {
     return this.get(id);
   }
 
-  async remove(id: string): Promise<void> {
-    try { if (!(await this.db.one("DELETE FROM products WHERE id = $1 RETURNING id", [id]))) throw new NotFoundException("Product not found"); }
-    catch (e) { if ((e as { code?: string }).code === "23503") throw new ConflictException("This product is used by documents. Move it to Drafts instead."); throw e; }
+  /** Delete = move to the Archive: gone from lists, sales and scanning; old bills still show it. */
+  async remove(id: string): Promise<void> { if (!(await this.archive.mark("products", id))) throw new NotFoundException("Product not found"); }
+
+  /** SKUs for new variants. A deleted product or colour keeps its code, so the same one made again gets the next free number. */
+  private async freeSkus(want: string[]): Promise<string[]> {
+    const old = new Set((await this.db.q<{ s: string }>("SELECT lower(v.sku) AS s FROM product_variants v JOIN products p ON p.id = v.product_id WHERE (p.archived OR v.archived) AND lower(v.sku) LIKE ANY($1::text[])", [want.map((s) => `${s.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`)])).map((r) => r.s));
+    return want.map((s) => { let x = s, n = 2; while (old.has(x.toLowerCase())) x = `${s}-${n++}`; return x; });
+  }
+  /** Colours and sizes of this product that were taken off before come back as they were, instead of being made twice. */
+  private async revive(productId: string, combos: { sid: string; cid: string | null }[]): Promise<Set<string>> {
+    if (!combos.length) return new Set();
+    const r = await this.db.q<{ s: string; c: string | null }>(`UPDATE product_variants v SET archived = false, deleted = false, purged_at = NULL FROM unnest($2::uuid[], $3::uuid[]) AS w(sid, cid)
+      WHERE v.product_id = $1 AND v.archived AND v.size_id = w.sid AND v.colour_id IS NOT DISTINCT FROM w.cid RETURNING v.size_id AS s, v.colour_id AS c`, [productId, combos.map((x) => x.sid), combos.map((x) => x.cid)]);
+    return new Set(r.map((x) => `${x.s}|${x.c ?? ""}`));
   }
 
   async addVariant(teamId: string, productId: string, b: { sizeId: string; colourId?: string | null; sku?: string; mrp?: number | null }): Promise<ProductDetail> {
@@ -169,10 +182,11 @@ export class ProductsService {
     const s = await this.db.one<{ name: string }>("SELECT name FROM sizes WHERE id = $1", [b.sizeId]);
     const c = b.colourId ? await this.db.one<{ name: string }>("SELECT name FROM colours WHERE id = $1", [b.colourId]) : null;
     if (!s || (b.colourId && !c)) throw new BadRequestException("Unknown size or colour");
+    if ((await this.revive(productId, [{ sid: b.sizeId, cid: b.colourId ?? null }])).size) return this.get(productId);
     const [ean] = await this.reserveEans(teamId, 1);
     try {
       await this.db.q("INSERT INTO product_variants (team_id, product_id, size_id, colour_id, sku, ean13, mrp) VALUES ($1,$2,$3,$4,$5,$6,$7)",
-        [teamId, productId, b.sizeId, b.colourId ?? null, b.sku ?? [slug(p.design_no), slug(s.name), c ? slug(c.name) : ""].filter(Boolean).join("-"), ean, b.mrp ?? null]);
+        [teamId, productId, b.sizeId, b.colourId ?? null, b.sku ?? (await this.freeSkus([[slug(p.design_no), slug(s.name), c ? slug(c.name) : ""].filter(Boolean).join("-")]))[0], ean, b.mrp ?? null]);
     } catch (e) { this.fail(e); }
     return this.get(productId);
   }
@@ -184,9 +198,9 @@ export class ProductsService {
     catch (e) { if (e instanceof NotFoundException) throw e; this.fail(e); }
   }
 
+  /** Delete = move to the Archive. */
   async removeVariant(id: string): Promise<void> {
-    try { if (!(await this.db.one("DELETE FROM product_variants WHERE id = $1 RETURNING id", [id]))) throw new NotFoundException("Variant not found"); }
-    catch (e) { if ((e as { code?: string }).code === "23503") throw new ConflictException("This variant is used by documents. Archive it instead."); throw e; }
+    if (!(await this.db.one("UPDATE product_variants SET archived = true, deleted = true WHERE id = $1 RETURNING id", [id]))) throw new NotFoundException("Variant not found");
   }
 
   async addImage(teamId: string, productId: string, raw: Buffer, slot: ImageInfo["slot"] = "", colourId: string | null = null): Promise<ImageInfo> {
@@ -202,7 +216,10 @@ export class ProductsService {
   }
 
   async removeImage(id: string): Promise<void> {
-    if (!(await this.db.one("DELETE FROM product_images WHERE id = $1 RETURNING id", [id]))) throw new NotFoundException("Image not found");
+    const x = await this.db.one<{ name: string; code: string }>("SELECT p.name, p.design_no AS code FROM product_images i JOIN products p ON p.id = i.product_id WHERE i.id = $1", [id]);
+    if (!x) throw new NotFoundException("Image not found");
+    await this.archive.keep("photo", "product_images", id, "products", `Photo of ${x.name}`, x.code);
+    await this.db.q("DELETE FROM product_images WHERE id = $1", [id]);
   }
 
   /** Public, signature-checked read of one image's bytes (no user, no team: the policy allows exactly this id). */
@@ -215,7 +232,7 @@ export class ProductsService {
     if (!ids.length) return [];
     return this.db.q(
       `SELECT v.id AS "variantId", v.sku, v.ean13, p.design_no AS "designNo", p.name, s.name AS size, c.name AS colour,
-              coalesce(pli.price, NULLIF(v.mrp, 0), NULLIF(p.mrp, 0), p.price_wholesale)::float AS price, coalesce(pl.price_code, '') AS "priceCode"
+              coalesce(NULLIF(pli.price, 0), NULLIF(v.mrp, 0), NULLIF(p.mrp, 0), p.price_wholesale)::float AS price, coalesce(pl.price_code, '') AS "priceCode"
        FROM product_variants v JOIN products p ON p.team_id = v.team_id AND p.id = v.product_id
        JOIN sizes s ON s.team_id = v.team_id AND s.id = v.size_id LEFT JOIN colours c ON c.team_id = v.team_id AND c.id = v.colour_id
        LEFT JOIN pricelists pl ON pl.id = $2::uuid LEFT JOIN pricelist_items pli ON pli.pricelist_id = pl.id AND pli.product_id = p.id
@@ -229,7 +246,7 @@ export class ProductsService {
    */
   async importRows(teamId: string, rawRows: unknown[], offset = 0): Promise<ImportResult> {
     if (rawRows.length > 500) throw new PayloadTooLargeException("At most 500 rows per request");
-    const load = () => Promise.all(["categories", "sizes", "colours", "tax_rates", "units"].map((t) => this.db.q<{ id: string; name: string }>(`SELECT id, name FROM ${t}`)));
+    const load = () => Promise.all(["categories", "sizes", "colours", "tax_rates", "units"].map((t) => this.db.q<{ id: string; name: string }>(`SELECT id, name FROM ${t} WHERE NOT archived`)));
     const names = (v: string | undefined) => (v ? v.split(/[,;|]/).map((x) => x.trim()).filter(Boolean) : []);
     // A file names its own categories, sizes, colours and units. Whatever the shop has not set up yet is added, instead of skipping every row.
     const madeMasters = await this.addMissingMasters(rawRows, await load(), names);
@@ -261,7 +278,7 @@ export class ProductsService {
     const prods = await this.db.q<{ id: string; design_no: string; inserted: boolean }>(
       `INSERT INTO products (team_id, design_no, name, category_id, hsn, tax_rate_id, unit_id, mrp, cost, price_wholesale, price_lowest)
        SELECT $1, * FROM unnest($2::text[], $3::text[], $4::uuid[], $5::text[], $6::uuid[], $7::uuid[], $8::numeric[], $9::numeric[], $10::numeric[], $11::numeric[])
-       ON CONFLICT (team_id, lower(design_no)) DO UPDATE SET name = EXCLUDED.name, category_id = EXCLUDED.category_id, hsn = EXCLUDED.hsn, tax_rate_id = EXCLUDED.tax_rate_id, unit_id = EXCLUDED.unit_id, mrp = EXCLUDED.mrp, cost = EXCLUDED.cost, price_wholesale = EXCLUDED.price_wholesale, price_lowest = EXCLUDED.price_lowest, updated_at = now()
+       ON CONFLICT (team_id, lower(design_no)) WHERE NOT archived DO UPDATE SET name = EXCLUDED.name, category_id = EXCLUDED.category_id, hsn = EXCLUDED.hsn, tax_rate_id = EXCLUDED.tax_rate_id, unit_id = EXCLUDED.unit_id, mrp = EXCLUDED.mrp, cost = EXCLUDED.cost, price_wholesale = EXCLUDED.price_wholesale, price_lowest = EXCLUDED.price_lowest, updated_at = now()
        RETURNING id, design_no, (xmax = 0) AS inserted`,
       [teamId, good.map((g) => g.d.designNo), good.map((g) => g.d.name), good.map((g) => g.categoryId), good.map((g) => g.d.hsn ?? ""), good.map((g) => g.taxId), good.map((g) => g.unitId), good.map((g) => g.d.mrp ?? 0), good.map((g) => g.d.cost ?? 0), good.map((g) => g.d.wholesale ?? 0), good.map((g) => g.d.lowest ?? 0)]);
     const idOf = new Map(prods.map((p) => [p.design_no.toLowerCase(), p.id]));
@@ -275,7 +292,7 @@ export class ProductsService {
       const eans = await this.reserveEans(teamId, fresh.length);
       try {
         variants = (await this.db.q("INSERT INTO product_variants (team_id, product_id, size_id, colour_id, sku, ean13) SELECT $1, * FROM unnest($2::uuid[], $3::uuid[], $4::uuid[], $5::text[], $6::text[]) RETURNING id",
-          [teamId, fresh.map((c) => c.pid), fresh.map((c) => c.sid), fresh.map((c) => c.cid), fresh.map((c) => c.sku), eans])).length;
+          [teamId, fresh.map((c) => c.pid), fresh.map((c) => c.sid), fresh.map((c) => c.cid), await this.freeSkus(fresh.map((c) => c.sku)), eans])).length;
       } catch (e) { this.fail(e); }
     }
     return { created: prods.filter((p) => p.inserted).length, updated: prods.filter((p) => !p.inserted).length, variants, errors, madeMasters };
@@ -333,13 +350,15 @@ export class ProductsService {
     const colours = allColours.length ? await this.db.q<{ id: string; name: string }>("SELECT id, name FROM colours WHERE id = ANY($1::uuid[])", [allColours]) : [];
     if (sizes.length !== allSizes.length || colours.length !== allColours.length) throw new BadRequestException("Unknown size or colour");
     const sn = new Map(sizes.map((x) => [x.id, x.name])), cn = new Map(colours.map((x) => [x.id, x.name]));
-    const combos = [...want.values()];
+    const back = await this.revive(productId, [...want.values()]);
+    const combos = [...want].filter(([k]) => !back.has(k)).map(([, x]) => x);
+    if (!combos.length) return this.get(productId);
     const eans = await this.reserveEans(teamId, combos.length);
     const code = b.colourCode && colourIds.length === 1 ? slug(b.colourCode) : "";
     try {
       await this.db.q(
         `INSERT INTO product_variants (team_id, product_id, size_id, colour_id, sku, ean13) SELECT $1, $2, * FROM unnest($3::uuid[], $4::uuid[], $5::text[], $6::text[])`,
-        [teamId, productId, combos.map((x) => x.sid), combos.map((x) => x.cid), combos.map((x) => [slug(p.design_no), slug(sn.get(x.sid)!), x.cid ? code || slug(cn.get(x.cid)!) : ""].filter(Boolean).join("-")), eans]);
+        [teamId, productId, combos.map((x) => x.sid), combos.map((x) => x.cid), await this.freeSkus(combos.map((x) => [slug(p.design_no), slug(sn.get(x.sid)!), x.cid ? code || slug(cn.get(x.cid)!) : ""].filter(Boolean).join("-"))), eans]);
     } catch (e) { this.fail(e); }
     return this.get(productId);
   }
@@ -412,7 +431,10 @@ export class ProductsService {
   }
 
   async removeOptionValue(teamId: string, id: string): Promise<OptionGroup[]> {
-    if (!(await this.db.one("DELETE FROM option_values WHERE id = $1 RETURNING id", [id]))) throw new NotFoundException("Option not found");
+    const x = await this.db.one<{ name: string; grp: string }>("SELECT v.name, g.name AS grp FROM option_values v JOIN option_groups g ON g.id = v.group_id WHERE v.id = $1", [id]);
+    if (!x) throw new NotFoundException("Option not found");
+    await this.archive.keep("option_value", "option_values", id, "products", x.name, x.grp);
+    await this.db.q("DELETE FROM option_values WHERE id = $1", [id]);
     return this.optionGroups(teamId);
   }
 }

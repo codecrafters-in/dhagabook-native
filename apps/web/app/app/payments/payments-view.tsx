@@ -48,7 +48,7 @@ function PaymentModal({ kind, presetParty, onClose, onDone, onRefresh }: { kind:
   useEffect(() => { setError(undefined); }, [party, amount, date, deduction, okAdvance, accountId]);
   const acc = (a: AccountBalance) => (a.last4 ? `${a.name} •••• ${a.last4}` : a.name);
   async function save(more = false) {
-    if (!party) return setError(`Choose ${receipt ? "a customer" : "a vendor"}`);
+    if (!party) return setError(`Choose ${receipt ? "a customer" : "a supplier"}`);
     if (settle <= 0) return setError("Enter an amount");
     if (plan.advance > 0 && owes > 0 && !okAdvance && !(roundExtra > 0 && plan.advance <= roundExtra)) return setError(`This is ${rs(plan.advance)} more than ${receipt ? "the customer owes" : "you owe"}. Tick the box to keep the extra as an advance, or lower the amount.`);
     setBusy(true); setError(undefined);
@@ -60,12 +60,12 @@ function PaymentModal({ kind, presetParty, onClose, onDone, onRefresh }: { kind:
     } catch (x) { setError(x instanceof ApiError ? x.message : "Could not reach the server. Press Save again: it will not record the payment twice."); setBusy(false); }
   }
   return (
-    <Modal title={receipt ? "Receive payment" : "Pay vendor"} onClose={onClose} wide footer={<ModalActions onCancel={onClose} save="Save payment" busy={busy} disabled={loadingBills} onSave={() => void save()} onSaveAgain={() => void save(true)} />}>
+    <Modal title={receipt ? "Receive payment" : "Pay supplier"} onClose={onClose} wide footer={<ModalActions onCancel={onClose} save="Save payment" busy={busy} disabled={loadingBills} onSave={() => void save()} onSaveAgain={() => void save(true)} />}>
       {error && <p className="err" role="alert">{error}</p>}
       {saved && !error && <p className="ok" role="status">{saved}</p>}
       {s.team.ch && <Seg label="Book" items={[{ id: "gst", label: "GST" }, { id: "ch", label: "CH" }]} value={book} onChange={(b) => { setBook(b); setParty(null); }} />}
       <div className="fgrid">
-        <Pick key={book} label="Party" value={party?.name ?? ""} placeholder={receipt ? "Search a customer" : "Search a vendor"} load={(q, sig) => parties.search(s.team.id, q.trim(), receipt ? "customer" : "vendor", sig)} text={(p) => <><span>{p.name}</span><span className="muted">{p.city}</span></>} onPick={setParty} hint={party ? (loadingBills ? "Loading bills…" : `${receipt ? "Owes" : "You owe"} ${rs(owes)}`) : undefined} />
+        <Pick key={book} label="Party" value={party?.name ?? ""} placeholder={receipt ? "Search a customer" : "Search a supplier"} load={(q, sig) => parties.search(s.team.id, q.trim(), receipt ? "customer" : "vendor", sig)} text={(p) => <><span>{p.name}</span><span className="muted">{p.city}</span></>} onPick={setParty} hint={party ? (loadingBills ? "Loading bills…" : `${receipt ? "Owes" : "You owe"} ${rs(owes)}`) : undefined} />
         <Input label="Amount" type="number" min={0} step="0.01" value={amount} onChange={(e) => { typed.current = true; setAmount(e.target.value); }} placeholder="₹0" />
         <Sel label="Mode" value={mode} onChange={(e) => { modeSet.current = true; setMode(e.target.value); }} hint={MODES.map((m) => m.label).join(", ")}>{MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</Sel>
         <Input label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -78,7 +78,7 @@ function PaymentModal({ kind, presetParty, onClose, onDone, onRefresh }: { kind:
       {party && (
         <>
           <b style={{ fontSize: 14 }}>Settle against</b>
-          <Tbl min={420} head={[{ label: receipt ? "Invoice" : "Bill" }, { label: "Due", right: true }, { label: "Settle", right: true }]}>
+          <Tbl min={420} head={[{ label: receipt ? "Bill" : "Bill" }, { label: "Due", right: true }, { label: "Settle", right: true }]}>
             {plan.rows.length === 0 && !plan.advance ? <tr><td colSpan={3}><Empty>No open bills. The amount will be kept as an advance.</Empty></td></tr> : null}
             {plan.rows.map((b) => <tr key={b.id}><td className="b">{b.ref}</td><td className="r">{rs(b.outstanding)}</td><td className="r">{b.pay ? rs(b.pay) : ""}</td></tr>)}
             {plan.advance > 0 && <tr><td className="b">Advance (kept for later)</td><td className="r" /><td className="r">{rs(plan.advance)}</td></tr>}
@@ -124,9 +124,9 @@ export function PaymentsView({ openNew, presetParty }: { openNew?: "receipt" | "
   const cols = head.length;
   return (
     <>
-      <PageHead title="Payments" sub="Money received from customers and paid to vendors"
+      <PageHead title="Payments" sub="Money received from customers and paid to suppliers"
         primary={{ label: "Receive payment", onClick: () => setModal("receipt"), hidden: !create }}
-        more={[{ label: "Pay vendor", icon: "cart", onClick: () => setModal("payment"), keep: true, hidden: !create }, ...exportItems(exportCsv)]} />
+        more={[{ label: "Pay supplier", icon: "cart", onClick: () => setModal("payment"), keep: true, hidden: !create }, ...exportItems(exportCsv)]} />
       <div className="kpis">
         <Kpi tone="green" label="Received this month" value={sum ? rs(sum.received) : "…"} note={sum ? `${sum.receivedCount} receipt${sum.receivedCount === 1 ? "" : "s"}` : ""} />
         <Kpi tone="blue" label="Paid this month" value={sum ? rs(sum.paid) : "…"} note={sum ? `${sum.paidCount} payment${sum.paidCount === 1 ? "" : "s"}` : ""} />
@@ -141,7 +141,7 @@ export function PaymentsView({ openNew, presetParty }: { openNew?: "receipt" | "
         </>} />
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl cards sort={srt.sort} onSort={srt.onSort} compact={{ t: "Party", a: "Amount", s: first, d: "Date", p: tab === "cheques" ? "Status" : "Mode" }} min={760} head={head}>
-        {!rows ? <SkelRows cols={cols} /> : rows.length === 0 ? <tr><td colSpan={cols}><Empty icon="wallet" add={{ label: tab === "payment" ? "Pay a vendor" : "Receive money", onClick: () => setModal(tab === "payment" ? "payment" : "receipt"), hidden: tab === "cheques" || !!(q || mode || partyId) || !create }}>{q || mode || partyId ? "Nothing matches these filters." : tab === "cheques" ? "No cheques." : "No payments here yet."}</Empty></td></tr> : srt.rows.map((r) => (
+        {!rows ? <SkelRows cols={cols} /> : rows.length === 0 ? <tr><td colSpan={cols}><Empty icon="wallet" add={{ label: tab === "payment" ? "Pay a supplier" : "Receive money", onClick: () => setModal(tab === "payment" ? "payment" : "receipt"), hidden: tab === "cheques" || !!(q || mode || partyId) || !create }}>{q || mode || partyId ? "Nothing matches these filters." : tab === "cheques" ? "No cheques." : "No payments here yet."}</Empty></td></tr> : srt.rows.map((r) => (
           <tr key={r.id} style={r.status === "cancelled" ? { opacity: 0.6 } : undefined} {...open(`/app/payments/${r.id}`)}>
             <td className="ck"><input type="checkbox" className="chk2" aria-label={`Select ${r.number}`} checked={sel.has(r.id)} onChange={(e) => setSel((o) => { const n = new Set(o); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
             <td className="b"><Link href={`/app/payments/${r.id}`}>{r.number}</Link>{r.status === "cancelled" && tab !== "cheques" && <> <Chip tone="red">Cancelled</Chip></>}{r.book === "ch" && <> <Chip tone="purple">CH</Chip></>}</td><td>{dmy(r.date)}</td><td><Link href={`/app/parties/${r.partyId}`}>{r.partyName}</Link></td><td>{MODE_LABEL[r.mode] ?? r.mode}</td><td>{r.againstDocs?.length ? <>{r.againstDocs.map((d, i) => <span key={d.id}>{i > 0 && ", "}<Link href={`/app/invoices/${d.id}`}>{d.ref}</Link></span>)}{r.against.endsWith("+ Advance") ? " + Advance" : ""}</> : r.against || "Advance"}</td>

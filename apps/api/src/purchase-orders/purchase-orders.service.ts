@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { z } from "zod";
 import { computeTotals, fmtQty, roundQty, lineTax, lineTaxable, type PurchaseOrder, type PurchaseOrderItem, type PurchaseOrderPage } from "@dhagabook/shared";
 import { AuditService } from "../audit/audit.service";
+import { ArchiveService } from "../archive/archive.service";
 import { Db } from "../db/db.service";
 import { UNIT_SQL } from "../common/unit-sql";
 import { CompanyService } from "../settings/company.service";
@@ -18,12 +19,12 @@ const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 
 @Injectable()
 export class PurchaseOrdersService {
-  constructor(private readonly db: Db, private readonly company: CompanyService, private readonly stock: StockService, private readonly sales: SalesService, private readonly audit: AuditService) {}
+  constructor(private readonly db: Db, private readonly archive: ArchiveService, private readonly company: CompanyService, private readonly stock: StockService, private readonly sales: SalesService, private readonly audit: AuditService) {}
 
   private async vendor(id: string) {
     const p = await this.db.one<{ is_vendor: boolean }>("SELECT is_vendor FROM parties WHERE id = $1 AND NOT archived", [id]);
     if (!p) throw new BadRequestException("Unknown or archived party");
-    if (!p.is_vendor) throw new BadRequestException("Choose a party marked as a vendor");
+    if (!p.is_vendor) throw new BadRequestException("Choose a party marked as a supplier");
   }
   private check(b: Input) {
     if (new Set(b.lines.map((l) => l.variantId)).size !== b.lines.length) throw new BadRequestException("An item is listed twice; change its quantity instead");
@@ -129,7 +130,7 @@ export class PurchaseOrdersService {
     const out: { text: string; href: string; step?: number }[] = [];
     if (o.bill_id) {
       const b = await this.db.one<{ number: string; status: string }>("SELECT number, status FROM sales_docs WHERE id = $1", [o.bill_id]);
-      if (b && b.status !== "cancelled") out.push({ step: 1, text: `Vendor bill ${b.number} was made from this order. Cancel it first.`, href: `/app/vendor-bills/${o.bill_id}` });
+      if (b && b.status !== "cancelled") out.push({ step: 1, text: `Purchase bill ${b.number} was made from this order. Cancel it first.`, href: `/app/vendor-bills/${o.bill_id}` });
     }
     if (o.status === "part_received" || o.status === "received") out.push({ step: 2, text: `${fmtQty(o.qty)} received into stock against this order. Reverse that stock under Stock first, then the order can be closed.`, href: "/app/stock" });
     return { blockers: out };
@@ -150,6 +151,8 @@ export class PurchaseOrdersService {
   async removeDraft(ctx: Ctx, id: string): Promise<{ ok: true }> {
     const o = await this.lock(id);
     if (o.status !== "draft") throw new ConflictException("Only a draft that was never sent can be deleted. Cancel the order instead.");
+    const x = (await this.db.one<{ number: string; name: string }>("SELECT o.number, p.name FROM purchase_orders o JOIN parties p ON p.id = o.party_id WHERE o.id = $1", [id]))!;
+    await this.archive.keep("purchase_order", "purchase_orders", id, "purchase", x.number, x.name);
     await this.db.q("DELETE FROM purchase_orders WHERE id = $1 AND status = 'draft'", [id]);
     await this.audit.log(ctx.teamId, ctx.userId, "delete", "purchase_order", id, "Draft deleted", "gst");
     return { ok: true };

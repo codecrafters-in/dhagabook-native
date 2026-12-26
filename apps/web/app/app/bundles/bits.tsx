@@ -22,10 +22,10 @@ export const bundlePrice = (b: BundleInfo): number => b.price ?? Math.round((b.i
 export function Move({ b, kind, godowns, onClose, onDone }: { b: BundleInfo; kind: "make" | "open"; godowns: MasterItem[]; onClose: () => void; onDone: (m: string) => void }) {
   const s = useSession();
   const [g, setG] = useState(godowns[0]?.id ?? ""), [n, setN] = useState("1"), [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
-  const [have, setHave] = useState<Record<string, { id: string; stock: number }>>({});
+  const [have, setHave] = useState<Record<string, { id: string; stock: number; free: boolean }>>({});
   useEffect(() => {
     if (kind !== "make") return;
-    void Promise.all([...new Set(b.items.map((i) => i.productId))].map((id) => catalog.get(s.team.id, id))).then((ps) => setHave(Object.fromEntries(b.items.map((it, n) => { const v = ps.find((p) => p.id === it.productId)?.variants.find((x) => x.sizeId === it.sizeId && (x.colourId ?? null) === (it.colourId ?? null) && !x.archived); return [String(n), { id: v?.id ?? "", stock: v?.stock ?? 0 }]; }))), () => undefined);
+    void Promise.all([...new Set(b.items.map((i) => i.productId))].map((id) => catalog.get(s.team.id, id))).then((ps) => setHave(Object.fromEntries(b.items.map((it, n) => { const v = ps.find((p) => p.id === it.productId)?.variants.find((x) => x.sizeId === it.sizeId && (x.colourId ?? null) === (it.colourId ?? null) && !x.archived); return [String(n), { id: v?.id ?? "", stock: v?.stock ?? 0, free: ps.find((p) => p.id === it.productId)?.trackStock === false }]; }))), () => undefined);
   }, [kind, b, s.team.id]);
   const count = Math.max(1, Math.floor(Number(n)) || 1);
   async function save() { setBusy(true); try { await stock.bundleMove(s.team.id, b.id, kind, { godownId: g, count: Math.floor(Number(n)) }); onDone(`${kind === "make" ? "Made" : "Opened"} ${n} × ${b.name}.`); } catch (e) { setError(fail(e)); setBusy(false); } }
@@ -33,9 +33,9 @@ export function Move({ b, kind, godowns, onClose, onDone }: { b: BundleInfo; kin
     <Modal title={`${kind === "make" ? "Make" : "Open"} ${b.name}`} onClose={onClose} footer={<ModalActions onCancel={onClose} save={kind === "make" ? "Make" : "Open"} busy={busy} onSave={save} />}>
       <Sel label="Godown" value={g} onChange={(e) => setG(e.target.value)}>{godowns.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel>
       <Input label="Number of bundles" type="number" min={1} value={n} onChange={(e) => setN(e.target.value)} />
-      {kind === "make" && b.items.map((it, k) => { const h = have[String(k)]; if (!h?.id) return null; const need = it.qty * count; return (
+      {kind === "make" && b.items.map((it, k) => { const h = have[String(k)]; if (!h?.id || h.free) return null; const need = it.qty * count; return (
         <p key={k} style={{ margin: 0, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span>{bundlePart(b, it)}: needs {need}</span>
-          <StockPill variantId={h.id} label={`${b.name} ${bundlePart(b, it)}`} stock={h.stock} onChange={(v) => setHave((x) => ({ ...x, [String(k)]: { id: h.id, stock: v } }))} />
+          <StockPill variantId={h.id} label={`${b.name} ${bundlePart(b, it)}`} stock={h.stock} onChange={(v) => setHave((x) => ({ ...x, [String(k)]: { ...h, stock: v } }))} />
           {h.stock < need && <span className="err">short by {need - h.stock}</span>}</p>); })}
       {error && <p className="err" role="alert">{error}</p>}
     </Modal>

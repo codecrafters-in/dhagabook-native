@@ -27,7 +27,7 @@ export default function ProfitLossPage() {
       {p && (
         <>
           <RSheet company={s.team.name} title="Profit and loss" period={`${longDate(p.from)} to ${longDate(p.to)}${s.team.ch ? ` · Book: ${book === "both" ? "GST and CH" : book.toUpperCase()}` : ""}`} head={[{ label: "Particulars" }, { label: "Amount", right: true }]}
-            rows={[["Sales (invoices less credit notes, before GST)", rs(p.sales)], ["Cost of goods sold", `- ${rs(p.cogs)}`], ["Gross profit", rs(p.grossProfit)], ...p.expenses.map((e) => [`Expense: ${e.category}`, `- ${rs(e.amount)}`]), ["Total expenses", `- ${rs(p.expensesTotal)}`]]}
+            rows={[["Sales (bills less sale returns, before GST)", rs(p.sales)], ["Cost of goods sold", `- ${rs(p.cogs)}`], ["Gross profit", rs(p.grossProfit)], ...p.expenses.map((e) => [`Expense: ${e.category}`, `- ${rs(e.amount)}`]), ["Total expenses", `- ${rs(p.expensesTotal)}`]]}
             foot={[p.net >= 0 ? "Net profit" : "Net loss", rs(p.net)]}><p className="rs-note">Cost of goods sold uses each design's current purchase cost, so it is an estimate.</p></RSheet>
           <div className="rs-hide"><div className="kpis kpis-stack" style={{ marginBottom: 16 }}>
             <Kpi tone="blue" label="Sales" value={rs(p.sales)} note="before GST" />
@@ -36,7 +36,7 @@ export default function ProfitLossPage() {
           </div>
           <Card title="How it adds up">
             <div className="sl-rows">
-              <div className="tr"><span>Sales (invoices less credit notes)</span><strong>{rs(p.sales)}</strong></div>
+              <div className="tr"><span>Sales (bills less sale returns)</span><strong>{rs(p.sales)}</strong></div>
               <div className="tr"><span>Cost of goods sold</span><strong>- {rs(p.cogs)}</strong></div>
               <div className="tr"><span><b>Gross profit</b></span><strong>{rs(p.grossProfit)}</strong></div>
               {p.expenses.map((e) => <div className="tr" key={e.category}><span>{e.category}</span><strong>- {rs(e.amount)}</strong></div>)}

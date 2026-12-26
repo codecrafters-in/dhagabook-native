@@ -4,7 +4,7 @@ import type { MasterItem } from "@dhagabook/shared";
 import { Btn, Card, Input, PageHead, Tbl, SkelRows } from "../../components/ds";
 import { Modal, useMasters, RenameBtn } from "./ui";
 
-const due = (t: MasterItem) => (t.onAgent ? "When agent collects" : Number(t.days) === 0 ? "Same day" : `${t.days} days after invoice`);
+const due = (t: MasterItem) => (t.onAgent ? "When agent collects" : Number(t.days) === 0 ? "Same day" : `${t.days} days after bill`);
 const early = (t: MasterItem) => (Number(t.earlyDiscountPct) > 0 ? `${t.earlyDiscountPct}% if paid in ${t.earlyDiscountDays} days` : "–");
 const empty = { name: "", days: "0", pct: "", pctDays: "" };
 
@@ -15,7 +15,7 @@ export function Terms() {
   const close = () => { setOpen(false); setF(empty); };
   return (
     <>
-      <PageHead title="Payment terms" sub="When customers and vendors should pay" crumbs={[{ href: "/app/settings", label: "Settings" }]} primary={{ label: "Add payment term", onClick: () => setOpen(true), hidden: !m.canCreate }} />
+      <PageHead title="Payment terms" sub="When customers and suppliers should pay" crumbs={[{ href: "/app/settings", label: "Settings" }]} primary={{ label: "Add payment term", onClick: () => setOpen(true), hidden: !m.canCreate }} />
       {m.error && <p className="set-err" role="alert">{m.error}</p>}
       <Card>
         <Tbl head={[{ label: "Name" }, { label: "Due" }, { label: "Early payment discount" }, { label: "Used by" }, { label: "" }]} min={620}>
@@ -31,7 +31,7 @@ export function Terms() {
         <Modal title="Add payment term" onClose={close} footer={<><Btn kind="secondary" onClick={close}>Cancel</Btn>
           <Btn disabled={!f.name.trim()} onClick={() => void m.add({ name: f.name, days: Number(f.days) || 0, earlyDiscountPct: Number(f.pct) || 0, earlyDiscountDays: Number(f.pctDays) || 0 }).then((ok) => ok && close())}>Save</Btn></>}>
           <div className="set-mb">
-            <Input label="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /><Input label="Due (days after invoice)" inputMode="numeric" value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} />
+            <Input label="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /><Input label="Due (days after bill)" inputMode="numeric" value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} />
             <Input label="Early payment discount %" inputMode="decimal" value={f.pct} onChange={(e) => setF({ ...f, pct: e.target.value })} /><Input label="If paid within (days)" inputMode="numeric" value={f.pctDays} onChange={(e) => setF({ ...f, pctDays: e.target.value })} />
           </div>
         </Modal>

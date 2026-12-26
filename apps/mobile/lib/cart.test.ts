@@ -32,7 +32,7 @@ describe("cart kind", () => {
   });
 });
 
-describe("quote and order", () => {
+describe("estimate and order", () => {
   it("setKind keeps customer and items", () => {
     clearCart();
     setParty({ id: "p", name: "P" });

@@ -19,7 +19,7 @@ describe("dates", () => {
   it("adds days", () => expect(dueFrom("2026-12-30", 3)).toBe("2027-01-02"));
 });
 describe("sameState", () => {
-  it("unknown vendor state counts as same", () => expect(sameState(null, "24ABCDE1234F1Z5")).toBe(true));
+  it("unknown supplier state counts as same", () => expect(sameState(null, "24ABCDE1234F1Z5")).toBe(true));
   it("different state is IGST", () => expect(sameState("27", "24ABCDE1234F1Z5")).toBe(false));
 });
 describe("billState", () => {
@@ -36,7 +36,7 @@ describe("items and orders", () => {
   it("fully received order is shown received", () => expect(poShownStatus({ status: "sent", lines: [{ qty: 5, receivedQty: 5 }] })).toBe("received"));
   it("part received", () => expect(poShownStatus({ status: "sent", lines: [{ qty: 5, receivedQty: 1 }] })).toBe("part_received"));
 });
-describe("debit note", () => {
+describe("purchase return", () => {
   const bill = { lines: [{ variantId: "a", qty: 10, taxable: 1000, taxPct: 5 }], credited: { a: 2 } } as never;
   it("values the returned quantity with GST", () => expect(debitValue(bill, { a: 4 })).toBe(420));
   it("limits to what is left", () => expect(canReturn(bill, { variantId: "a", qty: 10 })).toBe(8));

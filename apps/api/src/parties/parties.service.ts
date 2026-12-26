@@ -1,7 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { PartyImportRowSchema, type PartyPlace, type PartyPlaceInput, stateOfGstin, type AccountInfo, type DeleteBlocker, type AgeingRow, type Book, type ImportResult, type OpeningBill, type PartyDetail, type PartyKind, type PartyListItem, type PartyPage, type PartyRow, type PartySummary, type ItemBought } from "@dhagabook/shared";
+import { PartyImportRowSchema, type PartyPlace, type PartyPlaceInput, stateOfGstin, type AccountInfo, type AgeingRow, type Book, type ImportResult, type OpeningBill, type PartyDetail, type PartyKind, type PartyListItem, type PartyPage, type PartyRow, type PartySummary, type ItemBought } from "@dhagabook/shared";
 import { z } from "zod";
 const rupee = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+import { ArchiveService } from "../archive/archive.service";
 import { Db } from "../db/db.service";
 import { istToday } from "../today";
 import { outstanding, openAmountsCte, partyNetCte } from "./outstanding";
@@ -29,7 +30,7 @@ const iso = (d: unknown) => (d instanceof Date ? d.toISOString().slice(0, 10) : 
 
 @Injectable()
 export class PartiesService {
-  constructor(private readonly db: Db) {}
+  constructor(private readonly db: Db, private readonly archive: ArchiveService) {}
 
   private fail(e: unknown): never {
     const err = e as { code?: string; constraint?: string };
@@ -49,7 +50,7 @@ export class PartiesService {
   }
 
   async list(f: { q?: string; kind?: PartyKind; city?: string; agentId?: string; hasBalance?: string; archived?: string; cursor?: string; page?: number; sort?: string; limit: number }): Promise<PartyPage> {
-    const where: string[] = [f.archived === "only" ? "p.archived" : f.archived === "1" ? "TRUE" : "NOT p.archived"];
+    const where: string[] = [f.archived === "only" ? "p.archived AND p.purged_at IS NULL" : f.archived === "1" ? "p.purged_at IS NULL" : "NOT p.archived"];
     const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
     if (f.q) { const n = arg(like(f.q)); where.push(`(p.name ILIKE ${n} OR p.phone ILIKE ${n} OR p.gstin ILIKE ${n})`); }
@@ -156,7 +157,7 @@ export class PartiesService {
   private async duplicatePhone(phone: string, exceptId?: string) {
     const key = phoneKey(phone);
     if (key.length < 6) return [];
-    return this.db.q<{ id: string; name: string }>("SELECT id, name FROM parties WHERE phone_key = $1 AND ($2::uuid IS NULL OR id <> $2) LIMIT 5", [key, exceptId ?? null]);
+    return this.db.q<{ id: string; name: string }>("SELECT id, name FROM parties WHERE phone_key = $1 AND NOT archived AND ($2::uuid IS NULL OR id <> $2) LIMIT 5", [key, exceptId ?? null]);
   }
 
   /** The old dues typed on the party form live in one bill called "Opening balance", dated at the start of the financial year. Amount 0 removes it. */
@@ -217,42 +218,6 @@ export class PartiesService {
     return this.get(id);
   }
 
-  /**
-   * Everything that has to be cleared before this party can be deleted, in the order to do it:
-   * receipts and payments, then invoices and bills, then deliveries, orders and quotations, then old opening balances.
-   */
-  async deleteCheck(id: string): Promise<{ blockers: DeleteBlocker[] }> {
-    if (!(await this.db.one("SELECT 1 FROM parties WHERE id = $1", [id]))) throw new NotFoundException("Party not found");
-    const out: DeleteBlocker[] = [];
-    const pays = await this.db.q<{ id: string; kind: string; number: string; amount: number }>("SELECT id, kind, number, amount::float8 AS amount FROM payments WHERE party_id = $1 AND status = 'confirmed' ORDER BY pay_date, created_at LIMIT 30", [id]);
-    for (const p of pays) out.push({ step: 1, text: `${p.kind === "receipt" ? "Receipt" : "Payment"} ${p.number} (${rupee(p.amount)}) is recorded. Cancel it first.`, href: `/app/payments/${p.id}` });
-    const docs = await this.db.q<{ id: string; kind: string; number: string; status: string; fulfil: string }>("SELECT id, kind, number, status, fulfil_status AS fulfil FROM sales_docs WHERE party_id = $1 AND status <> 'cancelled' ORDER BY created_at LIMIT 60", [id]);
-    const where: Record<string, [string, string]> = { quotation: ["Quotation", "/app/quotations"], order: ["Order", "/app/sales-orders"], invoice: ["Invoice", "/app/invoices"], bill: ["Vendor bill", "/app/vendor-bills"], credit_note: ["Credit note", "/app/credit-notes"], debit_note: ["Debit note", "/app/debit-notes"] };
-    for (const d of docs) {
-      const [w, h] = where[d.kind] ?? ["Document", "/app/invoices"];
-      if (d.kind === "credit_note" || d.kind === "debit_note") out.push({ step: 5, text: `${w} ${d.number} was made for this party. It cannot be cancelled, so archive the party instead.`, href: `${h}/${d.id}` });
-      else if (d.kind === "invoice" || d.kind === "bill") out.push({ step: 2, text: `${w} ${d.number} is open. Cancel it first.`, href: `${h}/${d.id}` });
-      else {
-        if (d.kind === "order" && d.status === "confirmed" && d.fulfil === "delivered") out.push({ step: 3, text: `Order ${d.number} is marked Delivered. Cancel the delivery (set it back to To pack) first.`, href: `${h}/${d.id}` });
-        out.push({ step: d.kind === "order" ? 3 : 4, text: `${w} ${d.number} is open. Delete it${d.kind === "order" ? " after its delivery is cancelled" : ""}.`, href: `${h}/${d.id}` });
-      }
-    }
-    const pos = await this.db.q<{ id: string; number: string; status: string }>("SELECT id, number, status FROM purchase_orders WHERE party_id = $1 AND status <> 'cancelled' ORDER BY created_at LIMIT 30", [id]);
-    for (const o of pos) out.push({ step: 3, text: o.status === "part_received" || o.status === "received" ? `Purchase order ${o.number} has goods received. Reverse the stock, then it can be closed.` : `Purchase order ${o.number} is open. Cancel it first.`, href: `/app/purchase-orders/${o.id}` });
-    const opens = await this.db.q<{ amount: number; ref: string }>("SELECT amount::float8 AS amount, ref FROM opening_bills WHERE party_id = $1 ORDER BY bill_date LIMIT 20", [id]);
-    for (const o of opens) out.push({ step: 6, text: `Old balance ${rupee(o.amount)}${o.ref ? ` (${o.ref})` : ""} is on the party. Delete it from the party page first.`, href: `/app/parties/${id}` });
-    // The roles this party plays for others: an agent with customers, rules or commission, a transporter on documents.
-    const custs = await this.db.q<{ id: string; name: string }>("SELECT id, name FROM parties WHERE agent_id = $1 ORDER BY name LIMIT 10", [id]);
-    for (const c of custs) out.push({ step: 7, text: `${c.name} has this party as the agent. Move the customer to another agent (or Direct) first.`, href: `/app/parties/${c.id}/edit` });
-    const rules = (await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM commission_rules WHERE agent_id = $1 OR customer_id = $1", [id]))?.n ?? 0;
-    if (rules > 0) out.push({ step: 7, text: `${rules} commission rule${rules > 1 ? "s" : ""} use this party. Delete the rule${rules > 1 ? "s" : ""} on the agent page first.`, href: `/app/agents/${id}` });
-    const comm = (await this.db.one<{ n: number }>("SELECT (SELECT count(*) FROM commission_entries WHERE agent_id = $1) + (SELECT count(*) FROM commission_payouts WHERE agent_id = $1) AS n", [id]))?.n ?? 0;
-    if (comm > 0) out.push({ step: 8, text: `Commission is recorded for this agent (${comm} entr${comm > 1 ? "ies" : "y"}). Archive the party instead of deleting it.`, href: `/app/agents/${id}` });
-    const trips = (await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM sales_docs WHERE transporter_id = $1", [id]))?.n ?? 0;
-    if (trips > 0) out.push({ step: 8, text: `This transporter is on ${trips} document${trips > 1 ? "s" : ""}. Archive the party instead of deleting it.`, href: "/app/invoices" });
-    return { blockers: out.sort((a, b) => (a.step ?? 9) - (b.step ?? 9)) };
-  }
-
   places(partyId: string) {
     return this.db.q<PartyPlace>(`SELECT id, kind, label, contact_name AS "contactName", phone, address, city, pincode FROM party_places WHERE party_id = $1 ORDER BY kind, created_at`, [partyId]);
   }
@@ -262,7 +227,10 @@ export class PartiesService {
     await this.db.q("INSERT INTO party_places (team_id, party_id, kind, label, contact_name, phone, address, city, pincode) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [teamId, partyId, b.kind, b.label, b.contactName, b.phone, b.address, b.city, b.pincode]);
     return this.places(partyId);
   }
-  async removePlace(partyId: string, id: string) { await this.db.q("DELETE FROM party_places WHERE id = $1 AND party_id = $2", [id, partyId]); return this.places(partyId); }
+  async removePlace(partyId: string, id: string) {
+    const x = await this.db.one<{ t: string; n: string }>("SELECT concat_ws(', ', nullif(pp.label, ''), nullif(pp.contact_name, ''), nullif(pp.phone, ''), nullif(pp.address, ''), nullif(pp.city, '')) AS t, p.name AS n FROM party_places pp JOIN parties p ON p.id = pp.party_id WHERE pp.id = $1 AND pp.party_id = $2", [id, partyId]);
+    if (x) await this.archive.keep("place", "party_places", id, "parties", x.t, x.n);
+    await this.db.q("DELETE FROM party_places WHERE id = $1 AND party_id = $2", [id, partyId]); return this.places(partyId); }
 
   /** Moves everything of the duplicate party (invoices, payments, openings, orders, rules, links) onto the one kept, keeps both phone numbers and archives the duplicate. */
   async merge(fromId: string, intoId: string): Promise<{ moved: number }> {
@@ -294,12 +262,8 @@ export class PartiesService {
     return { moved };
   }
 
-  async remove(id: string): Promise<void> {
-    const { blockers } = await this.deleteCheck(id);
-    if (blockers.length) throw new ConflictException(`${blockers[0]!.text}${blockers.length > 1 ? ` (and ${blockers.length - 1} more)` : ""}`);
-    try { if (!(await this.db.one("DELETE FROM parties WHERE id = $1 RETURNING id", [id]))) throw new NotFoundException("Party not found"); }
-    catch (e) { if ((e as { code?: string }).code === "23503") throw new ConflictException("This party has balances or documents. Archive it instead."); throw e; }
-  }
+  /** Delete = move to the Archive. Bills and balances stay in the books. */
+  async remove(id: string): Promise<void> { await this.update(id, { archived: true }); }
 
   private requireBook(book: Book, ch: boolean) { if (book === "ch" && !ch) throw new NotFoundException(); }
 
@@ -313,7 +277,10 @@ export class PartiesService {
   async removeOpening(id: string): Promise<void> {
     const used = await this.db.one<{ n: number; type: string }>("SELECT coalesce(sum(a.amount), 0)::float8 AS n, o.type FROM opening_bills o LEFT JOIN payment_allocations a ON a.opening_id = o.id AND EXISTS (SELECT 1 FROM payments pm WHERE pm.id = a.payment_id AND pm.status = 'confirmed') WHERE o.id = $1 GROUP BY o.type", [id]);
     if (used && used.n > 0) throw new ConflictException(`${rupee(used.n)} has already been ${used.type === "receivable" ? "received" : "paid"} against this. Cancel that ${used.type === "receivable" ? "receipt" : "payment"} first.`);
-    if (!(await this.db.one("DELETE FROM opening_bills WHERE id = $1 RETURNING id", [id]))) throw new NotFoundException("Opening bill not found");
+    const o = await this.db.one<{ name: string; amount: number; type: string; ref: string; book: Book }>("SELECT p.name, o.amount::float8 AS amount, o.type, o.ref, o.book FROM opening_bills o JOIN parties p ON p.id = o.party_id WHERE o.id = $1", [id]);
+    if (!o) throw new NotFoundException("Old balance not found");
+    await this.archive.keep("opening", "opening_bills", id, "parties", `${rupee(o.amount)} ${o.type === "receivable" ? "from" : "to"} ${o.name}`, o.ref, [], o.book);
+    await this.db.q("DELETE FROM opening_bills WHERE id = $1", [id]);
   }
 
   /** Totals per book and direction; the sum of the bills, the same figure the old book should show. */
@@ -354,7 +321,7 @@ export class PartiesService {
   }
 
   async accounts(includeArchived = false): Promise<AccountInfo[]> {
-    const rows = await this.db.q<AccountInfo>(`SELECT id, name, kind, book, opening_amount::float AS "openingAmount", opening_date AS "openingDate", archived, bank_name AS "bankName", account_no AS "accountNo", ifsc, upi_id AS "upiId", is_default_bank AS "isDefaultBank" FROM accounts ${includeArchived ? "" : "WHERE NOT archived"} ORDER BY kind, lower(name)`);
+    const rows = await this.db.q<AccountInfo>(`SELECT id, name, kind, book, opening_amount::float AS "openingAmount", opening_date AS "openingDate", archived, bank_name AS "bankName", account_no AS "accountNo", ifsc, upi_id AS "upiId", is_default_bank AS "isDefaultBank" FROM accounts WHERE ${includeArchived ? "purged_at IS NULL" : "NOT archived"} ORDER BY kind, lower(name)`);
     return rows.map((r) => ({ ...r, openingDate: iso(r.openingDate) }));
   }
   async createAccount(teamId: string, b: { name: string; kind: string; book: Book; openingAmount: number; openingDate?: string; last4?: string; note?: string }, ch: boolean) {
@@ -371,17 +338,15 @@ export class PartiesService {
     try {
       if (b.isDefaultBank) {
         const k = await this.db.one<{ kind: string; archived: boolean }>("SELECT kind, archived FROM accounts WHERE id = $1", [id]);
-        if (k && (k.kind !== "bank" || k.archived)) throw new BadRequestException("Only a live bank account can be the default for invoices");
+        if (k && (k.kind !== "bank" || k.archived)) throw new BadRequestException("Only a live bank account can be the default for bills");
         await this.db.q("UPDATE accounts SET is_default_bank = false WHERE is_default_bank AND id <> $1", [id]);
       }
       if (!(await this.db.one("UPDATE accounts SET name = coalesce($2, name), opening_amount = coalesce($3, opening_amount), opening_date = coalesce($4::date, opening_date), archived = coalesce($5, archived), bank_name = coalesce($6, bank_name), account_no = coalesce($7, account_no), ifsc = coalesce($8, ifsc), upi_id = coalesce($9, upi_id), is_default_bank = coalesce($10, is_default_bank AND coalesce($5, archived) IS NOT TRUE) WHERE id = $1 RETURNING id", [id, b.name ?? null, b.openingAmount ?? null, b.openingDate ?? null, b.archived ?? null, b.bankName ?? null, b.accountNo ?? null, b.ifsc ?? null, b.upiId ?? null, b.isDefaultBank ?? null]))) throw new NotFoundException("Account not found");
     } catch (e) { if ((e as { code?: string }).code === "23505") throw new ConflictException("An account with that name exists"); throw e; }
     return this.accounts(true);
   }
-  async removeAccount(id: string) {
-    try { if (!(await this.db.one("DELETE FROM accounts WHERE id = $1 RETURNING id", [id]))) throw new NotFoundException("Account not found"); }
-    catch (e) { if ((e as { code?: string }).code === "23503") throw new ConflictException("This account has entries. Archive it instead."); throw e; }
-  }
+  /** Delete = move to the Archive. Its entries stay in the books. */
+  async removeAccount(id: string) { await this.updateAccount(id, { archived: true }); }
 
   /**
    * Import customers/vendors with their old dues, up to 500 rows per call. A row with an opening amount also creates one
@@ -392,7 +357,7 @@ export class PartiesService {
     const seen = new Set<string>();
     const good: { row: number; p: Party; open?: { type: string; amount: number; date: string; book: Book } }[] = [];
     const kindOf = (s?: string): PartyKind[] | null => {
-      const parts = (s || "customer").split(/[,;|/\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+      const parts = (s || "customer").split(/[,;|/\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean).map((x) => (x === "supplier" ? "vendor" : x));
       return parts.every((x) => x in KIND_COL) ? (parts as PartyKind[]) : null;
     };
     raw.forEach((r, i) => {
@@ -401,7 +366,7 @@ export class PartiesService {
       if (!d.success) return void errors.push({ row, message: d.error.issues.map((x) => { const f = String(x.path[0] ?? "row"); const nice: Record<string, string> = { name: "name", openingAmount: "opening amount", creditDays: "credit days", pincode: "pincode", phone: "phone" }; const w = nice[f] ?? f; return x.code === "invalid_type" ? `${w} is missing or not valid` : /too_small|>=/.test(x.code + x.message) && f === "openingAmount" ? "opening amount cannot be negative" : `${w} is not valid`; }).join("; ") });
       const v = d.data;
       const kinds = kindOf(v.kind);
-      if (!kinds) return void errors.push({ row, message: `Unknown type "${v.kind}" (use customer, vendor, agent or transporter; separate several with a comma or space)` });
+      if (!kinds) return void errors.push({ row, message: `Unknown type "${v.kind}" (use customer, supplier, agent or transporter; separate several with a comma or space)` });
       const gstin = (v.gstin ?? "").toUpperCase();
       const phoneDigits = (v.phone ?? "").replace(/\D/g, "");
       if (phoneDigits && (phoneDigits.length < 10 || phoneDigits.length > 13)) return void errors.push({ row, message: `Phone ${v.phone} should have 10 digits` });
@@ -426,7 +391,7 @@ export class PartiesService {
 
     // Find parties that already exist (same GSTIN, or same name and phone) so a repeated file does not duplicate them.
     const found = await this.db.q<{ id: string; gstin: string; name: string; phone_key: string }>(
-      "SELECT id, gstin, name, phone_key FROM parties WHERE (gstin <> '' AND gstin = ANY($1::text[])) OR lower(name) = ANY($2::text[])", [good.map((g) => g.p.gstin).filter(Boolean), good.map((g) => g.p.name.toLowerCase())]);
+      "SELECT id, gstin, name, phone_key FROM parties WHERE NOT archived AND ((gstin <> '' AND gstin = ANY($1::text[])) OR lower(name) = ANY($2::text[]))", [good.map((g) => g.p.gstin).filter(Boolean), good.map((g) => g.p.name.toLowerCase())]);
     const existing = (p: Party) => found.find((f) => (p.gstin && f.gstin === p.gstin) || (f.name.toLowerCase() === p.name.toLowerCase() && f.phone_key === phoneKey(p.phone)));
     const fresh = good.filter((g) => !existing(g.p)), known = good.filter((g) => existing(g.p));
     const ids = new Map<number, string>();

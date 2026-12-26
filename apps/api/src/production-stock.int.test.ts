@@ -101,7 +101,7 @@ describe("production plan stock effect", () => {
 
 describe("job work stock effect", () => {
   let id: string;
-  it("only a vendor can be the job worker", async () => {
+  it("only a supplier can be the job worker", async () => {
     expect((await call("POST", "/job-works", { partyId: customer, workType: "Dyeing", sentM: 10 })).status).toBe(400);
   });
   it("sending takes the material out of the godown; refused when short", async () => {

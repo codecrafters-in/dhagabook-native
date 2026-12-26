@@ -8,12 +8,12 @@ const R = "/app/reports";
 type Item = { name: string; desc: string; href: string; icon: IconName };
 const GROUPS: { title: string; items: Item[] }[] = [
   { title: "Sales", items: [
-    { name: "Sales register", desc: "Every invoice with GSTIN, taxable value and GST", href: `${R}/register?side=sales`, icon: "receipt" },
+    { name: "Sales register", desc: "Every bill with GSTIN, taxable value and GST", href: `${R}/register?side=sales`, icon: "receipt" },
     { name: "Sales by party", desc: "Who bought the most, before GST", href: `${R}/sales-by?kind=party`, icon: "users" },
     { name: "Sales by agent", desc: "What each agent brought in", href: `${R}/sales-by?kind=agent`, icon: "staff" },
     { name: "Sales by design and color", desc: "Which designs and colors sell best", href: `${R}/design`, icon: "chart" },
   ] },
-  { title: "Purchase", items: [{ name: "Purchase register", desc: "Every vendor bill with GSTIN, taxable value and input GST", href: `${R}/register?side=purchase`, icon: "receipt" }, { name: "Purchase by vendor", desc: "Who you bought from, before GST", href: `${R}/sales-by?kind=vendor`, icon: "cart" }] },
+  { title: "Purchase", items: [{ name: "Purchase register", desc: "Every purchase bill with GSTIN, taxable value and input GST", href: `${R}/register?side=purchase`, icon: "receipt" }, { name: "Purchase by supplier", desc: "Who you bought from, before GST", href: `${R}/sales-by?kind=vendor`, icon: "cart" }] },
   { title: "GST returns", items: [
     { name: "GSTR-1", desc: "Sales for the month, ready to upload", href: "/app/gstr-1", icon: "receipt" },
     { name: "GSTR-3B", desc: "Tax to pay and input credit", href: "/app/gstr-3b", icon: "receipt" },
@@ -24,10 +24,10 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { name: "Low stock", desc: "Items that need re-ordering", href: "/app/stock?low=1", icon: "layers" },
   ] },
   { title: "Money", items: [
-    { name: "Party ledger", desc: "Every entry for a customer or vendor", href: "/app/ledger", icon: "receipt" },
+    { name: "Party ledger", desc: "Every entry for a customer or supplier", href: "/app/ledger", icon: "receipt" },
     { name: "Receivable ageing", desc: "Who owes you, and for how long", href: `${R}/ageing`, icon: "wallet" },
     { name: "Payable ageing", desc: "What you owe, and for how long", href: `${R}/ageing?type=payable`, icon: "cart" },
-    { name: "GST input credit check (GSTR-2B)", desc: "Match supplier invoices on the portal with your vendor bills", href: `${R}/gstr2b`, icon: "chart" },
+    { name: "GST input credit check (GSTR-2B)", desc: "Match supplier bills on the portal with your purchase bills", href: `${R}/gstr2b`, icon: "chart" },
     { name: "Trial balance and balance sheet", desc: "Where the books stand today", href: `${R}/trial-balance`, icon: "chart" },
     { name: "Profit and loss", desc: "Sales less cost and expenses", href: `${R}/profit-loss`, icon: "chart" },
     { name: "Cash flow", desc: "Cash and bank in and out: operating, investing and financing", href: `${R}/cash-flow`, icon: "chart" },

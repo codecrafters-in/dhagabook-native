@@ -1,4 +1,5 @@
 "use client";
+import { toArchive } from "../../lib/archive-words";
 import { useState } from "react";
 import type { WorkCenterRow } from "@dhagabook/shared";
 import { Btn, Card, Chip, Input, PageHead, Tbl } from "../../components/ds";
@@ -15,8 +16,8 @@ export default function WorkCenters() {
   const { data, error, reload } = useLoad(() => production.workCenters(s.team.id), [s.team.id]);
   const [edit, setEdit] = useState<WorkCenterRow | "new" | null>(null), [msg, setMsg] = useState<string>(), [people, setPeople] = useState<WorkCenterRow>();
   const manage = s.can("hr", "edit");
-  const rows = data ?? [], can = s.can("production", "edit");
-  const archive = (r: WorkCenterRow) => { setMsg(undefined); void production.setWorkCenter(s.team.id, r.id, { archived: !r.archived }).then(reload, (e) => setMsg(errMsg(e))); };
+  const rows = (data ?? []).filter((x) => !x.archived), can = s.can("production", "edit");
+  const archive = (r: WorkCenterRow) => { if (!window.confirm(`Delete ${r.name}? ${toArchive()}`)) return; setMsg(undefined); void production.setWorkCenter(s.team.id, r.id, { archived: true }).then(reload, (e) => setMsg(errMsg(e))); };
   return (
     <>
       <PageHead title="Work centers" sub="The sections where the work is done: cutting, dyeing, stitching" primary={{ label: "New work center", onClick: () => setEdit("new"), hidden: !s.can("production", "create") }} />
@@ -31,7 +32,7 @@ export default function WorkCenters() {
           <Tbl cards compact={{ t: "Work center", a: "Status", v: "People" }} min={460} head={[{ label: "Work center" }, { label: "People" }, { label: "Status" }, { label: <span className="sr">Actions</span>, w: 56 }]}>
             {rows.map((r) => (
               <tr key={r.id}><td className="b">{r.name}{r.note && <span className="sub" style={{ display: "block" }}>{r.note}</span>}</td><td>{r.staff.length ? r.staff.map((p) => p.name).join(", ") : <span className="sub">Nobody yet</span>}{r.staff.some((p) => !p.hasPin) && <span className="sub late" style={{ display: "block" }}>No PIN: {r.staff.filter((p) => !p.hasPin).map((p) => p.name).join(", ")}</span>}{manage && !r.archived && <button type="button" className="lnk" style={{ display: "block", marginTop: 4 }} onClick={() => setPeople(r)}>{r.staff.length ? "Change people and PINs" : "Add people"}</button>}</td><td>{r.archived ? <Chip tone="grey">Not used</Chip> : <Chip tone="green">In use</Chip>}</td>
-                <td className="r">{can && <RowMenu items={[{ label: "Rename", onClick: () => setEdit(r) }, { label: r.archived ? "Use again" : "Stop using", onClick: () => archive(r) }]} />}</td></tr>
+                <td className="r">{can && <RowMenu items={[{ label: "Rename", onClick: () => setEdit(r) }, { label: "Delete", danger: true, onClick: () => archive(r) }]} />}</td></tr>
             ))}
           </Tbl>
           <p className="sub" style={{ margin: "10px 0 0" }}>Only the people of a section can start and finish its work, each with their own PIN.</p>

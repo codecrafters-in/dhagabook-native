@@ -27,25 +27,25 @@ test("W4 automatic messages: rules, switching on, validation, run now and the qu
   await page.goto("/app/whatsapp/automation");
   const list = page.getByRole("list", { name: "Rules" });
   await test.step("four rules are shown with what each variable means", async () => {
-    await expect(list.getByText("Invoice confirmed")).toBeVisible();
+    await expect(list.getByText("Bill confirmed")).toBeVisible();
     await expect(list.getByText("Payment overdue")).toBeVisible();
-    await expect(list.getByText(/\{\{1\}\} Customer name, \{\{2\}\} Invoice number, \{\{3\}\} Invoice amount/)).toBeVisible();
+    await expect(list.getByText(/\{\{1\}\} Customer name, \{\{2\}\} Bill number, \{\{3\}\} Bill amount/)).toBeVisible();
   });
   await shot(page, info, "rules");
   await test.step("switching on without a template is refused with a clear message", async () => {
-    await page.getByLabel("Invoice confirmed on").click({ force: true });
+    await page.getByLabel("Bill confirmed on").click({ force: true });
     await expect(page.getByRole("alert").filter({ hasText: "Choose an approved template first." })).toBeVisible();
-    await expect(page.getByLabel("Invoice confirmed on")).not.toBeChecked();
+    await expect(page.getByLabel("Bill confirmed on")).not.toBeChecked();
   });
   await test.step("choose a template, save, then switch on", async () => {
-    const card = list.getByRole("listitem").filter({ hasText: "Invoice confirmed" });
+    const card = list.getByRole("listitem").filter({ hasText: "Bill confirmed" });
     await expect(card.getByRole("option")).toHaveText(["Choose an approved template…", "invoice_ready", "payment_reminder"]); // only templates with the right number of blanks
     await card.getByRole("combobox").selectOption({ label: "invoice_ready" });
     await card.getByRole("button", { name: "Save" }).click();
     await expect.poll(() => puts.at(-1)).toContain('"templateId":"t-inv"');
-    await expect(page.getByLabel("Invoice confirmed on")).toBeEnabled(); // it is locked while the save runs
-    await page.getByLabel("Invoice confirmed on").click({ force: true });
-    await expect(page.getByLabel("Invoice confirmed on")).toBeChecked();
+    await expect(page.getByLabel("Bill confirmed on")).toBeEnabled(); // it is locked while the save runs
+    await page.getByLabel("Bill confirmed on").click({ force: true });
+    await expect(page.getByLabel("Bill confirmed on")).toBeChecked();
     expect(puts.at(-1)).toContain('"enabled":true');
     expect(puts.at(-1)).toContain('"templateId":"t-inv"');
   });

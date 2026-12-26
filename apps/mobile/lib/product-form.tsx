@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { router } from "expo-router";
 import type { CategoryRow, MasterItem, OptionGroup, ProductDetail } from "@dhagabook/shared";
 import { api } from "./client";
@@ -7,6 +7,7 @@ import { useLoad } from "./hooks";
 import { friendlyError } from "./errors";
 import { parseAmount } from "./forms";
 import { colourHex } from "./product-colours";
+import { saveNew, standardSize } from "./new-product";
 import { blankProduct, formFromProduct, productBody, SLOTS, TAX_KINDS, variantCount, type ProductForm } from "./product-logic";
 import { pickPhotos, uploadProductPhoto, type Picked } from "./product-photos";
 import { FormRow, PhotoHero } from "./product-form-parts";
@@ -44,8 +45,7 @@ function Form({ m: m0, product, id, copy, section, saved }: { m: Masters; produc
   const [openStock, setOpenStock] = useState(""), [each, setEach] = useState(false), [openVals, setOpenVals] = useState<Record<string, string>>({}); // opening stock: one number for all, or typed per colour and width
   const [godownId, setGodownId] = useState(m0.godowns[0]?.id ?? "");
   const [photos, setPhotos] = useState<Picked[]>([]);
-  const [newName, setNewName] = useState<{ kind: "sizes" | "colours"; name: string } | null>(null);
-  const [newCat, setNewCat] = useState<string | null>(null);
+  const [typed, setTyped] = useState({ sizes: "", colours: "" }); // a new width or colour being typed; Save adds it too
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState(""); // saved, but something with it (stock, a photo) was not
@@ -63,28 +63,23 @@ function Form({ m: m0, product, id, copy, section, saved }: { m: Masters; produc
 
   const pickCategory = (cid: string) => { const c = m.cats.find((x) => x.id === cid); setF((o) => ({ ...o, categoryId: cid, hsn: o.hsn || c?.defaultHsn || "", taxRateId: o.taxRateId || c?.defaultTaxRateId || "" })); };
 
-  async function addCustom() {
-    if (!newName || !newName.name.trim()) return;
-    setError("");
-    try {
-      const name = newName.name.trim();
-      const have = m[newName.kind].find((x) => x.name.toLowerCase() === name.toLowerCase());
-      const item = have ?? (await api.post<MasterItem>(`/masters/${newName.kind}`, newName.kind === "colours" ? { name, hex: colourHex(name) ?? "#2E8B7A" } : { name }));
-      if (!have) setM((o) => ({ ...o, [newName.kind]: [...o[newName.kind], item] }));
-      (newName.kind === "sizes" ? setSizes : setColours)((o) => (o.includes(item.id) ? o : [...o, item.id]));
-      setNewName(null);
-    } catch (x) { setError(friendlyError(x)); }
+  /** The width or colour with this name (made when it is new), and picked. */
+  async function addCustom(kind: "sizes" | "colours"): Promise<string | null> {
+    const name = typed[kind].trim(); if (!name) return null;
+    const have = m[kind].find((x) => x.name.toLowerCase() === name.toLowerCase());
+    const item = have ?? (await api.post<MasterItem>(`/masters/${kind}`, kind === "colours" ? { name, hex: colourHex(name) ?? "#2E8B7A" } : { name }));
+    if (!have) setM((o) => ({ ...o, [kind]: [...o[kind], item] }));
+    (kind === "sizes" ? setSizes : setColours)((o) => (o.includes(item.id) ? o : [...o, item.id]));
+    setTyped((o) => ({ ...o, [kind]: "" }));
+    return item.id;
   }
+  const tryAdd = (kind: "sizes" | "colours") => { setError(""); addCustom(kind).catch((x: unknown) => setError(friendlyError(x))); };
 
-  async function addCategory() {
-    const name = newCat?.trim(); if (!name) return;
-    setError("");
-    try {
-      const have = m.cats.find((c) => !c.parentId && c.name.toLowerCase() === name.toLowerCase());
-      const c = have ?? (await api.post<CategoryRow>("/categories", { name }));
-      if (!have) setM((o) => ({ ...o, cats: [...o.cats, c] }));
-      set("categoryId", c.id); setNewCat(null);
-    } catch (x) { setError(friendlyError(x)); }
+  /** Made from the category list itself; the list then picks it. */
+  async function addCategory(name: string): Promise<string> {
+    const c = await api.post<CategoryRow>("/categories", { name });
+    setM((o) => ({ ...o, cats: [...o.cats, c] }));
+    return c.id;
   }
 
   /** Send the photos one by one; gives back those that did not go, and why. */
@@ -115,13 +110,14 @@ function Form({ m: m0, product, id, copy, section, saved }: { m: Masters; produc
     try {
       const body = productBody(f);
       if (id) { await api.patch(`/products/${id}`, body); router.replace(`/product/${id}`); return; }
-      let sizeIds = sizes;
-      if (!sizeIds.length) { const have = m.sizes.find((x) => x.name.toLowerCase() === "standard"); sizeIds = [(have ?? (await api.post<MasterItem>("/masters/sizes", { name: "Standard" }))).id]; }
-      const created = await api.post<ProductDetail>("/products", { ...body, sizeIds, colourIds: colours });
+      const [z, c] = [await addCustom("sizes"), await addCustom("colours")]; // typed, but Add was not tapped
+      const sizeIds = [...new Set([...sizes, ...(z ? [z] : [])])], colourIds = [...new Set([...colours, ...(c ? [c] : [])])];
+      if (!sizeIds.length) sizeIds.push(await standardSize(m.sizes));
+      const created = await saveNew({ ...body, sizeIds, colourIds }, !!f.designNo.trim());
       const warn: string[] = [];
       const oq = parseAmount(openStock);
       const lines = (created.variants ?? []).map((v) => ({ variantId: v.id, qty: (each ? parseAmount(openVals[`${v.colourId ?? ""}|${v.sizeId}`] ?? "") : oq) ?? 0 })).filter((l) => l.qty > 0);
-      if (lines.length && !f.isService) {
+      if (lines.length && counted) {
         const g = godownId || m.godowns[0]?.id;
         if (g) try { await api.post("/stock/adjust", { godownId: g, reason: "Opening stock", note: "Opening stock", lines }); } catch (x) { warn.push(`opening stock not saved (${friendlyError(x)})`); }
       }
@@ -133,6 +129,7 @@ function Form({ m: m0, product, id, copy, section, saved }: { m: Masters; produc
     setBusy(false);
   }
 
+  const counted = f.trackStock && !f.isService;
   const usedExtra = new Set(f.extra.map((e) => e.name.toLowerCase()));
   const freeGroups = m.groups.filter((g) => !usedExtra.has(g.name.toLowerCase()));
   const [custom, setCustom] = useState("");
@@ -165,16 +162,9 @@ function Form({ m: m0, product, id, copy, section, saved }: { m: Masters; produc
             <View style={{ flex: 1 }}>{money("wholesale", `Sale price${short ? ` per ${short}` : ""}`)}</View>
             <View style={{ flex: 1 }}><Select label="Sold in" value={f.unitId} onChange={(v) => set("unitId", v)} options={[{ value: "", label: "None" }, ...m.units.map((u) => ({ value: u.id, label: String(u.name) }))]} /></View>
           </View>
-          <Select label="Category" value={f.categoryId} onChange={pickCategory} options={[{ value: "", label: "None" }, ...m.cats.map((c) => ({ value: c.id, label: cat(c) }))]} />
-          {newCat === null ? (
-            <Pressable accessibilityRole="button" onPress={() => setNewCat("")} hitSlop={8} style={{ alignSelf: "flex-start", minHeight: 28, justifyContent: "center" }}><Txt size={14} weight="700" tone={t.primary}>+ New category</Txt></Pressable>
-          ) : (
-            <View style={{ gap: 8 }}>
-              <Field label="New category name" value={newCat} onChangeText={setNewCat} autoCapitalize="words" autoFocus maxLength={60} onSubmitEditing={() => void addCategory()} placeholder="Sarees" />
-              <View style={{ flexDirection: "row", gap: 8 }}><View style={{ flex: 1 }}><Button label="Add" onPress={() => void addCategory()} disabled={!newCat.trim()} /></View><View style={{ flex: 1 }}><Button kind="ghost" label="Cancel" onPress={() => setNewCat(null)} /></View></View>
-            </View>
-          )}
-          {!id && !f.isService ? (
+          <Select label="Category" value={f.categoryId} onChange={pickCategory} onCreate={addCategory} options={[{ value: "", label: "None" }, ...m.cats.map((c) => ({ value: c.id, label: cat(c) }))]} />
+          {!f.isService ? <Toggle label="Track stock" hint={f.trackStock ? "Every sale and purchase changes the count" : "Off: just sell, nothing is counted"} value={f.trackStock} onChange={(v) => set("trackStock", v)} /> : null}
+          {!id && counted ? (
             <>
               {each ? <Note>Opening stock is typed for each one under Colours and sizes.</Note> : <Field label={`Stock today${short ? ` (${short})` : ""}${count > 1 ? ", for each colour and size" : ""}`} value={openStock} onChangeText={(v) => setOpenStock(v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="0" />}
               {m.godowns.length > 1 && (parseAmount(openStock) || each) ? <Select label="In which godown" value={godownId} onChange={setGodownId} options={m.godowns.map((g) => ({ value: g.id, label: g.name }))} /> : null}
@@ -186,22 +176,16 @@ function Form({ m: m0, product, id, copy, section, saved }: { m: Masters; produc
       {!only ? <Txt size={13} weight="600" tone={t.muted} style={{ marginTop: 4 }}>More details (optional)</Txt> : null}
       <View style={{ backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: 20, overflow: "hidden" }}>
         {!id ? (
-          <FormRow first icon="layers" title="Colours and sizes" value={said([names(m.colours, colours), names(m.sizes, sizes)], "Each one gets its own stock and barcode")} {...row("colours")}>
+          <FormRow first icon="layers" title="Colours and sizes" value={said([names(m.colours, colours), names(m.sizes, sizes)], "Only if it comes in different colours or sizes")} {...row("colours")}>
           <Txt size={13} weight="600" tone={t.muted}>Widths</Txt>
           <MultiChips items={m.sizes.map((s) => ({ value: s.id, label: s.name }))} picked={sizes} onChange={setSizes} />
+          <AddName placeholder="New width or size, like 52 inch" value={typed.sizes} onChange={(v) => setTyped({ ...typed, sizes: v })} onAdd={() => tryAdd("sizes")} />
           <Txt size={13} weight="600" tone={t.muted}>Colours (optional)</Txt>
           <MultiChips items={m.colours.map((c) => ({ value: c.id, label: c.name, hex: (c.hex as string | null) ?? "#DCE8E1" }))} picked={colours} onChange={setColours} />
-          {newName ? (
-            <View style={{ gap: 8 }}>
-              <Field label={newName.kind === "colours" ? "New colour name" : "New width or size"} value={newName.name} onChangeText={(v) => setNewName({ ...newName, name: v })} autoCapitalize="words" autoFocus onSubmitEditing={() => void addCustom()} placeholder={newName.kind === "colours" ? "Peacock green" : "52 inch"} />
-              <View style={{ flexDirection: "row", gap: 8 }}><View style={{ flex: 1 }}><Button label="Add" onPress={() => void addCustom()} disabled={!newName.name.trim()} /></View><View style={{ flex: 1 }}><Button kind="ghost" label="Cancel" onPress={() => setNewName(null)} /></View></View>
-            </View>
-          ) : (
-            <View style={{ flexDirection: "row", gap: 8 }}><View style={{ flex: 1 }}><Button kind="ghost" label="New width" onPress={() => setNewName({ kind: "sizes", name: "" })} /></View><View style={{ flex: 1 }}><Button kind="ghost" label="New colour" onPress={() => setNewName({ kind: "colours", name: "" })} /></View></View>
-          )}
+          <AddName placeholder="New colour, like Peacock green" value={typed.colours} onChange={(v) => setTyped({ ...typed, colours: v })} onAdd={() => tryAdd("colours")} />
           <Note>{sizes.length ? `This makes ${variantCount(sizes.length, colours.length)} variant${variantCount(sizes.length, colours.length) > 1 ? "s" : ""} (${sizes.length} width x ${Math.max(1, colours.length)} colour).` : "Pick at least one width, or leave empty for a single Standard size."}</Note>
-          {sizes.length > 0 && count > 1 && !f.isService ? <Toggle label="Different opening stock for each" hint="Type the stock of every colour and width" value={each} onChange={setEach} /> : null}
-          {each && sizes.length > 0 ? combos.map((c) => (
+          {sizes.length > 0 && count > 1 && counted ? <Toggle label="Different opening stock for each" hint="Type the stock of every colour and width" value={each} onChange={setEach} /> : null}
+          {each && counted && sizes.length > 0 ? combos.map((c) => (
             <View key={c.key} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}><Txt size={14} weight="600" style={{ flex: 1 }}>{c.label}</Txt><View style={{ width: 110 }}><Field accessibilityLabel={`Stock of ${c.label}`} value={openVals[c.key] ?? ""} onChangeText={(v) => setOpenVals({ ...openVals, [c.key]: v.replace(/[^\d.]/g, "") })} keyboardType="decimal-pad" placeholder="0" /></View></View>
           )) : null}
           </FormRow>
@@ -216,17 +200,17 @@ function Form({ m: m0, product, id, copy, section, saved }: { m: Masters; produc
           {f.slabLimit ? <Field label="Higher GST rate %" value={f.slabPct} onChangeText={(v) => set("slabPct", v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="18" /> : null}
           <Select label="On GST returns" value={f.taxKind} onChange={(v) => set("taxKind", v as ProductForm["taxKind"])} options={TAX_KINDS.map(([value, label]) => ({ value, label }))} />
         </FormRow>
-        <FormRow icon="edit" title="Code, vendor and description" value={said([f.designNo, m.vendors.find((v) => v.id === f.vendorId)?.name, f.bigger, f.isService && "Service", f.description], "Code is made from the name if left empty")} {...row("about")}>
+        <FormRow icon="edit" title="Code, supplier and description" value={said([f.designNo, m.vendors.find((v) => v.id === f.vendorId)?.name, f.bigger, f.isService && "Service", f.description], "Code is made from the name if left empty")} {...row("about")}>
           <Field label="Product code (empty = made from the name)" value={f.designNo} onChangeText={(v) => set("designNo", v)} autoCapitalize="characters" maxLength={40} />
-          <Select label="Usual vendor" value={f.vendorId} onChange={(v) => set("vendorId", v)} options={[{ value: "", label: "None" }, ...(product?.vendorId && !m.vendors.some((v) => v.id === product.vendorId) ? [{ value: product.vendorId, label: product.vendorName ?? "Vendor" }] : []), ...m.vendors.map((v) => ({ value: v.id, label: v.name }))]} />
+          <Select label="Usual supplier" value={f.vendorId} onChange={(v) => set("vendorId", v)} options={[{ value: "", label: "None" }, ...(product?.vendorId && !m.vendors.some((v) => v.id === product.vendorId) ? [{ value: product.vendorId, label: product.vendorName ?? "Supplier" }] : []), ...m.vendors.map((v) => ({ value: v.id, label: v.name }))]} />
           <Field label="Description" value={f.description} onChangeText={(v) => set("description", v)} multiline autoCapitalize="sentences" />
           <Field label="Bigger unit" value={f.bigger} onChangeText={(v) => set("bigger", v)} placeholder="1 thaan = 90 m" autoCapitalize="none" />
-          <Toggle label="Service or charge" hint="Freight, packing, stitching: no stock to count" value={f.isService} onChange={(v) => set("isService", v)} />
+          <Toggle label="Service or charge" hint="Freight, packing, stitching" value={f.isService} onChange={(v) => set("isService", v)} />
         </FormRow>
-        <FormRow icon="bell" title="Low stock alert" value={said([!!f.alertBelow && `Alert below ${f.alertBelow}`, !!f.reorderTo && `Reorder to ${f.reorderTo}`], "Tell me when stock runs low")} {...row("stock")}>
+        {counted ? <FormRow icon="bell" title="Low stock alert" value={said([!!f.alertBelow && `Alert below ${f.alertBelow}`, !!f.reorderTo && `Reorder to ${f.reorderTo}`], "Tell me when stock runs low")} {...row("stock")}>
           <Field label={`Alert below${short ? ` (${short})` : ""}`} value={f.alertBelow} onChangeText={(v) => set("alertBelow", v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="0" />
           <Field label={`Reorder to${short ? ` (${short})` : ""}`} value={f.reorderTo} onChangeText={(v) => set("reorderTo", v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="0" />
-        </FormRow>
+        </FormRow> : null}
         <FormRow icon="tag" title="Extra details" value={f.extra.length ? f.extra.map((e) => e.name).join(", ") : "GSM, weight, fabric and more"} {...row("extra")}>
         {f.extra.map((e, i) => {
           const g = m.groups.find((x) => x.name.toLowerCase() === e.name.toLowerCase());
@@ -250,3 +234,11 @@ function Form({ m: m0, product, id, copy, section, saved }: { m: Masters; produc
     </Screen>
   );
 }
+
+/** Type a new choice and add it, in one line under the choices. */
+const AddName = ({ placeholder, value, onChange, onAdd }: { placeholder: string; value: string; onChange: (v: string) => void; onAdd: () => void }) => (
+  <View style={{ flexDirection: "row", gap: 8 }}>
+    <View style={{ flex: 1 }}><Field accessibilityLabel={placeholder} placeholder={placeholder} value={value} onChangeText={onChange} autoCapitalize="words" maxLength={40} onSubmitEditing={onAdd} /></View>
+    <View style={{ width: 84 }}><Button kind="ghost" label="Add" onPress={onAdd} disabled={!value.trim()} /></View>
+  </View>
+);

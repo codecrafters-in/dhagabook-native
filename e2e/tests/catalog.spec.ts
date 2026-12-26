@@ -45,7 +45,7 @@ test("products: photo grid shows price, stock, Low badge and options; skeleton w
   await expect(page.locator("[aria-busy=true]")).toBeVisible();
   release();
   await expect(page.getByRole("heading", { name: "Products" })).toBeVisible();
-  await expect(page.getByText("248 designs, each with its own colors, sizes and photos")).toBeVisible();
+  await expect(page.getByText("248 products")).toBeVisible();
   await expect(page.getByText("Low: Indigo")).toBeVisible();
   await expect(page.getByText("8 colors · 2 widths").first()).toBeVisible();
   await expect(page.getByText("1,240 m").first()).toBeVisible();
@@ -65,7 +65,7 @@ test("typing a search sends one request after the pause", async ({ page }) => {
   expect(seen).toEqual(["cot"]);
 });
 
-test("filters suit products: category, stock and price (no colour, width, vendor or GST); list view shows the table; load more uses the cursor", async ({ page }) => {
+test("filters suit products: category, stock and price (no colour, width, supplier or GST); list view shows the table; load more uses the cursor", async ({ page }) => {
   await boot(page);
   const urls: URL[] = [];
   await page.route("**/teams/t1/products?*", (r) => { const u = new URL(r.request().url()); urls.push(u); return r.fulfill({ json: u.searchParams.get("cursor") ? { items: [item(51)], nextCursor: null, total: 0 } : { items: [item(1)], nextCursor: "abc", total: 60 } }); });
@@ -73,7 +73,7 @@ test("filters suit products: category, stock and price (no colour, width, vendor
   await expect(page.getByText("Cotton 1", { exact: true })).toBeVisible();
   const filters = page.getByRole("button", { name: /^Filters/ });
   if (await filters.isVisible()) await filters.click(); // phones keep the filters behind one Filters button
-  for (const gone of ["Color", "Width", "Vendor"]) await expect(page.getByRole("button", { name: gone, exact: true })).toHaveCount(0);
+  for (const gone of ["Color", "Width", "Supplier"]) await expect(page.getByRole("button", { name: gone, exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Price", exact: true }).click();
   await page.getByRole("button", { name: "₹500 to ₹1,000" }).click();
   await expect.poll(() => urls.some((u) => u.searchParams.get("minPrice") === "500" && u.searchParams.get("maxPrice") === "1000")).toBe(true);
@@ -103,7 +103,7 @@ test("product detail shows every field, the stock grid with Low badge, and saves
   for (const [l, val] of [["Name", "Cotton Poplin Dobby"], ["Product code", "CP-1042"], ["Bigger unit", "1 thaan = 90 m"], ["HSN code", "5208"], ["Sale price", "₹148"], ["Retail (MRP)", "₹165"], ["Purchase cost", "₹118"], ["Lowest allowed", "₹130"], ["Alert below", "45 m"], ["Reorder to", "300 m"], ["Composition", "100% cotton"]] as const) {
     await expect(page.getByLabel(l, { exact: true }), l).toHaveValue(val);
   }
-  await expect(page.getByLabel("Usual vendor")).toHaveValue("Navkar Mills");
+  await expect(page.getByLabel("Usual supplier")).toHaveValue("Navkar Mills");
   await expect(page.getByText("Low 42")).toBeVisible();
   await expect(page.getByText("Rows marked Low are under 45 m, the alert level for this product.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add colors and widths" })).toBeVisible();
@@ -122,7 +122,7 @@ test("add color creates the colour, adds it to every width and posts opening sto
   await page.goto("/app/products/p1");
   await page.getByRole("button", { name: "Add colors and widths" }).click();
   const dlg = page.getByRole("dialog", { name: "Add colors and widths" }), colors = dlg.getByRole("group", { name: "New colors" });
-  await colors.getByRole("button", { name: "+ Add your own" }).click();
+  await colors.getByRole("button", { name: "Add another" }).click();
   await colors.getByLabel("New colour name").fill("Teal");
   await colors.getByRole("button", { name: "Add", exact: true }).click();
   await expect(colors.getByRole("button", { name: "Teal" })).toHaveAttribute("aria-pressed", "true");
@@ -184,7 +184,7 @@ test("new product: add your own width on the spot and it is picked", async ({ pa
   await page.goto("/app/products/new");
   await page.getByRole("button", { name: "Add colors and widths" }).click();
   const widths = page.getByRole("group", { name: "Widths" });
-  await widths.getByRole("button", { name: "+ Add your own" }).click();
+  await widths.getByRole("button", { name: "Add another" }).click();
   await widths.getByLabel("New width name").fill("52 inch");
   await widths.getByRole("button", { name: "Add", exact: true }).click();
   await expect(widths.getByRole("button", { name: "52 inch" })).toHaveAttribute("aria-pressed", "true");
@@ -313,38 +313,34 @@ test("staff can look but has no Add product or Import buttons", async ({ page })
   await expect(page.getByRole("link", { name: "Import from Excel" })).toHaveCount(0);
 });
 
-test("deleting a product moves it to Drafts; Drafts lists it and Restore brings it back", async ({ page }) => {
+test("deleting a product moves it to the Archive and goes back to the list", async ({ page }) => {
   await boot(page);
-  const patches: Record<string, unknown>[] = [], filters: string[] = [];
-  await page.route("**/teams/t1/products?*", (r) => { const a = new URL(r.request().url()).searchParams.get("archived") ?? ""; filters.push(a); return r.fulfill({ json: { items: a === "only" ? [item(7)] : [item(1)], nextCursor: null, total: 1 } }); });
-  await page.route("**/teams/t1/products/p1", (r) => { if (r.request().method() === "PATCH") { patches.push(r.request().postDataJSON()); return r.fulfill({ json: detail }); } return r.fulfill({ json: detail }); });
-  await page.route("**/teams/t1/products/p7", (r) => { patches.push(r.request().postDataJSON()); return r.fulfill({ json: detail }); });
+  const calls: string[] = []; let said = "";
+  await page.route("**/teams/t1/products?*", (r) => r.fulfill({ json: { items: [item(1)], nextCursor: null, total: 1 } }));
+  await page.route("**/teams/t1/products/p1", (r) => { const m = r.request().method(); if (m !== "GET") calls.push(m); return m === "DELETE" ? r.fulfill({ status: 204, body: "" }) : r.fulfill({ json: detail }); });
   await page.goto("/app/products/p1");
-  page.once("dialog", (d) => void d.accept());
-  await page.getByRole("button", { name: "Delete product (move to Drafts)" }).click();
-  await expect.poll(() => patches[0]).toMatchObject({ archived: true });
+  page.once("dialog", (d) => { said = d.message(); void d.accept(); });
+  await page.getByRole("button", { name: "Delete product" }).click();
+  await expect.poll(() => calls).toEqual(["DELETE"]);
+  expect(said).toContain("moves to the Archive");
   await expect(page).toHaveURL(/\/app\/products$/);
-  await page.getByRole("tab", { name: "Drafts" }).click();
-  await expect.poll(() => filters).toContain("only");
-  await page.getByRole("button", { name: /^Actions for / }).click();
-  await page.getByRole("menuitem", { name: "Restore" }).click();
-  await expect.poll(() => patches[1]).toMatchObject({ archived: false });
+  await expect(page.getByRole("tab", { name: "Drafts" })).toHaveCount(0);
 });
 
-test("products: every card and list row has a menu with Delete that is never cut off; delete moves it to Drafts after a confirm", async ({ page }) => {
+test("products: every card and list row has a menu with Delete that is never cut off; delete moves it to the Archive after a confirm", async ({ page }) => {
   await boot(page);
   const archived: string[] = [];
   await page.route("**/teams/t1/products?*", (r) => r.fulfill({ json: { items: [item(1), item(2)], nextCursor: null, total: 2 } }));
-  await page.route("**/teams/t1/products/p2", (r) => { if (r.request().method() === "PATCH") { archived.push(r.request().postData() ?? ""); return r.fulfill({ json: detail }); } return r.fulfill({ json: detail }); });
+  await page.route("**/teams/t1/products/p2", (r) => { if (r.request().method() === "DELETE") { archived.push("DELETE"); return r.fulfill({ status: 204, body: "" }); } return r.fulfill({ json: detail }); });
   await page.goto("/app/products");
   await page.getByRole("button", { name: "Actions for Cotton 2" }).click();
   const menu = page.getByRole("menu");
   for (const t of ["View", "Edit", "Delete"]) await expect(menu.getByText(t, { exact: true })).toBeVisible();
   await menu.getByText("Delete", { exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Delete this product?" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Delete Cotton 2?" })).toBeVisible();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page.getByText("Cotton 2")).toHaveCount(0);
-  expect(archived[0]).toContain('"archived":true');
+  expect(archived).toEqual(["DELETE"]);
   // list view on a short screen: the last row's menu opens upward, fully on screen
   await page.setViewportSize({ width: 1200, height: 520 });
   await page.getByRole("button", { name: "List", exact: true }).click();

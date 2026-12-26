@@ -53,10 +53,10 @@ export function SalesCard({ dash, tick }: { dash: Dash | null; tick: number }) {
     const [sum, pack, ready, quotes, unpaid, back] = await Promise.all([api.get<DocSummary>("/sales/summary"), of({ kind: "order", state: "to_pack" }), of({ kind: "order", state: "ready" }), of({ kind: "quotation", state: "open" }), of({ kind: "invoice", pay: "unpaid" }, (x) => x.outstanding), returns("/sales/docs", "credit_note")]);
     return { sum, pack, ready, quotes, unpaid, back };
   }, [tick]);
-  return <Dept icon="receipt" title="Sales" sub="Orders, invoices and returns" href="/invoices" load={load} rows={(d) => [
-    [...(dash ? [{ label: "Sales today", value: rupees(dash.salesToday), note: `${many(dash.invoicesToday, "invoice")}${dash.returnsToday.count > 0 ? `, less ${many(dash.returnsToday.count, "return")}` : ""}`, href: "/invoices" }] : []), { label: "Invoices this month", value: rupees(d.sum.billed), note: many(d.sum.billedCount, "invoice"), href: "/invoices" }],
-    [{ label: "Orders to pack", value: d.pack.n, href: "/invoices?type=order&f=to_pack" }, { label: "Ready to send", value: d.ready.n, href: "/invoices?type=order&f=ready" }, { label: "Open quotes", value: d.quotes.n, href: "/invoices?type=quotation&f=open" }],
-    [{ label: "Unpaid invoices", value: d.unpaid.n, note: d.unpaid.sum, href: "/invoices?f=unpaid" }, ...(dash ? [{ label: "Overdue", value: rupees(dash.overdue.amount), note: many(dash.overdue.parties, "customer"), bad: dash.overdue.amount > 0, href: "/reports/ageing" }] : [])],
+  return <Dept icon="receipt" title="Sales" sub="Orders, bills and returns" href="/invoices" load={load} rows={(d) => [
+    [...(dash ? [{ label: "Sales today", value: rupees(dash.salesToday), note: `${many(dash.invoicesToday, "bill")}${dash.returnsToday.count > 0 ? `, less ${many(dash.returnsToday.count, "return")}` : ""}`, href: "/invoices" }] : []), { label: "Bills this month", value: rupees(d.sum.billed), note: many(d.sum.billedCount, "bill"), href: "/invoices" }],
+    [{ label: "Orders to pack", value: d.pack.n, href: "/invoices?type=order&f=to_pack" }, { label: "Ready to send", value: d.ready.n, href: "/invoices?type=order&f=ready" }, { label: "Open estimates", value: d.quotes.n, href: "/invoices?type=quotation&f=open" }],
+    [{ label: "Unpaid bills", value: d.unpaid.n, note: d.unpaid.sum, href: "/invoices?f=unpaid" }, ...(dash ? [{ label: "Overdue", value: rupees(dash.overdue.amount), note: many(dash.overdue.parties, "customer"), bad: dash.overdue.amount > 0, href: "/reports/ageing" }] : [])],
     [{ label: "Returns this month", value: d.back.n, note: d.back.sum, href: "/credit-notes" }, ...(dash ? [{ label: "e-Way bills to make", value: dash.todo.ewayPending, note: "before goods travel", href: "/gst/eway" }] : [])],
   ]} />;
 }
@@ -67,7 +67,7 @@ export function PurchaseCard({ tick }: { tick: number }) {
     const [sum, unpaid, late, sent, part, back] = await Promise.all([api.get<DocSummary>("/purchase/summary"), owed("unpaid"), owed("overdue"), po("sent"), po("part_received"), returns("/purchase/docs", "debit_note")]);
     return { sum, unpaid, late, come: toReceive([...sent.all, ...part.all]), back };
   }, [tick]);
-  return <Dept icon="cart" title="Purchase" sub="Orders, vendor bills and returns" href="/purchase" load={load} rows={(d) => [
+  return <Dept icon="cart" title="Purchase" sub="Orders, purchase bills and returns" href="/purchase" load={load} rows={(d) => [
     [{ label: "Bills this month", value: rupees(d.sum.billed), note: many(d.sum.billedCount, "bill"), href: "/purchase" }, { label: "To pay in 7 days", value: rupees(d.sum.dueWeek), note: many(d.sum.dueWeekCount, "bill"), href: "/purchase?f=unpaid" }],
     [{ label: "Unpaid bills", value: d.unpaid.n, note: d.unpaid.sum, href: "/purchase?f=unpaid" }, { label: "Overdue bills", value: d.late.n, note: d.late.sum, bad: d.late.any, href: "/purchase?f=overdue" }],
     [{ label: "Orders to receive", value: d.come, note: "goods still to come", href: "/purchase/orders" }, { label: "Returns this month", value: d.back.n, note: d.back.sum, href: "/purchase/debit-notes" }],

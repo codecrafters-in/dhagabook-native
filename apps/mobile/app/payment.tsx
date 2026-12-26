@@ -72,7 +72,7 @@ export default function Payment() {
   const pickBill = (b: OpenBill | null) => { setAgainst(b?.id ?? ""); setSettle("balance"); if (b) setAmount(String(b.outstanding)); };
 
   async function save(more = false) {
-    if (!party) return setError(`Choose a ${paying ? "vendor" : "customer"} first.`);
+    if (!party) return setError(`Choose a ${paying ? "supplier" : "customer"} first.`);
     if (!amt && !deduction) return setError("Enter the amount.");
     if (!accountId) return setError(`Add a cash or bank account${book === "ch" ? " in the CH book" : ""} first, under Cash and bank.`);
     setBusy(true); setError("");
@@ -89,7 +89,7 @@ export default function Payment() {
   if (done) return <Done info={done} paying={paying} phone={party?.phone ?? pre.data?.phone ?? ""} refOf={refOf} onClose={() => (p.againstId ? router.replace(`/invoice/${p.againstId}${paying ? "?kind=bill" : ""}`) : goBack("/payments"))} />;
 
   return (
-    <Screen title={paying ? "Pay vendor" : "Receive payment"} back="/home"
+    <Screen title={paying ? "Pay supplier" : "Receive payment"} back="/home"
       bottom={(
         <View style={{ padding: 12, gap: 8, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>
           {error ? <Note bad>{error}</Note> : saved && !amt ? <Note>{saved}</Note> : null}
@@ -103,8 +103,8 @@ export default function Payment() {
       <Field label="Amount" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0" />
       {paise ? <Button kind="ghost" label={`Round off to ${rupees(Math.ceil(amt))}`} onPress={() => setAmount(String(Math.ceil(amt)))} /> : null}
 
-      <Card title={`Set against ${paying ? "bills" : "invoices"}`}>
-        {!party ? <Note>{`Pick a ${paying ? "vendor" : "customer"} to see what is due.`}</Note> : open.length === 0 ? <Note>Nothing is due. The amount is kept as an advance.</Note> : (
+      <Card title={`Set against ${paying ? "bills" : "bills"}`}>
+        {!party ? <Note>{`Pick a ${paying ? "supplier" : "customer"} to see what is due.`}</Note> : open.length === 0 ? <Note>Nothing is due. The amount is kept as an advance.</Note> : (
           <>
             <BillRow label="Oldest first (automatic)" sub="Settles the oldest dues first" on={!mine} onPress={() => pickBill(null)} />
             {open.map((b) => <BillRow key={b.id} label={b.ref} sub={`${shortDate(b.date)} · due ${shortDate(b.due)}`} right={rupees(b.outstanding)} on={b.id === mine?.id} onPress={() => pickBill(b)} />)}

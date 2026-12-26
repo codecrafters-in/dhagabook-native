@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import type { AccountBalance, TransferItem } from "@dhagabook/shared";
+import { toArchive } from "../../lib/archive-words";
 import { api } from "../../lib/client";
 import { useLoad } from "../../lib/hooks";
 import { AddAccountSheet, TransferSheet } from "../../lib/cf-cash";
@@ -58,9 +59,9 @@ export default function CashBank() {
         );
       }}</Async>
       <ActionSheet visible={!!menu} title={menu ? `${menu.fromName} to ${menu.toName}, ${rupees(menu.amount)}` : undefined} onClose={() => setMenu(null)}
-        actions={menu ? [{ label: "Edit transfer", onPress: () => setEdit(menu) }, { label: "Reverse (delete)", danger: true, onPress: () => setDrop(menu) }] : []} />
-      <ConfirmSheet visible={!!drop} title="Reverse this transfer?" message={drop ? `The ${rupees(drop.amount)} transfer from ${drop.fromName} to ${drop.toName} is removed. Both balances go back as they were.` : undefined}
-        confirmLabel="Reverse transfer" onConfirm={async () => { if (drop) { await api.del(`/account-transfers/${drop.id}`); load.reload(); } }} onClose={() => setDrop(null)} />
+        actions={menu ? [{ label: "Edit transfer", onPress: () => setEdit(menu) }, { label: "Delete", danger: true, onPress: () => setDrop(menu) }] : []} />
+      <ConfirmSheet visible={!!drop} title="Delete this transfer?" message={drop ? `The ${rupees(drop.amount)} transfer from ${drop.fromName} to ${drop.toName} is taken out and both balances go back as they were. ${toArchive()}` : undefined}
+        confirmLabel="Delete" onConfirm={async () => { if (drop) { await api.del(`/account-transfers/${drop.id}`); load.reload(); } }} onClose={() => setDrop(null)} />
     </Screen>
   );
 }

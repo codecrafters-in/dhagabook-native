@@ -69,11 +69,11 @@ describe("WhatsApp Cloud API connection", () => {
 
   it("sends a PDF: uploads it, then sends it as a document with the text as caption; a non-PDF is refused", async () => {
     seen.length = 0;
-    const r = await api.call<WhatsappStatus>("POST", `${T()}/send`, { token: o.token, body: { to: "9876543210", text: "Invoice INV-1", pdf: { filename: "INV-1.pdf", base64: PDF } } });
+    const r = await api.call<WhatsappStatus>("POST", `${T()}/send`, { token: o.token, body: { to: "9876543210", text: "Bill INV-1", pdf: { filename: "INV-1.pdf", base64: PDF } } });
     expect(r.status).toBe(200);
     expect(seen[0]!.path).toBe("/555000111/media");
     expect(seen[0]!.body).toContain("application/pdf");
-    expect(JSON.parse(seen[1]!.body)).toMatchObject({ to: "919876543210", type: "document", document: { id: "media-1", filename: "INV-1.pdf", caption: "Invoice INV-1" } });
+    expect(JSON.parse(seen[1]!.body)).toMatchObject({ to: "919876543210", type: "document", document: { id: "media-1", filename: "INV-1.pdf", caption: "Bill INV-1" } });
     const notPdf = await api.call("POST", `${T()}/send`, { token: o.token, body: { to: "9876543210", text: "x", pdf: { filename: "a.pdf", base64: Buffer.from("not a pdf ".repeat(20)).toString("base64") } } });
     expect(notPdf.status).toBe(400);
     expect((await api.call("POST", `${T()}/send`, { token: o.token, body: { to: "12", text: "x" } })).status).toBe(400);

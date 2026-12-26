@@ -49,7 +49,7 @@ export function Taxes() {
         {m.items?.length === 0 && <p className="empty">No tax rates yet.</p>}
       </Card>
       <Card title="How tax is worked out">
-        <p className="muted" style={{ margin: 0 }}>Prices on invoices, quotations and the counter are before GST, and the tax is added on top, using the rate set on each product. Another state is charged IGST; your own state is charged CGST and SGST. Tax is always shown separately: taxable value, then CGST and SGST (or IGST). If one fabric needs 5% below ₹1,000 and 12% above, give the products different rates.</p>
+        <p className="muted" style={{ margin: 0 }}>Prices on bills, estimates and the counter are before GST, and the tax is added on top, using the rate set on each product. Another state is charged IGST; your own state is charged CGST and SGST. Tax is always shown separately: taxable value, then CGST and SGST (or IGST). If one fabric needs 5% below ₹1,000 and 12% above, give the products different rates.</p>
       </Card>
       <EwayLimit />
       {open && (

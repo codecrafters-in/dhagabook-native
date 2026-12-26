@@ -10,7 +10,7 @@ import { useReportPeriod } from "../../../components/report-period";
 import { fmtDay, rs, rs2 } from "../../../components/sales-bits";
 import { useSession } from "../../session";
 
-const KIND: Record<string, string> = { invoice: "Invoice", credit_note: "Credit note", bill: "Bill", debit_note: "Debit note" };
+const KIND: Record<string, string> = { invoice: "Bill", credit_note: "Sale return", bill: "Bill", debit_note: "Purchase return" };
 
 /** Invoice by invoice (or bill by bill) with GSTIN, place of supply, taxable value and each tax head: what an accountant ties the returns to. */
 function Inner() {
@@ -26,13 +26,13 @@ function Inner() {
   const title = side === "sales" ? "Sales register" : "Purchase register";
   const st = (c: string) => (c ? (GST_STATES[c.slice(0, 2)] ?? c) : "");
   const csv = () => r && downloadCsv(`${side}-register-${r.from}-to-${r.to}.csv`, [
-    ["Type", "Number", "Date", side === "sales" ? "Customer" : "Vendor", "GSTIN", "Place of supply", ...(side === "purchase" ? ["Vendor bill no"] : []), "Taxable value", "CGST", "SGST", "IGST", "Total"],
+    ["Type", "Number", "Date", side === "sales" ? "Customer" : "Supplier", "GSTIN", "Place of supply", ...(side === "purchase" ? ["Supplier bill no"] : []), "Taxable value", "CGST", "SGST", "IGST", "Total"],
     ...r.rows.map((x) => [KIND[x.kind] ?? x.kind, x.number, x.date, x.party, x.gstin, st(x.place), ...(side === "purchase" ? [x.vendorBillNo] : []), x.taxable, x.cgst, x.sgst, x.igst, x.total]),
     ["", "", "", "Total", "", "", ...(side === "purchase" ? [""] : []), r.totals.taxable, r.totals.cgst, r.totals.sgst, r.totals.igst, r.totals.total],
   ]);
   return (
     <>
-      <PageHead title={title} sub={side === "sales" ? "Every invoice less credit notes, with GST split" : "Every vendor bill less debit notes, with GST split"} crumbs={[{ href: "/app/reports", label: "Reports" }, { label: title }]} more={[{ label: "Export to CSV", icon: "download", keep: true, onClick: csv, disabled: !r?.rows.length }, { label: "Print", icon: "print", onClick: () => window.print(), keep: true }]} />
+      <PageHead title={title} sub={side === "sales" ? "Every bill less sale returns, with GST split" : "Every purchase bill less purchase returns, with GST split"} crumbs={[{ href: "/app/reports", label: "Reports" }, { label: title }]} more={[{ label: "Export to CSV", icon: "download", keep: true, onClick: csv, disabled: !r?.rows.length }, { label: "Print", icon: "print", onClick: () => window.print(), keep: true }]} />
       <div className="pr-filters">
         {period.picker}
         {s.team.ch && <Sel aria-label="Book" value={book} onChange={(e) => setBook(e.target.value)}><option value="gst">GST</option><option value="ch">CH</option><option value="both">Both</option></Sel>}
@@ -44,11 +44,11 @@ function Inner() {
           <div className="kpis">
             <Kpi tone="blue" label="Taxable value" value={rs(r.totals.taxable)} note={`${r.rows.length} documents`} />
             <Kpi tone="orange" label="GST" value={rs(r2(r.totals.cgst + r.totals.sgst + r.totals.igst))} note={`CGST ${rs(r.totals.cgst)} · SGST ${rs(r.totals.sgst)} · IGST ${rs(r.totals.igst)}`} />
-            <Kpi tone="green" label="Total" value={rs(r.totals.total)} note="credit and debit notes taken off" />
+            <Kpi tone="green" label="Total" value={rs(r.totals.total)} note="sale and purchase returns taken off" />
           </div>
           <Card>
             {r.rows.length === 0 ? <p className="empty">Nothing in this period.</p> : (
-              <Tbl min={900} head={[{ label: "Date" }, { label: "Number" }, { label: side === "sales" ? "Customer" : "Vendor" }, { label: "GSTIN" }, { label: "Place" }, { label: "Taxable", right: true }, { label: "CGST", right: true }, { label: "SGST", right: true }, { label: "IGST", right: true }, { label: "Total", right: true }]}
+              <Tbl min={900} head={[{ label: "Date" }, { label: "Number" }, { label: side === "sales" ? "Customer" : "Supplier" }, { label: "GSTIN" }, { label: "Place" }, { label: "Taxable", right: true }, { label: "CGST", right: true }, { label: "SGST", right: true }, { label: "IGST", right: true }, { label: "Total", right: true }]}
                 foot={<tfoot><tr><td colSpan={5}>Total</td><td className="r">{rs2(r.totals.taxable)}</td><td className="r">{rs2(r.totals.cgst)}</td><td className="r">{rs2(r.totals.sgst)}</td><td className="r">{rs2(r.totals.igst)}</td><td className="r">{rs2(r.totals.total)}</td></tr></tfoot>}>
                 {r.rows.map((x) => (
                   <tr key={x.id}><td>{fmtDay(x.date)}</td><td className="b">{x.number}{x.kind.endsWith("note") ? " (note)" : ""}</td><td>{x.party}</td><td>{x.gstin || "–"}</td><td>{st(x.place) || "–"}</td>

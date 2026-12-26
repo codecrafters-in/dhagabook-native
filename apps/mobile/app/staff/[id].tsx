@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import type { AccountBalance, EmployeeList, EmployeeLog } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";
+import { toArchive } from "../../lib/archive-words";
 import { api } from "../../lib/client";
 import { Files } from "../../lib/party-parts";
 import { friendlyError } from "../../lib/errors";
@@ -81,9 +82,9 @@ export default function EmployeeDetail() {
       ]} />
       <ConfirmSheet visible={left} title={prof?.active === false ? "Mark as working?" : `Mark ${prof?.name ?? "this person"} as left?`} message={prof?.active === false ? undefined : "They stay in your records but no longer show in attendance and payroll."} confirmLabel={prof?.active === false ? "Mark as working" : "Mark as left"} danger={false}
         onConfirm={async () => { await api.patch(`/employees/${id}`, { active: prof?.active === false }); reloadAll(); }} onClose={() => setLeft(false)} />
-      <ConfirmSheet visible={del} title={`Delete ${prof?.name ?? "this person"}?`} message="Their attendance and leave are removed too. If salary was ever paid to them they stay in your books: use Mark as left instead." confirmLabel="Delete"
+      <ConfirmSheet visible={del} title={`Delete ${prof?.name ?? "this person"}?`} message={toArchive("Attendance and leave go with them. If salary was ever paid, use Mark as left instead.")} confirmLabel="Delete"
         onConfirm={async () => { await api.del(`/employees/${id}`); router.replace("/staff"); }} onClose={() => setDel(false)} />
-      <ConfirmSheet visible={!!undo} title="Undo this advance?" message={undo ? `Undo the ${rupees(undo.amount)} advance? The money goes back into the account.` : ""} confirmLabel="Undo advance"
+      <ConfirmSheet visible={!!undo} title="Undo this advance?" message={undo ? `Undo the ${rupees(undo.amount)} advance? The money goes back into the account. ${toArchive()}` : ""} confirmLabel="Undo advance"
         onConfirm={async () => { if (undo) await api.del(`/advances/${undo.id}`); reloadAll(); }} onClose={() => setUndo(null)} />
       <AdvanceSheet id={id} visible={giving} onClose={() => setGiving(false)} onDone={() => { setGiving(false); reloadAll(); }} />
       <LoginSheet id={id} current={log.data?.employee.loginEmail ?? ""} visible={login} onClose={() => setLogin(false)} onDone={() => { setLogin(false); reloadAll(); }} />

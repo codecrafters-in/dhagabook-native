@@ -10,7 +10,7 @@ export interface AlertState { read: string[]; seen: Record<string, string> }
 export function alertsFrom(d: { overdue: SalesDocItem[]; bills: SalesDocItem[]; lowCount: number; einv: SalesDocItem[] }, today: string): Alert[] {
   const out: Alert[] = [];
   for (const x of d.overdue) {
-    out.push({ id: `overdue:${x.id}`, kind: "overdue", title: `${x.partyName} owes ${rupees(x.outstanding)}`, text: `${x.number || "Invoice"} was due ${x.dueDate ? shortDate(x.dueDate) : "earlier"}. Send a reminder.`, href: `/invoice/${x.id}` });
+    out.push({ id: `overdue:${x.id}`, kind: "overdue", title: `${x.partyName} owes ${rupees(x.outstanding)}`, text: `${x.number || "Bill"} was due ${x.dueDate ? shortDate(x.dueDate) : "earlier"}. Send a reminder.`, href: `/invoice/${x.id}` });
   }
   const soon = addDays(today, 3);
   for (const x of d.bills) {
@@ -18,7 +18,7 @@ export function alertsFrom(d: { overdue: SalesDocItem[]; bills: SalesDocItem[]; 
     out.push({ id: `bill:${x.id}`, kind: "bill", title: `Pay ${x.partyName} ${rupees(x.outstanding)}`, text: `${x.vendorBillNo || x.number || "Bill"} ${x.dueDate < today ? "was due" : "is due"} ${shortDate(x.dueDate)}.`, href: `/invoice/${x.id}?kind=bill` });
   }
   if (d.lowCount > 0) out.push({ id: `low:${d.lowCount}`, kind: "low", title: `${d.lowCount} item${d.lowCount > 1 ? "s are" : " is"} low on stock`, text: "Reorder before the shelf is empty.", href: "/catalog?cat=low" });
-  if (d.einv.length > 0) out.push({ id: `einv:${d.einv.length}`, kind: "einv", title: `${d.einv.length} invoice${d.einv.length > 1 ? "s need" : " needs"} an e-invoice`, text: "Generate the IRN on the web app.", href: d.einv.length === 1 && d.einv[0] ? `/invoice/${d.einv[0].id}` : "/invoices" });
+  if (d.einv.length > 0) out.push({ id: `einv:${d.einv.length}`, kind: "einv", title: `${d.einv.length} bill${d.einv.length > 1 ? "s need" : " needs"} an e-invoice`, text: "Generate the IRN on the web app.", href: d.einv.length === 1 && d.einv[0] ? `/invoice/${d.einv[0].id}` : "/invoices" });
   return out;
 }
 

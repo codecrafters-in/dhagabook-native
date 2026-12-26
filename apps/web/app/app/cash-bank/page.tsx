@@ -1,4 +1,5 @@
 "use client";
+import { toArchive } from "../../lib/archive-words";
 import { useCallback, useEffect, useState } from "react";
 import type { AccountBalance, AccountInfo, BankEntry, PartyListItem, TransferItem } from "@dhagabook/shared";
 import { ApiError, parties, payments } from "../../lib/api";
@@ -64,7 +65,7 @@ function BankDetails({ a, onClose, onDone }: { a: AccountBalance; onClose: () =>
         <Input label="IFSC" value={f.ifsc} maxLength={11} onChange={(e) => setF({ ...f, ifsc: e.target.value.toUpperCase() })} />
         <Input label="UPI id" value={f.upiId} maxLength={80} onChange={(e) => setF({ ...f, upiId: e.target.value })} />
       </div>
-      {a.kind === "bank" && <label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={f.isDefaultBank} onChange={(e) => setF({ ...f, isDefaultBank: e.target.checked })} /> Print these details on invoices (default bank)</label>}
+      {a.kind === "bank" && <label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={f.isDefaultBank} onChange={(e) => setF({ ...f, isDefaultBank: e.target.checked })} /> Print these details on bills (default bank)</label>}
       {error && <p className="err" role="alert">{error}</p>}
     </Modal>
   );
@@ -76,7 +77,7 @@ function DeleteAccount({ a, onClose, onDone }: { a: AccountBalance; onClose: () 
   async function go() { setBusy(true); try { await parties.removeAccount(s.team.id, a.id); onDone(); } catch (e) { setError(fail(e, "Could not delete.")); setBusy(false); } }
   return (
     <Modal title={`Delete ${a.name}?`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Keep it</Btn><Btn kind="danger" busy={busy} onClick={() => void go()}>Delete</Btn></>}>
-      <p style={{ margin: 0 }}>An account with no entries is removed. If it has entries you can archive it instead (it stops showing in lists, the history stays).</p>
+      <p style={{ margin: 0 }}>{toArchive(`It holds ${rs(a.balance)}. Its history stays.`)}</p>
       {error && <p className="err" role="alert">{error}</p>}
     </Modal>
   );
@@ -175,11 +176,9 @@ export default function CashBank() {
   const [bankOf, setBankOf] = useState<AccountBalance | null>(null), [defaultId, setDefaultId] = useState<string>(), [rename, setRename] = useState<AccountBalance | null>(null), [drop, setDrop] = useState<AccountBalance | null>(null);
   const [trs, setTrs] = useState<TransferItem[]>([]), [editTr, setEditTr] = useState<TransferItem | null>(null);
   const [status, setStatus] = useState<"open" | "matched" | "ignored">("open"), [expOf, setExpOf] = useState<BankEntry | null>(null);
-  const [showArchived, setShowArchived] = useState(false), [archived, setArchived] = useState<AccountInfo[]>([]);
   const load = useCallback(() => {
     payments.balances(s.team.id).then(setAccs, (e) => setError(fail(e, "Could not load accounts.")));
     parties.accounts(s.team.id).then((l) => setDefaultId(l.find((x) => x.isDefaultBank)?.id), () => undefined);
-    parties.accounts(s.team.id, true).then((l) => setArchived(l.filter((x) => x.archived)), () => undefined);
     payments.bankEntries(s.team.id, undefined, status).then(setEntries, () => undefined);
     payments.transfersList(s.team.id).then(setTrs, () => undefined);
   }, [s.team.id, status]);
@@ -210,24 +209,13 @@ export default function CashBank() {
       </div>
       {!accs && <Card title="Accounts"><ListSkel cols={4} rows={4} compact bare /></Card>}
       {accs && accs.length > 0 && (edit || s.can("payments", "delete")) && (
-        <Card title="Manage accounts" action={<Btn kind="secondary" onClick={() => setShowArchived((v) => !v)}>{showArchived ? "Hide archived" : "Show archived"}</Btn>}>
+        <Card title="Manage accounts">
           <Tbl cards compact={{ t: "Account", a: "Balance", s: "Type" }} min={520} head={[{ label: "Account" }, { label: "Type" }, { label: "Balance", right: true }, { label: <span className="sr">Actions</span>, w: 56 }]}>
             {sorted.map((a) => (
-              <tr key={a.id}><td className="b">{name(a)}{a.id === defaultId ? " (on invoices)" : ""}</td><td>{a.kind === "cash" ? "Cash" : "Bank"}</td><td className="r">{rs(a.balance)}</td>
-                <td className="r"><RowMenu items={[...(edit ? [{ label: "Rename", onClick: () => setRename(a) }, { label: "Bank details", onClick: () => setBankOf(a) }, { label: "Archive", onClick: () => { if (window.confirm(`Archive ${a.name}? It holds ${rs(a.balance)}. It will stop showing in lists and dropdowns, and its history stays.`)) void parties.updateAccount(s.team.id, a.id, { archived: true }).then(load, (e) => setError(fail(e))); } }] : []), ...(s.can("payments", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop(a) }] : [])]} /></td></tr>
+              <tr key={a.id}><td className="b">{name(a)}{a.id === defaultId ? " (on bills)" : ""}</td><td>{a.kind === "cash" ? "Cash" : "Bank"}</td><td className="r">{rs(a.balance)}</td>
+                <td className="r"><RowMenu items={[...(edit ? [{ label: "Rename", onClick: () => setRename(a) }, { label: "Bank details", onClick: () => setBankOf(a) }] : []), ...(s.can("payments", "delete") ? [{ label: "Delete", danger: true, onClick: () => setDrop(a) }] : [])]} /></td></tr>
             ))}
           </Tbl>
-          {showArchived && (
-            <div style={{ marginTop: 16 }}>
-              <p className="sub" style={{ margin: "0 0 8px" }}>Archived accounts keep their history. Restore one to use it again.</p>
-              <Tbl cards min={420} head={[{ label: "Account" }, { label: "Type" }, { label: <span className="sr">Actions</span>, w: 110 }]}>
-                {archived.length === 0 ? <tr><td colSpan={3}><Empty>No archived accounts.</Empty></td></tr> : archived.map((a) => (
-                  <tr key={a.id}><td className="b">{a.accountNo ? `${a.name} •••• ${a.accountNo.slice(-4)}` : a.name}</td><td>{a.kind === "cash" ? "Cash" : "Bank"}</td>
-                    <td className="r">{edit && <Btn kind="secondary" onClick={() => void parties.updateAccount(s.team.id, a.id, { archived: false }).then(load, (e) => setError(fail(e)))}>Restore</Btn>}</td></tr>
-                ))}
-              </Tbl>
-            </div>
-          )}
         </Card>
       )}
       {trs.length > 0 && (
@@ -235,7 +223,7 @@ export default function CashBank() {
           <Tbl cards min={560} head={[{ label: "Date" }, { label: "From" }, { label: "To" }, { label: "Amount", right: true }, { label: <span className="sr">Actions</span>, w: 56 }]}>
             {trs.map((t) => (
               <tr key={t.id}><td className="b">{dmy(t.date)}</td><td>{t.fromName}</td><td>{t.toName}</td><td className="r">{rs(t.amount)}</td>
-                <td className="r"><RowMenu items={[...(edit ? [{ label: "Edit", onClick: () => setEditTr(t) }] : []), ...(s.can("payments", "delete") ? [{ label: "Reverse (delete)", danger: true, onClick: () => { if (window.confirm(`Reverse the ${rs(t.amount)} transfer from ${t.fromName} to ${t.toName}? Both balances go back as they were.`)) void payments.deleteTransfer(s.team.id, t.id).then(load, (e) => setError(fail(e, "Could not reverse."))); } }] : [])]} /></td></tr>
+                <td className="r"><RowMenu items={[...(edit ? [{ label: "Edit", onClick: () => setEditTr(t) }] : []), ...(s.can("payments", "delete") ? [{ label: "Reverse (delete)", danger: true, onClick: () => { if (window.confirm(`Reverse the ${rs(t.amount)} transfer from ${t.fromName} to ${t.toName}? Both balances go back as they were. ${toArchive()}`)) void payments.deleteTransfer(s.team.id, t.id).then(load, (e) => setError(fail(e, "Could not reverse."))); } }] : [])]} /></td></tr>
             ))}
           </Tbl>
         </Card>

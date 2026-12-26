@@ -33,7 +33,7 @@ beforeAll(async () => {
 afterAll(async () => { await api.app.close(); });
 
 describe("reports reconcile to the books (S12)", () => {
-  it("dashboard: sales = invoices − credit notes, receivable = ageing total, cash = account balances", async () => {
+  it("dashboard: sales = bills − sale returns, receivable = ageing total, cash = account balances", async () => {
     const d = (await get<DashboardData>(`/reports/dashboard?book=gst&today=${today}`)).body;
     // invoice 1 GST part: 6,000 + 5% = 6,300; invoice 2: 2,000×1.12 + 1,000×1.05 = 2,240 + 1,050 = 3,290 → 3,290; credit note 1×500×1.12 = 560
     expect(d.salesToday).toBe(6300 + 3290 - 560);
@@ -80,7 +80,7 @@ describe("reports reconcile to the books (S12)", () => {
 });
 
 describe("home, design reports and ledger (UI rebuild)", () => {
-  it("dashboard extras: counts, stock value at cost, recent invoices and low stock from the alert level", async () => {
+  it("dashboard extras: counts, stock value at cost, recent bills and low stock from the alert level", async () => {
     const d = (await get<DashboardData & DashboardExtra>(`/reports/dashboard?book=gst&today=${today}`)).body;
     expect(d.invoicesToday).toBe(2);
     expect(d.receivableParties).toBe(2); expect(d.payableParties).toBe(1);
@@ -119,7 +119,7 @@ describe("report pages that were dead tiles", () => {
     expect(byAgent[0]!.amount).toBeCloseTo(byParty.reduce((a, r) => a + r.amount, 0), 2);
     expect(byParty.map((r) => r.label)).toEqual(expect.arrayContaining(["Raj", "Mira"]));
   });
-  it("purchase by vendor lists what each vendor sold you", async () => {
+  it("purchase by supplier lists what each supplier sold you", async () => {
     const v = (await post("/parties", { name: "Navkar Mills", kinds: ["vendor"], phone: "9300000009" })).body.id;
     const r = await post("/purchase/bills", { partyId: v, godownId: godown, vendorBillNo: "V-9", lines: [{ variantId: vS, qty: 10, rate: 200, taxPct: 5 }] });
     expect(r.status).toBe(201);

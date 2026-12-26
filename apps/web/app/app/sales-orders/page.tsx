@@ -22,8 +22,8 @@ export default function SalesOrders() {
   /** Invoice and deliver from the first godown, without opening the order. */
   const invoiceNow = (d: SalesDocItem) => {
     const g = godowns[0];
-    if (!g) return setErr("Add a godown first (Settings), then invoice from here.");
-    if (!window.confirm(`Make the invoice for ${d.number} and deliver it from ${g.name}?`)) return;
+    if (!g) return setErr("Add a godown first (Settings), then bill from here.");
+    if (!window.confirm(`Make the bill for ${d.number} and deliver it from ${g.name}?`)) return;
     void sales.convert(s.team.id, d.id, { godownId: g.id }, crypto.randomUUID()).then(bump, fail);
   };
   const cfg: ListCfg = {
@@ -43,7 +43,7 @@ export default function SalesOrders() {
         return <RowMenu items={[{ label: "View order", href: `/app/sales-orders/${d.id}` }, s.can("sales", "create") && { label: "Duplicate", href: `/app/sales-orders/new?from=${d.id}` }, live && s.can("sales", "edit") && { label: "Edit", href: `/app/sales-orders/new?edit=${d.id}` },
           live && d.fulfil === "to_pack" && s.can("sales", "edit") && { label: "Mark ready to ship", onClick: () => void sales.fulfil(s.team.id, d.id, "ready").then(bump, fail) },
           live && d.fulfil === "ready" && s.can("sales", "edit") && { label: "Back to pack", onClick: () => void sales.fulfil(s.team.id, d.id, "to_pack").then(bump, fail) },
-          live && s.can("sales", "create") && { label: "Invoice and deliver", onClick: () => invoiceNow(d) }, live && s.can("sales", "create") && { label: "Open order", href: `/app/sales-orders/${d.id}` }, "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Delete order", danger: true, onClick: () => setCancel(d) }]} />;
+          live && s.can("sales", "create") && { label: "Bill and deliver", onClick: () => invoiceNow(d) }, live && s.can("sales", "create") && { label: "Open order", href: `/app/sales-orders/${d.id}` }, "-", d.status !== "cancelled" && s.can("sales", "delete") && { label: "Delete order", danger: true, onClick: () => setCancel(d) }]} />;
       }} />
       {cancel && <CancelDialog doc={cancel} label="order" onClose={() => setCancel(null)} onDone={bump} />}
     </>

@@ -41,7 +41,7 @@ describe("P1 sales and GST fixes", () => {
     for (const [i, h] of ["5208", "520811", "52081110"].entries()) expect((await make(10 + i, h)).status).toBe(201);
   });
 
-  it("gst-023: three part credit notes add up to the invoice total, so nothing is left outstanding", async () => {
+  it("gst-023: three part sale returns add up to the bill total, so nothing is left outstanding", async () => {
     const p = await party("Return Buyer");
     const inv = (await invoice(p, [line(3, 72.33, 5)])).body; // total is rounded to a whole rupee
     expect(inv.total % 1).toBe(0);
@@ -56,8 +56,8 @@ describe("P1 sales and GST fixes", () => {
     expect(Math.round(notes.reduce((a, n) => a + n.total, 0) * 100) / 100).toBe(inv.total);
   });
 
-  it("gst-029: the same vendor bill number from the same vendor cannot be entered twice", async () => {
-    const vendor = await party("Dup Vendor", { gstin: g("24AAACT1234A1Z") }, ["vendor"]);
+  it("gst-029: the same supplier bill number from the same supplier cannot be entered twice", async () => {
+    const vendor = await party("Dup Supplier", { gstin: g("24AAACT1234A1Z") }, ["vendor"]);
     const bill = (no: string) => call("POST", "/purchase/bills", { partyId: vendor, godownId: godown, vendorBillNo: no, lines: [line(1, 100, 5)] });
     expect((await bill("AUD-DUP-1")).status).toBe(201);
     const again = await bill(" aud-dup-1 ");
@@ -76,7 +76,7 @@ describe("P1 sales and GST fixes", () => {
     expect(g.b2c.some((r) => r.place === "Not set")).toBe(false);
   });
 
-  it("gst-025: ageing as on an earlier date leaves out later invoices, payments and notes", async () => {
+  it("gst-025: ageing as on an earlier date leaves out later bills, payments and notes", async () => {
     const p = await party("Ageing Buyer");
     await invoice(p, [line(10, 100, 0)]); // dated today
     const on = async (d: string) => ((await call<AgeingRow[]>("GET", `/reports/ageing?type=receivable&book=gst&asOf=${d}`)).body.find((x) => x.partyId === p))?.total ?? 0;
@@ -84,7 +84,7 @@ describe("P1 sales and GST fixes", () => {
     expect(await on("2099-01-01")).toBe(1000);
   });
 
-  it("mna-002: Home reports the credit notes of the day next to the invoice count", async () => {
+  it("mna-002: Home reports the sale returns of the day next to the bill count", async () => {
     const p = await party("Home Buyer");
     const inv = (await invoice(p, [line(10, 100, 0)])).body;
     await call("POST", `/sales/docs/${inv.id}/credit-note`, { reason: "Returned", godownId: godown, lines: [{ variantId: v, qty: 2 }] });
@@ -98,7 +98,7 @@ describe("P1 sales and GST fixes", () => {
     expect(t.drafts).toBeGreaterThanOrEqual(0); expect(t.ewayPending).toBeGreaterThanOrEqual(0);
   });
 
-  it("gst-030: Home lists the newest invoices by when they were made, not by their document date", async () => {
+  it("gst-030: Home lists the newest bills by when they were made, not by their document date", async () => {
     const p = await party("Future Buyer");
     const fut = (await invoice(p, [line(1, 100, 0)], { date: "2030-01-01" })).body;
     const now = (await invoice(p, [line(1, 101, 0)])).body;
@@ -142,7 +142,7 @@ describe("P1 data fixes", () => {
 });
 
 describe("gst-016: service and charge items", () => {
-  it("a freight charge is billed with no stock, and cancelling the invoice puts back only the goods", async () => {
+  it("a freight charge is billed with no stock, and cancelling the bill puts back only the goods", async () => {
     const sizes = (await call("GET", "/masters/sizes")).body as { id: string }[];
     const svc = (await call("POST", "/products", { designNo: "FRT-1", name: "Freight charge", hsn: "9965", isService: true, sizeIds: [sizes[0]!.id] })).body;
     expect(svc.isService).toBe(true);
@@ -165,7 +165,7 @@ describe("gst-016: service and charge items", () => {
   });
 });
 
-describe("sales-043: the invoice lists the receipts that paid it", () => {
+describe("sales-043: the bill lists the receipts that paid it", () => {
   it("shows each receipt with its amount, date and mode", async () => {
     await call("POST", "/accounts", { name: "Till 2", kind: "cash", book: "gst", openingAmount: 0 });
     const acc = ((await call("GET", "/accounts")).body as { id: string; book: string; kind: string }[]).find((a) => a.book === "gst" && a.kind === "cash")!;
@@ -182,9 +182,9 @@ describe("sales-043: the invoice lists the receipts that paid it", () => {
   });
 });
 
-describe("mna-052: a reason is optional for a quotation but still needed for an invoice", () => {
-  it("cancels a quotation with no reason; an invoice without one is refused", async () => {
-    const p = await party("Quote Buyer");
+describe("mna-052: a reason is optional for an estimate but still needed for a bill", () => {
+  it("cancels an estimate with no reason; a bill without one is refused", async () => {
+    const p = await party("Estimate Buyer");
     const q = (await call<SalesDoc>("POST", "/sales/docs", { kind: "quotation", partyId: p, lines: [line(1, 100, 5)] })).body;
     const c = await call<SalesDoc>("POST", `/sales/docs/${q.id}/cancel`, {});
     expect(c.status).toBe(200);
@@ -197,7 +197,7 @@ describe("mna-052: a reason is optional for a quotation but still needed for an 
 });
 
 describe("gst-032: sales and purchase registers", () => {
-  it("lists each bill with its tax split and takes credit notes off the totals", async () => {
+  it("lists each bill with its tax split and takes sale returns off the totals", async () => {
     const p = await party("Register Buyer", { gstin: g("27AABCU9603R1Z") });
     const inv = (await invoice(p, [line(10, 100, 12)])).body; // inter-state: IGST 120
     await call("POST", `/sales/docs/${inv.id}/credit-note`, { reason: "Returned", godownId: godown, lines: [{ variantId: v, qty: 5 }] });

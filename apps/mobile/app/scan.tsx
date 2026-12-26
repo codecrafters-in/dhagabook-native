@@ -30,7 +30,7 @@ export default function Scan() {
       const p = productId ? null : (await api.get<ProductPage>("/products", { q: v, limit: 1 })).items[0];
       const id = productId ?? p?.id;
       if (!id) { setError(`No product matches ${v}.`); lock.current = false; return; }
-      last = { id, title: hit?.label ?? `${p?.designNo ?? ""} ${p?.name ?? ""}`.trim(), sub: hit ? `${hit.qty} ${hit.unit} in stock` : `${p?.stock ?? 0} in stock` };
+      last = { id, title: hit?.label ?? `${p?.designNo ?? ""} ${p?.name ?? ""}`.trim(), sub: hit ? `${hit.qty} ${hit.unit} in stock` : p?.trackStock === false ? "Stock is not counted" : `${p?.stock ?? 0} in stock` };
       bump((n) => n + 1);
       router.push(`/product/${id}`);
       setTimeout(() => { lock.current = false; }, 1500);

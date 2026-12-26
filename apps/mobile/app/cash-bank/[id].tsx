@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import type { AccountBalance, AccountInfo, BankEntry, TransferItem } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";
+import { toArchive } from "../../lib/archive-words";
 import { api } from "../../lib/client";
 import { useLoad } from "../../lib/hooks";
 import { BankDetailsSheet, TransferSheet } from "../../lib/cf-cash";
@@ -25,7 +26,7 @@ export default function Passbook() {
     ]);
     return { account: balances.find((a) => a.id === id), balances, info: infos.find((a) => a.id === id) ?? null, lines: passbook(id, [...open, ...matched], transfers) };
   }, [id]);
-  const [menu, setMenu] = useState(false), [rename, setRename] = useState(false), [name, setName] = useState(""), [bank, setBank] = useState(false), [archive, setArchive] = useState(false), [del, setDel] = useState(false), [tr, setTr] = useState(false);
+  const [menu, setMenu] = useState(false), [rename, setRename] = useState(false), [name, setName] = useState(""), [bank, setBank] = useState(false), [del, setDel] = useState(false), [tr, setTr] = useState(false);
   const [error, setError] = useState(""), canDel = useAccess().can("payments", "delete");
   async function saveName() {
     setError("");
@@ -34,7 +35,7 @@ export default function Passbook() {
   }
   return (
     <Screen title={load.data?.account ? accountName(load.data.account) : "Account"} back="/cash-bank" refresh={load} right={<IconButton glyph="more" label="More" onPress={() => setMenu(true)} />}>
-      <Async load={load}>{({ account, balances, info, lines }) => !account ? <Empty title="Account not found" hint="It may have been archived." /> : (
+      <Async load={load}>{({ account, balances, info, lines }) => !account ? <Empty title="Account not found" hint="It may be in the Archive." /> : (
         <>
           <View style={{ backgroundColor: t.primaryTint, borderRadius: 16, padding: 14 }}>
             <Txt size={12} weight="600" tone={t.muted}>{account.kind === "cash" ? "Cash balance" : "Bank balance"}</Txt>
@@ -51,10 +52,8 @@ export default function Passbook() {
           <TransferSheet visible={tr} accounts={balances} onClose={() => setTr(false)} onDone={load.reload} />
           <BankDetailsSheet visible={bank} account={info} onClose={() => setBank(false)} onDone={load.reload} />
           <ActionSheet visible={menu} title={account.name} onClose={() => setMenu(false)} actions={[
-            { label: "Rename", onPress: () => { setName(account.name); setRename(true); } }, { label: "Bank details", onPress: () => setBank(true) }, { label: "Archive", danger: true, onPress: () => setArchive(true) }, ...(canDel ? [{ label: "Delete account", danger: true, onPress: () => setDel(true) }] : [])]} />
-          <ConfirmSheet visible={archive} title={`Archive ${account.name}?`} message={`It holds ${rupees(account.balance)}. It stops showing in lists and dropdowns; its history stays.`} confirmLabel="Archive"
-            onConfirm={async () => { await api.patch(`/accounts/${id}`, { archived: true }); router.replace("/cash-bank"); }} onClose={() => setArchive(false)} />
-          <ConfirmSheet visible={del} title={`Delete ${account.name}?`} message="Only an account that was never used can be deleted. Archive it instead if it has entries." confirmLabel="Delete account"
+            { label: "Rename", onPress: () => { setName(account.name); setRename(true); } }, { label: "Bank details", onPress: () => setBank(true) }, ...(canDel ? [{ label: "Delete account", danger: true, onPress: () => setDel(true) }] : [])]} />
+          <ConfirmSheet visible={del} title={`Delete ${account.name}?`} message={toArchive(account.balance ? `It holds ${rupees(account.balance)}. Its entries stay in your books.` : "Its entries stay in your books.")} confirmLabel="Delete account"
             onConfirm={async () => { await api.del(`/accounts/${id}`); router.replace("/cash-bank"); }} onClose={() => setDel(false)} />
         </>
       )}</Async>

@@ -67,3 +67,9 @@ export async function outstandingByParty(db: Db, type: "receivable" | "payable",
     `WITH ${openAmountsCte("$3", "$2")}, ${partyNetCte} SELECT n.party_id AS id, n.amt::float8 AS amt, n.adv::float8 AS adv FROM net n WHERE n.type = $1`, [type, book, asOf]);
   return new Map(rows.map((r) => [r.id, { owed: Math.round(r.amt * 100) / 100, advance: Math.round(r.adv * 100) / 100 }]));
 }
+
+/** What one party owes us less what we owe them, over every book, advances included. */
+export async function partyBalance(db: Db, partyId: string): Promise<number> {
+  const r = await db.one<{ n: number }>(`WITH ${openAmountsCte("$2", null)} SELECT coalesce(sum(CASE WHEN b.type = 'receivable' THEN b.amount ELSE -b.amount END), 0)::float8 AS n FROM b WHERE b.party_id = $1`, [partyId, new Date().toISOString().slice(0, 10)]);
+  return r?.n ?? 0;
+}

@@ -30,10 +30,10 @@ export default function PurchaseOrders() {
   const shown = (o: PurchaseOrderItem) => ((o.status === "sent" || o.status === "part_received") && o.qty > 0 ? (o.receivedQty >= o.qty ? "received" : o.receivedQty > 0 ? "part_received" : o.status) : o.status);
   return (
     <ListScreen title="Purchase" add={{ label: "New purchase order", href: "/purchase/order-new" }} load={list} pages={list.pages} noun={NOUN} tabs={<BuyTabs current="po" />}
-      search={{ value: q, onChange: setQ, placeholder: "Search order or vendor", onFilters: () => setSheet(true), active }}
+      search={{ value: q, onChange: setQ, placeholder: "Search order or supplier", onFilters: () => setSheet(true), active }}
       chips={{ value: f, onChange: setF, items: [{ value: "all", label: "All" }, { value: "draft", label: "Draft" }, { value: "sent", label: "Placed" }, { value: "part_received", label: "Part received" }, { value: "received", label: "Received" }, { value: "cancelled", label: "Cancelled" }] }}
       sort={{ value: sort, onChange: setSort, items: SORTS }} tags={dateTags(dates)}
-      empty={{ narrowed: !!(dq || active || f !== "all"), title: "No purchase orders yet", hint: "Place an order with a vendor, then receive it into stock." }}
+      empty={{ narrowed: !!(dq || active || f !== "all"), title: "No purchase orders yet", hint: "Place an order with a supplier, then receive it into stock." }}
       sheets={<FilterSheet visible={sheet} onClose={() => setSheet(false)} active={active} onClear={() => { setFrom(""); setTo(""); }} pages={list.pages} busy={list.loading || !list.data} noun={NOUN}><DateFilter {...dates} /></FilterSheet>}>
       {list.data?.items.map((o) => {
         const st = shown(o);

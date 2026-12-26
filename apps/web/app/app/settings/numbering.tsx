@@ -8,7 +8,7 @@ import { sx } from "./api";
 import { errText, Toggle } from "./ui";
 
 const ORDER = ["quotation", "order", "invoice", "challan", "credit_note", "receipt", "purchase_order", "bill", "debit_note", "payment"];
-const NAMES: Record<string, string> = { quotation: "Quotation", invoice: "Quotes, orders and invoices", challan: "Challan", order: "Sales order", purchase_order: "Purchase order", credit_note: "Credit note", receipt: "Receipt", bill: "Vendor bill", debit_note: "Debit note", payment: "Payment made" };
+const NAMES: Record<string, string> = { quotation: "Estimate", invoice: "Estimates, orders and bills", challan: "Challan", order: "Sales order", purchase_order: "Purchase order", credit_note: "Sale return", receipt: "Receipt", bill: "Purchase bill", debit_note: "Purchase return", payment: "Payment made" };
 const prefixOf = (p: string) => p.split("{")[0] ?? "";
 
 function Row({ n, canEdit, onSave }: { n: NumberingSeries; canEdit: boolean; onSave: (id: string, b: { pattern?: string; resetFy?: boolean; next?: number }) => void }) {
@@ -45,7 +45,7 @@ export function Numbering() {
   const rows = (list ?? []).filter((n) => n.book === "gst" && ORDER.includes(n.docType) && n.docType !== "quotation" && n.docType !== "order").sort((a, b) => ORDER.indexOf(a.docType) - ORDER.indexOf(b.docType));
   return (
     <>
-      <PageHead title="Numbering" sub="How the numbers on your quotations, bills, challans and payments look" crumbs={[{ href: "/app/settings", label: "Settings" }]} />
+      <PageHead title="Numbering" sub="How the numbers on your estimates, bills, challans and payments look" crumbs={[{ href: "/app/settings", label: "Settings" }]} />
       {error && <p className="set-err" role="alert">{error}</p>}
       {saved && !error && <p className="sub" role="status" style={{ margin: "0 0 8px" }}>{saved}</p>}
       <Card>
@@ -54,7 +54,7 @@ export function Numbering() {
             {rows.map((n) => <Row key={`${n.id}:${gen}`} n={n} canEdit={canEdit} onSave={(id, b) => void save(id, b)} />)}
           </Tbl>
         )}
-        <p className="sub">Quotes and orders use the prefix and restart setting above, with their own counts. GST law needs invoice numbers in a running sequence. Gaps are flagged for you.</p>
+        <p className="sub">Estimates and orders use the prefix and restart setting above, with their own counts. GST law needs bill numbers in a running sequence. Gaps are flagged for you.</p>
       </Card>
     </>
   );

@@ -1,4 +1,5 @@
 "use client";
+import { toArchive } from "../../lib/archive-words";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { CategoryRow, MasterItem, OptionGroup } from "@dhagabook/shared";
@@ -49,9 +50,9 @@ export default function Categories() {
         {canEdit && <RowMenu items={[
           { label: "Rename", onClick: () => { const n = window.prompt("New name for this category", c.name)?.trim(); if (n && n !== c.name) void guard(() => catalog.updateCategory(tid, c.id, { name: n })); } },
           { label: "GST and HSN", onClick: () => setDefFor(c) },
-          { label: "Remove", danger: true, onClick: () => {
-            if (c.products > 0 || kids(c.id).length > 0) { setDone(undefined); setError(kids(c.id).length > 0 ? `${c.name} has categories inside it. Remove those first.` : `${c.name} has ${c.products} product${c.products === 1 ? "" : "s"}. Move them to another category first.`); window.scrollTo({ top: 0 }); return; }
-            if (window.confirm(`Remove the category ${c.name}?`)) void guard(() => catalog.updateCategory(tid, c.id, { archived: true })); } }]} />}
+          { label: "Delete", danger: true, onClick: () => {
+            if (c.products > 0 || kids(c.id).length > 0) { setDone(undefined); setError(kids(c.id).length > 0 ? `${c.name} has categories inside it. Delete those first.` : `${c.name} has ${c.products} product${c.products === 1 ? "" : "s"}. Move them to another category first.`); window.scrollTo({ top: 0 }); return; }
+            if (window.confirm(`Delete the category ${c.name}? ${toArchive()}`)) void guard(() => catalog.updateCategory(tid, c.id, { archived: true })); } }]} />}
       </div>
       {kids(c.id).map((k) => row(k, depth + 1))}
     </div>

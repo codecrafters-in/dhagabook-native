@@ -70,22 +70,22 @@ export function QuoteNext({ d }: { d: SalesDoc }) {
     try {
       order = await api.post<SalesDoc>(`/sales/docs/${d.id}/convert`, {}, key.current);
       if (kind === "invoice") await api.post(`/sales/docs/${order.id}/convert`, { godownId: from }, idemKey());
-      if (kind === "make") { const r = await api.post<{ noVendor: string[] }>(`/production-plans/for-order/${order.id}`, {}); if (r.noVendor.length) notice = `No purchase order for ${r.noVendor.join(", ")}: the product has no vendor.`; }
+      if (kind === "make") { const r = await api.post<{ noVendor: string[] }>(`/production-plans/for-order/${order.id}`, {}); if (r.noVendor.length) notice = `No purchase order for ${r.noVendor.join(", ")}: the product has no supplier.`; }
     } catch (x) {
       if (!order) { setErr(friendlyError(x)); setBusy(""); return; }
-      notice = `The order is made, but ${kind === "make" ? "production could not start" : "the invoice could not be made"}: ${friendlyError(x)}`;
+      notice = `The order is made, but ${kind === "make" ? "production could not start" : "the bill could not be made"}: ${friendlyError(x)}`;
     }
     setBusy(""); router.push(`/invoice/${order.id}${notice ? `?notice=${encodeURIComponent(notice)}` : ""}` as Href);
   }
   return (
-    <Card title="Stock for this quote" sub={!have.data ? undefined : short.length ? "Some items are not in stock. Make them, then invoice." : "Everything is in stock. You can invoice it now."}>
+    <Card title="Stock for this estimate" sub={!have.data ? undefined : short.length ? "Some items are not in stock. Make them, then bill." : "Everything is in stock. You can bill it now."}>
       {rows.map((r, i) => <Row key={r.v} first={i === 0} title={r.label} sub={`Needs ${r.qty}${r.have === null ? "" : ` · in stock ${Math.max(0, r.have)}`}`} right={r.have === null ? undefined : <Badge label={r.short ? `Short ${r.short}` : "In stock"} tone={r.short ? "bad" : "good"} />} />)}
       {create ? <>
         {(gs.data?.length ?? 0) > 1 ? <GodownSelect label="Goods leave from" value={from} onChange={setGodown} /> : null}
         {err ? <Note bad>{err}</Note> : null}
         <Button label="Make order" busy={busy === "order"} disabled={!!busy} onPress={() => void run("order")} />
         {short.length && make ? <><Button kind="ghost" label={`Make order and produce ${short.length === 1 ? "this item" : `${short.length} items`}`} busy={busy === "make"} disabled={!!busy} onPress={() => void run("make")} /><Note>Makes the sales order, a production order for each short item, and a draft purchase order for material you are short of.</Note></> : null}
-        {!short.length ? <Button kind="ghost" label="Make order and invoice" busy={busy === "invoice"} disabled={!!busy || !from} onPress={() => void run("invoice")} /> : null}
+        {!short.length ? <Button kind="ghost" label="Make order and bill" busy={busy === "invoice"} disabled={!!busy || !from} onPress={() => void run("invoice")} /> : null}
       </> : null}
     </Card>
   );
@@ -101,7 +101,7 @@ export function OrderDelivery({ d, onDone }: { d: SalesDoc; onDone: () => void }
     <Card title="Delivery">
       <View style={{ alignSelf: "flex-start" }}><Badge label={d.status === "invoiced" || f === "delivered" ? "Delivered" : f === "ready" ? "Packed, ready to ship" : "To pack"} tone={d.status === "invoiced" || f === "delivered" ? "good" : "warn"} /></View>
       {err ? <Note bad>{err}</Note> : null}
-      {d.status === "confirmed" && can ? f === "ready" && !invoiced ? <Note>Make the invoice before marking this order delivered.</Note>
+      {d.status === "confirmed" && can ? f === "ready" && !invoiced ? <Note>Make the bill before marking this order delivered.</Note>
         : <Button kind="ghost" busy={busy} label={f === "delivered" ? "Undo delivered" : f === "ready" ? "Mark delivered" : "Mark packed, ready to ship"} onPress={() => void move()} /> : null}
     </Card>
   );
@@ -152,5 +152,5 @@ export function PayLinked({ d }: { d: SalesDoc }) {
   const reload = load.reload;
   useFocusEffect(useCallback(() => { reload(); }, [reload]));
   if (!pay || !load.data?.length) return null;
-  return <>{load.data.map((x) => <Button key={x.id} kind={x.book === "ch" ? "ghost" : undefined} label={`Receive ${rupees(x.outstanding)} on ${x.book === "ch" ? "CH bill" : "invoice"} ${x.number}`} onPress={() => go(`/payment?partyId=${x.partyId}&againstId=${x.id}&amount=${x.outstanding}`)} />)}</>;
+  return <>{load.data.map((x) => <Button key={x.id} kind={x.book === "ch" ? "ghost" : undefined} label={`Receive ${rupees(x.outstanding)} on ${x.book === "ch" ? "CH bill" : "bill"} ${x.number}`} onPress={() => go(`/payment?partyId=${x.partyId}&againstId=${x.id}&amount=${x.outstanding}`)} />)}</>;
 }

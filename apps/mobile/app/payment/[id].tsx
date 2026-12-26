@@ -40,7 +40,7 @@ export default function PaymentView() {
               {p.cancelReason && p.cancelReason !== "Cancelled" ? <Txt size={13} tone={t.alert}>Cancelled: {p.cancelReason}</Txt> : null}
             </Card>
             {p.allocations.length || p.advanceLeft > 0 ? <Card title="Where it went">
-              {p.allocations.map((x, i) => x.target === "invoice" ? <Row key={x.id} first={i === 0} title={x.ref} sub={received ? "Invoice" : "Vendor bill"} next right={rupees(x.amount)} href={`${received ? "/invoice" : "/purchase"}/${x.id}`} /> : <KV key={x.id} k={x.ref || "Opening balance"} v={rupees(x.amount)} />)}
+              {p.allocations.map((x, i) => x.target === "invoice" ? <Row key={x.id} first={i === 0} title={x.ref} sub={received ? "Bill" : "Purchase bill"} next right={rupees(x.amount)} href={`${received ? "/invoice" : "/purchase"}/${x.id}`} /> : <KV key={x.id} k={x.ref || "Opening balance"} v={rupees(x.amount)} />)}
               {p.advanceLeft > 0 ? <KV k="Kept as advance" v={rupees(p.advanceLeft)} /> : null}
             </Card> : null}
             {p.chequeStatus === "pending" && p.status !== "cancelled" && edit ? <Card title="Cheque"><Actions><Button label="Cleared" onPress={() => void cheque("cleared")} /><Button kind="danger" label="Bounced" onPress={() => setBounce(true)} /></Actions></Card> : null}

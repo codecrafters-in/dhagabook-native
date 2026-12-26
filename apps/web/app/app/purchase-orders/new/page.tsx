@@ -17,7 +17,7 @@ function Inner() {
   useEffect(() => { if (from) void purchaseOrders.get(s.team.id, from).then(setSrc, () => setFailed(true)); }, [from, s.team.id]);
   return (
     <>
-      <PageHead title="New purchase order" sub={from ? "A copy of an earlier order: check the rates and dates" : "Place an order with a vendor"} crumbs={[{ href: "/app/purchase-orders", label: "Purchase orders" }, { label: "New order" }]} />
+      <PageHead title="New purchase order" sub={from ? "A copy of an earlier order: check the rates and dates" : "Place an order with a supplier"} crumbs={[{ href: "/app/purchase-orders", label: "Purchase orders" }, { label: "New order" }]} />
       {from && !src && !failed ? <SkelBlock /> : <PoForm copy={src ?? undefined} prefillDesign={design} />}
     </>
   );

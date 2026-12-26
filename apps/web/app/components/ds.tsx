@@ -185,25 +185,29 @@ function PopSel({ label, value, options, onChange, disabled }: { label: string; 
   );
 }
 /** A one-choice field that opens the same soft list as the filters (instead of the browser's plain list). Scrolls inside, closes on pick. */
-export function DropSel({ label, hint, value, onChange, options, disabled, onAdd, addLabel }: { label: string; hint?: ReactNode; value: string; onChange: (v: string) => void; options: { id: string; label: string }[]; disabled?: boolean; /** Make a new choice right here; it should be picked afterwards. */ onAdd?: (name: string) => Promise<void>; addLabel?: string }) {
+export function DropSel({ label, hint, value, onChange, options, disabled, onAdd, addLabel }: { label: string; hint?: ReactNode; value: string; onChange: (v: string) => void; options: { id: string; label: string }[]; disabled?: boolean; /** The list gets a box to type in: it finds what is there, and a name that is not there can be added. The new one should be picked by onAdd. */ onAdd?: (name: string) => Promise<void>; addLabel?: string }) {
   const p = usePop();
-  const [adding, setAdding] = useState(false), [name, setName] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
+  const [name, setName] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
+  const typed = name.trim(), low = typed.toLowerCase();
+  const shown = low ? options.filter((o) => o.id && o.label.toLowerCase().includes(low)) : options, exact = options.find((o) => o.id && o.label.toLowerCase() === low);
+  const close = () => { setName(""); setErr(undefined); p.setOpen(false); };
   const add = async () => {
-    if (!onAdd || !name.trim()) return;
+    if (!onAdd || !typed || busy) return;
+    if (exact) { onChange(exact.id); return close(); }
     setBusy(true); setErr(undefined);
-    try { await onAdd(name.trim()); setName(""); setAdding(false); p.setOpen(false); } catch (e) { setErr(e instanceof Error ? e.message : "Could not add it."); } finally { setBusy(false); }
+    try { await onAdd(typed); close(); } catch (e) { setErr(e instanceof Error ? e.message : "Could not add it."); } finally { setBusy(false); }
   };
   const cur = options.find((o) => o.id === value);
   return (
     <div className="fld dsel" ref={p.ref}>
       <span>{label}</span>
-      <button type="button" className="dsel-btn" aria-haspopup="listbox" aria-expanded={p.open} aria-label={spoken(label, cur?.label ?? options[0]?.label)} disabled={disabled} onClick={() => { p.setOpen(!p.open); setAdding(false); setErr(undefined); }}><span>{cur?.label ?? options[0]?.label ?? ""}</span><Ico n="chevron" size={16} /></button>
+      <button type="button" className="dsel-btn" aria-haspopup="listbox" aria-expanded={p.open} aria-label={spoken(label, cur?.label ?? options[0]?.label)} disabled={disabled} onClick={() => { p.setOpen(!p.open); setName(""); setErr(undefined); }}><span>{cur?.label ?? options[0]?.label ?? ""}</span><Ico n="chevron" size={16} /></button>
       {p.open && (
-        <div className="pop sl-pop mf-pop dsel-pop" role="listbox" aria-label={label}>
-          <div className="mf-list">{options.map((o) => <button key={o.id} type="button" role="option" aria-selected={o.id === value} className={`pi mf-row${o.id === value ? " on" : ""}`} onClick={() => { onChange(o.id); p.setOpen(false); }}>{o.label}</button>)}</div>
-          {onAdd && (adding
-            ? <div className="dsel-add"><input autoFocus value={name} maxLength={60} placeholder={addLabel ?? "Name"} aria-label={addLabel ?? "Name"} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void add(); } }} /><button type="button" className="btn" disabled={busy || !name.trim()} onClick={() => void add()}>Add</button>{err && <span className="err" role="alert">{err}</span>}</div>
-            : <button type="button" className="dsel-new" onClick={() => setAdding(true)}>+ {addLabel ?? "Add new"}</button>)}
+        <div className="pop sl-pop mf-pop dsel-pop">
+          {onAdd && <div className="dsel-add"><input autoFocus value={name} maxLength={60} placeholder={addLabel ?? "Search or type a new name"} aria-label={addLabel ?? `Search or add, ${label}`} onChange={(e) => { setName(e.target.value); setErr(undefined); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void add(); } }} /></div>}
+          <div className="mf-list" role="listbox" aria-label={label}>{shown.map((o) => <button key={o.id} type="button" role="option" aria-selected={o.id === value} className={`pi mf-row${o.id === value ? " on" : ""}`} onClick={() => { onChange(o.id); close(); }}>{o.label}</button>)}</div>
+          {onAdd && typed && !exact && <button type="button" className="dsel-new" disabled={busy} onClick={() => void add()}>{busy ? "Adding…" : `Add "${typed}"`}</button>}
+          {err && <span className="err" role="alert" style={{ padding: "0 12px 10px" }}>{err}</span>}
         </div>
       )}
       {hint && <span className="hint">{hint}</span>}
@@ -238,7 +242,7 @@ export function TabsBar({ items: all, value, onChange, max }: { items: { id: str
 
 /** Phone only: the Buy tab's three lists side by side (the bottom bar has one Buy tab for all of them). */
 export function BuyTabs({ current }: { current: "po" | "bill" | "dn" }) {
-  const t = [["po", "Purchase orders", "/app/purchase-orders"], ["bill", "Vendor bills", "/app/vendor-bills"], ["dn", "Debit notes", "/app/debit-notes"]] as const;
+  const t = [["po", "Purchase orders", "/app/purchase-orders"], ["bill", "Purchase bills", "/app/vendor-bills"], ["dn", "Purchase returns", "/app/debit-notes"]] as const;
   return <nav className="tabsbar buy-seg" aria-label="Buying">{t.map(([k, l, h]) => <Link key={k} href={h} aria-current={current === k ? "page" : undefined}>{l}</Link>)}</nav>;
 }
 

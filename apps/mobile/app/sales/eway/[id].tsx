@@ -2,6 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { EWAY_CANCEL_REASONS, EWAY_EXTEND_REASONS, EWAY_PARTB_REASONS, EWAY_STAGES, ewayMaxDays, vehicleNoProblem, type EWayBillDetail } from "@dhagabook/shared";
+import { toArchive } from "../../../lib/archive-words";
 import { api } from "../../../lib/client";
 import { useLoad } from "../../../lib/hooks";
 import { friendlyError } from "../../../lib/errors";
@@ -56,14 +57,14 @@ export default function EwayBill() {
             ) : null}
             {d.status === "cancelled" ? <Button kind="ghost" label="Reset to pending" onPress={() => setDlg("reset")} /> : null}
             {edit ? <Button kind="danger" label="Delete" onPress={() => setDlg("delete")} /> : null}
-            <Button kind="ghost" label="Open the invoice" onPress={() => go(`/invoice/${d.docId}`)} />
+            <Button kind="ghost" label="Open the bill" onPress={() => go(`/invoice/${d.docId}`)} />
 
             <GenSheet open={dlg === "gen"} d={d} onClose={() => setDlg(null)} onDone={(b) => run(() => api.post(`/e-way-bills/${id}/number`, b), "Marked as generated.")} />
             <PartBSheet open={dlg === "partb"} d={d} onClose={() => setDlg(null)} onDone={(b) => run(() => api.post(`/e-way-bills/${id}/part-b`, b), "Vehicle updated.")} />
             <ExtendSheet open={dlg === "extend"} d={d} onClose={() => setDlg(null)} onDone={(b) => run(() => api.post(`/e-way-bills/${id}/extend`, b), "Validity extended.")} />
             <CancelSheet open={dlg === "cancel"} onClose={() => setDlg(null)} onDone={(b) => run(() => api.post(`/e-way-bills/${id}/cancel`, b), "Cancelled.")} />
             <ConfirmSheet visible={dlg === "reset"} onClose={() => setDlg(null)} title="Reset to pending?" message="The e-way bill goes back to Pending so it can be made again." confirmLabel="Reset" danger={false} onConfirm={() => run(() => api.post(`/e-way-bills/${id}/reset`, {}), "Back to pending.")} />
-            <ConfirmSheet visible={dlg === "delete"} onClose={() => setDlg(null)} title="Delete this pending e-way bill?" confirmLabel="Delete" onConfirm={() => run(() => api.del(`/e-way-bills/${id}`), "Deleted.").then(() => go(`/invoice/${d.docId}`))} />
+            <ConfirmSheet visible={dlg === "delete"} onClose={() => setDlg(null)} title="Delete this pending e-way bill?" message={toArchive()} confirmLabel="Delete" onConfirm={() => run(() => api.del(`/e-way-bills/${id}`), "Deleted.").then(() => go(`/invoice/${d.docId}`))} />
           </>
         );
       }}</Async>

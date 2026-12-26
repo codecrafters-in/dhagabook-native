@@ -31,7 +31,7 @@ beforeAll(async () => {
 afterAll(async () => { await api.app.close(); });
 
 describe("purchase bill (S10)", () => {
-  it("a GST bill takes the stock in, numbers itself, carries the vendor's bill number, and needs a vendor", async () => {
+  it("a GST bill takes the stock in, numbers itself, carries the supplier's bill number, and needs a supplier", async () => {
     const r = await bill(10);
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ kind: "bill", book: "gst", subtotal: 5000, tax: 600, total: 5600 });
@@ -54,7 +54,7 @@ describe("purchase bill (S10)", () => {
   });
 });
 
-describe("pay vendor, ledger, ageing (S10)", () => {
+describe("pay supplier, ledger, ageing (S10)", () => {
   it("a payment clears the oldest payable first (opening, then bills); the ledger shows what we owe; dashboard and ageing include bills", async () => {
     const v = (await post("/parties", { name: "Pay Mills", kinds: ["vendor"], phone: "9400000003" })).body.id;
     await post(`/parties/${v}/openings`, { type: "payable", amount: 1000, billDate: "2020-01-01" });
@@ -75,8 +75,8 @@ describe("pay vendor, ledger, ageing (S10)", () => {
   });
 });
 
-describe("debit note and cancel (S10)", () => {
-  it("a debit note returns goods to the vendor on both books, cannot exceed the bill, and takes stock out", async () => {
+describe("purchase return and cancel (S10)", () => {
+  it("a purchase return returns goods to the supplier on both books, cannot exceed the bill, and takes stock out", async () => {
     const b = (await post<SalesDoc>("/purchase/bills", { partyId: vendor, godownId: godown, chPercent: 50, lines: [{ variantId: vS, qty: 10, rate: 1000, taxPct: 5 }] })).body;
     const before = await stockOf();
     const d = await post<SalesDoc>(`/sales/docs/${b.id}/credit-note`, { reason: "damaged", godownId: godown, lines: [{ variantId: vS, qty: 2 }] });
@@ -85,15 +85,15 @@ describe("debit note and cancel (S10)", () => {
     expect((await get<SalesDoc>(`/sales/docs/${d.body.pairId}`)).body).toMatchObject({ kind: "debit_note", book: "ch", total: 1000 });
     expect(await stockOf()).toBe(before - 2);
     expect((await post(`/sales/docs/${b.id}/credit-note`, { reason: "too many", lines: [{ variantId: vS, qty: 9 }] })).status).toBe(400);
-    expect((await post(`/sales/docs/${b.id}/cancel`, { reason: "has a debit note" })).status).toBe(409);
+    expect((await post(`/sales/docs/${b.id}/cancel`, { reason: "has a purchase return" })).status).toBe(409);
   });
 
   it("cancelling a bill (CH first) takes the pieces back out, and is refused when they are already sold", async () => {
     const b = (await bill(5, 100, 0, { chPercent: 20 })).body;
-    expect((await post(`/sales/docs/${b.id}/cancel`, { reason: "wrong vendor" })).status).toBe(409); // CH first
-    expect((await post(`/sales/docs/${b.pairId}/cancel`, { reason: "wrong vendor" })).status).toBe(200);
+    expect((await post(`/sales/docs/${b.id}/cancel`, { reason: "wrong supplier" })).status).toBe(409); // CH first
+    expect((await post(`/sales/docs/${b.pairId}/cancel`, { reason: "wrong supplier" })).status).toBe(200);
     const before = await stockOf();
-    expect((await post(`/sales/docs/${b.id}/cancel`, { reason: "wrong vendor" })).body).toMatchObject({ status: "cancelled" });
+    expect((await post(`/sales/docs/${b.id}/cancel`, { reason: "wrong supplier" })).body).toMatchObject({ status: "cancelled" });
     expect(await stockOf()).toBe(before - 5);
     // sell everything, then try to cancel a bill whose pieces are gone
     const b2 = (await bill(3, 100, 0)).body;

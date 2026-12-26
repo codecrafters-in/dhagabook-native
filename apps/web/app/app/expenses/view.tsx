@@ -1,4 +1,5 @@
 "use client";
+import { toArchive } from "../../lib/archive-words";
 import { useCallback, useEffect, useState } from "react";
 import type { AccountBalance, ExpenseReport } from "@dhagabook/shared";
 import { PAY_MODES } from "@dhagabook/shared";
@@ -83,7 +84,7 @@ export function ExpensesView({ openNew = false }: { openNew?: boolean }) {
             <td className="act">{counts[r.id] ? <span title="Has attached files" aria-label="Has attached files">📎 </span> : null}{del || create ? <RowMenu items={[...(s.can("payments", "edit") ? [{ label: "Edit", onClick: () => setEditing({ row: r, copy: false }) }] : []), ...(create ? [{ label: "Duplicate", onClick: () => setEditing({ row: r, copy: true }) }] : []), ...(del ? [{ label: "Delete expense", danger: true, onClick: () => setDrop({ id: r.id, text: `${r.category} expense of ${rs(r.amount)}` }) }] : [])]} /> : null}</td></tr>
         ))}
       </Tbl>
-      {drop && <Modal title="Delete this expense?" onClose={() => setDrop(null)} footer={<><Btn kind="secondary" onClick={() => setDrop(null)}>Keep it</Btn><Btn kind="danger" onClick={() => { const d = drop; setDrop(null); void payments.deleteExpense(s.team.id, d.id).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not delete.")); }}>Delete</Btn></>}><p style={{ margin: 0 }}>{drop.text}. The money goes back to the account.</p></Modal>}
+      {drop && <Modal title="Delete this expense?" onClose={() => setDrop(null)} footer={<><Btn kind="secondary" onClick={() => setDrop(null)}>Keep it</Btn><Btn kind="danger" onClick={() => { const d = drop; setDrop(null); void payments.deleteExpense(s.team.id, d.id).then(load, (e) => setError(e instanceof ApiError ? e.message : "Could not delete.")); }}>Delete</Btn></>}><p style={{ margin: 0 }}>{drop.text}. The money goes back to the account. {toArchive()}</p></Modal>}
       {editing && <AddExpense types={types} editId={editing.copy ? undefined : editing.row.id} initial={{ date: editing.copy ? today() : editing.row.date, category: editing.row.category, paidTo: editing.row.paidTo, mode: editing.row.mode, amount: String(editing.row.amount), note: editing.row.note, accountId: editing.row.accountId }} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
       {adding && <AddExpense types={types} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
     </>

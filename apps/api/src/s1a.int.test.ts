@@ -39,8 +39,8 @@ describe("gst-033: ITC reversal (rule 42, 43, 17(5)) appears in 4B and reduces 4
   });
 });
 
-describe("gst-018 and gst-016: cess per line, TCS and free-text charges on an invoice", () => {
-  it("an invoice with a cess line, a TCS rate and a freight charge totals every part to the paisa", async () => {
+describe("gst-018 and gst-016: cess per line, TCS and free-text charges on a bill", () => {
+  it("a bill with a cess line, a TCS rate and a freight charge totals every part to the paisa", async () => {
     const o = await api.newOwner("s1ainv");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const call = <R = any>(method: string, path: string, body?: unknown) => api.call<R>(method, `/teams/${o.teamId}${path}`, { token: o.token, body });

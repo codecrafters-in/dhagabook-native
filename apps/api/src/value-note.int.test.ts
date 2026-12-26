@@ -16,7 +16,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await api.app.close(); });
 
-it("a rate-difference credit note lowers the invoice, moves no goods and keeps returns possible", async () => {
+it("a rate-difference sale return lowers the bill, moves no goods and keeps returns possible", async () => {
   const inv = (await call<SalesDoc>("POST", "/sales/invoices", { partyId: party, godownId: godown, lines: [{ variantId: v, qty: 10, rate: 100, taxPct: 5 }] })).body;
   const n = await call<SalesDoc>("POST", `/sales/docs/${inv.id}/value-note`, { type: "rate_difference", amount: 100, reason: "Rate was Rs 90" });
   expect(n.status).toBe(201);
@@ -43,7 +43,7 @@ it("a purchase bill moves the product cost to the weighted average of stock and 
   const pr = (await call("POST", "/products", { designNo: "WA-1", name: "WA", hsn: "5208", cost: 60, sizeIds: [sizes[0]!.id] })).body;
   const vid = pr.variants[0].id;
   await call("POST", "/stock/adjust", { godownId: godown, lines: [{ variantId: vid, qty: 100 }] });
-  const vendor = (await call("POST", "/parties", { name: "WA Vendor", kinds: ["vendor"], phone: "9500000699" })).body.id;
+  const vendor = (await call("POST", "/parties", { name: "WA Supplier", kinds: ["vendor"], phone: "9500000699" })).body.id;
   const bill = await call("POST", "/purchase/bills", { partyId: vendor, godownId: godown, vendorBillNo: "WA-1", lines: [{ variantId: vid, qty: 100, rate: 40, taxPct: 0 }] });
   expect(bill.status).toBe(201);
   expect((await call("GET", `/products/${pr.id}`)).body.cost).toBe(50);

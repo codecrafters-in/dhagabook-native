@@ -61,11 +61,11 @@ export type TemplateButton = { type: "URL" | "QUICK_REPLY" | "PHONE_NUMBER"; tex
 export const templateNeedsInput = (t: Pick<WhatsappTemplate, "headerFormat" | "buttons">): boolean => (t.headerFormat === "DOCUMENT" || t.headerFormat === "IMAGE") || (t.buttons ?? []).some((b) => b.type === "URL" && /\{\{\d\}\}$/.test(b.url ?? ""));
 export interface WhatsappTemplate { id: string; name: string; language: string; category: "UTILITY" | "MARKETING"; headerText: string; body: string; footer: string; examples: string[]; headerFormat?: "NONE" | "TEXT" | "DOCUMENT" | "IMAGE" | "VIDEO" | "LOCATION"; buttons?: TemplateButton[]; /** Why this template cannot be sent from here (set when it was made in Meta with parts we do not support yet). */ unsupported?: string; status: "draft" | "pending" | "approved" | "rejected" | "paused" | "disabled"; rejectReason: string; updatedAt: string }
 export const STARTER_TEMPLATES: { title: string; t: Omit<WhatsappTemplate, "id" | "status" | "rejectReason" | "updatedAt"> }[] = [
-  { title: "Invoice ready", t: { name: "invoice_ready", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, your invoice {{2}} for Rs {{3}} is ready. Thank you for your business.", footer: "", examples: ["Mehta", "INV-0451", "12,500"] } },
+  { title: "Bill ready", t: { name: "invoice_ready", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, your invoice {{2}} for Rs {{3}} is ready. Thank you for your business.", footer: "", examples: ["Mehta", "INV-0451", "12,500"] } },
   { title: "Payment received", t: { name: "payment_received", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, we received your payment of Rs {{2}}. Thank you.", footer: "", examples: ["Mehta", "5,000"] } },
   { title: "Payment reminder", t: { name: "payment_reminder", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, a friendly reminder: Rs {{2}} is due on {{3}}. Please ignore this if already paid.", footer: "", examples: ["Mehta", "12,500", "15 Dec"] } },
   { title: "Order dispatched", t: { name: "order_dispatched", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, your order {{2}} has been dispatched by {{3}}. LR number: {{4}}.", footer: "", examples: ["Mehta", "SO-0102", "Shree Transport", "LR55821"] } },
-  { title: "Quotation ready", t: { name: "quotation_ready", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, your quotation {{2}} for Rs {{3}} is ready. Reply here to confirm the order.", footer: "", examples: ["Mehta", "QT-0210", "48,000"] } },
+  { title: "Estimate ready", t: { name: "quotation_ready", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, your quotation {{2}} for Rs {{3}} is ready. Reply here to confirm the order.", footer: "", examples: ["Mehta", "QT-0210", "48,000"] } },
   { title: "Order confirmed", t: { name: "order_confirmed", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, your order {{2}} is confirmed. We will let you know when it is packed and dispatched.", footer: "", examples: ["Mehta", "SO-0102"] } },
   { title: "Delivery confirmed", t: { name: "delivery_done", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, your order {{2}} has been delivered. Please tell us if anything is missing or damaged.", footer: "", examples: ["Mehta", "SO-0102"] } },
   { title: "Order ready to pick up", t: { name: "order_ready", language: "en", category: "UTILITY", headerText: "", body: "Hello {{1}}, your order {{2}} is packed and ready. You can collect it from our shop.", footer: "", examples: ["Mehta", "SO-0102"] } },
@@ -78,10 +78,10 @@ export const STARTER_TEMPLATES: { title: string; t: Omit<WhatsappTemplate, "id" 
 export const AUTO_EVENTS = ["invoice_confirmed", "payment_received", "due_soon", "overdue"] as const;
 export type AutoEvent = (typeof AUTO_EVENTS)[number];
 export const AUTO_INFO: Record<AutoEvent, { title: string; when: string; vars: string[]; daysLabel?: string }> = {
-  invoice_confirmed: { title: "Invoice confirmed", when: "When an invoice is confirmed", vars: ["Customer name", "Invoice number", "Invoice amount"] },
+  invoice_confirmed: { title: "Bill confirmed", when: "When a bill is confirmed", vars: ["Customer name", "Bill number", "Bill amount"] },
   payment_received: { title: "Payment received", when: "When a payment is received", vars: ["Customer name", "Amount received"] },
-  due_soon: { title: "Payment due soon", when: "Before an invoice falls due", vars: ["Customer name", "Amount still due", "Due date"], daysLabel: "days before the due date" },
-  overdue: { title: "Payment overdue", when: "Repeats while an invoice stays unpaid after its due date", vars: ["Customer name", "Amount still due", "Due date"], daysLabel: "days between reminders" },
+  due_soon: { title: "Payment due soon", when: "Before a bill falls due", vars: ["Customer name", "Amount still due", "Due date"], daysLabel: "days before the due date" },
+  overdue: { title: "Payment overdue", when: "Repeats while a bill stays unpaid after its due date", vars: ["Customer name", "Amount still due", "Due date"], daysLabel: "days between reminders" },
 };
 /** Sample values for a live preview of an automatic message. */
 export const AUTO_SAMPLE: Record<AutoEvent, string[]> = {

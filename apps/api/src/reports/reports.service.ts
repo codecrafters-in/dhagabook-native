@@ -3,9 +3,11 @@ import { r2, matchGstr2b, type Gstr2bBill, type Gstr2bResult, type Gstr2bRow, ty
 import { signImage } from "../catalog/images";
 import { CONFIG, type AppConfig } from "../config";
 import { ReportsGstService } from "../gst/reports-gst.service";
+import { ArchiveService } from "../archive/archive.service";
 import { Db } from "../db/db.service";
 import { PaymentsService } from "../payments/payments.service";
 import { HrService } from "../hr/hr.service";
+import { COUNTED } from "../stock/stock.service";
 import { istToday } from "../today";
 import { outstanding, outstandingByParty } from "../parties/outstanding";
 
@@ -14,7 +16,7 @@ const SIGN = `CASE WHEN d.kind = 'invoice' THEN 1 ELSE -1 END`;
 
 @Injectable()
 export class ReportsService {
-  constructor(private readonly db: Db, private readonly pay: PaymentsService, private readonly hr: HrService, private readonly gstr: ReportsGstService, @Inject(CONFIG) private readonly cfg: AppConfig) {}
+  constructor(private readonly db: Db, private readonly archive: ArchiveService, private readonly pay: PaymentsService, private readonly hr: HrService, private readonly gstr: ReportsGstService, @Inject(CONFIG) private readonly cfg: AppConfig) {}
   private imageUrl = (id: string) => `/img/${id}/thumb?s=${signImage(this.cfg.jwtSecret, id)}`;
 
   /** CH needs the CH right. "Both" for a member without it simply means GST (the database hides CH rows). */
@@ -30,7 +32,7 @@ export class ReportsService {
       `SELECT coalesce(sum(${SIGN} * d.total), 0)::float8 AS v FROM sales_docs d WHERE d.kind IN ('invoice','credit_note') AND d.status <> 'cancelled' AND d.doc_date BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR d.book = $3)`, [from, to, bk]))!.v;
     const owed = async (type: "receivable" | "payable") => (await outstanding(this.db, type, today, bk)).total;
     const salesToday = await sales(today, today), salesMonth = await sales(month, today), receivable = await owed("receivable"), payable = await owed("payable"), balances = await this.pay.balances();
-    const neg = await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM stock_levels WHERE qty < 0");
+    const neg = await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id WHERE l.qty < 0 AND ${COUNTED}`);
     const trend = await this.db.q<{ date: string; total: number }>(
         `SELECT to_char(g, 'YYYY-MM-DD') AS date, coalesce(sum(${SIGN} * d.total), 0)::float8 AS total FROM generate_series($1::date - 29, $1::date, '1 day') g
          LEFT JOIN sales_docs d ON d.doc_date = g AND d.kind IN ('invoice','credit_note') AND d.status <> 'cancelled' AND ($2::text IS NULL OR d.book = $2) GROUP BY g ORDER BY g`, [today, bk]);
@@ -65,7 +67,7 @@ export class ReportsService {
     const sum = (t: string, pred: (r: { late: number }) => boolean) => r2(open.filter((r) => r.type === t && pred(r)).reduce((a, r) => a + r.left, 0));
     const week = (r: { late: number }) => r.late >= -7 && r.late <= 0;
     const stockValue = (await this.db.one<{ v: number }>(
-      `SELECT coalesce(sum(l.qty * p.cost), 0)::float8 AS v FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id WHERE l.qty > 0`))!.v;
+      `SELECT coalesce(sum(l.qty * p.cost), 0)::float8 AS v FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id WHERE l.qty > 0 AND ${COUNTED}`))!.v;
     const recent = await this.db.q<DashboardExtra["recent"][number]>(
       `SELECT d.id, d.number, pa.name AS party, d.total::float8 AS total,
          CASE WHEN d.status = 'cancelled' THEN 'cancelled' WHEN d.status = 'draft' THEN 'draft'
@@ -78,7 +80,7 @@ export class ReportsService {
          LEFT JOIN stock_alerts al ON al.variant_id = v.id
          LEFT JOIN LATERAL (SELECT sum(l.qty) AS qty FROM stock_levels l WHERE l.variant_id = v.id) s ON TRUE
          LEFT JOIN LATERAL (SELECT i.id, i.lqip FROM product_images i WHERE i.product_id = p.id ORDER BY i.position LIMIT 1) im ON TRUE
-       WHERE NOT p.archived AND coalesce(nullif(al.below, 0), p.alert_below) > 0 AND coalesce(s.qty, 0) < coalesce(nullif(al.below, 0), p.alert_below)
+       WHERE ${COUNTED} AND coalesce(nullif(al.below, 0), p.alert_below) > 0 AND coalesce(s.qty, 0) < coalesce(nullif(al.below, 0), p.alert_below)
        ORDER BY p.id, coalesce(s.qty, 0)::float / coalesce(nullif(al.below, 0), p.alert_below)`);
     lowRows.sort((a, b) => a.qty / a.alertBelow - b.qty / b.alertBelow || a.designNo.localeCompare(b.designNo));
     return {
@@ -121,7 +123,7 @@ export class ReportsService {
   /** On hand, value at purchase cost, last-30-day sales and days of stock per category. */
   async stockByCategory(today: string, godownId?: string): Promise<StockByCategory[]> {
     const rows = await this.db.q<{ category: string; onHand: number; value: number; sold30: number; unit: string; unitCode: string }>(
-      `WITH st AS (SELECT v.product_id, sum(l.qty)::float8 AS qty FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id WHERE ($1::uuid IS NULL OR l.godown_id = $1) GROUP BY v.product_id),
+      `WITH st AS (SELECT v.product_id, sum(l.qty)::float8 AS qty FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id WHERE p.track_stock AND ($1::uuid IS NULL OR l.godown_id = $1) GROUP BY v.product_id),
             sold AS (SELECT v.product_id, sum(${SIGN} * l.qty)::float8 AS qty FROM sales_lines l JOIN sales_docs d ON d.id = l.doc_id JOIN product_variants v ON v.id = l.variant_id
                      WHERE d.kind IN ('invoice','credit_note') AND d.status <> 'cancelled' AND d.doc_date BETWEEN $2::date - 29 AND $2::date GROUP BY v.product_id)
        SELECT coalesce(c.name, 'No category') AS category, coalesce(sum(st.qty), 0)::float8 AS "onHand", coalesce(sum(st.qty * p.cost), 0)::float8 AS value, coalesce(sum(sold.qty), 0)::float8 AS sold30, CASE WHEN count(DISTINCT coalesce(p.unit_id::text, '')) = 1 THEN coalesce(max(u.name), '') ELSE '' END AS unit, CASE WHEN count(DISTINCT coalesce(p.unit_id::text, '')) = 1 THEN coalesce(max(u.code), '') ELSE '' END AS "unitCode"
@@ -156,7 +158,10 @@ export class ReportsService {
     await this.db.q("INSERT INTO gst_payments (team_id, pay_date, amount, challan, note, created_by) VALUES ($1,$2,$3,$4,$5,$6)", [teamId, b.date, b.amount, b.challan, b.note, userId]);
     return this.gstPayments();
   }
-  async removeGstPayment(id: string) { await this.db.q("DELETE FROM gst_payments WHERE id = $1", [id]); return this.gstPayments(); }
+  async removeGstPayment(id: string) {
+    const x = await this.db.one<{ n: number; challan: string; date: string }>("SELECT amount::float8 AS n, challan, to_char(pay_date, 'DD/MM/YYYY') AS date FROM gst_payments WHERE id = $1", [id]);
+    if (x) await this.archive.keep("gst_payment", "gst_payments", id, "payments", `Rs ${x.n.toLocaleString("en-IN")}`, [x.date, x.challan].filter(Boolean).join(", "));
+    await this.db.q("DELETE FROM gst_payments WHERE id = $1", [id]); return this.gstPayments(); }
 
   /** The table under the Ledger screen for one kind of account. */
   async ledgerGroup(group: string, book: BookSel, ch: boolean, asOf?: string): Promise<LedgerGroup> {
@@ -240,7 +245,7 @@ export class ReportsService {
   /** Everything the trial balance and balance sheet need: the ledger totals plus stock valued at cost (what is on the shelves, now). */
   async trialBalance(book: BookSel, ch: boolean): Promise<LedgerTotals & { stock: number }> {
     const t = await this.ledgerTotals(book, ch);
-    const s = await this.db.one<{ v: number }>(`SELECT coalesce(sum(l.qty * p.cost), 0)::float8 AS v FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id`);
+    const s = await this.db.one<{ v: number }>(`SELECT coalesce(sum(l.qty * p.cost), 0)::float8 AS v FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id WHERE ${COUNTED}`);
     return { ...t, stock: r2(s?.v ?? 0) };
   }
 
@@ -311,7 +316,7 @@ export class ReportsService {
     const bal = to >= istToday() ? (await this.pay.balances()).filter((b) => !bk || b.book === bk) : null;
     const operating: CashFlowLine[] = [
       { label: "Received from customers", amount: by("customers") },
-      { label: "Paid to vendors", amount: by("vendors") },
+      { label: "Paid to suppliers", amount: by("vendors") },
       { label: "Salaries and wages (from expenses)", amount: by("salary") },
       { label: "GST and taxes paid (from expenses)", amount: by("tax") },
       { label: "Other expenses", amount: by("expense") },
@@ -331,7 +336,7 @@ export class ReportsService {
   async stockSummary(): Promise<StockSummaryDesign[]> {
     const rows = await this.db.q<{ productId: string; designNo: string; name: string; godownId: string; qty: number }>(
       `SELECT p.id AS "productId", p.design_no AS "designNo", p.name, l.godown_id AS "godownId", sum(l.qty)::float8 AS qty
-       FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id GROUP BY p.id, p.design_no, p.name, l.godown_id ORDER BY p.design_no LIMIT 5000`);
+       FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id WHERE ${COUNTED} GROUP BY p.id, p.design_no, p.name, l.godown_id ORDER BY p.design_no LIMIT 5000`);
     const m = new Map<string, StockSummaryDesign>();
     for (const r of rows) {
       const e = m.get(r.productId) ?? { productId: r.productId, designNo: r.designNo, name: r.name, total: 0, byGodown: {} };

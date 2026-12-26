@@ -1,3 +1,4 @@
+import { toArchive } from "../../lib/archive-words";
 import { useState } from "react";
 import { View } from "react-native";
 import type { Gstr3b } from "@dhagabook/shared";
@@ -43,7 +44,7 @@ export default function Gstr3bScreen() {
         return (
           <>
             <Stats items={[{ label: "Tax to pay", value: rupees(g.payable.total), note: `after input credit · due ${shortDate(g.due, true)}`, tone: g.payable.total > 0 ? "warn" : "good", wide: true }, { label: "Sales, taxable", value: rupees(g.outward.taxable), note: "less credit notes" }, { label: "Input credit", value: rupees(all(g.itc)) }]} />
-            {g.itcBlocked.bills > 0 ? <Note>{rupees(all(g.itcBlocked))} on {g.itcBlocked.bills} bill{g.itcBlocked.bills === 1 ? "" : "s"} from vendors with no GSTIN cannot be claimed.</Note> : null}
+            {g.itcBlocked.bills > 0 ? <Note>{rupees(all(g.itcBlocked))} on {g.itcBlocked.bills} bill{g.itcBlocked.bills === 1 ? "" : "s"} from suppliers with no GSTIN cannot be claimed.</Note> : null}
             <Card title="6.1 Payment of tax" sub="IGST credit is used first, then CGST, then SGST.">{pay.map(([l, x]) => <TaxLine key={l} label={l} x={x} bold={l === "To pay in cash"} />)}</Card>
             <Card title="3.1 Sales, and purchases on reverse charge">{r31.map(([l, x]) => <TaxLine key={l} label={l} x={x} taxable={x.taxable} />)}</Card>
             {g.s32.length ? <Card title="3.2 Unregistered buyers in other states">{g.s32.map((r, i) => <Row key={r.code || r.place} first={i === 0} title={r.place} right={rupees(r.taxable)} rightSub={`IGST ${rupees(r.igst)}`} />)}</Card> : null}
@@ -60,7 +61,7 @@ export default function Gstr3bScreen() {
         );
       }}</Async>
       <Reversal visible={add} month={month} onClose={() => setAdd(false)} onSaved={() => { setAdd(false); load.reload(); }} />
-      <ConfirmSheet visible={!!drop} title="Remove this entry?" message="The credit is counted again and the tax to pay goes down." confirmLabel="Remove" onConfirm={async () => { await api.del(`/gst/itc-reversals/${drop}`); load.reload(); }} onClose={() => setDrop("")} />
+      <ConfirmSheet visible={!!drop} title="Remove this entry?" message={toArchive("The credit is counted again and the tax to pay goes down.")} confirmLabel="Remove" onConfirm={async () => { await api.del(`/gst/itc-reversals/${drop}`); load.reload(); }} onClose={() => setDrop("")} />
     </Screen>
   );
 }

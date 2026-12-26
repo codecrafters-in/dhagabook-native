@@ -14,7 +14,7 @@ describe("what a person sees", () => {
   const ids = (role: string, parts = on) => menuFor((m, a) => can(role, m, a), parts).map((g) => g.id);
   it("hides the optional parts that are switched off", () => { expect(ids("owner", off)).not.toContain("production"); expect(ids("owner")).toEqual(MENU.map((g) => g.id)); });
   it("hides what a role may not open", () => { expect(ids("staff")).not.toContain("sales"); expect(ids("salesperson")).not.toContain("purchase"); });
-  it("offers only what a role may create", () => expect(newFor((m, a) => can("salesperson", m, a), on).flatMap((g) => g.items.map((i) => i.label))).not.toContain("New vendor bill"));
+  it("offers only what a role may create", () => expect(newFor((m, a) => can("salesperson", m, a), on).flatMap((g) => g.items.map((i) => i.label))).not.toContain("New purchase bill"));
 });
 it("every link in the menus opens a screen that exists", () => {
   const hrefs = [...MENU.flatMap((g) => g.items), ...NEW_GROUPS.flatMap((g) => g.items)].map((i) => i.href.split("?")[0]!);

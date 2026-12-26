@@ -9,7 +9,7 @@ export const SET_GROUPS = [
     { id: "branding", label: "Logo and print look", sub: "Logo, paper size and footer note", icon: "image", need: "settings" },
     { id: "numbering", label: "Numbering", sub: "How bill and challan numbers look", icon: "tag", need: "settings" },
     { id: "taxes", label: "Taxes and GST rates", sub: "Rates applied on products", icon: "gst", need: "masters" },
-    { id: "terms", label: "Payment terms", sub: "When customers and vendors should pay", icon: "clock", need: "masters" },
+    { id: "terms", label: "Payment terms", sub: "When customers and suppliers should pay", icon: "clock", need: "masters" },
   ] },
   { title: "Stock", items: [
     { id: "godowns", label: "Godowns and shops", sub: "Places where you keep stock", icon: "box", need: "masters" },

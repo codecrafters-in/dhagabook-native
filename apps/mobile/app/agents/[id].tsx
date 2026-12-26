@@ -73,7 +73,7 @@ export default function Agent() {
             </EditCard>
 
             <EditCard title="Bills">
-              {bills.items.length === 0 ? <Txt size={13} tone={t.muted}>No invoices carry this agent yet.</Txt> : bills.items.map((x, i) => <Row key={x.id} first={i === 0} title={x.partyName} sub={`${x.number} · ${shortDate(x.date)}`} right={rupees(x.total)} href={`/invoice/${x.id}`} />)}
+              {bills.items.length === 0 ? <Txt size={13} tone={t.muted}>No bills carry this agent yet.</Txt> : bills.items.map((x, i) => <Row key={x.id} first={i === 0} title={x.partyName} sub={`${x.number} · ${shortDate(x.date)}`} right={rupees(x.total)} href={`/invoice/${x.id}`} />)}
               {(bills.found ?? 0) > bills.items.length ? <Txt size={12} tone={t.muted}>The latest {bills.items.length} of {bills.found} are shown.</Txt> : null}
             </EditCard>
 

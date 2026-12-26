@@ -26,12 +26,12 @@ export function MakeWizard({ kind, sets, bundles, godowns, start, onClose, onDon
   }, [src, bundles]);
   const variant = (i: BundleInfo["items"][number]) => prods[i.productId]?.variants.find((v) => v.sizeId === i.sizeId && (v.colourId ?? null) === (i.colourId ?? null) && !v.archived);
   const ready = (b: BundleInfo) => b.onHand.reduce((a, o) => a + o.qty, 0);
-  const can = (b: BundleInfo): number => (kind === "open" ? ready(b) : b.items.every(variant) ? Math.max(0, Math.min(...b.items.map((i) => Math.floor((variant(i)?.stock ?? 0) / i.qty)))) : 0);
+  const can = (b: BundleInfo): number => (kind === "open" ? ready(b) : b.items.every(variant) ? Math.max(0, Math.min(...b.items.map((i) => (prods[i.productId]?.trackStock === false ? 9999 : Math.floor((variant(i)?.stock ?? 0) / i.qty))))) : 0);
   const n = (b: BundleInfo) => Math.max(0, Math.floor(Number(q[b.id])) || 0);
   // pieces needed by everything typed, so two bundles that share a piece are counted together
   const parts = useMemo(() => {
     const m = new Map<string, { label: string; need: number; have: number }>();
-    for (const b of lines) for (const i of b.items) { const v = variant(i), k = `${i.productId}|${i.sizeId}|${i.colourId ?? ""}`; const o = m.get(k) ?? { label: `${i.piece} ${[i.colour, i.size].filter(Boolean).join(" ")}`, need: 0, have: v?.stock ?? 0 }; o.need += i.qty * n(b); m.set(k, o); }
+    for (const b of lines) for (const i of b.items) { const v = variant(i), k = `${i.productId}|${i.sizeId}|${i.colourId ?? ""}`; const o = m.get(k) ?? { label: `${i.piece} ${[i.colour, i.size].filter(Boolean).join(" ")}`, need: 0, have: prods[i.productId]?.trackStock === false ? Infinity : v?.stock ?? 0 }; o.need += i.qty * n(b); m.set(k, o); }
     return [...m.values()].filter((p) => p.need > 0);
   }, [lines, q, prods]);
   const total = lines.reduce((a, b) => a + n(b), 0);
@@ -60,7 +60,7 @@ export function MakeWizard({ kind, sets, bundles, godowns, start, onClose, onDon
         {kind === "make" && parts.length > 0 && (
           <div className="bs-wrap"><table className="tb bs-tb">
             <thead><tr><th>Pieces needed</th><th className="r">Needed</th><th className="r">You have</th><th className="r">Short</th></tr></thead>
-            <tbody>{parts.map((p, k) => <tr key={k}><td>{p.label}</td><td className="r">{p.need}</td><td className="r">{p.have}</td><td className="r">{p.have < p.need ? <b className="err">{p.need - p.have}</b> : "–"}</td></tr>)}</tbody>
+            <tbody>{parts.map((p, k) => <tr key={k}><td>{p.label}</td><td className="r">{p.need}</td><td className="r">{p.have === Infinity ? "Not counted" : p.have}</td><td className="r">{p.have < p.need ? <b className="err">{p.need - p.have}</b> : "–"}</td></tr>)}</tbody>
           </table></div>)}
         {error && <p className="err" role="alert">{error}</p>}
       </>}

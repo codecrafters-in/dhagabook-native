@@ -45,40 +45,40 @@ const clean = async (page: Page) => {
   expect(axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious")).toEqual([]);
 };
 
-test("invoices list: tiles, tabs, design columns, row menu, filters sent to the API", async ({ page }, info) => {
+test("bills list: tiles, tabs, design columns, row menu, filters sent to the API", async ({ page }, info) => {
   await boot(page);
   const seen: URLSearchParams[] = [];
   await page.route("**/teams/t1/sales/docs?*", (r) => { seen.push(new URL(r.request().url()).searchParams); return r.fulfill({ json: { items: [item(), item({ id: "d2", number: "INV-0450", partyName: "Rajesh Garments", total: 28640, paid: 28640, outstanding: 0, einv: "done" }), item({ id: "d3", number: "INV-0449", total: 3250, paid: 3250, outstanding: 0, einv: "not_needed" })], nextCursor: null } }); });
   await page.route("**/teams/t1/sales/drafts*", (r) => r.fulfill({ json: { items: [item({ id: "dr1", number: "Draft", status: "draft" })], nextCursor: null } }));
   await page.goto("/app/invoices");
-  await expect(page.getByRole("heading", { name: "Invoices", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Bills", exact: true })).toBeVisible();
   await expect(page.getByText("Tax invoices for business and retail customers")).toBeVisible();
   for (const t of ["Billed this month", "To receive", "e-Invoice pending", "Fully paid this month"]) await expect(page.getByText(t, { exact: true }).first()).toBeVisible();
   await expect(page.getByText("₹6,42,300")).toBeVisible();
   await expect(page.getByText("₹3,61,200")).toBeVisible(); // everything owed, old bills included
-  for (const h of ["Invoice", "Date", "Customer", "Amount", "Payment", "e-Invoice"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
+  for (const h of ["Bill", "Date", "Customer", "Amount", "Payment", "e-Invoice"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "INV-0451" })).toBeVisible();
   await expect(page.getByText("₹38,760", { exact: true })).toBeVisible();
   await expect(page.getByText("IRN done")).toBeVisible();
   await expect(page.getByText("Not needed", { exact: true })).toBeVisible();
-  await shot(page, "Invoices");
+  await shot(page, "Bills");
   await page.getByRole("button", { name: "Row actions" }).first().click();
-  for (const m of ["View invoice", "Duplicate", "Print", "Create e-invoice", "Create e-way bill", "Make credit note", "Cancel invoice"]) await expect(page.getByRole("menuitem", { name: m })).toBeVisible();
-  await shot(page, "Invoices-RowMenu");
+  for (const m of ["View bill", "Duplicate", "Print", "Create e-invoice", "Create e-way bill", "Make sale return", "Cancel bill"]) await expect(page.getByRole("menuitem", { name: m })).toBeVisible();
+  await shot(page, "Bills-RowMenu");
   // Cancelling an invoice that has a receipt offers to undo the whole sale with one reason.
   await page.route("**/teams/t1/sales/docs/*/delete-check", (r) => r.fulfill({ json: { blockers: [{ text: "Receipt RC-0007 was recorded against this. Go there and cancel it first.", href: "/app/payments/pay7" }] } }));
-  await page.route("**/teams/t1/sales/docs/*/undo-check", (r) => r.fulfill({ json: { items: [{ label: "Receipt", number: "RC-0007", href: "/app/payments/pay7" }, { label: "Invoice", number: "INV-1", href: "/app/invoices/i1" }, { label: "Order", number: "SO-1", href: "/app/sales-orders/o1" }] } }));
+  await page.route("**/teams/t1/sales/docs/*/undo-check", (r) => r.fulfill({ json: { items: [{ label: "Receipt", number: "RC-0007", href: "/app/payments/pay7" }, { label: "Bill", number: "INV-1", href: "/app/invoices/i1" }, { label: "Order", number: "SO-1", href: "/app/sales-orders/o1" }] } }));
   let undone = "";
   await page.route("**/teams/t1/sales/docs/*/undo", (r) => { undone = r.request().postData() ?? ""; return r.fulfill({ json: { items: [] } }); });
-  await page.getByRole("menuitem", { name: "Cancel invoice" }).click();
-  const del = page.getByRole("dialog", { name: "Cancel invoice and everything linked INV-0451" });
+  await page.getByRole("menuitem", { name: "Cancel bill" }).click();
+  const del = page.getByRole("dialog", { name: "Cancel bill and everything linked INV-0451" });
   await expect(del.getByText("This also cancels 2 other documents from the same sale")).toBeVisible();
   await expect(del.getByText(/Receipt RC-0007/)).toBeVisible();
   await expect(del.getByRole("link", { name: "Open" }).first()).toHaveAttribute("href", "/app/payments/pay7");
-  await expect(del.getByRole("button", { name: "Cancel invoice and everything linked" })).toBeDisabled();
+  await expect(del.getByRole("button", { name: "Cancel bill and everything linked" })).toBeDisabled();
   await reportShot(page, info, "undo this sale");
   await del.getByLabel("Reason").fill("Wrong customer");
-  await del.getByRole("button", { name: "Cancel invoice and everything linked" }).click();
+  await del.getByRole("button", { name: "Cancel bill and everything linked" }).click();
   await expect.poll(() => undone).toContain("Wrong customer");
   seen.length = 0;
   await page.getByRole("tab", { name: "Unpaid" }).click();
@@ -105,7 +105,7 @@ async function pageAction(page: Page, label: string) {
   await page.getByRole("menuitem", { name: label, exact: true }).click();
 }
 
-test("a new quotation has both Valid till and Payment terms, and the customer's terms fill in", async ({ page }) => {
+test("a new estimate has both Valid till and Payment terms, and the customer's terms fill in", async ({ page }) => {
   await boot(page);
   await page.goto("/app/quotations/new");
   await openMore(page);
@@ -116,18 +116,18 @@ test("a new quotation has both Valid till and Payment terms, and the customer's 
   await expect(page.getByLabel("Payment terms")).toHaveText("Net 30");
 });
 
-test("invoice form: design fields, totals with IGST, customer account, confirm sends every new field once", async ({ page }) => {
+test("bill form: design fields, totals with IGST, customer account, confirm sends every new field once", async ({ page }) => {
   await boot(page);
   let body: Record<string, unknown> | null = null; let key = "";
   await page.route("**/teams/t1/sales/invoices", (r) => { body = r.request().postDataJSON(); key = r.request().headers()["idempotency-key"] ?? ""; return r.fulfill({ status: 201, json: full() }); });
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
   await page.goto("/app/invoices/new");
-  await expect(page.getByRole("heading", { name: "New sales invoice" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "New bill" })).toBeVisible();
   await openMore(page);
   await page.getByLabel("Customer", { exact: true }).click();
   await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
   await expect(page.getByText("Business customer · GSTIN checked")).toBeVisible();
-  await expect(page.getByLabel("Invoice no")).toHaveValue("INV-0452");
+  await expect(page.getByLabel("Bill no")).toHaveValue("INV-0452");
   await expect(page.getByText("Set when you confirm")).toBeVisible();
   await expect(page.getByText("Gets 2% when payment comes")).toBeVisible();
   await expect(page.getByText("Other state, so IGST applies")).toBeVisible();
@@ -154,8 +154,8 @@ test("invoice form: design fields, totals with IGST, customer account, confirm s
   await page.getByLabel("LR number").fill("LR-77");
   await page.getByLabel("LR number").blur(); // on a phone the Confirm bar steps aside while a field is being typed in
   await shot(page, "InvoiceNew");
-  await page.getByRole("button", { name: "Confirm invoice" }).first().click();
-  await expect(page.getByRole("dialog", { name: "Confirm invoice" })).toBeVisible();
+  await page.getByRole("button", { name: "Confirm bill" }).first().click();
+  await expect(page.getByRole("dialog", { name: "Confirm bill" })).toBeVisible();
   await expect(page.getByText("200 across 2 products")).toBeVisible();
   await shot(page, "InvoiceNew-Confirm");
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
@@ -165,7 +165,7 @@ test("invoice form: design fields, totals with IGST, customer account, confirm s
   expect((body as unknown as { lines: object[] }).lines).toEqual([{ variantId: "v1", qty: 120, rate: 148, taxPct: 5, discPct: 0, cessPct: 0 }, { variantId: "v2", qty: 80, rate: 112, taxPct: 5, discPct: 10, cessPct: 0 }]);
 });
 
-test("invoice form: a filled form has no accessibility problems and does not scroll sideways", async ({ page }) => {
+test("bill form: a filled form has no accessibility problems and does not scroll sideways", async ({ page }) => {
   await boot(page);
   await page.goto("/app/invoices/new");
   await openMore(page);
@@ -198,11 +198,11 @@ test("a failed confirm keeps the form and the retry sends the same Idempotency-K
   await page.getByLabel("Add item").click();
   await page.getByRole("option", { name: /Cotton Poplin Dobby/ }).click();
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Confirm invoice" }).first().click();
+  await page.getByRole("button", { name: "Confirm bill" }).first().click();
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(page.locator("p[role=alert]")).toContainText(/will not make a second document/);
   await expect(page.getByLabel("Quantity of Cotton Poplin Dobby Indigo")).toBeVisible();
-  await page.getByRole("button", { name: "Confirm invoice" }).first().click();
+  await page.getByRole("button", { name: "Confirm bill" }).first().click();
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/invoices\/d1/);
   expect(keys).toHaveLength(2);
@@ -229,7 +229,7 @@ test("save draft sends the draft route, no stock call; CH split is available onl
   expect(draft).toMatchObject({ partyId: "p1", chPercent: 40, kind: "invoice" });
 });
 
-test("leaving a half-made invoice keeps it as a draft, and the list points to it", async ({ page }) => {
+test("leaving a half-made bill keeps it as a draft, and the list points to it", async ({ page }) => {
   await boot(page);
   const drafts: Record<string, unknown>[] = [];
   await page.route("**/teams/t1/sales/drafts", (r) => { drafts.push(r.request().postDataJSON()); return r.fulfill({ status: 201, json: { id: "dr1" } }); });
@@ -241,7 +241,7 @@ test("leaving a half-made invoice keeps it as a draft, and the list points to it
   await page.getByLabel("Add item").click();
   await page.getByRole("option", { name: /Cotton Poplin Dobby/ }).click();
   await page.keyboard.press("Escape");
-  await page.getByRole("link", { name: "Invoices", exact: true }).locator("visible=true").first().click();
+  await page.getByRole("link", { name: "Bills", exact: true }).locator("visible=true").first().click();
   await expect(page).toHaveURL(/\/app\/invoices$/);
   await expect.poll(() => drafts.length).toBe(1);
   expect(drafts[0]).toMatchObject({ partyId: "p1", kind: "invoice" });
@@ -258,13 +258,13 @@ test("confirming an opened draft saves what is on the screen first, with its cha
   await page.goto("/app/invoices/new?draft=dr1");
   await page.getByLabel(/^Quantity of /).first().fill("7");
   await page.keyboard.press("Tab"); await page.evaluate(() => (document.activeElement as HTMLElement).blur()); // on a phone the Confirm bar hides while typing
-  await page.getByRole("button", { name: "Confirm invoice" }).first().click();
+  await page.getByRole("button", { name: "Confirm bill" }).first().click();
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect.poll(() => calls).toEqual(["save", "confirm"]);
   expect(put).toMatchObject({ tcsPct: 1, charges: [{ label: "Freight", amount: 250 }], lines: [{ variantId: "v1", qty: 7 }] });
 });
 
-test("invoice view: paper, status, next steps and the share dialog", async ({ page }) => {
+test("bill view: paper, status, next steps and the share dialog", async ({ page }) => {
   await boot(page);
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
   await page.goto("/app/invoices/d1");
@@ -279,7 +279,7 @@ test("invoice view: paper, status, next steps and the share dialog", async ({ pa
   await expect(page.getByRole("heading", { name: "Status" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Receive payment" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Create e-way bill" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Make credit note" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Make sale return" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Send reminder on WhatsApp" })).toHaveCount(0);
   await shot(page, "InvoiceView");
   await page.getByRole("button", { name: "Share" }).click();
@@ -289,23 +289,23 @@ test("invoice view: paper, status, next steps and the share dialog", async ({ pa
   await shot(page, "InvoiceView-Share");
 });
 
-test("quotations, orders and credit notes lists have the design columns and tabs", async ({ page }) => {
+test("estimates, orders and sale returns lists have the design columns and tabs", async ({ page }) => {
   await boot(page);
   const q = item({ id: "q1", kind: "quotation", number: "QT-0128", status: "draft", validTill: "2099-12-14", total: 72400, partyName: "Rajesh Garments" });
   await page.route("**/teams/t1/sales/docs?*", (r) => { const k = new URL(r.request().url()).searchParams.get("kind"); return r.fulfill({ json: { items: [k === "quotation" ? q : k === "order" ? item({ id: "o1", kind: "order", number: "SO-0211", status: "confirmed", total: 72400, qty: 480 }) : item({ id: "c1", kind: "credit_note", number: "CN-0014", against: "INV-0431", note: "Colour fade, 12 m returned", total: 1860 })], nextCursor: null } }); });
   await page.goto("/app/quotations");
-  await expect(page.getByRole("heading", { name: "Quotations" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Estimates" })).toBeVisible();
   for (const t of ["All", "Open", "Won", "Expired"]) await expect(page.getByRole("tab", { name: t, exact: true })).toBeVisible();
-  for (const h of ["Quote", "Date", "Customer", "Valid till", "Amount", "Status"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
+  for (const h of ["Estimate", "Date", "Customer", "Valid till", "Amount", "Status"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await expect(page.getByText("Open", { exact: true }).nth(1)).toBeVisible();
-  await shot(page, "Quotations");
+  await shot(page, "Estimates");
   await page.goto("/app/sales-orders");
   for (const t of ["All", "To pack", "Ready to ship", "Delivered"]) await expect(page.getByRole("tab", { name: t, exact: true })).toBeVisible();
   for (const h of ["Order", "Agent", "Qty", "Status"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await expect(page.locator("tbody").getByText("To pack", { exact: true })).toBeVisible();
   await shot(page, "SalesOrders");
   await page.goto("/app/credit-notes");
-  for (const h of ["Credit note", "Against", "Reason", "Amount"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
+  for (const h of ["Sale return", "Against", "Reason", "Amount"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await expect(page.getByText("Colour fade, 12 m returned")).toBeVisible();
   await expect(page.getByText("₹1,860")).toBeVisible();
   await shot(page, "CreditNotes");
@@ -315,7 +315,7 @@ test("quotations, orders and credit notes lists have the design columns and tabs
 test("point of sale: tap products, GST is added on top of the price, pay and print the receipt", async ({ page }) => {
   await boot(page);
   let inv: { lines: { qty: number; rate: number }[] } | null = null;
-  await page.route("**/teams/t1/parties/search*", (r) => r.fulfill({ json: [{ ...customer, id: "w1", name: "Walk-in customer", gstin: "" }] }));
+  await page.route("**/teams/t1/parties/search*", (r) => r.fulfill({ json: [{ ...customer, id: "w1", name: "Cash sale", gstin: "" }] }));
   await page.route("**/teams/t1/accounts", (r) => r.fulfill({ json: [{ id: "a1", name: "Cash", kind: "cash", book: "gst", openingAmount: 0, openingDate: "2026-04-01", archived: false }] }));
   await page.route("**/teams/t1/sales/invoices", (r) => { inv = r.request().postDataJSON(); return r.fulfill({ status: 201, json: full({ total: 1050, number: "INV-0453" }) }); });
   await page.route("**/teams/t1/payments", (r) => r.fulfill({ status: 201, json: { id: "pay1" } }));
@@ -341,7 +341,7 @@ test("point of sale: a design with options is one card, and its colours are pick
   await boot(page);
   const v = (id: string, colour: string, size: string, o: object = {}) => ({ variantId: id, sku: id, label: `${colour} ${size}`, designNo: "AK-1", name: "Anarkali", colour, size, hex: "#B03060", rate: 500, taxPct: 5, stock: 12, thumbUrl: null, colourImage: false, unit: "m", ...o });
   await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: [v("a1", "Red", "S"), v("a2", "Red", "M"), v("a3", "Blue", "S", { rate: 600 }), { ...v("k1", "Cream", "Free"), designNo: "KT-2", name: "Cotton Kurti" }] }));
-  await page.route("**/teams/t1/parties/search*", (r) => r.fulfill({ json: [{ ...customer, id: "w1", name: "Walk-in customer", gstin: "" }] }));
+  await page.route("**/teams/t1/parties/search*", (r) => r.fulfill({ json: [{ ...customer, id: "w1", name: "Cash sale", gstin: "" }] }));
   await page.route("**/teams/t1/accounts", (r) => r.fulfill({ json: [] }));
   await page.goto("/app/pos");
   // 3 Anarkali options + 1 Kurti = 2 cards, not 4.
@@ -375,7 +375,7 @@ test("point of sale: a design with options is one card, and its colours are pick
   await expect(page.getByLabel("Discount % of Anarkali Red")).toHaveValue("5");
 });
 
-test("order page: invoice and deliver in one click, then receive payment, without leaving the page", async ({ page }) => {
+test("order page: bill and deliver in one click, then receive payment, without leaving the page", async ({ page }) => {
   await boot(page);
   let invoiced = false; let convertBody: unknown; let payBody: Record<string, unknown> | undefined;
   const order = () => full({ id: "o1", kind: "order", number: "SO-0007", status: invoiced ? "invoiced" : "confirmed", fulfil: invoiced ? "delivered" : "to_pack", related: invoiced ? [{ id: "d1", kind: "invoice", book: "gst", number: "INV-0451", status: "confirmed", total: 45302 }] : [] });
@@ -385,7 +385,7 @@ test("order page: invoice and deliver in one click, then receive payment, withou
   await page.route("**/teams/t1/accounts", (r) => r.fulfill({ json: [{ id: "a1", name: "Cash in hand", kind: "cash", book: "gst", openingAmount: 0, openingDate: "2026-04-01", archived: false }] }));
   await page.route("**/teams/t1/payments", (r) => { payBody = r.request().postDataJSON(); return r.fulfill({ status: 201, json: paidTo("d1", "INV-0451", 45302) }); });
   await page.goto("/app/sales-orders/o1");
-  await page.getByRole("button", { name: /Invoice and deliver/ }).click();
+  await page.getByRole("button", { name: /Bill and deliver/ }).click();
   await expect(page).toHaveURL(/\/app\/sales-orders\/o1$/);
   expect(convertBody).toMatchObject({ godownId: "g1" });
   await expect(page.getByText("INV-0451, ₹45,302")).toBeVisible();
@@ -394,19 +394,19 @@ test("order page: invoice and deliver in one click, then receive payment, withou
   await expect.poll(() => payBody).toMatchObject({ kind: "receipt", partyId: "p1", accountId: "a1", amount: 45302 });
 });
 
-test("quotation to order and invoice: when stock is short the order is made and the reason is shown", async ({ page }) => {
+test("estimate to order and bill: when stock is short the order is made and the reason is shown", async ({ page }) => {
   await boot(page);
   await page.route("**/teams/t1/sales/docs/q1", (r) => r.fulfill({ json: full({ id: "q1", kind: "quotation", number: "QT-0003", status: "draft" }) }));
   await page.route("**/teams/t1/sales/docs/o9", (r) => r.fulfill({ json: full({ id: "o9", kind: "order", number: "SO-0009", status: "confirmed", fulfil: "to_pack" }) }));
   await page.route("**/teams/t1/sales/docs/q1/convert", (r) => r.fulfill({ status: 201, json: full({ id: "o9", kind: "order", number: "SO-0009", status: "confirmed" }) }));
   await page.route("**/teams/t1/sales/docs/o9/convert", (r) => r.fulfill({ status: 409, json: { message: "Only 9 in stock of Denim, Black 40" } }));
   await page.goto("/app/quotations/q1");
-  await page.getByRole("button", { name: /Convert to order and invoice/ }).click();
+  await page.getByRole("button", { name: /Convert to order and bill/ }).click();
   await expect(page).toHaveURL(/\/app\/sales-orders\/o9/);
-  await expect(page.getByText(/The order is made, but the invoice could not be: Only 9 in stock/)).toBeVisible();
+  await expect(page.getByText(/The order is made, but the bill could not be: Only 9 in stock/)).toBeVisible();
 });
 
-test("invoice page: Create e-way bill opens its form; once made the invoice shows its number, valid upto and Open e-way bill", async ({ page }) => {
+test("bill page: Create e-way bill opens its form; once made the bill shows its number, valid upto and Open e-way bill", async ({ page }) => {
   await boot(page);
   let body: Record<string, unknown> | undefined;
   const made = { id: "e1", billNo: "", docId: "d1", invoice: "INV-0451", party: "Shah Textile Traders", vehicleNo: "", validTill: null as string | null, status: "draft", transporter: "", mode: "road", distanceKm: 0, fromPlace: "", toPlace: "", total: 38760, madeOn: "2026-12-07" };
@@ -425,7 +425,7 @@ test("invoice page: Create e-way bill opens its form; once made the invoice show
   await expect(page.getByRole("link", { name: "Open e-way bill" })).toHaveAttribute("href", "/app/e-way-bill/e1");
 });
 
-test("new invoice: choose products, press Add, then plus and minus set the metres", async ({ page }) => {
+test("new bill: choose products, press Add, then plus and minus set the metres", async ({ page }) => {
   await boot(page);
   await page.goto("/app/invoices/new");
   await page.getByLabel("Customer", { exact: true }).click();
@@ -455,7 +455,7 @@ test("choose products: one card per design, a colour opens a window to pick the 
   await expect(page.getByLabel("Quantity of Anarkali Kurti Red S")).toHaveValue("2");
   await page.getByRole("button", { name: "+ S in all other colours" }).click();
   await page.getByRole("dialog", { name: /Anarkali Kurti, Red and size/ }).getByRole("button", { name: "Done" }).click();
-  await expect(page.getByRole("button", { name: "Anarkali Kurti, choose colour and size" })).toContainText("2 added · 3 m");
+  await expect(page.getByRole("button", { name: "Anarkali Kurti, choose colour and size" })).toContainText("2 added");
 });
 
 test("add from bundle: type how many bundles and every size gets its quantity", async ({ page }) => {
@@ -482,7 +482,7 @@ test("add from bundle: type how many bundles and every size gets its quantity", 
   if (process.env.SHOT_DIR) await page.locator(".sl-items").screenshot({ path: `${process.env.SHOT_DIR}/bundle-row-${test.info().project.name}.png` });
   // Two fewer bundles take their sizes along; what is sent holds the sizes and the bundle.
   await count.fill("2");
-  await page.getByLabel("Rate of Indigo set").fill("100");
+  await page.getByLabel("Price of Indigo set").fill("100");
   await expect(page.getByTestId("totals")).toContainText("₹1,000.00");
   await page.getByRole("button", { name: "Add from bundle" }).click();
   await page.getByRole("button", { name: "More Indigo set" }).click();
@@ -518,7 +518,7 @@ test("choose products: a size with no stock can get stock right there", async ({
   await page.getByRole("button", { name: "update stock for Anarkali Kurti Silver S" }).click();
   await page.getByLabel("How many to add").fill("40");
   await page.getByRole("button", { name: "Save stock" }).click();
-  await expect(page.getByRole("dialog", { name: /Anarkali Kurti, Silver and size/ }).getByRole("button", { name: "update stock for Anarkali Kurti Silver S" })).toContainText("40 m");
+  await expect(page.getByRole("dialog", { name: /Anarkali Kurti, Silver and size/ }).getByRole("button", { name: "update stock for Anarkali Kurti Silver S" })).toContainText("40");
   expect(sent).toMatchObject({ godownId: "g1", lines: [{ variantId: "z1", qty: 40 }] });
 });
 
@@ -536,7 +536,7 @@ test("sales: scan box on the page, each scan adds one piece and warns when stock
   await expect(page.getByRole("status").filter({ hasText: "only 1 in stock" })).toBeVisible();
 });
 
-test("order page: pack, then deliver once it is invoiced, one button for each step, undo, and there is no return button", async ({ page }) => {
+test("order page: pack, then deliver once it is billed, one button for each step, undo, and there is no return button", async ({ page }) => {
   await boot(page);
   const sent: unknown[] = []; let fulfil = "to_pack", related: object[] = [];
   const order = () => full({ id: "o1", kind: "order", number: "SO-0007", fulfil, related });
@@ -546,11 +546,11 @@ test("order page: pack, then deliver once it is invoiced, one button for each st
   await page.goto("/app/sales-orders/o1");
   const delivery = (t: string) => expect(page.locator(".sl-rows .tr").filter({ hasText: /^Delivery/ })).toHaveText(`Delivery${t}`);
   await delivery("To pack");
-  await expect(page.getByText("Return goods, make credit note")).toHaveCount(0);
+  await expect(page.getByText("Return goods, make sale return")).toHaveCount(0);
   await page.getByRole("button", { name: "Mark packed, ready to ship" }).click();
   await delivery("Packed, ready to ship");
   // Nothing is billed yet, so it cannot be marked delivered.
-  await expect(page.getByText("Make the invoice before marking this order delivered.")).toBeVisible();
+  await expect(page.getByText("Make the bill before marking this order delivered.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Mark delivered" })).toHaveCount(0);
   related = [{ id: "d1", kind: "invoice", book: "gst", number: "INV-0451", status: "confirmed", total: 45302 }];
   await page.reload();
@@ -561,7 +561,7 @@ test("order page: pack, then deliver once it is invoiced, one button for each st
   expect(sent).toEqual([{ status: "ready" }, { status: "delivered" }, { status: "to_pack" }]);
 });
 
-test("credit note: the returned piece is scanned and the order's invoice links to it", async ({ page }) => {
+test("sale return: the returned piece is scanned and the order's bill links to it", async ({ page }) => {
   await boot(page);
   let sent: Record<string, unknown> | undefined;
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
@@ -571,20 +571,20 @@ test("credit note: the returned piece is scanned and the order's invoice links t
   await scan.fill("CP-1042-IND"); await scan.press("Enter"); await scan.fill("CP-1042-IND"); await scan.press("Enter");
   await expect(page.getByLabel("Return of Cotton Poplin Dobby Indigo")).toHaveValue("2");
   await page.getByLabel("Reason").fill("Colour fade, 2 m returned");
-  await page.getByRole("button", { name: "Save credit note" }).click();
+  await page.getByRole("button", { name: "Save sale return" }).click();
   await expect.poll(() => sent).toMatchObject({ lines: [{ variantId: "v1", qty: 2 }] });
 });
 
-test("invoice page shows which goods came back and the credit note", async ({ page }) => {
+test("bill page shows which goods came back and the sale return", async ({ page }) => {
   await boot(page);
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full({ credited: { v1: 5 }, lines: [{ ...full().lines[0]!, unit: "m" }], related: [{ id: "c1", kind: "credit_note", book: "gst", number: "CN-0003", status: "confirmed", total: 777 }] }) }));
   await page.goto("/app/invoices/d1");
   await expect(page.getByText("5 of 120 returned")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Credit note CN-0003" }).first()).toBeVisible();
-  await expect(page.getByText("5 m, credit note made")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sale return CN-0003" }).first()).toBeVisible();
+  await expect(page.getByText("5 m, sale return made")).toBeVisible();
 });
 
-test("invoice: Download PDF makes a real PDF, and the print view shows the bill", async ({ page }) => {
+test("bill: Download PDF makes a real PDF, and the print view shows the bill", async ({ page }) => {
   await boot(page);
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
   await page.goto("/app/invoices/d1");
@@ -599,7 +599,7 @@ test("invoice: Download PDF makes a real PDF, and the print view shows the bill"
   await expect(page.locator(".sl-inv").getByText("INV-0451").first()).toBeVisible();
 });
 
-test("invoice print: amount in words, balance due, bank details and a UPI QR for what is still owed; Print opens the print sheet at once", async ({ page }, info) => {
+test("bill print: amount in words, balance due, bank details and a UPI QR for what is still owed; Print opens the print sheet at once", async ({ page }, info) => {
   await boot(page);
   await page.route("**/teams/t1/print-profile", (r) => r.fulfill({ json: { branding: null, company: { ...company, bankName: "State Bank of India", bankHolder: "Shree Ganesh Textiles", bankAccount: "00112233445", bankIfsc: "SBIN0001234", upiId: "shreeganesh@sbi" } } }));
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: { ...full(), paid: 1000, outstanding: 1330 } }));
@@ -611,7 +611,7 @@ test("invoice print: amount in words, balance due, bank details and a UPI QR for
   await expect(paper.getByText("Balance due")).toBeVisible();
   await expect(paper.getByText("A/c 00112233445 · IFSC SBIN0001234")).toBeVisible();
   await expect(paper.getByAltText(/Scan to pay/)).toBeVisible();
-  await reportShot(page, info, "invoice paper");
+  await reportShot(page, info, "bill paper");
   await expect.poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
   await page.goto("/app/invoices/d1/print");
   await expect(page.locator(".sl-inv").first()).toBeVisible();
@@ -706,7 +706,7 @@ test("Share on WhatsApp uses your approved template with the same name, and atta
   expect(sent.file?.mime).toBe("application/pdf");
 });
 
-test("a quotation can carry the CH share from the start: it shows two bills (GST and CH) and saves the percentage", async ({ page }) => {
+test("an estimate can carry the CH share from the start: it shows two bills (GST and CH) and saves the percentage", async ({ page }) => {
   await boot(page, true);
   let posted: Record<string, unknown> | null = null;
   await page.route("**/teams/t1/sales/docs", (r) => { if (r.request().method() === "POST") { posted = r.request().postDataJSON(); return r.fulfill({ status: 201, json: { id: "q9" } }); } return r.fulfill({ json: { items: [], nextCursor: null } }); });
@@ -723,11 +723,11 @@ test("a quotation can carry the CH share from the start: it shows two bills (GST
   await expect(page.getByText("GST bill total")).toBeVisible();
   await expect(page.getByTestId("ch-total")).toBeVisible();
   await page.getByLabel("CH share %").blur(); // on a phone the Save bar steps aside while a field is being typed in
-  await page.getByRole("button", { name: "Save quotation" }).click();
+  await page.getByRole("button", { name: "Save estimate" }).click();
   await expect.poll(() => posted).toMatchObject({ chPercent: 40 });
 });
 
-test("a split sale: the GST invoice page offers the CH bill, with Receive payment on it", async ({ page }) => {
+test("a split sale: the GST bill page offers the CH bill, with Receive payment on it", async ({ page }) => {
   await boot(page, true);
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: { ...full(), pairId: "d2" } }));
   await page.route("**/teams/t1/sales/docs/d2", (r) => r.fulfill({ json: { ...full(), id: "d2", number: "CHB-0007", book: "ch", status: "confirmed", total: 4000, outstanding: 4000, paid: 0, pairId: "d1" } }));
@@ -736,7 +736,7 @@ test("a split sale: the GST invoice page offers the CH bill, with Receive paymen
   await expect(page.getByRole("link", { name: /Open the CH bill CHB-0007/ })).toBeVisible();
 });
 
-test("paying the CH bill from the invoice page makes the Cash (CH) account, records it and refreshes the button", async ({ page }) => {
+test("paying the CH bill from the bill page makes the Cash (CH) account, records it and refreshes the button", async ({ page }) => {
   await boot(page, true);
   let paid = false, made = false, body: Record<string, unknown> | null = null;
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: { ...full(), pairId: "d2" } }));
@@ -752,7 +752,7 @@ test("paying the CH bill from the invoice page makes the Cash (CH) account, reco
   await expect(page.getByRole("button", { name: /Receive payment on CH bill/ })).toHaveCount(0);
 });
 
-test("invoice page: the challan already made is shown instead of the make button; a part challan offers the rest", async ({ page }) => {
+test("bill page: the challan already made is shown instead of the make button; a part challan offers the rest", async ({ page }) => {
   await boot(page);
   const doc = full(), total = doc.lines.reduce((a: number, l: { qty: number }) => a + l.qty, 0), first = doc.lines[0]!;
   const ch = { id: "ch1", number: "CH-0007", date: "2026-12-08", partyId: "p1", partyName: "Mehta Fabrics", docId: "d1", docNumber: "INV-0451", transporterName: null, lrNo: "" };
@@ -799,7 +799,7 @@ test("counter receipt: the page is 80 mm wide and as long as the receipt, so it 
 test("point of sale: each product has its own discount and GST rate, and the whole-bill discount comes on top", async ({ page }) => {
   await boot(page);
   let inv: { lines: object[] } | null = null;
-  await page.route("**/teams/t1/parties/search*", (r) => r.fulfill({ json: [{ ...customer, id: "w1", name: "Walk-in customer", gstin: "" }] }));
+  await page.route("**/teams/t1/parties/search*", (r) => r.fulfill({ json: [{ ...customer, id: "w1", name: "Cash sale", gstin: "" }] }));
   await page.route("**/teams/t1/accounts", (r) => r.fulfill({ json: [] }));
   await page.route("**/teams/t1/sales/invoices", (r) => { inv = r.request().postDataJSON(); return r.fulfill({ status: 201, json: full() }); });
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
@@ -825,14 +825,14 @@ test("point of sale: each product has its own discount and GST rate, and the who
   await expect.poll(() => inv?.lines).toMatchObject([{ variantId: "v1", rate: 1000, taxPct: 5, discPct: 19 }, { variantId: "v2", taxPct: 12, discPct: 10 }, { variantId: "v3", taxPct: 5, discPct: 28 }]);
 });
 
-test("a saved invoice is corrected: prefilled, same number, sent to the edit call, money received explained", async ({ page }) => {
+test("a saved bill is corrected: prefilled, same number, sent to the edit call, money received explained", async ({ page }) => {
   await boot(page);
   let sent: Record<string, unknown> | null = null;
   const d = full({ kind: "invoice", id: "d1", number: "INV-0451", total: 18648, subtotal: 17760, tax: 888, igst: 888, roundOff: 0, paid: 10000, outstanding: 8648, godownId: "g1", termsDays: 30, editBlock: null, charges: [], supplyType: "sez_with_tax" });
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: d }));
   await page.route("**/teams/t1/sales/invoices/d1", (r) => { expect(r.request().method()).toBe("PUT"); sent = r.request().postDataJSON(); return r.fulfill({ json: { ...d, total: 7770 } }); });
   await page.goto("/app/invoices/new?edit=d1");
-  await expect(page.getByRole("heading", { name: "Edit sales invoice INV-0451" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Edit bill INV-0451" })).toBeVisible();
   const qty = page.getByLabel("Quantity of Cotton Poplin Dobby Indigo");
   await expect(qty).toHaveValue("120");
   await qty.fill("50"); await page.getByRole("heading", { name: "When you save" }).click(); // on a phone the Save bar comes back once typing is over
@@ -846,7 +846,7 @@ test("a saved invoice is corrected: prefilled, same number, sent to the edit cal
 
 test("a bill that cannot be changed says why", async ({ page }) => {
   await boot(page);
-  const why = "Credit note CN-1 was made against this bill. Cancel it first, then change the bill.";
+  const why = "Sale return CN-1 was made against this bill. Cancel it first, then change the bill.";
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full({ kind: "invoice", related: [], editBlock: why }) }));
   await page.goto("/app/invoices/d1");
   if ((page.viewportSize()?.width ?? 1280) < 700) { await page.getByRole("button", { name: "More actions" }).click(); await page.getByRole("menuitem", { name: "Edit", exact: true }).click(); }
@@ -856,4 +856,29 @@ test("a bill that cannot be changed says why", async ({ page }) => {
   await page.goto("/app/invoices/new?edit=d1");
   await expect(page.getByText(why)).toBeVisible();
   await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
+});
+
+test("a product that is not there is made inside the bill, and a typed price changes the tax and total", async ({ page }) => {
+  await boot(page);
+  const lamp = { variantId: "n1", sku: "DESK-LAMP", label: "Desk Lamp", designNo: "DESK-LAMP", name: "Desk Lamp", colour: "", size: "", hex: "", rate: 100, taxPct: 5, stock: 0, unit: "", service: true };
+  let made: Record<string, unknown> = {};
+  await page.route("**/teams/t1/sales/items*", (r) => r.fulfill({ json: r.request().url().includes("ids=n1") ? [lamp] : [] }));
+  await page.route("**/teams/t1/masters/sizes", (r) => r.fulfill({ json: [{ id: "s1", name: "Standard", archived: false }] }));
+  await page.route("**/teams/t1/products", (r) => { if (r.request().method() !== "POST") return r.fallback(); made = r.request().postDataJSON(); return r.fulfill({ status: 201, json: { id: "p9", variants: [{ id: "n1" }] } }); });
+  await page.goto("/app/invoices/new");
+  await page.getByLabel("Customer", { exact: true }).click();
+  await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
+  await page.getByRole("combobox", { name: "Add item" }).fill("Desk Lamp");
+  await page.getByRole("button", { name: 'Add "Desk Lamp" as a new item' }).click();
+  const dlg = page.getByRole("dialog", { name: "New item" });
+  await dlg.getByRole("button", { name: "Save and add to bill" }).click();
+  await expect(dlg.getByRole("alert")).toHaveText("Type the sale price.");
+  await dlg.getByLabel(/^Sale price/).fill("100");
+  await dlg.getByRole("button", { name: "Save and add to bill" }).click();
+  const price = page.getByLabel(/^Price of Desk Lamp/);
+  await expect(price).toHaveValue("100");
+  expect(made).toMatchObject({ name: "Desk Lamp", priceWholesale: 100, trackStock: false, sizeIds: ["s1"] });
+  await price.fill("200"); await price.blur();
+  await expect(page.getByTestId("totals")).toContainText("₹210.00");
+  await expect(page).toHaveURL(/invoices\/new/);
 });

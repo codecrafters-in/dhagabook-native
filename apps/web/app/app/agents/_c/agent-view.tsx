@@ -28,7 +28,7 @@ export function AgentView({ id }: { id: string }) {
       {a && <>
         <div className="ag-stats">
           <div className="ag-stat"><span>Earned</span><b>{rupee(a.earned)}</b><small>As customers paid</small></div>
-          <div className="ag-stat"><span>Reversed</span><b>{rupee(a.reversed)}</b><small>Credit notes, cancelled receipts</small></div>
+          <div className="ag-stat"><span>Reversed</span><b>{rupee(a.reversed)}</b><small>Sale returns, cancelled receipts</small></div>
           <div className="ag-stat"><span>Paid out</span><b>{rupee(a.paid)}</b></div>
           <div className="ag-stat due" data-testid="agent-due"><span>Commission due</span><b>{rupee(a.due)}</b></div>
         </div>
@@ -60,7 +60,7 @@ function Statement({ id, onChanged }: { id: string; onChanged: () => Promise<voi
         <Tbl min={640} head={[{ label: "Date" }, { label: "Type" }, { label: "Reference" }, { label: "Customer" }, { label: "Cash applied", right: true }, { label: "Rate", right: true }, { label: "Commission", right: true }, { label: "", w: 90 }]}>
           {data.rows.map((r) => (
             <tr key={`${r.kind}${r.id}`}><td>{longDate(r.date)}</td><td><Chip tone={r.kind === "earned" ? "green" : r.kind === "reversed" ? "red" : "blue"}>{r.kind === "earned" ? "Earned" : r.kind === "reversed" ? "Reversed" : "Paid"}</Chip></td>
-              <td>{r.invoiceId ? <Link href={`/app/invoices/${r.invoiceId}`} title="Open the invoice">{r.ref}</Link> : r.ref}</td><td>{r.party || "–"}</td><td className="r">{r.kind === "paid" ? "" : rupee(Math.abs(r.base))}</td><td className="r">{r.kind === "paid" ? "" : `${Number(r.rate.toFixed(2))}%`}</td><td className="r b">{rupee(r.amount)}</td>
+              <td>{r.invoiceId ? <Link href={`/app/invoices/${r.invoiceId}`} title="Open the bill">{r.ref}</Link> : r.ref}</td><td>{r.party || "–"}</td><td className="r">{r.kind === "paid" ? "" : rupee(Math.abs(r.base))}</td><td className="r">{r.kind === "paid" ? "" : `${Number(r.rate.toFixed(2))}%`}</td><td className="r b">{rupee(r.amount)}</td>
               <td className="r">{r.kind === "paid" && s.can("payments", "edit") && <Btn kind="secondary" aria-label={`Cancel payout ${r.ref}`} onClick={() => void cancel(r.id)}>Cancel</Btn>}</td></tr>
           ))}
         </Tbl>
@@ -102,8 +102,8 @@ function AgentLists({ id, bills }: { id: string; bills: boolean }) {
   const { data, error } = useLoad(async () => bills ? { docs: (await sales.list(s.team.id, { kind: "invoice", agentId: id })).items, people: [] } : { docs: [], people: (await parties.list(s.team.id, { kind: "customer", agentId: id })).items }, [s.team.id, id, bills]);
   if (error) return <Err>{error}</Err>;
   if (!data) return <ListSkel cols={4} rows={4} compact />;
-  if (bills) return data.docs.length === 0 ? <Empty>No invoices carry this agent yet.</Empty> : (
-    <Tbl cards min={420} head={[{ label: "Invoice" }, { label: "Date" }, { label: "Customer" }, { label: "Amount", right: true }]}>
+  if (bills) return data.docs.length === 0 ? <Empty>No bills carry this agent yet.</Empty> : (
+    <Tbl cards min={420} head={[{ label: "Bill" }, { label: "Date" }, { label: "Customer" }, { label: "Amount", right: true }]}>
       {data.docs.map((d) => <tr key={d.id}><td className="b"><Link href={`/app/invoices/${d.id}`}>{d.number}</Link></td><td>{longDate(d.date)}</td><td><Link href={`/app/parties/${d.partyId}`}>{d.partyName}</Link></td><td className="r">{rupee(d.total)}</td></tr>)}
     </Tbl>
   );

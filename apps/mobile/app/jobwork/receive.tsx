@@ -49,7 +49,7 @@ function Form({ row }: { row: JobWorkRow }) {
         <Field label="SAC (9988 for job work on others' goods)" value={f.sac} onChangeText={(v) => setF({ ...f, sac: v.replace(/\D/g, "") })} maxLength={8} keyboardType="number-pad" />
         <Select label="GST on the charge" value={f.gstPct} onChange={(v) => v && set("gstPct")(v)} options={[{ value: "0", label: "No GST" }, { value: "5", label: "5% (textile job work)" }, { value: "12", label: "12%" }, { value: "18", label: "18%" }]} />
         <Chips value={f.tdsPct} onChange={set("tdsPct")} items={[{ value: "0", label: "No TDS" }, { value: "1", label: "TDS 1% (individual)" }, { value: "2", label: "TDS 2% (company)" }]} />
-        {num(f.jobCharge) > 0 ? <Note>You will owe the vendor {rupees(jobOwed(num(f.jobCharge), num(f.gstPct), num(f.tdsPct)))}: charge + GST - TDS.</Note> : null}
+        {num(f.jobCharge) > 0 ? <Note>You will owe the supplier {rupees(jobOwed(num(f.jobCharge), num(f.gstPct), num(f.tdsPct)))}: charge + GST - TDS.</Note> : null}
       </Card>
       {err ? <Note bad>{err}</Note> : null}
       <Button label="Save" onPress={() => void save()} busy={busy} />

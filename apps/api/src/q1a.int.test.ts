@@ -42,7 +42,7 @@ describe("q1a money and records", () => {
     expect(sum.owed).toBeGreaterThanOrEqual(sum.unpaid + 500); // old bills are inside the one figure
   });
 
-  it("default bank prints on the invoice paper (platform-017), movements list the document (stock-010)", async () => {
+  it("default bank prints on the bill paper (platform-017), movements list the document (stock-010)", async () => {
     const hdfc = (await call("GET", "/accounts")).body.find((a: { name: string }) => a.name === "HDFC");
     const up = await call("PATCH", `/accounts/${hdfc.id}`, { bankName: "HDFC Bank", accountNo: "123456789012", ifsc: "HDFC0001234", isDefaultBank: true });
     expect(up.status).toBe(200);

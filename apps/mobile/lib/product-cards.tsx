@@ -12,7 +12,9 @@ const LOOK = { ok: { bg: t.receive.bg, ink: t.receive.text }, low: { bg: t.pay.b
 
 /** Stock in one small label: how much, coloured when it is low or finished. */
 function StockPill({ item }: { item: ProductListItem }) {
-  const s = stockState(item), c = LOOK[s], qty = `${inr(item.stock)}${unit(item) ? ` ${unit(item)}` : ""}`;
+  const s = stockState(item);
+  if (s === "none") return null;
+  const c = LOOK[s], qty = `${inr(item.stock)}${unit(item) ? ` ${unit(item)}` : ""}`;
   return <View style={{ alignSelf: "flex-start", maxWidth: "100%", borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3, backgroundColor: c.bg }}><Txt size={12} weight="600" tone={c.ink} lines={1}>{s === "out" ? "Out of stock" : s === "low" ? `Low: ${qty}` : `${qty} in stock`}</Txt></View>;
 }
 

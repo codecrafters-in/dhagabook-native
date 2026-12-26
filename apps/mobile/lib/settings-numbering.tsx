@@ -16,7 +16,7 @@ export function NumberingSection() {
   const list = useLoad(() => api.get<NumberingSeries[]>("/numbering")), edit = useMayEdit(), [pick, setPick] = useState<NumberingSeries | null>(null), [msg, setMsg] = useState<Msg>(null);
   return (
     <>
-      <Intro>How the numbers on your bills, challans and payments look. GST law needs invoice numbers in a running sequence.</Intro>
+      <Intro>How the numbers on your bills, challans and payments look. GST law needs bill numbers in a running sequence.</Intro>
       <Told msg={msg} />
       <Async load={list}>{(all) => (
         <Card>{all.filter((n) => n.book === "gst" && NUMBERING_ORDER.includes(n.docType)).sort((a, b) => NUMBERING_ORDER.indexOf(a.docType) - NUMBERING_ORDER.indexOf(b.docType)).map((n, i) => (

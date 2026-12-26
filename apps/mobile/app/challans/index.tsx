@@ -21,7 +21,7 @@ export default function Challans() {
     <ListScreen title="Delivery challans" add={{ label: "New challan", href: "/challans/new" }} load={list} pages={pages} noun={["challan", "challans"]}
       search={{ value: q, onChange: setQ, placeholder: "Search challan, party or LR no" }}
       chips={{ value: tab, onChange: setTab, items: [{ value: "all", label: "All" }, { value: "open", label: "Sent" }, { value: "cancelled", label: "Cancelled" }] }}
-      empty={{ narrowed: !!w || tab !== "all", title: "No challans yet", hint: "Make one against a sales order or invoice." }}>
+      empty={{ narrowed: !!w || tab !== "all", title: "No challans yet", hint: "Make one against a sales order or bill." }}>
       {rows.map((r) => <DocRow key={r.id} number={r.number} party={r.partyName} amount={inr(r.qty)} badge={r.status === "cancelled" ? "Cancelled" : "Sent"} tone={r.status === "cancelled" ? "muted" : "good"}
         sub={[shortDate(r.date), r.docNumber ? `against ${r.docNumber}` : "", r.lrNo ? `LR ${r.lrNo}` : ""].filter(Boolean).join(" · ")} onPress={() => go(`/challans/${r.id}`)} />)}
     </ListScreen>

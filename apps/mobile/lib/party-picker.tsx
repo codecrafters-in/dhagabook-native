@@ -17,7 +17,7 @@ export function PartyPicker({ kind, value, onChange, title }: { kind: Extract<Pa
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const who = kind === "vendor" ? "vendor" : "customer";
+  const who = kind === "vendor" ? "supplier" : "customer";
   const hits = useLoad(() => (value ? Promise.resolve([] as PartyListItem[]) : dq.trim().length > 0 ? api.get<PartyListItem[]>("/parties/search", { q: dq.trim(), kind }) : api.get<{ items: PartyListItem[] }>("/parties", { kind, limit: 6 }).then((p) => p.items)), [dq, kind, value?.id]);
 
   async function add(force = false) {
@@ -32,7 +32,7 @@ export function PartyPicker({ kind, value, onChange, title }: { kind: Extract<Pa
   }
 
   return (
-    <Card title={title ?? (kind === "vendor" ? "Vendor" : "Customer")}>
+    <Card title={title ?? (kind === "vendor" ? "Supplier" : "Customer")}>
       {value ? <Row first title={value.name} right={<Txt size={14} weight="600" tone={t.primary}>Change</Txt>} onPress={() => onChange(null)} /> : adding ? (
         <>
           <Field label="Name" value={name} onChangeText={setName} autoCapitalize="words" autoFocus />

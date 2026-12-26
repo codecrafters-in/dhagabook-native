@@ -1,6 +1,6 @@
 import type { Lang } from "./i18n";
-import type { ShipTo, CashFlow, ChallanCover, ChallanDoc, ChallanInput, ChallanRow, Prefs } from "@dhagabook/shared";
-import type { SetInfo, DeleteBlocker, PendingInvite, ProfitLoss, Register, OpenProduction, UndoPlan, DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { ArchivePage, ShipTo, CashFlow, ChallanCover, ChallanDoc, ChallanInput, ChallanRow, Prefs } from "@dhagabook/shared";
+import type { SetInfo, PendingInvite, ProfitLoss, Register, OpenProduction, UndoPlan, DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 import type { BooksState, WhatsappUsage, WhatsappLog, WhatsappHealth, WhatsappAudienceEstimate, WhatsappBroadcast, WhatsappBroadcastDetail, AutoEvent, WhatsappAutoRule, WhatsappAutoRun, WhatsappAutoState, WhatsappConversation, WhatsappStatus, WhatsappTemplate, WhatsappThread } from "@dhagabook/shared";
 import type { Gstr2bResult, Gstr2bRow, TransferItem, StockMoveRow, ProductMoveRow, BankEntry, CountDetail, CountSummary, DayEntries, ExpenseReport, PaymentSummary, RollRow, StockOverview, StockVariantHit, TransferDetail, TransferRow } from "@dhagabook/shared";
@@ -176,6 +176,12 @@ export const settings = {
 export const imgSrc = (path: string) => `${API_URL}${path}`;
 
 export interface ListFilter { q?: string; categoryId?: string; colourId?: string; sizeId?: string; vendorId?: string; taxRateId?: string; minPrice?: string; maxPrice?: string; stock?: string; sort?: string; cursor?: string; archived?: string; limit?: string }
+/** Everything that was deleted: bring it back, or remove it for good. */
+export const archive = {
+  list: (tid: string, q = "", kind = "") => api<ArchivePage>(`/teams/${tid}/archive?${new URLSearchParams({ ...(q ? { q } : {}), ...(kind ? { kind } : {}) })}`, { auth: true }),
+  restore: (tid: string, kind: string, id: string) => api<void>(`/teams/${tid}/archive/${kind}/${id}/restore`, { method: "POST", auth: true }),
+  remove: (tid: string, kind: string, id: string) => api<void>(`/teams/${tid}/archive/${kind}/${id}`, { method: "DELETE", auth: true }),
+};
 export const catalog = {
   list: (tid: string, f: ListFilter, signal?: AbortSignal) => {
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]);
@@ -259,7 +265,6 @@ export const parties = {
   create: (tid: string, body: PartyInput) => api<PartyDetail>(`/teams/${tid}/parties`, { body, auth: true }),
   update: (tid: string, id: string, body: Partial<PartyInput> & { archived?: boolean }) => api<PartyDetail>(`/teams/${tid}/parties/${id}`, { method: "PATCH", body, auth: true }),
   remove: (tid: string, id: string) => api(`/teams/${tid}/parties/${id}`, { method: "DELETE", auth: true }),
-  deleteCheck: (tid: string, id: string) => api<{ blockers: DeleteBlocker[] }>(`/teams/${tid}/parties/${id}/delete-check`, { auth: true }),
   addOpening: (tid: string, id: string, body: Omit<OpeningBill, "id" | "dueDate"> & { dueDate?: string | null }) => api<PartyDetail>(`/teams/${tid}/parties/${id}/openings`, { body, auth: true }),
   removeOpening: (tid: string, id: string) => api(`/teams/${tid}/openings/${id}`, { method: "DELETE", auth: true }),
   importRows: (tid: string, rows: unknown[], offset: number) => api<ImportResult>(`/teams/${tid}/parties/import?offset=${offset}`, { body: { rows }, auth: true }),

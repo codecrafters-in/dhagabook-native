@@ -27,6 +27,8 @@ export const ProductCreateSchema = z.object({
   vendorId: uuid.nullable().optional(),
   /** A service or charge (freight, packing, stitching): billed like an item, but there is no stock to count or run out. */
   isService: z.boolean().optional(),
+  /** Count this product's stock. Off: it is sold without looking at how much is left. */
+  trackStock: z.boolean().optional(),
   /** What a 0% product is for GST returns: taxable (default), nil rated, exempt or outside GST. */
   taxKind: z.enum(["taxable", "nil", "exempt", "non_gst"]).optional(),
   /** Price slab: above this net unit price (after discount) the higher GST rate applies. */
@@ -104,12 +106,12 @@ export interface OptionGroup { id: string; name: string; hint: string; values: {
 export const PricelistSchema = z.object({ name: z.string().trim().min(1).max(60), priceCode: z.string().trim().max(20).optional(), archived: z.boolean().optional() });
 export const PricelistItemsSchema = z.object({ items: z.array(z.object({ productId: uuid, price: money })).max(500) });
 
-export interface ProductListItem { id: string; designNo: string; name: string; categoryId: string | null; categoryName: string | null; mrp: number; priceWholesale: number; unitName: string | null; unitCode: string | null; stock: number; colourCount: number; widthCount: number; lowColour: string | null; lowCount: number; archived: boolean; variantCount: number; imageId: string | null; imageUrl: string | null; thumbUrl: string | null; lqip: string | null }
+export interface ProductListItem { id: string; designNo: string; name: string; categoryId: string | null; categoryName: string | null; mrp: number; priceWholesale: number; unitName: string | null; unitCode: string | null; stock: number; colourCount: number; widthCount: number; lowColour: string | null; lowCount: number; archived: boolean; /** Its stock is counted (never for a service). */ trackStock: boolean; variantCount: number; imageId: string | null; imageUrl: string | null; thumbUrl: string | null; lqip: string | null }
 export interface ProductPage { items: ProductListItem[]; nextCursor: string | null; /** Active designs in the team, ignoring filters. */ total: number; /** How many match the filters, on all pages together. */ found: number }
 export interface VariantInfo { id: string; sku: string; ean13: string; sizeId: string; size: string; colourId: string | null; colour: string | null; colourHex: string | null; mrp: number | null; stock: number; archived: boolean }
 export interface ImageInfo { slot: PhotoSlot | ""; colourId: string | null; id: string; url: string; thumbUrl: string; lqip: string; width: number; height: number }
 export interface ProductDetail { id: string; designNo: string; name: string; description: string; categoryId: string | null; taxRateId: string | null; unitId: string | null; hsn: string; mrp: number; cost: number; archived: boolean;
   categoryName: string | null; unitName: string | null; unitCode: string | null; taxRate: number | null;
-  biggerUnitName: string; biggerUnitQty: number; vendorId: string | null; vendorName: string | null; isService: boolean; slabLimit: number | null; slabPct: number | null; taxKind: "taxable" | "nil" | "exempt" | "non_gst";
+  biggerUnitName: string; biggerUnitQty: number; vendorId: string | null; vendorName: string | null; isService: boolean; trackStock: boolean; slabLimit: number | null; slabPct: number | null; taxKind: "taxable" | "nil" | "exempt" | "non_gst";
   priceWholesale: number; priceLowest: number; alertBelow: number; reorderTo: number; extra: { name: string; value: string }[];
   stock: number; godowns: string[]; variants: VariantInfo[]; images: ImageInfo[] }

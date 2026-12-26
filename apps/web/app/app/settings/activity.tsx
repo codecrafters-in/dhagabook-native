@@ -23,7 +23,7 @@ export function Activity() {
       <Card>
         <div className="set-flt">
           <Input label="Person (email)" value={who} onChange={(e) => setWho(e.target.value)} />
-          <Input label="Search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="invoice, payment, product" />
+          <Input label="Search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="bill, payment, product" />
           <Input label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
           <Input label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </div>

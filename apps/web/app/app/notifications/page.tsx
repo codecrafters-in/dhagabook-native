@@ -16,7 +16,7 @@ export default function Notifications() {
   const [items, setItems] = useState<Note[] | null>(null), [read, setRead] = useState<Set<string>>(new Set()), [off, setOff] = useState<AlertCat[]>([]), [tick, setTick] = useState(0), [prefs, setPrefs] = useState(false), [asOf, setAsOf] = useState(new Date());
   useEffect(() => {
     setRead(readSet()); setOff(offCats());
-    void buildAlerts(s.team.id, { email: s.email, emailVerified: s.emailVerified }).then((x) => { setItems(x); setAsOf(new Date()); });
+    void buildAlerts(s.team.id, { email: s.email, emailVerified: s.emailVerified, ch: s.team.ch }).then((x) => { setItems(x); setAsOf(new Date()); });
   }, [s.team.id, s.emailVerified, s.email]);
   const unread = useMemo(() => unseen(items ?? []), [items, read, off, tick]);
   const shown = unread.filter((n) => tab === "all" || n.cat === tab);

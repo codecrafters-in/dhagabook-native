@@ -2,7 +2,9 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import type { SalesItem } from "@dhagabook/shared";
+import { useAccess } from "../lib/access";
 import { api } from "../lib/client";
+import { NewItemSheet } from "../lib/new-item";
 import { addLine, removeLine, useCart } from "../lib/cart";
 import { useDebounced, useLoad } from "../lib/hooks";
 import { docCalc } from "../lib/sales-calc";
@@ -24,7 +26,7 @@ export default function ItemPicker() {
   const cart = useCart();
   const buying = cart.kind === "bill";
   const list = useLoad(() => api.get<SalesItem[]>("/sales/items", { q: dq, partyId: cart.party?.id, purchase: buying ? "1" : undefined }), [dq, buying, cart.party?.id]);
-  const [open, setOpen] = useState<ItemGroup | null>(null);
+  const [open, setOpen] = useState<ItemGroup | null>(null), [making, setMaking] = useState(false), create = useAccess().can("products", "create");
   const inCart = (id: string) => cart.lines.find((l) => l.variantId === id)?.qty ?? 0;
   const setQty = (i: SalesItem, n: number) => (n > 0 ? addLine(i, n, cart.lines.find((l) => l.variantId === i.variantId)?.rate ?? i.rate) : removeLine(i.variantId));
   const groups = useMemo(() => groupItems(list.data ?? []), [list.data]);
@@ -32,12 +34,15 @@ export default function ItemPicker() {
   const total = docCalc(cart.lines.filter((l) => l.qty > 0), { intra: true }).total;
   const fresh = open ? groups.find((g) => g.key === open.key) ?? open : null;
 
+  const newItem = create ? <Button kind="ghost" icon="plus" label={q.trim() ? `New item "${q.trim()}"` : "New item"} onPress={() => setMaking(true)} /> : null;
+
   return (
     <Screen title={buying ? "Add items to purchase" : "Add items"} back="/quick-sale" bar={false}
       bottom={<View style={{ padding: 12, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}><Button label={count ? `Done · ${count} item${count > 1 ? "s" : ""} · ${rupees(total)}` : "Done"} onPress={() => goBack("/quick-sale")} /></View>}>
       <Field value={q} onChangeText={setQ} placeholder="Search by name, design number or colour" returnKeyType="search" autoFocus />
-      <Async load={list}>{() => groups.length === 0 ? <Empty title="No items found" hint="Try another word, or add it as a product first." action={{ label: "Add product", href: "/product/new" }} /> : (
+      <Async load={list}>{() => groups.length === 0 ? <View style={{ gap: 12 }}><Empty title={q.trim() ? "No items found" : "No products yet"} hint={create ? "Add it here with its price. It goes on the bill and into your products." : "Try another word."} />{newItem}</View> : (
         <View style={{ gap: 8 }}>
+          {newItem}
           {groups.map((g) => {
             const one = g.items.length === 1 ? g.items[0]! : null;
             const picked = g.items.reduce((a, i) => a + inCart(i.variantId), 0);
@@ -47,7 +52,7 @@ export default function ItemPicker() {
                 <View style={{ flex: 1, gap: 2 }}>
                   <Txt size={15} weight="700">{g.name}</Txt>
                   <Txt size={12} tone={t.muted}>{[g.designNo, one ? [one.colour, one.size].filter(Boolean).join(" ") : `${g.items.length} variants`].filter(Boolean).join(" · ")}</Txt>
-                  <Txt size={12} tone={t.muted}>{rupees(g.minRate)}{g.maxRate > g.minRate ? ` to ${rupees(g.maxRate)}` : ""}{!one || one.service ? "" : ` · Stock ${inr(one.stock)}`}</Txt>
+                  <Txt size={12} tone={t.muted}>{g.maxRate ? rupees(g.minRate) : "No price yet"}{g.maxRate > g.minRate ? ` to ${rupees(g.maxRate)}` : ""}{!one || one.service ? "" : ` · Stock ${inr(one.stock)}`}</Txt>
                 </View>
                 {one ? (
                   picked > 0 ? <Qty compact value={picked} onChange={(n) => setQty(one, n)} />
@@ -63,6 +68,7 @@ export default function ItemPicker() {
           })}
         </View>
       )}</Async>
+      <NewItemSheet visible={making} name={q} buying={buying} partyId={cart.party?.id} godownId={cart.godownId} onClose={() => setMaking(false)} onAdded={(i) => { addLine(i, 1, i.rate); setQ(""); list.reload(); }} />
       <Sheet visible={!!fresh} title={fresh?.name} onClose={() => setOpen(null)} footer={<Button label="Done" onPress={() => setOpen(null)} />}>
         {fresh?.designNo ? <Txt size={12} tone={t.muted}>{fresh.designNo} · set the quantity for each colour or size, then Done</Txt> : <Txt size={12} tone={t.muted}>Set the quantity for each colour or size, then Done</Txt>}
         {fresh?.items.map((i) => {

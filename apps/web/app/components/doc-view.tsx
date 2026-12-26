@@ -22,10 +22,10 @@ import { OrderDispatch } from "./order-dispatch";
 import { DocChallans } from "./doc-challans";
 
 const NAME: Record<DocKind, [string, string, string]> = {
-  invoice: ["Invoice", "Invoices", "/app/invoices"], quotation: ["Quotation", "Quotations", "/app/quotations"], order: ["Sales order", "Sales orders", "/app/sales-orders"],
-  credit_note: ["Credit note", "Credit notes", "/app/credit-notes"], bill: ["Vendor bill", "Vendor bills", "/app/vendor-bills"], debit_note: ["Debit note", "Debit notes", "/app/debit-notes"],
+  invoice: ["Bill", "Bills", "/app/invoices"], quotation: ["Estimate", "Estimates", "/app/quotations"], order: ["Sales order", "Sales orders", "/app/sales-orders"],
+  credit_note: ["Sale return", "Sale returns", "/app/credit-notes"], bill: ["Purchase bill", "Purchase bills", "/app/vendor-bills"], debit_note: ["Purchase return", "Purchase returns", "/app/debit-notes"],
 };
-const PAPER: Record<DocKind, string> = { invoice: "TAX INVOICE", quotation: "QUOTATION", order: "SALES ORDER", credit_note: "CREDIT NOTE", bill: "VENDOR BILL", debit_note: "DEBIT NOTE" };
+const PAPER: Record<DocKind, string> = { invoice: "TAX INVOICE", quotation: "ESTIMATE", order: "SALES ORDER", credit_note: "CREDIT NOTE", bill: "Purchase bill", debit_note: "DEBIT NOTE" };
 const n2 = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const bundleText = (b: { name: string; count: number }) => `${b.name}, ${b.count} bundle${b.count > 1 ? "s" : ""}`;
@@ -42,7 +42,7 @@ function Receipt({ d, co }: { d: SalesDoc; co: Company | null }) {
   return (
     <div className="sl-inv rcpt-paper" style={{ gap: 6, fontSize: 12, padding: 6, border: 0 }}>
       <div style={{ textAlign: "center" }}><strong style={{ fontSize: 14 }}>{co?.legalName || ""}</strong>{co?.address ? <div>{co.address}{co.city ? `, ${co.city}` : ""}</div> : null}{co?.gstin ? <div>GSTIN {co.gstin}</div> : null}</div>
-      <div style={{ borderTop: "1px dashed #000", borderBottom: "1px dashed #000", padding: "4px 0" }}>{row(d.number, fmtDay(d.date, true))}{d.partyName && !/^walk-in/i.test(d.partyName) ? <div>{d.partyName}</div> : null}</div>
+      <div style={{ borderTop: "1px dashed #000", borderBottom: "1px dashed #000", padding: "4px 0" }}>{row(d.number, fmtDay(d.date, true))}{d.partyName && !/^(walk-in|cash sale)/i.test(d.partyName) ? <div>{d.partyName}</div> : null}</div>
       {paperRows(d.lines, d.bundles).map((x) => <div key={x.key}><div>{x.bundle ? bundleText(x.bundle) : [x.line.name, x.line.colour, x.line.size].filter(Boolean).join(" ")}</div>{row(`${x.qty}${x.unit ? ` ${x.unit}` : ""} x ${rs2(x.rate)}${x.disc !== "0" ? ` less ${x.disc}%` : ""}${mixed ? ` · GST ${x.tax}%` : ""}`, rs2(r2(x.taxable)))}</div>)}
       {(d.charges ?? []).map((c, i) => <div key={`c${i}`}>{row(`${c.label}${c.sac ? ` (SAC ${c.sac})` : ""}`, rs2(c.amount))}</div>)}
       <div style={{ borderTop: "1px dashed #000", paddingTop: 4 }}>{row("Items", rs2(d.subtotal))}{d.tax > 0 && row("GST", rs2(d.tax))}{d.cess > 0 && row("Cess", rs2(d.cess))}{d.tcs > 0 && row("TCS", rs2(d.tcs))}{d.roundOff !== 0 && row("Round off", rs2(d.roundOff))}{row("TOTAL", rs2(d.total), true)}</div>
@@ -77,13 +77,13 @@ function Paper({ d, co, br }: { d: SalesDoc; co: Company | null; br: Prefs["bran
       {cancelled && <div className="cancel-mark" aria-hidden="true">CANCELLED</div>}
       <div className="top">
         <div className="col2">{br?.logo && <img src={br.logo} alt="" className="inv-logo" />}<strong>{co?.legalName || team}</strong><span>{[co?.address, co?.city, co?.state, co?.pincode].filter(Boolean).join(", ")}</span><span>{[co?.gstin && `GSTIN ${co.gstin}`, co?.phone && `Phone ${co.phone}`].filter(Boolean).join(" · ")}</span></div>
-        <div className="col2 r"><strong>{tag}</strong><span>{d.number} · {fmtDay(d.date, true)}</span>{d.dueDate && (d.kind === "invoice" || d.kind === "bill") && <span>Due {fmtDay(d.dueDate, true)}</span>}{d.validTill && d.kind === "quotation" && <span>Valid till {fmtDay(d.validTill, true)}</span>}{isNote && d.against && <span>Against {d.kind === "credit_note" ? "invoice" : "bill"} {d.against}{d.againstDate ? ` dated ${fmtDay(d.againstDate, true)}` : ""}</span>}</div>
+        <div className="col2 r"><strong>{tag}</strong><span>{d.number} · {fmtDay(d.date, true)}</span>{d.dueDate && (d.kind === "invoice" || d.kind === "bill") && <span>Due {fmtDay(d.dueDate, true)}</span>}{d.validTill && d.kind === "quotation" && <span>Valid till {fmtDay(d.validTill, true)}</span>}{isNote && d.against && <span>Against bill {d.against}{d.againstDate ? ` dated ${fmtDay(d.againstDate, true)}` : ""}</span>}</div>
       </div>
       <div className="two2">
-        <div className="col2"><span className="k">{d.kind === "bill" || d.kind === "debit_note" ? "VENDOR" : "BILL TO"}</span><strong>{d.partyName}</strong><span>{[d.partyAddress, d.partyCity].filter(Boolean).join(", ")}</span>{d.partyGstin && <span>GSTIN {d.partyGstin}</span>}</div>
+        <div className="col2"><span className="k">{d.kind === "bill" || d.kind === "debit_note" ? "SUPPLIER" : "BILL TO"}</span><strong>{d.partyName}</strong><span>{[d.partyAddress, d.partyCity].filter(Boolean).join(", ")}</span>{d.partyGstin && <span>GSTIN {d.partyGstin}</span>}</div>
         {d.partyDelivery && d.kind !== "bill" && d.kind !== "debit_note" && <div className="col2"><span className="k">SHIP TO</span><strong>{d.partyName}{d.shipTo?.label ? `, ${d.shipTo.label}` : ""}</strong><span>{d.partyDelivery}</span>{(d.shipTo?.contactName || d.shipTo?.phone) && <span>{[d.shipTo.contactName, d.shipTo.phone && `Phone ${d.shipTo.phone}`].filter(Boolean).join(" · ")}</span>}</div>}
         {(d.kind === "bill" ? !!(d.vendorBillNo || d.vendorBillDate) : !!(place || d.transporterName || d.lrNo || d.vehicleNo)) && <div className="col2"><span className="k">{d.kind === "bill" ? "BILL" : "SUPPLY"}</span>
-          {d.kind === "bill" ? <>{d.vendorBillNo && <span>Vendor bill no: {d.vendorBillNo}</span>}{d.vendorBillDate && <span>Vendor bill date: {fmtDay(d.vendorBillDate, true)}</span>}</> : <>{place && <span>Place of supply: {place}</span>}{(d.transporterName || d.lrNo) && <span>Transport: {d.transporterName ?? ""}{d.lrNo ? `${d.transporterName ? ", " : ""}LR ${d.lrNo}` : ""}</span>}{d.vehicleNo && <span>Vehicle: {d.vehicleNo}</span>}</>}</div>}
+          {d.kind === "bill" ? <>{d.vendorBillNo && <span>Supplier bill no: {d.vendorBillNo}</span>}{d.vendorBillDate && <span>Supplier bill date: {fmtDay(d.vendorBillDate, true)}</span>}</> : <>{place && <span>Place of supply: {place}</span>}{(d.transporterName || d.lrNo) && <span>Transport: {d.transporterName ?? ""}{d.lrNo ? `${d.transporterName ? ", " : ""}LR ${d.lrNo}` : ""}</span>}{d.vehicleNo && <span>Vehicle: {d.vehicleNo}</span>}</>}</div>}
       </div>
       <div className="tw" tabIndex={0}>
         <table className="tb" style={{ minWidth: 520 }}>
@@ -288,17 +288,17 @@ function Inner({ kind }: { kind: DocKind }) {
       order = await sales.convert(s.team.id, d.id, {}, key.current);
       await sales.convert(s.team.id, order.id, { godownId }, crypto.randomUUID());
       key.current = crypto.randomUUID(); r.push(`/app/sales-orders/${order.id}`);
-    } catch (e) { if (order) { r.push(`/app/sales-orders/${order.id}?error=${encodeURIComponent(`The order is made, but the invoice could not be: ${e instanceof ApiError ? e.message : "could not reach the server"}`)}`); return; } setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again."); setBusy(false); }
+    } catch (e) { if (order) { r.push(`/app/sales-orders/${order.id}?error=${encodeURIComponent(`The order is made, but the bill could not be: ${e instanceof ApiError ? e.message : "could not reach the server"}`)}`); return; } setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again."); setBusy(false); }
   };
   const invoiceHere = async () => {
     setBusy(true); setError(undefined);
-    try { await sales.convert(s.team.id, d.id, { godownId }, key.current); key.current = crypto.randomUUID(); await load(); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second invoice."); } finally { setBusy(false); }
+    try { await sales.convert(s.team.id, d.id, { godownId }, key.current); key.current = crypto.randomUUID(); await load(); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second bill."); } finally { setBusy(false); }
   };
   const qty = d.lines.reduce((a, l) => a + l.qty, 0);
   const paid = d.outstanding <= 0 ? "Paid" : d.paid > 0 ? `Part paid, ${rs(d.outstanding)} left` : d.dueDate ? `Due ${fmtDay(d.dueDate)}` : "Due";
   const status: [string, string][] = d.kind === "invoice" || d.kind === "bill" ? [
     ["Payment", live ? paid : "Cancelled"], ...(d.kind === "invoice" ? [["e-Invoice", d.einv === "done" ? "IRN done" : d.einv === "pending" ? "IRN pending" : "Not needed"] as [string, string], ["e-Way bill", ewayText(ewayBy[d.number]) ?? (d.total > ewayLimit ? "Needed" : "Not needed")] as [string, string]] : []),
-    ["Stock", !live ? "Put back" : d.kind === "bill" ? `Raised by ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}${Object.values(d.credited).some((n) => n > 0) ? `, returned ${Object.values(d.credited).reduce((x, n) => x + n, 0)}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}` : ""}` : `Reduced by ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}`], ...((d.kind === "invoice" || d.kind === "bill") && Object.values(d.credited).some((n) => n > 0) ? [["Returned", `${Object.values(d.credited).reduce((a, n) => a + n, 0)}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}, ${d.kind === "bill" ? "debit note" : "credit note"} made`] as [string, string]] : [])] : d.kind === "order" ? [["Order", d.status === "cancelled" ? "Cancelled" : "Confirmed"], ["Delivery", d.status === "invoiced" || d.fulfil === "delivered" ? "Delivered" : d.fulfil === "ready" ? "Packed, ready to ship" : "To pack"], ["Invoice", linked ? `${linked.number}, ${rs(linked.total)}` : "Not made yet"], ["Payment", linked ? (linked.outstanding <= 0 ? "Paid" : linked.paid > 0 ? `Part paid, ${rs(linked.outstanding)} left` : `${rs(linked.outstanding)} to receive`) : "–"]] : d.kind === "credit_note" || d.kind === "debit_note" ? [["Status", live ? "Confirmed" : "Cancelled"], ["Against", d.against ? `${d.kind === "credit_note" ? "Invoice" : "Vendor bill"} ${d.against}` : "–"], ["Stock", !live ? "Put back as before" : d.kind === "debit_note" ? `Went back to the vendor: ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}` : `Came back: ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}`], ...(d.kind === "debit_note" && d.tax > 0 ? [["Input GST reversed", rs(d.tax)] as [string, string]] : [])] : [["Status", d.status === "cancelled" ? "Cancelled" : d.status === "converted" ? "Won" : d.validTill && d.validTill < new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10) ? "Expired" : "Open"]];
+    ["Stock", !live ? "Put back" : d.kind === "bill" ? `Raised by ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}${Object.values(d.credited).some((n) => n > 0) ? `, returned ${Object.values(d.credited).reduce((x, n) => x + n, 0)}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}` : ""}` : `Reduced by ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}`], ...((d.kind === "invoice" || d.kind === "bill") && Object.values(d.credited).some((n) => n > 0) ? [["Returned", `${Object.values(d.credited).reduce((a, n) => a + n, 0)}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}, ${d.kind === "bill" ? "purchase return" : "sale return"} made`] as [string, string]] : [])] : d.kind === "order" ? [["Order", d.status === "cancelled" ? "Cancelled" : "Confirmed"], ["Delivery", d.status === "invoiced" || d.fulfil === "delivered" ? "Delivered" : d.fulfil === "ready" ? "Packed, ready to ship" : "To pack"], ["Bill", linked ? `${linked.number}, ${rs(linked.total)}` : "Not made yet"], ["Payment", linked ? (linked.outstanding <= 0 ? "Paid" : linked.paid > 0 ? `Part paid, ${rs(linked.outstanding)} left` : `${rs(linked.outstanding)} to receive`) : "–"]] : d.kind === "credit_note" || d.kind === "debit_note" ? [["Status", live ? "Confirmed" : "Cancelled"], ["Against", d.against ? `${d.kind === "credit_note" ? "Bill" : "Purchase bill"} ${d.against}` : "–"], ["Stock", !live ? "Put back as before" : d.kind === "debit_note" ? `Went back to the supplier: ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}` : `Came back: ${qty}${unitOf(d.lines) ? ` ${unitOf(d.lines)}` : ""}`], ...(d.kind === "debit_note" && d.tax > 0 ? [["Input GST reversed", rs(d.tax)] as [string, string]] : [])] : [["Status", d.status === "cancelled" ? "Cancelled" : d.status === "converted" ? "Won" : d.validTill && d.validTill < new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10) ? "Expired" : "Open"]];
   const sub = d.status === "draft" ? `Saved on ${fmtDay(d.date, true)}` : `${live ? "Confirmed" : "Cancelled"} on ${fmtDay(d.date, true)}${d.kind === "invoice" && d.einv === "done" ? " · e-invoice created" : ""}`;
 
   return (
@@ -313,7 +313,7 @@ function Inner({ kind }: { kind: DocKind }) {
           { label: `Cancel ${one.toLowerCase()}`, danger: true, phone: true, onClick: () => setCancel(true), hidden: !(live && !(d.kind === "order" && invId) && s.can(bill || d.kind === "debit_note" ? "purchase" : "sales", "delete")) },
         ]} />
       {live && s.can("sales", "create") && ((d.kind === "quotation" && d.status === "draft") || (d.kind === "order" && d.status === "confirmed")) && <div className="dv-sticky">
-        {d.kind === "quotation" ? <Btn block busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and invoice</Btn> : <Btn block busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Invoice and deliver</Btn>}
+        {d.kind === "quotation" ? <Btn block busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and bill</Btn> : <Btn block busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Bill and deliver</Btn>}
       </div>}
       <div className="sl-form dv">
         <Paper d={d} co={co} br={br} />
@@ -323,20 +323,20 @@ function Inner({ kind }: { kind: DocKind }) {
           {(live || pair || error) && <Card title="Next steps">
             <div className="stack" style={{ gap: 10 }}>
               {d.kind === "invoice" && live && d.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(d)}>Receive payment</Btn>}
-              {d.kind === "bill" && live && d.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(d)}>Pay vendor</Btn>}
-              {noteKind && live && refundable > 0 && s.can("payments", "create") && <Btn onClick={() => setRefunding(true)}>{noteKind === "credit_note" ? "Refund the customer" : "Record refund from vendor"} {rs(refundable)}</Btn>}
+              {d.kind === "bill" && live && d.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(d)}>Pay supplier</Btn>}
+              {noteKind && live && refundable > 0 && s.can("payments", "create") && <Btn onClick={() => setRefunding(true)}>{noteKind === "credit_note" ? "Refund the customer" : "Record refund from supplier"} {rs(refundable)}</Btn>}
               {d.kind === "invoice" && live && <EwayAction canCreate={s.can("sales", "create")} row={ewayBy[d.number]} busy={ewayBusy} onCreate={() => void createEway(d.id)} />}
-              {d.kind === "invoice" && live && s.can("sales", "create") && <LinkBtn kind="secondary" href={`/app/credit-notes/new?invoice=${d.id}`}>Make credit note</LinkBtn>}
-              {d.kind === "bill" && live && s.can("purchase", "create") && <LinkBtn kind="secondary" href={`/app/debit-notes/new?bill=${d.id}`}>Make debit note</LinkBtn>}
-              {d.kind === "quotation" && d.status === "draft" && s.can("sales", "create") && <><Btn className="dv-hide-phone" busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and invoice</Btn></>}
+              {d.kind === "invoice" && live && s.can("sales", "create") && <LinkBtn kind="secondary" href={`/app/credit-notes/new?invoice=${d.id}`}>Make sale return</LinkBtn>}
+              {d.kind === "bill" && live && s.can("purchase", "create") && <LinkBtn kind="secondary" href={`/app/debit-notes/new?bill=${d.id}`}>Make purchase return</LinkBtn>}
+              {d.kind === "quotation" && d.status === "draft" && s.can("sales", "create") && <><Btn className="dv-hide-phone" busy={busy} disabled={!godownId} onClick={() => void orderAndInvoice()}>Convert to order and bill</Btn></>}
               {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && godowns.length > 1 && <Sel label="Goods leave from" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>}
-              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && <Btn className="dv-hide-phone" busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Invoice and deliver{d.chPercent ? " (GST invoice and CH bill)" : ""}</Btn>}
-              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "edit") && (d.fulfil === "ready" && !d.related.some((x) => x.kind === "invoice" && x.status !== "cancelled") ? <p className="hint" style={{ margin: 0 }}>Make the invoice before marking this order delivered.</p> : <Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.fulfil(s.team.id, d.id, d.fulfil === "delivered" ? "to_pack" : d.fulfil === "ready" ? "delivered" : "ready"))}>{d.fulfil === "delivered" ? "Undo delivered" : d.fulfil === "ready" ? "Mark delivered" : "Mark packed, ready to ship"}</Btn>)}
+              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "create") && <Btn className="dv-hide-phone" busy={busy} disabled={!godownId} onClick={() => void invoiceHere()}>Bill and deliver{d.chPercent && s.team.ch ? " (GST bill and CH bill)" : ""}</Btn>}
+              {d.kind === "order" && d.status === "confirmed" && s.can("sales", "edit") && (d.fulfil === "ready" && !d.related.some((x) => x.kind === "invoice" && x.status !== "cancelled") ? <p className="hint" style={{ margin: 0 }}>Make the bill before marking this order delivered.</p> : <Btn kind="secondary" busy={busy} onClick={() => void run(() => sales.fulfil(s.team.id, d.id, d.fulfil === "delivered" ? "to_pack" : d.fulfil === "ready" ? "delivered" : "ready"))}>{d.fulfil === "delivered" ? "Undo delivered" : d.fulfil === "ready" ? "Mark delivered" : "Mark packed, ready to ship"}</Btn>)}
               {d.kind === "order" && linked && <>
                 {linked.outstanding > 0 && s.can("payments", "create") && <Btn onClick={() => setPay(linked)}>Receive payment {rs(linked.outstanding)}</Btn>}
                 <EwayAction canCreate={s.can("sales", "create")} row={ewayBy[linked.number]} busy={ewayBusy} onCreate={() => void createEway(linked.id)} />
-                <LinkBtn kind="secondary" href={`/app/invoices/${linked.id}/print`}>Print invoice {linked.number}</LinkBtn>
-                <Link className="btn ghost" href={`/app/invoices/${linked.id}`}>Open invoice</Link>
+                <LinkBtn kind="secondary" href={`/app/invoices/${linked.id}/print`}>Print bill {linked.number}</LinkBtn>
+                <Link className="btn ghost" href={`/app/invoices/${linked.id}`}>Open bill</Link>
               </>}
               {live && !(d.kind === "order" && invId) && s.can(bill || d.kind === "debit_note" ? "purchase" : "sales", "delete") && <Btn kind="danger" className="dv-hide-phone" onClick={() => setCancel(true)}>Cancel {one.toLowerCase()}</Btn>}
               {pair && <>
@@ -349,23 +349,23 @@ function Inner({ kind }: { kind: DocKind }) {
           </Card>}
           <OrderDispatch d={d} godownId={godownId} onDone={() => void load()} />
           <Card title="Status"><div className="sl-rows">{status.map(([k, v]) => <div className="tr" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div></Card>
-          {(d.kind === "quotation" || d.kind === "order") && d.chPercent ? (() => { const sp = splitAmount(d.subtotal, d.chPercent), gstBill = r2(sp.gst + d.tax * (sp.gst / (d.subtotal || 1))); return (
+          {(d.kind === "quotation" || d.kind === "order") && d.chPercent && s.team.ch ? (() => { const sp = splitAmount(d.subtotal, d.chPercent), gstBill = r2(sp.gst + d.tax * (sp.gst / (d.subtotal || 1))); return (
             <Card title="Two bills" sub={`${100 - d.chPercent}% GST and ${d.chPercent}% CH`}><div className="sl-rows">
               <div className="tr"><span>GST bill (with tax)</span><strong data-testid="gst-bill">{rs2(gstBill)}</strong></div>
               <div className="tr"><span>CH bill (no tax)</span><strong data-testid="ch-bill">{rs2(sp.ch)}</strong></div>
-              <p className="hint" style={{ margin: 0 }}>Making the invoice creates the GST invoice and its CH bill together. Each can be paid on its own.</p></div></Card>); })() : null}
+              <p className="hint" style={{ margin: 0 }}>Making the bill creates the GST bill and its CH bill together. Each can be paid on its own.</p></div></Card>); })() : null}
           {d.payments.length > 0 && <Card title={bill ? "Payments made" : "Payments received"}><div className="sl-rows">{d.payments.map((x) => <div className="tr" key={x.id}><Link href={`/app/payments/${x.id}`}>{x.number} · {fmtDay(x.date)} · {x.mode === "upi" ? "UPI" : x.mode === "bank" ? "Bank transfer" : x.mode.charAt(0).toUpperCase() + x.mode.slice(1)}</Link><strong>{rs(x.amount)}</strong></div>)}</div></Card>}
           {d.kind === "invoice" && Object.values(d.credited).some((n) => n > 0) && (
             <Card title="Goods returned">
               <div className="sl-rows">
                 {d.lines.filter((l) => (d.credited[l.variantId] ?? 0) > 0).map((l) => <div className="tr" key={l.id}><span>{l.name}, {[l.colour, l.size].filter(Boolean).join(" ")}</span><strong>{d.credited[l.variantId]} of {l.qty} returned</strong></div>)}
-                {d.related.filter((x) => x.kind === "credit_note" && x.status !== "cancelled").map((x) => <div className="tr" key={x.id}><Link href={`/app/credit-notes/${x.id}`}>Credit note {x.number}</Link><span>{rs(x.total)}</span></div>)}
+                {d.related.filter((x) => x.kind === "credit_note" && x.status !== "cancelled").map((x) => <div className="tr" key={x.id}><Link href={`/app/credit-notes/${x.id}`}>Sale return {x.number}</Link><span>{rs(x.total)}</span></div>)}
               </div>
             </Card>)}
           <Attachments tid={s.team.id} kind="sales_doc" entityId={d.id} canEdit={s.can("sales", "edit")} />
           {s.can("settings", "view") && <History id={d.id} tid={s.team.id} />}
           <Card title="Who is on this document"><div className="sl-rows">
-            <div className="tr"><span>{d.kind === "bill" || d.kind === "debit_note" ? "Vendor" : "Customer"}</span><Link href={`/app/parties/${d.partyId}`}>{d.partyName}</Link></div>
+            <div className="tr"><span>{d.kind === "bill" || d.kind === "debit_note" ? "Supplier" : "Customer"}</span><Link href={`/app/parties/${d.partyId}`}>{d.partyName}</Link></div>
             {d.agentId && <div className="tr"><span>Agent</span><Link href={`/app/agents/${d.agentId}`}>{d.agentName ?? "Agent"}</Link></div>}
             {d.transporterName && <div className="tr"><span>Transporter</span><Link href="/app/transporters">{d.transporterName}{d.lrNo ? ` · LR ${d.lrNo}` : ""}</Link></div>}
             {!d.transporterName && d.lrNo && <div className="tr"><span>LR number</span><strong>{d.lrNo}</strong></div>}

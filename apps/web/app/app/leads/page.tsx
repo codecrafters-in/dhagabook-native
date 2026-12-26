@@ -1,4 +1,5 @@
 "use client";
+import { toArchive } from "../../lib/archive-words";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { LEAD_STAGES, whatsappLink, type LeadRow } from "@dhagabook/shared";
@@ -10,7 +11,7 @@ import { CheckAll, CheckRow, ConfirmDelete, Err, ExportPrint, FSel, Modal, RowMe
 
 type Tab = "open" | "won" | "lost" | "all";
 const TONE = { new: "blue", contacted: "yellow", quote: "purple", won: "green", lost: "grey" } as const;
-const LABEL = { new: "New", contacted: "Contacted", quote: "Quote sent", won: "Won", lost: "Lost" } as const;
+const LABEL = { new: "New", contacted: "Contacted", quote: "Estimate sent", won: "Won", lost: "Lost" } as const;
 
 /** Old address: enquiries now live on the Follow-ups page, under Enquiries. */
 export default function LeadsRedirect() {
@@ -54,7 +55,7 @@ export function EnquiriesPanel() {
           ))}
         </Tbl>
       )}
-      {del && <ConfirmDelete title={`Delete ${del.name}?`} text="The lead is removed. Follow-ups made for this lead stay, but are no longer linked to it." onClose={() => setDel(null)} onConfirm={async () => { await crm.deleteLead(s.team.id, del.id); setDel(null); await reload(); }} />}
+      {del && <ConfirmDelete title={`Delete ${del.name}?`} text={toArchive("Its follow-ups stay.")} onClose={() => setDel(null)} onConfirm={async () => { await crm.deleteLead(s.team.id, del.id); setDel(null); await reload(); }} />}
       {edit && <LeadForm row={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void reload(); }} />}
     </>
   );
@@ -72,7 +73,7 @@ function LeadForm({ row, onClose, onSaved }: { row?: LeadRow; onClose: () => voi
       <div className="fgrid">
         <Input label="Name" value={f.name} maxLength={120} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <Input label="Phone" type="tel" value={f.phone} maxLength={20} onChange={(e) => setF({ ...f, phone: e.target.value })} />
-        <Input label="Source" value={f.source} maxLength={60} placeholder="Walk-in, Instagram, Agent" onChange={(e) => setF({ ...f, source: e.target.value })} />
+        <Input label="Source" value={f.source} maxLength={60} placeholder="Cash sale, Instagram, Agent" onChange={(e) => setF({ ...f, source: e.target.value })} />
         <Input label="Interested in" value={f.interest} maxLength={120} onChange={(e) => setF({ ...f, interest: e.target.value })} />
         <Sel label="Stage" value={f.stage} onChange={(e) => setF({ ...f, stage: e.target.value as LeadRow["stage"] })}>{LEAD_STAGES.map((x) => <option key={x} value={x}>{LABEL[x]}</option>)}</Sel>
         <Input label="Owner" value={f.ownerName} maxLength={60} onChange={(e) => setF({ ...f, ownerName: e.target.value })} />

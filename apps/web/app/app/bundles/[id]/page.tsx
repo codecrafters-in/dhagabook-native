@@ -1,4 +1,5 @@
 "use client";
+import { toArchive } from "../../../lib/archive-words";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { type BundleInfo, type MasterItem, type ProductDetail } from "@dhagabook/shared";
@@ -38,16 +39,17 @@ function BundleView({ id }: { id: string }) {
   if (b === null) return <div className="card"><Empty>This bundle was not found.</Empty></div>;
   const piece = (i: BundleInfo["items"][number]) => prods[i.productId]?.variants.find((v) => v.sizeId === i.sizeId && (v.colourId ?? null) === (i.colourId ?? null) && !v.archived);
   const setStock = (vid: string, n: number) => setProds((x) => Object.fromEntries(Object.entries(x).map(([k, d]) => [k, { ...d, variants: d.variants.map((v) => (v.id === vid ? { ...v, stock: n } : v)) }])));
-  const can = b.items.every((i) => piece(i)) ? Math.max(0, Math.min(...b.items.map((i) => Math.floor((piece(i)?.stock ?? 0) / i.qty)))) : null;
+  const tracked = (i: BundleInfo["items"][number]) => prods[i.productId]?.trackStock !== false;
+  const can = b.items.every((i) => piece(i)) ? Math.max(0, Math.min(...b.items.map((i) => (tracked(i) ? Math.floor((piece(i)?.stock ?? 0) / i.qty) : Infinity)))) : null;
   const ready = b.onHand.reduce((a, o) => a + o.qty, 0), per = b.items.reduce((a, i) => a + i.qty, 0);
   return (
     <>
       <PageHead title={b.name} sub={contents(b)} crumbs={[{ href: "/app/bundles", label: "Sets and bundles" }, ...(b.setId ? [{ href: `/app/bundles/sets/${b.setId}`, label: "Set" }] : []), { label: b.name }]}
         primary={create && !b.archived ? { label: "Make bundles", icon: "layers", onClick: () => setMove("make") } : undefined}
-        more={[...(create && !b.archived ? [{ label: "Open bundles", icon: "box" as const, onClick: () => setMove("open"), keep: true }] : []), { label: "Print labels", icon: "barcode" as const, href: "/app/barcode-labels" }, ...(edit ? [{ label: b.archived ? "Restore bundle" : "Move to Drafts", onClick: () => { if (b.archived) void stock.archiveBundle(s.team.id, b.id, false).then(load, (e) => setError(fail(e))); else setGone(true); } }] : [])]} />
+        more={[...(create && !b.archived ? [{ label: "Open bundles", icon: "box" as const, onClick: () => setMove("open"), keep: true }] : []), { label: "Print labels", icon: "barcode" as const, href: "/app/barcode-labels" }, ...(edit ? [{ label: b.archived ? "Restore bundle" : "Delete bundle", onClick: () => { if (b.archived) void stock.archiveBundle(s.team.id, b.id, false).then(load, (e) => setError(fail(e))); else setGone(true); } }] : [])]} />
       {msg && <p className="ok" role="status">{msg}</p>}
       {error && <p className="err" role="alert">{error}</p>}
-      {b.archived && <p className="muted" role="status">This bundle is in Drafts. Restore it to use it again.</p>}
+      {b.archived && <p className="muted" role="status">This bundle is in the Archive. Restore it to use it again.</p>}
       <div className="kpis">
         <Kpi tone="green" label="Ready" value={String(ready)} note="bundles in stock" />
         <Kpi tone="purple" label="Can make" value={can === null ? "…" : String(can)} note="from the pieces in stock" />
@@ -60,7 +62,7 @@ function BundleView({ id }: { id: string }) {
           <Tbl min={440} head={[{ label: "Piece" }, { label: "Qty", right: true }, { label: "In stock", right: true }, { label: "Price", right: true }]}>
             {b.items.map((i, k) => { const v = piece(i); return (
               <tr key={k}><td className="b">{i.piece}<small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>{[i.colour, i.size].filter(Boolean).join(" · ")}</small></td><td className="r">{i.qty}</td>
-                <td className="r">{v ? <StockPill variantId={v.id} label={`${i.piece} ${i.colour} ${i.size}`} stock={v.stock} onChange={(n) => setStock(v.id, n)} /> : "…"}{v && v.stock < i.qty && <small className="err" style={{ display: "block" }}>short by {i.qty - v.stock}</small>}</td>
+                <td className="r">{v && !tracked(i) ? "Not counted" : v ? <StockPill variantId={v.id} label={`${i.piece} ${i.colour} ${i.size}`} stock={v.stock} onChange={(n) => setStock(v.id, n)} /> : "…"}{v && tracked(i) && v.stock < i.qty && <small className="err" style={{ display: "block" }}>short by {i.qty - v.stock}</small>}</td>
                 <td className="r">₹{(i.price * i.qty).toLocaleString("en-IN")}</td></tr>); })}
             {(b.extra ?? []).map((x, k) => <tr key={`x${k}`}><td className="b">{x.name}<small style={{ display: "block", color: "var(--mut)", fontWeight: 400 }}>Custom piece, no stock</small></td><td className="r">{x.qty}</td><td className="r">–</td><td className="r">₹{(x.price * x.qty).toLocaleString("en-IN")}</td></tr>)}
           </Tbl>
@@ -71,8 +73,8 @@ function BundleView({ id }: { id: string }) {
         </Card>
       </div>
       {move && <Move b={b} kind={move} godowns={godowns} onClose={() => setMove(null)} onDone={(m) => { setMove(null); setMsg(m); setProds({}); load(); }} />}
-      {gone && <Modal title="Move this bundle to Drafts?" onClose={() => setGone(false)} footer={<><Btn kind="secondary" onClick={() => setGone(false)}>Keep it</Btn><Btn kind="danger" onClick={() => void stock.archiveBundle(s.team.id, b.id, true).then(() => r.replace("/app/bundles"), (e) => { setError(fail(e)); setGone(false); })}>Move to Drafts</Btn></>}>
-        <p style={{ margin: 0 }}>{b.name} moves to Drafts. You can restore it from the Drafts tab. Stock stays as it is.</p>
+      {gone && <Modal title={`Delete ${b.name}?`} onClose={() => setGone(false)} footer={<><Btn kind="secondary" onClick={() => setGone(false)}>Keep it</Btn><Btn kind="danger" onClick={() => void stock.archiveBundle(s.team.id, b.id, true).then(() => r.replace("/app/bundles"), (e) => { setError(fail(e)); setGone(false); })}>Delete</Btn></>}>
+        <p style={{ margin: 0 }}>{toArchive("Stock stays as it is.")}</p>
       </Modal>}
     </>
   );

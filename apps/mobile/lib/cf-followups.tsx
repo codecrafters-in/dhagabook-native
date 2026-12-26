@@ -1,6 +1,8 @@
+import { useAccess } from "./access";
 import { useEffect, useMemo, useState } from "react";
 import { Linking, View } from "react-native";
 import { whatsappLink, type AgeingRow, type FollowupRow, type LeadRow, LEAD_STAGES, type PartyListItem } from "@dhagabook/shared";
+import { toArchive } from "./archive-words";
 import { api } from "./client";
 import { useLoad } from "./hooks";
 import { friendlyError } from "./errors";
@@ -17,9 +19,9 @@ const when = (iso: string): string => { const d = new Date(iso); const hm = `${S
 
 /** Collections: customers with overdue bills, a reminder level by how late, last contact and promised date. Same data as web. */
 export function Collections({ followups, reload }: { followups: FollowupRow[]; reload: () => void }) {
-  const today = todayIso();
+  const today = todayIso(), { ch } = useAccess();
   const dues = useLoad(async () => {
-    const [g, c] = await Promise.all([api.get<AgeingRow[]>("/reports/ageing", { type: "receivable", book: "gst", asOf: today }), api.get<AgeingRow[]>("/reports/ageing", { type: "receivable", book: "ch", asOf: today }).catch(() => [] as AgeingRow[])]);
+    const [g, c] = await Promise.all([api.get<AgeingRow[]>("/reports/ageing", { type: "receivable", book: "gst", asOf: today }), ch ? api.get<AgeingRow[]>("/reports/ageing", { type: "receivable", book: "ch", asOf: today }).catch(() => [] as AgeingRow[]) : []]);
     const rows = mergeAgeing([...g, ...c]).filter((r) => overdueOf(r) > 0 && !r.archived);
     const phones: Record<string, string> = {};
     let cursor: string | undefined;
@@ -32,7 +34,7 @@ export function Collections({ followups, reload }: { followups: FollowupRow[]; r
     }
     const wa = await api.get<{ connected?: boolean }>("/whatsapp/status").then((x) => !!x.connected, () => false);
     return { rows, phones, wa };
-  });
+  }, [ch]);
   const [q, setQ] = useState(""), [call, setCall] = useState<{ partyId: string; name: string; over: number } | null>(null), [msg, setMsg] = useState(""), [sure, setSure] = useState<{ partyId: string; name: string; over: number } | null>(null);
   const log = async (r: { partyId: string; name: string; over: number }, kind: "call" | "reminder", about: string, promise?: string) => {
     const made = await api.post<{ id?: string }>("/followups", { partyName: r.name, partyId: r.partyId, dueAt: new Date().toISOString(), about, kind, ownerName: "" });
@@ -135,13 +137,13 @@ export function Tasks({ followups, reload }: { followups: FollowupRow[]; reload:
           ))}
         </Card>
       )}
-      <ConfirmSheet visible={!!del} title="Delete this follow-up?" message={del ? `${del.partyName}: ${del.about || "follow-up"}. It is removed from the list.` : undefined} confirmLabel="Delete"
+      <ConfirmSheet visible={!!del} title="Delete this follow-up?" message={del ? `${del.partyName}: ${del.about || "follow-up"}. ${toArchive()}` : undefined} confirmLabel="Delete"
         onConfirm={async () => { if (del) { await api.del(`/followups/${del.id}`); reload(); } }} onClose={() => setDel(null)} />
     </>
   );
 }
 
-const STAGE_LABEL = { new: "New", contacted: "Contacted", quote: "Quote sent", won: "Won", lost: "Lost" } as const;
+const STAGE_LABEL = { new: "New", contacted: "Contacted", quote: "Estimate sent", won: "Won", lost: "Lost" } as const;
 const STAGE_TONE = { new: "muted", contacted: "warn", quote: "muted", won: "good", lost: "muted" } as const;
 
 /** Enquiries (leads): list with stage chips, call, WhatsApp, add and edit. */
@@ -191,14 +193,14 @@ function LeadSheet({ row, onClose, onSaved }: { row: LeadRow | "new" | null; onC
       <Field label="Phone" value={f.phone} onChangeText={set("phone")} keyboardType="phone-pad" maxLength={20} />
       <Txt size={13} weight="600" tone={t.muted}>Stage</Txt>
       <Chips value={f.stage} onChange={(v) => setF({ ...f, stage: v })} items={LEAD_STAGES.map((x) => ({ value: x, label: STAGE_LABEL[x] }))} />
-      <Field label="Source" value={f.source} onChangeText={set("source")} placeholder="Walk-in, Instagram, Agent" maxLength={60} />
+      <Field label="Source" value={f.source} onChangeText={set("source")} placeholder="Cash sale, Instagram, Agent" maxLength={60} />
       <Field label="Interested in" value={f.interest} onChangeText={set("interest")} maxLength={120} />
       <Field label="Owner" value={f.ownerName} onChangeText={set("ownerName")} maxLength={60} />
       <Field label="Note" value={f.note} onChangeText={set("note")} maxLength={300} />
       {error ? <Note bad>{error}</Note> : null}
       <Button label="Save" onPress={() => void save()} busy={busy} />
       {cur ? <Button kind="danger" label="Delete enquiry" onPress={() => setDel(true)} /> : null}
-      <ConfirmSheet visible={del} title={`Delete ${cur?.name ?? ""}?`} message="The enquiry is removed. Follow-ups made for it stay, but are no longer linked." confirmLabel="Delete" onConfirm={async () => { if (cur) { await api.del(`/leads/${cur.id}`); onSaved(); onClose(); } }} onClose={() => setDel(false)} />
+      <ConfirmSheet visible={del} title={`Delete ${cur?.name ?? ""}?`} message={toArchive("Its follow-ups stay.")} confirmLabel="Delete" onConfirm={async () => { if (cur) { await api.del(`/leads/${cur.id}`); onSaved(); onClose(); } }} onClose={() => setDel(false)} />
     </SheetFrame>
   );
 }

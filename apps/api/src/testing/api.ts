@@ -44,7 +44,7 @@ export class TestApi {
     if (on.status >= 300) throw new Error(`switch CH on failed: ${on.status} ${JSON.stringify(on.body)}`);
     // New companies also start with a "Cash" account; the harness takes it out so each scenario makes the accounts it needs.
     const accounts = `/teams/${t.body.team.id}/accounts`;
-    for (const x of (await this.call<{ id: string }[]>("GET", accounts, { token: t.body.accessToken })).body) await this.call("DELETE", `${accounts}/${x.id}`, { token: t.body.accessToken });
+    for (const x of (await this.call<{ id: string }[]>("GET", accounts, { token: t.body.accessToken })).body) { await this.call("DELETE", `${accounts}/${x.id}`, { token: t.body.accessToken }); await this.call("DELETE", `/teams/${t.body.team.id}/archive/account/${x.id}`, { token: t.body.accessToken }); }
     const userId = (await this.call("GET", "/auth/me", { token: u.token })).body.userId as string;
     return { ...u, userId, teamId: t.body.team.id, token: t.body.accessToken, tokens: t.body as TokenPair };
   }

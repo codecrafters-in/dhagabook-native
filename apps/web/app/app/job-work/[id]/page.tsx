@@ -1,4 +1,5 @@
 "use client";
+import { toArchive } from "../../../lib/archive-words";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { fmtQty } from "@dhagabook/shared";
@@ -63,7 +64,7 @@ export default function JobWorkPage() {
       )}
       {recv && r && <ReceiveForm row={r} onClose={() => setRecv(false)} onSaved={() => { setRecv(false); void reload(); }} />}
       {edit && r && <JobForm row={r} history={all} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); void reload(); }} />}
-      {drop && r && <ReasonDialog title={`${drop === "cancel" ? "Cancel" : "Delete"} ${r.number}`} action={drop === "cancel" ? "Cancel job work" : "Delete"} text={`${drop === "cancel" ? "The job work stays in the list as Cancelled." : "The job work is removed from the list."}${r.issuedQty > 0 ? " The material sent goes back into stock." : ""}`} onClose={() => setDrop(null)}
+      {drop && r && <ReasonDialog title={`${drop === "cancel" ? "Cancel" : "Delete"} ${r.number}`} action={drop === "cancel" ? "Cancel job work" : "Delete"} text={`${drop === "cancel" ? "The job work stays in the list as Cancelled." : toArchive()}${r.issuedQty > 0 ? " The material sent goes back into stock." : ""}`} onClose={() => setDrop(null)}
         onConfirm={async (reason) => { await (drop === "cancel" ? production.cancelJobWork(s.team.id, r.id, reason) : production.deleteJobWork(s.team.id, r.id, reason)); setDrop(null); if (drop === "delete") window.location.href = "/app/job-work"; else void reload(); }} />}
     </>
   );

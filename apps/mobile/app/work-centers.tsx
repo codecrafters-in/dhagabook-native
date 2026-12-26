@@ -2,12 +2,13 @@ import { useState } from "react";
 import { View } from "react-native";
 import type { EmployeeRow, WorkCenterRow } from "@dhagabook/shared";
 import { useAccess } from "../lib/access";
+import { toArchive } from "../lib/archive-words";
 import { api } from "../lib/client";
 import { friendlyError } from "../lib/errors";
 import { useLoad } from "../lib/hooks";
-import { ActionSheet } from "../lib/sheets";
+import { ActionSheet, ConfirmSheet } from "../lib/sheets";
 import { Avatar } from "../lib/steps";
-import { Async, Badge, Button, Card, Field, Note, Row, Screen, Txt, t } from "../lib/ui";
+import { Async, Button, Card, Field, Note, Row, Screen, Txt, t } from "../lib/ui";
 import { SheetFrame } from "../lib/ui-forms";
 
 const SUGGEST = ["Cutting", "Stitching", "Dyeing", "Printing", "Embroidery", "Washing", "Finishing and packing"];
@@ -15,8 +16,8 @@ const digits = (v: string) => v.replace(/\D/g, ""), PIN = /^\d{4,6}$/;
 
 /** The sections of your own place, and who works in each. */
 export default function WorkCenters() {
-  const load = useLoad(() => api.get<WorkCenterRow[]>("/work-centers")), a = useAccess(), edit = a.can("production", "edit"), add = a.can("production", "create");
-  const [pick, setPick] = useState<WorkCenterRow | null>(null), [form, setForm] = useState<WorkCenterRow | "new" | null>(null), [people, setPeople] = useState<WorkCenterRow | null>(null), [err, setErr] = useState("");
+  const load = useLoad(() => api.get<WorkCenterRow[]>("/work-centers").then((l) => l.filter((x) => !x.archived))), a = useAccess(), edit = a.can("production", "edit"), add = a.can("production", "create");
+  const [pick, setPick] = useState<WorkCenterRow | null>(null), [form, setForm] = useState<WorkCenterRow | "new" | null>(null), [people, setPeople] = useState<WorkCenterRow | null>(null), [err, setErr] = useState(""), [gone, setGone] = useState<WorkCenterRow | null>(null);
   const run = async (fn: () => Promise<unknown>) => { setErr(""); try { await fn(); load.reload(); } catch (x) { setErr(friendlyError(x)); } };
   return (
     <Screen title="Work centers" refresh={load}>
@@ -26,12 +27,13 @@ export default function WorkCenters() {
         <>
           {rows.length === 0 ? (add ? <Card title="Start with your sections">{SUGGEST.map((n) => <Button key={n} kind="ghost" label={`Add ${n}`} onPress={() => void run(() => api.post("/work-centers", { name: n }))} />)}</Card> : <Note>No section yet.</Note>) : rows.map((r, i) => {
             const no = r.staff.filter((p) => !p.hasPin);
-            return <Row key={r.id} first={i === 0} title={r.name} sub={`${r.staff.length ? r.staff.map((p) => p.name).join(", ") : "Nobody yet"}${no.length ? `\nNo PIN: ${no.map((p) => p.name).join(", ")}` : ""}${r.note ? `\n${r.note}` : ""}`} right={r.archived ? <Badge label="Not used" tone="muted" /> : undefined} onPress={() => setPick(r)} />;
+            return <Row key={r.id} first={i === 0} title={r.name} sub={`${r.staff.length ? r.staff.map((p) => p.name).join(", ") : "Nobody yet"}${no.length ? `\nNo PIN: ${no.map((p) => p.name).join(", ")}` : ""}${r.note ? `\n${r.note}` : ""}`} onPress={() => setPick(r)} />;
           })}
           {add ? <Button label="New work center" onPress={() => setForm("new")} /> : null}
         </>
       )}</Async>
-      <ActionSheet visible={!!pick} title={pick?.name} onClose={() => setPick(null)} actions={pick ? [...(a.can("hr", "edit") ? [{ label: "People and PINs", onPress: () => setPeople(pick) }] : []), ...(edit ? [{ label: "Rename", onPress: () => setForm(pick) }, { label: pick.archived ? "Use again" : "Stop using", onPress: () => void run(() => api.patch(`/work-centers/${pick.id}`, { archived: !pick.archived })) }] : [])] : []} />
+      <ActionSheet visible={!!pick} title={pick?.name} onClose={() => setPick(null)} actions={pick ? [...(a.can("hr", "edit") ? [{ label: "People and PINs", onPress: () => setPeople(pick) }] : []), ...(edit ? [{ label: "Rename", onPress: () => setForm(pick) }, { label: "Delete", danger: true, onPress: () => setGone(pick) }] : [])] : []} />
+      <ConfirmSheet visible={!!gone} onClose={() => setGone(null)} title={`Delete ${gone?.name ?? ""}?`} message={toArchive()} confirmLabel="Delete" onConfirm={async () => { await api.patch(`/work-centers/${gone!.id}`, { archived: true }); load.reload(); }} />
       {form ? <Center row={form === "new" ? undefined : form} onClose={() => setForm(null)} onSaved={() => { setForm(null); load.reload(); }} /> : null}
       {people ? <People center={people} onClose={() => { setPeople(null); load.reload(); }} /> : null}
     </Screen>

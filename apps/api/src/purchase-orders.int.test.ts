@@ -27,7 +27,7 @@ beforeAll(async () => {
 afterAll(async () => { await api.app.close(); });
 
 describe("purchase orders", () => {
-  it("creates a numbered order with totals, needs a vendor, and lists with filters", async () => {
+  it("creates a numbered order with totals, needs a supplier, and lists with filters", async () => {
     const r = await order();
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ status: "sent", subtotal: 1200, tax: 50, total: 1250, qty: 14, receivedQty: 0, partyName: "Navkar Mills" });
@@ -122,7 +122,7 @@ describe("purchase orders", () => {
     expect(c.status).toBeLessThan(300);
     expect(await stockOf(vS)).toBe(before);
   });
-  it("the Vendor bills form against a part-received order bills received plus rest, stocking only the rest", async () => {
+  it("the Purchase bills form against a part-received order bills received plus rest, stocking only the rest", async () => {
     const p = (await order()).body;
     await post(`/purchase/orders/${p.id}/receive`, { godownId: godown, lines: [{ variantId: vS, qty: 6 }] });
     const before = await stockOf(vS);
@@ -136,7 +136,7 @@ describe("purchase orders", () => {
     // the bill leads back to its order, also when it was made in the vendor bill form
     expect((await get<SalesDoc>(`/purchase/docs/${r.body.id}`)).body.purchaseOrders).toEqual([{ id: p.id, number: p.number, status: "received" }]);
   });
-  it("a draft of a vendor bill remembers its order and bills it when confirmed", async () => {
+  it("a draft of a purchase bill remembers its order and bills it when confirmed", async () => {
     const p = (await order()).body;
     const d = await post<{ id: string; purchaseOrderId: string }>("/purchase/drafts", { partyId: vendor, godownId: godown, vendorBillNo: "V-D", purchaseOrderId: p.id, lines: [{ variantId: vS, qty: 10, rate: 100, taxPct: 5 }] });
     expect(d.body.purchaseOrderId).toBe(p.id);
@@ -144,7 +144,7 @@ describe("purchase orders", () => {
     expect(b.status).toBe(201);
     expect((await get<SalesDoc>(`/purchase/docs/${b.body.id}`)).body.purchaseOrders).toMatchObject([{ id: p.id }]);
   });
-  it("converts to a vendor bill for what has not arrived, taking that stock in once", async () => {
+  it("converts to a purchase bill for what has not arrived, taking that stock in once", async () => {
     const p = (await order()).body;
     await post(`/purchase/orders/${p.id}/receive`, { godownId: godown, lines: [{ variantId: vS, qty: 4 }] });
     const before = await stockOf(vS);

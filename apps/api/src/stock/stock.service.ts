@@ -15,6 +15,9 @@ function dec<T extends z.ZodType>(s: string, schema: T): z.output<T> {
   try { return schema.parse(JSON.parse(Buffer.from(s, "base64url").toString())); } catch { throw new BadRequestException("Bad cursor"); }
 }
 
+/** Products whose stock is shown and valued: in use (not in the Archive) and counted. */
+export const COUNTED = "NOT p.archived AND p.track_stock";
+
 @Injectable()
 export class StockService {
   constructor(private readonly db: Db, private readonly audit: AuditService, @Inject(CONFIG) private readonly cfg: AppConfig) {}
@@ -66,6 +69,15 @@ export class StockService {
     return new Map(rows.map((r) => [r.id, r.label]));
   }
 
+  /** Products sold without counting stock: nothing of theirs is counted, moved or ever short. */
+  private async uncounted(ids: string[]): Promise<Set<string>> {
+    return new Set((await this.db.q<{ id: string }>("SELECT v.id FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ANY($1::uuid[]) AND NOT p.track_stock", [ids])).map((r) => r.id));
+  }
+  private async mustCount(ids: string[]) {
+    const [id] = await this.uncounted(ids);
+    if (id) throw new BadRequestException(`Stock is not counted for ${(await this.labels([id])).get(id)}. Turn on "Track stock" in the product first.`);
+  }
+
   /** Same variant twice in a document is merged; lines are applied in id order so two documents cannot deadlock each other. */
   private merge<T extends { variantId: string }>(lines: T[], add: (a: T, b: T) => T): T[] {
     const m = new Map<string, T>();
@@ -78,6 +90,7 @@ export class StockService {
     const neg = await this.allowNegative();
     const lines = this.merge(b.lines, (x, y) => ({ ...x, qty: roundQty(x.qty + y.qty) })).filter((l) => l.qty !== 0);
     if (!lines.length) throw new BadRequestException("Nothing to adjust");
+    await this.mustCount(lines.map((l) => l.variantId));
     const doc = await this.newDoc("adjust", userId, null, b.godownId, b.note, b.reason ?? "");
     const lab = await this.labels(lines.map((l) => l.variantId));
     for (const l of lines) await this.move(doc, { variantId: l.variantId }, b.godownId, l.qty, neg, null, lab.get(l.variantId));
@@ -88,6 +101,7 @@ export class StockService {
     await this.godown(b.fromGodownId); await this.godown(b.toGodownId);
     const neg = await this.allowNegative();
     const lines = this.merge(b.lines, (x, y) => ({ ...x, qty: roundQty(x.qty + y.qty) }));
+    await this.mustCount(lines.map((l) => l.variantId));
     const doc = await this.newDoc("transfer", userId, b.fromGodownId, b.toGodownId, b.note);
     const lab = await this.labels(lines.map((l) => l.variantId));
     // Rows are locked in one global order (godown, then variant) so two opposite transfers cannot wait on each other.
@@ -112,18 +126,20 @@ export class StockService {
     return this.doc(doc);
   }
 
-  /** Used by sales and purchase: pieces out (sale, purchase_return) or in (return, purchase), as one stock document. Same locking order as everything else. */
-  async postSale(kind: "sale" | "return" | "purchase" | "purchase_return", userId: string, godownId: string, lines: { variantId: string; qty: number }[], note: string): Promise<string | null> {
+  /** Used by sales and purchase: pieces out (sale, purchase_return) or in (return, purchase), as one stock document. Same locking order as everything else.
+   *  `undo`: these goods were moved by an earlier document and go back, also when the product is no longer counted. */
+  async postSale(kind: "sale" | "return" | "purchase" | "purchase_return", userId: string, godownId: string, lines: { variantId: string; qty: number }[], note: string, undo = false): Promise<string | null> {
     await this.godown(godownId);
     const neg = await this.allowNegative();
     const out = kind === "sale" || kind === "purchase_return";
     // Service and charge items (freight, packing) have no stock: they are billed but never moved.
     const services = new Set((await this.db.q<{ id: string }>("SELECT v.id FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ANY($1::uuid[]) AND p.is_service", [lines.map((l) => l.variantId)])).map((r) => r.id));
-    const merged = this.merge(lines.filter((l) => !services.has(l.variantId)), (a, b) => ({ ...a, qty: roundQty(a.qty + b.qty) }));
+    const free = await this.uncounted(lines.map((l) => l.variantId));
+    const merged = this.merge(lines.filter((l) => !services.has(l.variantId) && (undo || !free.has(l.variantId))), (a, b) => ({ ...a, qty: roundQty(a.qty + b.qty) }));
     if (!merged.length) return null; // a bill of services only has no stock document
     const doc = await this.newDoc(kind, userId, out ? godownId : null, out ? null : godownId, note);
     const lab = await this.labels(merged.map((l) => l.variantId));
-    for (const l of merged) await this.move(doc, { variantId: l.variantId }, godownId, out ? -l.qty : l.qty, !out || neg, null, lab.get(l.variantId));
+    for (const l of merged) await this.move(doc, { variantId: l.variantId }, godownId, out ? -l.qty : l.qty, !out || neg || free.has(l.variantId), null, lab.get(l.variantId));
     return doc;
   }
 
@@ -133,9 +149,9 @@ export class StockService {
     const neg = await this.allowNegative();
     const merged = this.merge(lines, (a, b) => ({ ...a, qty: roundQty(a.qty + b.qty) })).filter((l) => l.qty !== 0);
     if (!merged.length) throw new BadRequestException("No stock to move");
-    const doc = await this.newDoc(kind, userId, null, godownId, note);
+    const doc = await this.newDoc(kind, userId, null, godownId, note), free = await this.uncounted(merged.map((l) => l.variantId));
     const lab = await this.labels(merged.map((l) => l.variantId));
-    for (const l of merged) await this.move(doc, { variantId: l.variantId }, godownId, l.qty, l.qty > 0 || neg, null, lab.get(l.variantId));
+    for (const l of merged) await this.move(doc, { variantId: l.variantId }, godownId, l.qty, l.qty > 0 || neg || free.has(l.variantId), null, lab.get(l.variantId));
     return doc;
   }
   /** Undo a document with a new one of the opposite moves (the ledger itself is never edited). Refused when the goods are no longer there. */
@@ -145,8 +161,8 @@ export class StockService {
     const moves = await this.db.q<{ variant_id: string; godown_id: string; qty: number }>("SELECT variant_id, godown_id, qty::float8 AS qty FROM stock_moves WHERE doc_id = $1 AND variant_id IS NOT NULL", [docId]);
     const neg = await this.allowNegative();
     const doc = await this.newDoc(d.kind, userId, null, moves[0]?.godown_id ?? null, note);
-    const lab = await this.labels(moves.map((m) => m.variant_id));
-    for (const m of [...moves].sort((a, b) => a.godown_id.localeCompare(b.godown_id) || a.variant_id.localeCompare(b.variant_id))) await this.move(doc, { variantId: m.variant_id }, m.godown_id, -m.qty, -m.qty > 0 || neg, null, lab.get(m.variant_id));
+    const lab = await this.labels(moves.map((m) => m.variant_id)), free = await this.uncounted(moves.map((m) => m.variant_id));
+    for (const m of [...moves].sort((a, b) => a.godown_id.localeCompare(b.godown_id) || a.variant_id.localeCompare(b.variant_id))) await this.move(doc, { variantId: m.variant_id }, m.godown_id, -m.qty, -m.qty > 0 || neg || free.has(m.variant_id), null, lab.get(m.variant_id));
     return doc;
   }
 
@@ -174,7 +190,7 @@ export class StockService {
   }
 
   async levels(f: { godownId?: string; q?: string; cursor?: string; limit: number }): Promise<StockLevelPage> {
-    const where = ["TRUE"]; const args: unknown[] = [];
+    const where = [COUNTED]; const args: unknown[] = [];
     const arg = (v: unknown) => { args.push(v); return `$${args.length}`; };
     if (f.godownId) where.push(`l.godown_id = ${arg(f.godownId)}`);
     if (f.q) { const n = arg(like(f.q)); where.push(`(v.sku ILIKE ${n} OR p.name ILIKE ${n} OR p.design_no ILIKE ${n})`); }
@@ -191,7 +207,7 @@ export class StockService {
     return this.db.q<StockSummaryRow>(
       `SELECT g.id AS "godownId", g.name AS godown, coalesce(sum(l.qty), 0)::float8 AS pieces, count(l.variant_id) FILTER (WHERE l.qty <> 0)::int AS variants,
               coalesce((SELECT sum(bl.qty) FROM bundle_levels bl WHERE bl.godown_id = g.id), 0)::float8 AS bundles
-       FROM godowns g LEFT JOIN stock_levels l ON l.godown_id = g.id WHERE NOT g.archived GROUP BY g.id, g.name, g.sort ORDER BY g.sort, g.name`);
+       FROM godowns g LEFT JOIN (SELECT l.* FROM stock_levels l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id WHERE ${COUNTED}) l ON l.godown_id = g.id WHERE NOT g.archived GROUP BY g.id, g.name, g.sort ORDER BY g.sort, g.name`);
   }
 
   async ledger(variantId: string): Promise<StockMoveRow[]> {
@@ -242,7 +258,7 @@ export class StockService {
     LEFT JOIN LATERAL (SELECT sum(l.qty) AS qty FROM stock_levels l WHERE l.variant_id = v.id AND ($1::uuid IS NULL OR l.godown_id = $1)) q ON true
     LEFT JOIN LATERAL (SELECT sum(sl.qty) AS promised FROM sales_lines sl JOIN sales_docs d ON d.id = sl.doc_id WHERE sl.variant_id = v.id AND d.kind = 'order' AND d.status = 'confirmed' AND ($1::uuid IS NULL OR d.godown_id IS NULL OR d.godown_id = $1)) pr ON true
     LEFT JOIN LATERAL (SELECT min(m.created_at) AS first_move FROM stock_moves m WHERE m.variant_id = v.id) fm ON true
-    WHERE NOT v.archived AND (q.qty IS NOT NULL OR a.below IS NOT NULL OR p.alert_below > 0)`;
+    WHERE NOT v.archived AND ${COUNTED} AND (q.qty IS NOT NULL OR a.below IS NOT NULL OR p.alert_below > 0)`;
 
   async overview(f: { godownId?: string; q?: string; categoryId?: string; below?: boolean; slow?: boolean; offset: number; limit: number }): Promise<StockOverview> {
     const g = f.godownId ?? null;
@@ -288,7 +304,7 @@ export class StockService {
       `SELECT v.id AS "variantId", v.sku, p.name || coalesce(', ' || c.name, '') || ' ' || s.name AS label,
               coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = v.id AND ($2::uuid IS NULL OR l.godown_id = $2)), 0)::float8 AS qty, coalesce(${UNIT_SQL}, '') AS unit
        FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN units u ON u.id = p.unit_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id
-       WHERE NOT v.archived AND ($4::uuid IS NULL OR v.id = $4) AND ($1 = '' OR v.sku ILIKE $3 OR p.name ILIKE $3 OR p.design_no ILIKE $3 OR v.ean13 = $1) ORDER BY p.name, c.name NULLS LAST, s.sort LIMIT 100`, [q.trim(), godownId ?? null, like(q.trim()), variantId ?? null]);
+       WHERE NOT v.archived AND ${COUNTED} AND ($4::uuid IS NULL OR v.id = $4) AND ($1 = '' OR v.sku ILIKE $3 OR p.name ILIKE $3 OR p.design_no ILIKE $3 OR v.ean13 = $1) ORDER BY p.name, c.name NULLS LAST, s.sort LIMIT 100`, [q.trim(), godownId ?? null, like(q.trim()), variantId ?? null]);
   }
 
   // ---- transfers ----
@@ -534,7 +550,7 @@ export class StockService {
          coalesce((SELECT json_agg(json_build_object('productId', coalesce(i.product_id, b.product_id), 'piece', pp.name, 'price', pp.mrp::float, 'sizeId', i.size_id, 'size', s.name, 'colourId', coalesce(i.colour_id, b.colour_id), 'colour', coalesce(ic.name, ''), 'qty', i.qty) ORDER BY s.sort, ic.name) FROM bundle_items i JOIN sizes s ON s.id = i.size_id JOIN products pp ON pp.id = coalesce(i.product_id, b.product_id) LEFT JOIN colours ic ON ic.id = coalesce(i.colour_id, b.colour_id) WHERE i.bundle_id = b.id), '[]') AS items,
          coalesce((SELECT json_agg(json_build_object('godownId', bl.godown_id, 'qty', bl.qty)) FROM bundle_levels bl WHERE bl.bundle_id = b.id AND bl.qty <> 0), '[]') AS "onHand",
          bi.id AS "imageId", bi.lqip
-       FROM bundles b JOIN products p ON p.id = b.product_id LEFT JOIN bundle_images bi ON bi.team_id = b.team_id AND bi.bundle_id = b.id ORDER BY b.name`);
+       FROM bundles b JOIN products p ON p.id = b.product_id LEFT JOIN bundle_images bi ON bi.team_id = b.team_id AND bi.bundle_id = b.id WHERE b.purged_at IS NULL ORDER BY b.name`);
     return rows.map(({ imageId, ...r }) => ({ ...r, imageUrl: imageId ? this.url(imageId, "large") : null, thumbUrl: imageId ? this.url(imageId, "thumb") : null }));
   }
 
@@ -557,7 +573,7 @@ export class StockService {
          coalesce((SELECT json_agg(json_build_object('id', z.id, 'name', z.name) ORDER BY z.sort) FROM sizes z WHERE z.id = ANY(s.size_ids)), '[]') AS sizes,
          coalesce((SELECT json_agg(json_build_object('id', o.id, 'colourId', o.colour_id, 'colour', coalesce(oc.name, ''), 'sizeId', o.size_id, 'size', oz.name, 'pieceProductId', o.piece_product_id, 'piece', op.name, 'useProductId', o.use_product_id, 'use', ou.name) ORDER BY oz.sort, oc.name) FROM bundle_set_overrides o JOIN sizes oz ON oz.id = o.size_id LEFT JOIN colours oc ON oc.id = o.colour_id JOIN products op ON op.id = o.piece_product_id JOIN products ou ON ou.id = o.use_product_id WHERE o.set_id = s.id), '[]') AS overrides,
          coalesce((SELECT json_agg(json_build_object('productId', sp.product_id, 'custom', sp.product_id IS NULL, 'designNo', coalesce(p.design_no, ''), 'name', coalesce(p.name, sp.name), 'qty', sp.qty, 'price', sp.price::float) ORDER BY sp.sort) FROM bundle_set_pieces sp LEFT JOIN products p ON p.id = sp.product_id WHERE sp.set_id = s.id), '[]') AS pieces
-       FROM bundle_sets s ORDER BY s.name`);
+       FROM bundle_sets s WHERE s.purged_at IS NULL ORDER BY s.name`);
   }
 
   /** A new set makes its bundles by itself: one per colour (all sizes) or one per size (all colours). Every bundle holds "qtyEach" sets, so each piece x its quantity per set x qtyEach. */

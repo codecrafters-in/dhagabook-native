@@ -27,11 +27,11 @@ async function confirmDialog(page: Page, accounts: object[], posted: Record<stri
   await page.keyboard.press("Escape");
   await page.getByLabel("Quantity of Cotton Indigo").fill("10");
   await page.getByLabel("Quantity of Cotton Indigo").blur(); // the phone hides the Confirm bar while a field is being typed in
-  await page.getByRole("button", { name: "Confirm invoice" }).first().click();
+  await page.getByRole("button", { name: "Confirm bill" }).first().click();
   return page.getByRole("dialog");
 }
 
-test("one invoice paid 40% cash and 60% UPI: two payments on the same bill, each into its own account", async ({ page }) => {
+test("one bill paid 40% cash and 60% UPI: two payments on the same bill, each into its own account", async ({ page }) => {
   const posted: Record<string, unknown>[] = [];
   const dlg = await confirmDialog(page, [acc("bk", "bank"), acc("ca", "cash")], posted);
   await dlg.getByLabel("Percent of payment 1").fill("40");

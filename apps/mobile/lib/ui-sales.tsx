@@ -84,6 +84,29 @@ export function Qty({ value, onChange, step = 1, compact }: { value: number; onC
   );
 }
 
+/** A number typed by hand: what is typed stays as typed ("12." on the way to 12.50) and counts at once. */
+export function useTyped(value: number, onChange: (n: number) => void, max = Infinity) {
+  const [text, setText] = useState<string | null>(null);
+  return {
+    value: text ?? (value ? String(value) : ""), onBlur: () => setText(null),
+    onChangeText: (x: string) => { const v = x.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1"), n = Number(v); setText(v); if (Number.isFinite(n)) onChange(Math.min(max, n)); },
+  };
+}
+export function NumField({ label, value, onChange, max }: { label: string; value: number; onChange: (n: number) => void; max?: number }) {
+  return <Field label={label} {...useTyped(value, onChange, max)} placeholder="0" keyboardType="decimal-pad" selectTextOnFocus />;
+}
+/** The price of one, right on the line of the bill: tap it and type another. */
+export function PriceBox({ value, onChange, name, unit }: { value: number; onChange: (n: number) => void; name: string; unit?: string }) {
+  const typed = useTyped(value, onChange);
+  return (
+    <View style={{ flex: 1, height: 44, flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 12, borderWidth: 1, borderColor: value > 0 ? t.line : t.alert, backgroundColor: t.surface, paddingHorizontal: 10 }}>
+      <Txt size={15} tone={t.muted}>₹</Txt>
+      <TextInput accessibilityLabel={`Price of ${name}`} {...typed} placeholder="Price" placeholderTextColor={t.alert} keyboardType="decimal-pad" selectTextOnFocus style={{ flex: 1, minWidth: 0, height: 42, fontSize: 15, fontWeight: "700", color: t.ink, padding: 0 }} />
+      {unit ? <Txt size={12} tone={t.muted} lines={1}>{`/ ${unit}`}</Txt> : null}
+    </View>
+  );
+}
+
 /** A reference number you can read at a glance and copy with one tap. */
 export function CopyNumber({ text, size = 20 }: { text: string; size?: number }) {
   const [done, setDone] = useState(false);

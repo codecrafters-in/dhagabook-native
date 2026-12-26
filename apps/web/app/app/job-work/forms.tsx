@@ -102,7 +102,7 @@ export function ReceiveForm({ row, onClose, onSaved }: { row: JobWorkRow; onClos
         <Sel label="GST on the charge" value={f.gstPct} onChange={(e) => setF({ ...f, gstPct: e.target.value })}><option value="0">No GST</option><option value="5">5% (textile job work)</option><option value="12">12%</option><option value="18">18%</option></Sel>
         <Sel label="TDS (194C)" value={f.tdsPct} onChange={(e) => setF({ ...f, tdsPct: e.target.value })}><option value="0">None</option><option value="1">1% (individual)</option><option value="2">2% (company)</option></Sel>
       </div>
-      {Number(f.jobCharge) > 0 && <p className="sub" style={{ margin: 0 }}>You will owe the vendor {rs((Number(f.jobCharge) || 0) * (1 + (Number(f.gstPct) || 0) / 100 - (Number(f.tdsPct) || 0) / 100))}: charge + GST - TDS.</p>}
+      {Number(f.jobCharge) > 0 && <p className="sub" style={{ margin: 0 }}>You will owe the supplier {rs((Number(f.jobCharge) || 0) * (1 + (Number(f.gstPct) || 0) / 100 - (Number(f.tdsPct) || 0) / 100))}: charge + GST - TDS.</p>}
       {linked && <p className="sub" style={{ margin: 0 }}>{sameUnit ? `What you receive goes into stock as ${row.outputLabel}. ` : ""}Finished goods and leftover go into the godown the material came from.</p>}
       <Err>{err}</Err>
     </Modal>

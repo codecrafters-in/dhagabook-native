@@ -39,7 +39,7 @@ describe("decimal quantities", () => {
     expect(c.status).toBe(201);
     expect(await level(fabric)).toBe(85.5);
   });
-  it("a 12.5 m invoice keeps 12.5 and takes exactly 12.5 m out; half a metre of stock is never lost", async () => {
+  it("a 12.5 m bill keeps 12.5 and takes exactly 12.5 m out; half a metre of stock is never lost", async () => {
     const d = await call<SalesDoc>("POST", "/sales/invoices", { partyId: customer, godownId: godown, lines: [{ variantId: fabric, qty: 12.5, rate: 100, taxPct: 5 }] });
     expect(d.status).toBe(201);
     expect(d.body.lines[0]!.qty).toBe(12.5);
@@ -65,7 +65,7 @@ describe("decimal quantities", () => {
     expect(rest.body).toMatchObject({ status: "received", receivedQty: 11.5 });
     expect(await level(kurta)).toBe(11.5);
   });
-  it("a debit note of 2.5 m on a vendor bill takes exactly 2.5 m out", async () => {
+  it("a purchase return of 2.5 m on a purchase bill takes exactly 2.5 m out", async () => {
     const b = (await call<SalesDoc>("POST", "/purchase/bills", { partyId: vendor, godownId: godown, lines: [{ variantId: kurta, qty: 6.5, rate: 100, taxPct: 0 }] })).body;
     expect(await level(kurta)).toBe(18);
     const dn = await call<SalesDoc>("POST", `/sales/docs/${b.id}/credit-note`, { reason: "damaged", godownId: godown, lines: [{ variantId: kurta, qty: 2.5 }] });

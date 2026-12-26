@@ -19,7 +19,7 @@ export function Setup({ onDone }: { onDone: () => Promise<void> }) {
     await onDone();
   });
   return (
-    <AuthLayout title="Set up your business" subtitle="This prints on your invoices. You can change it later in Settings.">
+    <AuthLayout title="Set up your business" subtitle="This prints on your bills. You can change it later in Settings.">
       <form onSubmit={submit}>
         <Field label="Business name" placeholder="e.g. Asha Textiles" required minLength={2} autoComplete="organization" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <Field label="GSTIN (leave empty if you have none)" placeholder="24ABCDE1234F1Z5" autoCapitalize="characters" value={f.gstin} error={bad} onChange={(e) => onGstin(e.target.value)} />

@@ -10,6 +10,8 @@ import { Area, Btn, Card, Chip, Ico, Input, PageHead, Sel, Tbl, SkelBlock } from
 import { PartyPicker } from "./party-picker";
 import { StockPill } from "./stock-quick";
 import { QtyInput } from "./qty-input";
+import { NumInput } from "./num-input";
+import { NewItem } from "./new-item";
 import { unitOf } from "../lib/catalog";
 import { DRAFT_KEPT, useLeaveGuard } from "../lib/leave-guard";
 import { useReturn } from "../lib/use-return";
@@ -20,11 +22,11 @@ import { useSession } from "../app/session";
 import { useEwayLimit } from "./eway-limit";
 
 type FormKind = "invoice" | "bill" | "quotation" | "order";
-interface Line { cessPct?: number; slabLimit?: number | null; slabPct?: number | null; committed?: number; unit?: string; variantId: string; name: string; designNo: string; colour: string; size: string; hex: string | null; sku: string; qty: number; rate: number; disc: number; taxPct: number; stock: number | null; service?: boolean; thumbUrl?: string | null; priceSource?: string }
-const fromItem = (i: SalesItem): Line => ({ slabLimit: i.slabLimit, slabPct: i.slabPct, unit: i.unit, variantId: i.variantId, name: i.name, designNo: i.designNo, colour: i.colour, size: i.size, hex: i.hex, sku: i.sku, qty: 1, rate: i.rate, disc: 0, taxPct: i.taxPct, stock: i.service ? null : i.stock, committed: i.committed, service: i.service, thumbUrl: i.thumbUrl, priceSource: i.priceSource });
+interface Line { cessPct?: number; slabLimit?: number | null; slabPct?: number | null; committed?: number; unit?: string; variantId: string; name: string; designNo: string; colour: string; size: string; hex: string | null; sku: string; qty: number; rate: number; disc: number; taxPct: number; stock: number | null; service?: boolean; thumbUrl?: string | null }
+const fromItem = (i: SalesItem): Line => ({ slabLimit: i.slabLimit, slabPct: i.slabPct, unit: i.unit, variantId: i.variantId, name: i.name, designNo: i.designNo, colour: i.colour, size: i.size, hex: i.hex, sku: i.sku, qty: 1, rate: i.rate, disc: 0, taxPct: i.taxPct, stock: i.service ? null : i.stock, committed: i.committed, service: i.service, thumbUrl: i.thumbUrl });
 const fromDoc = (l: SalesDoc["lines"][number]): Line => ({ unit: l.unit, variantId: l.variantId, name: l.name, designNo: l.designNo, colour: l.colour, size: l.size, hex: l.hex, sku: l.sku, qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, stock: null });
-const TITLE: Record<FormKind, string> = { invoice: "New sales invoice", bill: "New vendor bill", quotation: "New quotation", order: "New order" };
-const LIST: Record<FormKind, [string, string]> = { invoice: ["Invoices", "/app/invoices"], bill: ["Vendor bills", "/app/vendor-bills"], quotation: ["Quotations", "/app/quotations"], order: ["Sales orders", "/app/sales-orders"] };
+const TITLE: Record<FormKind, string> = { invoice: "New bill", bill: "New purchase bill", quotation: "New estimate", order: "New order" };
+const LIST: Record<FormKind, [string, string]> = { invoice: ["Bills", "/app/invoices"], bill: ["Purchase bills", "/app/vendor-bills"], quotation: ["Estimates", "/app/quotations"], order: ["Sales orders", "/app/sales-orders"] };
 
 function Modal({ title, onClose, children, foot }: { title: string; onClose: () => void; children: React.ReactNode; foot?: React.ReactNode }) {
   return (
@@ -83,7 +85,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   const eff = (d: number) => (billDisc > 0 ? Math.round((100 - (100 - d) * (100 - billDisc) / 100) * 100) / 100 : d); // a bill discount is spread over every line, so tax, HSN and the returns stay consistent
   const [recv, setRecv] = useState<PayLine[]>(() => [newPayLine()]);
   const [overOk, setOverOk] = useState(false);
-  const [browse, setBrowse] = useState(false), [bundles, setBundles] = useState(false);
+  const [browse, setBrowse] = useState(false), [bundles, setBundles] = useState(false), [newItem, setNewItem] = useState<string | null>(null); // the name typed for a product that is not there yet
   const key = useRef(crypto.randomUUID());
   const searchRef = useRef<HTMLInputElement>(null);
   const ownPct = useRef<{ id: string; pct: number } | null>(null); // the commission typed on a saved draft
@@ -178,7 +180,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
     const out: Line[] = [], known = ls.length ? await sales.itemsById(s.team.id, ls.map((l) => l.variantId), isBill).catch(() => []) : [];
     for (const l of ls) {
       const f = known.find((x) => x.variantId === l.variantId);
-      out.push({ unit: f?.unit, variantId: l.variantId, name: f?.name ?? "Item", designNo: f?.designNo ?? "", colour: f?.colour ?? "", size: f?.size ?? "", hex: f?.hex ?? null, sku: f?.sku ?? "", qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, ...(l.cessPct ? { cessPct: l.cessPct } : {}), stock: f?.stock ?? null, committed: f?.committed, thumbUrl: f?.thumbUrl ?? null });
+      out.push({ unit: f?.unit, variantId: l.variantId, name: f?.name ?? "Item", designNo: f?.designNo ?? "", colour: f?.colour ?? "", size: f?.size ?? "", hex: f?.hex ?? null, sku: f?.sku ?? "", qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, ...(l.cessPct ? { cessPct: l.cessPct } : {}), stock: f?.service ? null : f?.stock ?? null, service: f?.service, committed: f?.committed, thumbUrl: f?.thumbUrl ?? null });
     }
     return out;
   }
@@ -276,7 +278,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   useEffect(() => { if (saved && sig && openSig === undefined) setOpenSig(sig); }, [saved, sig, openSig]);
   useLeaveGuard(editId ? openSig !== undefined && sig !== openSig : lines.length > 0, !keeps);
   const fail = (e: unknown) => { done.current = false; setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second document."); setBusy(false); setConfirm(false); };
-  const need = () => (!party ? `Choose a ${isBill ? "vendor" : "customer"} first.` : !lines.length ? "Add at least one item." : stockMove && !godownId ? "Choose the godown." : !isBill && shipToMissing(ship) ? "Write the delivery address, or choose one from the list." : null);
+  const need = () => (!party ? `Choose a ${isBill ? "supplier" : "customer"} first.` : !lines.length ? "Add at least one item." : stockMove && !godownId ? "Choose the godown." : !isBill && shipToMissing(ship) ? "Write the delivery address, or choose one from the list." : null);
 
   // Runs when the page is left. The bill goes to Drafts; if that fails, the copy in this tab brings it back on the next New.
   leave.current = () => {
@@ -285,7 +287,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
     keeping.current = sales.drafts.save(s.team.id, dk, b, kept.current).then((d) => { kept.current = d.id; window.dispatchEvent(new Event(DRAFT_KEPT)); }, () => { if (fresh) try { sessionStorage.setItem(stash, copy); } catch { /* storage full or blocked */ } });
   };
   async function saveDraft() {
-    if (!party) return setError(`Choose a ${isBill ? "vendor" : "customer"} first.`);
+    if (!party) return setError(`Choose a ${isBill ? "supplier" : "customer"} first.`);
     setBusy(true); setError(undefined); done.current = true;
     try { await keeping.current; await sales.drafts.save(s.team.id, dk, { ...body(), kind: dk, vendorBillNo }, kept.current); try { sessionStorage.removeItem(stash); } catch { /* ignore */ } goBack(LIST[kind][1]); } catch (e) { fail(e); }
   }
@@ -316,7 +318,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
           try { await payments.create(s.team.id, { kind: kind === "bill" ? "payment" : "receipt", mode: x.mode, partyId: d.partyId, accountId: acc.id, amount, book: d.book, againstId: d.id, note: `${d.number} (${kind === "bill" ? "paid" : "received"} at billing)` }, crypto.randomUUID()); }
           catch (e) { missed.push(`${rs(amount)} (${e instanceof ApiError ? e.message : "could not reach the server"})`); }
         }
-        if (missed.length) { r.push(`${kind === "bill" ? "/app/vendor-bills" : "/app/invoices"}/${d.id}?error=${encodeURIComponent(`${d.number} is saved, but this payment was not recorded: ${missed.join(", ")}. Use ${kind === "bill" ? "Pay vendor" : "Receive payment"} here.`)}`); return; }
+        if (missed.length) { r.push(`${kind === "bill" ? "/app/vendor-bills" : "/app/invoices"}/${d.id}?error=${encodeURIComponent(`${d.number} is saved, but this payment was not recorded: ${missed.join(", ")}. Use ${kind === "bill" ? "Pay supplier" : "Receive payment"} here.`)}`); return; }
       }
       const to = `${kind === "bill" ? "/app/vendor-bills" : kind === "invoice" ? "/app/invoices" : kind === "order" ? "/app/sales-orders" : "/app/quotations"}/${d.id}`;
       if (after) r.push(`${to}?${after}=1`); else if (kind === "quotation" || kind === "order") r.replace(to); // a saved quotation or order stays here, on its own page
@@ -326,25 +328,26 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
 
   const canSave = s.can(isBill ? "purchase" : "sales", editId ? "edit" : "create") && !(fixing && (!saved || saved.editBlock));
   const cannotConfirm = (overCredit > 0 && !overOk) || payTotal(recv) > calc.t.total;
-  const confirmLabel = fixing ? "Save changes" : kind === "invoice" ? "Confirm invoice" : kind === "bill" ? "Confirm bill" : editId ? "Save changes" : kind === "order" ? "Save order" : "Save quotation";
+  const confirmLabel = fixing ? "Save changes" : kind === "invoice" ? "Confirm bill" : kind === "bill" ? "Confirm bill" : editId ? "Save changes" : kind === "order" ? "Save order" : "Save estimate";
   const head = isBill
-    ? [{ label: "Product" }, { label: unit ? `Qty (${unit})` : "Qty", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Cess %", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]
-    : [{ label: "Product" }, { label: unit ? `Qty (${unit})` : "Qty", right: true }, { label: "Rate", right: true }, { label: "Disc", right: true }, { label: "GST", right: true }, { label: "Cess %", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }];
+    ? [{ label: "Product" }, { label: unit ? `Qty (${unit})` : "Qty", right: true }, { label: "Price", right: true }, { label: "GST", right: true }, { label: "Cess %", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]
+    : [{ label: "Product" }, { label: unit ? `Qty (${unit})` : "Qty", right: true }, { label: "Price", right: true }, { label: "Disc", right: true }, { label: "GST", right: true }, { label: "Cess %", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }];
+  const onNew = s.can("products", "create") ? (typed: string) => { setBrowse(false); setNewItem(typed); } : undefined;
   const itemsBlock = (
     <Card title="Items" className="sl-items">
-      <ItemSearch partyId={party?.id} purchase={isBill} inputRef={searchRef} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onPick={(i, byKey) => { add(i); if (byKey) setFocusQty(i.variantId); }} />
+      <ItemSearch partyId={party?.id} purchase={isBill} inputRef={searchRef} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onPick={(i, byKey) => { add(i); if (byKey) setFocusQty(i.variantId); }} onNew={onNew} />
       <Tbl cards min={isBill ? 520 : 560} head={head}>
         {lines.length === 0 ? <tr><td colSpan={head.length}><p className="empty">No items yet. Press Choose products or type in the search box above.</p></td></tr> : packs.map((b, i) => {
           const one = bundledQty([{ ...b, count: 1 }]), ls = lines.filter((l) => one.has(l.variantId)), per = [...one.values()].reduce((a, q) => a + q, 0);
           const same = (f: (l: Line) => number) => (new Set(ls.map(f)).size === 1 ? f(ls[0]!) : null);
           const all = (p: Partial<Line>) => setLines((l) => l.map((x) => (one.has(x.variantId) ? { ...x, ...p } : x)));
-          const box = (label: string, v: number | null, set: (n: number) => void, max?: number, cls = "r") => <input className={cls} aria-label={`${label} of ${b.name}`} type="number" inputMode="decimal" min={0} max={max} step="any" value={v ?? ""} placeholder={v == null ? "Mixed" : undefined} onChange={(e) => set(Math.min(max ?? Infinity, Math.max(0, Number(e.target.value) || 0)))} />;
+          const box = (label: string, v: number | null, set: (n: number) => void, max?: number, cls = "r") => <NumInput className={cls} aria-label={`${label} of ${b.name}`} max={max} value={v} onChange={set} />;
           const short = isBill ? [] : ls.filter((l) => l.stock != null && l.qty > l.stock);
           return (
             <tr key={`b${b.id}${i}`}>
               <td><span className="cellp"><Thumb src={ls[0]?.thumbUrl ?? null} hex={ls[0]?.hex ?? null} name={b.name} size={40} /><span className="two"><strong>{b.name}</strong><small>Bundle of {per.toLocaleString("en-IN")} · {uq(roundQty(per * b.count))} in all</small>{short.length > 0 && <small className="err">Not enough stock: {short.map((l) => `${[l.colour, l.size].filter(Boolean).join(" ")} has ${l.stock}`).join(", ")}</small>}</span></span></td>
               <td className="r"><QtyInput className="q" min={1} aria-label={`Bundles of ${b.name}`} value={b.count} onChange={(n) => setPack(i, Math.floor(n))} /><small className="hint">bundle{b.count > 1 ? "s" : ""}</small></td>
-              <td className="r">{box(isBill ? "Cost" : "Rate", same((l) => l.rate), (rate) => all({ rate }))}<small className="hint">per piece</small></td>
+              <td className="r">{box("Price", same((l) => l.rate), (rate) => all({ rate }))}<small className="hint">per piece</small></td>
               {!isBill && <td className="r">{box("Discount %", same((l) => l.disc), (disc) => all({ disc }), 100, "d")}</td>}
               <td className="r">{book === "ch" ? 0 : [...new Set(ls.map((l) => tp(l)))].join(" / ")}%</td>
               <td className="r">{book === "ch" ? "–" : box("Cess percent", same((l) => l.cessPct ?? 0), (cessPct) => all({ cessPct }), 100)}</td>
@@ -356,10 +359,10 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
           <tr key={l.variantId}>
             <td><span className="cellp"><Thumb src={l.thumbUrl ?? null} hex={l.hex} name={l.colour} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l)}</small>{!isBill && l.stock != null && l.qty > l.stock && <small className="err">Only {l.stock} in stock</small>}{!isBill && !!l.committed && <small className="muted">{l.committed} promised to open orders</small>}{l.stock != null && !isBill && <StockPill variantId={l.variantId} label={`${l.name} ${l.colour} ${l.size}`} stock={l.stock} onChange={(n) => patch(l.variantId, { stock: n })} />}</span></span></td>
             <td className="r"><QtyInput className="q" data-q={l.variantId} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} aria-label={`Quantity of ${l.name} ${l.colour}`} value={roundQty(l.qty - l.inPack)} onChange={(qty) => patch(l.variantId, { qty: roundQty(qty + l.inPack) })} /></td>
-            <td className="r"><input className="r" aria-label={`${isBill ? "Cost" : "Rate"} of ${l.name} ${l.colour}`} type="number" inputMode="decimal" min={0} step="any" value={l.rate} onChange={(e) => patch(l.variantId, { rate: Math.max(0, Number(e.target.value) || 0) })} />{!isBill && l.priceSource && <small className="hint" title="The price this rate came from">{l.priceSource} price</small>}</td>
-            {!isBill && <td className="r"><input className="d" aria-label={`Discount % of ${l.name} ${l.colour}`} type="number" inputMode="decimal" min={0} max={100} step="any" value={l.disc} onChange={(e) => patch(l.variantId, { disc: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} /></td>}
+            <td className="r"><NumInput className="r" aria-label={`Price of ${l.name} ${l.colour}`} value={l.rate} onChange={(rate) => patch(l.variantId, { rate })} />{l.rate === 0 && <small className="err">Type the price</small>}</td>
+            {!isBill && <td className="r"><NumInput className="d" aria-label={`Discount % of ${l.name} ${l.colour}`} max={100} value={l.disc} onChange={(disc) => patch(l.variantId, { disc })} /></td>}
             <td className="r">{book === "ch" ? 0 : tp(l)}%</td>
-            <td className="r">{book === "ch" ? "–" : <input className="r" aria-label={`Cess percent of ${l.name} ${l.colour}`} type="number" inputMode="decimal" min={0} max={100} step="any" value={l.cessPct ?? 0} onChange={(e) => patch(l.variantId, { cessPct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} style={{ width: 64 }} />}</td>
+            <td className="r">{book === "ch" ? "–" : <NumInput className="r" aria-label={`Cess percent of ${l.name} ${l.colour}`} max={100} value={l.cessPct ?? 0} onChange={(cessPct) => patch(l.variantId, { cessPct })} style={{ width: 64 }} />}</td>
             <td className="r">{rs2(computeTotals([{ qty: roundQty(l.qty - l.inPack), rate: l.rate, taxPct: 0, discPct: l.disc }], { book: "ch", intra }).subtotal)}</td>
             <td><button type="button" className="xbtn" aria-label={`Remove ${l.name} ${l.colour}`} onClick={() => (l.inPack ? patch(l.variantId, { qty: l.inPack }) : setLines(lines.filter((x) => x.variantId !== l.variantId)))}><Ico n="close" size={16} /></button></td>
           </tr>))}
@@ -409,11 +412,11 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   const accountCard = ctx && (
     <Card title={`${ctx.name} account`}>
       <div className="sl-rows">
-        <div className="tr"><span>{ctx.outstanding < 0 ? (isBill ? "Advance paid to them" : "Credit with you (advance or credit note)") : isBill ? "You owe now" : "Owes you now"}</span><strong>{rs(Math.abs(ctx.outstanding))}</strong></div>
-        <div className="tr"><span>{isBill ? "After this bill" : kind === "invoice" ? "After this invoice" : "If you invoice it"}</span><strong>{rs(after)}</strong></div>
+        <div className="tr"><span>{ctx.outstanding < 0 ? (isBill ? "Advance paid to them" : "Credit with you (advance or sale return)") : isBill ? "You owe now" : "Owes you now"}</span><strong>{rs(Math.abs(ctx.outstanding))}</strong></div>
+        <div className="tr"><span>{isBill ? "After this bill" : kind === "invoice" ? "After this bill" : "If you bill it"}</span><strong>{rs(after)}</strong></div>
         {!isBill && <div className="tr"><span>Credit limit</span><strong>{ctx.creditLimit > 0 ? rs(ctx.creditLimit) : "Not set"}</strong></div>}
       </div>
-      {!isBill && used != null && <><div className={`sl-meter${used > 100 ? " over" : ""}`} role="img" aria-label={`${used}% of credit limit used`}><i style={{ width: `${Math.min(used, 100)}%` }} /></div><span className="muted" style={{ fontSize: 12 }}>{used}% of credit limit used after this {kind === "invoice" ? "invoice" : "document"}</span></>}
+      {!isBill && used != null && <><div className={`sl-meter${used > 100 ? " over" : ""}`} role="img" aria-label={`${used}% of credit limit used`}><i style={{ width: `${Math.min(used, 100)}%` }} /></div><span className="muted" style={{ fontSize: 12 }}>{used}% of credit limit used after this {kind === "invoice" ? "bill" : "document"}</span></>}
     </Card>);
 
   return (
@@ -429,15 +432,15 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
         <div className="col">
           <Card>
             <div className="fgrid c3">
-              <PartyPicker label={isBill ? "Vendor" : "Customer"} kind={isBill ? "vendor" : "customer"} value={party?.name} hint={ctx ? (ctx.gstin ? "Business customer · GSTIN checked" : isBill ? "Vendor" : "Retail customer · no GSTIN") : undefined} onPick={(p) => void pickParty(p)} />
-              {isBill ? <Input label="Vendor bill no" value={vendorBillNo} maxLength={60} onChange={(e) => setVbn(e.target.value)} /> : <Input label={kind === "invoice" ? "Invoice no" : kind === "order" ? "Order no" : "Quote no"} readOnly value={ownNo || seriesNo} hint={ownNo ? undefined : "Set when you confirm"} />}
+              <PartyPicker label={isBill ? "Supplier" : "Customer"} kind={isBill ? "vendor" : "customer"} value={party?.name} hint={ctx ? (ctx.gstin ? "Business customer · GSTIN checked" : isBill ? "Supplier" : "Retail customer · no GSTIN") : undefined} onPick={(p) => void pickParty(p)} />
+              {isBill ? <Input label="Supplier bill no" value={vendorBillNo} maxLength={60} onChange={(e) => setVbn(e.target.value)} /> : <Input label={kind === "invoice" ? "Bill no" : kind === "order" ? "Order no" : "Estimate no"} readOnly value={ownNo || seriesNo} hint={ownNo ? undefined : "Set when you confirm"} />}
               {dateFld}
               {!isBill && party && <DeliverTo ctx={ctx} value={ship} onChange={setShip} hint={kind === "order" ? "Some goods to the godown and some to the shop? After saving, use Send in parts on the order and choose the address for each part." : undefined} />}
               <div className={`sl-extra${more ? " open" : ""}`}>
               {isBill ? <>
-                <Input label="Due date" type="date" value={dueDate} hint={Number(terms) > 0 ? `Vendor terms: ${terms} days` : "Vendor terms: due on the bill date"} onChange={(e) => setDueDate(e.target.value)} />
+                <Input label="Due date" type="date" value={dueDate} hint={Number(terms) > 0 ? `Supplier terms: ${terms} days` : "Supplier terms: due on the bill date"} onChange={(e) => setDueDate(e.target.value)} />
                 {godownSel || <Input label="Godown" readOnly value={godowns[0]?.name ?? ""} />}
-                {!fixing && <Sel label="Purchase order" value={poId} onChange={(e) => void pickPo(e.target.value)} hint={party && pos.length === 0 ? "No open orders for this vendor" : undefined}>
+                {!fixing && <Sel label="Purchase order" value={poId} onChange={(e) => void pickPo(e.target.value)} hint={party && pos.length === 0 ? "No open orders for this supplier" : undefined}>
                   <option value="">None</option>{pos.map((o) => <option key={o.id} value={o.id}>{o.number}</option>)}
                 </Sel>}</> : <>
                 <Sel label="Agent" value={agentId} onChange={(e) => setAgentId(e.target.value)} hint={agentId ? (agentPct ? `Gets ${agentPct}% when payment comes` : agent ? "No commission set" : undefined) : "Direct sale"}>
@@ -446,7 +449,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
                 {agentId && <Input label="Commission %" type="number" inputMode="decimal" min={0} max={100} step="any" value={agentPct ?? ""} hint="From the agent. Change it for this bill only." onChange={(e) => setAgentPct(e.target.value === "" ? 0 : Math.min(100, Math.max(0, Number(e.target.value) || 0)))} />}
                 {archivedAgent && !agentId && <p className="err" role="status" style={{ gridColumn: "1 / -1", margin: 0 }}>{archivedAgent} was this customer&apos;s agent but is archived, so this sale is Direct (no commission). Pick another agent above if someone should earn on it.</p>}
                 {kind === "quotation" && <Input label="Valid till" type="date" value={validTill} onChange={(e) => setValidTill(e.target.value)} />}
-                <Sel label="Payment terms" value={terms} onChange={(e) => setTerms(e.target.value)} hint={kind === "quotation" ? "Carried to the order and invoice" : `Due on ${fmtDay(due, true)}`}>
+                <Sel label="Payment terms" value={terms} onChange={(e) => setTerms(e.target.value)} hint={kind === "quotation" ? "Carried to the order and bill" : `Due on ${fmtDay(due, true)}`}>
                   {[...termList.map((x) => ({ k: x.id, v: x.days, n: x.name })), ...(termList.some((x) => x.days === termsDays) ? [] : [{ k: "cur", v: termsDays, n: termsDays === 0 ? "Immediate" : `Net ${termsDays}` }])].map((x) => <option key={x.k} value={x.v}>{x.n}</option>)}
                 </Sel>
                 <Sel label="Place of supply" value={place} onChange={(e) => setPlace(e.target.value)} hint={place ? (intra ? "Same state, so CGST and SGST apply" : "Other state, so IGST applies") : "Not set, so CGST and SGST apply"}>
@@ -467,17 +470,17 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
                     {godownSel}
                   </div>
                   <div className="stack" style={{ gap: 14 }}><Input label="LR number" value={lrNo} maxLength={40} onChange={(e) => setLr(e.target.value)} />
-                    {book === "gst" && <Sel label="Kind of sale (for GST returns)" value={supplyType} onChange={(e) => setSupplyType(e.target.value)}>{Object.entries(SUPPLY_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Sel>}</div></> : isBill ? <><label className="chk"><input type="checkbox" checked={rcm} onChange={(e) => setRcm(e.target.checked)} />Tax is payable by me (reverse charge: transport, unregistered vendor)</label><span /></> : <><span /><span /></>}
+                    {book === "gst" && <Sel label="Kind of sale (for GST returns)" value={supplyType} onChange={(e) => setSupplyType(e.target.value)}>{Object.entries(SUPPLY_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Sel>}</div></> : isBill ? <><label className="chk"><input type="checkbox" checked={rcm} onChange={(e) => setRcm(e.target.checked)} />Tax is payable by me (reverse charge: transport, unregistered supplier)</label><span /></> : <><span /><span /></>}
               </div>
             </Card>)}
         </div>
         <div className="sl-side">
           {fixing && saved && (
             <Card title="When you save"><div className="sl-rows">
-              <span>Bill number {saved.number} stays. Stock, GST and {isBill ? "the vendor" : "the customer"} balance are corrected to match.</span>
+              <span>Bill number {saved.number} stays. Stock, GST and {isBill ? "the supplier" : "the customer"} balance are corrected to match.</span>
               {saved.total !== t.total && <div className="tr"><span>Total</span><strong>{rs(saved.total)} to {rs(t.total)}</strong></div>}
               {saved.paid > 0 && <div className="tr"><span>{isBill ? "Already paid" : "Already received"}</span><strong>{rs(saved.paid)}</strong></div>}
-              {saved.paid > t.total && <span>The new total is less, so {rs(r2(saved.paid - t.total))} is kept as {isBill ? "your advance with the vendor" : "the customer's advance"}.</span>}
+              {saved.paid > t.total && <span>The new total is less, so {rs(r2(saved.paid - t.total))} is kept as {isBill ? "your advance with the supplier" : "the customer's advance"}.</span>}
               {overCredit > 0 && <span className="err">This goes {rs(overCredit)} over the customer&apos;s credit limit.</span>}
             </div></Card>)}
           {kind === "invoice" && !fixing && (
@@ -494,7 +497,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
                 {book === "gst" && t.roundOff !== 0 && <div className="tr"><span>Round off</span><span>{rs2(t.roundOff)}</span></div>}
                 <div className="tr"><strong>Total</strong><strong data-testid="total">{rs(t.total)}</strong></div>
               </div></Card>
-              {!fixing && <Card title="After you confirm"><div className="sl-rows"><span>Stock goes up by {uq(calc.qty)}</span><span>Vendor balance goes up</span><span>Input GST goes to GSTR-3B</span></div></Card>}
+              {!fixing && <Card title="After you confirm"><div className="sl-rows"><span>Stock goes up by {uq(calc.qty)}</span><span>Supplier balance goes up</span><span>Input GST goes to GSTR-3B</span></div></Card>}
             </>)}
           {accountCard}
         </div>
@@ -502,16 +505,17 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
 
       {confirm && (
         <Modal title={kind === "bill" ? "Confirm bill" : confirmLabel} onClose={() => { setConfirm(false); setOverOk(false); }} foot={<><Btn kind="secondary" onClick={() => { setConfirm(false); setOverOk(false); }}>Go back</Btn><Btn kind="secondary" busy={busy} disabled={cannotConfirm} onClick={() => void go("print")}>Confirm and print</Btn>{kind === "invoice" && <Btn kind="secondary" busy={busy} disabled={cannotConfirm} onClick={() => void go("share")}>Confirm and share</Btn>}{kind === "invoice" && s.can("payments", "create") && !(payTotal(recv) > 0) && <Btn kind="secondary" busy={busy} disabled={cannotConfirm} onClick={() => void go("pay")}>Confirm and receive payment</Btn>}<Btn busy={busy} disabled={cannotConfirm} onClick={() => void go()}>{overCredit > 0 ? "Confirm anyway" : "Confirm"}</Btn></>}>
-          <p style={{ margin: 0 }}>{kind === "invoice" ? <>This makes the invoice final. Stock goes down by {uq(calc.qty)}.{hasGstin ? " The e-invoice (IRN) is not made by this app yet: make it on the GST portal." : ""}</> : <>This makes the bill final. Stock goes up by {calc.qty.toLocaleString("en-IN")} m.</>}</p>
+          <p style={{ margin: 0 }}>{kind === "invoice" ? <>This makes the bill final. Stock goes down by {uq(calc.qty)}.{hasGstin ? " The e-invoice (IRN) is not made by this app yet: make it on the GST portal." : ""}</> : <>This makes the bill final. Stock goes up by {uq(calc.qty)}.</>}</p>
           <div className="sl-rows">
             <div className="tr" style={{ background: "#DDF0E6", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Stock rises" : "Stock reduces"}</strong><span>{uq(calc.qty)} across {lines.length} product{lines.length === 1 ? "" : "s"}</span></div>
             {kind === "invoice" && <div className="tr" style={{ background: "#FBF0C9", padding: "12px 14px", borderRadius: 10 }}><strong>e-Invoice (IRN and QR)</strong><span>{hasGstin ? "Not made by this app yet: use the GST portal" : "Not needed for this customer"}</span></div>}
-            {ctx && <div className="tr" style={{ background: "#E1EFF8", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Vendor balance" : "Customer balance"}</strong><span>{rs(ctx.outstanding)} becomes {rs(after)}{ctx.outstanding < 0 ? " (negative is credit in their favour)" : ""}</span></div>}
+            {ctx && <div className="tr" style={{ background: "#E1EFF8", padding: "12px 14px", borderRadius: 10 }}><strong>{kind === "bill" ? "Supplier balance" : "Customer balance"}</strong><span>{rs(ctx.outstanding)} becomes {rs(after)}{ctx.outstanding < 0 ? " (negative is credit in their favour)" : ""}</span></div>}
             {(kind === "invoice" || kind === "bill") && s.can("payments", "create") && <PayLines lines={recv} total={calc.t.total} paying={kind === "bill"} onChange={setRecv} />}
             {overCredit > 0 && <label className="tr" style={{ background: "#F9DDDD", padding: "12px 14px", borderRadius: 10, gap: 10, alignItems: "flex-start" }}><input type="checkbox" checked={overOk} onChange={(e) => setOverOk(e.target.checked)} style={{ marginTop: 3 }} /><span><strong>Over the credit limit by {rs(overCredit)}.</strong> Tick to confirm anyway.</span></label>}
           </div>
         </Modal>)}
-      {browse && <ItemBrowser partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={(i, n) => setLines((l) => (n <= 0 ? l.filter((x) => x.variantId !== i.variantId) : l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: n } : x)) : [...l, { ...fromItem(i), qty: n }]))} onClose={() => setBrowse(false)} />}
+      {newItem !== null && <NewItem typed={newItem} buying={isBill} godownId={godownId || undefined} onClose={() => setNewItem(null)} onAdded={(i) => { add(i); setFocusQty(i.variantId); }} />}
+      {browse && <ItemBrowser onNew={onNew} partyId={party?.id} purchase={isBill} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={(i, n) => setLines((l) => (n <= 0 ? l.filter((x) => x.variantId !== i.variantId) : l.some((x) => x.variantId === i.variantId) ? l.map((x) => (x.variantId === i.variantId ? { ...x, qty: n } : x)) : [...l, { ...fromItem(i), qty: n }]))} onClose={() => setBrowse(false)} />}
       {bundles && <BundleDialog onClose={() => setBundles(false)} onAdd={addBundles} />}
       {isBill && <Link className="btn ghost lbl-phone" href="/app/barcode-labels">Print labels for these rolls</Link>}
     </>
@@ -531,7 +535,8 @@ function ScanBar({ partyId, purchase, qtyOf, onFound }: { partyId?: string; purc
     if (!f) return setMsg({ ok: false, t: `No product has the barcode ${q}.` });
     const n = qtyOf(f.variantId) + 1;
     onFound(f);
-    setMsg({ ok: purchase || f.stock >= n, t: `${f.name}, ${itemSub(f)}: ${n}${!purchase && f.stock < n ? ` (only ${f.stock} in stock)` : ""}` });
+    const lacks = !purchase && !f.service && f.stock < n;
+    setMsg({ ok: !lacks, t: `${f.name}, ${itemSub(f)}: ${n}${lacks ? ` (only ${f.stock} in stock)` : ""}` });
   }
   return (
     <form onSubmit={(e) => void go(e)} className="sl-scan">

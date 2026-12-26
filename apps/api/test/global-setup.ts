@@ -5,6 +5,7 @@ import { migrate } from "../src/db/migrate";
 export default async function setup() {
   const db = await startTestDb();
   await migrate(db.ownerUrl);
+  process.env.CASH_BOOK = "on"; // locked in the app for now; the tests keep it working
   process.env.TEST_ADMIN_URL = db.adminUrl;
   process.env.TEST_OWNER_URL = db.ownerUrl;
   process.env.TEST_USER_URL = db.userUrl;

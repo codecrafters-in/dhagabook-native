@@ -45,7 +45,7 @@ export function OrderParts({ d, onDone }: { d: SalesDoc; onDone: () => void }) {
         <DeliverTo ctx={ctx.data} value={ship} onChange={setShip} label="Deliver this part to" />
         {(gs.data?.length ?? 0) > 1 ? <GodownSelect label="Send from" value={from} onChange={setGodown} /> : null}
         {err ? <Note bad>{err}</Note> : null}
-        <Button label="Invoice these quantities" busy={busy} disabled={chosen.length === 0} onPress={() => void send()} />
+        <Button label="Bill these quantities" busy={busy} disabled={chosen.length === 0} onPress={() => void send()} />
       </> : null}
     </Card>
   );
@@ -60,7 +60,7 @@ export function OrderStockCard({ orderId, onChange }: { orderId: string; onChang
   const toMake = d.lines.filter((l) => l.toMake > 0), short = d.lines.some((l) => l.short > 0);
   const make = async () => { setBusy(true); setErr(""); try { const r = await api.post<{ noVendor: string[] }>(`/production-plans/for-order/${orderId}`, {}); setNoVendor(r.noVendor); reload(); onChange(); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); } };
   return (
-    <Card title="Stock for this order" sub={short ? "Some items are not in stock. Make them, then invoice when they are ready." : "Everything is in stock. You can invoice and deliver."}>
+    <Card title="Stock for this order" sub={short ? "Some items are not in stock. Make them, then bill when they are ready." : "Everything is in stock. You can bill and deliver."}>
       {d.lines.map((l, i) => (
         <View key={l.variantId}>
           <Row first={i === 0} title={l.label} sub={`Needs ${l.pending} · in stock ${l.inStock}`} right={<Badge label={l.short <= 0 ? "In stock" : l.toMake <= 0 ? "Being made" : `Short ${l.short}`} tone={l.short <= 0 ? "good" : l.toMake <= 0 ? "warn" : "bad"} />} />
@@ -68,7 +68,7 @@ export function OrderStockCard({ orderId, onChange }: { orderId: string; onChang
         </View>
       ))}
       {err ? <Note bad>{err}</Note> : null}
-      {noVendor.length ? <Note bad>No purchase order for {noVendor.join(", ")}: the product has no vendor.</Note> : null}
+      {noVendor.length ? <Note bad>No purchase order for {noVendor.join(", ")}: the product has no supplier.</Note> : null}
       {toMake.length && can ? <><Button label={`Make ${toMake.length === 1 ? "this item" : `${toMake.length} items`} and buy material`} busy={busy} onPress={() => void make()} /><Note>Makes a production order for each short item, and a draft purchase order for material you are short of.{toMake.some((l) => !l.hasBom) ? " An item without a bill of materials is made without counting material." : ""}</Note></> : null}
     </Card>
   );

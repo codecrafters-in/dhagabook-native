@@ -1,4 +1,6 @@
 "use client";
+import { NumInput } from "../../components/num-input";
+import { NewItem } from "../../components/new-item";
 import { useLeaveGuard } from "../../lib/leave-guard";
 import { useReturn } from "../../lib/use-return";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -33,7 +35,8 @@ export function PoForm({ edit, copy, prefillDesign }: { edit?: PurchaseOrder; co
   const [note, setNote] = useState(src?.note ?? "");
   const [lines, setLines] = useState<Line[]>(src ? src.lines.map((l) => ({ variantId: l.variantId, label: l.label, sku: l.sku, name: l.label, colour: "", size: "", designNo: "", hex: null, qty: l.qty, rate: l.rate, taxPct: l.taxPct, unit: l.unit })) : []);
   const [error, setError] = useState<string>(), [busy, setBusy] = useState(false);
-  const [browse, setBrowse] = useState(false), [bundles, setBundles] = useState(false);
+  const [browse, setBrowse] = useState(false), [bundles, setBundles] = useState(false), [fresh, setFresh] = useState<string | null>(null); // the name typed for a product that is not there yet
+  const onNew = s.can("products", "create") ? (typed: string) => { setBrowse(false); setFresh(typed); } : undefined;
   const searchRef = useRef<HTMLInputElement>(null);
   const [focusQty, setFocusQty] = useState<string | null>(null);
   useEffect(() => { if (!focusQty) return; const el = document.querySelector<HTMLInputElement>(`[data-q="${focusQty}"]`); el?.focus(); el?.select(); setFocusQty(null); }, [focusQty, lines]);
@@ -80,7 +83,7 @@ export function PoForm({ edit, copy, prefillDesign }: { edit?: PurchaseOrder; co
   const owe = ctx?.outstanding ?? 0;
 
   async function save(status: "draft" | "sent") {
-    if (!vendor) return setError("Choose a vendor first.");
+    if (!vendor) return setError("Choose a supplier first.");
     if (!lines.length) return setError("Add at least one item.");
     setBusy(true); setError(undefined);
     const body = { partyId: vendor.id, date, expectedDate: expected || null, godownId: godownId || null, note, status, lines: lines.map(({ variantId, qty, rate, taxPct }) => ({ variantId, qty, rate, taxPct })) };
@@ -97,29 +100,29 @@ export function PoForm({ edit, copy, prefillDesign }: { edit?: PurchaseOrder; co
         <div className="col">
           <Card>
             <div className="fgrid c3">
-              <PartyPicker label="Vendor" kind="vendor" value={vendor?.name} hint={ctx ? (ctx.gstin ? "GST registered vendor" : "Vendor") : undefined} onPick={(p: PartyListItem) => setVendor({ id: p.id, name: p.name })} />
+              <PartyPicker label="Supplier" kind="vendor" value={vendor?.name} hint={ctx ? (ctx.gstin ? "GST registered supplier" : "Supplier") : undefined} onPick={(p: PartyListItem) => setVendor({ id: p.id, name: p.name })} />
               <Input label="Order date" type="date" value={date} onChange={(e) => setDate(e.target.value || today())} />
               <Input label="Expected date" type="date" value={expected} min={date} onChange={(e) => setExpected(e.target.value)} />
-              {ctx && <Input label="Payment terms" readOnly value={ctx.creditDays > 0 ? `Net ${ctx.creditDays}` : "Immediate"} hint="From the vendor's account. The bill gets the same terms." />}
+              {ctx && <Input label="Payment terms" readOnly value={ctx.creditDays > 0 ? `Net ${ctx.creditDays}` : "Immediate"} hint="From the supplier's account. The bill gets the same terms." />}
               {godowns.length > 1 ? <Sel label="Goods arrive in" value={godownId} onChange={(e) => setGodown(e.target.value)}>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel> : <Input label="Goods arrive in" readOnly value={godowns[0]?.name ?? ""} />}
             </div>
           </Card>
           <Card title="Items" className="sl-items">
-            <ItemSearch purchase partyId={vendor?.id} inputRef={searchRef} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onPick={(i, byKey) => { add(i); if (byKey) setFocusQty(i.variantId); }} />
-            <Tbl cards min={560} head={[{ label: "Product" }, { label: "Qty", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]}>
+            <ItemSearch purchase partyId={vendor?.id} inputRef={searchRef} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onPick={(i, byKey) => { add(i); if (byKey) setFocusQty(i.variantId); }} onNew={onNew} />
+            <Tbl cards min={560} head={[{ label: "Product" }, { label: "Qty", right: true }, { label: "Price", right: true }, { label: "GST", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]}>
               {lines.length === 0 ? <tr><td colSpan={6}><p className="empty">No items yet. Type in the search box above, press Choose products, or Add from bundle.</p></td></tr> : lines.map((l) => (
                 <tr key={l.variantId}>
                   <td><span className="cellp"><Swatch hex={l.hex ?? "#DDD0B6"} size={40} /><span className="two"><strong>{l.name}</strong><small>{itemSub(l) || l.sku}</small></span></span></td>
                   <td className="r"><QtyInput className="q" data-q={l.variantId} aria-label={`Quantity of ${l.sku}`} value={l.qty} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }} onChange={(qty) => patch(l.variantId, { qty })} /></td>
-                  <td className="r"><input className="r" aria-label={`Rate of ${l.sku}`} type="number" min={0} step="0.01" value={l.rate} onChange={(e) => patch(l.variantId, { rate: Math.max(0, Number(e.target.value) || 0) })} /></td>
+                  <td className="r"><NumInput className="r" aria-label={`Price of ${l.sku}`} value={l.rate} onChange={(rate) => patch(l.variantId, { rate })} /></td>
                   <td className="r">{l.taxPct}%</td><td className="r">{rupee(r2(l.qty * l.rate))}</td>
                   <td><button type="button" className="xbtn" aria-label={`Remove ${l.sku}`} onClick={() => setLines(lines.filter((x) => x.variantId !== l.variantId))}><Ico n="close" size={16} /></button></td>
                 </tr>))}
             </Tbl>
             <div className="sl-bar"><Btn icon="layers" onClick={() => setBrowse(true)}>Choose products</Btn><Btn kind="secondary" icon="layers" onClick={() => setBundles(true)}>Add from bundle</Btn></div>
-            <p className="muted" style={{ margin: 0, fontSize: 12 }}>The rate is what this vendor charged last time, or the product cost if you have not bought it from them. Change it here if the vendor quoted a different rate.</p>
+            <p className="muted" style={{ margin: 0, fontSize: 12 }}>The price is what this supplier charged last time, or the purchase cost of the product. You can type another price.</p>
           </Card>
-          <Card><Area label="Note to the vendor" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Card>
+          <Card><Area label="Note to the supplier" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Card>
         </div>
         <div className="sl-side">
           <Card title="Order total">
@@ -131,16 +134,17 @@ export function PoForm({ edit, copy, prefillDesign }: { edit?: PurchaseOrder; co
             </div>
           </Card>
           {ctx && <Card title={`${ctx.name} account`}><div className="sl-rows"><div className="tr"><span>You owe now</span><strong>{rupee(owe)}</strong></div></div></Card>}
-          <Card title="What happens next"><div className="sl-rows"><span>The order is saved, not sent. Send it to the vendor on WhatsApp from the order page. Stock does not change yet.</span><span>When the goods arrive, press Receive and make bill on the order page.</span></div></Card>
+          <Card title="What happens next"><div className="sl-rows"><span>The order is saved, not sent. Send it to the supplier on WhatsApp from the order page. Stock does not change yet.</span><span>When the goods arrive, press Receive and make bill on the order page.</span></div></Card>
         </div>
       </div>
-      {!ready && <p className="sub" role="status" style={{ textAlign: "end", margin: "12px 0 0" }}>{!vendor ? "Choose the vendor to continue." : "Add at least one item to continue."}</p>}
+      {!ready && <p className="sub" role="status" style={{ textAlign: "end", margin: "12px 0 0" }}>{!vendor ? "Choose the supplier to continue." : "Add at least one item to continue."}</p>}
       <div className="ph-a" style={{ justifyContent: "flex-end", marginTop: 20 }}>
         <Btn kind="secondary" disabled={!ready || busy} onClick={() => void save("draft")}>Save as draft</Btn>
         <Btn type="submit" busy={busy} disabled={!ready}>{edit ? "Save order" : "Place order"}</Btn>
       </div>
       {bundles && <BundleDialog onClose={() => setBundles(false)} onAdd={addBundles} />}
-      {browse && <ItemBrowser purchase partyId={vendor?.id} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={setQty} onClose={() => setBrowse(false)} />}
+      {fresh !== null && <NewItem typed={fresh} buying godownId={godownId || undefined} onClose={() => setFresh(null)} onAdded={(i) => { add(i); setFocusQty(i.variantId); }} />}
+      {browse && <ItemBrowser onNew={onNew} purchase partyId={vendor?.id} qtyOf={(id) => lines.find((x) => x.variantId === id)?.qty ?? 0} onSet={setQty} onClose={() => setBrowse(false)} />}
     </form>
   );
 }

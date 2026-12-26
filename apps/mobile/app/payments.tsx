@@ -12,7 +12,7 @@ import { DocRow } from "../lib/ui-sales";
 import { Row, go } from "../lib/ui";
 
 type Tab = "receipt" | "payment" | "expense";
-const FAB = { receipt: { label: "Receive payment", href: "/payment" }, payment: { label: "Pay vendor", href: "/payment?kind=payment" }, expense: { label: "Add expense", href: "/expense/new" } } as const;
+const FAB = { receipt: { label: "Receive payment", href: "/payment" }, payment: { label: "Pay supplier", href: "/payment?kind=payment" }, expense: { label: "Add expense", href: "/expense/new" } } as const;
 
 type Sort = "new" | "old" | "high" | "low";
 const SORTS: [Sort, string][] = [["new", "Newest"], ["old", "Oldest"], ["high", "Highest amount"], ["low", "Lowest amount"]];

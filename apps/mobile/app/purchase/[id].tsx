@@ -37,7 +37,7 @@ export default function VendorBill() {
     } catch (x) { setBlocked(friendlyError(x)); }
   }
   return (
-    <Screen title={d0?.number || "Vendor bill"} back="/purchase" refresh={load}
+    <Screen title={d0?.number || "Purchase bill"} back="/purchase" refresh={load}
       right={d0 && d0.status !== "cancelled" ? <IconButton glyph="more" label="More actions" onPress={() => setMenu(true)} /> : undefined}>
       <ActionSheet visible={menu} onClose={() => setMenu(false)} title={d0?.number} actions={[
         ...(mayEdit ? [{ label: "Edit bill", onPress: editBill }] : []),
@@ -53,7 +53,7 @@ export default function VendorBill() {
         const st = billState(d, todayIso());
         const live = d.status !== "cancelled" && d.status !== "draft";
         const debits = d.related.filter((r) => r.kind === "debit_note" && r.status !== "cancelled");
-        const msg = `Bill ${d.number}${d.vendorBillNo ? ` (vendor bill ${d.vendorBillNo})` : ""} from ${d.partyName}, ${shortDate(d.date, true)}, total ${rupees(d.total)}${d.outstanding > 0 ? `, ${rupees(d.outstanding)} to pay` : ", paid"}.`;
+        const msg = `Bill ${d.number}${d.vendorBillNo ? ` (purchase bill ${d.vendorBillNo})` : ""} from ${d.partyName}, ${shortDate(d.date, true)}, total ${rupees(d.total)}${d.outstanding > 0 ? `, ${rupees(d.outstanding)} to pay` : ", paid"}.`;
         const taxLines = d.igst > 0 ? [["IGST", d.igst]] as const : [["CGST", d.cgst], ["SGST", d.sgst]] as const;
         return (
           <>
@@ -62,7 +62,7 @@ export default function VendorBill() {
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <View style={{ flex: 1 }}>
                   <Pressable accessibilityRole="link" onPress={() => go(`/party/${d.partyId}`)}><Txt size={16} weight="700" tone={t.primary}>{d.partyName}</Txt></Pressable>
-                  <Txt size={13} tone={t.muted}>{d.number} · {shortDate(d.date, true)}{d.vendorBillNo ? ` · Vendor bill ${d.vendorBillNo}` : ""}</Txt>
+                  <Txt size={13} tone={t.muted}>{d.number} · {shortDate(d.date, true)}{d.vendorBillNo ? ` · Purchase bill ${d.vendorBillNo}` : ""}</Txt>
                 </View>
                 <Badge label={st.label} tone={st.tone} />
               </View>
@@ -85,7 +85,7 @@ export default function VendorBill() {
             {live && d.outstanding > 0 ? <Button kind="ghost" label="Share" onPress={() => void Share.share({ message: msg })} /> : null}
             <Card title={`Items (${d.lines.length})`}>
               {d.lines.map((l, i) => (
-                <Row key={l.id} first={i === 0} title={l.label || l.name} sub={`${inr(l.qty)}${l.unit ? ` ${l.unit}` : ""} x ${rupees(l.rate)}${l.discPct ? ` less ${l.discPct}%` : ""} · GST ${l.taxPct}%${l.hsn ? ` · HSN ${l.hsn}` : ""}`} right={rupees(l.taxable + l.tax)} rightSub={`GST ${rupees(l.tax)}`} />
+                <Row key={l.id} first={i === 0} title={l.name || l.label} sub={`${inr(l.qty)}${l.unit ? ` ${l.unit}` : ""} x ${rupees(l.rate)}${l.discPct ? ` less ${l.discPct}%` : ""} · GST ${l.taxPct}%${l.hsn ? ` · HSN ${l.hsn}` : ""}`} right={rupees(l.taxable + l.tax)} rightSub={`GST ${rupees(l.tax)}`} />
               ))}
             </Card>
             <Card title="GST and total">
@@ -101,7 +101,7 @@ export default function VendorBill() {
               {live && d.outstanding > 0 ? <Button label={`Pay ${rupees(d.outstanding)} or part of it`} onPress={() => go(payHref(d))} /> : null}
             </Card>
             {debits.length > 0 ? (
-              <Card title="Debit notes">
+              <Card title="Purchase returns">
                 {debits.map((r, i) => <Row key={r.id} first={i === 0} title={r.number} next right={rupees(r.total)} href={`/purchase/debit-notes/${r.id}`} />)}
               </Card>
             ) : null}

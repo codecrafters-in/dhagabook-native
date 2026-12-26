@@ -42,7 +42,7 @@ export default function PurchaseOrders() {
   const allOn = rows.length > 0 && rows.every((r) => sel.has(r.id));
   const exportCsv = () => {
     const pick = sel.size ? rows.filter((r) => sel.has(r.id)) : rows;
-    downloadCsv("purchase-orders.csv", [["Order", "Date", "Vendor", "Expected", "Qty", "Amount", "Status"], ...pick.map((r) => [r.number, r.date, r.partyName, r.expectedDate ?? "", r.qty, r.total, r.status])]);
+    downloadCsv("purchase-orders.csv", [["Order", "Date", "Supplier", "Expected", "Qty", "Amount", "Status"], ...pick.map((r) => [r.number, r.date, r.partyName, r.expectedDate ?? "", r.qty, r.total, r.status])]);
   };
   const canEdit = s.can("purchase", "edit"), canDel = s.can("purchase", "delete");
   const [bulk, setBulk] = useState(false);
@@ -51,18 +51,18 @@ export default function PurchaseOrders() {
   return (
     <>
       <BuyTabs current="po" />
-      <PageHead title="Purchase orders" sub="Orders placed with vendors" primary={{ label: "New order", href: "/app/purchase-orders/new", hidden: !s.can("purchase", "create") }} more={exportItems(rows.length ? exportCsv : undefined)} />
+      <PageHead title="Purchase orders" sub="Orders placed with suppliers" primary={{ label: "New order", href: "/app/purchase-orders/new", hidden: !s.can("purchase", "create") }} more={exportItems(rows.length ? exportCsv : undefined)} />
       <TabsBar items={TABS} value={tab} onChange={setTab} />
-      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search order or vendor" }} active={0}
+      <ListToolbar search={{ value: q, onChange: setQ, placeholder: "Search order or supplier" }} active={0}
         filters={<>
           <FilterMenu label="Period" value={period} options={PERIODS} onChange={(v) => setPeriod(v as Period)} />
-          <MultiFilter label="All vendors" value={vendor} options={vendors.map((v) => ({ id: v.id, label: v.name }))} onChange={setVendor} />
+          <MultiFilter label="All suppliers" value={vendor} options={vendors.map((v) => ({ id: v.id, label: v.name }))} onChange={setVendor} />
         </>} />
                 {canDel && pickedPo.length > 0 && <Btn kind="secondary" onClick={() => setBulk(true)}>Cancel {pickedPo.length} selected</Btn>}
       {error && <p className="err" role="alert">{error}</p>}
-      <Tbl cards compact={{ t: "Vendor", a: "Amount", s: "Order", d: "Date", p: "Status" }} min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Order" }, { label: "Date" }, { label: "Vendor" }, { label: "Expected" }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
+      <Tbl cards compact={{ t: "Supplier", a: "Amount", s: "Order", d: "Date", p: "Status" }} min={640} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} />, w: 44 }, { label: "Order" }, { label: "Date" }, { label: "Supplier" }, { label: "Expected" }, { label: "Qty", right: true }, { label: "Amount", right: true }, { label: "Status" }, { label: "", w: 56 }]}>
         {items === null && !error ? <SkelRows cols={9} />
-          : rows.length === 0 ? <tr><td colSpan={9}><Empty icon="cart" add={{ label: "Order from a vendor", href: "/app/purchase-orders/new", hidden: !!q || vendor !== "all" || !s.can("purchase", "create") }}>{q || vendor !== "all" ? "Nothing matches these filters." : "No purchase orders here yet."}</Empty></td></tr>
+          : rows.length === 0 ? <tr><td colSpan={9}><Empty icon="cart" add={{ label: "Order from a supplier", href: "/app/purchase-orders/new", hidden: !!q || vendor !== "all" || !s.can("purchase", "create") }}>{q || vendor !== "all" ? "Nothing matches these filters." : "No purchase orders here yet."}</Empty></td></tr>
           : pg.view.map((r) => (
             <tr key={r.id}>
               <td className="chkc"><input type="checkbox" aria-label="Select row" checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
@@ -73,7 +73,7 @@ export default function PurchaseOrders() {
             </tr>))}
       </Tbl>
       {pg.node}
-      {bulk && <BulkDelete title={`Cancel ${pickedPo.length} purchase ${pickedPo.length === 1 ? "order" : "orders"}?`} noun="order" needReason hint="Orders with goods received or a vendor bill are left alone."
+      {bulk && <BulkDelete title={`Cancel ${pickedPo.length} purchase ${pickedPo.length === 1 ? "order" : "orders"}?`} noun="order" needReason hint="Orders with goods received or a purchase bill are left alone."
         items={pickedPo.map((o) => ({ id: o.id, name: o.number }))} check={async (id) => (await purchaseOrders.deleteCheck(s.team.id, id)).blockers}
         remove={async (id, reason) => { await purchaseOrders.cancel(s.team.id, id, reason); }} onClose={() => setBulk(false)} onDone={() => { setSel(new Set()); setItems(null); void load(); }} />}
     </>

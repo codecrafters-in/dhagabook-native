@@ -70,7 +70,7 @@ test("W3 chats: after 24 hours an approved template can be sent with its variabl
   await page.route("**/teams/t1/whatsapp/conversations?**", (r) => r.fulfill({ json: { items: [conv], next: null } }));
   await page.route("**/teams/t1/whatsapp/conversations/919876543210", (r) => r.fulfill({ json: th }));
   await page.route("**/teams/t1/whatsapp/conversations/*/read", (r) => r.fulfill({ status: 204 }));
-  await page.route("**/teams/t1/whatsapp/conversations/919876543210/template", (r) => { sentBodies.push(r.request().postData() ?? ""); return r.fulfill({ json: { ...th, messages: [{ id: "m1", direction: "out", kind: "template", body: "Hello Mehta, invoice INV-9 is ready.", status: "sent", error: "", at: new Date().toISOString(), filename: "", mime: "", hasMedia: false }] } }); });
+  await page.route("**/teams/t1/whatsapp/conversations/919876543210/template", (r) => { sentBodies.push(r.request().postData() ?? ""); return r.fulfill({ json: { ...th, messages: [{ id: "m1", direction: "out", kind: "template", body: "Hello Mehta, bill INV-9 is ready.", status: "sent", error: "", at: new Date().toISOString(), filename: "", mime: "", hasMedia: false }] } }); });
   await page.goto("/app/whatsapp/chats?peer=919876543210");
   const sel = page.getByLabel("Send a template");
   await test.step("only approved templates are offered", async () => {
@@ -85,7 +85,7 @@ test("W3 chats: after 24 hours an approved template can be sent with its variabl
   await shot(page, info, "send template");
   await test.step("sending posts the template id and values, and the message appears", async () => {
     await page.getByRole("button", { name: "Send template" }).click();
-    await expect(page.getByRole("log").getByText("Hello Mehta, invoice INV-9 is ready.")).toBeVisible();
+    await expect(page.getByRole("log").getByText("Hello Mehta, bill INV-9 is ready.")).toBeVisible();
     expect(sentBodies[0]).toContain('"templateId":"tp1"');
     expect(sentBodies[0]).toContain('"vars":["Mehta","INV-9"]');
   });

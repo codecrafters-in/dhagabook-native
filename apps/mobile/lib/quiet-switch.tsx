@@ -18,7 +18,7 @@ export function useQuietSwitch(onDone: () => void) {
   const owner = useAccess().role === "owner";
   const [ask, setAsk] = useState<BooksState | null>(null), [f, setF] = useState({ code: "", again: "", next: "" });
   const [change, setChange] = useState(false), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
-  const open = async () => { try { const b = await api.get<BooksState>("/books"); setF({ code: "", again: "", next: "" }); setChange(false); setErr(""); setAsk(b); } catch { /* offline: nothing opens, as on web */ } };
+  const open = async () => { try { const b = await api.get<BooksState>("/books"); if (b.locked) return; setF({ code: "", again: "", next: "" }); setChange(false); setErr(""); setAsk(b); } catch { /* offline: nothing opens, as on web */ } };
   const save = async () => {
     if (!ask || busy) return;
     const bad = codeProblem({ hasCode: ask.hasCode, change, ...f });

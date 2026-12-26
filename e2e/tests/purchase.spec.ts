@@ -29,33 +29,33 @@ const clean = async (page: Page) => {
   expect(axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious")).toEqual([]);
 };
 
-test("vendor bills list: tiles, columns, statuses", async ({ page }) => {
+test("purchase bills list: tiles, columns, statuses", async ({ page }) => {
   await boot(page);
   await page.route("**/teams/t1/purchase/summary*", (r) => r.fulfill({ json: { billed: 0, billedCount: 0, unpaid: 192400, unpaidParties: 3, owed: 212400, owedParties: 4, einvPending: 0, paid: 0, paidCount: 0, dueWeek: 72000, dueWeekCount: 1, inputGst: 21480 } }));
   await page.route("**/teams/t1/purchase/docs?*", (r) => r.fulfill({ json: { items: [bill(), bill({ id: "b2", number: "BL-0186", paid: 106200, outstanding: 0, vendorBillNo: "NM/2190" })], nextCursor: null } }));
   await page.goto("/app/vendor-bills");
-  await expect(page.getByRole("heading", { name: "Vendor bills" })).toBeVisible();
-  await expect(page.getByText("What you owe to vendors")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Purchase bills" })).toBeVisible();
+  await expect(page.getByText("What you owe to suppliers")).toBeVisible();
   for (const t of ["You owe", "Due this week", "Input GST this month"]) await expect(page.getByText(t, { exact: true })).toBeVisible();
   await expect(page.getByText("₹2,12,400", { exact: true })).toBeVisible();
-  await expect(page.getByText(/4 vendors · ₹1,92,400 on bills/)).toBeVisible();
-  for (const h of ["Bill", "Vendor bill no", "Date", "Vendor", "Amount", "Due", "Status"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
+  await expect(page.getByText(/4 suppliers · ₹1,92,400 on bills/)).toBeVisible();
+  for (const h of ["Bill", "Supplier bill no", "Date", "Supplier", "Amount", "Due", "Status"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await expect(page.getByText("NM/2211")).toBeVisible();
   await expect(page.getByText("Paid", { exact: true })).toBeVisible();
   await shot(page, "VendorBills");
   await clean(page);
 });
 
-test("new vendor bill: totals, input GST, and confirm sends the bill number and due days once", async ({ page }) => {
+test("new purchase bill: totals, input GST, and confirm sends the bill number and due days once", async ({ page }) => {
   await boot(page);
   let body: Record<string, unknown> | null = null; let key = "";
   await page.route("**/teams/t1/purchase/bills", (r) => { body = r.request().postDataJSON(); key = r.request().headers()["idempotency-key"] ?? ""; return r.fulfill({ status: 201, json: { ...bill(), subtotal: 70800, tax: 3540, cgst: 1770, sgst: 1770, igst: 0, roundOff: 0, placeOfSupply: null, chPercent: null, parentId: null, cancelReason: "", agentId: null, agentCommissionPct: 0, termsDays: 15, transporterId: null, transporterName: null, lrNo: "", irn: "", ackNo: "", ackDate: null, vendorBillDate: null, partyGstin: "", partyAddress: "", partyCity: "", partyPhone: "", godownId: "g1", lines: [], related: [], credited: {} } }); });
   await page.route("**/teams/t1/purchase/docs/b1", (r) => r.fulfill({ json: { ...bill(), subtotal: 70800, tax: 3540, cgst: 1770, sgst: 1770, igst: 0, roundOff: 0, placeOfSupply: null, chPercent: null, parentId: null, cancelReason: "", agentId: null, agentCommissionPct: 0, termsDays: 15, transporterId: null, transporterName: null, lrNo: "", irn: "", ackNo: "", ackDate: null, vendorBillDate: null, partyGstin: "", partyAddress: "", partyCity: "", partyPhone: "", godownId: "g1", lines: [], related: [], credited: {} } }));
   await page.goto("/app/vendor-bills/new");
-  await expect(page.getByRole("heading", { name: "New vendor bill" })).toBeVisible();
-  await page.getByLabel("Vendor", { exact: true }).click();
+  await expect(page.getByRole("heading", { name: "New purchase bill" })).toBeVisible();
+  await page.getByLabel("Supplier", { exact: true }).click();
   await page.getByRole("option", { name: /Navkar Mills/ }).click();
-  await page.getByLabel("Vendor bill no").fill("NM/2211");
+  await page.getByLabel("Supplier bill no").fill("NM/2211");
   await page.getByLabel("Add item").click();
   await page.getByRole("option", { name: /Cotton Poplin Dobby/ }).click();
   await page.keyboard.press("Escape");
@@ -63,7 +63,7 @@ test("new vendor bill: totals, input GST, and confirm sends the bill number and 
   await expect(page.getByTestId("total")).toHaveText("₹74,340");
   await expect(page.getByText("Stock goes up by 600")).toBeVisible();
   await expect(page.getByText("Input GST at 5%")).toBeVisible();
-  for (const h of ["Product", "Qty", "Cost", "GST", "Amount"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
+  for (const h of ["Product", "Qty", "Price", "GST", "Amount"]) await expect(page.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
   await shot(page, "BillNew");
   await clean(page);
   await page.getByLabel("Quantity of Cotton Poplin Dobby Indigo").blur(); // the phone hides the Confirm bar while a field is being typed in

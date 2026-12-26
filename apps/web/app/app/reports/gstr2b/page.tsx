@@ -24,13 +24,13 @@ export default function Gstr2bPage() {
   const tabs = res ? ([["mismatch", `Different (${res.mismatch.length})`], ["missingInBooks", `On portal, not in your bills (${res.missingInBooks.length})`], ["missingOnPortal", `In your bills, not on portal (${res.missingOnPortal.length})`], ["matched", `Matched (${res.matched.length})`]] as const) : [];
   return (
     <>
-      <PageHead title="GST input credit check" sub="Match the supplier invoices on the GST portal (GSTR-2B) with your vendor bills" crumbs={[{ href: "/app/reports", label: "Reports" }, { label: "GSTR-2B check" }]} />
+      <PageHead title="GST input credit check" sub="Match the supplier invoices on the GST portal (GSTR-2B) with your purchase bills" crumbs={[{ href: "/app/reports", label: "Reports" }, { label: "GSTR-2B check" }]} />
       <div className="pr-filters">
         {period.picker}
         {s.team.ch && <Sel aria-label="Book" value={book} onChange={(e) => setBook(e.target.value)}><option value="gst">GST</option><option value="ch">CH</option><option value="both">Both</option></Sel>}
         <label className="btn">{busy ? "Comparing…" : "Upload GSTR-2B file"}<input type="file" accept=".json,.csv,application/json,text/csv" hidden disabled={busy} onChange={(e) => void pick(e)} /></label>
       </div>
-      <p className="hint">Download GSTR-2B (JSON) from the GST portal for the month, pick the same dates above, and upload it. Vendor bills are matched on the supplier GSTIN and the supplier's invoice number.</p>
+      <p className="hint">Download GSTR-2B (JSON) from the GST portal for the month, pick the same dates above, and upload it. Purchase bills are matched on the supplier GSTIN and the supplier's invoice number.</p>
       {error && <p className="err" role="alert">{error}</p>}
       {res && (
         <>

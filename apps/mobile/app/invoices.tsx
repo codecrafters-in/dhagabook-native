@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import { Share, View } from "react-native";
 import type { SalesDoc, SalesDocPage } from "@dhagabook/shared";
+import { toArchive } from "../lib/archive-words";
 import { api } from "../lib/client";
 import { clearCart, useCart } from "../lib/cart";
 import { useDraftTick } from "../lib/keep-draft";
@@ -27,8 +28,8 @@ const FILTERS: Record<Type, { value: string; label: string }[]> = {
   quotation: [{ value: "all", label: "All" }, { value: "open", label: "Open" }, { value: "won", label: "Won" }, { value: "expired", label: "Expired" }],
   order: [{ value: "all", label: "All" }, { value: "to_pack", label: "To pack" }, { value: "ready", label: "Ready" }, { value: "delivered", label: "Delivered" }],
 };
-const NEW = { invoice: { label: "New bill", href: "/quick-sale" }, quotation: { label: "New quote", href: "/quick-sale?kind=quotation" }, order: { label: "New order", href: "/quick-sale?kind=order" } } as const;
-const NOUN = { invoice: ["invoice", "invoices"], quotation: ["quote", "quotes"], order: ["order", "orders"] } as const;
+const NEW = { invoice: { label: "New bill", href: "/quick-sale" }, quotation: { label: "New estimate", href: "/quick-sale?kind=quotation" }, order: { label: "New order", href: "/quick-sale?kind=order" } } as const;
+const NOUN = { invoice: ["bill", "bills"], quotation: ["estimate", "estimates"], order: ["order", "orders"] } as const;
 
 export default function Invoices() {
   const params = useLocalSearchParams<{ type?: string; /** Which filter to open with. */ f?: string }>();
@@ -75,7 +76,7 @@ export default function Invoices() {
 
   return (
     <ListScreen tab="Sell" title="Sales" add={fab} load={list} pages={list.pages} noun={NOUN[type]}
-      tabs={<Segments value={type} onChange={switchType} items={[{ value: "invoice", label: "Invoices" }, { value: "quotation", label: "Quotes" }, { value: "order", label: "Orders" }]} />}
+      tabs={<Segments value={type} onChange={switchType} items={[{ value: "invoice", label: "Bills" }, { value: "quotation", label: "Estimates" }, { value: "order", label: "Orders" }]} />}
       search={{ value: q, onChange: setQ, placeholder: "Search customer or number", onFilters: () => setSheet(true), active: nFilters }}
       chips={{ value: f, onChange: (v) => { setF(v); pick.clear(); }, items: FILTERS[type] }}
       sort={drafts ? undefined : { value: sort, onChange: setSort, items: SORTS }} tags={tags}
@@ -105,8 +106,8 @@ export default function Invoices() {
         {cust ? <Button kind="ghost" label="Show all customers" onPress={() => setCust(null)} /> : null}
       </FilterSheet>
       <ConfirmSheet visible={cancelling} onClose={() => setCancelling(false)}
-        title={drafts ? `Delete ${pick.count} draft${pick.count > 1 ? "s" : ""}?` : `Cancel ${pick.count} $${NOUN[type][pick.count > 1 ? 1 : 0]}?`}
-        message={drafts ? "Drafts are removed for good." : type === "invoice" ? "Stock goes back and the amounts leave your books. A bill with a payment against it must have the payment cancelled first." : "They stay in the list as Cancelled."}
+        title={drafts ? `Delete ${pick.count} draft${pick.count > 1 ? "s" : ""}?` : `Cancel ${pick.count} ${NOUN[type][pick.count > 1 ? 1 : 0]}?`}
+        message={drafts ? toArchive("", pick.count > 1) : type === "invoice" ? "Stock goes back and the amounts leave your books. A bill with a payment against it must have the payment cancelled first." : "They stay in the list as Cancelled."}
         confirmLabel={drafts ? "Delete" : "Cancel them"} reason={drafts || type !== "invoice" ? undefined : { label: "Why are you cancelling?", required: true }}
         onConfirm={cancelAll} />
       <InfoSheet visible={!!info} title="Reminder" message={info} onClose={() => setInfo("")} />

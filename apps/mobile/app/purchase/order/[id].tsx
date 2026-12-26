@@ -1,3 +1,4 @@
+import { toArchive } from "../../../lib/archive-words";
 import { useRef, useState } from "react";
 import { Linking, Switch, View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
@@ -32,7 +33,7 @@ export default function PurchaseOrderView() {
   const [billNo, setBillNo] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [cancel, setCancel] = useState(false);
+  const [cancel, setCancel] = useState(false), [drop, setDrop] = useState(false);
   const [blocked, setBlocked] = useState("");
   const key = useRef(idemKey());
 
@@ -56,10 +57,11 @@ export default function PurchaseOrderView() {
         { label: "Duplicate order", onPress: () => go(`/purchase/order-new?copy=${id}`) },
         { label: "Print", onPress: () => void Linking.openURL(`${process.env.EXPO_PUBLIC_WEB_URL ?? "https://dhagabook-web.vercel.app"}/app/purchase-orders/${id}/print?auto=1`) },
         ...(d0?.status === "sent" ? [{ label: "Cancel order", danger: true, onPress: () => void startCancel() }] : []),
-        ...(d0?.status === "draft" ? [{ label: "Delete draft", danger: true, onPress: () => void run("del", async () => { await api.del(`/purchase/orders/${id}`); router.replace("/purchase/orders" as Href); }) }] : []),
+        ...(d0?.status === "draft" ? [{ label: "Delete draft", danger: true, onPress: () => setDrop(true) }] : []),
       ]} />
       <ConfirmSheet visible={cancel} onClose={() => setCancel(false)} title={`Cancel order ${d0?.number ?? ""}?`} confirmLabel="Cancel order" reason={{ label: "Why is it cancelled?", required: true }}
         onConfirm={async (reason) => { await api.post(`/purchase/orders/${id}/cancel`, { reason }); load.reload(); }} />
+      <ConfirmSheet visible={drop} onClose={() => setDrop(false)} title="Delete this draft?" message={toArchive()} confirmLabel="Delete" onConfirm={async () => { await api.del(`/purchase/orders/${id}`); router.replace("/purchase/orders" as Href); }} />
       <InfoSheet visible={!!blocked} title="Cannot cancel yet" message={blocked} onClose={() => setBlocked("")} />
       <Async load={load}>{({ po, bills, vendor }) => {
         const shown = poShownStatus(po);
@@ -87,7 +89,7 @@ export default function PurchaseOrderView() {
             {po.status === "draft" ? <Button label="Place order" busy={busy === "place"} onPress={() => void run("place", () => api.put(`/purchase/orders/${po.id}`, { partyId: po.partyId, date: po.date, expectedDate: po.expectedDate, godownId: po.godownId, note: po.note, status: "sent", lines: po.lines.map((l) => ({ variantId: l.variantId, qty: l.qty, rate: l.rate, taxPct: l.taxPct })) }))} /> : null}
             {open && due ? <Button label="Receive goods" onPress={() => { setRecv(receiveDefaults(po.lines)); setMakeBill(false); }} /> : null}
             {(open || po.status === "received") && !due && unbilled ? <Button label="Bill the goods received" busy={busy === "bill"} disabled={!gid} onPress={() => void run("bill", () => api.post(`/purchase/orders/${po.id}/bill`, { godownId: gid, vendorBillNo: "", lines: [] }, key.current))} /> : null}
-            {po.status !== "cancelled" ? <Button kind="ghost" label="Send to vendor on WhatsApp" onPress={() => void Linking.openURL(whatsappLink(vendor?.phone ?? "", msg))} /> : null}
+            {po.status !== "cancelled" ? <Button kind="ghost" label="Send to supplier on WhatsApp" onPress={() => void Linking.openURL(whatsappLink(vendor?.phone ?? "", msg))} /> : null}
             <Card title={`Items (${po.lines.length})`}>
               {po.lines.map((l, i) => (
                 <Row key={l.id} first={i === 0} title={l.label} sub={`${inr(l.qty)}${l.unit ? ` ${l.unit}` : ""} x ${rupees(l.rate)} · GST ${l.taxPct}% · received ${fmtQty(l.receivedQty)} · billed ${fmtQty(l.billedQty)}`} right={rupees(l.taxable + l.tax)} />
@@ -95,7 +97,7 @@ export default function PurchaseOrderView() {
               <Line l="Taxable value" v={rupees(po.subtotal)} /><Line l="Input GST" v={rupees(po.tax)} /><Line l="Total" v={rupees(po.total)} big />
             </Card>
             {bills.length > 0 ? (
-              <Card title="Vendor bills">
+              <Card title="Purchase bills">
                 {bills.map((b, i) => (
                   <View key={b.id}>
                     <Row first={i === 0} title={b.number} sub={b.outstanding > 0 ? `${rupees(b.outstanding)} due` : "Paid"} next right={rupees(b.total)} href={`/purchase/${b.id}`} />
@@ -115,8 +117,8 @@ export default function PurchaseOrderView() {
                 </View>
               ))}
               <Button kind="ghost" label="Everything due has arrived" onPress={() => setRecv(receiveDefaults(po.lines))} />
-              {due ? <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48 }}><Txt style={{ flex: 1 }}>Make the vendor bill now</Txt><Switch value={makeBill} onValueChange={setMakeBill} /></View> : null}
-              {makeBill ? <Field label="Vendor bill number (optional)" value={billNo} onChangeText={setBillNo} /> : null}
+              {due ? <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48 }}><Txt style={{ flex: 1 }}>Make the purchase bill now</Txt><Switch value={makeBill} onValueChange={setMakeBill} /></View> : null}
+              {makeBill ? <Field label="Supplier bill number (optional)" value={billNo} onChangeText={setBillNo} /> : null}
               {error ? <Note bad>{error}</Note> : null}
               <Button label={`Confirm receipt (${inr(counted.reduce((a, l) => a + l.qty, 0))})`} busy={busy === "recv"} disabled={!gid || counted.length === 0}
                 onPress={() => void run("recv", () => (makeBill ? api.post(`/purchase/orders/${po.id}/bill`, { godownId: gid, vendorBillNo: billNo.trim(), lines: counted }, key.current) : api.post(`/purchase/orders/${po.id}/receive`, { godownId: gid, lines: counted }, key.current)))} />

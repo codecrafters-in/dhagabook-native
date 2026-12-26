@@ -49,7 +49,7 @@ export function NewPartyFields({ kind, typed, onDone, onBack }: { kind: Extract<
       ) : null}
       {error ? <Note bad>{error}</Note> : null}
       {isDuplicateMsg(error) ? <Button kind="ghost" label="Save anyway" onPress={() => void save(true)} busy={busy} /> : null}
-      <Button label={`Save ${kind} and use`} onPress={() => void save()} busy={busy} />
+      <Button label={`Save ${kind === "vendor" ? "supplier" : kind} and use`} onPress={() => void save()} busy={busy} />
       <Button kind="ghost" label="Back to list" onPress={onBack} />
     </>
   );
