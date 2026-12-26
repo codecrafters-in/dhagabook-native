@@ -136,6 +136,14 @@ describe("purchase orders", () => {
     // the bill leads back to its order, also when it was made in the vendor bill form
     expect((await get<SalesDoc>(`/purchase/docs/${r.body.id}`)).body.purchaseOrders).toEqual([{ id: p.id, number: p.number, status: "received" }]);
   });
+  it("a draft of a vendor bill remembers its order and bills it when confirmed", async () => {
+    const p = (await order()).body;
+    const d = await post<{ id: string; purchaseOrderId: string }>("/purchase/drafts", { partyId: vendor, godownId: godown, vendorBillNo: "V-D", purchaseOrderId: p.id, lines: [{ variantId: vS, qty: 10, rate: 100, taxPct: 5 }] });
+    expect(d.body.purchaseOrderId).toBe(p.id);
+    const b = await post<SalesDoc>(`/purchase/drafts/${d.body.id}/confirm`, {}, o, { "idempotency-key": key() });
+    expect(b.status).toBe(201);
+    expect((await get<SalesDoc>(`/purchase/docs/${b.body.id}`)).body.purchaseOrders).toMatchObject([{ id: p.id }]);
+  });
   it("converts to a vendor bill for what has not arrived, taking that stock in once", async () => {
     const p = (await order()).body;
     await post(`/purchase/orders/${p.id}/receive`, { godownId: godown, lines: [{ variantId: vS, qty: 4 }] });

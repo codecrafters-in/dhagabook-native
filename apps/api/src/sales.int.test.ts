@@ -62,6 +62,11 @@ describe("bundles on a document", () => {
     expect(rest.bundles).toMatchObject([{ count: 1 }]);
     expect(await stockOf(vS)).toBe(before - 4);
   });
+  it("looks up exactly the items of a draft, and refuses a wrong id", async () => {
+    const r = await get<{ variantId: string }[]>(`/sales/items?q=zzz&ids=${vS},${vM}`);
+    expect(r.body.map((i) => i.variantId).sort()).toEqual([vS, vM].sort());
+    expect((await get("/sales/items?ids=nope")).status).toBe(400);
+  });
   it("a draft keeps its bundles and gives them to the invoice; a bundle without its goods is left out", async () => {
     const d = (await post("/sales/drafts", { kind: "invoice", ...inv([line(vS, 2), line(vM, 1)]), bundles: [set(1)] })).body;
     expect(d.bundles).toMatchObject([{ count: 1 }]);

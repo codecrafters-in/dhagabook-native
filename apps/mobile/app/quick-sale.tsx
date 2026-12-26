@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { GST_SLABS, GST_STATES, SUPPLY_TYPES, type AccountInfo, type DraftInfo, type PartyContext, type SalesDoc, type SalesItem } from "@dhagabook/shared";
+import { GST_SLABS, GST_STATES, SUPPLY_TYPES, roundQty, type AccountInfo, type DraftInfo, type PartyContext, type SalesDoc, type SalesItem } from "@dhagabook/shared";
 import { useAccess } from "../lib/access";
 import { api, idemKey } from "../lib/client";
-import { addBundles, cartBundles, clearCart, setBundleCount, isSalesDoc, patchCart, resetCart, patchLine, removeLine, setKind, setNote, setParty, setVendorBillNo, startCart, useCart, type CartLine } from "../lib/cart";
+import { addBundles, cartBundles, clearCart, getCart, patchLines, setBundleCount, isSalesDoc, patchCart, resetCart, patchLine, removeLine, setKind, setNote, setParty, setVendorBillNo, startCart, useCart, type CartLine } from "../lib/cart";
 import { friendlyError } from "../lib/errors";
 import { inr, rupees, shortDate, todayIso } from "../lib/format";
 import { docCalc, isIntra, plusDays, r2 } from "../lib/sales-calc";
 import { buildDocBody, cartBillDisc, cartCharges, cartDue, cartShare, cartTcs, dispatchBody, isCh } from "../lib/sales-body";
 import { cartFromDoc, cartFromDraft } from "../lib/sales-cart-map";
 import { SHIP_MISSING, shipToMissing } from "../lib/deliver-logic";
-import { BundleRows, BundleSheet } from "../lib/doc-bundles";
+import { BundleLine, BundleLineSheet } from "../lib/bundle-line";
+import { billRows } from "../lib/doc-bundle-logic";
+import { BundleSheet } from "../lib/doc-bundles";
+import { cartSig, keepCart } from "../lib/keep-draft";
 import { DeliverTo } from "../lib/deliver-to";
 import { useLookups } from "../lib/sales-data";
 import { PartyDropdown, type PickedParty } from "../lib/sales-party-picker";
@@ -29,6 +32,9 @@ export default function QuickSale() {
   const params = useLocalSearchParams<{ kind?: string; from?: string; draft?: string; edit?: string }>();
   const want = params.kind === "bill" ? "bill" : params.kind === "quotation" ? "quotation" : params.kind === "order" ? "order" : "invoice";
   const applied = useRef("");
+  const opened = useRef(""), saving = useRef(false);
+  // Going back without saving keeps the bill: as a draft when it can be one, else on this phone.
+  useEffect(() => () => { if (!saving.current) void keepCart(opened.current); }, []);
   const source = params.from || params.draft || params.edit || "";
   const [opening, setOpening] = useState(!!source);
   useEffect(() => {
@@ -39,13 +45,13 @@ export default function QuickSale() {
         if (params.draft) {
           const bill = want === "bill";
           const d = await api.get<DraftInfo>(`${bill ? "/purchase" : "/sales"}/drafts/${params.draft}`);
-          const items = await api.get<SalesItem[]>("/sales/items", { q: "", purchase: bill ? "1" : undefined }).catch(() => [] as SalesItem[]);
+          const items = d.lines.length ? await api.get<SalesItem[]>("/sales/items", { q: "", ids: d.lines.map((l) => l.variantId).join(","), purchase: bill ? "1" : undefined }).catch(() => [] as SalesItem[]) : [];
           if (live) { resetCart(bill ? "bill" : "invoice"); patchCart(cartFromDraft(d, items, todayIso())); }
         } else {
           const d = await api.get<SalesDoc>(`${want === "bill" ? "/purchase" : "/sales"}/docs/${source}`);
           if (live) { resetCart("invoice"); patchCart(cartFromDoc(d, { edit: !!params.edit, today: todayIso() })); }
         }
-        applied.current = "skip";
+        applied.current = "skip"; if (live) opened.current = cartSig(getCart());
       } catch (x) { if (live) setError(friendlyError(x)); } finally { if (live) setOpening(false); }
     })();
     return () => { live = false; };
@@ -57,7 +63,7 @@ export default function QuickSale() {
   const noun = NOUN[cart.kind];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [edit, setEdit] = useState<string | null>(null), [packs, setPacks] = useState(false), [pctText, setPctText] = useState<string | null>(null);
+  const [edit, setEdit] = useState<string | null>(null), [packs, setPacks] = useState(false), [inPack, setInPack] = useState<number | null>(null), [pctText, setPctText] = useState<string | null>(null);
   const access = useAccess();
   const key = useRef(idemKey());
   const [ctx, setCtx] = useState<PartyContext | null>(null);
@@ -116,7 +122,7 @@ export default function QuickSale() {
     if (!doc && !cart.godownId) return setError("Choose the godown.");
     if (!buying && shipToMissing(cart.shipTo)) return setError(SHIP_MISSING);
     if (!doc && paidNow > calc.total + 0.005) return setError(`The payments come to ${rupees(paidNow)}, more than the bill.`);
-    setBusy(true); setError("");
+    setBusy(true); saving.current = true; setError("");
     try {
       const body = buildDocBody(cart, cart.party.id, cart.godownId);
       const base = buying ? "/purchase" : "/sales";
@@ -143,22 +149,23 @@ export default function QuickSale() {
       }
       clearCart();
       router.replace(`/invoice/${made.id}?${buying ? "kind=bill&" : ""}${notice ? `notice=${encodeURIComponent(notice)}&` : "fresh=1"}`);
-    } catch (x) { setError(friendlyError(x)); } finally { setBusy(false); }
+    } catch (x) { saving.current = false; setError(friendlyError(x)); } finally { setBusy(false); }
   }
 
   async function saveDraft() {
     if (!cart.party) return setError(`Choose a ${buying ? "vendor" : "customer"} first.`);
-    setBusy(true); setError("");
+    setBusy(true); saving.current = true; setError("");
     try {
       const body = { ...buildDocBody(cart, cart.party.id, cart.godownId), kind: buying ? "bill" : "invoice" };
       const base = buying ? "/purchase/drafts" : "/sales/drafts";
       if (cart.draftId) await api.put(`${base}/${cart.draftId}`, body); else await api.post(base, body);
       clearCart();
       router.replace(buying ? "/purchase" : "/invoices");
-    } catch (x) { setError(friendlyError(x)); } finally { setBusy(false); }
+    } catch (x) { saving.current = false; setError(friendlyError(x)); } finally { setBusy(false); }
   }
 
-  const editing = lines.find((l) => l.variantId === edit) ?? null;
+  const held = cartBundles(cart), rows = billRows(lines, held), count = rows.packs.length + rows.loose.filter((x) => x.line.qty > 0).length;
+  const editing = rows.loose.find((x) => x.line.variantId === edit) ?? null;
   const label = cart.editId ? "Save changes" : buying ? "Save purchase" : cart.kind === "quotation" ? "Save quote" : cart.kind === "order" ? "Save order" : "Confirm bill";
   const partyExtra = ctx ? [ctx.outstanding > 0 ? `${buying ? "You owe" : "Owes"} ${rupees(ctx.outstanding)}` : ctx.outstanding < 0 ? `Advance ${rupees(-ctx.outstanding)}` : "", ctx.creditLimit > 0 && !buying ? `limit ${rupees(ctx.creditLimit)}` : ""].filter(Boolean).join(" · ") : "";
 
@@ -169,7 +176,7 @@ export default function QuickSale() {
           {error ? <Note bad>{error}</Note> : null}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             <View style={{ minWidth: 96 }}>
-              <Txt size={12} tone={t.muted}>{live.length} item{live.length === 1 ? "" : "s"}</Txt>
+              <Txt size={12} tone={t.muted}>{count} item{count === 1 ? "" : "s"}</Txt>
               <Txt size={20} weight="700">{rupees(calc.total)}</Txt>
             </View>
             <View style={{ flex: 1 }}><Button label={label} onPress={() => void confirm()} busy={busy} disabled={!cart.party || live.length === 0} /></View>
@@ -185,23 +192,23 @@ export default function QuickSale() {
       {taxWarn ? <Note bad>{taxWarn}</Note> : null}
       {overCredit > 0 ? <Note bad>{`This bill takes ${cart.party?.name ?? "the customer"} ${rupees(overCredit)} over the credit limit of ${rupees(ctx?.creditLimit ?? 0)}.`}</Note> : null}
 
-      <Card title="Items" action={lines.length ? { label: "Add more", href: "/item-picker" } : undefined}>
-        {lines.length === 0 ? (
-          <>
-            <Note>No items yet.</Note>
-            <Button label="Add items" onPress={() => go("/item-picker")} />
-          </>
-        ) : lines.map((l, i) => <LineRow key={l.variantId} l={l} first={i === 0} buying={buying} intra={intra} billDisc={billDisc} onEdit={() => setEdit(l.variantId)} ch={ch} />)}
-        <Button kind="ghost" icon="layers" label="Add from bundle" onPress={() => setPacks(true)} />
+      <Card title="Items">
+        {lines.length === 0 ? <Note>Add products one by one, or a whole bundle.</Note> : null}
+        {rows.packs.map((r, i) => { const c = docCalc(r.parts, { intra, billDisc }); return <BundleLine key={`${r.b.id}${i}`} row={r} first={i === 0} buying={buying} amount={c.subtotal} amountSub={ch ? "No tax" : `+ GST ${rupees(c.tax)}`} onOpen={() => setInPack(i)} onCount={(n) => setBundleCount(i, n)} />; })}
+        {rows.loose.map(({ line: l, inside }, i) => <LineRow key={l.variantId} l={l} inside={inside} first={i === 0 && !rows.packs.length} buying={buying} intra={intra} billDisc={billDisc} onEdit={() => setEdit(l.variantId)} ch={ch} />)}
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <View style={{ flex: 1 }}><Button kind={lines.length ? "ghost" : "primary"} icon="plus" label="Products" onPress={() => go("/item-picker")} /></View>
+          <View style={{ flex: 1 }}><Button kind="ghost" icon="layers" label="Bundles" onPress={() => setPacks(true)} /></View>
+        </View>
       </Card>
-      <BundleRows bundles={cartBundles(cart)} onCount={setBundleCount} />
+      <BundleLineSheet row={inPack == null ? null : rows.packs[inPack] ?? null} buying={buying} onPatch={patchLines} onRemove={() => setBundleCount(inPack ?? 0, 0)} onClose={() => setInPack(null)} />
       <BundleSheet visible={packs} partyId={cart.party?.id} purchase={buying} onClose={() => setPacks(false)} onAdd={addBundles} />
 
-      <Card title="Discount">
+      <Fold title="Discount" summary={billDisc > 0 ? (cart.billDiscMode === "pct" ? `${cart.billDisc}% off the bill` : `${rupees(Number(cart.billDisc.replace(/,/g, "")) || 0)} off the bill`) : "None"}>
         <Seg value={cart.billDiscMode} onChange={(v) => patchCart({ billDiscMode: v })} items={[{ value: "pct", label: "Percent %" }, { value: "amt", label: "Rupees" }]} />
         <Field label={cart.billDiscMode === "pct" ? "Bill discount (%)" : "Bill discount (Rs)"} value={cart.billDisc} onChangeText={(v) => patchCart({ billDisc: v })} keyboardType="decimal-pad" placeholder="0" />
         <Note>Line discounts are set by tapping a line. The bill discount is spread over all lines.</Note>
-      </Card>
+      </Fold>
 
       {!doc ? (
         <Fold title="Charges, TCS and tax type" summary={[cart.charges.length ? `${cart.charges.length} charge${cart.charges.length > 1 ? "s" : ""}` : "", tcs ? `TCS ${tcs}%` : "", cart.supplyType !== "regular" && !buying ? SUPPLY_TYPES[cart.supplyType] ?? "" : "", cart.rcm ? "Reverse charge" : ""].filter(Boolean).join(" · ") || "Freight, packing, TCS (optional)"} open={cart.charges.length > 0}>
@@ -305,7 +312,7 @@ export default function QuickSale() {
       <Field label="Note on the document (optional)" value={cart.note} onChangeText={setNote} autoCapitalize="sentences" multiline />
       {!doc ? <Button kind="ghost" label="Save as draft" onPress={() => void saveDraft()} disabled={!cart.party || busy} /> : null}
 
-      <LineSheet l={editing} buying={buying} intra={intra} billDisc={billDisc} onClose={() => setEdit(null)} />
+      <LineSheet l={editing?.line ?? null} inside={editing?.inside ?? 0} buying={buying} intra={intra} billDisc={billDisc} onClose={() => setEdit(null)} />
     </Screen>
   );
 }
@@ -317,10 +324,13 @@ function uniqueDays(terms: { name: string; days: number }[], cur: string): { val
   return seen.has(cur) || cur === "" ? out : [...out, { value: cur, label: `${cur} days` }];
 }
 
+/** Take an item off the bill; what is inside a bundle stays with its bundle. */
+const dropLoose = (l: CartLine, inside: number) => (inside ? patchLine(l.variantId, { qty: inside }) : removeLine(l.variantId));
+
 /** One line on the bill: name, price, inline quantity stepper and amount. Tap the name to edit price, GST and discount. */
-function LineRow({ l, first, buying, intra, billDisc, onEdit, ch }: { ch: boolean; l: CartLine; first: boolean; buying: boolean; intra: boolean; billDisc: number; onEdit: () => void }) {
+function LineRow({ l, inside, first, buying, intra, billDisc, onEdit, ch }: { ch: boolean; l: CartLine; /** How much of this item is inside bundles, which have their own rows. */ inside: number; first: boolean; buying: boolean; intra: boolean; billDisc: number; onEdit: () => void }) {
   const c = docCalc([l], { intra, billDisc });
-  const over = !buying && l.stock != null && l.qty > l.stock;
+  const over = !buying && l.stock != null && l.qty + inside > l.stock;
   return (
     <View style={{ borderTopWidth: first ? 0 : 1, borderTopColor: t.line, paddingTop: first ? 0 : 10, gap: 8 }}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
@@ -330,10 +340,10 @@ function LineRow({ l, first, buying, intra, billDisc, onEdit, ch }: { ch: boolea
           <Txt size={13} tone={t.muted}>{`${rupees(l.rate)}${l.unit ? ` / ${l.unit}` : ""}${l.discPct ? ` · ${l.discPct}% off` : ""}${ch ? "" : ` · GST ${c.rows[0]?.rate ?? l.taxPct}%${l.cessPct ? ` + cess ${l.cessPct}%` : ""}`}`}</Txt>
           {over ? <Txt size={12} tone={t.alert}>{`Only ${inr(l.stock ?? 0)} in stock`}</Txt> : null}
         </Pressable>
-        <Pressable accessibilityLabel={`Remove ${l.label}`} accessibilityRole="button" onPress={() => removeLine(l.variantId)} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", marginRight: -8 }}><Ico n="close" size={18} color={t.muted} /></Pressable>
+        <Pressable accessibilityLabel={`Remove ${l.label}`} accessibilityRole="button" onPress={() => dropLoose(l, inside)} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", marginRight: -8 }}><Ico n="close" size={18} color={t.muted} /></Pressable>
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <Qty value={l.qty} onChange={(n) => patchLine(l.variantId, { qty: n })} />
+        <Qty value={l.qty} onChange={(n) => patchLine(l.variantId, { qty: roundQty(n + inside) })} />
         <View style={{ alignItems: "flex-end" }}>
           <Txt size={16} weight="700">{rupees(c.subtotal)}</Txt>
           <Txt size={11} tone={t.muted}>{ch ? "No tax" : `+ GST ${rupees(c.tax)}`}</Txt>
@@ -344,7 +354,7 @@ function LineRow({ l, first, buying, intra, billDisc, onEdit, ch }: { ch: boolea
 }
 
 /** Tap a line: change quantity, price, GST rate and discount. Removing is its own button, never a tap on the line. */
-function LineSheet({ l, buying, intra, billDisc, onClose }: { l: CartLine | null; buying: boolean; intra: boolean; billDisc: number; onClose: () => void }) {
+function LineSheet({ l, inside, buying, intra, billDisc, onClose }: { l: CartLine | null; inside: number; buying: boolean; intra: boolean; billDisc: number; onClose: () => void }) {
   const [rate, setRate] = useState("");
   const [disc, setDisc] = useState(""), [cess, setCess] = useState("");
   const id = l?.variantId;
@@ -357,7 +367,7 @@ function LineSheet({ l, buying, intra, billDisc, onClose }: { l: CartLine | null
       {l && c ? (
         <>
           <Txt size={12} tone={t.muted}>{[l.colour, l.size, l.designNo].filter(Boolean).join(" · ")}</Txt>
-          <View style={{ gap: 6 }}><Txt size={13} weight="600" tone={t.muted}>Quantity{l.unit ? ` (${l.unit})` : ""}</Txt><Qty value={l.qty} onChange={(n) => patchLine(l.variantId, { qty: n })} /></View>
+          <View style={{ gap: 6 }}><Txt size={13} weight="600" tone={t.muted}>Quantity{l.unit ? ` (${l.unit})` : ""}</Txt><Qty value={l.qty} onChange={(n) => patchLine(l.variantId, { qty: roundQty(n + inside) })} /></View>
           <Field label={buying ? "Cost per unit (Rs)" : "Price per unit (Rs)"} value={rate} onChangeText={(v) => { setRate(v); push(v, disc); }} keyboardType="decimal-pad" />
           {<Field label="Discount on this line (%)" value={disc} onChangeText={(v) => { setDisc(v); push(rate, v); }} keyboardType="decimal-pad" placeholder="0" />}
           <Pick label="GST rate" value={String(l.taxPct)} onChange={(v) => patchLine(l.variantId, { taxPct: Number(v) })} options={slabs} />
@@ -368,7 +378,7 @@ function LineSheet({ l, buying, intra, billDisc, onClose }: { l: CartLine | null
             {c.cess > 0 ? <TotalLine sub label={`Cess ${l.cessPct}%`} value={rupees(c.cess)} /> : null}
             <TotalLine label="Line total" value={rupees(c.subtotal + c.tax + c.cess)} />
           </View>
-          <Button kind="danger" label="Remove this item" onPress={() => { removeLine(l.variantId); onClose(); }} />
+          <Button kind="danger" label="Remove this item" onPress={() => { dropLoose(l, inside); onClose(); }} />
         </>
       ) : null}
     </Sheet>

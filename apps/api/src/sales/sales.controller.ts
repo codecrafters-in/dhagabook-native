@@ -39,7 +39,7 @@ export class SalesController {
   private async ordersOf(id: string): Promise<string[]> { return (await this.sales.undoPlan(id))._docs.filter((d) => d.kind === "order").map((d) => d.id); }
 
   @TenantResource() @Can("sales", "view") @Get("sales/docs") list(@Query() q: unknown) { return this.sales.list(parse(ListQuery, q)); }
-  @TenantResource() @Can("sales", "view") @Get("sales/items") items(@Query("q") q?: string, @Query("partyId") p?: string, @Query("purchase") pu?: string, @Query("cat") cat?: string) { return this.sales.items((q ?? "").trim().slice(0, 60), p && z.string().uuid().safeParse(p).success ? p : undefined, pu === "1", cat && z.string().uuid().safeParse(cat).success ? cat : undefined); }
+  @TenantResource() @Can("sales", "view") @Get("sales/items") items(@Query("q") q?: string, @Query("partyId") p?: string, @Query("purchase") pu?: string, @Query("cat") cat?: string, @Query("ids") ids?: string) { return this.sales.items((q ?? "").trim().slice(0, 60), p && z.string().uuid().safeParse(p).success ? p : undefined, pu === "1", cat && z.string().uuid().safeParse(cat).success ? cat : undefined, ids ? parse(z.array(z.string().uuid()).max(200), ids.split(",")) : undefined); }
   @Can("sales", "view") @Get("sales/summary") summary(@Query() q: unknown) { return this.sales.summary("invoice", parse(SummaryQuery, q).book); }
   @Can("sales", "view") @Get("sales/party-context") context(@Query() q: unknown) { return this.sales.context(parse(ContextQuery, q).partyId, "invoice"); }
   @Can("sales", "view") @Get("sales/drafts") drafts(@Query() q: unknown) { return this.sales.list({ ...parse(ListQuery, q), kind: "invoice", status: "draft" }); }

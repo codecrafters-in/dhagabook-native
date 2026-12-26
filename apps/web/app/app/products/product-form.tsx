@@ -313,17 +313,28 @@ function NewStock({ onOpen, colours, widths, vals, unitName, disabled }: { onOpe
   );
 }
 
+/** Enter goes to the next stock box, like Tab, but past the Fill row links. */
+const nextBox = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  const all = [...(e.currentTarget.closest("table")?.querySelectorAll<HTMLInputElement>(".bs-in") ?? [])];
+  all[all.indexOf(e.currentTarget) + 1]?.focus();
+};
+
 /** New product: as soon as colors and widths are picked, a grid asks for the stock of each one right here (or one number for all). */
 function OpeningGrid({ colours, widths, vals, setVals, godowns, godown, setGodown, unitName, disabled }: { colours: { id: string; name: string; hex: string | null }[]; widths: { id: string; name: string }[]; vals: Record<string, string>; setVals: (v: Record<string, string>) => void; godowns: MasterItem[]; godown: string; setGodown: (v: string) => void; unitName: string; disabled?: boolean }) {
   const [all, setAll] = useState("");
   const cols = widths.length ? widths : [{ id: "", name: "Stock" }];
   const key = (c: string, w: string) => `${c}|${w}`;
-  const fill = (cs: typeof colours) => { const q = qtyDigits(all); if (!(Number(q) > 0)) return; const o = { ...vals }; for (const c of cs) for (const w of cols) o[key(c.id, w.id)] = q; setVals(o); };
+  const put = (cs: typeof colours, q: string) => { if (!(Number(q) > 0)) return; const o = { ...vals }; for (const c of cs) for (const w of cols) o[key(c.id, w.id)] = q; setVals(o); };
+  const fill = (cs: typeof colours) => put(cs, qtyDigits(all));
+  /** The first number typed in a row; Fill row copies it along the row. */
+  const lead = (c: string) => cols.map((w) => vals[key(c, w.id)] ?? "").find((v) => Number(v) > 0) ?? "";
   const total = colours.reduce((a, c) => a + cols.reduce((b, w) => b + (Number(vals[key(c.id, w.id)]) || 0), 0), 0);
   return (
     <div className="og">
-      <strong>Stock you have today ({unitName})</strong>
-      <span className="sub">Type the stock of each one, or one number for all. Leave empty to add stock later.</span>
+      <div className="og-h"><strong>Stock you have today ({unitName})</strong>
+        <span className="sub">Type the stock of each one, or one number for all. Leave empty to add stock later.</span></div>
       <div className="bs-fill">
         <Input label="Same number for all" inputMode="decimal" disabled={disabled} value={all} placeholder="For example 50" onChange={(e) => setAll(qtyDigits(e.target.value))} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); fill(colours); } }} />
         <Btn kind="soft" disabled={disabled} onClick={() => fill(colours)}>Fill all</Btn>
@@ -335,8 +346,8 @@ function OpeningGrid({ colours, widths, vals, setVals, godowns, godown, setGodow
         <tbody>{colours.map((c) => (
           <tr key={c.id}>
             <td><span className="cellp">{c.id && <Swatch hex={c.hex ?? "#DCE8E1"} size={28} />}<b>{c.name}</b></span></td>
-            {cols.map((w) => <td key={w.id} className="r"><input className="bs-in" disabled={disabled} onFocus={(e) => e.currentTarget.select()} inputMode="decimal" aria-label={`${c.name} ${w.name} stock`} placeholder="0" value={vals[key(c.id, w.id)] ?? ""} onChange={(e) => setVals({ ...vals, [key(c.id, w.id)]: qtyDigits(e.target.value) })} /></td>)}
-            <td className="r">{colours.length > 1 && <button type="button" className="lnk" disabled={disabled} onClick={() => fill([c])}>Fill row</button>}</td>
+            {cols.map((w) => <td key={w.id} className="r"><input className="bs-in" disabled={disabled} onFocus={(e) => e.currentTarget.select()} onKeyDown={nextBox} inputMode="decimal" aria-label={`${c.name} ${w.name} stock`} placeholder="0" value={vals[key(c.id, w.id)] ?? ""} onChange={(e) => setVals({ ...vals, [key(c.id, w.id)]: qtyDigits(e.target.value) })} /></td>)}
+            <td className="r">{cols.length > 1 && <button type="button" className="lnk" disabled={disabled || !(lead(c.id) || Number(all) > 0)} aria-label={`Fill the ${c.name} row with ${lead(c.id) || all || "one number"}`} onClick={() => put([c], lead(c.id) || qtyDigits(all))}>Fill row</button>}</td>
           </tr>))}
         </tbody>
       </table></div>

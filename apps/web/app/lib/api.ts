@@ -386,6 +386,8 @@ export const sales = {
   list: (tid: string, f: DocFilter, signal?: AbortSignal) => api<SalesDocPage>(`/teams/${tid}/${f.kind === "bill" || f.kind === "debit_note" ? "purchase/docs" : "sales/docs"}?${qsOf({ ...f }, 30)}`, { auth: true, signal }),
   get: (tid: string, id: string) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}`, { auth: true }),
   getBill: (tid: string, id: string) => api<SalesDoc>(`/teams/${tid}/purchase/docs/${id}`, { auth: true }),
+  /** Exactly these items, such as the lines of a saved draft. */
+  itemsById: (tid: string, ids: string[], purchase = false) => api<SalesItem[]>(`/teams/${tid}/sales/items?q=&ids=${ids.join(",")}${purchase ? "&purchase=1" : ""}`, { auth: true }),
   items: (tid: string, q: string, partyId?: string, signal?: AbortSignal, purchase = false, cat?: string) => api<SalesItem[]>(`/teams/${tid}/sales/items?q=${encodeURIComponent(q)}${partyId ? `&partyId=${partyId}` : ""}${purchase ? "&purchase=1" : ""}${cat ? `&cat=${cat}` : ""}`, { auth: true, signal }),
   summary: (tid: string, kind: "invoice" | "bill", book = "gst") => api<DocSummary>(`/teams/${tid}/${kind === "bill" ? "purchase" : "sales"}/summary?book=${book}`, { auth: true }),
   context: (tid: string, kind: "invoice" | "bill", partyId: string) => api<PartyContext>(`/teams/${tid}/${kind === "bill" ? "purchase" : "sales"}/party-context?partyId=${partyId}`, { auth: true }),

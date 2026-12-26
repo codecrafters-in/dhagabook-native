@@ -229,6 +229,41 @@ test("save draft sends the draft route, no stock call; CH split is available onl
   expect(draft).toMatchObject({ partyId: "p1", chPercent: 40, kind: "invoice" });
 });
 
+test("leaving a half-made invoice keeps it as a draft, and the list points to it", async ({ page }) => {
+  await boot(page);
+  const drafts: Record<string, unknown>[] = [];
+  await page.route("**/teams/t1/sales/drafts", (r) => { drafts.push(r.request().postDataJSON()); return r.fulfill({ status: 201, json: { id: "dr1" } }); });
+  await page.route("**/teams/t1/sales/drafts?*", (r) => r.fulfill({ json: { items: drafts.length ? [item({ id: "dr1", number: "Draft", status: "draft" })] : [], nextCursor: null } }));
+  await page.route("**/teams/t1/sales/docs?*", (r) => r.fulfill({ json: { items: [], nextCursor: null } }));
+  await page.goto("/app/invoices/new");
+  await page.getByLabel("Customer", { exact: true }).click();
+  await page.getByRole("option", { name: /Mehta Fabrics/ }).click();
+  await page.getByLabel("Add item").click();
+  await page.getByRole("option", { name: /Cotton Poplin Dobby/ }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Invoices", exact: true }).locator("visible=true").first().click();
+  await expect(page).toHaveURL(/\/app\/invoices$/);
+  await expect.poll(() => drafts.length).toBe(1);
+  expect(drafts[0]).toMatchObject({ partyId: "p1", kind: "invoice" });
+  await page.getByRole("button", { name: "Open drafts" }).click();
+  await expect(page.getByRole("link", { name: "Draft" }).first()).toBeVisible();
+});
+
+test("confirming an opened draft saves what is on the screen first, with its charges", async ({ page }) => {
+  await boot(page);
+  const calls: string[] = []; let put: Record<string, unknown> = {};
+  await page.route("**/teams/t1/sales/drafts/dr1", (r) => { if (r.request().method() === "PUT") { calls.push("save"); put = r.request().postDataJSON(); } return r.fulfill({ json: { id: "dr1", kind: "invoice", partyId: "p1", partyName: "Mehta Fabrics", date: "2026-12-01", note: "", book: "gst", chPercent: 0, godownId: "g1", vendorBillNo: "", lrNo: "", lines: [{ variantId: "v1", qty: 2, rate: 100, taxPct: 5, discPct: 0 }], charges: [{ label: "Freight", sac: "9965", amount: 250, taxPct: 18 }], tcsPct: 1, total: 0, updatedAt: "" } }); });
+  await page.route("**/teams/t1/sales/drafts/dr1/confirm", (r) => { calls.push("confirm"); return r.fulfill({ status: 201, json: full() }); });
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));
+  await page.goto("/app/invoices/new?draft=dr1");
+  await page.getByLabel(/^Quantity of /).first().fill("7");
+  await page.keyboard.press("Tab"); await page.evaluate(() => (document.activeElement as HTMLElement).blur()); // on a phone the Confirm bar hides while typing
+  await page.getByRole("button", { name: "Confirm invoice" }).first().click();
+  await page.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect.poll(() => calls).toEqual(["save", "confirm"]);
+  expect(put).toMatchObject({ tcsPct: 1, charges: [{ label: "Freight", amount: 250 }], lines: [{ variantId: "v1", qty: 7 }] });
+});
+
 test("invoice view: paper, status, next steps and the share dialog", async ({ page }) => {
   await boot(page);
   await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full() }));

@@ -84,7 +84,16 @@ test("billing a new customer: type a name that is not there and add it from the 
   await page.goto("/app/invoices/new");
   await page.getByLabel("Customer", { exact: true }).fill("Kiran Stores");
   await page.getByRole("option", { name: /Add “Kiran Stores” as a new customer/ }).click();
+  const dlg = page.getByRole("dialog", { name: "New customer" });
+  await expect(dlg.getByLabel("Name")).toHaveValue("Kiran Stores");
+  await dlg.getByLabel("Phone").fill("98250");
+  await dlg.getByRole("button", { name: "Save and use" }).click();
+  await expect(dlg.getByRole("alert")).toContainText("at least 10 digits");
+  await dlg.getByLabel("Phone").fill("9825011223");
+  await dlg.getByLabel("City").fill("Surat");
+  await dlg.getByRole("button", { name: "Save and use" }).click();
   await expect.poll(() => made).toContain("Kiran Stores");
+  expect(JSON.parse(made)).toMatchObject({ phone: "9825011223", city: "Surat", kinds: ["customer"] });
   await expect(page.getByLabel("Customer", { exact: true })).toHaveValue("Kiran Stores");
 });
 

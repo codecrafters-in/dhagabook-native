@@ -29,3 +29,18 @@ export function moveBundle<L extends { variantId: string; qty: number }>(lines: 
   const one = bundledQty([{ ...b, count: 1 }]), by = count - b.count;
   return lines.map((l) => (one.has(l.variantId) ? { ...l, qty: roundQty(l.qty + one.get(l.variantId)! * by) } : l)).filter((l) => !one.has(l.variantId) || l.qty > 0);
 }
+
+export interface BundleRow<L> { b: DocBundle; /** Its goods, each with the quantity inside these bundles. */ parts: L[]; /** Pieces in one bundle. */ per: number }
+/** The rows of a bill: every bundle once, then only the goods that are not inside a bundle. `inside` is how much of that item the bundles hold. */
+export function billRows<L extends { variantId: string; qty: number }>(lines: L[], bundles: DocBundle[]): { packs: BundleRow<L>[]; loose: { line: L; inside: number }[] } {
+  const packed = bundledQty(bundles);
+  return {
+    packs: bundles.map((b) => {
+      const one = bundledQty([{ ...b, count: 1 }]);
+      return { b, per: roundQty([...one.values()].reduce((a, x) => a + x, 0)), parts: lines.filter((l) => one.has(l.variantId)).map((l) => ({ ...l, qty: roundQty(one.get(l.variantId)! * b.count) })) };
+    }),
+    loose: lines.map((l) => ({ line: l, inside: packed.get(l.variantId) ?? 0 })).filter((x) => !x.inside || x.line.qty > x.inside).map((x) => ({ line: { ...x.line, qty: roundQty(x.line.qty - x.inside) }, inside: x.inside })),
+  };
+}
+/** The value all of them share, or null when they differ. */
+export const shared = <L,>(list: L[], f: (l: L) => number): number | null => (new Set(list.map(f)).size === 1 ? f(list[0]!) : null);

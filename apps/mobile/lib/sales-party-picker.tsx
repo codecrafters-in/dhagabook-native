@@ -3,9 +3,8 @@ import { Pressable, View } from "react-native";
 import type { PartyKind, PartyListItem } from "@dhagabook/shared";
 import { api } from "./client";
 import { useDebounced, useLoad } from "./hooks";
-import { isDuplicateMsg, phoneOk } from "./forms";
 import { kvGet, kvSet } from "./store";
-import { friendlyError } from "./errors";
+import { NewPartyFields } from "./new-party";
 import { Sheet } from "./ui-sales";
 import { Button, Field, Ico, Note, Txt, t } from "./ui";
 
@@ -26,26 +25,11 @@ export function PartyDropdown({ kind, value, onChange, label, extra }: { kind: K
   const dq = useDebounced(q);
   const [recent, setRecent] = useState<PickedParty[]>([]);
   const [adding, setAdding] = useState(false);
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const who = kind === "vendor" ? "vendor" : "customer";
   useEffect(() => { if (open) void loadRecent(kind).then(setRecent); }, [open, kind]);
   const hits = useLoad(() => (!open ? Promise.resolve([] as PartyListItem[]) : dq.trim() ? api.get<PartyListItem[]>("/parties/search", { q: dq.trim(), kind }) : api.get<{ items: PartyListItem[] }>("/parties", { kind, limit: 30 }).then((p) => p.items)), [open, dq, kind]);
-  const close = () => { setOpen(false); setQ(""); setAdding(false); setError(""); };
+  const close = () => { setOpen(false); setQ(""); setAdding(false); };
   const pick = (p: PickedParty) => { void remember(kind, p); onChange(p); close(); };
-
-  async function add(force = false) {
-    if (!name.trim()) return setError("Enter a name.");
-    if (!phoneOk(phone)) return setError("Phone needs at least 10 digits.");
-    setBusy(true); setError("");
-    try {
-      const p = await api.post<{ id: string; name: string; phone?: string }>("/parties", { name: name.trim(), kinds: [kind], phone: phone.trim(), ...(force ? { force: true } : {}) });
-      pick({ id: p.id, name: p.name ?? name.trim(), phone: p.phone ?? phone.trim() });
-      setName(""); setPhone("");
-    } catch (x) { setError(friendlyError(x)); } finally { setBusy(false); }
-  }
 
   const list = hits.data ?? [];
   const showRecent = !dq.trim() && recent.length > 0;
@@ -60,20 +44,13 @@ export function PartyDropdown({ kind, value, onChange, label, extra }: { kind: K
         </View>
         <Ico n="chevron" size={18} color={t.muted} />
       </Pressable>
-      <Sheet visible={open} title={`Select ${who}`} onClose={close}>
+      <Sheet visible={open} title={adding ? `New ${who}` : `Select ${who}`} onClose={close}>
         {adding ? (
-          <>
-            <Field label="Name" value={name} onChangeText={setName} autoCapitalize="words" autoFocus />
-            <Field label="Phone (optional)" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
-            {error ? <Note bad>{error}</Note> : null}
-            {isDuplicateMsg(error) ? <Button kind="ghost" label="Save anyway" onPress={() => void add(true)} busy={busy} /> : null}
-            <Button label={`Save ${who} and use`} onPress={() => void add()} busy={busy} />
-            <Button kind="ghost" label="Back to list" onPress={() => { setAdding(false); setError(""); }} />
-          </>
+          <NewPartyFields kind={kind} typed={q} onDone={pick} onBack={() => setAdding(false)} />
         ) : (
           <>
             <Field value={q} onChangeText={setQ} placeholder={`Search ${who} by name or phone`} autoFocus />
-            <Button kind="ghost" label={`Add new ${who}`} onPress={() => { setAdding(true); setName(q); }} />
+            <Button kind="ghost" icon="plus" label={q.trim() ? `Add "${q.trim()}" as a new ${who}` : `Add new ${who}`} onPress={() => setAdding(true)} />
             {showRecent ? <Txt size={12} weight="700" tone={t.muted}>RECENT</Txt> : null}
             {showRecent ? recent.map((p) => <PartyRow key={`r${p.id}`} name={p.name} sub={p.phone} on={p.id === value?.id} onPress={() => pick(p)} />) : null}
             {showRecent && list.length > 0 ? <Txt size={12} weight="700" tone={t.muted}>ALL {who.toUpperCase()}S</Txt> : null}

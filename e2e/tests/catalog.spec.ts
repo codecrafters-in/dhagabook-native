@@ -161,6 +161,15 @@ test("new product needs a width; picking widths x colours says how many variants
   await dlg.getByRole("button", { name: "44 inch" }).click();
   await dlg.getByRole("button", { name: "58 inch" }).click();
   await dlg.getByRole("button", { name: "Indigo" }).click();
+  // Typing stays in the box, Tab and Enter go to the next one, and Tab never leaves the dialog.
+  const a = dlg.getByLabel("Indigo 44 inch stock"), b = dlg.getByLabel("Indigo 58 inch stock");
+  await a.click(); await page.keyboard.type("125"); await expect(a).toHaveValue("125"); await expect(a).toBeFocused();
+  await page.keyboard.press("Tab"); await expect(b).toBeFocused(); await page.keyboard.type("30"); await expect(b).toHaveValue("30");
+  await a.focus(); await page.keyboard.press("Enter"); await expect(b).toBeFocused();
+  await dlg.getByRole("button", { name: /^Fill the Indigo row with 125/ }).click(); await expect(b).toHaveValue("125");
+  await dlg.getByRole("button", { name: "Done" }).focus(); await page.keyboard.press("Tab"); await expect(dlg.getByRole("button", { name: "Close" })).toBeFocused();
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/stock-${test.info().project.name}.png` });
+  await dlg.getByRole("button", { name: "Clear" }).click();
   await dlg.getByRole("button", { name: "Done" }).click();
   await expect(page.getByText(/creates 2 variants/)).toBeVisible();
   await page.getByRole("button", { name: "Save", exact: true }).click();

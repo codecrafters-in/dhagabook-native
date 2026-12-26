@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { SalesDocItem } from "@dhagabook/shared";
 import { ApiError, sales, type DocFilter } from "../lib/api";
 import { downloadCsv } from "../lib/csv";
+import { DRAFT_KEPT } from "../lib/leave-guard";
 import { Btn, Empty, ListToolbar, PageHead, exportItems, TabsBar, Tbl, SkelRows, type SortState } from "./ds";
 import { useDebounced } from "./use-debounced";
 import { FilterMenu, MultiFilter, PERIODS_CUSTOM, periodRange, useParties, type Period } from "./sales-bits";
@@ -73,6 +74,17 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
   }, [s.team.id, tab, dq, period, cFrom, cTo, party, agent, status]);
   useEffect(() => { setItems(null); setNext(null); setSel(new Set()); void load(); }, [load, tick]);
 
+  // Unfinished drafts are not in "All" (they have no number yet), so a line above the list points to them.
+  const draftTab = cfg.tabs?.find((x) => x.drafts)?.id, [drafts, setDrafts] = useState(0);
+  useEffect(() => {
+    const kind = cfg.kind;
+    if (!draftTab || (kind !== "invoice" && kind !== "bill")) return;
+    const count = () => void sales.drafts.list(s.team.id, kind).then((p) => setDrafts(p.items.length), () => undefined);
+    const kept = () => { count(); if (tab === draftTab) setTick((x) => x + 1); };
+    count(); window.addEventListener(DRAFT_KEPT, kept);
+    return () => window.removeEventListener(DRAFT_KEPT, kept);
+  }, [s.team.id, cfg.kind, draftTab, tab, tick]);
+
   // Select all means all of them: load the rest of the list first, then tick every row.
   const pickAll = async (on: boolean) => {
     if (!on) return setSel(new Set());
@@ -128,6 +140,7 @@ function DocListInner({ cfg, renderMenu }: { cfg: ListCfg; renderMenu: (d: Sales
         {canBulk && <Btn kind="secondary" className="bulk" onClick={() => setBulk(true)}>{verb} {pickedDocs.length} selected</Btn>}
         <span className="sp" /><button type="button" className="lnk" onClick={() => setSel(new Set())}>Clear</button>
       </div>}
+      {drafts > 0 && tab === "all" && !dq.trim() && nFil === 0 && <p className="dl-drafts" role="status"><span>{drafts === 1 ? "1 draft is" : `${drafts} drafts are`} not finished yet.</span><button type="button" className="lnk" onClick={() => setTab(draftTab!)}>Open drafts</button></p>}
       {error && <p className="err" role="alert">{error}</p>}
       <Tbl cards compact={slots} min={680} head={[{ label: <input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => void pickAll(e.target.checked)} />, w: 44 }, ...cfg.head.map((h) => ({ label: h.label, right: h.right, sortKey: sortFor(h.label) ? h.label : undefined })), { label: "", w: 56 }]} sort={sort} onSort={(k) => setSort((c) => (c?.key === k ? (c.dir === "asc" ? { key: k, dir: "desc" } : null) : { key: k, dir: "asc" }))}>
         {items === null && !error ? <SkelRows cols={cols} />

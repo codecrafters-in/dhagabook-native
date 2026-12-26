@@ -59,6 +59,8 @@ export const addLine = (i: ItemLike, qty: number, rate: number) => {
 /** Change one line: quantity, rate, discount, GST. */
 export const patchLine = (variantId: string, p: Partial<Pick<CartLine, "qty" | "rate" | "discPct" | "taxPct" | "cessPct">>) =>
   set({ ...cart, lines: cart.lines.map((l) => (l.variantId === variantId ? { ...l, ...p } : l)) });
+/** The same change on several lines, such as the price of everything in a bundle. */
+export const patchLines = (ids: ReadonlySet<string>, p: Partial<Pick<CartLine, "rate" | "discPct" | "taxPct">>) => set({ ...cart, lines: cart.lines.map((l) => (ids.has(l.variantId) ? { ...l, ...p } : l)) });
 /** Goods of the chosen bundles go on the lines (added to what is there), and the bundles are remembered with them. */
 export const addBundles = (r: AddedBundles) => {
   for (const { item, qty } of r.items) { const old = cart.lines.find((l) => l.variantId === item.variantId); addLine(item, roundQty((old?.qty ?? 0) + qty), old?.rate ?? item.rate); }

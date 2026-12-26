@@ -4,6 +4,7 @@ import type { PartyListItem } from "@dhagabook/shared";
 import { parties } from "../lib/api";
 import { useSession } from "../app/session";
 import { Ico } from "./ds";
+import { NewParty } from "./new-party";
 import { useDebounced } from "./use-debounced";
 
 /** The party box every document uses, in the design's style: a select-looking field you can type into. Arrow keys and Enter work; stale searches are cancelled. */
@@ -26,15 +27,10 @@ export function PartyPicker({ label, kind, value, hint, onPick, disabled }: { la
   }, [dq, kind, s.team.id, open]);
 
   const choose = (p: PartyListItem) => { onPick(p); setQ(null); setOpen(false); };
-  // Typed a name that is not in the list: add them right here instead of leaving the bill.
-  const typed = (q ?? "").trim();
-  const canAdd = (kind === "customer" || kind === "vendor") && typed.length >= 2 && !list.some((p) => p.name.toLowerCase() === typed.toLowerCase());
-  const [adding, setAdding] = useState(false), [addErr, setAddErr] = useState<string>();
-  const add = async () => {
-    setAdding(true); setAddErr(undefined);
-    try { const d = await parties.create(s.team.id, { name: typed, kinds: [kind as "customer" | "vendor"], phone: "", email: "", gstin: "", address: "", city: "", pincode: "", creditDays: 0, creditLimit: 0 } as never); choose({ id: d.id, name: d.name, kinds: d.kinds, phone: d.phone, city: d.city, gstin: d.gstin, archived: false }); }
-    catch (e) { setAddErr(e instanceof Error ? e.message : "Could not add."); } finally { setAdding(false); }
-  };
+  // Not in the list: add them right here, with phone and GSTIN, instead of leaving the bill.
+  const typed = (q ?? "").trim(), who = kind === "customer" || kind === "vendor" ? kind : null;
+  const canAdd = !!who && s.can("parties", "create") && !list.some((p) => p.name.toLowerCase() === typed.toLowerCase());
+  const [adding, setAdding] = useState<string | null>(null);
   return (
     <div className="sl-pick">
       <label className="fld" htmlFor={id}>{label}
@@ -46,6 +42,7 @@ export function PartyPicker({ label, kind, value, hint, onPick, disabled }: { la
             if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(x + 1, list.length - 1)); }
             else if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(x - 1, 0)); }
             else if (e.key === "Enter" && open && list[i]) { e.preventDefault(); choose(list[i]!); }
+            else if (e.key === "Enter" && open && canAdd && typed) { e.preventDefault(); setAdding(typed); setOpen(false); }
             else if (e.key === "Escape") setOpen(false);
           }} /><Ico n="chevron" size={16} className="box-i" /></span>
         {hint && <span className="hint">{hint}</span>}
@@ -53,10 +50,10 @@ export function PartyPicker({ label, kind, value, hint, onPick, disabled }: { la
       {open && (list.length > 0 || canAdd) && (
         <ul id={`${id}-list`} className="res" role="listbox" aria-label={`${label} results`}>
           {list.map((p, n) => <li key={p.id} role="option" aria-selected={n === i} onMouseDown={(e) => { e.preventDefault(); choose(p); }}><span>{p.name}</span><small>{p.phone || p.city}</small></li>)}
-          {canAdd && <li role="option" aria-selected={false} className="res-add" onMouseDown={(e) => { e.preventDefault(); if (!adding) void add(); }}><span>{adding ? "Adding…" : `+ Add “${typed}” as a new ${kind}`}</span><small>Add the phone and GSTIN later</small></li>}
+          {canAdd && <li role="option" aria-selected={false} className="res-add" onMouseDown={(e) => { e.preventDefault(); setAdding(typed); setOpen(false); }}><span>{typed ? `+ Add “${typed}” as a new ${who}` : `+ Add a new ${who}`}</span></li>}
         </ul>
       )}
-      {addErr && <p className="err" role="alert">{addErr}</p>}
+      {adding !== null && who && <NewParty kind={who} typed={adding} onClose={() => setAdding(null)} onDone={(p) => { setAdding(null); choose(p); }} />}
     </div>
   );
 }

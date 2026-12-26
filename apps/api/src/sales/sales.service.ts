@@ -615,7 +615,8 @@ export class SalesService {
   }
 
   /** The item picker: designs by number, name or SKU, with the price this customer pays and the tax rate. */
-  async items(q: string, partyId?: string, purchase = false, categoryId?: string): Promise<SalesItem[]> {
+  /** `ids`: exactly these items, archived ones too, such as the lines of a saved draft; the search is then not used. */
+  async items(q: string, partyId?: string, purchase = false, categoryId?: string, ids?: string[]): Promise<SalesItem[]> {
     const n = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const rows = await this.db.q<SalesItem & { imageId: string | null }>(
       `SELECT v.id AS "variantId", v.sku, pr.design_no || ' · ' || s.name || coalesce(' · ' || c.name, '') AS label, pr.design_no AS "designNo", pr.name, coalesce(c.name, '') AS colour, s.name AS size, c.hex, im.id AS "imageId", coalesce(im.colour_id = v.colour_id, false) AS "colourImage",
@@ -627,8 +628,8 @@ export class SalesService {
        LEFT JOIN parties pa ON pa.id = $2::uuid LEFT JOIN pricelist_items pi ON pi.pricelist_id = pa.pricelist_id AND pi.product_id = pr.id
        LEFT JOIN pricelists pl ON pl.id = pa.pricelist_id AND NOT pl.archived
        LEFT JOIN LATERAL (SELECT CASE pl.price_code WHEN 'wholesale' THEN NULLIF(pr.price_wholesale, 0) WHEN 'lowest' THEN NULLIF(pr.price_lowest, 0) WHEN 'retail' THEN NULLIF(pr.mrp, 0) END::numeric AS price) lp ON TRUE
-       WHERE NOT v.archived AND NOT pr.archived AND ($1 = '%%' OR v.sku ILIKE $1 OR pr.design_no ILIKE $1 OR pr.name ILIKE $1 OR c.name ILIKE $1 OR v.ean13 = $4
-         OR (cardinality($6::text[]) > 1 AND NOT EXISTS (SELECT 1 FROM unnest($6::text[]) w WHERE NOT (v.sku ILIKE w OR pr.design_no ILIKE w OR pr.name ILIKE w OR coalesce(c.name, '') ILIKE w OR s.name ILIKE w)))) AND ($5::uuid IS NULL OR pr.category_id = $5::uuid) ORDER BY pr.design_no, v.sku LIMIT 150`, [q ? n : "%%", partyId ?? null, purchase, q, categoryId ?? null, q.split(/\s+/).filter(Boolean).map((w) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`)]);
+       WHERE CASE WHEN $7::uuid[] IS NOT NULL THEN v.id = ANY($7::uuid[]) ELSE NOT v.archived AND NOT pr.archived AND ($1 = '%%' OR v.sku ILIKE $1 OR pr.design_no ILIKE $1 OR pr.name ILIKE $1 OR c.name ILIKE $1 OR v.ean13 = $4
+         OR (cardinality($6::text[]) > 1 AND NOT EXISTS (SELECT 1 FROM unnest($6::text[]) w WHERE NOT (v.sku ILIKE w OR pr.design_no ILIKE w OR pr.name ILIKE w OR coalesce(c.name, '') ILIKE w OR s.name ILIKE w)))) AND ($5::uuid IS NULL OR pr.category_id = $5::uuid) END ORDER BY pr.design_no, v.sku LIMIT ${ids ? 200 : 150}`, [q ? n : "%%", partyId ?? null, purchase, q, categoryId ?? null, q.split(/\s+/).filter(Boolean).map((w) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`), ids ?? null]);
     const url = (id: string) => `/img/${id}/thumb?s=${signImage(this.cfg.jwtSecret, id)}`;
     const com = purchase ? new Map<string, number>() : await this.committed(rows.map((r) => r.variantId));
     return rows.map(({ imageId, ...r }) => ({ ...r, committed: com.get(r.variantId) ?? 0, thumbUrl: imageId ? url(imageId) : null }));

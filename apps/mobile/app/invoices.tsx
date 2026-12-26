@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
-import { Share } from "react-native";
+import { Share, View } from "react-native";
 import type { SalesDoc, SalesDocPage } from "@dhagabook/shared";
 import { api } from "../lib/client";
-import { useDebounced, usePages } from "../lib/hooks";
+import { clearCart, useCart } from "../lib/cart";
+import { useDraftTick } from "../lib/keep-draft";
+import { useDebounced, useLoad, usePages } from "../lib/hooks";
 import { docChip } from "../lib/forms";
 import { rupees, shortDate, todayIso } from "../lib/format";
 import { sendReminders } from "../lib/remind";
@@ -17,7 +19,7 @@ import { useLookups } from "../lib/sales-data";
 import { useSelection } from "../lib/selection";
 import { friendlyError } from "../lib/errors";
 import { ConfirmSheet, InfoSheet } from "../lib/sheets";
-import { Button, Txt, go, t } from "../lib/ui";
+import { Button, Card, Txt, go, t } from "../lib/ui";
 
 type Type = "invoice" | "quotation" | "order";
 const FILTERS: Record<Type, { value: string; label: string }[]> = {
@@ -47,11 +49,15 @@ export default function Invoices() {
   const range = periodRange(period, new Date(), 4, custom);
   const st = STATUS_FILTERS.find((x) => x.value === status)?.q ?? {};
   const common = { q: dq, limit: PAGE, sort: sort === "new" ? undefined : sort, partyId: cust?.id, agentId: agent || undefined, ...(drafts ? {} : { from: range.from, to: range.to }) };
-  const sig = JSON.stringify([type, f, dq, period, custom, status, agent, cust?.id, sort]);
+  const sig = JSON.stringify([type, f, dq, period, custom, status, agent, cust?.id, sort]), tick = useDraftTick();
   const list = usePages((page) => {
     if (type === "invoice") return f === "draft" ? api.get<SalesDocPage>("/sales/drafts", { q: dq, page, limit: PAGE }) : api.get<SalesDocPage>("/sales/docs", { kind: "invoice", book: "gst", ...common, page, ...(f === "unpaid" ? { pay: "unpaid" } : f === "paid" ? { pay: "paid" } : f === "einv" ? { einv: "pending" } : {}), ...st });
     return api.get<SalesDocPage>("/sales/docs", { kind: type, book: "gst", ...common, page, state: f === "all" ? undefined : f });
-  }, [sig]);
+  }, [sig, tick]);
+  // Drafts have no number yet, so "All" does not hold them; a line above the list points to them.
+  const waiting = useLoad(() => (type === "invoice" ? api.get<SalesDocPage>("/sales/drafts", { page: 1, limit: 1 }).then((p) => p.found ?? 0, () => 0) : Promise.resolve(0)), [type, f, tick]).data ?? 0;
+  // Only what cannot be a draft on the server stays here: a quote or order, or a bill with no customer yet.
+  const cart = useCart(), open = cart.kind === type && !cart.editId ? cart.lines.filter((l) => l.qty > 0).length : 0;
   const rows = list.data?.items ?? [];
   const pick = useSelection();
   const [cancelling, setCancelling] = useState(false);
@@ -79,6 +85,14 @@ export default function Invoices() {
         type === "invoice" && !drafts ? <Button key="1" kind="ghost" label="Share" onPress={() => void shareList()} /> : null,
         <Button key="2" kind="danger" label={drafts ? "Delete" : "Cancel"} onPress={() => setCancelling(true)} />,
       ]}
+      summary={<>
+        {open ? (
+          <Card title={`Unfinished ${NOUN[type][0]}`} sub={`${cart.party?.name ?? "No customer yet"} · ${open} item${open === 1 ? "" : "s"}. Kept on this phone.`}>
+            <View style={{ flexDirection: "row", gap: 10 }}><View style={{ flex: 1 }}><Button kind="ghost" label="Discard" onPress={clearCart} /></View><View style={{ flex: 1 }}><Button label="Continue" onPress={() => go(NEW[type].href)} /></View></View>
+          </Card>
+        ) : null}
+        {waiting && f === "all" && !dq && !nFilters ? <Button kind="ghost" icon="edit" label={waiting === 1 ? "1 draft to finish" : `${waiting} drafts to finish`} onPress={() => setF("draft")} /> : null}
+      </>}
       empty={{ narrowed: !!(dq || f !== "all" || nFilters), title: `No ${NOUN[type][1]} yet`, hint: "Make your first one." }}
       sheets={<>
       <FilterSheet visible={sheet} onClose={() => setSheet(false)} active={nFilters} onClear={clear} pages={list.pages} busy={list.loading || !list.data} noun={NOUN[type]}>

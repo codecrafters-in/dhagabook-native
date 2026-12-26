@@ -70,7 +70,7 @@ export const BillSchema = InvoiceSchema.extend({ vendorBillNo: z.string().trim()
 export const DraftSchema = z.object({
   kind: z.enum(["invoice", "bill"]).default("invoice"), partyId: uuid, date: date.optional(), note: z.string().trim().max(300).default(""),
   book: z.enum(["gst", "ch"]).default("gst"), chPercent: z.number().min(0).max(99.99).default(0), godownId: uuid.nullable().optional(),
-  vendorBillNo: z.string().trim().max(60).default(""), vendorBillDate: date.nullable().optional(),
+  vendorBillNo: z.string().trim().max(60).default(""), vendorBillDate: date.nullable().optional(), /** The purchase order a bill is for. */ purchaseOrderId: uuid.nullable().optional(),
   lines: z.array(SalesLineSchema).max(200).default([]),
   charges: z.array(ChargeSchema).max(20).default([]),
   tcsPct: z.number().min(0).max(10).default(0),

@@ -4,7 +4,7 @@ import { router, useLocalSearchParams, type Href } from "expo-router";
 import { GST_SLABS, fitBundles, roundQty, type DocBundle, type PurchaseOrder, type PurchaseOrderItem, type Company, type DraftInfo, type PartyContext, type PartyListItem, type SalesDoc, type SalesItem } from "@dhagabook/shared";
 import { api, idemKey } from "../../lib/client";
 import { mergeBundles, moveBundle, type AddedBundles } from "../../lib/doc-bundle-logic";
-import { BundleRows, BundleSheet } from "../../lib/doc-bundles";
+import { BundleSheet } from "../../lib/doc-bundles";
 import { friendlyError } from "../../lib/errors";
 import { useLoad } from "../../lib/hooks";
 import { rupees, todayIso } from "../../lib/format";
@@ -62,22 +62,22 @@ export default function NewVendorBill() {
     if (!id) return;
     void (async () => {
       try {
-        const items = await api.get<SalesItem[]>("/sales/items", { q: "", purchase: 1 }).catch(() => [] as SalesItem[]);
-        const hyd = (ls: { variantId: string; qty: number; rate: number; taxPct: number; discPct?: number; cessPct?: number }[]): PLine[] => ls.map((l) => {
+        const names = (ls: { variantId: string }[]) => (ls.length ? api.get<SalesItem[]>("/sales/items", { q: "", purchase: 1, ids: ls.map((l) => l.variantId).join(",") }).catch(() => [] as SalesItem[]) : Promise.resolve([] as SalesItem[]));
+        const hyd = (items: SalesItem[], ls: { variantId: string; qty: number; rate: number; taxPct: number; discPct?: number; cessPct?: number }[]): PLine[] => ls.map((l) => {
           const f = items.find((x) => x.variantId === l.variantId);
           return { variantId: l.variantId, label: f?.label ?? "Item", designNo: f?.designNo ?? "", name: f?.name ?? "Item", colour: f?.colour ?? "", size: f?.size ?? "", sku: f?.sku ?? "", unit: f?.unit ?? "", qty: l.qty, rate: l.rate, taxPct: l.taxPct, discPct: l.discPct ?? 0, cessPct: l.cessPct ?? 0 };
         });
         if (p.draft) {
-          const d = await api.get<DraftInfo>(`/purchase/drafts/${p.draft}`);
+          const d = await api.get<DraftInfo>(`/purchase/drafts/${p.draft}`), items = await names(d.lines);
           userDue.current = true;
           setVendor({ id: d.partyId, name: d.partyName }); setDate(d.date ?? today); setNote(d.note); setBillNo(d.vendorBillNo); if (d.godownId) setGodownId(d.godownId);
-          setTerms(String(d.termsDays ?? 0)); setDue(dueFrom(d.date ?? today, d.termsDays ?? 0)); setLines(hyd(d.lines)); setTcs(d.tcsPct ? String(d.tcsPct) : "");
+          setTerms(String(d.termsDays ?? 0)); setDue(dueFrom(d.date ?? today, d.termsDays ?? 0)); setLines(hyd(items, d.lines)); setTcs(d.tcsPct ? String(d.tcsPct) : "");
           if (d.charges?.length) { setExtras(d.charges.map((c) => ({ label: c.label, sac: c.sac, amount: String(c.amount), taxPct: c.taxPct }))); setMore(true); }
-          setPacks(d.bundles ?? []);
+          setPacks(d.bundles ?? []); setPoId(d.purchaseOrderId ?? "");
           setTransporterId(d.transporterId ?? ""); setLr(d.lrNo ?? ""); setRcm(!!d.reverseCharge);
         } else {
-          const d = await api.get<SalesDoc>(`/purchase/docs/${p.copy}`);
-          setVendor({ id: d.partyId, name: d.partyName }); setNote(d.note); setLines(hyd(d.lines)); setPacks(d.bundles ?? []);
+          const d = await api.get<SalesDoc>(`/purchase/docs/${p.copy}`), items = await names(d.lines);
+          setVendor({ id: d.partyId, name: d.partyName }); setNote(d.note); setLines(hyd(items, d.lines)); setPacks(d.bundles ?? []);
         }
       } catch (x) { setError(friendlyError(x)); }
     })();
@@ -129,7 +129,6 @@ export default function NewVendorBill() {
   }
   async function saveDraft() {
     if (!vendor) return setError("Choose the vendor first.");
-    if (poId) return setError("A draft does not remember its purchase order. Confirm the bill now, or set the order to None first.");
     setBusy("draft"); setError("");
     try {
       const payload = { ...body(), kind: "bill", vendorBillNo: billNo.trim() };
@@ -156,9 +155,7 @@ export default function NewVendorBill() {
         {(godowns.data?.length ?? 0) > 1 ? <Select label="Goods arrive in" value={godownId} options={(godowns.data ?? []).map((g) => ({ value: g.id, label: g.name }))} onChange={setGodownId} /> : <Note>Goods arrive in {godowns.data?.[0]?.name ?? "your godown"}.</Note>}
       </Card>
       {vendor && !draftId && (pos.data?.length || poId) ? <Card title="Purchase order" sub="Choose it when these goods came against an order."><Select label="Order" value={poId} onChange={(v) => void pickPo(v)} allowEmpty emptyLabel="None" placeholder="None" options={(pos.data ?? []).map((o) => ({ value: o.id, label: o.number, sub: rupees(o.total) }))} /></Card> : null}
-      <LinesEditor lines={lines} onChange={setLines} onAdd={() => setPicker(true)} withDisc amounts={calc.lineAmounts} />
-      <Button kind="ghost" icon="layers" label="Add from bundle" onPress={() => setPacking(true)} />
-      <BundleRows bundles={held} onCount={countPack} />
+      <LinesEditor lines={lines} onChange={setLines} onAdd={() => setPicker(true)} withDisc amounts={calc.lineAmounts} packs={{ bundles: held, onCount: countPack, onAdd: () => setPacking(true) }} />
       <BundleSheet visible={packing} partyId={vendor?.id} purchase onClose={() => setPacking(false)} onAdd={addPacks} />
       <Card title="Discount on the bill">
         <Chips<"pct" | "amt"> value={discMode} onChange={setDiscMode} items={[{ value: "pct", label: "Percent" }, { value: "amt", label: "Amount" }]} />

@@ -1,4 +1,5 @@
 "use client";
+import { useDialog } from "./use-dialog";
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
@@ -61,13 +62,7 @@ export function RowMenu({ items, label = "Row actions" }: { items: { label: stri
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    (ref.current?.querySelector<HTMLElement>(".mdl-b input:not([readonly]),.mdl-b select,.mdl-b textarea") ?? ref.current?.querySelector<HTMLElement>(".mdl-b button,.mdl-f button"))?.focus();
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("keydown", esc); prev?.focus?.(); };
-  }, []);
+  useDialog(ref, onClose, () => ref.current?.querySelector<HTMLElement>(".mdl-b input:not([readonly]),.mdl-b select,.mdl-b textarea") ?? ref.current?.querySelector<HTMLElement>(".mdl-b button,.mdl-f button"));
   return (
     <div className="mdl-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={`mdl${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={id} ref={ref}>

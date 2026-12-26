@@ -1,4 +1,5 @@
 "use client";
+import { useDialog } from "../../components/use-dialog";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ApiError } from "../../lib/api";
 import { downloadCsv } from "../../lib/csv";
@@ -69,14 +70,8 @@ export function ConfirmDelete({ title, text, onClose, onConfirm }: { title: stri
 
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    // On a phone the first field would open the keyboard over the form, so focus only where there is room for a keyboard beside it.
-    if (window.matchMedia?.("(min-width: 701px)").matches) ref.current?.querySelector<HTMLElement>("input,select,textarea,button:not([aria-label=Close])")?.focus();
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("keydown", esc); prev?.focus(); };
-  }, [onClose]);
+  // On a phone the first field would open the keyboard over the form, so focus only where there is room for a keyboard beside it.
+  useDialog(ref, onClose, () => (window.matchMedia?.("(min-width: 701px)").matches ? ref.current?.querySelector<HTMLElement>("input,select,textarea,button:not([aria-label=Close])") : null));
   return (
     <div className="xt-modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={`xt-modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={title} ref={ref}>

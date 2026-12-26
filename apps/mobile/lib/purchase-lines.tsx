@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
-import type { SalesItem } from "@dhagabook/shared";
+import { roundQty, type DocBundle, type SalesItem } from "@dhagabook/shared";
+import { BundleLine, BundleLineSheet } from "./bundle-line";
 import { api } from "./client";
+import { billRows } from "./doc-bundle-logic";
 import { useDebounced, useLoad } from "./hooks";
 import { inr, rupees } from "./format";
 import { Ico } from "./icons";
@@ -57,21 +59,28 @@ export function ItemPicker({ visible, onClose, vendorId, lines, onSet }: { visib
   );
 }
 
-/** The lines of a bill or order: tap a field to change quantity, cost, discount; remove with the X. Shows the GST of each line. */
-export function LinesEditor({ lines, onChange, onAdd, withDisc, amounts }: { lines: PLine[]; onChange: (next: PLine[]) => void; onAdd: () => void; withDisc?: boolean; amounts?: number[] }) {
+/** The lines of a bill or order: tap a field to change quantity, cost, discount; remove with the X. Shows the GST of each line. With `packs`, a bundle is one row and only goods outside bundles have their own. */
+export function LinesEditor({ lines, onChange, onAdd, withDisc, amounts, packs }: { lines: PLine[]; onChange: (next: PLine[]) => void; onAdd: () => void; withDisc?: boolean; amounts?: number[]; packs?: { bundles: DocBundle[]; onCount: (i: number, n: number) => void; onAdd: () => void } }) {
   const patch = (id: string, p: Partial<PLine>) => onChange(lines.map((l) => (l.variantId === id ? { ...l, ...p } : l)));
   const num = (s: string) => (Number.isFinite(Number(s.replace(/,/g, ""))) ? Number(s.replace(/,/g, "")) : 0);
+  const [open, setOpen] = useState<number | null>(null);
+  const rows = billRows(lines, packs?.bundles ?? []);
+  /** The part of a line's amount that belongs to `qty` of it. */
+  const share = (id: string, qty: number) => { const i = lines.findIndex((l) => l.variantId === id), l = lines[i]!; return ((amounts?.[i] ?? l.qty * l.rate) * qty) / (l.qty || 1); };
+  /** What is inside a bundle stays when the loose pieces are taken off. */
+  const setLoose = (id: string, qty: number, inside: number) => (qty + inside <= 0 ? onChange(lines.filter((x) => x.variantId !== id)) : patch(id, { qty: roundQty(Math.max(0, qty) + inside) }));
   return (
     <Card title="Items" action={undefined}>
-      {lines.length === 0 ? <Note>No items yet. Add products with the button below.</Note> : lines.map((l, i) => (
-        <View key={l.variantId} style={{ gap: 8, paddingTop: i === 0 ? 0 : 10, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: t.line }}>
+      {rows.packs.map((r, i) => <BundleLine key={`${r.b.id}${i}`} row={r} first={i === 0} buying amount={r.parts.reduce((a, l) => a + share(l.variantId, l.qty), 0)} onOpen={() => setOpen(i)} onCount={(n) => packs?.onCount(i, n)} />)}
+      {lines.length === 0 ? <Note>No items yet. Add products with the button below.</Note> : rows.loose.map(({ line: l, inside }, i) => (
+        <View key={l.variantId} style={{ gap: 8, paddingTop: i || rows.packs.length ? 10 : 0, borderTopWidth: i || rows.packs.length ? 1 : 0, borderTopColor: t.line }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <View style={{ flex: 1 }}><Txt size={15} weight="600">{l.label}</Txt><Txt size={12} tone={t.muted}>{l.sku} · GST {l.taxPct}%</Txt></View>
-            <Txt size={14} weight="700">{rupees(amounts?.[i] ?? l.qty * l.rate)}</Txt>
-            <Pressable accessibilityLabel={`Remove ${l.label}`} onPress={() => onChange(lines.filter((x) => x.variantId !== l.variantId))} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Ico n="close" size={18} color={t.muted} /></Pressable>
+            <Txt size={14} weight="700">{rupees(share(l.variantId, l.qty))}</Txt>
+            <Pressable accessibilityLabel={`Remove ${l.label}`} onPress={() => setLoose(l.variantId, 0, inside)} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Ico n="close" size={18} color={t.muted} /></Pressable>
           </View>
           <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, flexWrap: "wrap" }}>
-            <View style={{ gap: 4 }}><Txt size={12} weight="600" tone={t.muted}>Qty{l.unit ? ` (${l.unit})` : ""}</Txt><Stepper value={l.qty} onChange={(n) => (n <= 0 ? onChange(lines.filter((x) => x.variantId !== l.variantId)) : patch(l.variantId, { qty: n }))} /></View>
+            <View style={{ gap: 4 }}><Txt size={12} weight="600" tone={t.muted}>Qty{l.unit ? ` (${l.unit})` : ""}</Txt><Stepper value={l.qty} onChange={(n) => setLoose(l.variantId, n, inside)} /></View>
             <View style={{ width: 92 }}><Field label="Cost" value={String(l.rate)} onChangeText={(x) => patch(l.variantId, { rate: Math.max(0, num(x)) })} keyboardType="decimal-pad" /></View>
             {withDisc ? <View style={{ width: 70 }}><Field label="Disc %" value={l.discPct ? String(l.discPct) : ""} placeholder="0" onChangeText={(x) => patch(l.variantId, { discPct: Math.min(99.99, Math.max(0, num(x))) })} keyboardType="decimal-pad" /></View> : null}
             {withDisc ? <View style={{ width: 70 }}><Field label="Cess %" value={l.cessPct ? String(l.cessPct) : ""} placeholder="0" onChangeText={(x) => patch(l.variantId, { cessPct: Math.min(100, Math.max(0, num(x))) })} keyboardType="decimal-pad" /></View> : null}
@@ -80,6 +89,8 @@ export function LinesEditor({ lines, onChange, onAdd, withDisc, amounts }: { lin
         </View>
       ))}
       <Button kind={lines.length ? "ghost" : "primary"} label="Add items" onPress={onAdd} />
+      {packs ? <Button kind="ghost" icon="layers" label="Add from bundle" onPress={packs.onAdd} /> : null}
+      <BundleLineSheet row={open == null ? null : rows.packs[open] ?? null} buying onPatch={(ids, p) => onChange(lines.map((l) => (ids.has(l.variantId) ? { ...l, ...p } : l)))} onRemove={() => packs?.onCount(open ?? 0, 0)} onClose={() => setOpen(null)} />
     </Card>
   );
 }

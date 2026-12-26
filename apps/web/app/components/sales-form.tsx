@@ -11,7 +11,7 @@ import { PartyPicker } from "./party-picker";
 import { StockPill } from "./stock-quick";
 import { QtyInput } from "./qty-input";
 import { unitOf } from "../lib/catalog";
-import { useLeaveGuard } from "../lib/leave-guard";
+import { DRAFT_KEPT, useLeaveGuard } from "../lib/leave-guard";
 import { useReturn } from "../lib/use-return";
 import { PayLines, newPayLine, payTotal, type PayLine } from "./pay-lines";
 import { ItemBrowser, ItemSearch, Thumb, itemSub } from "./variant-picker";
@@ -59,7 +59,11 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   // Bundles show as one row each; their goods stay in `lines` by size, for stock and GST. A bundle whose goods were lowered elsewhere follows by itself.
   const [rawPacks, setPacks] = useState<DocBundle[]>([]);
   const packs = useMemo(() => fitBundles(rawPacks, lines), [rawPacks, lines]), packed = useMemo(() => bundledQty(packs), [packs]);
-  useLeaveGuard(lines.length > 0);
+  // Left without saving: an invoice or bill with a customer and items is kept as a draft. Anything else cannot be a draft, so links ask first.
+  const keeps = stockMove && s.can(isBill ? "purchase" : "sales", "create") && !!party && lines.length > 0;
+  useLeaveGuard(lines.length > 0, !keeps);
+  const kept = useRef<string | undefined>(draftId ?? undefined), keeping = useRef<Promise<unknown> | null>(null), done = useRef(false), touched = useRef(false);
+  const leave = useRef<() => void>(() => undefined);
   const [date, setDate] = useState(today);
   const [more, setMore] = useState(false);
   const [agentId, setAgentId] = useState(""), [agentPct, setAgentPct] = useState<number | null>(null);
@@ -80,6 +84,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   const [browse, setBrowse] = useState(false), [bundles, setBundles] = useState(false);
   const key = useRef(crypto.randomUUID());
   const searchRef = useRef<HTMLInputElement>(null);
+  const ownPct = useRef<{ id: string; pct: number } | null>(null); // the commission typed on a saved draft
   const [focusQty, setFocusQty] = useState<string | null>(null);
   useEffect(() => { if (!focusQty) return; const el = document.querySelector<HTMLInputElement>(`[data-q="${focusQty}"]`); el?.focus(); el?.select(); setFocusQty(null); }, [focusQty, lines]);
   const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]);
@@ -116,6 +121,8 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
           const d = await sales.drafts.get(s.team.id, dk, draftId);
           setDate(d.date ?? today); setNote(d.note); setShip(d.shipTo ?? null); setAgentId(d.agentId ?? ""); setTerms(String(d.termsDays ?? 0)); setPlace(d.placeOfSupply ?? ""); setTransporter(d.transporterId ?? ""); setLr(d.lrNo);
           setGodown(d.godownId ?? ""); setVbn(d.vendorBillNo); setCh(d.chPercent); setChBook(d.book === "ch");
+          setCharges(d.charges.map((c) => ({ label: c.label, sac: c.sac, amount: c.amount, taxPct: c.taxPct }))); setTcsPct(d.tcsPct); setSupplyType(d.supplyType ?? "regular"); setRcm(!!d.reverseCharge); setPoId(d.purchaseOrderId ?? "");
+          if (d.agentId && d.agentCommissionPct != null) ownPct.current = { id: d.agentId, pct: d.agentCommissionPct };
           setLines(await hydrate(d.lines)); setPacks(d.bundles ?? []);
           await pickParty({ id: d.partyId, name: d.partyName }, true);
           if (d.termsDays != null) setDueDate(addDays(d.date ?? today, d.termsDays));
@@ -145,6 +152,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
     // Leaving this page inside the app drops the unsaved copy, so the next New starts blank. A reload or closed tab keeps it.
     return () => { if (fresh) try { sessionStorage.removeItem(stash); } catch { /* ignore */ } };
   }, []);
+  useEffect(() => () => leave.current(), []);
   useEffect(() => {
     if (!fresh || !restored.current) return;
     try { if (party || lines.length) sessionStorage.setItem(stash, JSON.stringify({ party, lines, packs, note, transporterId, lrNo, vendorBillNo, ship })); else sessionStorage.removeItem(stash); } catch { /* storage full or blocked */ }
@@ -158,11 +166,11 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
     void parties.get(s.team.id, id).then((p) => pickParty({ id: p.id, name: p.name }), () => undefined);
   }, []);
 
-  async function hydrate(ls: { variantId: string; qty: number; rate: number; discPct: number; taxPct: number }[]): Promise<Line[]> {
-    const out: Line[] = [];
+  async function hydrate(ls: { variantId: string; qty: number; rate: number; discPct: number; taxPct: number; cessPct?: number }[]): Promise<Line[]> {
+    const out: Line[] = [], known = ls.length ? await sales.itemsById(s.team.id, ls.map((l) => l.variantId), isBill).catch(() => []) : [];
     for (const l of ls) {
-      const f = (await sales.items(s.team.id, "", undefined, undefined, isBill).catch(() => [])).find((x) => x.variantId === l.variantId);
-      out.push({ unit: f?.unit, variantId: l.variantId, name: f?.name ?? "Item", designNo: f?.designNo ?? "", colour: f?.colour ?? "", size: f?.size ?? "", hex: f?.hex ?? null, sku: f?.sku ?? "", qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, stock: f?.stock ?? null, committed: f?.committed, thumbUrl: f?.thumbUrl ?? null });
+      const f = known.find((x) => x.variantId === l.variantId);
+      out.push({ unit: f?.unit, variantId: l.variantId, name: f?.name ?? "Item", designNo: f?.designNo ?? "", colour: f?.colour ?? "", size: f?.size ?? "", hex: f?.hex ?? null, sku: f?.sku ?? "", qty: l.qty, rate: l.rate, disc: l.discPct, taxPct: l.taxPct, ...(l.cessPct ? { cessPct: l.cessPct } : {}), stock: f?.stock ?? null, committed: f?.committed, thumbUrl: f?.thumbUrl ?? null });
     }
     return out;
   }
@@ -183,6 +191,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   // Agent commission rate for the hint (the customer's own agent comes with the context).
   useEffect(() => {
     if (!agentId) { setAgentPct(null); return; }
+    if (ownPct.current?.id === agentId) { setAgentPct(ownPct.current.pct); return; }
     if (ctx?.agentId === agentId) { setAgentPct(ctx.agentCommissionPct); return; }
     void parties.get(s.team.id, agentId).then((a) => { if (a.archived) { setArchivedAgent(a.name); setAgentId(""); setAgentPct(null); } else setAgentPct(a.commissionRate); }, () => setAgentPct(null));
   }, [agentId, ctx, s.team.id]);
@@ -254,21 +263,30 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
     transporterId: transporterId || null, lrNo, ...(kind === "invoice" && supplyType !== "regular" ? { supplyType } : {}), ...(isBill && rcm ? { reverseCharge: true } : {}),
     ...(isBill ? {} : { shipTo: ship }), ...(kind === "quotation" ? { validTill } : {}), ...(isBill ? { vendorBillNo, purchaseOrderId: poId || null } : {}),
   });
-  const fail = (e: unknown) => { setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second document."); setBusy(false); setConfirm(false); };
+  const fail = (e: unknown) => { done.current = false; setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second document."); setBusy(false); setConfirm(false); };
   const need = () => (!party ? `Choose a ${isBill ? "vendor" : "customer"} first.` : !lines.length ? "Add at least one item." : stockMove && !godownId ? "Choose the godown." : !isBill && shipToMissing(ship) ? "Write the delivery address, or choose one from the list." : null);
 
+  // Runs when the page is left. The bill goes to Drafts; if that fails, the copy in this tab brings it back on the next New.
+  leave.current = () => {
+    if (!keeps || done.current || !(fresh || touched.current)) return;
+    const b = { ...body(), kind: dk, vendorBillNo }, copy = JSON.stringify({ party, lines, packs, note, transporterId, lrNo, vendorBillNo, ship });
+    keeping.current = sales.drafts.save(s.team.id, dk, b, kept.current).then((d) => { kept.current = d.id; window.dispatchEvent(new Event(DRAFT_KEPT)); }, () => { if (fresh) try { sessionStorage.setItem(stash, copy); } catch { /* storage full or blocked */ } });
+  };
   async function saveDraft() {
     if (!party) return setError(`Choose a ${isBill ? "vendor" : "customer"} first.`);
-    setBusy(true); setError(undefined);
-    try { await sales.drafts.save(s.team.id, dk, { ...body(), kind: dk, vendorBillNo }, draftId ?? undefined); try { sessionStorage.removeItem(stash); } catch { /* ignore */ } goBack(LIST[kind][1]); } catch (e) { fail(e); }
+    setBusy(true); setError(undefined); done.current = true;
+    try { await keeping.current; await sales.drafts.save(s.team.id, dk, { ...body(), kind: dk, vendorBillNo }, kept.current); try { sessionStorage.removeItem(stash); } catch { /* ignore */ } goBack(LIST[kind][1]); } catch (e) { fail(e); }
   }
   async function go(after?: "print" | "share" | "pay") {
     const m = need(); if (m) { setConfirm(false); return setError(m); }
-    setBusy(true); setError(undefined);
+    setBusy(true); setError(undefined); done.current = true;
     try {
       let d: SalesDoc;
-      if (kind === "invoice") d = draftId ? await sales.drafts.confirm(s.team.id, "invoice", draftId, key.current) : await sales.invoice(s.team.id, body(), key.current);
-      else if (kind === "bill") d = draftId ? await sales.drafts.confirm(s.team.id, "bill", draftId, key.current) : await sales.bill(s.team.id, body(), key.current);
+      await keeping.current;
+      const draft = stockMove ? kept.current : undefined;
+      if (draft) await sales.drafts.save(s.team.id, dk, { ...body(), kind: dk, vendorBillNo }, draft); // what is on the screen now, not what was saved before
+      if (kind === "invoice") d = draft ? await sales.drafts.confirm(s.team.id, "invoice", draft, key.current) : await sales.invoice(s.team.id, body(), key.current);
+      else if (kind === "bill") d = draft ? await sales.drafts.confirm(s.team.id, "bill", draft, key.current) : await sales.bill(s.team.id, body(), key.current);
       else if (editId) d = await sales.updateDoc(s.team.id, editId, body());
       else d = await sales.createDoc(s.team.id, { ...body(), kind });
       try { sessionStorage.removeItem(stash); } catch { /* ignore */ }
@@ -388,13 +406,13 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   return (
     <>
       <PageHead title={editId ? TITLE[kind].replace("New", "Edit") : TITLE[kind]} crumbs={[{ label: LIST[kind][0], href: LIST[kind][1] }, { label: editId ? "Edit" : "New" }]}
-        more={[{ label: "Save draft", onClick: () => void saveDraft(), keep: true, disabled: busy || !canSave, hidden: !(kind === "invoice" || isBill) }]}>
+        more={[{ label: "Save draft", onClick: () => void saveDraft(), keep: true, disabled: busy || !canSave, hidden: !(kind === "invoice" || isBill) }, { label: "Leave without saving", onClick: () => { done.current = true; goBack(LIST[kind][1]); }, keep: true, disabled: busy, hidden: !keeps }]}>
         <span className="sl-confirm"><Btn busy={busy} disabled={!canSave} onClick={() => { const m = need(); if (m) return setError(m); setError(undefined); if (kind === "invoice" || isBill) setConfirm(true); else void go(); }}>{confirmLabel}</Btn></span>
       </PageHead>
       {taxWarn && <p className="err" role="status">{taxWarn}</p>}
       {dateWarn && <p className="err" role="status">{dateWarn}</p>}
       {error && <p className="err" role="alert">{error}</p>}
-      <div className="sl-form">
+      <div className="sl-form" onChangeCapture={() => { touched.current = true; }} onClickCapture={() => { touched.current = true; }}>
         <div className="col">
           <Card>
             <div className="fgrid c3">
@@ -508,6 +526,8 @@ export function BundleDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (
   const [count, setCount] = useState<Record<string, number>>({}), [busy, setBusy] = useState(false), [err, setErr] = useState<string>();
   useEffect(() => { void stock.bundles(s.team.id).then((b) => setList(b.filter((x) => !x.archived)), () => setList([])); }, [s.team.id]);
   const per = (b: BundleInfo) => b.items.reduce((a, i) => a + i.qty, 0);
+  // One short line for each bundle: its colours and sizes, not every piece.
+  const inside = (b: BundleInfo) => [b.items.map((i) => i.colour), b.items.map((i) => i.size)].map((l) => [...new Set(l.filter(Boolean))].join(", ")).filter(Boolean).join(" · ");
   const picked = (list ?? []).map((b) => ({ b, n: count[b.id] ?? 0 })).filter((x) => x.n > 0);
   const n = picked.reduce((a, x) => a + x.n, 0), qty = picked.reduce((a, x) => a + x.n * per(x.b), 0);
   const set = (id: string, v: number) => setCount((c) => ({ ...c, [id]: Math.max(0, Math.floor(v)) }));
@@ -520,7 +540,7 @@ export function BundleDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (
           const c = count[b.id] ?? 0, have = b.onHand.reduce((a, o) => a + o.qty, 0);
           return (
             <div key={b.id} className="bd-row">
-              <span className="two"><strong>{b.name}</strong><small>{b.items.map((i) => `${bundlePart(b, i)} × ${i.qty}`).join(" · ")} · {per(b)} per bundle{have > 0 ? ` · ${have} made` : ""}</small></span>
+              <span className="two"><strong>{b.name}</strong><small>{inside(b)} · {per(b)} per bundle{have > 0 ? ` · ${have} made` : ""}</small></span>
               <span className="stepper">
                 <button type="button" aria-label={`Fewer ${b.name}`} disabled={c === 0} onClick={() => set(b.id, c - 1)}>−</button>
                 <input type="number" inputMode="numeric" min={0} placeholder="0" aria-label={`Number of ${b.name} bundles`} value={c || ""} onChange={(e) => set(b.id, Number(e.target.value) || 0)} />
