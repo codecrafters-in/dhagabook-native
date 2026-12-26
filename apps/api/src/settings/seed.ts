@@ -49,6 +49,8 @@ export async function seedTeam(db: Db, teamId: string): Promise<void> {
   await ins("INSERT INTO tax_rates (team_id, name, rate, sort) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING", SEED.taxes);
   await ins("INSERT INTO payment_terms (team_id, name, days, early_discount_pct, early_discount_days, on_agent, sort) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING", SEED.terms);
   await ins("INSERT INTO godowns (team_id, name, kind, city, sort) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING", SEED.godowns);
+  // Money can be taken from the first bill. Skipped when the team has any account, so a renamed "Cash" does not come back.
+  await db.q("INSERT INTO accounts (team_id, name, kind, book) SELECT $1::uuid, 'Cash', 'cash', 'gst' WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE team_id = $1::uuid AND book = 'gst') ON CONFLICT DO NOTHING", [teamId]);
   await db.q("INSERT INTO team_company (team_id) VALUES ($1) ON CONFLICT DO NOTHING", [teamId]);
   // Other series (payments, bills, debit notes, CH receipts...) are created on first use by CompanyService.next.
   const first = new Set(["invoice/gst", "challan/gst", "order/gst", "purchase_order/gst", "credit_note/gst", "receipt/gst", "quotation/gst", "order/ch", "invoice/ch"]);
