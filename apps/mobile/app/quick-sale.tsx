@@ -15,6 +15,8 @@ import { BundleLine, BundleLineSheet } from "../lib/bundle-line";
 import { billRows } from "../lib/doc-bundle-logic";
 import { BundleSheet } from "../lib/doc-bundles";
 import { cartSig, keepCart } from "../lib/keep-draft";
+import { PaidStays, savedBill, type SavedBill } from "../lib/bill-edit";
+import { useUnsaved } from "../lib/unsaved";
 import { DeliverTo } from "../lib/deliver-to";
 import { useLookups } from "../lib/sales-data";
 import { PartyDropdown, type PickedParty } from "../lib/sales-party-picker";
@@ -36,7 +38,7 @@ export default function QuickSale() {
   // Going back without saving keeps the bill: as a draft when it can be one, else on this phone.
   useEffect(() => () => { if (!saving.current) void keepCart(opened.current); }, []);
   const source = params.from || params.draft || params.edit || "";
-  const [opening, setOpening] = useState(!!source);
+  const [opening, setOpening] = useState(!!source), [saved, setSaved] = useState<SavedBill | null>(null);
   useEffect(() => {
     if (!source) { startCart(want); return; }
     let live = true;
@@ -49,7 +51,7 @@ export default function QuickSale() {
           if (live) { resetCart(bill ? "bill" : "invoice"); patchCart(cartFromDraft(d, items, todayIso())); }
         } else {
           const d = await api.get<SalesDoc>(`${want === "bill" ? "/purchase" : "/sales"}/docs/${source}`);
-          if (live) { resetCart("invoice"); patchCart(cartFromDoc(d, { edit: !!params.edit, today: todayIso() })); }
+          if (live) { resetCart("invoice"); patchCart(cartFromDoc(d, { edit: !!params.edit, today: todayIso() })); if (params.edit) setSaved(savedBill(d)); }
         }
         applied.current = "skip"; if (live) opened.current = cartSig(getCart());
       } catch (x) { if (live) setError(friendlyError(x)); } finally { if (live) setOpening(false); }
@@ -57,9 +59,12 @@ export default function QuickSale() {
     return () => { live = false; };
   }, [source, want]);
   const cart = useCart();
+  const { leave, sheet } = useUnsaved(!!cart.editId && !opening && !!opened.current && cartSig(cart) !== opened.current);
   const lk = useLookups();
   const buying = cart.kind === "bill";
   const doc = isSalesDoc(cart.kind);
+  /** Correcting a bill that is already saved: its number, its book and the money on it stay. */
+  const fixing = !!cart.editId && !doc;
   const noun = NOUN[cart.kind];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -101,7 +106,7 @@ export default function QuickSale() {
   const calc = useMemo(() => docCalc(live, { intra, billDisc, tcsPct: tcs, charges: chargeRows, ch, chPercent: share }), [live.map((l) => `${l.variantId}:${l.qty}:${l.rate}:${l.discPct}:${l.taxPct}:${l.cessPct ?? 0}`).join("|"), intra, billDisc, tcs, JSON.stringify(chargeRows), ch, share]);
   const gstin = ctx?.gstin ?? "";
   const taxWarn = !buying && !ch && lk.data?.companyState && gstin && (intra && gstin.slice(0, 2) !== lk.data.companyState ? "This customer's GSTIN is in another state, but CGST and SGST are charged. Check the place of supply." : !intra && gstin.slice(0, 2) === lk.data.companyState ? "This customer's GSTIN is in your state, but IGST is charged. Check the place of supply." : "");
-  const after = (ctx?.outstanding ?? 0) + calc.total;
+  const after = (ctx?.outstanding ?? 0) + calc.total - (fixing && saved?.partyId === cart.party?.id ? saved?.total ?? 0 : 0);
   const overCredit = cart.kind === "invoice" && ctx && ctx.creditLimit > 0 && after > ctx.creditLimit ? after - ctx.creditLimit : 0;
   const recvAmt = cart.recv === "full" ? calc.total : Math.min(Number(cart.recv) || 0, calc.total);
   const pays = recvAmt > 0 ? [{ mode: cart.recvMode, amount: recvAmt }, ...cart.more.map((m) => ({ mode: m.mode, amount: Number(m.amount) || 0 }))].filter((x) => x.amount > 0) : [], paidNow = r2(pays.reduce((a, x) => a + x.amount, 0));
@@ -127,7 +132,7 @@ export default function QuickSale() {
       const body = buildDocBody(cart, cart.party.id, cart.godownId);
       const base = buying ? "/purchase" : "/sales";
       let made: SalesDoc;
-      if (cart.editId) { const patch = { ...body }; delete patch.kind; made = await api.put<SalesDoc>(`/sales/docs/${cart.editId}`, patch); }
+      if (cart.editId) { const patch = { ...body }; delete patch.kind; made = await api.put<SalesDoc>(doc ? `/sales/docs/${cart.editId}` : `/sales/invoices/${cart.editId}`, patch); leave(() => { clearCart(); router.dismissTo(`/invoice/${made.id}?changed=1`); }); return; }
       else if (doc) made = await api.post<SalesDoc>("/sales/docs", body);
       else if (cart.draftId) { await api.put(`${base}/drafts/${cart.draftId}`, { ...body, kind: buying ? "bill" : "invoice" }); made = await api.post<SalesDoc>(`${base}/drafts/${cart.draftId}/confirm`, {}, key.current); }
       else made = await api.post<SalesDoc>(buying ? "/purchase/bills" : "/sales/invoices", body, key.current);
@@ -170,7 +175,7 @@ export default function QuickSale() {
   const partyExtra = ctx ? [ctx.outstanding > 0 ? `${buying ? "You owe" : "Owes"} ${rupees(ctx.outstanding)}` : ctx.outstanding < 0 ? `Advance ${rupees(-ctx.outstanding)}` : "", ctx.creditLimit > 0 && !buying ? `limit ${rupees(ctx.creditLimit)}` : ""].filter(Boolean).join(" · ") : "";
 
   return (
-    <Screen title={cart.editId ? `Edit ${noun}` : cart.draftId ? "Edit draft" : `New ${noun}`} back={buying ? "/purchase" : "/invoices"}
+    <Screen title={cart.editId ? `Edit ${noun}${saved?.number ? ` ${saved.number}` : ""}` : cart.draftId ? "Edit draft" : `New ${noun}`} back={buying ? "/purchase" : "/invoices"}
       bottom={(
         <View style={{ padding: 12, gap: 8, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>
           {error ? <Note bad>{error}</Note> : null}
@@ -185,7 +190,7 @@ export default function QuickSale() {
       )}>
       {opening ? <Note>Opening...</Note> : null}
       {!buying && !cart.editId && !cart.draftId ? <Chips value={cart.kind} onChange={setKind} items={[{ value: "invoice", label: "Invoice" }, { value: "quotation", label: "Quote" }, { value: "order", label: "Order" }]} /> : null}
-      {cart.kind === "invoice" && !cart.draftId ? <Seg value={cart.retail ? "b2c" : "b2b"} onChange={(v) => void walkIn(v === "b2c")} items={[{ value: "b2b", label: "B2B  (customer)" }, { value: "b2c", label: "B2C  (walk-in)" }]} /> : null}
+      {cart.kind === "invoice" && !cart.draftId && !fixing ? <Seg value={cart.retail ? "b2c" : "b2b"} onChange={(v) => void walkIn(v === "b2c")} items={[{ value: "b2b", label: "B2B  (customer)" }, { value: "b2c", label: "B2C  (walk-in)" }]} /> : null}
       {cart.retail && cart.kind === "invoice" ? (
         <Card><Txt size={15} weight="700">{cart.party?.name ?? "Walk-in customer"}</Txt><Txt size={12} tone={t.muted}>Retail sale to a walk-in customer. Money is taken at the counter.</Txt></Card>
       ) : <PartyDropdown kind={buying ? "vendor" : "customer"} value={cart.party} onChange={(p) => { setParty(p as PickedParty | null); }} extra={partyExtra} />}
@@ -247,14 +252,15 @@ export default function QuickSale() {
         {cart.kind === "invoice" ? <TotalLine label={`Due ${shortDate(cartDue(cart), true)}`} value={cart.termsDays && cart.termsDays !== "0" ? `${cart.termsDays} days` : "Cash"} sub /> : null}
       </Card>
 
-      {access.ch && !buying ? (
+      {access.ch && !buying && !fixing ? (
         <Card title="Cash book (CH)">
           {cart.kind === "invoice" ? <Toggle label="Bill this fully in the CH book" hint="No tax is charged" value={cart.chBook} onChange={(v) => patchCart({ chBook: v, ...(v ? { chPercent: "" } : {}) })} /> : null}
           {!ch ? <Field label="Share to CH (%)" value={cart.chPercent} onChangeText={(v) => patchCart({ chPercent: v.replace(/[^\d.]/g, "") })} keyboardType="decimal-pad" placeholder="0" /> : null}
         </Card>
       ) : null}
 
-      {!doc ? (
+      {fixing ? <PaidStays saved={saved} total={calc.total} buying={buying} /> : null}
+      {!doc && !fixing ? (
         <Card title={buying ? "Paid now" : "Received now"}>
           <Chips value={cart.recv === "full" ? "full" : cart.recv === "" ? "none" : "part"} onChange={(v) => patchCart({ ...(v !== "part" ? { more: [] } : {}), recv: v === "full" ? "full" : v === "none" ? "" : cart.recv === "full" || cart.recv === "" ? String(Math.round(calc.total / 2)) : cart.recv })} items={[{ value: "none", label: "Not yet" }, { value: "part", label: "Part" }, { value: "full", label: "Full amount" }]} />
           {cart.recv !== "" && cart.recv !== "full" ? <Field label="Amount" value={cart.recv} onChangeText={(v) => patchCart({ recv: v })} keyboardType="decimal-pad" /> : null}
@@ -300,18 +306,20 @@ export default function QuickSale() {
             <>
               <Pick label="Transporter" value={cart.transporterId} onChange={(v) => patchCart({ transporterId: v, transporterName: lk.data?.transporters.find((x) => x.id === v)?.name ?? "" })} options={(lk.data?.transporters ?? []).map((a) => ({ value: a.id, label: a.name }))} allowEmpty emptyLabel="No transporter" />
               <Field label="LR number" value={cart.lrNo} onChangeText={(v) => patchCart({ lrNo: v })} autoCapitalize="characters" />
+              {fixing ? <Note>To change the vehicle, bales or freight, use Dispatch details on the bill page.</Note> : <>
               <Field label="Vehicle number" value={cart.vehicleNo} onChangeText={(v) => patchCart({ vehicleNo: v.toUpperCase() })} autoCapitalize="characters" />
               <Field label="Bales" value={cart.bales} onChangeText={(v) => patchCart({ bales: v.replace(/\D/g, "") })} keyboardType="number-pad" />
               <View style={{ gap: 6 }}><Txt size={13} weight="600" tone={t.muted}>Freight</Txt><Chips value={cart.freightTerms} onChange={(v) => patchCart({ freightTerms: v })} items={FREIGHT} /></View>
-              <Note>The e-way bill is made from the invoice page after you confirm.</Note>
+              <Note>The e-way bill is made from the invoice page after you confirm.</Note></>}
             </>
           )}
         </Fold>
       ) : null}
 
       <Field label="Note on the document (optional)" value={cart.note} onChangeText={setNote} autoCapitalize="sentences" multiline />
-      {!doc ? <Button kind="ghost" label="Save as draft" onPress={() => void saveDraft()} disabled={!cart.party || busy} /> : null}
+      {!doc && !fixing ? <Button kind="ghost" label="Save as draft" onPress={() => void saveDraft()} disabled={!cart.party || busy} /> : null}
 
+      {sheet}
       <LineSheet l={editing?.line ?? null} inside={editing?.inside ?? 0} buying={buying} intra={intra} billDisc={billDisc} onClose={() => setEdit(null)} />
     </Screen>
   );

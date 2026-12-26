@@ -13,6 +13,7 @@ import { downloadPdf } from "../../lib/sales-pdf";
 import { shareText } from "../../lib/sales-send";
 import { taxByRate } from "../../lib/sales-calc";
 import { OrderParts, OrderStockCard } from "../../lib/order-cards";
+import { BillHistory } from "../../lib/bill-edit";
 import { DispatchEdit, LinkedDocs, OrderDelivery, PayLinked, QuoteNext } from "../../lib/doc-links";
 import { useAccess } from "../../lib/access";
 import { Files } from "../../lib/party-parts";
@@ -22,7 +23,7 @@ const TITLE: Record<string, string> = { invoice: "Invoice", bill: "Purchase bill
 
 /** One invoice, purchase bill, quote or order: what it holds, what is due, and ways to share, settle or cancel it. */
 export default function InvoiceDetail() {
-  const { id, kind, notice, fresh } = useLocalSearchParams<{ id: string; kind?: string; notice?: string; fresh?: string }>();
+  const { id, kind, notice, fresh, changed } = useLocalSearchParams<{ id: string; kind?: string; notice?: string; fresh?: string; changed?: string }>();
   const bill = kind === "bill";
   const load = useLoad(() => api.get<SalesDoc>(bill ? `/purchase/docs/${id}` : `/sales/docs/${id}`), [id, bill]);
   const [menu, setMenu] = useState(false);
@@ -31,12 +32,16 @@ export default function InvoiceDetail() {
   const [pdfError, setPdfError] = useState("");
   useFocusEffect(useCallback(() => { load.reload(); }, [id]));
   const [cancel, setCancel] = useState(false);
-  const [blocked, setBlocked] = useState("");
+  const [blocked, setBlocked] = useState(""), [noEdit, setNoEdit] = useState("");
   const convertKey = useRef(idemKey());
   const [convertError, setConvertError] = useState("");
   const access = useAccess();
   const d0 = load.data;
   const title = TITLE[d0?.kind ?? (bill ? "bill" : "invoice")] ?? "Invoice";
+
+  /** Opens the bill to correct it, or says why it can no longer be changed. */
+  const editBill = (d: SalesDoc) => { if (d.editBlock) setNoEdit(d.editBlock); else go(d.kind === "bill" ? `/purchase/new?edit=${d.id}` : `/quick-sale?edit=${d.id}`); };
+  const mayEdit = (d: SalesDoc | null) => !!d && d.status === "confirmed" && (d.kind === "invoice" || d.kind === "bill") && access.can(d.kind === "bill" ? "purchase" : "sales", "edit");
 
   /** The API says what must be cancelled first (payments, credit notes); read it before offering the cancel. */
   async function startCancel() {
@@ -75,6 +80,7 @@ export default function InvoiceDetail() {
     <Screen title={title} back={bill ? "/purchase" : "/invoices"} refresh={load}
       right={d0 && d0.status !== "cancelled" ? <Pressable accessibilityLabel="More" accessibilityRole="button" onPress={() => setMenu(true)} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Ico n="more" color={t.ink} /></Pressable> : undefined}>
       <ActionSheet visible={menu} onClose={() => setMenu(false)} title={d0?.number || title} actions={[
+        ...(d0 && mayEdit(d0) ? [{ label: `Edit ${title.toLowerCase()}`, onPress: () => editBill(d0) }] : []),
         ...(d0 && d0.kind === "invoice" && d0.status === "confirmed" ? [{ label: "Credit note", onPress: () => go(`/credit-notes/new?invoice=${d0.id}`) }] : []),
         ...(d0 && (d0.kind === "quotation" || d0.kind === "order") && d0.status !== "cancelled" && d0.status !== "converted" ? [{ label: `Edit ${title.toLowerCase()}`, onPress: () => go(`/quick-sale?edit=${d0.id}`) }] : []),
         ...(d0 && d0.status !== "draft" ? [{ label: "Duplicate", onPress: () => go(`/quick-sale?from=${d0.id}${d0.kind === "bill" ? "&kind=bill" : ""}`) }] : []),
@@ -84,6 +90,7 @@ export default function InvoiceDetail() {
         confirmLabel={`Cancel ${title.toLowerCase()}`} reason={{ label: "Why are you cancelling?", required: d0?.kind === "invoice" || d0?.kind === "bill" }}
         onConfirm={async (reason) => { await api.post(`/sales/docs/${id}/cancel`, { reason: reason || "Cancelled" }); load.reload(); }} />
       <InfoSheet visible={!!blocked} title="Cannot cancel yet" message={blocked} onClose={() => setBlocked("")} />
+      <InfoSheet visible={!!noEdit} title="This bill cannot be changed" message={noEdit} onClose={() => setNoEdit("")} />
       {d0 ? <ShareSheet d={d0} bill={bill || d0.kind === "bill"} label={title} visible={wa} onClose={() => setWa(false)} /> : null}
       <Async load={load}>{(d) => {
         const chip = docChip(d, todayIso());
@@ -111,7 +118,7 @@ export default function InvoiceDetail() {
         ] as ([string, string] | null)[]).filter((x): x is [string, string] => x !== null);
         return (
           <>
-            {notice ? <Note bad>{notice}</Note> : fresh ? <View style={{ backgroundColor: t.receive.bg, borderRadius: 14, padding: 12 }}><Txt size={14} weight="600" tone={t.receive.text}>{`${title} saved. Send it or record the payment below.`}</Txt></View> : null}
+            {notice ? <Note bad>{notice}</Note> : fresh ? <View style={{ backgroundColor: t.receive.bg, borderRadius: 14, padding: 12 }}><Txt size={14} weight="600" tone={t.receive.text}>{`${title} saved. Send it or record the payment below.`}</Txt></View> : changed ? <View style={{ backgroundColor: t.receive.bg, borderRadius: 14, padding: 12 }}><Txt size={14} weight="600" tone={t.receive.text}>Changes saved.</Txt></View> : null}
             <Card>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                 <CopyNumber text={d.number || "Draft"} size={24} />
@@ -130,7 +137,8 @@ export default function InvoiceDetail() {
             {sendable ? (
               <Actions>
                 {isBill ? null : <Button kind="ghost" label="WhatsApp" onPress={() => setWa(true)} />}
-                <Button kind="ghost" label="Download PDF" onPress={() => void pdf(d)} busy={pdfBusy} />
+                {mayEdit(d) ? <Button kind="ghost" label="Edit" onPress={() => editBill(d)} /> : null}
+                <Button kind="ghost" label={mayEdit(d) && !isBill ? "PDF" : "Download PDF"} onPress={() => void pdf(d)} busy={pdfBusy} />
               </Actions>
             ) : null}
             {pdfError ? <Note bad>{pdfError}</Note> : null}
@@ -165,6 +173,7 @@ export default function InvoiceDetail() {
             {details.length ? <Card title="Details">{details.map(([k, v]) => { const agent = k === "Agent" && d.agentId ? d.agentId : ""; return <Pressable key={k} disabled={!agent} accessibilityRole={agent ? "link" : undefined} onPress={() => go(`/agents/${agent}`)} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 16, minHeight: agent ? 32 : undefined }}><Txt size={13} tone={t.muted}>{k}</Txt><Txt size={14} weight="600" tone={agent ? t.primary : undefined} style={{ flexShrink: 1, textAlign: "right" }}>{v}</Txt></Pressable>; })}<DispatchEdit d={d} onSaved={load.reload} /></Card> : null}
             <Files kind="sales_doc" id={d.id} canEdit={access.can("sales", "edit")} />
             {d.payments.length > 0 ? <Card title={isBill ? "Payments made" : "Payments received"}>{d.payments.map((p, i) => <Row key={p.id} first={i === 0} href={`/payment/${p.id}`} title={p.number || "Payment"} sub={`${shortDate(p.date)} · ${p.mode}`} next right={rupees(p.amount)} />)}</Card> : null}
+            {d.kind === "invoice" || d.kind === "bill" ? <BillHistory id={d.id} tick={d} /> : null}
           </>
         );
       }}</Async>

@@ -393,6 +393,8 @@ export const sales = {
   context: (tid: string, kind: "invoice" | "bill", partyId: string) => api<PartyContext>(`/teams/${tid}/${kind === "bill" ? "purchase" : "sales"}/party-context?partyId=${partyId}`, { auth: true }),
   createDoc: (tid: string, body: Record<string, unknown>) => api<SalesDoc>(`/teams/${tid}/sales/docs`, { body, auth: true }),
   updateDoc: (tid: string, id: string, body: Record<string, unknown>) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}`, { method: "PUT", body, auth: true }),
+  /** Correct a saved invoice or vendor bill: same number, same payments. */
+  editBill: (tid: string, kind: "invoice" | "bill", id: string, body: Record<string, unknown>) => api<SalesDoc>(`/teams/${tid}/${kind === "bill" ? "purchase/bills" : "sales/invoices"}/${id}`, { method: "PUT", body, auth: true }),
   invoice: (tid: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/sales/invoices`, { body, auth: true, headers: idem(key) }),
   bill: (tid: string, body: Record<string, unknown>, key: string) => api<SalesDoc>(`/teams/${tid}/purchase/bills`, { body, auth: true, headers: idem(key) }),
   dispatch: (tid: string, id: string, body: { transporterId: string | null; lrNo: string; vehicleNo: string; dispatchedOn: string | null; note?: string; bales?: number; freightTerms?: string; shipTo?: ShipTo | null }) => api<SalesDoc>(`/teams/${tid}/sales/docs/${id}/dispatch`, { method: "PUT", body, auth: true }),

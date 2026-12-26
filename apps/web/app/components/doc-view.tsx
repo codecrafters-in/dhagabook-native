@@ -239,6 +239,7 @@ function Inner({ kind }: { kind: DocKind }) {
   const [co, setCo] = useState<Company | null>(null), [br, setBr] = useState<Prefs["branding"] | null>(null);
   const [error, setError] = useState<string>();
   useEffect(() => { const m = new URLSearchParams(window.location.search).get("error"); if (m) setError(m); }, []);
+  const [noEdit, setNoEdit] = useState(false);
   const [share, setShare] = useState(false), [cancel, setCancel] = useState(false), [pdfBusy, setPdfBusy] = useState(false);
   const [godowns, setGodowns] = useState<{ id: string; name: string }[]>([]); const [godownId, setGodown] = useState("");
   const [busy, setBusy] = useState(false);
@@ -270,6 +271,8 @@ function Inner({ kind }: { kind: DocKind }) {
   const taxWarning = d.status !== "cancelled" ? d.taxWarning : null;
   const edit = (d.kind === "quotation" && d.status === "draft") || (d.kind === "order" && d.status === "confirmed");
   const live = d.status !== "cancelled";
+  /** A saved invoice or vendor bill can be corrected, unless something was made from it; then Edit says what is in the way. */
+  const fixable = d.status === "confirmed" && (d.kind === "invoice" || d.kind === "bill") && s.can(d.kind === "bill" ? "purchase" : "sales", "edit");
   const run = async (f: () => Promise<SalesDoc>, go = false) => { setBusy(true); setError(undefined); try { const n = await f(); key.current = crypto.randomUUID(); if (go || n.id !== d.id) r.push(`${NAME[n.kind][2]}/${n.id}`); else setD(n); } catch (e) { setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second document."); } finally { setBusy(false); } };
   /** From a quotation: make the order, then the production and material orders for what is short, and open the order. */
   const makeFromQuote = async () => {
@@ -303,7 +306,7 @@ function Inner({ kind }: { kind: DocKind }) {
       <PageHead title={d.number} sub={sub} crumbs={[{ label: many, href: base }, { label: d.number }]}
         primary={{ label: "Share", icon: "share", onClick: () => setShare(true), inline: true, hidden: !live }}
         more={[
-          { label: "Edit", href: `${base}/new?edit=${d.id}`, keep: true, hidden: !(edit && s.can("sales", "edit")) },
+          { label: "Edit", ...(fixable && d.editBlock ? { onClick: () => setNoEdit(true) } : { href: `${base}/new?edit=${d.id}` }), keep: true, hidden: !(fixable || (edit && s.can("sales", "edit"))) },
           { label: "Print", icon: "print", href: `${base}/${d.id}/print?auto=1`, keep: true },
           { label: "Duplicate", href: `${base}/new?from=${d.id}`, hidden: !((d.kind === "invoice" || d.kind === "quotation") && s.can("sales", "create")) },
           { label: pdfBusy ? "Please wait…" : "Download PDF", icon: "download", onClick: () => void downloadPdf(), keep: true, disabled: pdfBusy },
@@ -377,6 +380,14 @@ function Inner({ kind }: { kind: DocKind }) {
       </div>
       {pay && <QuickPay d={pay} onClose={() => setPay(null)} onDone={() => { setPairTick((n) => n + 1); void load(); if (linked) void sales.get(s.team.id, linked.id).then(setLinked, () => undefined); }} />}
       {refunding && <QuickPay d={d} refund={refundable} onClose={() => setRefunding(false)} onDone={() => { loadRefundable(); void load(); }} />}
+      {noEdit && (
+        <div className="mdl-bg" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setNoEdit(false); }}>
+          <div className="mdl" role="dialog" aria-modal="true" aria-label="This bill cannot be changed">
+            <div className="mdl-h"><h2>This bill cannot be changed</h2><button type="button" className="iconbtn" aria-label="Close" onClick={() => setNoEdit(false)}><Ico n="close" /></button></div>
+            <div className="mdl-b"><p style={{ margin: 0 }}>{d.editBlock}</p></div>
+            <div className="mdl-f"><Btn onClick={() => setNoEdit(false)}>OK</Btn></div>
+          </div>
+        </div>)}
       {share && <Share d={d} onClose={() => setShare(false)} />}
       {cancel && <CancelDialog doc={d} label={one.toLowerCase()} onClose={() => setCancel(false)} onDone={() => void load()} />}
     </>

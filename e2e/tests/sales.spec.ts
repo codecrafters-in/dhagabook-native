@@ -824,3 +824,36 @@ test("point of sale: each product has its own discount and GST rate, and the who
   await page.getByRole("button", { name: /^Take payment/ }).click();
   await expect.poll(() => inv?.lines).toMatchObject([{ variantId: "v1", rate: 1000, taxPct: 5, discPct: 19 }, { variantId: "v2", taxPct: 12, discPct: 10 }, { variantId: "v3", taxPct: 5, discPct: 28 }]);
 });
+
+test("a saved invoice is corrected: prefilled, same number, sent to the edit call, money received explained", async ({ page }) => {
+  await boot(page);
+  let sent: Record<string, unknown> | null = null;
+  const d = full({ kind: "invoice", id: "d1", number: "INV-0451", total: 18648, subtotal: 17760, tax: 888, igst: 888, roundOff: 0, paid: 10000, outstanding: 8648, godownId: "g1", termsDays: 30, editBlock: null, charges: [], supplyType: "sez_with_tax" });
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: d }));
+  await page.route("**/teams/t1/sales/invoices/d1", (r) => { expect(r.request().method()).toBe("PUT"); sent = r.request().postDataJSON(); return r.fulfill({ json: { ...d, total: 7770 } }); });
+  await page.goto("/app/invoices/new?edit=d1");
+  await expect(page.getByRole("heading", { name: "Edit sales invoice INV-0451" })).toBeVisible();
+  const qty = page.getByLabel("Quantity of Cotton Poplin Dobby Indigo");
+  await expect(qty).toHaveValue("120");
+  await qty.fill("50"); await page.getByRole("heading", { name: "When you save" }).click(); // on a phone the Save bar comes back once typing is over
+  await expect(page.getByText("₹18,648 to ₹7,770")).toBeVisible();
+  await expect(page.getByText("The new total is less, so ₹2,230 is kept as the customer's advance.")).toBeVisible();
+  await clean(page);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect.poll(() => sent).not.toBeNull(); // saved in one press: no second box, no new payment
+  expect(sent).toMatchObject({ partyId: "p1", godownId: "g1", date: "2026-12-07", book: "gst", chPercent: 0, supplyType: "sez_with_tax", lines: [{ variantId: "v1", qty: 50, rate: 148 }] });
+});
+
+test("a bill that cannot be changed says why", async ({ page }) => {
+  await boot(page);
+  const why = "Credit note CN-1 was made against this bill. Cancel it first, then change the bill.";
+  await page.route("**/teams/t1/sales/docs/d1", (r) => r.fulfill({ json: full({ kind: "invoice", related: [], editBlock: why }) }));
+  await page.goto("/app/invoices/d1");
+  if ((page.viewportSize()?.width ?? 1280) < 700) { await page.getByRole("button", { name: "More actions" }).click(); await page.getByRole("menuitem", { name: "Edit", exact: true }).click(); }
+  else await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "This bill cannot be changed" })).toContainText(why);
+  await page.getByRole("button", { name: "OK" }).click();
+  await page.goto("/app/invoices/new?edit=d1");
+  await expect(page.getByText(why)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
+});

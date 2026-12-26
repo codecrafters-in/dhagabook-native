@@ -60,8 +60,10 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   const [rawPacks, setPacks] = useState<DocBundle[]>([]);
   const packs = useMemo(() => fitBundles(rawPacks, lines), [rawPacks, lines]), packed = useMemo(() => bundledQty(packs), [packs]);
   // Left without saving: an invoice or bill with a customer and items is kept as a draft. Anything else cannot be a draft, so links ask first.
-  const keeps = stockMove && s.can(isBill ? "purchase" : "sales", "create") && !!party && lines.length > 0;
-  useLeaveGuard(lines.length > 0, !keeps);
+  // A saved bill being corrected is never a draft.
+  const fixing = !!editId && stockMove;
+  const [saved, setSaved] = useState<SalesDoc | null>(null), [openSig, setOpenSig] = useState<string>();
+  const keeps = stockMove && !editId && s.can(isBill ? "purchase" : "sales", "create") && !!party && lines.length > 0;
   const kept = useRef<string | undefined>(draftId ?? undefined), keeping = useRef<Promise<unknown> | null>(null), done = useRef(false), touched = useRef(false);
   const leave = useRef<() => void>(() => undefined);
   const [date, setDate] = useState(today);
@@ -129,8 +131,14 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
         } else if (fromId || editId) {
           const d = await (kind === "bill" ? sales.getBill : sales.get)(s.team.id, (fromId ?? editId)!);
           setNote(d.note); setShip(d.shipTo ?? null); setLines(d.lines.map(fromDoc)); setPacks(d.bundles ?? []); setAgentId(d.agentId ?? ""); setTerms(String(d.termsDays ?? 0)); setPlace(d.placeOfSupply ?? ""); setTransporter(d.transporterId ?? ""); setLr(d.lrNo);
-          if (editId) { setOwnNo(d.number); setDate(d.date); if (d.validTill) setValidTill(d.validTill); setCh(d.chPercent ?? 0); }
+          if (stockMove) { setCharges((d.charges ?? []).map((c) => ({ label: c.label, sac: c.sac, amount: c.amount, taxPct: c.taxPct }))); setTcsPct(d.tcsPct ?? 0); setSupplyType(d.supplyType ?? "regular"); setRcm(!!d.reverseCharge); }
+          if (editId) {
+            setOwnNo(d.number); setDate(d.date); if (d.validTill) setValidTill(d.validTill); setCh(d.chPercent ?? 0); setChBook(d.kind === "invoice" && d.book === "ch"); setVbn(d.vendorBillNo ?? ""); if (d.godownId) setGodown(d.godownId);
+            const days = d.termsDays ?? (d.dueDate ? Math.round((Date.parse(d.dueDate) - Date.parse(d.date)) / 86400000) : 0); setTerms(String(days)); setDueDate(addDays(d.date, days));
+            if (d.agentId) ownPct.current = { id: d.agentId, pct: d.agentCommissionPct };
+          }
           await pickParty({ id: d.partyId, name: d.partyName }, true);
+          if (editId) { setSaved(d); if (d.editBlock) setError(d.editBlock); }
         }
       } catch (e) { setError(e instanceof ApiError ? e.message : "Could not open that document."); }
     })();
@@ -249,7 +257,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
   const due = isBill ? dueDate : addDays(date, termsDays);
   const agent = agents.find((a) => a.id === agentId);
   const commission = agentId && agentPct ? Math.round(t.subtotal * agentPct / 100) : 0;
-  const after = (ctx?.outstanding ?? 0) + t.total;
+  const after = (ctx?.outstanding ?? 0) + t.total - (fixing && saved?.partyId === party?.id ? saved?.total ?? 0 : 0);
   const overCredit = kind === "invoice" && ctx && ctx.creditLimit > 0 && after > ctx.creditLimit ? Math.round((after - ctx.creditLimit) * 100) / 100 : 0;
   const used = ctx && ctx.creditLimit > 0 ? Math.round(after / ctx.creditLimit * 100) : null;
   const hasGstin = !!ctx?.gstin;
@@ -263,6 +271,10 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
     transporterId: transporterId || null, lrNo, ...(kind === "invoice" && supplyType !== "regular" ? { supplyType } : {}), ...(isBill && rcm ? { reverseCharge: true } : {}),
     ...(isBill ? {} : { shipTo: ship }), ...(kind === "quotation" ? { validTill } : {}), ...(isBill ? { vendorBillNo, purchaseOrderId: poId || null } : {}),
   });
+  // On an edit, leaving asks only when something was changed since the bill was opened.
+  const sig = editId && party ? JSON.stringify({ ...body(), agentCommissionPct: undefined, godownId: undefined }) : "";
+  useEffect(() => { if (saved && sig && openSig === undefined) setOpenSig(sig); }, [saved, sig, openSig]);
+  useLeaveGuard(editId ? openSig !== undefined && sig !== openSig : lines.length > 0, !keeps);
   const fail = (e: unknown) => { done.current = false; setError(e instanceof ApiError ? e.message : "Could not reach the server. Press the button again: it will not make a second document."); setBusy(false); setConfirm(false); };
   const need = () => (!party ? `Choose a ${isBill ? "vendor" : "customer"} first.` : !lines.length ? "Add at least one item." : stockMove && !godownId ? "Choose the godown." : !isBill && shipToMissing(ship) ? "Write the delivery address, or choose one from the list." : null);
 
@@ -285,12 +297,13 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
       await keeping.current;
       const draft = stockMove ? kept.current : undefined;
       if (draft) await sales.drafts.save(s.team.id, dk, { ...body(), kind: dk, vendorBillNo }, draft); // what is on the screen now, not what was saved before
-      if (kind === "invoice") d = draft ? await sales.drafts.confirm(s.team.id, "invoice", draft, key.current) : await sales.invoice(s.team.id, body(), key.current);
+      if (fixing) d = await sales.editBill(s.team.id, dk, editId!, body());
+      else if (kind === "invoice") d = draft ? await sales.drafts.confirm(s.team.id, "invoice", draft, key.current) : await sales.invoice(s.team.id, body(), key.current);
       else if (kind === "bill") d = draft ? await sales.drafts.confirm(s.team.id, "bill", draft, key.current) : await sales.bill(s.team.id, body(), key.current);
       else if (editId) d = await sales.updateDoc(s.team.id, editId, body());
       else d = await sales.createDoc(s.team.id, { ...body(), kind });
       try { sessionStorage.removeItem(stash); } catch { /* ignore */ }
-      if ((kind === "invoice" || kind === "bill") && payTotal(recv) > 0 && s.can("payments", "create")) {
+      if ((kind === "invoice" || kind === "bill") && !fixing && payTotal(recv) > 0 && s.can("payments", "create")) {
         const accts = (await parties.accounts(s.team.id).catch(() => [])).filter((a) => !a.archived && a.book === d.book);
         let room = d.total; const missed: string[] = [];
         for (const x of recv) {
@@ -311,9 +324,9 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
     } catch (e) { fail(e); }
   }
 
-  const canSave = kind === "bill" ? s.can("purchase", "create") : s.can("sales", "create");
+  const canSave = s.can(isBill ? "purchase" : "sales", editId ? "edit" : "create") && !(fixing && (!saved || saved.editBlock));
   const cannotConfirm = (overCredit > 0 && !overOk) || payTotal(recv) > calc.t.total;
-  const confirmLabel = kind === "invoice" ? "Confirm invoice" : kind === "bill" ? "Confirm bill" : editId ? "Save changes" : kind === "order" ? "Save order" : "Save quotation";
+  const confirmLabel = fixing ? "Save changes" : kind === "invoice" ? "Confirm invoice" : kind === "bill" ? "Confirm bill" : editId ? "Save changes" : kind === "order" ? "Save order" : "Save quotation";
   const head = isBill
     ? [{ label: "Product" }, { label: unit ? `Qty (${unit})` : "Qty", right: true }, { label: "Cost", right: true }, { label: "GST", right: true }, { label: "Cess %", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }]
     : [{ label: "Product" }, { label: unit ? `Qty (${unit})` : "Qty", right: true }, { label: "Rate", right: true }, { label: "Disc", right: true }, { label: "GST", right: true }, { label: "Cess %", right: true }, { label: "Amount", right: true }, { label: "", w: 48 }];
@@ -381,7 +394,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
           <div className="grand"><strong>{split ? "GST bill total" : "Total"}</strong><strong data-testid="total">{rs2(t.total)}</strong></div>
           {calc.ch && <div className="tr"><span>CH bill (no tax)</span><span data-testid="ch-total">{rs2(calc.ch.total)}</span></div>}
         </div>)}
-      {s.team.ch && chKind && (
+      {s.team.ch && chKind && !fixing && (
         <details className="sl-ch" open><summary>Cash book (CH)</summary>
           <div className="sl-ch">
             {kind === "invoice" && <label className="chk"><input type="checkbox" checked={chBook} onChange={(e) => { setChBook(e.target.checked); if (e.target.checked) setCh(0); }} />Bill this fully in the CH book (no tax)</label>}
@@ -405,9 +418,9 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
 
   return (
     <>
-      <PageHead title={editId ? TITLE[kind].replace("New", "Edit") : TITLE[kind]} crumbs={[{ label: LIST[kind][0], href: LIST[kind][1] }, { label: editId ? "Edit" : "New" }]}
-        more={[{ label: "Save draft", onClick: () => void saveDraft(), keep: true, disabled: busy || !canSave, hidden: !(kind === "invoice" || isBill) }, { label: "Leave without saving", onClick: () => { done.current = true; goBack(LIST[kind][1]); }, keep: true, disabled: busy, hidden: !keeps }]}>
-        <span className="sl-confirm"><Btn busy={busy} disabled={!canSave} onClick={() => { const m = need(); if (m) return setError(m); setError(undefined); if (kind === "invoice" || isBill) setConfirm(true); else void go(); }}>{confirmLabel}</Btn></span>
+      <PageHead title={editId ? `${TITLE[kind].replace("New", "Edit")}${fixing && ownNo ? ` ${ownNo}` : ""}` : TITLE[kind]} crumbs={[{ label: LIST[kind][0], href: LIST[kind][1] }, { label: editId ? "Edit" : "New" }]}
+        more={[{ label: "Save draft", onClick: () => void saveDraft(), keep: true, disabled: busy || !canSave, hidden: !stockMove || fixing }, { label: "Leave without saving", onClick: () => { done.current = true; goBack(LIST[kind][1]); }, keep: true, disabled: busy, hidden: !keeps }]}>
+        <span className="sl-confirm"><Btn busy={busy} disabled={!canSave} onClick={() => { const m = need(); if (m) return setError(m); setError(undefined); if (stockMove && !fixing) setConfirm(true); else void go(); }}>{confirmLabel}</Btn></span>
       </PageHead>
       {taxWarn && <p className="err" role="status">{taxWarn}</p>}
       {dateWarn && <p className="err" role="status">{dateWarn}</p>}
@@ -424,9 +437,9 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
               {isBill ? <>
                 <Input label="Due date" type="date" value={dueDate} hint={Number(terms) > 0 ? `Vendor terms: ${terms} days` : "Vendor terms: due on the bill date"} onChange={(e) => setDueDate(e.target.value)} />
                 {godownSel || <Input label="Godown" readOnly value={godowns[0]?.name ?? ""} />}
-                <Sel label="Purchase order" value={poId} onChange={(e) => void pickPo(e.target.value)} hint={party && pos.length === 0 ? "No open orders for this vendor" : undefined}>
+                {!fixing && <Sel label="Purchase order" value={poId} onChange={(e) => void pickPo(e.target.value)} hint={party && pos.length === 0 ? "No open orders for this vendor" : undefined}>
                   <option value="">None</option>{pos.map((o) => <option key={o.id} value={o.id}>{o.number}</option>)}
-                </Sel></> : <>
+                </Sel>}</> : <>
                 <Sel label="Agent" value={agentId} onChange={(e) => setAgentId(e.target.value)} hint={agentId ? (agentPct ? `Gets ${agentPct}% when payment comes` : agent ? "No commission set" : undefined) : "Direct sale"}>
                   <option value="">Direct</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                 </Sel>
@@ -440,7 +453,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
                   <option value="">Same as customer</option>{Object.entries(GST_STATES).sort((a, b) => a[1].localeCompare(b[1])).map(([c, n]) => <option key={c} value={c}>{n}</option>)}
                 </Sel></>}
               </div>
-              <button type="button" className="sl-morebtn" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Fewer details" : isBill ? "More details (due date, godown, purchase order)" : "More details (agent, payment terms, place of supply)"}</button>
+              <button type="button" className="sl-morebtn" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Fewer details" : isBill ? (fixing ? "More details (due date, godown)" : "More details (due date, godown, purchase order)") : "More details (agent, payment terms, place of supply)"}</button>
             </div>
           </Card>
           {itemsBlock}
@@ -459,7 +472,15 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
             </Card>)}
         </div>
         <div className="sl-side">
-          {kind === "invoice" && (
+          {fixing && saved && (
+            <Card title="When you save"><div className="sl-rows">
+              <span>Bill number {saved.number} stays. Stock, GST and {isBill ? "the vendor" : "the customer"} balance are corrected to match.</span>
+              {saved.total !== t.total && <div className="tr"><span>Total</span><strong>{rs(saved.total)} to {rs(t.total)}</strong></div>}
+              {saved.paid > 0 && <div className="tr"><span>{isBill ? "Already paid" : "Already received"}</span><strong>{rs(saved.paid)}</strong></div>}
+              {saved.paid > t.total && <span>The new total is less, so {rs(r2(saved.paid - t.total))} is kept as {isBill ? "your advance with the vendor" : "the customer's advance"}.</span>}
+              {overCredit > 0 && <span className="err">This goes {rs(overCredit)} over the customer&apos;s credit limit.</span>}
+            </div></Card>)}
+          {kind === "invoice" && !fixing && (
             <Card title="Tax papers">
               <div className="sl-paper"><div className="hd"><strong>e-Invoice</strong><Chip tone={hasGstin ? "yellow" : "grey"}>{hasGstin ? "Make on portal" : "Not needed"}</Chip></div><span>{hasGstin ? "This app does not make the IRN yet. Make it on the GST portal after you confirm." : "This customer has no GSTIN, so no IRN is needed."}</span></div>
               <div className="sl-paper"><div className="hd"><strong>e-Way bill</strong><Chip tone={t.total > ewayLimit ? "yellow" : "grey"}>{t.total > ewayLimit ? "Needed" : "Not needed"}</Chip></div><span>{t.total > ewayLimit ? `Goods value is above ₹${ewayLimit.toLocaleString("en-IN")}. Make an e-way bill after you confirm.` : `Goods value is within ₹${ewayLimit.toLocaleString("en-IN")}. You can still add a vehicle and make one.`}</span></div>
@@ -473,7 +494,7 @@ function SalesFormBody({ kind, draftId, fromId, editId }: SalesFormProps) {
                 {book === "gst" && t.roundOff !== 0 && <div className="tr"><span>Round off</span><span>{rs2(t.roundOff)}</span></div>}
                 <div className="tr"><strong>Total</strong><strong data-testid="total">{rs(t.total)}</strong></div>
               </div></Card>
-              <Card title="After you confirm"><div className="sl-rows"><span>Stock goes up by {uq(calc.qty)}</span><span>Vendor balance goes up</span><span>Input GST goes to GSTR-3B</span></div></Card>
+              {!fixing && <Card title="After you confirm"><div className="sl-rows"><span>Stock goes up by {uq(calc.qty)}</span><span>Vendor balance goes up</span><span>Input GST goes to GSTR-3B</span></div></Card>}
             </>)}
           {accountCard}
         </div>

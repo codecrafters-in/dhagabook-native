@@ -14,6 +14,11 @@ describe("cart from a saved document", () => {
   it("an edit keeps the date and remembers the document", () => {
     expect(cartFromDoc(doc, { edit: true, today: "2026-12-14" })).toMatchObject({ date: "2026-11-01", editId: "d1" });
   });
+  it("an edit of a bill saved without credit days keeps its due date", () => {
+    const d = { ...doc, termsDays: null, dueDate: "2026-11-16" } as SalesDoc;
+    expect(cartFromDoc(d, { edit: true, today: "2026-12-14" })).toMatchObject({ termsDays: "15", dueDate: "2026-11-16" });
+    expect(cartFromDoc(d, { edit: false, today: "2026-12-14" })).toMatchObject({ termsDays: "0", dueDate: "2026-12-14" });
+  });
 });
 
 describe("cart from a draft", () => {

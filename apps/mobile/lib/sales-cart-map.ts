@@ -1,6 +1,6 @@
 import type { DraftInfo, SalesDoc, SalesItem } from "@dhagabook/shared";
 import type { Cart, CartKind, CartLine } from "./cart";
-import { plusDays } from "./sales-calc";
+import { plusDays, termsFromDue } from "./sales-calc";
 
 type Patch = Partial<Cart>;
 
@@ -14,9 +14,11 @@ const lineFromDoc = (l: SalesDoc["lines"][number]): CartLine => ({
 export function cartFromDoc(d: SalesDoc, o: { edit: boolean; today: string }): Patch {
   const kind: CartKind = d.kind === "bill" ? "bill" : d.kind === "quotation" ? "quotation" : d.kind === "order" ? "order" : "invoice";
   const date = o.edit ? d.date : o.today;
+  // A bill saved without credit days still has a due date, from the customer's usual terms: an edit keeps it.
+  const days = d.termsDays ?? (o.edit && d.dueDate ? termsFromDue(d.date, d.dueDate) : 0);
   return {
     kind, party: { id: d.partyId, name: d.partyName, phone: d.partyPhone }, lines: d.lines.map(lineFromDoc), note: d.note, date,
-    termsDays: String(d.termsDays ?? 0), dueDate: plusDays(date, d.termsDays ?? 0), place: d.placeOfSupply ?? "",
+    termsDays: String(days), dueDate: plusDays(date, days), place: d.placeOfSupply ?? "",
     agentId: d.agentId ?? "", agentName: d.agentName ?? "", agentPct: d.agentId ? d.agentCommissionPct : null,
     transporterId: d.transporterId ?? "", transporterName: d.transporterName ?? "", lrNo: d.lrNo ?? "",
     vendorBillNo: o.edit || d.kind !== "bill" ? d.vendorBillNo ?? "" : "", validTill: d.validTill ?? "", godownId: d.godownId ?? "",

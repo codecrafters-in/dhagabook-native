@@ -3,6 +3,7 @@ import { Pressable, Share, View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import type { SalesDoc } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";
+import { BillHistory } from "../../lib/bill-edit";
 import { PoRows } from "../../lib/doc-links";
 import { api } from "../../lib/client";
 import { Files } from "../../lib/party-parts";
@@ -18,13 +19,16 @@ import { Actions, Async, Badge, Button, Card, IconButton, Note, Row, Screen, Txt
 
 /** One vendor bill: lines, GST, due date, payments, pay, debit note, share, print, duplicate, cancel. */
 export default function VendorBill() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const canEdit = useAccess().can("sales", "edit");
+  const { id, changed } = useLocalSearchParams<{ id: string; changed?: string }>();
+  const access = useAccess(), canEdit = access.can("sales", "edit");
   const load = useLoad(() => api.get<SalesDoc>(`/purchase/docs/${id}`), [id]);
   const [menu, setMenu] = useState(false);
   const [cancel, setCancel] = useState(false);
-  const [blocked, setBlocked] = useState("");
+  const [blocked, setBlocked] = useState(""), [noEdit, setNoEdit] = useState("");
   const d0 = load.data;
+  const mayEdit = d0?.status === "confirmed" && access.can("purchase", "edit");
+  /** Opens the bill to correct it, or says why it can no longer be changed. */
+  const editBill = () => { if (d0?.editBlock) setNoEdit(d0.editBlock); else go(`/purchase/new?edit=${id}`); };
   async function startCancel() {
     try {
       const { blockers } = await api.get<{ blockers: { text: string }[] }>(`/sales/docs/${id}/delete-check`);
@@ -36,6 +40,7 @@ export default function VendorBill() {
     <Screen title={d0?.number || "Vendor bill"} back="/purchase" refresh={load}
       right={d0 && d0.status !== "cancelled" ? <IconButton glyph="more" label="More actions" onPress={() => setMenu(true)} /> : undefined}>
       <ActionSheet visible={menu} onClose={() => setMenu(false)} title={d0?.number} actions={[
+        ...(mayEdit ? [{ label: "Edit bill", onPress: editBill }] : []),
         { label: "Duplicate bill", onPress: () => router.push(`/purchase/new?copy=${id}` as Href) },
         { label: "Download PDF", onPress: () => void downloadPdf(id, true, load.data?.number ?? "").catch((x) => setBlocked(friendlyError(x))) },
         { label: "Cancel bill", danger: true, onPress: () => void startCancel() },
@@ -43,6 +48,7 @@ export default function VendorBill() {
       <ConfirmSheet visible={cancel} onClose={() => setCancel(false)} title={`Cancel bill ${d0?.number ?? ""}?`} message="Stock taken in by this bill goes back out and the amount leaves your books. This cannot be undone." confirmLabel="Cancel bill"
         reason={{ label: "Why are you cancelling?", required: true }} onConfirm={async (reason) => { await api.post(`/sales/docs/${id}/cancel`, { reason }); load.reload(); }} />
       <InfoSheet visible={!!blocked} title="Cannot cancel yet" message={blocked} onClose={() => setBlocked("")} />
+      <InfoSheet visible={!!noEdit} title="This bill cannot be changed" message={noEdit} onClose={() => setNoEdit("")} />
       <Async load={load}>{(d) => {
         const st = billState(d, todayIso());
         const live = d.status !== "cancelled" && d.status !== "draft";
@@ -51,6 +57,7 @@ export default function VendorBill() {
         const taxLines = d.igst > 0 ? [["IGST", d.igst]] as const : [["CGST", d.cgst], ["SGST", d.sgst]] as const;
         return (
           <>
+            {changed ? <View style={{ backgroundColor: t.receive.bg, borderRadius: 14, padding: 12 }}><Txt size={14} weight="600" tone={t.receive.text}>Changes saved.</Txt></View> : null}
             <Card>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <View style={{ flex: 1 }}>
@@ -70,7 +77,8 @@ export default function VendorBill() {
             {live ? (
               <Actions>
                 {d.outstanding > 0 ? <Button label="Pay" onPress={() => go(payHref(d))} /> : <Button kind="ghost" label="Share" onPress={() => void Share.share({ message: msg })} />}
-                <Button kind="ghost" label="Return goods" onPress={() => go(`/purchase/debit-notes/new?bill=${d.id}`)} />
+                {mayEdit ? <Button kind="ghost" label="Edit" onPress={editBill} /> : null}
+                <Button kind="ghost" label="Return" onPress={() => go(`/purchase/debit-notes/new?bill=${d.id}`)} />
               </Actions>
             ) : null}
             {d.purchaseOrders?.length ? <Card title="Linked documents"><PoRows list={d.purchaseOrders} label first /></Card> : null}
@@ -97,6 +105,7 @@ export default function VendorBill() {
                 {debits.map((r, i) => <Row key={r.id} first={i === 0} title={r.number} next right={rupees(r.total)} href={`/purchase/debit-notes/${r.id}`} />)}
               </Card>
             ) : null}
+            <BillHistory id={d.id} tick={d} />
             <Files kind="sales_doc" id={d.id} canEdit={canEdit} />
             {d.note ? <Card title="Notes"><Txt>{d.note}</Txt></Card> : null}
             {d.status === "draft" ? <Button label="Edit draft" onPress={() => go(`/purchase/new?draft=${d.id}`)} /> : null}

@@ -4,7 +4,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import { CONFIG, type AppConfig } from "../config";
 import { signImage } from "../catalog/images";
 import { z } from "zod";
-import { InvoiceSchema, BillSchema, computeTotals, fitBundles, type DocBundle, fmtQty, roundQty, lineCess, lineTax, lineTaxable, r2, splitAmount, type Charge, type CalcLine, type DocKind, type DocSummary, type DraftInfo, type DraftInput, type PartyContext, type ShipTo, type SalesDoc, type SalesDocItem, type SalesDocPage, type SalesItem } from "@dhagabook/shared";
+import { InvoiceSchema, BillSchema, financialYear, computeTotals, fitBundles, type DocBundle, fmtQty, roundQty, lineCess, lineTax, lineTaxable, r2, splitAmount, type Charge, type CalcLine, type DocKind, type DocSummary, type DraftInfo, type DraftInput, type PartyContext, type ShipTo, type SalesDoc, type SalesDocItem, type SalesDocPage, type SalesItem } from "@dhagabook/shared";
 import { parse } from "../common/zod";
 import { Db } from "../db/db.service";
 import { CompanyService } from "../settings/company.service";
@@ -14,6 +14,7 @@ import { istToday } from "../today";
 import { outstanding } from "../parties/outstanding";
 import { deliverySql, shipJson } from "./ship-to";
 import { taxFor, taxWarning } from "./tax-for";
+import { costAfterEdit, lineChanges } from "./edit-bill";
 import { PaymentsService } from "../payments/payments.service";
 import type { UndoPlan } from "@dhagabook/shared";
 
@@ -102,15 +103,19 @@ export class SalesService {
        ppl.agentId, ppl.commission, termsDays, ppl.transporterId, x.lrNo ?? "", valid, x.vendorBillNo ?? "", x.vendorBillDate ?? null, d.fulfil ?? "to_pack", d.kind === "quotation" || d.kind === "order" || d.kind === "invoice" ? shipJson(x.shipTo) : null]);
     const id = r!.id;
     if ((x.supplyType && x.supplyType !== "regular") || x.reverseCharge) await this.db.q("UPDATE sales_docs SET supply_type = $2, reverse_charge = $3 WHERE id = $1", [id, x.supplyType ?? "regular", !!x.reverseCharge]);
-    let i = 0;
-    for (const l of d.lines) {
-      await this.db.q(`INSERT INTO sales_lines (team_id, doc_id, book, variant_id, qty, rate, tax_pct, taxable, tax, sort, disc_pct, cess_pct, cess) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-        [ctx.teamId, id, d.book, l.variantId, l.qty, l.rate, d.book === "ch" ? 0 : l.taxPct, lineTaxable(l), d.book === "ch" ? 0 : lineTax(l, d.intra), i++, l.discPct ?? 0, d.book === "ch" ? 0 : (l.cessPct ?? 0), d.book === "ch" ? 0 : lineCess(l)]);
-    }
+    await this.insertLines(ctx, id, d.book, d.lines, d.intra);
     const bundles = fitBundles(x.bundles, d.lines);
     if (bundles.length) await this.db.q("UPDATE sales_docs SET bundles = $2::jsonb WHERE id = $1", [id, JSON.stringify(bundles)]);
     if (charges.length || tcsPct || t.cess) await this.db.q("UPDATE sales_docs SET cess = $2, tcs_pct = $3, tcs = $4, charges = $5::jsonb WHERE id = $1", [id, t.cess, tcsPct, t.tcs, JSON.stringify(charges)]);
     return id;
+  }
+
+  private async insertLines(ctx: Ctx, id: string, book: Book, lines: InLine[], intra: boolean): Promise<void> {
+    let i = 0;
+    for (const l of lines) {
+      await this.db.q(`INSERT INTO sales_lines (team_id, doc_id, book, variant_id, qty, rate, tax_pct, taxable, tax, sort, disc_pct, cess_pct, cess) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        [ctx.teamId, id, book, l.variantId, l.qty, l.rate, book === "ch" ? 0 : l.taxPct, lineTaxable(l), book === "ch" ? 0 : lineTax(l, intra), i++, l.discPct ?? 0, book === "ch" ? 0 : (l.cessPct ?? 0), book === "ch" ? 0 : lineCess(l)]);
+    }
   }
 
   private today = () => istToday();
@@ -242,6 +247,165 @@ export class SalesService {
 
   async createBill(ctx: Ctx, key: string | undefined, b: { partyId: string; date?: string; note: string; book: Book; chPercent: number; godownId: string; vendorBillNo: string; lines: InLine[]; stockLines?: { variantId: string; qty: number }[] } & Extra): Promise<SalesDoc> {
     return this.get(await this.idempotent(ctx, key, () => this.makeBill(ctx, key, b)), ctx);
+  }
+
+  /** Why a saved invoice or purchase bill can no longer be changed, in words for the person who asks; null when it can. */
+  async editBlock(id: string): Promise<string | null> {
+    const d = await this.db.one<{ status: string; noteType: string; date: string; pairId: string | null; pair: string | null; child: string | null; childKind: string | null; eway: string | null; irn: boolean }>(
+      `SELECT d.status, d.note_type AS "noteType", to_char(d.doc_date, 'YYYY-MM-DD') AS date, d.pair_id AS "pairId", (SELECT x.status FROM sales_docs x WHERE x.id = d.pair_id) AS pair, c.number AS child, c.kind AS "childKind",
+              (SELECT CASE WHEN w.status = 'draft' THEN 'draft' ELSE 'made' END FROM eway_bills w WHERE w.doc_id = d.id AND w.status <> 'cancelled' LIMIT 1) AS eway,
+              EXISTS (SELECT 1 FROM einvoice_requests e WHERE e.doc_id = d.id AND e.status = 'done') AS irn
+       FROM sales_docs d LEFT JOIN LATERAL (SELECT number, kind FROM sales_docs k WHERE k.parent_id = d.id AND k.status <> 'cancelled' ORDER BY k.created_at LIMIT 1) c ON TRUE WHERE d.id = $1`, [id]);
+    if (!d) throw new NotFoundException();
+    if (d.status !== "confirmed") return "This bill is cancelled, so it cannot be changed.";
+    if (d.noteType === "debit") return "This is an extra charge added to another bill, so it cannot be changed. Cancel it and make it again.";
+    if (d.pairId && d.pair !== "cancelled") return "This sale was saved as two bills together, so it cannot be changed. Cancel it and make it again.";
+    if (d.child) return `${{ credit_note: "Credit note", debit_note: "Debit note" }[d.childKind ?? ""] ?? "Extra charge"} ${d.child} was made against this bill. Cancel it first, then change the bill.`;
+    if (d.irn) return "This bill has an e-invoice, so the government already has it as it is. To correct it, make a credit note, or cancel the e-invoice first.";
+    if (d.eway) return d.eway === "draft" ? "An e-way bill was started for this bill. Delete the e-way bill first, then change the bill and make it again." : "This bill has an e-way bill, so the government already has it as it is. Cancel the e-way bill first, then change the bill.";
+    const till = (await this.company.get()).booksLockedTill;
+    if (till && d.date <= till) return `Your books are locked till ${till.split("-").reverse().join("/")}, so bills up to that date stay as they are. To correct this one, make a credit note, or change the lock date in Settings, Company.`;
+    return null;
+  }
+
+  /** Correct a saved invoice or purchase bill. Its number and the money recorded on it stay; stock, tax, balance, product cost and agent commission follow the new figures, all in one step. */
+  async editBill(ctx: Ctx, id: string, kind: "invoice" | "bill", b: { partyId: string; date?: string; note: string; book: Book; chPercent: number; godownId: string; vendorBillNo?: string; lines: InLine[] } & Extra): Promise<SalesDoc> {
+    this.checkLines(b.lines);
+    const bill = kind === "bill";
+    // Parties before the bill: the same order a receipt takes them in, so a payment saved at this moment waits its turn.
+    const now0 = await this.db.one<{ p: string }>("SELECT party_id AS p FROM sales_docs WHERE id = $1 AND kind = $2", [id, kind]);
+    if (!now0) throw new NotFoundException();
+    await this.db.q("SELECT 1 FROM parties WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE", [[now0.p, b.partyId]]);
+    const d = (await this.db.one<{ book: Book; number: string; party: string; partyName: string; date: string; total: number; subtotal: number; note: string; stockDoc: string | null; godown: string | null; parent: string | null; place: string | null; agent: string | null; agentPct: number; terms: number | null; transporter: string | null; lr: string; vbn: string; bundles: DocBundle[] }>(
+      `SELECT d.book, d.number, d.party_id AS party, p.name AS "partyName", to_char(d.doc_date, 'YYYY-MM-DD') AS date, d.total::float8 AS total, d.subtotal::float8 AS subtotal, d.note, d.stock_doc_id AS "stockDoc", d.godown_id AS godown, d.parent_id AS parent, d.place_of_supply AS place,
+              d.agent_id AS agent, d.agent_commission_pct::float8 AS "agentPct", d.terms_days AS terms, d.transporter_id AS transporter, d.lr_no AS lr, d.vendor_bill_no AS vbn, d.bundles FROM sales_docs d JOIN parties p ON p.id = d.party_id WHERE d.id = $1 FOR NO KEY UPDATE OF d`, [id]))!;
+    if (d.party !== now0.p) throw new ConflictException("Someone else changed this bill just now. Open it again.");
+    const why = await this.editBlock(id);
+    if (why) throw new ConflictException(why);
+    if (d.book === "ch" && !ctx.chManager) throw new ForbiddenException("Only a CH manager can change a CH bill");
+    if (b.book !== d.book || b.chPercent > 0) throw new BadRequestException("A saved bill stays in its own book. Cancel it and make a new one instead.");
+
+    const date = b.date ?? d.date, co = await this.company.get();
+    if (co.booksLockedTill && date <= co.booksLockedTill) throw new ConflictException(`Your books are locked till ${co.booksLockedTill.split("-").reverse().join("/")}. Choose a later date.`);
+    const fy = (x: string) => financialYear(new Date(`${x}T00:00:00Z`), co.fyStartMonth);
+    if (fy(date) !== fy(d.date)) throw new BadRequestException(`Bill ${d.number} belongs to the year 20${fy(d.date)}. For a date in another year, cancel it and make a new bill.`);
+
+    const party = await this.party(b.partyId), moved = b.partyId !== d.party;
+    if (bill && !party.is_vendor) throw new BadRequestException("Choose a party marked as a vendor");
+    const old = await this.db.q<InLine>(`SELECT variant_id AS "variantId", qty::float8 AS qty, rate::float8 AS rate, tax_pct::float8 AS "taxPct", disc_pct::float8 AS "discPct" FROM sales_lines WHERE doc_id = $1 ORDER BY sort`, [id]);
+    const lines = (bill ? b.lines : await this.applySlabs(b.lines)).map((l) => (d.book === "ch" ? { ...l, taxPct: 0, cessPct: 0 } : l));
+    const qtyOf = (ls: InLine[], v: string) => ls.find((l) => l.variantId === v)?.qty ?? 0;
+    const ids = [...new Set([...old, ...lines].map((l) => l.variantId))], otherGodown = !!d.godown && b.godownId !== d.godown;
+    const goodsChanged = otherGodown || ids.some((v) => qtyOf(old, v) !== qtyOf(lines, v));
+
+    if (bill) {
+      const vbn = (b.vendorBillNo ?? "").trim();
+      const dup = vbn ? await this.db.one<{ number: string }>("SELECT number FROM sales_docs WHERE kind = 'bill' AND id <> $3 AND party_id = $1 AND status <> 'cancelled' AND lower(btrim(vendor_bill_no)) = lower($2) LIMIT 1", [b.partyId, vbn, id]) : undefined;
+      if (dup) throw new ConflictException(`This vendor's bill number ${vbn} is already entered as ${dup.number}. Entering it twice would claim the tax credit twice.`);
+      if (goodsChanged || moved) {
+        // The order remembers what was received and billed, and goods received earlier came in without this bill: neither can follow a new quantity.
+        const po = await this.db.one<{ number: string }>("SELECT number FROM purchase_orders WHERE bill_id = $1 OR (party_id = $2 AND 'From ' || number = $3) LIMIT 1", [id, d.party, d.note]);
+        const took = await this.db.q<{ v: string; q: number }>("SELECT variant_id AS v, sum(abs(qty))::float8 AS q FROM stock_moves WHERE doc_id = $1 AND variant_id IS NOT NULL GROUP BY variant_id", [d.stockDoc]);
+        const goods = new Set((await this.db.q<{ id: string }>("SELECT v.id FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ANY($1::uuid[]) AND NOT p.is_service", [ids])).map((x) => x.id));
+        if (po || old.some((l) => goods.has(l.variantId) && roundQty(l.qty - (took.find((t) => t.v === l.variantId)?.q ?? 0)) !== 0))
+          throw new ConflictException(`This bill was made from a purchase order${po ? ` (${po.number})` : ""}, so its vendor, items and quantities stay the same. The price, discount and date can be changed.`);
+      }
+    } else {
+      if (moved && d.parent) throw new ConflictException("This bill was made from an order, so its customer stays the same. Cancel it and make a new one for another customer.");
+      const dc = moved || goodsChanged ? await this.db.one<{ number: string }>("SELECT number FROM delivery_challans WHERE doc_id = $1 AND status = 'open' LIMIT 1", [id]) : undefined;
+      if (dc) throw new ConflictException(`Delivery challan ${dc.number} was made for this bill. Cancel the challan first to change the customer or the items.`);
+    }
+
+    // Money already recorded stays on the bill, so it moves to the new customer with it. A receipt that also paid something else cannot be on two customers.
+    const pays = await this.db.q<{ id: string; number: string; kind: string; adv: number; others: number }>(
+      `SELECT p.id, p.number, p.kind, p.advance_left::float8 AS adv, (SELECT count(*)::int FROM payment_allocations o WHERE o.payment_id = p.id AND o.invoice_id IS DISTINCT FROM $1::uuid) AS others
+       FROM payments p WHERE p.status = 'confirmed' AND EXISTS (SELECT 1 FROM payment_allocations a WHERE a.payment_id = p.id AND a.invoice_id = $1) ORDER BY p.pay_date DESC, p.created_at DESC FOR UPDATE OF p`, [id]);
+    if (moved) {
+      const shared = pays.find((p) => p.others > 0 || p.adv > 0);
+      if (shared) throw new ConflictException(`${shared.kind === "receipt" ? "Receipt" : "Payment"} ${shared.number} also has money of ${d.partyName} that is not for this bill, so the ${bill ? "vendor" : "customer"} cannot be changed. Cancel that ${shared.kind === "receipt" ? "receipt" : "payment"} first.`);
+      for (const p of pays) {
+        await this.db.q("UPDATE payments SET party_id = $2 WHERE id = $1", [p.id, b.partyId]);
+        await this.audit.log(ctx.teamId, ctx.userId, "edit", "payment", p.id, `Moved with bill ${d.number}`, d.book);
+      }
+    }
+
+    // Stock: what the bill moved before is put back and the new goods are moved, only for the items that changed.
+    const pick = (ls: InLine[]) => ls.filter((l) => bill || otherGodown || qtyOf(old, l.variantId) !== qtyOf(lines, l.variantId)).map((l) => ({ variantId: l.variantId, qty: l.qty }));
+    let stockDoc = d.stockDoc;
+    const before = new Map<string, number>();
+    const priceOf = (l?: InLine) => (l ? l.rate * (1 - (l.discPct ?? 0) / 100) : 0);
+    const recost = bill && d.book === "gst" && ids.some((v) => { const o = old.find((l) => l.variantId === v), x = lines.find((l) => l.variantId === v); return o?.qty !== x?.qty || priceOf(o) !== priceOf(x); });
+    const onHand = () => this.db.q<{ pid: string; cost: number; q: number; vs: string[] }>(`SELECT p.id AS pid, p.cost::float8 AS cost, coalesce((SELECT sum(sl.qty) FROM stock_levels sl JOIN product_variants v2 ON v2.id = sl.variant_id WHERE v2.product_id = p.id), 0)::float8 AS q,
+        (SELECT array_agg(v.id::text) FROM product_variants v WHERE v.product_id = p.id AND v.id = ANY($1::uuid[])) AS vs FROM products p WHERE NOT p.is_service AND p.id IN (SELECT product_id FROM product_variants WHERE id = ANY($1::uuid[]))`, [ids]);
+    if (recost) for (const p of await onHand()) before.set(p.pid, p.q);
+    if (goodsChanged) {
+      const note = `${bill ? "Purchase bill" : "Bill"} ${d.number} changed`, was = pick(old), will = pick(lines);
+      if (bill) {
+        // In first, then out, so goods that stay on the bill are never seen as missing for a moment.
+        stockDoc = await this.stock.postSale("purchase", ctx.userId, b.godownId, will, note);
+        try { if (d.godown && d.stockDoc) await this.stock.postSale("purchase_return", ctx.userId, d.godown, was, note); } catch (e) {
+          const m = e instanceof BadRequestException ? /^Not enough stock(?: of (.+?))?: /.exec(e.message) : null;
+          if (m) throw new BadRequestException(`${m[1] ? `Some of ${m[1].replace(/, $/, "")}` : "Some of these goods"} from this bill ${m[1] ? "is" : "are"} already sold or moved, so the bill cannot be lowered that much.`);
+          throw e;
+        }
+      } else {
+        if (d.godown && d.stockDoc && was.length) await this.stock.postSale("return", ctx.userId, d.godown, was, note);
+        const out = will.length ? await this.stock.postSale("sale", ctx.userId, b.godownId, will, note) : null;
+        stockDoc = d.stockDoc ?? out;
+      }
+    }
+    if (recost) for (const p of await onHand()) {
+      const sum = (ls: InLine[]) => ls.filter((l) => p.vs.includes(l.variantId)).reduce((a, l) => ({ q: a.q + l.qty, v: a.v + l.qty * priceOf(l) }), { q: 0, v: 0 }), o = sum(old), x = sum(lines);
+      const cost = costAfterEdit({ cost: p.cost, before: before.get(p.pid) ?? 0, after: p.q, oldQty: o.q, oldRate: o.q ? o.v / o.q : 0, newQty: x.q, newRate: x.q ? x.v / x.q : 0 });
+      if (cost !== p.cost) await this.db.q("UPDATE products SET cost = $2 WHERE id = $1", [p.pid, cost]);
+    }
+
+    // The bill itself. An agent or transporter archived since stays on it; a new one must be active.
+    const { intra, place } = await this.intra(party, b.placeOfSupply === undefined && !moved ? d.place : b.placeOfSupply);
+    const sameAgent = !!b.agentId && b.agentId === d.agent, sameTransport = !!b.transporterId && b.transporterId === d.transporter;
+    const ppl = await this.people({ ...b, agentId: sameAgent ? null : b.agentId, transporterId: sameTransport ? null : b.transporterId }, bill ? undefined : b.partyId);
+    const agentId = sameAgent ? d.agent : ppl.agentId, agentPct = sameAgent ? b.agentCommissionPct ?? d.agentPct : ppl.commission, transporterId = sameTransport ? d.transporter : ppl.transporterId;
+    const tcsPct = b.tcsPct ?? 0, charges = b.charges ?? [], terms = b.termsDays ?? (moved ? null : d.terms);
+    const t = computeTotals([...lines, ...chargeLines(charges, d.book)], { book: d.book, intra, tcsPct });
+    const due = new Date(Date.parse(date) + (terms ?? party.credit_days) * 86400000).toISOString().slice(0, 10);
+    await this.db.q(`UPDATE sales_docs SET party_id = $2, doc_date = $3, due_date = $4, place_of_supply = $5, stock_doc_id = $6, godown_id = $7, note = $8, subtotal = $9, cgst = $10, sgst = $11, igst = $12, round_off = $13, total = $14, agent_id = $15, agent_commission_pct = $16, terms_days = $17,
+        transporter_id = $18, lr_no = $19, cess = $20, tcs_pct = $21, tcs = $22, charges = $23::jsonb, supply_type = $24, reverse_charge = $25, bundles = $26::jsonb, vendor_bill_no = coalesce($27, vendor_bill_no), vendor_bill_date = CASE WHEN $28::boolean THEN $29::date ELSE vendor_bill_date END,
+        ship_to = CASE WHEN $30::boolean THEN $31::jsonb WHEN party_id <> $2 THEN NULL ELSE ship_to END WHERE id = $1`,
+      [id, b.partyId, date, due, place, stockDoc, b.godownId, b.note, t.subtotal, t.cgst, t.sgst, t.igst, t.roundOff, t.total, agentId, agentPct, terms, transporterId, b.lrNo ?? "", t.cess, tcsPct, t.tcs, JSON.stringify(charges), b.supplyType ?? "regular", !!b.reverseCharge,
+        JSON.stringify(fitBundles(b.bundles ?? d.bundles, lines)), bill ? (b.vendorBillNo ?? "").trim() : null, b.vendorBillDate !== undefined, b.vendorBillDate ?? null, !bill && b.shipTo !== undefined, bill ? null : shipJson(b.shipTo)]);
+    await this.db.q("DELETE FROM sales_lines WHERE doc_id = $1", [id]);
+    await this.insertLines(ctx, id, d.book, lines, intra);
+
+    // More money on the bill than it is worth now: the extra (latest payment first) becomes the party's advance.
+    const allocs = await this.db.q<{ id: string; pay: string; amount: number }>("SELECT a.id, a.payment_id AS pay, a.amount::float8 AS amount FROM payment_allocations a JOIN payments p ON p.id = a.payment_id WHERE a.invoice_id = $1 AND p.status = 'confirmed' ORDER BY p.pay_date DESC, p.created_at DESC", [id]);
+    let extra = r2(allocs.reduce((a, x) => a + x.amount, 0) - t.total);
+    for (const a of allocs) {
+      if (extra <= 0) break;
+      const cut = r2(Math.min(extra, a.amount)); extra = r2(extra - cut); a.amount = r2(a.amount - cut);
+      await this.db.q(a.amount > 0 ? "UPDATE payment_allocations SET amount = $2 WHERE id = $1" : "DELETE FROM payment_allocations WHERE id = $1 AND $2::numeric <= 0", [a.id, a.amount]);
+      await this.db.q("UPDATE payments SET advance_left = advance_left + $2 WHERE id = $1", [a.pay, cut]);
+    }
+
+    const labels = new Map((await this.db.q<{ id: string; name: string }>("SELECT v.id, p.name || coalesce(' ' || c.name, '') || CASE WHEN (SELECT count(*) FROM product_variants x WHERE x.product_id = p.id) > 1 THEN ' ' || s.name ELSE '' END AS name FROM product_variants v JOIN products p ON p.id = v.product_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id WHERE v.id = ANY($1::uuid[])", [ids])).map((x) => [x.id, x.name]));
+    const items = lineChanges(old, lines, (v) => labels.get(v) ?? "Item");
+    // The agent earns on what was paid, at the bill's own figures: taken back and counted again when those changed.
+    if (!bill && allocs.length && (moved || items.length || t.total !== d.total || t.subtotal !== d.subtotal || agentId !== d.agent || agentPct !== d.agentPct)) {
+      for (const a of allocs) {
+        await this.commission.reverseForPayment(ctx.teamId, a.pay, "Bill changed", [id]);
+        if (a.amount > 0) await this.commission.earnOnAllocation(ctx.teamId, a.pay, id, a.amount, this.today());
+      }
+    }
+    // An order this bill was made from: what is still to be sent follows the new quantities.
+    if (!bill && d.parent && goodsChanged) {
+      const sent = await this.dispatchedBy(d.parent), want = await this.db.q<{ v: string; q: number }>("SELECT variant_id AS v, qty::float8 AS q FROM sales_lines WHERE doc_id = $1", [d.parent]);
+      const all = want.every((l) => roundQty(l.q - (sent.get(l.v) ?? 0)) <= 0);
+      await this.db.q(all ? "UPDATE sales_docs SET status = 'invoiced', fulfil_status = 'delivered' WHERE id = $1 AND kind = 'order' AND status = 'confirmed'" : "UPDATE sales_docs SET status = 'confirmed', fulfil_status = 'ready' WHERE id = $1 AND kind = 'order' AND status = 'invoiced'", [d.parent]);
+    }
+
+    const day = (x: string) => x.split("-").reverse().join("/");
+    const said = [t.total !== d.total ? `Total ${rupee(d.total)} → ${rupee(t.total)}` : "", moved ? `${bill ? "Vendor" : "Customer"} ${d.partyName} → ${(await this.db.one<{ n: string }>("SELECT name AS n FROM parties WHERE id = $1", [b.partyId]))!.n}` : "", date !== d.date ? `Date ${day(d.date)} → ${day(date)}` : "", ...items].filter(Boolean);
+    await this.audit.log(ctx.teamId, ctx.userId, "edit", kind, id, said.join("; ") || "Other details", d.book);
+    return this.get(id, ctx);
   }
 
   /** Transporter, LR number, vehicle and dispatch date can be added or corrected after the invoice is made (the LR often arrives later). A made e-way bill with those blank picks them up. */
@@ -589,7 +753,7 @@ export class SalesService {
       `SELECT ${SEL}, d.subtotal::float8, d.cgst::float8, d.sgst::float8, d.igst::float8, d.cess::float8, d.tcs::float8, d.tcs_pct::float8 AS "tcsPct", d.charges, d.bundles, d.round_off::float8 AS "roundOff", d.place_of_supply AS "placeOfSupply",
               d.ch_percent::float8 AS "chPercent", d.parent_id AS "parentId", d.cancel_reason AS "cancelReason", d.agent_id AS "agentId", d.agent_commission_pct::float8 AS "agentCommissionPct", d.terms_days AS "termsDays",
               d.transporter_id AS "transporterId", tr.name AS "transporterName", d.lr_no AS "lrNo", d.vehicle_no AS "vehicleNo", d.bales::int AS bales, d.freight_terms AS "freightTerms", to_char(d.dispatched_on, 'YYYY-MM-DD') AS "dispatchedOn", to_char(d.vendor_bill_date, 'YYYY-MM-DD') AS "vendorBillDate",
-              p.gstin AS "partyGstin", p.address AS "partyAddress", p.city AS "partyCity", p.phone AS "partyPhone", ${deliverySql("d.ship_to")} AS "partyDelivery", d.ship_to AS "shipTo", d.godown_id AS "godownId"
+              p.gstin AS "partyGstin", p.address AS "partyAddress", p.city AS "partyCity", p.phone AS "partyPhone", ${deliverySql("d.ship_to")} AS "partyDelivery", d.ship_to AS "shipTo", d.godown_id AS "godownId", d.supply_type AS "supplyType", d.reverse_charge AS "reverseCharge"
        ${FROM} LEFT JOIN parties tr ON tr.id = d.transporter_id WHERE d.id = $1`, [id]);
     if (!d) throw new NotFoundException();
     const lines = await this.db.q<SalesDoc["lines"][number]>(
@@ -611,7 +775,7 @@ export class SalesService {
     const purchaseOrders = d.kind === "bill" ? await this.db.q<{ id: string; number: string; status: string }>("SELECT id, number, status FROM purchase_orders WHERE bill_id = $1 OR (party_id = $2 AND 'From ' || number = $3) ORDER BY number", [id, d.partyId, d.note]) : undefined;
     const showCh = ctx?.ch ?? true;
     const co = d.book === "gst" ? await this.company.get() : null;
-    return { ...d, taxWarning: co ? taxWarning(co.gstin ?? "", d.partyGstin, d.cgst + d.sgst, d.igst) : null, irn: ein?.irn ?? "", irnQr: ein?.irnQr ?? "", ackNo: ein?.ackNo ?? "", ackDate: ein?.ackDate ?? null, tax: r2(d.cgst + d.sgst + d.igst), chPercent: showCh && d.chPercent > 0 ? d.chPercent : null, lines, related, purchaseOrders, payments, credited: Object.fromEntries(cr.map((x) => [x.variantId, x.q])) };
+    return { ...d, editBlock: (d.kind === "invoice" || d.kind === "bill") && d.status !== "cancelled" ? await this.editBlock(id) : null, taxWarning: co ? taxWarning(co.gstin ?? "", d.partyGstin, d.cgst + d.sgst, d.igst) : null, irn: ein?.irn ?? "", irnQr: ein?.irnQr ?? "", ackNo: ein?.ackNo ?? "", ackDate: ein?.ackDate ?? null, tax: r2(d.cgst + d.sgst + d.igst), chPercent: showCh && d.chPercent > 0 ? d.chPercent : null, lines, related, purchaseOrders, payments, credited: Object.fromEntries(cr.map((x) => [x.variantId, x.q])) };
   }
 
   /** The item picker: designs by number, name or SKU, with the price this customer pays (their price list, else Retail, else the Sale price) and the tax rate. */
