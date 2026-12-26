@@ -28,7 +28,7 @@ const MARKED: Record<string, { table: string; type: string; module: Module; titl
   receipt: paper("payments", "Payment received", "payments", "amount", "pay_date", "x.kind = 'receipt'"), payout: paper("payments", "Payment made", "payments", "amount", "pay_date", "x.kind = 'payment'"),
   set: { table: "bundle_sets", type: "Set", module: "stock" }, bundle: { table: "bundles", type: "Bundle", module: "stock", where: "x.set_id IS NULL" },
 };
-export const MARKED_OF_TABLE: Record<string, string> = Object.fromEntries(Object.entries(MARKED).map(([k, v]) => [v.table, k]));
+const MARKED_OF_TABLE: Record<string, string> = Object.fromEntries(Object.entries(MARKED).map(([k, v]) => [v.table, k]));
 
 /** Records nothing else points at: they are taken out of their table and kept whole. Their type in words. */
 const KEPT = {

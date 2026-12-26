@@ -85,7 +85,7 @@ export function Qty({ value, onChange, step = 1, compact }: { value: number; onC
 }
 
 /** A number typed by hand: what is typed stays as typed ("12." on the way to 12.50) and counts at once. */
-export function useTyped(value: number, onChange: (n: number) => void, max = Infinity) {
+function useTyped(value: number, onChange: (n: number) => void, max = Infinity) {
   const [text, setText] = useState<string | null>(null);
   return {
     value: text ?? (value ? String(value) : ""), onBlur: () => setText(null),
