@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeFilters, stockState, blankProduct, noFilter, parseBigger, productBody, productQuery, variantCount } from "./product-logic";
+import { batches, photoName, withPhoto, activeFilters, stockState, blankProduct, noFilter, parseBigger, productBody, productQuery, variantCount } from "./product-logic";
 import { flatten, labelsDocument, paginate, perSheet, defaultShow, type LabelItem } from "./label-logic";
 
 const item: LabelItem = { variantId: "v", name: "Poplin", designNo: "P1", colour: "Red", size: "44", sku: "P1-44-RED", ean13: "8901234567897", price: 120, unit: "m", count: 3 };
@@ -35,4 +35,9 @@ describe("labels", () => {
     expect(labelsDocument([item], "A4 sheet, 3 across", 1, o)).toMatch(/<rect/);
     expect(labelsDocument([item], "Roll, 1 across", 1, { ...o, mode: "qr" })).toContain("viewBox");
   });
+});
+describe("sharing photos", () => {
+  it("leaves out products without a photo", () => { expect(withPhoto([{ id: 1, imageUrl: "/img/1" }, { id: 2, imageUrl: null }])).toEqual([{ id: 1, imageUrl: "/img/1" }]); });
+  it("makes safe file names that never clash", () => { expect([photoName("AK 10/1", 0), photoName("AK 10/1", 1), photoName("", 2)]).toEqual(["1-AK-10-1.jpg", "2-AK-10-1.jpg", "3-photo.jpg"]); });
+  it("splits into groups the server accepts", () => { expect(batches(Array.from({ length: 23 }, (_, i) => i), 10).map((b) => b.length)).toEqual([10, 10, 3]); expect(batches([], 10)).toEqual([]); });
 });

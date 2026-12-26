@@ -11,6 +11,7 @@ import { ConfirmSheet, InfoSheet } from "../lib/sheets";
 import { CHIPS, noFilter, PRICES, productQuery, SORTS, type ProductFilter } from "../lib/product-logic";
 import { GridCard, GridSkeleton, ListCard } from "../lib/product-cards";
 import { Ico } from "../lib/icons";
+import { SharePhotosSheet } from "../lib/share-photos-sheet";
 import { AddButton, FilterSheet, Pager, Tags, countOf } from "../lib/list";
 import { PAGE } from "../lib/pages";
 import { ChoiceSheet, Lines, SearchBar, Tiles, ViewSwitch } from "../lib/ui-items";
@@ -31,7 +32,7 @@ export default function Catalog() {
   const cats = useLoad(() => api.get<CategoryRow[]>("/categories"));
   const list = usePages((page) => api.get<ProductPage>("/products", { ...productQuery(q), page, limit: PAGE }), [key]);
   const pick = useSelection();
-  const [ask, setAsk] = useState<{ n: number; forGood: boolean } | null>(null), [info, setInfo] = useState("");
+  const [ask, setAsk] = useState<{ n: number; forGood: boolean } | null>(null), [info, setInfo] = useState(""), [sharing, setSharing] = useState(false);
   const items = list.data?.items ?? [];
   const add = { label: "Add product", href: "/product/new" };
   const live = (cats.data ?? []).filter((c) => !c.archived);
@@ -71,7 +72,8 @@ export default function Catalog() {
       select={{ count: pick.count, total: items.length, onClose: pick.clear, onAll: () => pick.all(items.map((i) => i.id)) }}
       bottom={pick.active ? (
         <ActionBar>
-          {f.drafts ? <Button kind="ghost" icon="upload" label="Restore" onPress={restore} /> : <Button kind="ghost" icon="barcode" label="Print labels" onPress={labels} />}
+          {f.drafts ? <Button kind="ghost" icon="upload" label="Restore" onPress={restore} /> : <Button icon="share" label="Share" onPress={() => setSharing(true)} />}
+          {f.drafts ? null : <Button kind="ghost" icon="barcode" label="Labels" onPress={labels} />}
           <Button kind="danger" icon="trash" label="Delete" onPress={() => setAsk({ n: pick.count, forGood: f.drafts })} />
         </ActionBar>
       ) : undefined}>
@@ -110,6 +112,7 @@ export default function Catalog() {
       </FilterSheet>
       <ConfirmSheet visible={!!ask} onClose={close} title={`Delete ${products(ask?.n ?? 0)}${ask?.forGood ? " for good" : ""}?`}
         message={ask?.forGood ? "They are removed with all their colours and sizes. This cannot be undone. A product used in a bill or with stock entries stays in Drafts." : "They move to Drafts: hidden from lists, bills and scanning. You can restore them from there."} confirmLabel={ask?.forGood ? "Delete for good" : "Delete"} onConfirm={ask?.forGood ? forGood : toDrafts} />
+      {sharing ? <SharePhotosSheet items={items.filter((i) => pick.has(i.id))} onClose={() => setSharing(false)} onDone={() => { setSharing(false); pick.clear(); }} /> : null}
       <InfoSheet visible={!!info} title="Some products were not changed" message={info} onClose={() => setInfo("")} />
     </Screen>
   );

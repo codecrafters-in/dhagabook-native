@@ -66,3 +66,10 @@ export function productBody(f: ProductForm): Record<string, unknown> {
 /** How many variants picking these widths and colours makes (at least one colour slot). */
 export const variantCount = (sizes: number, colours: number): number => sizes * Math.max(1, colours);
 
+
+/** How many photos the server sends in one call. */
+export const SEND_BATCH = 10;
+export const withPhoto = <T extends { imageUrl: string | null }>(items: T[]): T[] => items.filter((p) => p.imageUrl);
+/** A file name for a shared photo; the number in front keeps two alike codes apart. */
+export const photoName = (designNo: string, i: number): string => `${i + 1}-${designNo.replace(/[^A-Za-z0-9_-]+/g, "-") || "photo"}.jpg`;
+export const batches = <T>(list: T[], size: number): T[][] => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
