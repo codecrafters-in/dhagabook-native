@@ -92,7 +92,7 @@ export default function Products() {
   const opts = (p: ProductListItem) => [p.colourCount ? plural(p.colourCount, "color") : "", p.widthCount ? plural(p.widthCount, "width") : ""].filter(Boolean).join(" · ") || plural(p.variantCount, "variant");
   const unit = (p: ProductListItem) => unitShort(p.unitName, p.unitCode);
   const exportCsv = () => {
-    const rows = [["Product", "Code", "Category", "Wholesale", "Retail", "Stock", "Options"], ...(items ?? []).map((p) => [p.name, p.designNo, p.categoryName ?? "", p.priceWholesale, p.mrp, qtyText(p.stock, unit(p)), opts(p)])];
+    const rows = [["Product", "Code", "Category", "Sale price", "Retail (MRP)", "Stock", "Options"], ...(items ?? []).map((p) => [p.name, p.designNo, p.categoryName ?? "", p.priceWholesale, p.mrp, qtyText(p.stock, unit(p)), opts(p)])];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(csvCell).join(",")).join("\n")], { type: "text/csv" }));
     a.download = "products.csv"; a.click(); URL.revokeObjectURL(a.href);
@@ -151,7 +151,7 @@ export default function Products() {
           ))}
         </div>
       ) : (
-        <Tbl cards compact={{ t: "Product", a: "Wholesale", s: "Code", d: "Category", p: "Stock" }} min={900} head={[...(canDelete ? [{ label: <input type="checkbox" aria-label="Select all" checked={picked.length === items.length} onChange={(e) => setPicked(e.target.checked ? items.map((p) => p.id) : [])} />, w: 44 }] : []), { label: "Product" }, { label: "Code" }, { label: "Category" }, { label: "Wholesale", right: true }, { label: "Retail", right: true }, { label: "Stock", right: true }, { label: "Options" }, { label: <span className="sr">Actions</span>, w: 48 }]}>
+        <Tbl cards compact={{ t: "Product", a: "Sale price", s: "Code", d: "Category", p: "Stock" }} min={900} head={[...(canDelete ? [{ label: <input type="checkbox" aria-label="Select all" checked={picked.length === items.length} onChange={(e) => setPicked(e.target.checked ? items.map((p) => p.id) : [])} />, w: 44 }] : []), { label: "Product" }, { label: "Code" }, { label: "Category" }, { label: "Sale price", right: true }, { label: "Retail (MRP)", right: true }, { label: "Stock", right: true }, { label: "Options" }, { label: <span className="sr">Actions</span>, w: 48 }]}>
           {pg.view.map((p) => (
             <tr key={p.id}>
               {canDelete && <td><input type="checkbox" aria-label={`Select ${p.name}`} checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} /></td>}

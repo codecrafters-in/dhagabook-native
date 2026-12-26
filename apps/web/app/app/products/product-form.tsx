@@ -217,10 +217,10 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
       </div>
     </Card>
   );
-  const money = (k: "wholesale" | "retail" | "cost" | "lowest", label: string) => <Input label={label} inputMode="decimal" disabled={!canEdit} value={f[k] ? `₹${f[k]}` : ""} placeholder="₹0" onChange={(e) => set(k, digits(e.target.value.replace("₹", "")))} />;
+  const money = (k: "wholesale" | "retail" | "cost" | "lowest", label: string, hint?: string) => <Input label={label} hint={hint} inputMode="decimal" disabled={!canEdit} value={f[k] ? `₹${f[k]}` : ""} placeholder="₹0" onChange={(e) => set(k, digits(e.target.value.replace("₹", "")))} />;
   const prices = (
     <Card title={`Prices per ${unitWord(short, unit?.name ?? p?.unitName ?? "")}`}>
-      <div className="fgrid c3">{money("wholesale", "Wholesale")}{money("retail", "Retail")}{money("cost", "Purchase cost")}{money("lowest", "Lowest allowed")}</div>
+      <div className="fgrid c3">{money("wholesale", "Sale price")}{money("retail", "Retail (MRP)", "Bills use this price. Leave it empty to use the sale price.")}{money("cost", "Purchase cost")}{money("lowest", "Lowest allowed")}</div>
       <div className="fgrid" style={{ marginTop: 12 }}>
         <PartyPicker label="Usual vendor (who you buy this from)" kind="vendor" value={vendorName} disabled={!canEdit} hint={f.vendorId ? undefined : "Who you usually buy this from."} onPick={(v) => { set("vendorId", v.id); setVendorName(v.name); }} />
         {f.vendorId && canEdit && <p style={{ margin: 0, alignSelf: "end" }}><Btn kind="secondary" onClick={() => { set("vendorId", ""); setVendorName(""); }}>Remove vendor</Btn></p>}
@@ -281,7 +281,7 @@ export function ProductForm({ id, copyFrom }: { id?: string; copyFrom?: string |
         </>
       )}
       {tab === "colors" && <>{matrix}{id && <VariantList p={p!} canEdit={canEdit} canDelete={canDelete} tid={tid} run={run} />}</>}
-      {tab === "pricing" && <><div className="pd-two">{prices}</div>{id && <ListPrices base={[{ k: "wholesale", label: "Wholesale" }, { k: "retail", label: "Retail" }].map((b) => ({ ...b, value: f[b.k as "wholesale" | "retail"] }))} setBase={(k, v) => set(k as "wholesale" | "retail", v)} tid={tid} id={id} lists={lists} reload={() => catalog.productPricelists(tid, id).then(setLists)} canEdit={canEdit} canCreate={canCreate} />}</>}
+      {tab === "pricing" && <><div className="pd-two">{prices}</div>{id && <ListPrices base={[{ k: "wholesale", label: "Sale price" }, { k: "retail", label: "Retail (MRP)" }].map((b) => ({ ...b, value: f[b.k as "wholesale" | "retail"] }))} setBase={(k, v) => set(k as "wholesale" | "retail", v)} tid={tid} id={id} lists={lists} reload={() => catalog.productPricelists(tid, id).then(setLists)} canEdit={canEdit} canCreate={canCreate} />}</>}
       {tab === "photos" && (id ? <PhotoSlots p={p!} canEdit={canEdit} tid={tid} run={run} /> : photos)}
       {tab === "extra" && <div className="pd-two">{extra}</div>}
       {tab === "moves" && (id ? <Movements tid={tid} id={id} unit="" /> : <Card><Empty>Movements appear after the product is saved.</Empty></Card>)}
@@ -608,7 +608,7 @@ function ListPrices({ base, setBase, tid, id, lists, reload, canEdit, canCreate 
         <Tbl min={420} head={[{ label: "Price list" }, { label: "Label code" }, { label: "Price", right: true, w: 160 }]}>
           {base.map((b) => (
             <tr key={b.k}><td><b>{b.label}</b> <span className="pill">Standard</span></td><td>–</td>
-              <td className="r"><input className="plin" aria-label={`${b.label} price`} inputMode="decimal" disabled={!canEdit} placeholder="Not set" value={b.value ? `₹${b.value}` : ""} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setBase(b.k, digits(e.target.value.replace("₹", "")))} /></td></tr>
+              <td className="r"><input className="plin" aria-label={`${b.label} in price lists`} inputMode="decimal" disabled={!canEdit} placeholder="Not set" value={b.value ? `₹${b.value}` : ""} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setBase(b.k, digits(e.target.value.replace("₹", "")))} /></td></tr>
           ))}
           {lists.map((l) => (
             <tr key={l.id}><td><b>{l.name}</b></td><td>{l.priceCode || "–"}</td>
@@ -616,7 +616,7 @@ function ListPrices({ base, setBase, tid, id, lists, reload, canEdit, canCreate 
           ))}
         </Tbl>
       )}
-      {base.length > 0 && <p className="sub" style={{ margin: 0 }}>Wholesale and Retail are the same prices as in Prices above. Press Save at the top to keep a change made here.</p>}
+      {base.length > 0 && <p className="sub" style={{ margin: 0 }}>Sale price and Retail (MRP) are the same prices as in Prices above. Press Save at the top to keep a change made here.</p>}
       <ErrorText>{err}</ErrorText><Notice>{ok}</Notice>
       <div className="ph-a">
         {canEdit && <Btn disabled={!changed.length} onClick={() => void go(async () => { for (const l of changed) await catalog.setPricelistItems(tid, l.id, [{ productId: id, price: Number(vals[l.id]) }]); setVals({}); }, "Prices saved.")}>Save list prices</Btn>}

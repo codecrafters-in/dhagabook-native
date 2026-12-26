@@ -30,7 +30,7 @@ export function ImportBackup() {
   });
   const exportProducts = () => run(async () => {
     const rows = await all<{ designNo: string; name: string; categoryName: string | null; mrp: number; priceWholesale: number; stock: number; unitName: string | null }>(`/teams/${s.team.id}/products`);
-    downloadCsv("products.csv", [["Design no", "Name", "Category", "MRP", "Wholesale price", "Stock", "Unit"], ...rows.map((r) => [r.designNo, r.name, r.categoryName ?? "", r.mrp, r.priceWholesale, r.stock, r.unitName ?? ""])]);
+    downloadCsv("products.csv", [["Design no", "Name", "Category", "Retail (MRP)", "Sale price", "Stock", "Unit"], ...rows.map((r) => [r.designNo, r.name, r.categoryName ?? "", r.mrp, r.priceWholesale, r.stock, r.unitName ?? ""])]);
   });
   const exportBills = () => run(async () => {
     const rows = await all<{ number: string; vendorBillNo: string; date: string; partyName: string; total: number; status: string; paid: number; outstanding: number }>(`/teams/${s.team.id}/purchase/docs?kind=bill`);

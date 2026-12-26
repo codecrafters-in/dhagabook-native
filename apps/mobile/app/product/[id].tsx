@@ -68,7 +68,7 @@ export default function Product() {
               {p.description ? <Txt size={13} tone={t.muted}>{p.description}</Txt> : null}
             </EditCard>
             <EditCard title={`Prices${unit ? ` per ${unit}` : ""}`} href={edit("prices")}>
-              <KV k="Wholesale" v={rupees(p.priceWholesale)} /><KV k="Retail (MRP)" v={rupees(p.mrp)} /><KV k="Purchase cost" v={rupees(p.cost)} /><KV k="Lowest allowed" v={p.priceLowest ? rupees(p.priceLowest) : ""} />
+              <KV k="Sale price" v={rupees(p.priceWholesale)} /><KV k="Retail (MRP)" v={rupees(p.mrp)} /><KV k="Purchase cost" v={rupees(p.cost)} /><KV k="Lowest allowed" v={p.priceLowest ? rupees(p.priceLowest) : ""} />
             </EditCard>
             <PriceLists id={p.id} />
             <VariantsCard p={p} short={unit} onChange={load.reload} />

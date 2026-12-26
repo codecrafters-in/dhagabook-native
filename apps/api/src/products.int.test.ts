@@ -366,3 +366,25 @@ describe("who may do what", () => {
     expect((await api.call<{ name: string }[]>("GET", `${T2()}/masters/sizes`, { token: o.token })).body.length).toBeLessThanOrEqual(sizes + 1);
   });
 });
+
+describe("the price a bill starts with", () => {
+  it("is Retail when it is set, else the Sale price, and never 0 while one of them is there", async () => {
+    const make = (designNo: string, prices: object) => api.call("POST", `${T()}/products`, { token: o.token, body: { designNo, name: designNo, sizeIds: [ids.sizes["36 inch"]], ...prices } });
+    await make("PR-SALE", { priceWholesale: 10 });
+    await make("PR-ZERO", { priceWholesale: 12, mrp: 0 });
+    await make("PR-BOTH", { priceWholesale: 10, mrp: 15 });
+    await make("PR-MRP", { mrp: 20 });
+    await make("PR-NONE", {});
+    const rows = (await api.call<{ designNo: string; variantId: string; rate: number }[]>("GET", `${T()}/sales/items?q=PR-`, { token: o.token })).body;
+    expect(Object.fromEntries(rows.map((r) => [r.designNo, r.rate]))).toEqual({ "PR-SALE": 10, "PR-ZERO": 12, "PR-BOTH": 15, "PR-MRP": 20, "PR-NONE": 0 });
+    // Printed labels follow the same rule.
+    const sale = rows.find((r) => r.designNo === "PR-SALE")!.variantId;
+    expect((await api.call<{ price: number }[]>("GET", `${T()}/labels?variantIds=${sale}`, { token: o.token })).body[0]!.price).toBe(10);
+    // A customer's own price list still comes first.
+    const pl = (await api.call<{ id: string }>("POST", `${T()}/pricelists`, { token: o.token, body: { name: "Friends" } })).body.id;
+    const product = (await api.call<{ items: { id: string }[] }>("GET", `${T()}/products?q=PR-SALE`, { token: o.token })).body.items[0]!.id;
+    await api.call("PUT", `${T()}/pricelists/${pl}/items`, { token: o.token, body: { items: [{ productId: product, price: 8 }] } });
+    const party = (await api.call<{ id: string }>("POST", `${T()}/parties`, { token: o.token, body: { name: "Friend", kinds: ["customer"], pricelistId: pl } })).body.id;
+    expect((await api.call<{ rate: number }[]>("GET", `${T()}/sales/items?q=PR-SALE&partyId=${party}`, { token: o.token })).body[0]!.rate).toBe(8);
+  });
+});

@@ -83,7 +83,7 @@ test("filters suit products: category, stock and price (no colour, width, vendor
   await page.getByRole("button", { name: "Cotton", exact: true }).click();
   await expect.poll(() => urls.some((u) => u.searchParams.get("categoryId") === "c1")).toBe(true);
   await page.getByRole("button", { name: "List", exact: true }).click();
-  await expect(page.getByRole("columnheader", { name: "Wholesale" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Sale price" })).toBeVisible();
   // One more row than the page is fetched ahead (with the cursor), so Next is right without a wait.
   await expect(page.getByText("Cotton 51")).toBeVisible();
   await expect(page.getByText("Showing 1 to 2")).toBeVisible();
@@ -100,14 +100,14 @@ test("product detail shows every field, the stock grid with Low badge, and saves
   await page.goto("/app/products/p1");
   await expect(page.getByRole("heading", { name: "Cotton Poplin Dobby" })).toBeVisible();
   await expect(page.getByText("CP-1042 · Cotton · 204 m in stock")).toBeVisible();
-  for (const [l, val] of [["Name", "Cotton Poplin Dobby"], ["Product code", "CP-1042"], ["Bigger unit", "1 thaan = 90 m"], ["HSN code", "5208"], ["Wholesale", "₹148"], ["Retail", "₹165"], ["Purchase cost", "₹118"], ["Lowest allowed", "₹130"], ["Alert below", "45 m"], ["Reorder to", "300 m"], ["Composition", "100% cotton"]] as const) {
+  for (const [l, val] of [["Name", "Cotton Poplin Dobby"], ["Product code", "CP-1042"], ["Bigger unit", "1 thaan = 90 m"], ["HSN code", "5208"], ["Sale price", "₹148"], ["Retail (MRP)", "₹165"], ["Purchase cost", "₹118"], ["Lowest allowed", "₹130"], ["Alert below", "45 m"], ["Reorder to", "300 m"], ["Composition", "100% cotton"]] as const) {
     await expect(page.getByLabel(l, { exact: true }), l).toHaveValue(val);
   }
   await expect(page.getByLabel("Usual vendor")).toHaveValue("Navkar Mills");
   await expect(page.getByText("Low 42")).toBeVisible();
   await expect(page.getByText("Rows marked Low are under 45 m, the alert level for this product.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add colors and widths" })).toBeVisible();
-  await page.getByLabel("Wholesale", { exact: true }).fill("₹150");
+  await page.getByLabel("Sale price", { exact: true }).fill("₹150");
   await page.getByRole("button", { name: "Save" }).click();
   await expect.poll(() => patch.priceWholesale).toBe(150);
   expect(patch).toMatchObject({ vendorId: "v1", biggerUnitName: "thaan", biggerUnitQty: 90, alertBelow: 45, reorderTo: 300, mrp: 165, cost: 118, priceLowest: 130 });

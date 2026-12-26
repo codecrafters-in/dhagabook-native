@@ -207,7 +207,7 @@ function Form({ m: m0, product, id, copy, section, saved }: { m: Masters; produc
           </FormRow>
         ) : null}
         <FormRow first={!!id} icon="wallet" title={only ? "Prices" : "Other prices"} value={said([!!f.retail && `Retail ₹${f.retail}`, !!f.cost && `Cost ₹${f.cost}`, !!f.lowest && `Lowest ₹${f.lowest}`], "Retail (MRP), purchase cost, lowest allowed")} {...row("prices")}>
-          {only ? money("wholesale", "Sale price (wholesale)") : null}{money("retail", "Retail (MRP)")}{money("cost", "Purchase cost")}{money("lowest", "Lowest allowed")}
+          {only ? money("wholesale", "Sale price") : null}{money("retail", "Retail (MRP)")}<Txt size={12} tone={t.muted}>Bills use this price. Leave it empty to use the sale price.</Txt>{money("cost", "Purchase cost")}{money("lowest", "Lowest allowed")}
         </FormRow>
         <FormRow icon="gst" title="GST and HSN" warn={noTax} value={noTax ? "No GST rate: bills will charge no tax" : said([f.taxKind !== "taxable" ? TAX_KINDS.find(([k]) => k === f.taxKind)?.[1] : tax && `GST ${rate(tax)}`, !!f.hsn && `HSN ${f.hsn}`], "Rate and HSN code")} {...row("gst")}>
           <Select label="GST rate" value={f.taxRateId} onChange={(v) => set("taxRateId", v)} options={[{ value: "", label: "None" }, ...m.taxes.map((x) => ({ value: x.id, label: rate(x) }))]} />

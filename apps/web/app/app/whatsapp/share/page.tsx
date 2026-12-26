@@ -28,7 +28,7 @@ function Share() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => { const h = setTimeout(() => { void catalog.list(tid, { q, limit: "40" }).then((r) => setItems(r.items.filter((x) => !x.archived)), () => setItems([])); }, q ? 250 : 0); return () => clearTimeout(h); }, [tid, q]);
   const chosen = useMemo(() => pick.map((id) => items?.find((x) => x.id === id)).filter((x): x is ProductListItem => !!x), [pick, items]);
-  const priceOf = (p: ProductListItem) => (price === "wholesale" ? p.priceWholesale || p.mrp : price === "mrp" ? p.mrp : null);
+  const priceOf = (p: ProductListItem) => (price === "wholesale" ? p.priceWholesale || p.mrp : price === "mrp" ? p.mrp || p.priceWholesale : null);
   const toggle = (id: string) => setPick((l) => l.includes(id) ? l.filter((x) => x !== id) : l.length >= MAX ? l : [...l, id]);
   const need = () => { if (!peer) { setMsg({ ok: false, text: "Choose the customer first (one with a phone number)." }); return false; } if (!chosen.length) { setMsg({ ok: false, text: "Pick at least one design." }); return false; } return true; };
 
@@ -68,7 +68,7 @@ function Share() {
         <Card title="2. Send">
           <PartyPicker label="Customer" kind="customer" value={who} hint={peer ? `Sending to +${peer}` : "Pick a customer who has a phone number"} onPick={(p) => { const n = whatsappNumber(p.phone); setPeer(n); setWho(p.name); if (!n) setMsg({ ok: false, text: `${p.name} has no phone number. Add one on the customer first.` }); else setMsg(null); }} />
           <fieldset className="fld wa-radios"><legend>Price shown</legend>
-            {([["wholesale", "Wholesale"], ["mrp", "MRP"], ["none", "No price"]] as const).map(([v, l]) => <label key={v}><input type="radio" name="price" checked={price === v} onChange={() => setPrice(v)} />{l}</label>)}
+            {([["wholesale", "Sale price"], ["mrp", "Retail (MRP)"], ["none", "No price"]] as const).map(([v, l]) => <label key={v}><input type="radio" name="price" checked={price === v} onChange={() => setPrice(v)} />{l}</label>)}
           </fieldset>
           <label className="fld">Message on the first photo (optional)<textarea className="area" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="New designs for you" /></label>
           {chosen.length > 0 && <p className="hint">Preview of the first photo caption:</p>}

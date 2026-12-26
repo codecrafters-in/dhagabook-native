@@ -215,7 +215,7 @@ export class ProductsService {
     if (!ids.length) return [];
     return this.db.q(
       `SELECT v.id AS "variantId", v.sku, v.ean13, p.design_no AS "designNo", p.name, s.name AS size, c.name AS colour,
-              coalesce(pli.price, v.mrp, p.mrp)::float AS price, coalesce(pl.price_code, '') AS "priceCode"
+              coalesce(pli.price, NULLIF(v.mrp, 0), NULLIF(p.mrp, 0), p.price_wholesale)::float AS price, coalesce(pl.price_code, '') AS "priceCode"
        FROM product_variants v JOIN products p ON p.team_id = v.team_id AND p.id = v.product_id
        JOIN sizes s ON s.team_id = v.team_id AND s.id = v.size_id LEFT JOIN colours c ON c.team_id = v.team_id AND c.id = v.colour_id
        LEFT JOIN pricelists pl ON pl.id = $2::uuid LEFT JOIN pricelist_items pli ON pli.pricelist_id = pl.id AND pli.product_id = p.id

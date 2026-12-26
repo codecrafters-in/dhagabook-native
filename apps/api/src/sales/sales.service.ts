@@ -614,13 +614,13 @@ export class SalesService {
     return { ...d, taxWarning: co ? taxWarning(co.gstin ?? "", d.partyGstin, d.cgst + d.sgst, d.igst) : null, irn: ein?.irn ?? "", irnQr: ein?.irnQr ?? "", ackNo: ein?.ackNo ?? "", ackDate: ein?.ackDate ?? null, tax: r2(d.cgst + d.sgst + d.igst), chPercent: showCh && d.chPercent > 0 ? d.chPercent : null, lines, related, purchaseOrders, payments, credited: Object.fromEntries(cr.map((x) => [x.variantId, x.q])) };
   }
 
-  /** The item picker: designs by number, name or SKU, with the price this customer pays and the tax rate. */
+  /** The item picker: designs by number, name or SKU, with the price this customer pays (their price list, else Retail, else the Sale price) and the tax rate. */
   /** `ids`: exactly these items, archived ones too, such as the lines of a saved draft; the search is then not used. */
   async items(q: string, partyId?: string, purchase = false, categoryId?: string, ids?: string[]): Promise<SalesItem[]> {
     const n = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const rows = await this.db.q<SalesItem & { imageId: string | null }>(
       `SELECT v.id AS "variantId", v.sku, pr.design_no || ' · ' || s.name || coalesce(' · ' || c.name, '') AS label, pr.design_no AS "designNo", pr.name, coalesce(c.name, '') AS colour, s.name AS size, c.hex, im.id AS "imageId", coalesce(im.colour_id = v.colour_id, false) AS "colourImage",
-              (CASE WHEN $3::boolean THEN coalesce((SELECT bl.rate FROM sales_lines bl JOIN sales_docs bd ON bd.id = bl.doc_id WHERE bd.kind = 'bill' AND bd.status <> 'cancelled' AND bd.party_id = $2::uuid AND bl.variant_id = v.id ORDER BY bd.doc_date DESC, bd.created_at DESC LIMIT 1), pr.cost, 0) ELSE coalesce(pi.price, lp.price, v.mrp, pr.mrp, 0) END)::float8 AS rate,
+              (CASE WHEN $3::boolean THEN coalesce((SELECT bl.rate FROM sales_lines bl JOIN sales_docs bd ON bd.id = bl.doc_id WHERE bd.kind = 'bill' AND bd.status <> 'cancelled' AND bd.party_id = $2::uuid AND bl.variant_id = v.id ORDER BY bd.doc_date DESC, bd.created_at DESC LIMIT 1), pr.cost, 0) ELSE coalesce(pi.price, lp.price, NULLIF(v.mrp, 0), NULLIF(pr.mrp, 0), pr.price_wholesale, 0) END)::float8 AS rate,
               CASE WHEN $3::boolean OR coalesce(pi.price, lp.price) IS NULL THEN 'MRP' ELSE pl.name END AS "priceSource", coalesce(t.rate, 0)::float8 AS "taxPct",
               coalesce((SELECT sum(l.qty) FROM stock_levels l WHERE l.variant_id = v.id), 0)::float8 AS stock, ${UNIT_SQL} AS unit, pr.is_service AS service, pr.slab_limit::float8 AS "slabLimit", pr.slab_pct::float8 AS "slabPct"
        FROM product_variants v JOIN products pr ON pr.id = v.product_id LEFT JOIN units u ON u.id = pr.unit_id JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id LEFT JOIN tax_rates t ON t.id = pr.tax_rate_id

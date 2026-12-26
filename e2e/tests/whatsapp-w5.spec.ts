@@ -42,9 +42,9 @@ test("W5 share designs: pick up to 10, caption preview, send photos with price",
   });
   await shot(page, info, "picked designs");
   await test.step("choosing MRP changes the price in the caption", async () => {
-    await page.getByLabel("MRP").check();
+    await page.getByLabel("Retail (MRP)").check();
     await expect(page.getByLabel("Caption preview")).toContainText("Rs 1,501");
-    await page.getByLabel("Wholesale").check();
+    await page.getByLabel("Sale price").check();
   });
   await test.step("sending posts one item per design with its caption", async () => {
     await page.getByRole("button", { name: "Send 2 photos" }).click();
