@@ -5,9 +5,10 @@ import { BundleLine, BundleLineSheet } from "./bundle-line";
 import { useAccess } from "./access";
 import { api } from "./client";
 import { NewItemSheet } from "./new-item";
+import { AddPill, AddQty, PickRow, VariantRows } from "./pick-items";
 import { billRows } from "./doc-bundle-logic";
 import { useDebounced, useLoad } from "./hooks";
-import { inr, rupees } from "./format";
+import { rupees } from "./format";
 import { Ico } from "./icons";
 import { groupItems, type PLine } from "./purchase-calc";
 import { SheetFrame, Stepper } from "./ui-forms";
@@ -15,11 +16,10 @@ import { NumField } from "./ui-sales";
 import { Button, Card, Field, Note, Txt, t } from "./ui";
 
 export const lineFromItem = (i: SalesItem, qty: number): PLine => ({ variantId: i.variantId, label: i.label, designNo: i.designNo, name: i.name, colour: i.colour, size: i.size, sku: i.sku, unit: i.unit, qty, rate: i.rate, taxPct: i.taxPct, discPct: 0, cessPct: 0 });
-const sub = (i: { colour: string; size: string; sku: string }) => [i.colour, i.size].filter(Boolean).join(" · ") || i.sku;
 
 /**
- * Add items: search, and type the quantity right in the list. A product with colours and sizes opens its variants
- * so several quantities can be entered at once. Changes apply to the bill straight away; Done just closes.
+ * Add items: every product has the same Add button. With colours and sizes it opens them under the product,
+ * so several can be added at once. Changes apply to the bill straight away; Done just closes.
  */
 export function ItemPicker({ visible, onClose, vendorId, lines, onSet }: { visible: boolean; onClose: () => void; vendorId?: string; lines: PLine[]; onSet: (i: SalesItem, qty: number) => void }) {
   const [q, setQ] = useState("");
@@ -32,7 +32,7 @@ export function ItemPicker({ visible, onClose, vendorId, lines, onSet }: { visib
   // Two sheets cannot be open together: the new item takes the place of the list until it is saved or closed.
   if (visible && making) return <NewItemSheet visible name={q} buying partyId={vendorId} onClose={() => setMaking(false)} onAdded={(i) => { onSet(i, 1); setQ(""); list.reload(); }} />;
   return (
-    <SheetFrame visible={visible} title="Add items" onClose={onClose}>
+    <SheetFrame visible={visible} title="Add items" onClose={onClose} footer={<Button label={picked ? `Done, ${picked} item${picked === 1 ? "" : "s"} added` : "Close"} onPress={onClose} />}>
       <Field value={q} onChangeText={setQ} placeholder="Search product, design no or barcode" autoFocus returnKeyType="search" />
       {create ? <Button kind="ghost" icon="plus" label={q.trim() ? `New item "${q.trim()}"` : "New item"} onPress={() => setMaking(true)} /> : null}
       {list.loading && !list.data ? <Note>Loading products...</Note> : null}
@@ -42,25 +42,13 @@ export function ItemPicker({ visible, onClose, vendorId, lines, onSet }: { visib
         const total = g.variants.reduce((a, v) => a + qtyOf(v.variantId), 0);
         const isOpen = open === g.key;
         return (
-          <View key={g.key} style={{ borderTopWidth: 1, borderTopColor: t.line, paddingVertical: 8, gap: 8 }}>
-            <View style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Pressable accessibilityRole="button" disabled={!!single} onPress={() => setOpen(isOpen ? null : g.key)} style={{ flex: 1, minHeight: 48, justifyContent: "center" }}>
-                <Txt size={15} weight="600">{g.name || g.designNo}</Txt>
-                <Txt size={12} tone={t.muted}>{g.designNo && g.name ? `${g.designNo} · ` : ""}{single ? `${sub(single)} · ${single.rate ? rupees(single.rate) : "no price yet"}` : `${g.variants.length} colours and sizes${total > 0 ? ` · ${inr(total)} added` : ""}`}</Txt>
-              </Pressable>
-              {single ? <Stepper value={qtyOf(single.variantId)} onChange={(n) => onSet(single, n)} /> : <Pressable accessibilityLabel={isOpen ? "Hide variants" : "Show variants"} onPress={() => setOpen(isOpen ? null : g.key)} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Ico n="chevron" size={18} color={t.muted} /></Pressable>}
-            </View>
-            {isOpen ? g.variants.map((v) => (
-              <View key={v.variantId} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 10 }}>
-                <View style={{ flex: 1 }}><Txt size={14} weight="500">{sub(v)}</Txt><Txt size={12} tone={t.muted}>{v.rate ? rupees(v.rate) : "No price yet"}{v.service ? "" : ` · stock ${inr(v.stock)}`}</Txt></View>
-                <Stepper value={qtyOf(v.variantId)} onChange={(n) => onSet(v, n)} />
-              </View>
-            )) : null}
-          </View>
+          <PickRow key={g.key} name={g.name} code={g.designNo} items={g.variants} added={total}
+            right={single ? <AddQty name={g.name || g.designNo} value={total} onChange={(n) => onSet(single, n)} /> : <AddPill name={g.name || g.designNo} added={total} open={isOpen} onPress={() => setOpen(isOpen ? null : g.key)} />}>
+            {isOpen ? <VariantRows items={g.variants} qtyOf={qtyOf} onSet={onSet} buying /> : null}
+          </PickRow>
         );
       })}
       {list.data && groups.length === 0 ? <Note>{create ? "Not found. Add it as a new item above." : "No product found."}</Note> : null}
-      <Button label={picked ? `Done, ${picked} item${picked === 1 ? "" : "s"} added` : "Close"} onPress={onClose} />
     </SheetFrame>
   );
 }
