@@ -52,6 +52,15 @@ function Form({ lists, agents, trans, godowns, party, places: had, rules: hadRul
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [dup, setDup] = useState<{ text: string; again: boolean } | null>(null);
   const set = <K extends keyof PartyFormState>(k: K, v: PartyFormState[K]) => setF((o) => ({ ...o, [k]: v }));
   const gErr = gstinError(f.gstin), has = (k: PartyKind) => kinds.includes(k);
+  // A new party is one thing: choosing another replaces the first. Editing can still make a customer a supplier too.
+  const choose = (v: PartyKind[]) => {
+    if (id) return setKinds(v);
+    const k = v.find((x) => !kinds.includes(x));
+    if (!k) return;
+    setKinds([k]);
+    // What only a customer has is no longer on the form, so it must not be saved unseen.
+    setF((o) => ({ ...o, openingType: k === "vendor" ? "payable" : "receivable", ...(k === "customer" ? {} : { creditLimit: "", pricelistId: "", agentId: "", godownId: "", transporterId: "" }) }));
+  };
   const settled = party?.openings.find((o) => o.ref === "Opening balance")?.settled ?? 0;
   useEffect(() => { const g = fromGstin(f.gstin); if (g) setF((o) => (o.stateCode === g.stateCode && o.pan === g.pan ? o : { ...o, ...g })); }, [f.gstin]);
   const removePlace = (r: PlaceRow) => { setPlaces(places.filter((x) => x.key !== r.key)); if (r.id) setGone([...gone, r.id]); if (f.delivery === r.key) set("delivery", "same"); };
@@ -84,7 +93,7 @@ function Form({ lists, agents, trans, godowns, party, places: had, rules: hadRul
   const extra = (i: number, p: Partial<{ label: string; value: string }>) => set("extra", f.extra.map((y, j) => (j === i ? { ...y, ...p } : y)));
 
   return (
-    <Screen title={title} back={back} bar={false} bottom={(
+    <Screen title={id ? title : `Add ${KIND_LABEL[kinds[0]!].toLowerCase()}`} back={back} bar={false} bottom={(
       <View style={{ borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>
         {error || dup ? <View style={{ paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}><Note bad>{error || dup!.text}</Note>{dup ? <Button kind="ghost" label="Save anyway" onPress={() => void save(dup.again, true)} /> : null}</View> : null}
         <View style={{ marginTop: -1 }}><ActionBar>
@@ -96,7 +105,7 @@ function Form({ lists, agents, trans, godowns, party, places: had, rules: hadRul
       {saved ? <Note>{saved} is saved. Add the next one.</Note> : null}
       <View style={{ gap: 8 }}>
         <Txt size={13} weight="600" tone={t.muted}>This party is a</Txt>
-        <MultiChips items={PARTY_KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))} picked={kinds} onChange={(v) => setKinds(v as PartyKind[])} />
+        <MultiChips items={PARTY_KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))} picked={kinds} onChange={(v) => choose(v as PartyKind[])} />
       </View>
 
       <Card title="Business details" sub="Name and phone are enough to start">
