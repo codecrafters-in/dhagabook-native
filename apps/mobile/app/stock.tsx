@@ -19,9 +19,9 @@ export default function Stock() {
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
   const [godown, setGodown] = useState("");
-  const p = useLocalSearchParams<{ low?: string }>();
+  const p = useLocalSearchParams<{ low?: string; slow?: string }>();
   const [low, setLow] = useState(p.low === "1");
-  const [slow, setSlow] = useState(false);
+  const [slow, setSlow] = useState(p.slow === "1");
   const [row, setRow] = useState<StockOverviewRow | null>(null);
   const godowns = useLoad(() => api.get<MasterItem[]>("/masters/godowns"));
   const gl = (godowns.data ?? []).filter((g) => !g.archived);

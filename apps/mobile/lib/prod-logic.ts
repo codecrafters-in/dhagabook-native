@@ -7,10 +7,11 @@ export const JOB_LABEL = { with_party: "With party", part: "Part received", rece
 export const JOB_TONE = { with_party: "warn", part: "warn", received: "good", cancelled: "muted" } as const;
 export const WORK_TYPES = ["Dyeing", "Block print", "Screen print", "Embroidery", "Washing", "Stitching"];
 
-export type PlanTab = "open" | "done" | "all";
-export function filterPlans(rows: PlanRow[], tab: PlanTab, q: string): PlanRow[] {
+export type PlanTab = "open" | "planned" | "making" | "late" | "done" | "all";
+const isOpen = (r: PlanRow) => r.status === "planned" || r.status === "in_progress";
+export function filterPlans(rows: PlanRow[], tab: PlanTab, q: string, today = ""): PlanRow[] {
   const w = q.trim().toLowerCase();
-  return rows.filter((r) => (tab === "all" || (tab === "open" ? r.status === "planned" || r.status === "in_progress" : r.status === "done")) && (!w || `${r.number} ${r.item}`.toLowerCase().includes(w)));
+  return rows.filter((r) => (tab === "all" || (tab === "open" ? isOpen(r) : tab === "planned" ? r.status === "planned" : tab === "making" ? r.status === "in_progress" : tab === "late" ? isOpen(r) && !!r.dueDate && r.dueDate < today : r.status === "done")) && (!w || `${r.number} ${r.item}`.toLowerCase().includes(w)));
 }
 
 export type BomTab = "active" | "inactive" | "all";

@@ -25,11 +25,11 @@ const hint: Record<PartyKind, string> = { customer: "People you sell to", vendor
 
 /** One list for every kind of party, with tabs, search and filters. */
 export default function Parties() {
-  const params = useLocalSearchParams<{ kind?: string }>();
+  const params = useLocalSearchParams<{ kind?: string; /** "1": only those with a balance. */ bal?: string }>();
   const [kind, setKind] = useState<PartyKind>(TABS.includes(params.kind as PartyKind) ? (params.kind as PartyKind) : "customer");
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
-  const [city, setCity] = useState(""); const [bal, setBal] = useState(""); const [agent, setAgent] = useState("");
+  const [city, setCity] = useState(""); const [bal, setBal] = useState(params.bal === "1" ? "1" : ""); const [agent, setAgent] = useState("");
   const [sheet, setSheet] = useState(false);
   const [sort, setSort] = useState<Sort>("new");
   const query = { kind, q: dq || undefined, city: city || undefined, hasBalance: bal || undefined, agentId: agent || undefined };

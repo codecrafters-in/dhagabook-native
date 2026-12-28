@@ -24,7 +24,7 @@ import { Button, Card, Txt, go, t } from "../lib/ui";
 
 type Type = "invoice" | "quotation" | "order";
 const FILTERS: Record<Type, { value: string; label: string }[]> = {
-  invoice: [{ value: "all", label: "All" }, { value: "unpaid", label: "Unpaid" }, { value: "paid", label: "Paid" }, { value: "draft", label: "Draft" }, { value: "einv", label: "e-Invoice pending" }],
+  invoice: [{ value: "all", label: "All" }, { value: "unpaid", label: "Unpaid" }, { value: "overdue", label: "Overdue" }, { value: "paid", label: "Paid" }, { value: "draft", label: "Draft" }, { value: "einv", label: "e-Invoice pending" }],
   quotation: [{ value: "all", label: "All" }, { value: "open", label: "Open" }, { value: "won", label: "Won" }, { value: "expired", label: "Expired" }],
   order: [{ value: "all", label: "All" }, { value: "to_pack", label: "To pack" }, { value: "ready", label: "Ready" }, { value: "delivered", label: "Delivered" }],
 };
@@ -32,13 +32,13 @@ const NEW = { invoice: { label: "New bill", href: "/quick-sale" }, quotation: { 
 const NOUN = { invoice: ["bill", "bills"], quotation: ["estimate", "estimates"], order: ["order", "orders"] } as const;
 
 export default function Invoices() {
-  const params = useLocalSearchParams<{ type?: string; /** Which filter to open with. */ f?: string }>();
+  const params = useLocalSearchParams<{ type?: string; /** Which filter and period to open with. */ f?: string; p?: string }>();
   useEffect(() => { if (params.type === "return") router.replace("/credit-notes"); }, [params.type]);
   const [type, setType] = useState<Type>(params.type === "quotation" || params.type === "order" ? params.type : "invoice");
   const [f, setF] = useState(FILTERS[type].some((x) => x.value === params.f) ? params.f! : "all");
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
-  const [period, setPeriod] = useState<Period>("all");
+  const [period, setPeriod] = useState<Period>(params.p === "today" || params.p === "month" ? params.p : "all");
   const [custom, setCustom] = useState({ from: "", to: "" });
   const [status, setStatus] = useState("all");
   const [agent, setAgent] = useState("");
@@ -52,7 +52,7 @@ export default function Invoices() {
   const common = { archived: "0", q: dq, limit: PAGE, sort: sort === "new" ? undefined : sort, partyId: cust?.id, agentId: agent || undefined, ...(drafts ? {} : { from: range.from, to: range.to }) };
   const sig = JSON.stringify([type, f, dq, period, custom, status, agent, cust?.id, sort]), tick = useDraftTick();
   const list = usePages((page) => {
-    if (type === "invoice") return f === "draft" ? api.get<SalesDocPage>("/sales/drafts", { q: dq, page, limit: PAGE }) : api.get<SalesDocPage>("/sales/docs", { kind: "invoice", book: "gst", ...common, page, ...(f === "unpaid" ? { pay: "unpaid" } : f === "paid" ? { pay: "paid" } : f === "einv" ? { einv: "pending" } : {}), ...st });
+    if (type === "invoice") return f === "draft" ? api.get<SalesDocPage>("/sales/drafts", { q: dq, page, limit: PAGE }) : api.get<SalesDocPage>("/sales/docs", { kind: "invoice", book: "gst", ...common, page, ...(f === "unpaid" || f === "overdue" ? { pay: f } : f === "paid" ? { pay: "paid" } : f === "einv" ? { einv: "pending" } : {}), ...st });
     return api.get<SalesDocPage>("/sales/docs", { kind: type, book: "gst", ...common, page, state: f === "all" ? undefined : f });
   }, [sig, tick]);
   // Only what cannot be a draft on the server stays here: a quote or order, or a bill with no customer yet.
@@ -109,7 +109,7 @@ export default function Invoices() {
       <InfoSheet visible={!!info} title="Please note" message={info} onClose={() => setInfo("")} />
       </>}>
       {rows.map((d) => {
-        const chip = docChip(d, todayIso());
+        const st = docChip(d, todayIso()), chip = st.label === "Unpaid" && d.dueDate && d.dueDate < todayIso() ? { ...st, label: "Overdue" } : st;
         return <DocRow key={d.id} number={d.number || "Draft"} party={d.partyName} tone={chip.tone} badge={chip.label} amount={rupees(d.total)}
           sub={`${shortDate(d.date)}${d.outstanding > 0 && d.status !== "cancelled" && d.dueDate ? ` · due ${shortDate(d.dueDate)}` : ""}${d.agentName ? ` · ${d.agentName}` : ""}`}
           onPress={pick.active ? () => pick.toggle(d.id) : () => go(d.status === "draft" ? `/quick-sale?draft=${d.id}` : `/invoice/${d.id}`)} onLongPress={() => pick.toggle(d.id)} selecting={pick.active} selected={pick.has(d.id)} />;

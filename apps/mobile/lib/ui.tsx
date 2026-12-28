@@ -164,10 +164,13 @@ export const Badge = ({ label, tone = "muted" }: { label: string; tone?: "muted"
 );
 
 export function Chips<V extends string>({ items, value, onChange, inset = 0 }: { items: { value: V; label: string }[]; value: V; onChange: (v: V) => void; /** Space at both ends when the row runs to the screen edge. */ inset?: number }) {
+  // A screen can open with a chip that is off to the right: bring that one into view, until the row is touched.
+  const row = useRef<ComponentRef<typeof ScrollView>>(null), touched = useRef(false);
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: inset }} style={{ flexGrow: 0, flexShrink: 0 }}>
+    <ScrollView ref={row} onTouchStart={() => { touched.current = true; }} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: inset }} style={{ flexGrow: 0, flexShrink: 0 }}>
       {items.map((i) => (
-        <Pressable key={i.value} accessibilityRole="button" onPress={() => onChange(i.value)}
+        <Pressable key={i.value} accessibilityRole="button" accessibilityState={{ selected: i.value === value }} onPress={() => onChange(i.value)}
+          onLayout={(e) => { if (i.value !== value || touched.current) return; const { x, width } = e.nativeEvent.layout; if (x + width > 300) setTimeout(() => row.current?.scrollTo({ x: x - 80, animated: false }), 0); }}
           style={[s.chip, i.value === value ? { backgroundColor: t.primary, borderColor: t.primary } : { backgroundColor: t.surface, borderColor: t.line }]}>
           <Text style={{ fontSize: 13, fontWeight: "600", color: i.value === value ? t.primaryOnColor : t.ink }}>{i.label}</Text>
         </Pressable>
