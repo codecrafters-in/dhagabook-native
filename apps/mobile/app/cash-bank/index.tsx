@@ -8,6 +8,7 @@ import { useLoad } from "../../lib/hooks";
 import { AddAccountSheet, TransferSheet } from "../../lib/cf-cash";
 import { accountName } from "../../lib/cf-logic";
 import { rupees, shortDate } from "../../lib/format";
+import { Paged } from "../../lib/list";
 import { Ico } from "../../lib/icons";
 import { ActionSheet, ConfirmSheet } from "../../lib/sheets";
 import { Actions, Async, Button, Card, Empty, Label, Row, Screen, Txt, go, t } from "../../lib/ui";
@@ -45,12 +46,12 @@ export default function CashBank() {
             {transfers.length > 0 ? (
               <View style={{ gap: 8 }}>
                 <Label>Recent transfers</Label>
-                <Card>
-                  {transfers.slice(0, 10).map((x, i) => (
+                <Paged all={transfers} by={[]} size={10}>{(page) => <Card>
+                  {page.map((x, i) => (
                     <Row key={x.id} first={i === 0} title={`${x.fromName} to ${x.toName}`} sub={`${shortDate(x.date)}${x.note ? ` · ${x.note}` : ""}`} right={rupees(x.amount)}
                       onPress={() => setMenu(x)} lead={<Ico n="swap" size={18} color={t.muted} />} />
                   ))}
-                </Card>
+                </Card>}</Paged>
               </View>
             ) : null}
             <Pressable accessibilityRole="button" onPress={() => go("/payments")} style={{ minHeight: 44, justifyContent: "center" }}><Txt size={13} weight="600" tone={t.primary}>See payments and expenses</Txt></Pressable>

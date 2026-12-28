@@ -10,6 +10,7 @@ import { friendlyError } from "./errors";
 import { dayOf, inTaskTab, levelOf, mergeAgeing, oldestLabel, overdueOf, reminderText, type TaskTab } from "./cf-logic";
 import { addDays } from "./forms";
 import { rupees, shortDate, todayIso } from "./format";
+import { Paged } from "./list";
 import { ConfirmSheet } from "./sheets";
 import { DateField, SheetFrame } from "./ui-forms";
 import { Actions, Async, Badge, Button, Card, Chips, Empty, Field, Note, Row, Txt, go, t } from "./ui";
@@ -61,7 +62,7 @@ export function Collections({ followups, reload }: { followups: FollowupRow[]; r
         return (
           <>
             <View style={{ backgroundColor: t.pay.bg, borderRadius: 16, padding: 14 }}><Txt size={12} weight="600" tone={t.pay.text}>Overdue in total</Txt><Txt size={24} weight="700">{rupees(total)}</Txt><Txt size={12} tone={t.muted}>{shown.length} customer{shown.length === 1 ? "" : "s"} to chase</Txt></View>
-            {shown.map((r) => {
+            <Paged all={shown} by={[q.trim()]} size={10}>{(page) => page.map((r) => {
               const phone = phones[r.partyId];
               const text = reminderText(r.name, r.over, oldestLabel(r), rupees);
               return (
@@ -78,7 +79,7 @@ export function Collections({ followups, reload }: { followups: FollowupRow[]; r
                   </Actions>
                 </Card>
               );
-            })}
+            })}</Paged>
           </>
         );
       }}</Async>
@@ -118,7 +119,7 @@ export function Tasks({ followups, reload }: { followups: FollowupRow[]; reload:
   const [tab, setTab] = useState<TaskTab>("today"), [q, setQ] = useState(""), [del, setDel] = useState<FollowupRow | null>(null), [err, setErr] = useState("");
   const now = new Date();
   const count = (x: TaskTab) => followups.filter((r) => inTaskTab(r, x, now)).length;
-  const shown = useMemo(() => followups.filter((r) => inTaskTab(r, tab, new Date()) && (!q.trim() || `${r.partyName} ${r.about}`.toLowerCase().includes(q.trim().toLowerCase()))).sort((a, b) => (tab === "done" ? b.dueAt.localeCompare(a.dueAt) : a.dueAt.localeCompare(b.dueAt))).slice(0, 200), [followups, tab, q]);
+  const shown = useMemo(() => followups.filter((r) => inTaskTab(r, tab, new Date()) && (!q.trim() || `${r.partyName} ${r.about}`.toLowerCase().includes(q.trim().toLowerCase()))).sort((a, b) => (tab === "done" ? b.dueAt.localeCompare(a.dueAt) : a.dueAt.localeCompare(b.dueAt))), [followups, tab, q]);
   const set = (r: FollowupRow, done: boolean) => api.patch(`/followups/${r.id}`, { done }).then(reload, (x) => setErr(friendlyError(x)));
   return (
     <>
@@ -126,8 +127,8 @@ export function Tasks({ followups, reload }: { followups: FollowupRow[]; reload:
       <Field value={q} onChangeText={setQ} placeholder="Search party or about" returnKeyType="search" />
       {err ? <Note bad>{err}</Note> : null}
       {shown.length === 0 ? <Empty title="Nothing due here" action={{ label: "Add follow-up", href: "/followups/new" }} /> : (
-        <Card>
-          {shown.map((r, i) => (
+        <Paged all={shown} by={[tab, q.trim()]} size={10}>{(page) => <Card>
+          {page.map((r, i) => (
             <View key={r.id}>
               <Row first={i === 0} title={r.partyName} sub={`${when(r.dueAt)}${r.about ? ` · ${r.about}` : ""}${r.ownerName ? ` · ${r.ownerName}` : ""}`} right={<Badge label={r.kind === "reminder" ? "Reminder" : "Call"} tone="muted" />} onPress={() => go(`/followups/new?id=${r.id}`)} />
               <Actions>
@@ -136,7 +137,7 @@ export function Tasks({ followups, reload }: { followups: FollowupRow[]; reload:
               </Actions>
             </View>
           ))}
-        </Card>
+        </Card>}</Paged>
       )}
       <ArchiveFold kinds="followup" onChange={reload} />
       <ConfirmSheet visible={!!del} title="Delete this follow-up?" message={del ? `${del.partyName}: ${del.about || "follow-up"}. ${toArchive()}` : undefined} confirmLabel="Delete"
@@ -164,13 +165,13 @@ export function Enquiries() {
       <Async load={load}>{(all) => {
         const shown = all.filter((r) => (stage === "all" || (stage === "open" ? r.stage !== "won" && r.stage !== "lost" : r.stage === stage)) && (!q.trim() || `${r.name} ${r.phone}`.toLowerCase().includes(q.trim().toLowerCase())));
         return shown.length === 0 ? <Empty title="No enquiries here yet" /> : (
-          <Card>{shown.map((r, i) => (
+          <Paged all={shown} by={[stage, q.trim()]} size={10}>{(page) => <Card>{page.map((r, i) => (
             <View key={r.id}>
               <Row first={i === 0} title={r.name} sub={[r.phone, r.source, r.interest].filter(Boolean).join(" · ")} right={<Badge label={STAGE_LABEL[r.stage]} tone={STAGE_TONE[r.stage]} />} onPress={() => setEdit(r)} />
               {r.phone.trim() ? <Actions><Button kind="ghost" label="Call" onPress={() => open(`tel:${r.phone.trim()}`)} /><Button kind="ghost" label="WhatsApp" onPress={() => open(whatsappLink(r.phone.trim(), `Hello ${r.name}`.trim()))} /></Actions> : null}
               {r.stage !== "won" && r.stage !== "lost" ? <Button kind="ghost" label="Make customer" onPress={() => void makeCustomer(r)} /> : null}
             </View>
-          ))}</Card>
+          ))}</Card>}</Paged>
         );
       }}</Async>
       <ArchiveFold kinds="lead" onChange={load.reload} />
