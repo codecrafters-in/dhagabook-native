@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { Pressable, View } from "react-native";
 import type { AttendanceGrid, DashboardData, DashboardExtra, DocSummary, JobWorkRow, LeaveRow, PaymentSummary, PlanRow, PlanSuggestion, PurchaseOrderItem, SalesDocItem, ShopFloor, StockOverview, TodayRow } from "@dhagabook/shared";
+import { allRows } from "./all-rows";
 import { api } from "./client";
 import { rupees, shortDate, todayIso } from "./format";
 import { dayCount, makingNow, toReceive } from "./home-logic";
@@ -36,12 +37,10 @@ function Dept<T>({ icon, title, sub, href, load, rows }: { icon: IconName; title
   );
 }
 
-/** How many there are, read page by page. A very long list stops at 1,000 and says so. */
+/** How many there are and what they add up to, over the same rows the list shows. */
 async function count<T>(path: string, q: Record<string, string>, amount: (x: T) => number = () => 0) {
-  const all: T[] = [];
-  let cursor: string | null = null;
-  for (let i = 0; i < 10; i++) { const r: { items: T[]; nextCursor: string | null } = await api.get(path, { ...q, limit: 100, cursor: cursor ?? undefined }); all.push(...r.items); cursor = r.nextCursor; if (!cursor) break; }
-  return { n: cursor ? `${all.length}+` : all.length, sum: `${rupees(all.reduce((a, x) => a + amount(x), 0))}${cursor ? "+" : ""}`, any: all.length > 0, all };
+  const { all, more } = await allRows<T>(path, { archived: "0", ...q }), plus = more ? "+" : "";
+  return { n: more ? `${all.length}+` : all.length, sum: `${rupees(all.reduce((a, x) => a + amount(x), 0))}${plus}`, any: all.length > 0, all };
 }
 const live = (r: SalesDocItem) => r.status !== "cancelled";
 /** Credit or debit notes of this month, without the cancelled ones. */
@@ -49,15 +48,15 @@ async function returns(path: string, kind: string) { const r = (await count<Sale
 
 export function SalesCard({ dash, tick }: { dash: Dash | null; tick: number }) {
   const load = useLoad(async () => {
-    const of = (q: Record<string, string>, amount?: (x: SalesDocItem) => number) => count<SalesDocItem>("/sales/docs", q, amount);
-    const [sum, pack, ready, quotes, unpaid, back] = await Promise.all([api.get<DocSummary>("/sales/summary"), of({ kind: "order", state: "to_pack" }), of({ kind: "order", state: "ready" }), of({ kind: "quotation", state: "open" }), of({ kind: "invoice", pay: "unpaid" }, (x) => x.outstanding), returns("/sales/docs", "credit_note")]);
-    return { sum, pack, ready, quotes, unpaid, back };
+    const of = (q: Record<string, string>, amount?: (x: SalesDocItem) => number) => count<SalesDocItem>("/sales/docs", { book: "gst", ...q }, amount);
+    const [sum, pack, ready, quotes, unpaid, late, back] = await Promise.all([api.get<DocSummary>("/sales/summary"), of({ kind: "order", state: "to_pack" }), of({ kind: "order", state: "ready" }), of({ kind: "quotation", state: "open" }), of({ kind: "invoice", pay: "unpaid" }, (x) => x.outstanding), of({ kind: "invoice", pay: "overdue" }, (x) => x.outstanding), returns("/sales/docs", "credit_note")]);
+    return { sum, pack, ready, quotes, unpaid, late, back };
   }, [tick]);
   return <Dept icon="receipt" title="Sales" sub="Orders, bills and returns" href="/invoices" load={load} rows={(d) => [
-    [...(dash ? [{ label: "Sales today", value: rupees(dash.salesToday), note: `${many(dash.invoicesToday, "bill")}${dash.returnsToday.count > 0 ? `, less ${many(dash.returnsToday.count, "return")}` : ""}`, href: "/invoices" }] : []), { label: "Bills this month", value: rupees(d.sum.billed), note: many(d.sum.billedCount, "bill"), href: "/invoices" }],
+    [...(dash ? [{ label: "Sales today", value: rupees(dash.salesToday), note: `${many(dash.invoicesToday, "bill")}${dash.returnsToday.count > 0 ? `, less ${many(dash.returnsToday.count, "return")}` : ""}`, href: "/invoices?p=today" }] : []), { label: "Bills this month", value: rupees(d.sum.billed), note: many(d.sum.billedCount, "bill"), href: "/invoices?p=month" }],
     [{ label: "Orders to pack", value: d.pack.n, href: "/invoices?type=order&f=to_pack" }, { label: "Ready to send", value: d.ready.n, href: "/invoices?type=order&f=ready" }, { label: "Open estimates", value: d.quotes.n, href: "/invoices?type=quotation&f=open" }],
-    [{ label: "Unpaid bills", value: d.unpaid.n, note: d.unpaid.sum, href: "/invoices?f=unpaid" }, ...(dash ? [{ label: "Overdue", value: rupees(dash.overdue.amount), note: many(dash.overdue.parties, "customer"), bad: dash.overdue.amount > 0, href: "/reports/ageing" }] : [])],
-    [{ label: "Returns this month", value: d.back.n, note: d.back.sum, href: "/credit-notes" }, ...(dash ? [{ label: "e-Way bills to make", value: dash.todo.ewayPending, note: "before goods travel", href: "/gst/eway" }] : [])],
+    [{ label: "Unpaid bills", value: d.unpaid.n, note: d.unpaid.sum, href: "/invoices?f=unpaid" }, { label: "Overdue bills", value: d.late.n, note: d.late.sum, bad: d.late.any, href: "/invoices?f=overdue" }],
+    [{ label: "Returns this month", value: d.back.n, note: d.back.sum, href: "/credit-notes?month=1" }, ...(dash ? [{ label: "e-Way bills to make", value: dash.todo.ewayPending, note: "before goods travel", href: "/gst/eway?tab=draft" }] : [])],
   ]} />;
 }
 
@@ -68,9 +67,9 @@ export function PurchaseCard({ tick }: { tick: number }) {
     return { sum, unpaid, late, come: toReceive([...sent.all, ...part.all]), back };
   }, [tick]);
   return <Dept icon="cart" title="Purchase" sub="Orders, purchase bills and returns" href="/purchase" load={load} rows={(d) => [
-    [{ label: "Bills this month", value: rupees(d.sum.billed), note: many(d.sum.billedCount, "bill"), href: "/purchase" }, { label: "To pay in 7 days", value: rupees(d.sum.dueWeek), note: many(d.sum.dueWeekCount, "bill"), href: "/purchase?f=unpaid" }],
+    [{ label: "Bills this month", value: rupees(d.sum.billed), note: many(d.sum.billedCount, "bill"), href: "/purchase?p=month" }, { label: "To pay in 7 days", value: rupees(d.sum.dueWeek), note: many(d.sum.dueWeekCount, "bill"), href: "/purchase?f=week" }],
     [{ label: "Unpaid bills", value: d.unpaid.n, note: d.unpaid.sum, href: "/purchase?f=unpaid" }, { label: "Overdue bills", value: d.late.n, note: d.late.sum, bad: d.late.any, href: "/purchase?f=overdue" }],
-    [{ label: "Orders to receive", value: d.come, note: "goods still to come", href: "/purchase/orders" }, { label: "Returns this month", value: d.back.n, note: d.back.sum, href: "/purchase/debit-notes" }],
+    [{ label: "Orders to receive", value: d.come, note: "goods still to come", href: "/purchase/orders?f=come" }, { label: "Returns this month", value: d.back.n, note: d.back.sum, href: "/purchase/debit-notes?month=1" }],
   ]} />;
 }
 
@@ -80,9 +79,9 @@ export function ProductionCard({ tick }: { tick: number }) {
     return { ...makingNow(plans, floor, jobs, todayIso()), make: make.length };
   }, [tick]);
   return <Dept icon="factory" title="Production" sub="Orders, shop floor and job work" href="/production" load={load} rows={(d) => [
-    [{ label: "Planned", value: d.planned, href: "/production" }, { label: "Making", value: d.making, href: "/production" }, { label: "Late", value: d.late, bad: d.late > 0, href: "/production" }],
-    [{ label: "Steps going on", value: d.doing, note: `${d.ready} ready to start`, href: "/shop-floor" }, { label: "At job work", value: d.jobs, note: `${d.jobsLate} late`, bad: d.jobsLate > 0, href: "/jobwork" }],
-    ...(d.make > 0 ? [[{ label: "Low stock to make", value: many(d.make, "product"), href: "/production" }]] : []),
+    [{ label: "Planned", value: d.planned, href: "/production?f=planned" }, { label: "Making", value: d.making, href: "/production?f=making" }, { label: "Late", value: d.late, bad: d.late > 0, href: "/production?f=late" }],
+    [{ label: "Steps going on", value: d.doing, note: `${d.ready} ready to start`, href: "/shop-floor?f=in_progress" }, { label: "At job work", value: d.jobs, note: `${d.jobsLate} late`, bad: d.jobsLate > 0, href: "/jobwork" }],
+    ...(d.make > 0 ? [[{ label: "Low stock to make", value: many(d.make, "product"), href: "/production?f=make" }]] : []),
   ]} />;
 }
 
@@ -93,8 +92,8 @@ export function AttendanceCard({ tick }: { tick: number }) {
   }, [tick]);
   const all = load.data?.all;
   return <Dept icon="staff" title="Attendance" sub={`Today, ${shortDate(todayIso())}${all === undefined ? "" : ` · ${many(all, "employee")}`}`} href="/attendance" load={load} rows={(d) => [
-    [{ label: "Present", value: d.P, good: d.P > 0, href: "/attendance" }, { label: "Absent", value: d.A, bad: d.A > 0, href: "/attendance" }, { label: "On leave", value: d.L, href: "/attendance" }],
-    [{ label: "Half day", value: d.H, href: "/attendance" }, { label: "Weekly off", value: d.W, href: "/attendance" }, { label: "Not marked", value: d.none, href: "/attendance" }],
+    [{ label: "Present", value: d.P, good: d.P > 0, href: "/attendance?f=P" }, { label: "Absent", value: d.A, bad: d.A > 0, href: "/attendance?f=A" }, { label: "On leave", value: d.L, href: "/attendance?f=L" }],
+    [{ label: "Half day", value: d.H, href: "/attendance?f=H" }, { label: "Weekly off", value: d.W, href: "/attendance?f=W" }, { label: "Not marked", value: d.none, href: "/attendance?f=none" }],
     ...(d.ask > 0 ? [[{ label: "Leave requests waiting", value: d.ask, bad: true, href: "/staff/leave" }]] : []),
   ]} />;
 }
@@ -102,8 +101,8 @@ export function AttendanceCard({ tick }: { tick: number }) {
 export function MoneyCard({ dash, tick }: { dash: Dash | null; tick: number }) {
   const load = useLoad(() => api.get<PaymentSummary>("/payments-summary", { from: monthStart(), to: todayIso() }), [tick]);
   return <Dept icon="wallet" title="Payments" sub="This month" href="/payments" load={load} rows={(d) => [
-    [{ label: "Received", value: rupees(d.received), note: many(d.receivedCount, "receipt"), href: "/payments" }, { label: "Paid", value: rupees(d.paid), note: many(d.paidCount, "payment"), href: "/payments?tab=payment" }],
-    [...(dash ? [{ label: "Cash and bank now", value: rupees(dash.cashAndBank), href: "/cash-bank" }] : []), { label: "Cheques to clear", value: d.chequesPendingCount, note: d.chequesPendingCount > 0 ? rupees(d.chequesPending) : undefined, href: "/payments" }],
+    [{ label: "Received", value: rupees(d.received), note: many(d.receivedCount, "receipt"), href: "/payments?p=month" }, { label: "Paid", value: rupees(d.paid), note: many(d.paidCount, "payment"), href: "/payments?tab=payment&p=month" }],
+    [...(dash ? [{ label: "Cash and bank now", value: rupees(dash.cashAndBank), href: "/cash-bank" }] : []), { label: "Cheques to clear", value: d.chequesPendingCount, note: d.chequesPendingCount > 0 ? rupees(d.chequesPending) : undefined, href: "/payments?tab=cheque" }],
   ]} />;
 }
 
@@ -111,6 +110,6 @@ export function StockCard({ tick }: { tick: number }) {
   const load = useLoad(async () => (await api.get<StockOverview>("/stock/overview", { limit: 1 })).kpis, [tick]);
   return <Dept icon="box" title="Stock" sub="All godowns" href="/stock" load={load} rows={(d) => [
     [{ label: "Stock value", value: rupees(d.stockValue), note: "at purchase cost", href: "/stock" }, { label: "Designs in stock", value: d.designs, href: "/stock" }],
-    [{ label: "Running low", value: d.belowAlert, bad: d.belowAlert > 0, href: "/stock?low=1" }, { label: "Slow moving", value: d.slowMoving, href: "/stock" }],
+    [{ label: "Running low", value: d.belowAlert, bad: d.belowAlert > 0, href: "/stock?low=1" }, { label: "Slow moving", value: d.slowMoving, href: "/stock?slow=1" }],
   ]} />;
 }

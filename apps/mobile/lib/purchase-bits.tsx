@@ -12,7 +12,7 @@ const HREF: Record<BuyTab, string> = { bill: "/purchase", po: "/purchase/orders"
 
 /** Vendor bills / Purchase orders / Debit notes switch at the top of each purchase list (same trio as web Buy tabs). */
 export function BuyTabs({ current }: { current: BuyTab }) {
-  return <Segments<BuyTab> value={current} onChange={(v) => { if (v !== current) router.replace(HREF[v] as Href); }} items={[{ value: "bill", label: "Bills" }, { value: "po", label: "Orders" }, { value: "debit", label: "Purchase returns" }]} />;
+  return <Segments<BuyTab> value={current} onChange={(v) => { if (v !== current) router.replace(HREF[v] as Href); }} items={[{ value: "bill", label: "Bills" }, { value: "po", label: "Orders" }, { value: "debit", label: "Returns" }]} />;
 }
 
 /** Payment screen for a vendor bill, prefilled (partial or full: the amount can be changed there). */

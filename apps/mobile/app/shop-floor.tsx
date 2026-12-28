@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { Pressable, Share, View } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import type { FloorLinkInfo, ShopFloor, ShopPerson, WorkOrderRow } from "@dhagabook/shared";
 import { useAccess } from "../lib/access";
 import { api } from "../lib/client";
@@ -19,7 +19,7 @@ const RANK = { in_progress: 0, ready: 1, waiting: 2, done: 3 };
 
 /** Who is doing what now, and what comes next: one section at a time, so it fits a phone. */
 export default function Floor() {
-  const a = useAccess(), load = useLoad(() => api.get<ShopFloor>("/shop-floor")), reload = load.reload, [sec, setSec] = useState("all");
+  const a = useAccess(), load = useLoad(() => api.get<ShopFloor>("/shop-floor")), reload = load.reload, [sec, setSec] = useState("all"), [st, setSt] = useState(useLocalSearchParams<{ f?: string }>().f === "in_progress" ? "in_progress" : "all");
   useFocusEffect(useCallback(() => { reload(); const i = setInterval(reload, 10_000); return () => clearInterval(i); }, [reload]));
   return (
     <Screen title="Shop floor" refresh={load}>
@@ -27,13 +27,14 @@ export default function Floor() {
       <Async load={load}>{(d) => {
         const known = new Set(d.centers.map((c) => c.id)), of = (o: WorkOrderRow) => (o.workCenterId && known.has(o.workCenterId) ? o.workCenterId : "none"), count = (st: string) => d.orders.filter((o) => o.status === st).length;
         const live = d.orders.filter((o) => o.status !== "done"), secs = [...d.centers.map((c) => ({ id: c.id, name: c.name })), ...(live.some((o) => of(o) === "none") ? [{ id: "none", name: "No section" }] : [])];
-        const shown = live.filter((o) => sec === "all" || of(o) === sec).sort((x, y) => RANK[x.status] - RANK[y.status] || (x.dueDate ?? "9").localeCompare(y.dueDate ?? "9"));
+        const shown = live.filter((o) => (sec === "all" || of(o) === sec) && (st === "all" || o.status === st)).sort((x, y) => RANK[x.status] - RANK[y.status] || (x.dueDate ?? "9").localeCompare(y.dueDate ?? "9"));
         const done = d.orders.filter((o) => o.status === "done").sort((x, y) => (y.doneAt ?? "").localeCompare(x.doneAt ?? ""));
         if (secs.length === 0 && d.orders.length === 0) return <><Empty title="Set up your shop floor" hint="Add your sections and their people first. Then make a production order with steps." action={{ label: "Work centers", href: "/work-centers" }} /><NoSteps d={d} /></>;
         const group = (st: WorkOrderRow["status"], title: string) => { const rows = shown.filter((o) => o.status === st); return rows.length ? <View key={st} style={{ gap: 10 }}><Label>{title} ({rows.length})</Label>{rows.map((w) => <Step key={w.id} w={w} watch={!d.mine} away={d.away} onChange={reload} />)}</View> : null; };
         return (
           <>
             <Stats items={[{ label: "Doing now", value: count("in_progress"), tone: "warn" }, { label: "Ready to start", value: count("ready") }, { label: "Coming later", value: count("waiting") }, { label: "Done", value: count("done"), note: "in the last 2 days", tone: "good" }]} />
+            <Chips value={st} onChange={setSt} items={[{ value: "all", label: "All steps" }, { value: "in_progress", label: "Working now" }, { value: "ready", label: "Ready to start" }, { value: "waiting", label: "Coming later" }]} />
             {!d.mine && secs.length > 1 ? <Chips value={sec} onChange={setSec} items={[{ value: "all", label: "All" }, ...secs.map((c) => { const n = live.filter((o) => of(o) === c.id).length; return { value: c.id, label: n ? `${c.name} (${n})` : c.name }; })]} /> : null}
             {shown.length === 0 ? <Note>No work here now.</Note> : <>{group("in_progress", "Working now")}{group("ready", "Not started yet")}{group("waiting", "Coming later")}</>}
             {!d.mine ? <NoSteps d={d} /> : null}

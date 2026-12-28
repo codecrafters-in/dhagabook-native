@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
+import { useLocalSearchParams } from "expo-router";
 import { Pressable, Share, View } from "react-native";
-import type { AttendanceGrid, MyDay, NoEmployee, PunchLinkInfo } from "@dhagabook/shared";
+import type { AttendanceGrid, MyDay, NoEmployee, PunchLinkInfo, TodayRow } from "@dhagabook/shared";
 import { api } from "../lib/client";
 import { friendlyError } from "../lib/errors";
 import { useLoad } from "../lib/hooks";
 import { shortDate, todayIso } from "../lib/format";
 import { addDays } from "../lib/forms";
+import { dayMark } from "../lib/home-logic";
 import { Ico } from "../lib/icons";
 import { Select, SheetFrame } from "../lib/ui-forms";
 import { hrs, MARK_NAME, monthName } from "../lib/staff-logic";
@@ -16,12 +18,17 @@ const TODAY = todayIso();
 const MARKS = ["P", "H", "L", "W", "A"] as const;
 const LABEL: Record<string, [string, "good" | "warn" | "muted"]> = { not_in: ["Not punched in", "muted"], working: ["Working", "good"], on_break: ["On a break", "warn"], out: ["Done for today", "muted"], leave: ["On leave today", "warn"] };
 
+const SHOW = [["all", "All"], ["P", "Present"], ["A", "Absent"], ["L", "On leave"], ["H", "Half day"], ["W", "Weekly off"], ["none", "Not marked"]] as const;
+
 export default function Attendance() {
+  const start = useLocalSearchParams<{ f?: string }>().f, [show, setShow] = useState<string>(SHOW.find(([v]) => v === start)?.[0] ?? "all");
   const [view, setView] = useState<"day" | "month">("day");
   const [day, setDay] = useState(TODAY);
   const [month, setMonth] = useState(TODAY.slice(0, 7));
   const m = view === "day" ? day.slice(0, 7) : month;
   const grid = useLoad(() => api.get<AttendanceGrid>("/attendance", { month: m }), [m]);
+  /** Today, a punch or an approved leave counts until someone marks the day, as on Home. */
+  const board = useLoad(() => (view === "day" && day === TODAY ? api.get<TodayRow[]>("/attendance/today").catch(() => []) : Promise.resolve([] as TodayRow[])), [view, day]);
   const roleLoad = useLoad(async () => { const me = await api.me(); return (await api.teams()).find((x) => x.id === me.teamId)?.role ?? ""; });
   const mine = useLoad(() => api.get<MyDay | NoEmployee>("/me/attendance").catch(() => ({ linked: false }) as NoEmployee));
   const [leaveFor, setLeaveFor] = useState<{ id: string; name: string } | null>(null);
@@ -38,7 +45,9 @@ export default function Attendance() {
     setBusy("today"); setErr("");
     try { await api.post("/attendance/mark-today", {}); grid.reload(); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(""); }
   }
-  const refresh = { ...grid, reload: () => { grid.reload(); mine.reload(); } };
+  const markOf = (e: AttendanceGrid["employees"][number]) => dayMark(e, day, day === TODAY ? board.data?.find((b) => b.id === e.id)?.status : undefined);
+  const inShow = (e: AttendanceGrid["employees"][number], v: string) => v === "all" || (markOf(e) || "none") === v;
+  const refresh = { ...grid, reload: () => { grid.reload(); board.reload(); mine.reload(); } };
   return (
     <Screen title="Attendance" refresh={refresh}>
       <PunchCard load={mine} />
@@ -46,17 +55,18 @@ export default function Attendance() {
         <>
           <Chips value={view} onChange={setView} items={[{ value: "day", label: "Day" }, { value: "month", label: "Month summary" }]} />
           {view === "day" ? <DayStepper day={day} onChange={setDay} /> : <MonthStepper month={month} onChange={setMonth} max={TODAY.slice(0, 7)} />}
+          {view === "day" ? <Chips value={show} onChange={setShow} items={SHOW.map(([value, label]) => ({ value, label: `${label}${grid.data ? ` ${grid.data.employees.filter((e) => inShow(e, value)).length}` : ""}` }))} /> : null}
           {err ? <Note bad>{err}</Note> : null}
           <Async load={grid}>{(g) => view === "day" ? (
             <>
               {day === TODAY && g.employees.some((e) => !e.marks[String(Number(day.slice(8)))]) ? <Button label="Mark everyone not marked as present" kind="ghost" busy={busy === "today"} onPress={() => void markToday()} /> : null}
-              {g.employees.length === 0 ? <Note>No working employees yet. Add them under Employees.</Note> : g.employees.map((e, i) => {
+              {g.employees.length === 0 ? <Note>No working employees yet. Add them under Employees.</Note> : !g.employees.some((e) => inShow(e, show)) ? <Note>Nobody here on this day.</Note> : g.employees.filter((e) => inShow(e, show)).map((e, i) => {
                 const cur = e.marks[String(Number(day.slice(8)))] ?? "";
                 return (
                   <View key={e.id} style={{ gap: 8, paddingVertical: 8, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: t.line }}>
                     <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                       <Pressable onPress={() => go(`/staff/${e.id}`)} style={{ minHeight: 32, justifyContent: "center" }}><Txt size={15} weight="600">{e.name}</Txt></Pressable>
-                      <Txt size={12} tone={t.muted}>{MARK_NAME[cur]}</Txt>
+                      <Txt size={12} tone={t.muted}>{cur || !markOf(e) ? MARK_NAME[cur] : markOf(e) === "L" ? "On approved leave" : "Punched in"}</Txt>
                     </View>
                     <View style={{ flexDirection: "row", gap: 6 }}>
                       {MARKS.map((k) => (

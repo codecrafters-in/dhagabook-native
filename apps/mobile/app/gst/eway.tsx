@@ -1,5 +1,6 @@
 import { ArchiveFold } from "../../lib/archive-list";
 import { useState } from "react";
+import { useLocalSearchParams } from "expo-router";
 import type { EWayBillList, EWayBillRow, SalesDocPage } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";
 import { api } from "../../lib/client";
@@ -16,7 +17,7 @@ const tabOf = (r: EWayBillRow): Tab => (r.status === "draft" ? "draft" : r.statu
 /** Every e-way bill: which are still to be made on the portal, which are on the road and which end today. */
 export default function Eways() {
   const load = useLoad(() => api.get<EWayBillList>("/e-way-bills")), a = useAccess(), today = todayIso();
-  const [tab, setTab] = useState<Tab>("all"), [q, setQ] = useState(""), [add, setAdd] = useState(false), w = q.trim().toLowerCase();
+  const [tab, setTab] = useState<Tab>(useLocalSearchParams<{ tab?: string }>().tab === "draft" ? "draft" : "all"), [q, setQ] = useState(""), [add, setAdd] = useState(false), w = q.trim().toLowerCase();
   return (
     <Screen title="e-Way bill" refresh={load} top={<>
       <Field value={q} onChangeText={setQ} placeholder="Search bill or vehicle" returnKeyType="search" />
