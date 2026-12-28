@@ -1,6 +1,6 @@
 import { usePaper } from "../../lib/archive-list";
 import { useState } from "react";
-import { Pressable, Share, View } from "react-native";
+import { Share, View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import type { SalesDoc } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";
@@ -13,9 +13,10 @@ import { useLoad } from "../../lib/hooks";
 import { inr, rupees, shortDate, todayIso } from "../../lib/format";
 import { downloadPdf } from "../../lib/sales-pdf";
 import { billState } from "../../lib/purchase-calc";
+import { DocHead, HeadFigures, IconActions } from "../../lib/doc-head";
 import { payHref } from "../../lib/purchase-bits";
 import { ActionSheet, ConfirmSheet, InfoSheet } from "../../lib/sheets";
-import { Actions, Async, Badge, Button, Card, IconButton, Note, Row, Screen, Txt, go, t } from "../../lib/ui";
+import { Async, Button, Card, IconButton, Note, Row, Screen, Txt, go, t } from "../../lib/ui";
 
 
 /** One vendor bill: lines, GST, due date, payments, pay, debit note, share, print, duplicate, cancel. */
@@ -38,13 +39,18 @@ export default function VendorBill() {
     } catch (x) { setBlocked(friendlyError(x)); }
   }
   const paper = usePaper("bill", "purchase", d0, load.reload);
+  const [pdfBusy, setPdfBusy] = useState(false), [pdfError, setPdfError] = useState("");
+  async function pdf(number: string) {
+    setPdfBusy(true); setPdfError("");
+    try { await downloadPdf(id, true, number); } catch (x) { setPdfError(`Could not make the PDF. ${friendlyError(x)}`); } finally { setPdfBusy(false); }
+  }
   return (
-    <Screen title={d0?.number || "Purchase bill"} back="/purchase" refresh={load}
+    <Screen title="Purchase bill" back="/purchase" refresh={load}
       right={d0 ? <IconButton glyph="more" label="More actions" onPress={() => setMenu(true)} /> : undefined}>
       <ActionSheet visible={menu} onClose={() => setMenu(false)} title={d0?.number} actions={[
         ...(mayEdit ? [{ label: "Edit bill", onPress: editBill }] : []),
         { label: "Duplicate bill", onPress: () => router.push(`/purchase/new?copy=${id}` as Href) },
-        { label: "Download PDF", onPress: () => void downloadPdf(id, true, load.data?.number ?? "").catch((x) => setBlocked(friendlyError(x))) },
+        { label: "Download PDF", onPress: () => void pdf(load.data?.number ?? "") },
         ...paper.actions,
         ...(d0?.status !== "cancelled" ? [{ label: "Cancel bill", danger: true, onPress: () => void startCancel() }] : []),
       ]} />
@@ -53,6 +59,7 @@ export default function VendorBill() {
       <InfoSheet visible={!!blocked} title="Cannot cancel yet" message={blocked} onClose={() => setBlocked("")} />
       <InfoSheet visible={!!noEdit} title="This bill cannot be changed" message={noEdit} onClose={() => setNoEdit("")} />
       {paper.note}
+      {pdfError ? <Note bad>{pdfError}</Note> : null}
       <Async load={load}>{(d) => {
         const st = billState(d, todayIso());
         const live = d.status !== "cancelled" && d.status !== "draft";
@@ -62,31 +69,20 @@ export default function VendorBill() {
         return (
           <>
             {changed ? <View style={{ backgroundColor: t.receive.bg, borderRadius: 14, padding: 12 }}><Txt size={14} weight="600" tone={t.receive.text}>Changes saved.</Txt></View> : null}
-            <Card>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <View style={{ flex: 1 }}>
-                  <Pressable accessibilityRole="link" onPress={() => go(`/party/${d.partyId}`)}><Txt size={16} weight="700" tone={t.primary}>{d.partyName}</Txt></Pressable>
-                  <Txt size={13} tone={t.muted}>{d.number} · {shortDate(d.date, true)}{d.vendorBillNo ? ` · Purchase bill ${d.vendorBillNo}` : ""}</Txt>
-                </View>
-                <Badge label={st.label} tone={st.tone} />
-              </View>
-              <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                <View><Txt size={12} tone={t.muted}>Total</Txt><Txt size={22} weight="700">{rupees(d.total)}</Txt></View>
-                <View style={{ alignItems: "flex-end" }}><Txt size={12} tone={t.muted}>{d.outstanding > 0 ? "To pay" : "Paid"}</Txt><Txt size={22} weight="700" tone={d.outstanding > 0 ? t.pay.text : t.receive.text}>{rupees(d.outstanding > 0 ? d.outstanding : d.paid)}</Txt></View>
-              </View>
-              {live && d.dueDate ? <Note bad={st.label === "Overdue"}>Due {shortDate(d.dueDate, true)}{d.termsDays != null ? ` (${d.termsDays} days)` : ""}{d.paid > 0 && d.outstanding > 0 ? ` · ${rupees(d.paid)} paid so far` : ""}</Note> : null}
+            <DocHead partyId={d.partyId} party={d.partyName} number={d.number} date={shortDate(d.date, true)} total={rupees(d.total)} chip={st}>
+              {d.vendorBillNo ? <Txt size={13} tone={t.muted}>Supplier bill no. {d.vendorBillNo}</Txt> : null}
+              {live && d.outstanding > 0 ? <HeadFigures items={[...(d.paid > 0 ? [{ label: "Paid", value: rupees(d.paid), tone: t.receive.text }] : []), { label: "To pay", value: rupees(d.outstanding), tone: t.pay.text }, ...(d.dueDate ? [{ label: "Due by", value: shortDate(d.dueDate, true), tone: st.label === "Overdue" ? t.alert : undefined }] : [])]} /> : null}
               {d.status === "cancelled" ? <Note bad>Cancelled{d.cancelReason ? `: ${d.cancelReason}` : ""}</Note> : null}
               {d.reverseCharge ? <Note>Reverse charge: you pay the GST.</Note> : null}
-            </Card>
-            {live ? (
-              <Actions>
-                {d.outstanding > 0 ? <Button label="Pay" onPress={() => go(payHref(d))} /> : <Button kind="ghost" label="Share" onPress={() => void Share.share({ message: msg })} />}
-                {mayEdit ? <Button kind="ghost" label="Edit" onPress={editBill} /> : null}
-                <Button kind="ghost" label="Return" onPress={() => go(`/purchase/debit-notes/new?bill=${d.id}`)} />
-              </Actions>
-            ) : null}
+            </DocHead>
+            {live && d.outstanding > 0 ? <Button label="Pay supplier" onPress={() => go(payHref(d))} /> : null}
+            {live ? <IconActions items={[
+              { icon: "download", label: "PDF", busy: pdfBusy, onPress: () => void pdf(d.number) },
+              mayEdit && { icon: "edit", label: "Edit", onPress: editBill },
+              { icon: "share", label: "Share", onPress: () => void Share.share({ message: msg }) },
+              { icon: "swap", label: "Return", onPress: () => go(`/purchase/debit-notes/new?bill=${d.id}`) },
+            ]} /> : null}
             {d.purchaseOrders?.length ? <Card title="Linked documents"><PoRows list={d.purchaseOrders} label first /></Card> : null}
-            {live && d.outstanding > 0 ? <Button kind="ghost" label="Share" onPress={() => void Share.share({ message: msg })} /> : null}
             <Card title={`Items (${d.lines.length})`}>
               {d.lines.map((l, i) => (
                 <Row key={l.id} first={i === 0} title={l.name || l.label} sub={`${inr(l.qty)}${l.unit ? ` ${l.unit}` : ""} x ${rupees(l.rate)}${l.discPct ? ` less ${l.discPct}%` : ""} · GST ${l.taxPct}%${l.hsn ? ` · HSN ${l.hsn}` : ""}`} right={rupees(l.taxable + l.tax)} rightSub={`GST ${rupees(l.tax)}`} />
@@ -102,7 +98,6 @@ export default function VendorBill() {
             </Card>
             <Card title="Payments">
               {d.payments.length === 0 ? <Note>No payment made yet.</Note> : d.payments.map((p, i) => <Row key={p.id} first={i === 0} title={p.number} sub={`${shortDate(p.date, true)} · ${p.mode}`} next right={rupees(p.amount)} href={`/payment/${p.id}`} />)}
-              {live && d.outstanding > 0 ? <Button label={`Pay ${rupees(d.outstanding)} or part of it`} onPress={() => go(payHref(d))} /> : null}
             </Card>
             {debits.length > 0 ? (
               <Card title="Purchase returns">
@@ -121,7 +116,7 @@ export default function VendorBill() {
 }
 
 const Line = ({ l, v, big }: { l: string; v: string; big?: boolean }) => (
-  <View style={{ flexDirection: "row", justifyContent: "space-between", minHeight: 28, alignItems: "center" }}>
-    <Txt size={big ? 16 : 14} weight={big ? "700" : "400"} tone={big ? t.ink : t.muted}>{l}</Txt><Txt size={big ? 20 : 14} weight="700">{v}</Txt>
+  <View style={{ flexDirection: "row", justifyContent: "space-between", minHeight: 22, alignItems: "center" }}>
+    <Txt size={big ? 15 : 14} weight={big ? "700" : "400"} tone={big ? t.ink : t.muted}>{l}</Txt><Txt size={big ? 17 : 14} weight="700">{v}</Txt>
   </View>
 );

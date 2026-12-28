@@ -110,22 +110,22 @@ export function PriceBox({ value, onChange, name, unit }: { value: number; onCha
 }
 
 /** A reference number you can read at a glance and copy with one tap. */
-export function CopyNumber({ text, size = 20 }: { text: string; size?: number }) {
+export function CopyNumber({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`Copy ${text}`} onPress={() => { void Clipboard.setStringAsync(text); setDone(true); setTimeout(() => setDone(false), 1500); }}
-      style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 36 }}>
-      <Txt size={size} weight="700" tone={t.ink}>{text}</Txt>
-      <Txt size={12} weight="600" tone={t.primary}>{done ? "Copied" : "Copy"}</Txt>
+    <Pressable accessibilityRole="button" accessibilityLabel={`Copy ${text}`} hitSlop={10} onPress={() => { void Clipboard.setStringAsync(text); setDone(true); setTimeout(() => setDone(false), 1500); }}
+      style={{ flexDirection: "row", alignItems: "center", gap: 5, minHeight: 24 }}>
+      <Txt size={13} weight="600" tone={done ? t.primary : t.ink}>{done ? "Copied" : text}</Txt>
+      <Ico n={done ? "check" : "copy"} size={13} color={done ? t.primary : t.muted} />
     </Pressable>
   );
 }
 
 /** Label on the left, figure on the right: one line of a total. */
 export const TotalLine = ({ label, value, big, tone, sub }: { label: string; value: string; big?: boolean; tone?: string; sub?: boolean }) => (
-  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", minHeight: sub ? 22 : 28 }}>
-    <Txt size={big ? 16 : sub ? 13 : 14} weight={big ? "700" : "400"} tone={big ? t.ink : (tone ?? t.muted)}>{label}</Txt>
-    <Txt size={big ? 22 : sub ? 13 : 14} weight={big ? "700" : sub ? "500" : "600"} tone={tone ?? t.ink}>{value}</Txt>
+  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", minHeight: sub ? 18 : 22 }}>
+    <Txt size={big ? 15 : sub ? 13 : 14} weight={big ? "700" : "400"} tone={big ? t.ink : (tone ?? t.muted)}>{label}</Txt>
+    <Txt size={big ? 17 : sub ? 13 : 14} weight={big ? "700" : sub ? "500" : "600"} tone={tone ?? t.ink}>{value}</Txt>
   </View>
 );
 
