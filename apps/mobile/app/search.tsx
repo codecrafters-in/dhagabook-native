@@ -24,8 +24,7 @@ export default function Search() {
   }, [dq]);
   const hint = dq.length < 2;
   return (
-    <Screen title="Search" back="/home" scroll>
-      <Field value={q} onChangeText={setQ} placeholder="Customer, supplier, bill or item" autoFocus returnKeyType="search" />
+    <Screen title="Search" back="/home" scroll top={<Field value={q} onChangeText={setQ} placeholder="Customer, supplier, bill or item" autoFocus returnKeyType="search" />}>
       {hint ? <Empty title="Search everything" hint="Type at least 2 letters of a name, phone, bill number or item code." /> : (
         <Async load={res}>{(r) => {
           if (!r) return null;

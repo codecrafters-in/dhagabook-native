@@ -19,7 +19,7 @@ async function loadRecent(kind: Kind): Promise<PickedParty[]> {
 const remember = async (kind: Kind, p: PickedParty) => kvSet(KEY(kind), JSON.stringify([p, ...(await loadRecent(kind)).filter((x) => x.id !== p.id)].slice(0, 6)));
 
 /** The customer (or vendor) box on the bill screen: shows the chosen party, or opens a searchable list with recent ones first and "Add new" at the end. */
-export function PartyDropdown({ kind, value, onChange, label, extra }: { kind: Kind; value: PickedParty | null; onChange: (p: PickedParty | null) => void; label?: string; extra?: string }) {
+export function PartyDropdown({ kind, value, onChange, label, extra, none }: { kind: Kind; value: PickedParty | null; onChange: (p: PickedParty | null) => void; label?: string; extra?: string; /** Words for "nobody", when choosing nobody is allowed. */ none?: string }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
@@ -44,13 +44,13 @@ export function PartyDropdown({ kind, value, onChange, label, extra }: { kind: K
         </View>
         <Ico n="chevron" size={18} color={t.muted} />
       </Pressable>
-      <Sheet visible={open} title={adding ? `New ${who}` : `Select ${who}`} onClose={close}>
+      <Sheet visible={open} title={adding ? `New ${who}` : `Select ${who}`} onClose={close} top={adding ? undefined : <Field value={q} onChangeText={setQ} placeholder={`Search ${who} by name or phone`} autoFocus />}>
         {adding ? (
           <NewPartyFields kind={kind} typed={q} onDone={pick} onBack={() => setAdding(false)} />
         ) : (
           <>
-            <Field value={q} onChangeText={setQ} placeholder={`Search ${who} by name or phone`} autoFocus />
             <Button kind="ghost" icon="plus" label={q.trim() ? `Add "${q.trim()}" as a new ${who}` : `Add new ${who}`} onPress={() => setAdding(true)} />
+            {none && value ? <PartyRow name={none} on={false} onPress={() => { onChange(null); close(); }} /> : null}
             {showRecent ? <Txt size={12} weight="700" tone={t.muted}>RECENT</Txt> : null}
             {showRecent ? recent.map((p) => <PartyRow key={`r${p.id}`} name={p.name} sub={p.phone} on={p.id === value?.id} onPress={() => pick(p)} />) : null}
             {showRecent && list.length > 0 ? <Txt size={12} weight="700" tone={t.muted}>ALL {who.toUpperCase()}S</Txt> : null}

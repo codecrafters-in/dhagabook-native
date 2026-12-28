@@ -7,7 +7,7 @@ import { moveBundle } from "../../lib/doc-bundle-logic";
 import { friendlyError } from "../../lib/errors";
 import { useLoad } from "../../lib/hooks";
 import { rupees, todayIso } from "../../lib/format";
-import { PartyPicker, type PickedParty } from "../../lib/party-picker";
+import { PartyDropdown, type PickedParty } from "../../lib/sales-party-picker";
 import { billCalc, billDiscPct, daysBetween, dueFrom, sameState, type Charge, type PLine } from "../../lib/purchase-calc";
 import { ItemPicker, LinesEditor, lineFromItem } from "../../lib/purchase-lines";
 import { PaidStays, savedBill, type SavedBill } from "../../lib/bill-edit";
@@ -165,7 +165,7 @@ export default function NewVendorBill() {
           </View>
         </View>
       ) : undefined}>
-      <PartyPicker kind="vendor" value={vendor} onChange={(v) => { if (v?.id !== vendor?.id) setPoId(""); setVendor(v); }} />
+      <PartyDropdown kind="vendor" value={vendor} onChange={(v) => { if (v?.id !== vendor?.id) setPoId(""); setVendor(v); }} />
       {ctx.data ? <Note>{ctx.data.gstin ? `GSTIN ${ctx.data.gstin}` : "No GSTIN on file"} · You owe {rupees(Math.max(0, ctx.data.outstanding))} · {ctx.data.creditDays} credit days</Note> : null}
       <Card title="Bill details">
         <Field label="Supplier bill no." value={billNo} onChangeText={setBillNo} placeholder="Number on the supplier's bill" />

@@ -22,8 +22,7 @@ export function VariantSelect({ label, value, current, onChange, none = "None (n
         <Txt size={15} tone={value ? t.ink : t.muted} style={{ flex: 1 }}>{value ? current || "Chosen item" : none}</Txt>
         <Ico n="search" size={18} color={t.muted} />
       </Pressable>
-      <SheetFrame visible={open} title={label} onClose={() => setOpen(false)}>
-        <Field value={q} onChangeText={setQ} placeholder="Type a design or size" autoFocus />
+      <SheetFrame visible={open} title={label} onClose={() => setOpen(false)} top={<Field value={q} onChangeText={setQ} placeholder="Type a design or size" autoFocus />}>
         <Pressable onPress={() => { onChange("", ""); setOpen(false); }} style={{ minHeight: 48, justifyContent: "center" }}><Txt tone={t.muted}>{none}</Txt></Pressable>
         {dq.trim().length < 2 ? <Note>Type at least 2 letters.</Note> : null}
         {hits.error ? <Note bad>{hits.error.message}</Note> : null}

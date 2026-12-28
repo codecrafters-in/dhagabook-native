@@ -6,7 +6,7 @@ import { friendlyError } from "../../lib/errors";
 import { useLoad } from "../../lib/hooks";
 import { dueToIso, isoToLocal } from "../../lib/cf-logic";
 import { todayIso } from "../../lib/format";
-import { PartyPicker } from "../../lib/party-picker";
+import { PartyDropdown } from "../../lib/sales-party-picker";
 import { DateField, Select } from "../../lib/ui-forms";
 import { Async, Button, Card, Chips, Field, Note, Screen, Txt, t } from "../../lib/ui";
 
@@ -41,7 +41,7 @@ function Form({ row, leads }: { row: FollowupRow | null; leads: LeadRow[] }) {
   }
   return (
     <>
-      <PartyPicker kind="customer" title="Party" value={party} onChange={setParty} />
+      <PartyDropdown kind="customer" label="Party" none="No party, type a name" value={party} onChange={setParty} />
       {!party ? <Field label="Or type a name" value={name} onChangeText={setName} autoCapitalize="words" placeholder="Customer or lead name" /> : null}
       {leads.length > 0 ? <Select label="Lead" value={leadId} options={leads.map((l) => ({ value: l.id, label: l.name, sub: l.phone }))} onChange={(v) => { setLeadId(v); const l = leads.find((x) => x.id === v); if (l && !name.trim()) setName(l.name); }} allowEmpty emptyLabel="Not a lead" placeholder="Not a lead" /> : null}
       <Card>

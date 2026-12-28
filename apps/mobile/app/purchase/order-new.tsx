@@ -7,7 +7,7 @@ import { friendlyError } from "../../lib/errors";
 import { useLoad } from "../../lib/hooks";
 import { addDays } from "../../lib/forms";
 import { rupees, todayIso } from "../../lib/format";
-import { PartyPicker, type PickedParty } from "../../lib/party-picker";
+import { PartyDropdown, type PickedParty } from "../../lib/sales-party-picker";
 import { billCalc, sameState, type PLine } from "../../lib/purchase-calc";
 import { ItemPicker, LinesEditor, lineFromItem } from "../../lib/purchase-lines";
 import { DateField, Select } from "../../lib/ui-forms";
@@ -58,7 +58,7 @@ export default function NewPurchaseOrder() {
   }
   return (
     <Screen title={editId ? "Edit purchase order" : "New purchase order"} back="/purchase/orders">
-      <PartyPicker kind="vendor" value={vendor} onChange={setVendor} />
+      <PartyDropdown kind="vendor" value={vendor} onChange={setVendor} />
       {ctx.data ? <Note>{ctx.data.gstin ? "GST registered supplier" : "Supplier"} · You owe {rupees(Math.max(0, ctx.data.outstanding))}</Note> : null}
       <Card title="Order details">
         <DateField label="Order date" value={date} onChange={(v) => setDate(v)} quick={[0]} />

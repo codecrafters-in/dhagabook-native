@@ -17,9 +17,8 @@ export default function Chats() {
   const load = useLoad(() => api.get<{ items: WhatsappConversation[] }>("/whatsapp/conversations", { q: dq.trim() }), [dq]), reload = load.reload;
   useFocusEffect(useCallback(() => { reload(); const i = setInterval(reload, 20_000); return () => clearInterval(i); }, [reload]));
   return (
-    <Screen title="WhatsApp chats" refresh={load}>
+    <Screen title="WhatsApp chats" refresh={load} top={<Field value={q} onChangeText={setQ} placeholder="Search customer or number" returnKeyType="search" />}>
       {status.data && !status.data.connected ? <Card title="WhatsApp is not connected yet"><Note>Connect your business number once, on the web app. Chats then show here.</Note><Button label="Connect on the web app" onPress={() => openWeb("settings/whatsapp")} /></Card> : null}
-      <Field value={q} onChangeText={setQ} placeholder="Search customer or number" returnKeyType="search" />
       <Async load={load}>{({ items }) => items.length === 0 ? <Empty title={q ? "No chat matches" : "No chats yet"} hint={q ? undefined : "Customer replies will show up here."} /> : <>{items.map((c, i) => (
         <Row key={c.peer} first={i === 0} href={`/whatsapp/${c.peer}`} title={c.partyName ?? `+${c.peer}`} sub={`${c.lastDirection === "out" ? "You: " : ""}${(c.lastBody || KIND[c.lastKind] || "Message").replace(/\s+/g, " ").slice(0, 70)}`}
           lead={<View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: t.primaryTint, alignItems: "center", justifyContent: "center" }}><Txt weight="700" tone={t.primary}>{initials(c.partyName ?? "#")}</Txt></View>}

@@ -5,7 +5,10 @@ import type { MasterItem, StockVariantHit } from "@dhagabook/shared";
 import { api } from "../../lib/client";
 import { useDebounced, useLoad } from "../../lib/hooks";
 import { friendlyError } from "../../lib/errors";
+import { inr } from "../../lib/format";
 import { parseAmount } from "../../lib/forms";
+import { AddQty } from "../../lib/pick-items";
+import { SheetFrame } from "../../lib/ui-forms";
 import { Select, SearchBar, Toggle } from "../../lib/ui-items";
 import { Async, Button, Card, Field, Note, Screen, Txt, t } from "../../lib/ui";
 
@@ -22,12 +25,11 @@ function Form({ godowns, from: f0, variantId }: { godowns: MasterItem[]; from?: 
   const [from, setFrom] = useState(f0 || godowns[0]?.id || "");
   const [to, setTo] = useState(godowns.find((g) => g.id !== (f0 || godowns[0]?.id))?.id ?? "");
   const [lines, setLines] = useState<Line[]>([]);
-  const [q, setQ] = useState("");
-  const dq = useDebounced(q);
+  const [adding, setAdding] = useState(false);
   const [transit, setTransit] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
-  const hits = useLoad(() => (dq.length > 0 && from ? api.get<StockVariantHit[]>("/stock/variants", { q: dq, godownId: from }) : Promise.resolve([] as StockVariantHit[])), [dq, from]);
+  const setQty = (hit: StockVariantHit, qty: string) => setLines((l) => (qty === "0" ? l.filter((x) => x.hit.variantId !== hit.variantId) : l.some((x) => x.hit.variantId === hit.variantId) ? l.map((x) => (x.hit.variantId === hit.variantId ? { ...x, qty } : x)) : [...l, { hit, qty }]));
   useEffect(() => {
     if (!variantId || !from) return;
     void api.get<StockVariantHit[]>("/stock/variants", { q: "", godownId: from, variantId }).then((r) => { const h = r.find((x) => x.variantId === variantId); if (h) setLines([{ hit: h, qty: "" }]); }).catch(() => undefined);
@@ -54,13 +56,36 @@ function Form({ godowns, from: f0, variantId }: { godowns: MasterItem[]; from?: 
             <Pressable accessibilityLabel="Remove" onPress={() => setLines(lines.filter((x) => x !== l))} style={{ minHeight: 48, minWidth: 44, justifyContent: "center" }}><Txt size={12} weight="700" tone={t.alert}>Remove</Txt></Pressable>
           </View>
         ))}
-        <SearchBar value={q} onChange={setQ} placeholder="Search item or colour to add" />
-        {(hits.data ?? []).slice(0, 6).map((h) => <Pressable key={h.variantId} accessibilityRole="button" onPress={() => { if (!lines.some((l) => l.hit.variantId === h.variantId)) setLines([...lines, { hit: h, qty: "" }]); setQ(""); }} style={{ minHeight: 48, justifyContent: "center", borderTopWidth: 1, borderTopColor: t.line }}><Txt size={14} weight="600">{h.label}</Txt><Txt size={12} tone={t.muted}>{h.qty} {h.unit} in stock</Txt></Pressable>)}
+        {lines.length === 0 ? <Txt size={13} tone={t.muted}>Nothing added yet.</Txt> : null}
+        <Button kind={lines.length ? "ghost" : "primary"} icon="plus" label="Add items" onPress={() => setAdding(true)} disabled={!from} />
       </Card>
       <Toggle label="Goods are on the way" hint="Stock leaves now and is added at the destination when you receive it" value={transit} onChange={setTransit} />
       <Field label="Note (optional)" value={note} onChangeText={setNote} autoCapitalize="sentences" maxLength={300} />
       {error ? <Note bad>{error}</Note> : null}
       <Button label="Transfer" onPress={() => void save()} busy={busy} disabled={!ok} />
+      <StockSheet visible={adding} from={from} place={godowns.find((g) => g.id === from)?.name ?? ""} lines={lines} onSet={(h, n) => setQty(h, String(n))} onClose={() => setAdding(false)} />
     </>
+  );
+}
+
+/** What is in the godown the goods leave from: search stays at the top, tap Add and set the quantity. What is in stock comes first. */
+function StockSheet({ visible, from, place, lines, onSet, onClose }: { visible: boolean; from: string; place: string; lines: Line[]; onSet: (h: StockVariantHit, n: number) => void; onClose: () => void }) {
+  const [q, setQ] = useState(""), dq = useDebounced(q.trim());
+  const hits = useLoad(() => (visible ? api.get<StockVariantHit[]>("/stock/variants", { q: dq, godownId: from }) : Promise.resolve([] as StockVariantHit[])), [visible, dq, from]);
+  const close = () => { setQ(""); onClose(); }, rows = [...(hits.data ?? [])].sort((a, b) => Number(b.qty > 0) - Number(a.qty > 0));
+  return (
+    <SheetFrame visible={visible} title="Add items" onClose={close} top={<SearchBar value={q} onChange={setQ} placeholder="Search item or code" />}
+      footer={<Button label={lines.length ? `Done, ${lines.length} item${lines.length === 1 ? "" : "s"} added` : "Close"} onPress={close} />}>
+      <Async load={hits}>{() => rows.length === 0 ? <Note>No item found.</Note> : <View>{rows.map((h, i) => {
+        const n = parseAmount(lines.find((l) => l.hit.variantId === h.variantId)?.qty ?? "") ?? 0, over = n > h.qty;
+        return (
+          <View key={h.variantId} style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 64, paddingVertical: 8, borderTopWidth: i ? 1 : 0, borderTopColor: t.line }}>
+            <View style={{ flex: 1 }}><Txt size={15} weight="600">{h.label}</Txt><Txt size={12} tone={over ? t.alert : t.muted}>{`${inr(h.qty)} ${h.unit}`.trim()} in {place}{over ? " (more than in stock)" : ""}</Txt></View>
+            <AddQty name={h.label} value={n} onChange={(v) => onSet(h, v)} />
+          </View>
+        );
+      })}</View>}</Async>
+      {rows.length >= 100 ? <Note>Showing the first 100. Search to find the rest.</Note> : null}
+    </SheetFrame>
   );
 }

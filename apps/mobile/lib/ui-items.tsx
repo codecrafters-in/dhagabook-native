@@ -9,8 +9,8 @@ const API_BASE = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000";
 export const imgUrl = (path: string | null | undefined): string | null => (path ? (/^https?:|^data:|^blob:|^file:/.test(path) ? path : `${API_BASE}${path}`) : null);
 
 /** Bottom sheet that scrolls (shared SheetFrame look: title, X, scrolling body; `footer` stays at the bottom). */
-export function BottomSheet({ visible, title, onClose, children, footer, action }: { visible: boolean; title?: string; onClose: () => void; children: ReactNode; footer?: ReactNode; action?: { label: string; onPress: () => void } }) {
-  return <SheetFrame visible={visible} title={title ?? ""} onClose={onClose} footer={footer} action={action}>{children}</SheetFrame>;
+export function BottomSheet({ visible, title, onClose, children, top, footer, action }: { visible: boolean; title?: string; onClose: () => void; children: ReactNode; /** A search box that stays in place. */ top?: ReactNode; footer?: ReactNode; action?: { label: string; onPress: () => void } }) {
+  return <SheetFrame visible={visible} title={title ?? ""} onClose={onClose} top={top} footer={footer} action={action}>{children}</SheetFrame>;
 }
 
 export interface Choice { value: string; label: string; sub?: string }

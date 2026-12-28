@@ -5,7 +5,7 @@ import { api } from "./client";
 import { whenText } from "./format";
 import { Intro, Told, useMayEdit, usePref } from "./settings-ui";
 import { useDebounced, useLoad } from "./hooks";
-import { Async, Badge, Card, Empty, Field, Row } from "./ui";
+import { Async, Badge, Card, Empty, Field, Row, Screen } from "./ui";
 import { DateField, Select } from "./ui-forms";
 import { Toggle } from "./ui-items";
 
@@ -32,8 +32,9 @@ export function RolesSection() {
 /** "sales/docs/1b2c…/cancel" in words: "sales docs cancel". */
 const place = (e: string): string => e.split("/").filter((x) => x && !/^[0-9a-f-]{20,}$|^\d{8,}$/i.test(x)).join(" ").replace(/[-_]/g, " ") || e;
 interface LogRow { id: string; action: string; entity: string; detail: string; at: string; who: string | null }
-export function ActivitySection() {
+/** A page of its own, as its search stays in place. */
+export function ActivitySection({ title }: { title: string }) {
   const [q, setQ] = useState(""), dq = useDebounced(q), [from, setFrom] = useState(""), [n, setN] = useState(60);
   const load = useLoad(() => api.get<LogRow[]>("/audit", { limit: 300, q: dq.trim() || undefined, from: from || undefined }), [dq, from]);
-  return <><Intro>Who changed what, and when. Newest first.</Intro><Field value={q} onChangeText={setQ} placeholder="Search bill, payment, product" returnKeyType="search" /><DateField label="Since (optional)" value={from} onChange={setFrom} optional quick={[0, -7]} /><Async load={load}>{(rows) => rows.length === 0 ? <Empty title="Nothing found" /> : <>{rows.slice(0, n).map((r, i) => <Row key={r.id} first={i === 0} title={`${r.action}: ${place(r.entity)}`} sub={[r.detail && !/^(GET|POST|PUT|PATCH|DELETE) /.test(r.detail) ? r.detail : "", r.who].filter(Boolean).join("\n")} rightSub={whenText(r.at)} />)}{rows.length > n ? <Row title="Show more" onPress={() => setN(n + 100)} /> : null}</>}</Async></>;
+  return <Screen title={title} back="/settings" top={<Field value={q} onChangeText={setQ} placeholder="Search bill, payment, product" returnKeyType="search" />}><Intro>Who changed what, and when. Newest first.</Intro><DateField label="Since (optional)" value={from} onChange={setFrom} optional quick={[0, -7]} /><Async load={load}>{(rows) => rows.length === 0 ? <Empty title="Nothing found" /> : <>{rows.slice(0, n).map((r, i) => <Row key={r.id} first={i === 0} title={`${r.action}: ${place(r.entity)}`} sub={[r.detail && !/^(GET|POST|PUT|PATCH|DELETE) /.test(r.detail) ? r.detail : "", r.who].filter(Boolean).join("\n")} rightSub={whenText(r.at)} />)}{rows.length > n ? <Row title="Show more" onPress={() => setN(n + 100)} /> : null}</>}</Async></Screen>;
 }

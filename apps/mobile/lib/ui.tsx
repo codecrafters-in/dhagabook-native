@@ -54,9 +54,9 @@ const TAB_ID: Record<Tab, TabId> = { Home: "home", Sell: "sell", Stock: "stock",
 
 export interface SelectState { count: number; total: number; onClose: () => void; onAll: () => void }
 
-export function Screen({ children, tab, bar = true, fab, scroll = true, title, back, right, bottom, refresh, select }: {
+export function Screen({ children, tab, bar = true, fab, scroll = true, title, back, right, top, bottom, refresh, select }: {
   children: ReactNode; tab?: Tab; fab?: { label: string; href: string }; scroll?: boolean;
-  title?: string; back?: string; right?: ReactNode; bottom?: ReactNode;
+  title?: string; back?: string; right?: ReactNode; bottom?: ReactNode; /** Stays in place under the title while the rest scrolls: the search box and its chips. */ top?: ReactNode;
   /** The bottom bar shows on every screen on its own; pass `bar={false}` to hide it (full-screen pickers). `tab` forces which tab is lit. */ bar?: boolean;
   /** Pull down to reload this data. */ refresh?: Loaded<unknown>;
   /** Set while rows are being selected: replaces the header and hides the tab bar and the add button. */ select?: SelectState;
@@ -67,8 +67,9 @@ export function Screen({ children, tab, bar = true, fab, scroll = true, title, b
   return (
     <SafeAreaView style={s.screen} edges={["top", "bottom"]}>
       {picking ? <SelectHeader {...select} /> : title ? <Header title={title} back={back} right={right} /> : null}
+      {top && !picking ? <View style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 10, gap: 10 }}>{top}</View> : null}
       {scroll ? (
-        <ScrollView ref={body} keyboardShouldPersistTaps="handled"
+        <ScrollView ref={body} keyboardDismissMode={top ? "on-drag" : "none"} keyboardShouldPersistTaps="handled"
           refreshControl={refresh ? <RefreshControl refreshing={refresh.loading && refresh.data !== null} onRefresh={refresh.reload} tintColor={t.primary} /> : undefined}><View ref={inner} collapsable={false} style={[s.body, fab && !picking ? { paddingBottom: 96 } : null]}><ScrollToView.Provider value={toView}>{children}</ScrollToView.Provider></View></ScrollView>
       ) : <View style={[s.body, { flex: 1 }]}>{children}</View>}
       {fab && !picking ? <Pressable accessibilityRole="button" style={s.fab} onPress={() => go(fab.href)}><Text style={{ color: t.primaryOnColor, fontWeight: "700", fontSize: 15 }}>+ {fab.label}</Text></Pressable> : null}

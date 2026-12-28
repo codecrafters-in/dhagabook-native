@@ -61,15 +61,17 @@ export default function StockCount() {
   const needle = q.trim().toLowerCase();
   const shown = lines.filter((l) => !needle || `${label(l)} ${l.sku} ${l.rolls.join(" ")}`.toLowerCase().includes(needle));
   return (
-    <Screen title={`Count ${cnt.number}`} back="/stock-count" refresh={undefined}
+    <Screen title={`Count ${cnt.number}`} back="/stock-count"
+      top={<>
+        <SearchBar value={q} onChange={setQ} placeholder="Type or scan a roll number or item, then press Enter" />
+        {isOpen && needle ? <Button kind="ghost" label={`Count "${q.trim()}" by code`} onPress={() => void scan(q.trim())} /> : null}
+      </>}
       bottom={isOpen ? <View style={{ flexDirection: "row", gap: 10, padding: 12, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>
         <View style={{ flex: 1 }}><Button kind="ghost" label="Discard" onPress={() => setDiscard(true)} /></View>
         <View style={{ flex: 2 }}><Button label={`Review ${diffs.length} difference${diffs.length === 1 ? "" : "s"}`} onPress={() => setApply(true)} disabled={done.length === 0} /></View>
       </View> : undefined}>
       <Txt size={13} tone={t.muted}>{cnt.godown} · counted {done.length} of {lines.length} · {diffs.length} differ{!isOpen ? ` · ${cnt.status === "posted" ? "applied" : "discarded"}` : ""}</Txt>
       {isOpen ? <Chips value="" onChange={(v) => { if (v === "refresh") void api.post<CountDetail>(`/stock/counts/${cnt.id}/refresh`, {}).then((d) => { setCnt(d); ok("Items that gained stock since the count started were added."); }, fail); }} items={[{ value: "refresh", label: "Add new stock" }]} /> : null}
-      <SearchBar value={q} onChange={setQ} placeholder="Type or scan a roll number or item, then press Enter" />
-      {isOpen && needle ? <Button kind="ghost" label={`Count "${q.trim()}" by code`} onPress={() => void scan(q.trim())} /> : null}
       {msg ? <Note bad={bad}>{msg}</Note> : null}
       {shown.length === 0 ? <Empty title={lines.length ? "Nothing matches" : "No stock in this godown to count"} /> : shown.map((l) => {
         const d = l.counted === null ? null : roundQty(l.counted - l.system);
