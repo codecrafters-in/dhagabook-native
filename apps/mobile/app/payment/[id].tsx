@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useLocalSearchParams } from "expo-router";
 import type { PaymentInfo } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";
-import { PartyLink } from "../../lib/doc-links";
+import { DocHead } from "../../lib/doc-head";
 import { api } from "../../lib/client";
 import { useLoad } from "../../lib/hooks";
 import { friendlyError } from "../../lib/errors";
@@ -11,7 +11,7 @@ import { rupees, shortDate } from "../../lib/format";
 import { Files } from "../../lib/party-parts";
 import { ConfirmSheet } from "../../lib/sheets";
 import { KV } from "../../lib/ui-items";
-import { Actions, Async, Badge, Button, Card, Chips, Field, Note, Row, Screen, Txt, t } from "../../lib/ui";
+import { Actions, Async, Button, Card, Chips, Field, Note, Row, Screen, Txt, t } from "../../lib/ui";
 import { DateField } from "../../lib/ui-forms";
 
 type Mode = "cash" | "upi" | "bank" | "cheque" | "card";
@@ -33,15 +33,13 @@ export default function PaymentView() {
         const received = p.kind === "receipt";
         return editing ? <Edit p={p} onDone={() => { setEditing(false); load.reload(); }} /> : (
           <>
-            <Card>
-              <PartyLink id={p.partyId} name={p.partyName} /><Txt size={13} tone={t.muted}>{shortDate(p.date, true)}</Txt>
-              <Txt size={28} weight="700">{rupees(p.amount)}</Txt>
-              <Txt size={13} tone={t.muted}>{received ? "Received" : "Paid"} by {p.mode}{p.number ? ` · ${p.number}` : ""}{p.reference ? ` · ref ${p.reference}` : ""}</Txt>
-              {p.status === "cancelled" ? <Badge label={p.chequeStatus === "bounced" ? "Cheque bounced" : "Cancelled"} tone="bad" /> : p.chequeStatus ? <Badge label={p.chequeStatus === "cleared" ? "Cheque cleared" : "Cheque to clear"} tone={p.chequeStatus === "cleared" ? "good" : "warn"} /> : null}
+            <DocHead partyId={p.partyId} party={p.partyName} number={p.number} date={shortDate(p.date, true)} total={rupees(p.amount)}
+              chip={p.status === "cancelled" ? { label: p.chequeStatus === "bounced" ? "Cheque bounced" : "Cancelled", tone: "bad" } : p.chequeStatus ? { label: p.chequeStatus === "cleared" ? "Cheque cleared" : "Cheque to clear", tone: p.chequeStatus === "cleared" ? "good" : "warn" } : { label: received ? "Received" : "Paid", tone: "good" }}>
+              <Txt size={13} tone={t.muted}>{received ? "Received" : "Paid"} by {p.mode}{p.reference ? ` · ref ${p.reference}` : ""}</Txt>
               {p.deduction > 0 ? <Txt size={13} tone={t.muted}>{`${rupees(p.deduction)} ${p.deductionKind || "deduction"} taken off`}</Txt> : null}
               {p.note ? <Txt size={13} tone={t.muted}>{p.note}</Txt> : null}
               {p.cancelReason && p.cancelReason !== "Cancelled" ? <Txt size={13} tone={t.alert}>Cancelled: {p.cancelReason}</Txt> : null}
-            </Card>
+            </DocHead>
             {p.allocations.length || p.advanceLeft > 0 ? <Card title="Where it went">
               {p.allocations.map((x, i) => x.target === "invoice" ? <Row key={x.id} first={i === 0} title={x.ref} sub={received ? "Bill" : "Purchase bill"} next right={rupees(x.amount)} href={`${received ? "/invoice" : "/purchase"}/${x.id}`} /> : <KV key={x.id} k={x.ref || "Opening balance"} v={rupees(x.amount)} />)}
               {p.advanceLeft > 0 ? <KV k="Kept as advance" v={rupees(p.advanceLeft)} /> : null}

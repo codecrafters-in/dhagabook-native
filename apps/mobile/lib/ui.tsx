@@ -41,6 +41,10 @@ export const InCard = createContext(false);
 /** Scrolls the screen so that this view is at the top. */
 export const ScrollToView = createContext<(v: ComponentRef<typeof View> | null) => void>(() => undefined);
 export const useBareRow = () => (useContext(InCard) ? null : s.rowCard);
+/** In a card a row is slimmer: the card itself already gives it room. */
+const CARD_ROW = { minHeight: 48, paddingTop: 10, paddingBottom: 6 }, CARD_ROW_FIRST = { minHeight: 48, paddingTop: 2, paddingBottom: 6, borderTopWidth: 0 };
+/** Two or three buttons side by side: smaller words, so none breaks in the middle. */
+const Tight = createContext(false);
 
 export const go = (href: string) => router.push(href as Href);
 export const goBack = (fallback: string) => (router.canGoBack() ? router.back() : router.replace(fallback as Href));
@@ -137,7 +141,7 @@ export function Row({ title, sub, right, rightSub, href, onPress, lead, first, n
   const press = onPress ?? (href ? () => go(href) : undefined);
   return (
     <Pressable disabled={!press} onPress={press} onLongPress={onLongPress} delayLongPress={350} accessibilityState={selecting ? { selected: !!selected } : undefined}
-      style={[s.row, bare ?? (first ? { borderTopWidth: 0 } : null), selected ? { backgroundColor: t.primaryTint } : null]}>
+      style={[s.row, bare ?? (first ? CARD_ROW_FIRST : CARD_ROW), selected ? { backgroundColor: t.primaryTint } : null]}>
       {selecting ? <View style={{ width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: selected ? t.primary : t.muted, backgroundColor: selected ? t.primary : "transparent", alignItems: "center", justifyContent: "center" }}>{selected ? <Ico n="check" size={15} color={t.primaryOnColor} stroke={2.4} /> : null}</View> : null}
       {lead}
       <View style={{ flex: 1, gap: 2 }}>
@@ -174,12 +178,12 @@ export function Chips<V extends string>({ items, value, onChange, inset = 0 }: {
 
 export function Button({ label, onPress, kind = "primary", busy, disabled, icon }: { icon?: IconName; label: string; onPress: () => void; kind?: "primary" | "ghost" | "danger"; busy?: boolean; disabled?: boolean }) {
   const primary = kind === "primary";
-  const danger = kind === "danger";
+  const danger = kind === "danger", tight = useContext(Tight);
   return (
     <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={onPress}
-      style={[s.btn, primary ? { backgroundColor: t.primary } : danger ? { backgroundColor: t.surface, borderWidth: 1, borderColor: t.alert } : { backgroundColor: t.surface, borderWidth: 1, borderColor: t.line }, disabled ? { opacity: 0.5 } : null]}>
+      style={[s.btn, tight ? { paddingHorizontal: 6 } : null, primary ? { backgroundColor: t.primary } : danger ? { backgroundColor: t.surface, borderWidth: 1, borderColor: t.alert } : { backgroundColor: t.surface, borderWidth: 1, borderColor: t.line }, disabled ? { opacity: 0.5 } : null]}>
       {busy ? <ActivityIndicator color={primary ? t.primaryOnColor : t.primary} /> : icon ? <Ico n={icon} size={18} color={primary ? t.primaryOnColor : danger ? t.alert : t.primary} /> : null}
-      <Text style={{ fontSize: 15, fontWeight: "700", color: primary ? t.primaryOnColor : danger ? t.alert : t.primary }}>{label}</Text>
+      <Text style={{ fontSize: tight ? 14 : 15, fontWeight: "700", textAlign: "center", flexShrink: 1, color: primary ? t.primaryOnColor : danger ? t.alert : t.primary }}>{label}</Text>
     </Pressable>
   );
 }
@@ -252,5 +256,5 @@ export const Label = ({ children }: { children: ReactNode }) => <Txt size={13} w
 
 /** A big tap target row of two or three equal buttons (primary actions on a detail screen). */
 export const Actions = ({ children }: { children: ReactNode }) => (
-  <View style={{ flexDirection: "row", gap: 10 }}>{Children.toArray(children).map((c, i) => <View key={i} style={{ flex: 1 }}>{c}</View>)}</View>
+  <Tight.Provider value={Children.count(Children.toArray(children)) > 1}><View style={{ flexDirection: "row", gap: 10 }}>{Children.toArray(children).map((c, i) => <View key={i} style={{ flex: 1 }}>{c}</View>)}</View></Tight.Provider>
 );

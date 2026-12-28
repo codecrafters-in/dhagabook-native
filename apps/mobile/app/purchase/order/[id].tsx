@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Linking, Switch, View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import { fmtQty, whatsappLink, type PartyDetail, type PurchaseOrder, type SalesDoc } from "@dhagabook/shared";
-import { PartyLink } from "../../../lib/doc-links";
+import { DocHead, IconActions } from "../../../lib/doc-head";
 import { api, idemKey } from "../../../lib/client";
 import { friendlyError } from "../../../lib/errors";
 import { useLoad } from "../../../lib/hooks";
@@ -13,7 +13,7 @@ import { dueQty, PO_LABEL, poShownStatus, receiveDefaults } from "../../../lib/p
 import { payHref } from "../../../lib/purchase-bits";
 import { ActionSheet, ConfirmSheet, InfoSheet } from "../../../lib/sheets";
 import { SheetFrame, Select, Stepper } from "../../../lib/ui-forms";
-import { Async, Badge, Button, Card, Field, IconButton, Note, Row, Screen, Txt, go, t } from "../../../lib/ui";
+import { Async, Button, Card, Field, IconButton, Note, Row, Screen, Txt, go, t } from "../../../lib/ui";
 
 /** One purchase order: status, lines with received and billed, send to vendor, receive goods, bill, pay, edit, cancel. */
 export default function PurchaseOrderView() {
@@ -52,7 +52,7 @@ export default function PurchaseOrderView() {
   const d0 = load.data?.po;
   const paper = usePaper("po", "purchase", d0 && d0.status !== "draft" ? d0 : null, load.reload);
   return (
-    <Screen title={d0?.number || "Purchase order"} back="/purchase/orders" refresh={load}
+    <Screen title="Purchase order" back="/purchase/orders" refresh={load}
       right={d0 ? <IconButton glyph="more" label="More actions" onPress={() => setMenu(true)} /> : undefined}>
       <ActionSheet visible={menu} onClose={() => setMenu(false)} title={d0?.number} actions={[
         ...(d0 && (d0.status === "draft" || d0.status === "sent") ? [{ label: "Edit order", onPress: () => go(`/purchase/order-new?edit=${id}`) }] : []),
@@ -79,21 +79,21 @@ export default function PurchaseOrderView() {
         const msg = `Hello ${po.partyName}, please find purchase order ${po.number} dated ${shortDate(po.date, true)} for ${rupees(po.total)}${po.expectedDate ? `, needed by ${shortDate(po.expectedDate, true)}` : ""}. Thank you.`;
         return (
           <>
-            <Card>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <View style={{ flex: 1 }}><PartyLink id={po.partyId} name={po.partyName} /><Txt size={13} tone={t.muted}>{shortDate(po.date, true)}{po.expectedDate ? ` · expected ${shortDate(po.expectedDate, true)}` : ""}</Txt></View>
-                <Badge label={PO_LABEL[shown] ?? shown} tone={shown === "received" ? "good" : shown === "cancelled" || shown === "draft" ? "muted" : "warn"} />
-              </View>
-              <Txt size={22} weight="700">{rupees(po.total)}</Txt>
+            <DocHead partyId={po.partyId} party={po.partyName} number={po.number} date={shortDate(po.date, true)} total={rupees(po.total)} chip={{ label: PO_LABEL[shown] ?? shown, tone: shown === "received" ? "good" : shown === "cancelled" || shown === "draft" ? "muted" : "warn" }}>
+              {po.expectedDate ? <Txt size={13} tone={t.muted}>Expected by {shortDate(po.expectedDate, true)}</Txt> : null}
               <Note>Goods: {inr(po.receivedQty)} of {inr(po.qty)} received · Bills: {bills.length ? `${bills.length}, ${rupees(billTotal)}${owed > 0 ? `, ${rupees(owed)} to pay` : ", paid"}` : "not billed yet"}</Note>
               {po.status === "cancelled" ? <Note bad>Cancelled{po.cancelReason ? `: ${po.cancelReason}` : ""}</Note> : null}
-            </Card>
+            </DocHead>
             {po.source ? <Card title="Made for"><Row first title={`${po.source.kind === "sales_order" ? "Sales order" : po.source.kind === "production" ? "Production" : "Job work"} ${po.source.number}`} href={`${po.source.kind === "sales_order" ? "/invoice" : po.source.kind === "production" ? "/production" : "/jobwork"}/${po.source.id}`} /></Card> : null}
             {error ? <Note bad>{error}</Note> : null}
             {po.status === "draft" ? <Button label="Place order" busy={busy === "place"} onPress={() => void run("place", () => api.put(`/purchase/orders/${po.id}`, { partyId: po.partyId, date: po.date, expectedDate: po.expectedDate, godownId: po.godownId, note: po.note, status: "sent", lines: po.lines.map((l) => ({ variantId: l.variantId, qty: l.qty, rate: l.rate, taxPct: l.taxPct })) }))} /> : null}
             {open && due ? <Button label="Receive goods" onPress={() => { setRecv(receiveDefaults(po.lines)); setMakeBill(false); }} /> : null}
             {(open || po.status === "received") && !due && unbilled ? <Button label="Bill the goods received" busy={busy === "bill"} disabled={!gid} onPress={() => void run("bill", () => api.post(`/purchase/orders/${po.id}/bill`, { godownId: gid, vendorBillNo: "", lines: [] }, key.current))} /> : null}
-            {po.status !== "cancelled" ? <Button kind="ghost" label="Send to supplier on WhatsApp" onPress={() => void Linking.openURL(whatsappLink(vendor?.phone ?? "", msg))} /> : null}
+            {po.status !== "cancelled" ? <IconActions items={[
+              { icon: "chat", label: "WhatsApp", onPress: () => void Linking.openURL(whatsappLink(vendor?.phone ?? "", msg)) },
+              { icon: "print", label: "Print", onPress: () => void Linking.openURL(`${process.env.EXPO_PUBLIC_WEB_URL ?? "https://dhagabook-web.vercel.app"}/app/purchase-orders/${id}/print?auto=1`) },
+              (po.status === "draft" || po.status === "sent") && { icon: "edit", label: "Edit", onPress: () => go(`/purchase/order-new?edit=${id}`) },
+            ]} /> : null}
             <Card title={`Items (${po.lines.length})`}>
               {po.lines.map((l, i) => (
                 <Row key={l.id} first={i === 0} title={l.label} sub={`${inr(l.qty)}${l.unit ? ` ${l.unit}` : ""} x ${rupees(l.rate)} · GST ${l.taxPct}% · received ${fmtQty(l.receivedQty)} · billed ${fmtQty(l.billedQty)}`} right={rupees(l.taxable + l.tax)} />
@@ -135,7 +135,7 @@ export default function PurchaseOrderView() {
 }
 
 const Line = ({ l, v, big }: { l: string; v: string; big?: boolean }) => (
-  <View style={{ flexDirection: "row", justifyContent: "space-between", minHeight: 28, alignItems: "center" }}>
-    <Txt size={big ? 16 : 14} weight={big ? "700" : "400"} tone={big ? t.ink : t.muted}>{l}</Txt><Txt size={big ? 20 : 14} weight="700">{v}</Txt>
+  <View style={{ flexDirection: "row", justifyContent: "space-between", minHeight: 22, alignItems: "center" }}>
+    <Txt size={big ? 15 : 14} weight={big ? "700" : "400"} tone={big ? t.ink : t.muted}>{l}</Txt><Txt size={big ? 17 : 14} weight="700">{v}</Txt>
   </View>
 );
