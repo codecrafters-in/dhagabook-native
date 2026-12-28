@@ -10,6 +10,7 @@ import { BankDetailsSheet, TransferSheet } from "../../lib/cf-cash";
 import { accountName, passbook } from "../../lib/cf-logic";
 import { friendlyError } from "../../lib/errors";
 import { rupees, shortDate } from "../../lib/format";
+import { Paged } from "../../lib/list";
 import { ActionSheet, ConfirmSheet } from "../../lib/sheets";
 import { SheetFrame } from "../../lib/ui-forms";
 import { Async, Badge, Button, Card, Empty, Field, IconButton, Note, Row, Screen, Txt, t } from "../../lib/ui";
@@ -43,11 +44,11 @@ export default function Passbook() {
             {account.note ? <Txt size={12} tone={t.muted}>{account.note}</Txt> : null}
           </View>
           <Button label="Transfer from this account" onPress={() => setTr(true)} disabled={balances.length < 2} kind="ghost" />
-          <Card title="Passbook">
-            {lines.length === 0 ? <Empty title="No entries yet" hint="Transfers and imported bank lines show here." /> : lines.map((l, i) => (
+          <Paged all={lines} by={[id]}>{(page) => <Card title="Passbook">
+            {lines.length === 0 ? <Empty title="No entries yet" hint="Transfers and imported bank lines show here." /> : page.map((l, i) => (
               <Row key={l.key} first={i === 0} title={l.text || "Entry"} sub={`${shortDate(l.date, true)}`} right={<><Txt size={14} weight="700" tone={l.amount < 0 ? t.alert : t.receive.text}>{l.amount < 0 ? "-" : "+"}{rupees(Math.abs(l.amount))}</Txt><Badge label={l.tag} tone={l.tag === "To match" ? "warn" : "muted"} /></>} />
             ))}
-          </Card>
+          </Card>}</Paged>
           <Note>Payments and expenses paid from this account are in Payments. Import and match bank statements on the web app.</Note>
           <TransferSheet visible={tr} accounts={balances} onClose={() => setTr(false)} onDone={load.reload} />
           <BankDetailsSheet visible={bank} account={info} onClose={() => setBank(false)} onDone={load.reload} />

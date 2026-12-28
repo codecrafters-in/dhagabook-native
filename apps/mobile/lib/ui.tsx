@@ -1,4 +1,4 @@
-import { Children, createContext, useContext, useState, type ReactNode } from "react";
+import { Children, createContext, useCallback, useContext, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, usePathname, type Href } from "expo-router";
@@ -38,6 +38,8 @@ const s = StyleSheet.create({
 
 /** True for anything drawn inside a Card. */
 export const InCard = createContext(false);
+/** Scrolls the screen so that this view is at the top. */
+export const ScrollToView = createContext<(v: ComponentRef<typeof View> | null) => void>(() => undefined);
 export const useBareRow = () => (useContext(InCard) ? null : s.rowCard);
 
 export const go = (href: string) => router.push(href as Href);
@@ -60,12 +62,14 @@ export function Screen({ children, tab, bar = true, fab, scroll = true, title, b
   /** Set while rows are being selected: replaces the header and hides the tab bar and the add button. */ select?: SelectState;
 }) {
   const picking = !!select && select.count > 0;
+  const body = useRef<ComponentRef<typeof ScrollView>>(null), inner = useRef<ComponentRef<typeof View>>(null);
+  const toView = useCallback((v: ComponentRef<typeof View> | null) => { if (v && inner.current) v.measureLayout(inner.current, (_x, y) => body.current?.scrollTo({ y: Math.max(0, y - 12), animated: false })); }, []);
   return (
     <SafeAreaView style={s.screen} edges={["top", "bottom"]}>
       {picking ? <SelectHeader {...select} /> : title ? <Header title={title} back={back} right={right} /> : null}
       {scroll ? (
-        <ScrollView contentContainerStyle={[s.body, fab && !picking ? { paddingBottom: 96 } : null]} keyboardShouldPersistTaps="handled"
-          refreshControl={refresh ? <RefreshControl refreshing={refresh.loading && refresh.data !== null} onRefresh={refresh.reload} tintColor={t.primary} /> : undefined}>{children}</ScrollView>
+        <ScrollView ref={body} keyboardShouldPersistTaps="handled"
+          refreshControl={refresh ? <RefreshControl refreshing={refresh.loading && refresh.data !== null} onRefresh={refresh.reload} tintColor={t.primary} /> : undefined}><View ref={inner} collapsable={false} style={[s.body, fab && !picking ? { paddingBottom: 96 } : null]}><ScrollToView.Provider value={toView}>{children}</ScrollToView.Provider></View></ScrollView>
       ) : <View style={[s.body, { flex: 1 }]}>{children}</View>}
       {fab && !picking ? <Pressable accessibilityRole="button" style={s.fab} onPress={() => go(fab.href)}><Text style={{ color: t.primaryOnColor, fontWeight: "700", fontSize: 15 }}>+ {fab.label}</Text></Pressable> : null}
       {bottom}

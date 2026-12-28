@@ -1,11 +1,11 @@
 import { ArchiveRows } from "./archive-list";
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { Pressable, RefreshControl, ScrollView, View } from "react-native";
-import type { Loaded, Pages } from "./hooks";
+import { useSlice, type Loaded, type Pages } from "./hooks";
 import { Ico, type IconName } from "./icons";
-import { pageSlots } from "./pages";
+import { PAGE, pageSlots } from "./pages";
 import { BottomSheet, ChoiceSheet, SearchBar } from "./ui-items";
-import { ActionBar, Async, Button, Chips, Empty, IconButton, Screen, Txt, go, t, type SelectState, type Tab } from "./ui";
+import { ActionBar, Async, Button, Chips, Empty, IconButton, Screen, ScrollToView, Txt, go, t, type SelectState, type Tab } from "./ui";
 
 /** Page numbers at the end of a list. Nothing at all when everything fits on one page. */
 export function Pager({ pages: p }: { pages: Pages }) {
@@ -34,6 +34,17 @@ export function Pager({ pages: p }: { pages: Pages }) {
         {arrow("Next", p.page + 1, "next")}
       </View>
       <Txt size={12} tone={t.muted}>{`${from} to ${Math.min(p.found, from + p.size - 1)} of ${p.found}`}</Txt>
+    </View>
+  );
+}
+
+/** Pages of rows that are already loaded, on a screen that scrolls as a whole. Another page starts at its first row; a change in `by` (search, filter) starts at page 1. */
+export function Paged<T>({ all, by, size = PAGE, children }: { all: T[]; by: unknown[]; size?: number; children: (rows: T[]) => ReactNode }) {
+  const { rows, pages } = useSlice(all, by, size), top = useRef<ComponentRef<typeof View>>(null), toView = useContext(ScrollToView);
+  return (
+    <View ref={top} collapsable={false} style={{ gap: 12 }}>
+      {children(rows)}
+      <Pager pages={{ ...pages, go: (n) => { pages.go(n); toView(top.current); } }} />
     </View>
   );
 }
