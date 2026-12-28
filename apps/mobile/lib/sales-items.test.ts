@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SalesItem } from "@dhagabook/shared";
-import { groupItems } from "./sales-items";
+import { byColour, groupItems } from "./sales-items";
 
 const it_ = (variantId: string, name: string, designNo: string, colour: string, rate: number) => ({ variantId, name, designNo, colour, size: "", rate }) as SalesItem;
 
@@ -11,5 +11,11 @@ describe("groupItems", () => {
     expect(g[0]).toMatchObject({ name: "Poplin", minRate: 100, maxRate: 120 });
     expect(g[0]?.items.map((i) => i.variantId)).toEqual(["1", "2"]);
     expect(g[1]?.items).toHaveLength(1);
+  });
+});
+
+describe("byColour", () => {
+  it("puts the sizes under their colour, in order", () => {
+    expect(byColour([{ colour: "Red", n: 1 }, { colour: "Blue", n: 2 }, { colour: "Red", n: 3 }])).toEqual([{ colour: "Red", items: [{ colour: "Red", n: 1 }, { colour: "Red", n: 3 }] }, { colour: "Blue", items: [{ colour: "Blue", n: 2 }] }]);
   });
 });

@@ -15,3 +15,10 @@ export function groupItems(items: SalesItem[]): ItemGroup[] {
   }
   return [...by.values()];
 }
+
+/** The variants of one product under their colours, in the order they come. */
+export function byColour<T extends { colour: string }>(items: T[]): { colour: string; items: T[] }[] {
+  const by = new Map<string, T[]>();
+  for (const i of items) by.set(i.colour, [...(by.get(i.colour) ?? []), i]);
+  return [...by].map(([colour, list]) => ({ colour, items: list }));
+}

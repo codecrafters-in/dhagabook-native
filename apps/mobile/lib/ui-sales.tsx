@@ -73,11 +73,13 @@ export function Qty({ value, onChange, step = 1, compact }: { value: number; onC
   const [text, setText] = useState<string | null>(null);
   const size = compact ? 40 : 44;
   const btn = { width: size, height: size, alignItems: "center", justifyContent: "center", borderRadius: 12, borderWidth: 1, borderColor: t.line, backgroundColor: t.surface } as const;
+  // A quantity counts while it is typed, so closing the sheet straight away does not lose it; 0 waits, as it takes the line off.
+  const typed = (x: string) => { setText(x); const n = Number(x.replace(/,/g, "")); if (n > 0 && Number.isFinite(n)) onChange(n); };
   const commit = () => { if (text !== null) { const n = Number(text.replace(/,/g, "")); if (Number.isFinite(n) && n >= 0) onChange(n); setText(null); } };
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
       <Pressable accessibilityLabel="Less" accessibilityRole="button" onPress={() => onChange(Math.max(0, Math.round((value - step) * 1000) / 1000))} style={btn}><View style={{ width: 14, height: 2, borderRadius: 1, backgroundColor: t.ink }} /></Pressable>
-      <TextInput accessibilityLabel="Quantity" value={text ?? String(value)} onChangeText={setText} onBlur={commit} onSubmitEditing={commit} onFocus={() => setText(String(value))} keyboardType="decimal-pad" selectTextOnFocus
+      <TextInput accessibilityLabel="Quantity" value={text ?? String(value)} onChangeText={typed} onBlur={commit} onSubmitEditing={commit} onFocus={() => setText(String(value))} keyboardType="decimal-pad" selectTextOnFocus
         style={{ width: compact ? 52 : 60, height: size, textAlign: "center", fontSize: 15, fontWeight: "700", color: t.ink, borderRadius: 12, borderWidth: 1, borderColor: t.line, backgroundColor: t.surface, padding: 0 }} />
       <Pressable accessibilityLabel="More" accessibilityRole="button" onPress={() => onChange(Math.round((value + step) * 1000) / 1000)} style={btn}><Ico n="plus" size={18} color={t.ink} /></Pressable>
     </View>
