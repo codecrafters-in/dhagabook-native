@@ -27,7 +27,7 @@ export class HrController {
   @TenantResource() @Can("hr", "view") @Get("employees") employees(@Query("today") t?: string) { return this.s.employees(t && /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : today()); }
   @TenantResource() @Can("hr", "create") @Post("employees") async addEmp(@Req() r: AuthedRequest, @Body() b: unknown) {
     const { login, ...e } = parse(EmployeeCreateSchema, b);
-    if (login && !can(r.auth.role, "team", "create")) throw new ForbiddenException("Only the owner or a manager can give a login");
+    if (login && !can(r.auth.may, "team", "create")) throw new ForbiddenException("Only the owner or a manager can give a login");
     const id = await this.s.createEmployee(r.auth.teamId!, r.auth.userId, e);
     if (login) await this.s.setLogin(r.auth, id, login);
     return { id };

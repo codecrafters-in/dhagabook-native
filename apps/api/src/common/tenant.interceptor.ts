@@ -32,10 +32,10 @@ export class TenantInterceptor implements NestInterceptor {
     const ch = this.reflector.get<"access" | "manager" | undefined>(REQUIRE_CH, ctx.getHandler());
     return from(
       this.db.tenant({ userId: a.userId, teamId: a.teamId, email: a.verified ? a.email : null }, async (info) => {
-        req.auth.role = info.role;
+        req.auth.role = info.role; req.auth.may = info.may;
         req.auth.ch = info.ch; req.auth.chManager = info.chManager;
         if (ch && !(ch === "manager" ? info.chManager : info.ch)) throw new NotFoundException();
-        if (need && !can(info.role, need.module, need.action)) throw new ForbiddenException("You do not have permission to do this");
+        if (need && !can(info.may, need.module, need.action)) throw new ForbiddenException("You do not have permission to do this");
         // A double tap on Save: the same create request (same person, route and body) twice within a few seconds is refused. Requests with an Idempotency-Key already have their own guard.
         if (process.env.NODE_ENV !== "test" && tid !== undefined && req.method === "POST" && !req.headers["idempotency-key"] && DEDUPE_CREATE.test(req.url ?? "")) await onceWithin(this.db, a.userId, `${req.method} ${req.url}`, req.body, 4);
         const out = await lastValueFrom(next.handle());

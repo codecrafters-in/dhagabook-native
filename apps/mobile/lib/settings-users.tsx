@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Share } from "react-native";
-import { ROLES, ROLE_LABEL, type MasterItem, type TeamUser } from "@dhagabook/shared";
+import { roleChoices, roleTitle, type MasterItem, type TeamRole, type TeamUser } from "@dhagabook/shared";
 import { api } from "./client";
 import { friendlyError } from "./errors";
 import { useLoad } from "./hooks";
@@ -11,14 +11,12 @@ import { Select, SheetFrame } from "./ui-forms";
 import { Async, Badge, Button, Card, Field, Note, Row, Txt } from "./ui";
 import { Linking } from "react-native";
 
-const INVITE_ROLES = ["salesperson", "accountant", "staff", "manager"];
-
 /** Users: who can sign in to this team. List, invite, change role, remove. */
 export function UsersSection() {
   const data = useLoad(async () => {
     const me = await api.me();
-    const [users, teams] = await Promise.all([api.get<TeamUser[]>("/users"), api.teams()]);
-    return { users, me, role: teams.find((x) => x.id === me.teamId)?.role ?? "", team: teams.find((x) => x.id === me.teamId)?.name ?? "" };
+    const [users, teams, own] = await Promise.all([api.get<TeamUser[]>("/users"), api.teams(), api.get<TeamRole[]>("/roles").catch(() => [] as TeamRole[])]);
+    return { users, own, me, role: teams.find((x) => x.id === me.teamId)?.role ?? "", team: teams.find((x) => x.id === me.teamId)?.name ?? "" };
   });
   const [sel, setSel] = useState<TeamUser | null>(null);
   const [adding, setAdding] = useState(false);
@@ -27,7 +25,7 @@ export function UsersSection() {
   const [err, setErr] = useState("");
   async function act(fn: () => Promise<unknown>) { setErr(""); try { await fn(); data.reload(); } catch (x) { setErr(friendlyError(x)); } }
   return (
-    <Async load={data}>{({ users, me, role, team }) => {
+    <Async load={data}>{({ users, own, me, role, team }) => {
       const owner = role === "owner";
       const manage = owner || role === "manager";
       return (
@@ -37,7 +35,7 @@ export function UsersSection() {
           {err ? <Note bad>{err}</Note> : null}
           <Card>{users.map((u, i) => (
             <Row key={`${u.kind}${u.id}${i}`} first={i === 0} title={`${u.name}${u.id === me.userId ? " (you)" : ""}`} sub={`${u.email}${u.phone ? ` · ${u.phone}` : ""}${u.godown ? ` · ${u.godown}` : ""}`}
-              right={<><Txt size={13} weight="600">{ROLE_LABEL[u.role as keyof typeof ROLE_LABEL] ?? u.role}</Txt><Badge label={u.status} tone={u.status === "Active" ? "good" : "warn"} /></>} onPress={() => setSel(u)} />
+              right={<><Txt size={13} weight="600">{roleTitle(u.role, u.roleName)}</Txt><Badge label={u.status} tone={u.status === "Active" ? "good" : "warn"} /></>} onPress={() => setSel(u)} />
           ))}</Card>
           <Card><Row first title="Roles and access" sub="What each role can do" href="/settings?section=roles" /></Card>
           <SheetFrame visible={!!sel} title={sel?.name ?? ""} onClose={() => setSel(null)}>
@@ -45,8 +43,8 @@ export function UsersSection() {
               <>
                 <Note>{sel.email} · {sel.status}</Note>
                 {owner && sel.kind === "member" && sel.role !== "owner" && sel.id !== me.userId ? (
-                  <Select label="Role" value={sel.role} onChange={(r) => { const u = sel; setSel(null); if (r) void act(() => api.patch(`/members/${u.id}`, { role: r })); }} options={ROLES.filter((x) => x !== "owner").map((x) => ({ value: x, label: ROLE_LABEL[x] }))} />
-                ) : <Note>Role: {ROLE_LABEL[sel.role as keyof typeof ROLE_LABEL] ?? sel.role}</Note>}
+                  <Select label="Role" value={sel.role} onChange={(r) => { const u = sel; setSel(null); if (r) void act(() => api.patch(`/members/${u.id}`, { role: r })); }} options={roleChoices(own).map((c) => ({ value: c.value, label: c.label, sub: c.info }))} />
+                ) : <Note>Role: {roleTitle(sel.role, sel.roleName)}</Note>}
                 {manage && sel.kind === "invite" ? <Button kind="ghost" label="Cancel invite" onPress={() => { const u = sel; setSel(null); void act(() => api.del(`/invites/${u.id}`)); }} /> : null}
                 {manage && sel.kind === "member" && sel.role !== "owner" && sel.id !== me.userId ? <Button kind="danger" label="Remove from team" onPress={() => { setGone(sel); setSel(null); }} /> : null}
                 {sel.id === me.userId && !owner ? <Button kind="danger" label="Leave team" onPress={() => { setSel(null); void act(() => api.post("/leave")); }} /> : null}
@@ -54,7 +52,7 @@ export function UsersSection() {
             ) : null}
           </SheetFrame>
           <ConfirmSheet visible={!!gone} title={`Remove ${gone?.name ?? ""}?`} message={`${gone?.name ?? "They"} will no longer be able to sign in to ${team}. Their past work stays in the books.`} confirmLabel="Remove" onConfirm={async () => { if (gone) await api.del(`/members/${gone.id}`); data.reload(); }} onClose={() => setGone(null)} />
-          <InviteSheet team={team} visible={adding} onClose={() => setAdding(false)} onDone={(s) => { setAdding(false); setSent(s); data.reload(); }} />
+          <InviteSheet team={team} own={own} visible={adding} onClose={() => setAdding(false)} onDone={(s) => { setAdding(false); setSent(s); data.reload(); }} />
           <SheetFrame visible={!!sent} title="Invite ready" onClose={() => setSent(null)}>
             {sent ? (
               <>
@@ -72,7 +70,7 @@ export function UsersSection() {
   );
 }
 
-function InviteSheet({ team, visible, onClose, onDone }: { team: string; visible: boolean; onClose: () => void; onDone: (s: { name: string; phone: string; email: string; link: string; mailed: boolean }) => void }) {
+function InviteSheet({ team, own, visible, onClose, onDone }: { team: string; own: TeamRole[]; visible: boolean; onClose: () => void; onDone: (s: { name: string; phone: string; email: string; link: string; mailed: boolean }) => void }) {
   const gd = useLoad(() => (visible ? api.get<MasterItem[]>("/masters/godowns") : Promise.resolve([] as MasterItem[])), [visible]);
   const [f, setF] = useState({ name: "", email: "", phone: "", role: "salesperson", godownId: "" });
   const [err, setErr] = useState("");
@@ -87,7 +85,7 @@ function InviteSheet({ team, visible, onClose, onDone }: { team: string; visible
       <Field label="Name" value={f.name} onChangeText={(name) => setF({ ...f, name })} placeholder="Meena Joshi" autoCapitalize="words" />
       <Field label="Mobile number" value={f.phone} onChangeText={(phone) => setF({ ...f, phone })} keyboardType="phone-pad" placeholder="+91 98XXX XXXXX" />
       <Field label="Email" value={f.email} onChangeText={(email) => setF({ ...f, email })} keyboardType="email-address" placeholder="meena@example.com" />
-      <Select label="Role" value={f.role} onChange={(role) => setF({ ...f, role: role || "salesperson" })} options={INVITE_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r as keyof typeof ROLE_LABEL] }))} />
+      <Select label="Role" value={f.role} onChange={(role) => setF({ ...f, role: role || "salesperson" })} options={roleChoices(own).filter((c) => c.value !== "employee").map((c) => ({ value: c.value, label: c.label, sub: c.info }))} />
       <Select label="Godown access" value={f.godownId} onChange={(godownId) => setF({ ...f, godownId })} allowEmpty emptyLabel="All" placeholder="All" options={(gd.data ?? []).map((g) => ({ value: g.id, label: g.name }))} />
       <Note>The user gets an email invite to join {team}. No password to remember.</Note>
       {err ? <Note bad>{err}</Note> : null}

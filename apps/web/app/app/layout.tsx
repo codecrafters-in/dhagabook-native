@@ -1,7 +1,7 @@
 "use client";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ROLE_LABEL, type Role, type TeamSummary } from "@dhagabook/shared";
+import { roleTitle, type TeamSummary } from "@dhagabook/shared";
 import { ApiError, auth, teams, tokens } from "../lib/api";
 import { AuthLayout, Button, ErrorText, Field, Skeleton } from "../components/ui";
 import { useSubmit } from "../components/use-form";
@@ -56,7 +56,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       <AuthLayout title={raw.list.length ? "Choose a team" : "Create your team"} subtitle="Everything you add is shared with your team and hidden from everyone else.">
         {raw.list.map((t) => (
           <button key={t.id} className="btn ghost block" style={{ justifyContent: "space-between", marginBottom: 8 }} onClick={async () => { await teams.switchTo(t.id); await load(); }}>
-            {t.name}<span className="badge">{ROLE_LABEL[t.role as Role] ?? t.role}</span>
+            {t.name}<span className="badge">{roleTitle(t.role, t.roleName)}</span>
           </button>
         ))}
         <form onSubmit={create.submit} style={{ marginTop: raw.list.length ? 16 : 0 }}>
@@ -68,7 +68,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     );
   }
 
-  const can: Session["can"] = (m, a) => canDo(team.role, m, a);
+  const can: Session["can"] = (m, a) => canDo(team.access ?? team.role, m, a);
   const session: Session = { email: raw.email, emailVerified: raw.emailVerified, userId: raw.userId, team, teams: raw.list, reload: load, can, avatar: raw.avatar ?? null };
   const signOut = async () => { await auth.logOut(); r.replace("/login"); };
   return (

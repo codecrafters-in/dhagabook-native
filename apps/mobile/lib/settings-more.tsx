@@ -1,12 +1,11 @@
 import { useState } from "react";
-import { ROLE_LABEL, ROLE_MATRIX, ROLE_MATRIX_ROLES } from "@dhagabook/shared";
 import { refreshAccess, type Mods } from "./access";
 import { api } from "./client";
 import { whenText } from "./format";
 import { Intro, Told, useMayEdit, usePref } from "./settings-ui";
 import { useDebounced, useLoad } from "./hooks";
-import { Async, Badge, Card, Empty, Field, Row, Screen } from "./ui";
-import { DateField, Select } from "./ui-forms";
+import { Async, Card, Empty, Field, Row, Screen } from "./ui";
+import { DateField } from "./ui-forms";
 import { Toggle } from "./ui-items";
 
 /** Switch parts of the menu on or off. A hidden part keeps its data. */
@@ -22,11 +21,6 @@ export function MenuPartsSection() {
       </>
     )}</Async>
   );
-}
-
-export function RolesSection() {
-  const [role, setRole] = useState<string>(ROLE_MATRIX_ROLES[0]!), i = Math.max(0, ROLE_MATRIX_ROLES.findIndex((r) => r === role));
-  return <><Intro>What each role can see and do. Give a role when you add someone to your team.</Intro><Select label="Role" value={role} onChange={(v) => v && setRole(v)} options={ROLE_MATRIX_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} /><Card title={`What ${ROLE_LABEL[ROLE_MATRIX_ROLES[i]!]} can do`}>{ROLE_MATRIX.map((r, k) => { const x = r.access[i] ?? "No access"; return <Row key={r.area} first={k === 0} title={r.area} right={<Badge label={x} tone={x === "No access" ? "muted" : x === "View" ? "warn" : "good"} />} />; })}</Card></>;
 }
 
 /** "sales/docs/1b2c…/cancel" in words: "sales docs cancel". */

@@ -17,16 +17,18 @@ export const MENU: MenuGroup[] = [
     { label: "Purchase orders", href: "/purchase/orders" }, { label: "Purchase bills", href: "/purchase" }, { label: "Purchase returns", href: "/purchase/debit-notes" },
   ] },
   { id: "inventory", label: "Inventory", icon: "box", mod: "products", items: [
-    { label: "Products", href: "/catalog" }, { label: "Categories and options", href: "/categories" }, { label: "Stock", href: "/stock" }, { label: "Transfers", href: "/product/transfer" },
-    { label: "Stock count", href: "/stock-count" }, { label: "Sets and bundles", href: "/bundles" }, { label: "Labels", href: "/labels" },
+    { label: "Products", href: "/catalog" }, { label: "Categories and options", href: "/categories" }, { label: "Stock", href: "/stock", mod: "stock" }, { label: "Transfers", href: "/product/transfer", mod: "stock" },
+    { label: "Stock count", href: "/stock-count", mod: "stock" }, { label: "Sets and bundles", href: "/bundles" }, { label: "Labels", href: "/labels" },
   ] },
   { id: "parties", label: "Parties", icon: "users", mod: "parties", items: [
     { label: "Customers", href: "/parties" }, { label: "Suppliers", href: "/parties?kind=vendor" }, { label: "Agents", href: "/agents" }, { label: "Transporters", href: "/transporters" },
   ] },
   { id: "accounts", label: "Accounts", icon: "wallet", mod: "payments", items: [
-    { label: "Payments", href: "/payments" }, { label: "Expenses", href: "/payments?tab=expenses" }, { label: "Ledger", href: "/ledger" },
-    { label: "Day book", href: "/day-book" }, { label: "Cash and bank", href: "/cash-bank" }, { label: "Follow-ups", href: "/followups" },
+    { label: "Payments", href: "/payments" }, { label: "Expenses", href: "/payments?tab=expenses" }, { label: "Ledger", href: "/ledger", mod: "reports" },
+    { label: "Day book", href: "/day-book", mod: "reports" }, { label: "Cash and bank", href: "/cash-bank" }, { label: "Follow-ups", href: "/followups", mod: "crm" },
   ] },
+  /** Only for people who cannot see Accounts, where it normally is. */
+  { id: "followups", label: "Follow-ups", icon: "clock", mod: "crm", href: "/followups", items: [{ label: "Follow-ups", href: "/followups" }] },
   { id: "gst", label: "GST and e-way", icon: "gst", mod: "reports", items: [
     { label: "e-Invoice", href: "/gst/e-invoice", part: "eInvoice" }, { label: "e-Way bill", href: "/gst/eway" }, { label: "GSTR-1", href: "/gst/gstr-1" }, { label: "GSTR-3B", href: "/gst/gstr-3b" }, { label: "HSN summary", href: "/gst/hsn" },
   ] },
@@ -51,7 +53,7 @@ export const MENU: MenuGroup[] = [
 
 /** What this person sees: groups their role may open, without the optional parts that are switched off. */
 export function menuFor(can: (m: Module, a: "view") => boolean, parts: Record<Part, boolean>, menu: MenuGroup[] = MENU): MenuGroup[] {
-  return menu.filter((g) => (!g.mod || can(g.mod, "view")) && (!g.part || parts[g.part])).map((g) => ({ ...g, items: g.items.filter((i) => (!i.part || parts[i.part]) && (!i.mod || can(i.mod, "view"))) })).filter((g) => g.items.length > 0);
+  return menu.filter((g) => (g.id !== "followups" || !can("payments", "view")) && (!g.mod || can(g.mod, "view")) && (!g.part || parts[g.part])).map((g) => ({ ...g, items: g.items.filter((i) => (!i.part || parts[i.part]) && (!i.mod || can(i.mod, "view"))) })).filter((g) => g.items.length > 0);
 }
 
 /** The "New" list (web: New menu), grouped. */

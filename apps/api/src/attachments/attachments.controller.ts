@@ -22,7 +22,7 @@ interface NoteRow { id: string; body: string; at: string; who: string | null }
 export class AttachmentsController {
   constructor(private readonly db: Db, private readonly archive: ArchiveService) {}
   private need(r: AuthedRequest, kind: (typeof KINDS)[number], action: "view" | "edit") {
-    if (!can(r.auth.role, MODULE_OF[kind], action)) throw new ForbiddenException("You do not have permission to do this");
+    if (!can(r.auth.may, MODULE_OF[kind], action)) throw new ForbiddenException("You do not have permission to do this");
   }
   private target(q: unknown) { const p = Target.safeParse(q); if (!p.success) throw new BadRequestException("Unknown record"); return p.data; }
 

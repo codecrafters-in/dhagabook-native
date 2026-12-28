@@ -2,12 +2,13 @@
 import { toArchive } from "../../../lib/archive-words";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { ACCESS_ROLES, accessForJob, ROLE_INFO, ROLE_LABEL, type AccessRole, type AccountBalance } from "@dhagabook/shared";
+import { accessForJob, roleChoices, roleTitle, type AccountBalance } from "@dhagabook/shared";
 import { Attachments } from "../../../components/attachments";
 import { PunchImg } from "../../../components/punch-photo";
 import { payments } from "../../../lib/api";
 import { Btn, Card, Empty, Input, Kpi, ListSkel, PageHead, Sel, Tbl } from "../../../components/ds";
 import { hr } from "../../../lib/ext-api";
+import { sx } from "../../settings/api";
 import { useSession } from "../../session";
 import { AttendanceCalendar } from "../../_ext/calendar";
 import { Err, Modal, MonthPick, dmy, errMsg, hrs, monthName, rs, thisMonth, useLoad } from "../../_ext/ui";
@@ -15,7 +16,7 @@ import { Err, Modal, MonthPick, dmy, errMsg, hrs, monthName, rs, thisMonth, useL
 const KIND: Record<string, string> = { in: "Punched in", break_start: "Break started", break_end: "Break ended", out: "Punched out" };
 const MARK: Record<string, string> = { P: "Present", L: "Leave", W: "Weekly off", A: "Absent", "": "" };
 
-function LoginDialog({ id, current, access, onClose, onDone }: { id: string; current: string | null; access: AccessRole; onClose: () => void; onDone: () => void }) {
+function LoginDialog({ id, current, access, choices, onClose, onDone }: { id: string; current: string | null; access: string; choices: ReturnType<typeof roleChoices>; onClose: () => void; onDone: () => void }) {
   const s = useSession();
   const [email, setEmail] = useState(current ?? ""), [pw, setPw] = useState(""), [role, setRole] = useState(access), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const save = async () => { setBusy(true); setErr(undefined); try { await hr.setLogin(s.team.id, id, { email, password: pw, role }); onDone(); } catch (e) { setErr(errMsg(e)); setBusy(false); } };
@@ -25,7 +26,7 @@ function LoginDialog({ id, current, access, onClose, onDone }: { id: string; cur
       <div className="fgrid">
         <Input label="Login email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         <Input label="Password (10 or more characters)" type="text" autoComplete="off" value={pw} onChange={(e) => setPw(e.target.value)} />
-        {(!current || s.team.role === "owner") && <Sel label="App access" value={role} hint={ROLE_INFO[role]} onChange={(e) => setRole(e.target.value as AccessRole)}>{ACCESS_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</Sel>}
+        {(!current || s.team.role === "owner") && <Sel label="App access" value={role} hint={choices.find((c) => c.value === role)?.info} onChange={(e) => setRole(e.target.value)}>{choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}</Sel>}
       </div>
       <Err>{err}</Err>
     </Modal>
@@ -100,6 +101,7 @@ export default function EmployeeDetail() {
   const { data: d, error, reload } = useLoad(() => hr.employeeLog(s.team.id, id, month), [s.team.id, id, month]);
   const emps = useLoad(() => hr.employees(s.team.id), [s.team.id]);
   const prof = emps.data?.rows.find((r) => r.id === id);
+  const own = useLoad(() => sx.roles(s.team.id), [s.team.id]).data ?? [], choices = roleChoices(own);
   const canLogin = s.can("team", "create"), mayReset = prof?.access !== "owner" && (s.team.role === "owner" || !prof?.access || prof.access === "employee");
   const remove = async () => { setErr(undefined); try { await hr.removeLogin(s.team.id, id); await Promise.all([reload(), emps.reload()]); } catch (e) { setErr(errMsg(e)); } };
   return (
@@ -121,7 +123,7 @@ export default function EmployeeDetail() {
             </div>
           </Card>}
           <Card title="App login" sub="What this person can open when they sign in. They show under Users too.">
-            {d.employee.loginEmail ? <p style={{ margin: "0 0 12px" }}>Signs in as <b>{d.employee.loginEmail}</b>{prof?.access ? <>, with <b>{ROLE_LABEL[prof.access]}</b> access: {ROLE_INFO[prof.access]}</> : null}</p> : <p style={{ margin: "0 0 12px" }}>No login yet. Without one, you mark their attendance yourself.</p>}
+            {d.employee.loginEmail ? <p style={{ margin: "0 0 12px" }}>Signs in as <b>{d.employee.loginEmail}</b>{prof?.access ? <>, with <b>{roleTitle(prof.access, prof.accessName)}</b> access{choices.some((c) => c.value === prof.access) ? `: ${choices.find((c) => c.value === prof.access)!.info}` : ""}</> : null}</p> : <p style={{ margin: "0 0 12px" }}>No login yet. Without one, you mark their attendance yourself.</p>}
             {canLogin && mayReset ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><Btn kind="secondary" onClick={() => setLogin(true)}>{d.employee.loginEmail ? "Reset password" : "Give a login"}</Btn>{d.employee.loginEmail && <Btn kind="secondary" onClick={() => void remove()}>Remove login</Btn>}</div> : <p className="sub" style={{ margin: 0 }}>{canLogin ? "Only the owner can change this login." : "Only the owner or a manager can set logins."}</p>}
           </Card>
           <Card title="Shop attendance PIN" sub="For the shop attendance link: name, PIN and a selfie. No account needed.">
@@ -147,7 +149,7 @@ export default function EmployeeDetail() {
       )}
       {pinOpen && <PinDialog id={id} onClose={() => setPinOpen(false)} onDone={() => { setPinOpen(false); void reload(); }} />}
       {photoDay && <Photos id={id} day={photoDay} onClose={() => setPhotoDay(undefined)} />}
-      {login && <LoginDialog id={id} current={d?.employee.loginEmail ?? null} access={prof?.access && prof.access !== "owner" ? prof.access : accessForJob(prof?.role ?? "") || "employee"} onClose={() => setLogin(false)} onDone={() => { setLogin(false); void reload(); void emps.reload(); }} />}
+      {login && <LoginDialog id={id} current={d?.employee.loginEmail ?? null} access={prof?.access && prof.access !== "owner" ? prof.access : accessForJob(prof?.role ?? "", own) || "employee"} choices={choices} onClose={() => setLogin(false)} onDone={() => { setLogin(false); void reload(); void emps.reload(); }} />}
     </>
   );
 }

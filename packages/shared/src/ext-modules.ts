@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { qtyNum } from "./qty";
 import { EmailSchema, PasswordSchema } from "./auth";
-import { ACCESS_ROLES, type Role } from "./teams";
+import { RoleChoiceSchema } from "./teams";
 
 /** GST filing views, e-invoice / e-way records, production, HR and CRM (design modules built on simple tenant tables). */
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
@@ -207,11 +207,11 @@ export interface OrderStock { number: string; /** Every production order made fo
 // ---- HR ----
 export const EmployeeSchema = z.object({ name, role: text(60).default(""), place: text(80).default(""), phone: text(20).regex(/^(|[0-9+\- ()]{6,20})$/, "Enter a phone number with digits only").default(""), joinedOn: date.nullable().optional(), basic: qty.default(0), advance: qty.default(0), breakMin: z.number().int().min(0).max(480).default(0), shiftHours: z.number().min(0).max(24).default(0), /** Weekday that is a paid day off for this person: 0 Sunday to 6 Saturday. */ weeklyOff: z.number().int().min(0).max(6).nullable().optional(), active: z.boolean().default(true), /** The work center this person works in: they see only its work orders on the shop floor. */ workCenterId: z.string().uuid().nullable().optional(), /** Last working day of someone who left, and why. */ leftOn: date.nullable().optional(), leftReason: text(200).optional() });
 /** `role` is what the login may open (Employee, only their own attendance, when left out). */
-export const EmployeeLoginSchema = z.object({ email: EmailSchema, password: PasswordSchema, role: z.enum(ACCESS_ROLES).optional() });
+export const EmployeeLoginSchema = z.object({ email: EmailSchema, password: PasswordSchema, role: RoleChoiceSchema.optional() });
 /** A new employee can be given their login in the same step. */
 export const EmployeeCreateSchema = EmployeeSchema.extend({ login: EmployeeLoginSchema.optional() });
 export const EmployeeUpdateSchema = patchOf(EmployeeSchema);
-export interface EmployeeRow { workCenterId: string | null; workCenter: string; loginEmail: string | null; /** The person's account in the team, and the role it has there (null without a login). */ userId: string | null; access: Role | null; hasPin: boolean; id: string; name: string; role: string; place: string; phone: string; joinedOn: string | null; basic: number; advance: number; breakMin: number; shiftHours: number; weeklyOff?: number | null; active: boolean; leftOn: string | null; leftReason: string; today: "present" | "leave" | "absent" | "off" | "unmarked" }
+export interface EmployeeRow { workCenterId: string | null; workCenter: string; loginEmail: string | null; /** The person's account in the team, and the role it has there (null without a login). */ userId: string | null; /** A ready-made role, or the id of one the company made (then accessName is its name). */ access: string | null; accessName: string | null; hasPin: boolean; id: string; name: string; role: string; place: string; phone: string; joinedOn: string | null; basic: number; advance: number; breakMin: number; shiftHours: number; weeklyOff?: number | null; active: boolean; leftOn: string | null; leftReason: string; today: "present" | "leave" | "absent" | "off" | "unmarked" }
 export interface EmployeeList { rows: EmployeeRow[]; total: number; presentToday: number; onLeaveToday: number }
 /** P present, L leave, W weekly off, A absent, H half day (half a paid day). */
 export const MARKS = ["P", "L", "W", "A", "H"] as const;

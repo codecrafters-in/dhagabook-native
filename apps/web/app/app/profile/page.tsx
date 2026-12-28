@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import type { SessionInfo } from "@dhagabook/shared";
+import { roleTitle, type SessionInfo } from "@dhagabook/shared";
 import { auth } from "../../lib/api";
 import { LANG_LABEL, useI18n, type Lang } from "../../lib/i18n";
 import { Avatar, Btn, Card, Chip, Ico, Input, PageHead, Tbl } from "../../components/ds";
@@ -44,7 +44,7 @@ export default function Profile() {
       <PageHead title="My account" sub="Your own details and the devices you are signed in on" />
       <div className="mset">
         <Card title="Your details">
-          <div className="mprof"><Avatar name={shown} src={s.avatar} /><div><strong style={{ fontSize: 18 }}>{shown}</strong><div className="sub">{s.team.role} · {s.team.name}</div></div></div>
+          <div className="mprof"><Avatar name={shown} src={s.avatar} /><div><strong style={{ fontSize: 18 }}>{shown}</strong><div className="sub">{roleTitle(s.team.role, s.team.roleName)} · {s.team.name}</div></div></div>
           <div className="flex" style={{ gap: 8, flexWrap: "wrap", margin: "8px 0 16px" }}>
             <label className="btn secondary sm" style={{ cursor: "pointer" }}>{photoBusy ? "Saving…" : s.avatar ? "Change photo" : "Add photo"}<input type="file" accept="image/jpeg,image/png" aria-label="Choose a profile photo" style={{ display: "none" }} disabled={photoBusy} onChange={(e) => { void photo(e.target.files?.[0]); e.target.value = ""; }} /></label>
             {s.avatar && <Btn kind="secondary" className="sm" busy={photoBusy} onClick={() => void removePhoto()}>Remove photo</Btn>}

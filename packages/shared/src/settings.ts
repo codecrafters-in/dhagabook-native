@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { can, type Action, type Module } from "./permissions";
-import type { Role } from "./teams";
+import { accessText, can, LEVELS, ROLE_AREAS, type Action, type Module, type RoleAccess, type TeamRole } from "./permissions";
+import { ACCESS_ROLES, InviteRoleSchema, ROLE_INFO, ROLE_LABEL, type Role } from "./teams";
 
 /** Per-team preference blocks of the Settings screens. Stored as JSON on team_company.prefs; defaults are the values shown in the design. */
 const bool = z.boolean();
@@ -66,12 +66,7 @@ export const APP_LANGUAGES = [["en", "English"], ["gu", "ગુજરાતી"]
 /** Settings > Roles and access matrix. Built from the real permission table (ROLE_PERMISSIONS), so what is shown is what the server enforces. */
 export type Access = "Full" | "Add and edit" | "Add only" | "View" | "No access";
 export const ROLE_MATRIX_ROLES: readonly Role[] = ["owner", "manager", "accountant", "salesperson", "staff", "employee"];
-const MATRIX_AREAS: { area: string; modules: readonly Module[] }[] = [
-  { area: "Sales and bills", modules: ["sales"] }, { area: "Purchase and bills", modules: ["purchase"] }, { area: "Stock", modules: ["stock"] }, { area: "Products", modules: ["products"] },
-  { area: "Parties and ledger", modules: ["parties"] }, { area: "Payments and expenses", modules: ["payments"] }, { area: "GST and reports", modules: ["reports"] },
-  { area: "Production", modules: ["production"] }, { area: "Staff and payroll", modules: ["hr"] }, { area: "Leads and follow-ups", modules: ["crm"] },
-  { area: "Company settings", modules: ["settings"] }, { area: "Lists (sizes, units, godowns, taxes)", modules: ["masters"] }, { area: "Team and roles", modules: ["team"] },
-];
+const MATRIX_AREAS: { area: string; modules: readonly Module[] }[] = [...ROLE_AREAS.map((a) => ({ area: a.area, modules: [a.module] })), { area: "Team and roles", modules: ["team"] }];
 export function accessOf(role: Role, modules: readonly Module[]): Access {
   const has = (a: Action) => modules.every((m) => can(role, m, a));
   if (!has("view")) return "No access";
@@ -80,14 +75,23 @@ export function accessOf(role: Role, modules: readonly Module[]): Access {
   if (has("create")) return "Add only";
   return "View";
 }
+/** What a ready-made role opens, as a start for a role of your own. */
+export function readyAccess(role: string): RoleAccess {
+  const out: RoleAccess = {};
+  for (const { module: m } of ROLE_AREAS) { const l = [...LEVELS].reverse().find((x) => can(role, m, x === "full" ? "delete" : x)); if (l) out[m] = l; }
+  return out;
+}
+/** The roles that can be chosen for someone, ready-made ones first, each with a line on what it opens. */
+export const roleChoices = (own: readonly TeamRole[] = []): { value: string; label: string; info: string }[] =>
+  [...ACCESS_ROLES.map((r) => ({ value: r as string, label: ROLE_LABEL[r], info: ROLE_INFO[r] })), ...own.map((r) => ({ value: r.id, label: r.name, info: accessText(r.access) }))];
 export const ROLE_MATRIX: { area: string; access: Access[] }[] = MATRIX_AREAS.map((a) => ({ area: a.area, access: ROLE_MATRIX_ROLES.map((r) => accessOf(r, a.modules)) }));
 
 export const UserInviteSchema = z.object({
   name: z.string().trim().min(1).max(80), email: z.string().trim().toLowerCase().email().max(254),
-  phone: z.string().trim().max(30).default(""), role: z.enum(["manager", "salesperson", "accountant", "staff"]),
+  phone: z.string().trim().max(30).default(""), role: InviteRoleSchema,
   godownId: z.string().uuid().nullable().optional(),
 });
-export interface TeamUser { id: string; kind: "member" | "invite"; name: string; email: string; phone: string; role: string; godown: string; lastSeen: string | null; status: "Active" | "Invited" }
+export interface TeamUser { id: string; kind: "member" | "invite"; name: string; email: string; phone: string; /** A ready-made role, or the id of one the company made (then roleName is its name). */ role: string; roleName: string | null; godown: string; lastSeen: string | null; status: "Active" | "Invited" }
 
 // ---- WhatsApp Cloud API connection ----
 export const WhatsappConnectSchema = z.object({ phoneNumberId: z.string().trim().regex(/^\d{8,20}$/, "The Phone number ID is only digits"), token: z.string().trim().min(20, "Paste the whole access token").max(1000), wabaId: z.string().trim().regex(/^(\d{8,20})?$/, "The WhatsApp Business Account ID is only digits").optional(), appSecret: z.string().trim().max(100).optional() });

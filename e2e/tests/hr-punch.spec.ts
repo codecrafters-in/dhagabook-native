@@ -81,3 +81,46 @@ test("a new employee whose job is Manager gets manager access and a login in the
   await page.getByRole("button", { name: "Save", exact: true }).first().click();
   await expect.poll(() => sent.login).toMatchObject({ email: "mira@example.com", role: "manager" });
 });
+
+test("the owner makes a role, and it is suggested when adding an employee", async ({ page }) => {
+  await boot(page);
+  const roles: { id: string; name: string; access: object; people: number }[] = [];
+  await page.route("**/teams/t1/roles", (r) => { if (r.request().method() === "POST") { roles.push({ id: "11111111-1111-4111-8111-111111111111", people: 0, ...JSON.parse(r.request().postData() ?? "{}") }); return r.fulfill({ status: 201, json: { id: roles[0]!.id } }); } return r.fulfill({ json: roles }); });
+  await page.goto("/app/settings/roles");
+  await page.getByRole("button", { name: "Add role" }).first().click();
+  await page.getByLabel("Role name").fill("Cashier");
+  await page.getByRole("button", { name: "Save role" }).click();
+  await expect(page.getByText("Choose at least one part this role can open.")).toBeVisible();
+  await page.getByRole("button", { name: /^Payments and expenses/ }).click();
+  await page.getByRole("option", { name: "Add only" }).click();
+  await expect(page.getByText("Opens for viewing: Payments and expenses needs it").first()).toBeVisible(); // a payment needs the party
+  await clean(page);
+  await page.getByRole("button", { name: "Save role" }).click();
+  await expect(page.getByText("Payments and expenses: Add only")).toBeVisible();
+  expect(roles[0]!.access).toEqual({ payments: "create", parties: "view", masters: "view" });
+  await clean(page);
+
+  let sent: { login?: { role: string } } = {};
+  await page.route("**/teams/t1/employees", (r) => { if (r.request().method() !== "POST") return r.fallback(); sent = JSON.parse(r.request().postData() ?? "{}"); return r.fulfill({ status: 201, json: { id: "e9" } }); });
+  await page.goto("/app/employees/new");
+  await expect(page.locator("#job-titles option[value=Cashier]")).toHaveCount(1);
+  await page.getByLabel("Name", { exact: true }).fill("Chetan");
+  await page.getByLabel("Role", { exact: true }).fill("Cashier");
+  await page.getByLabel("Login email").fill("chetan@example.com");
+  await page.getByLabel(/Password/).fill("chetan-password-1");
+  await clean(page);
+  await page.getByRole("button", { name: "Save", exact: true }).first().click();
+  await expect.poll(() => sent.login?.role).toBe(roles[0]!.id);
+});
+
+test("someone with a role of your own sees only the parts it opens", async ({ page }, info) => {
+  await boot(page);
+  await page.route("**/teams", (r) => r.fulfill({ json: [{ id: "t1", name: "Asha Textiles", role: "custom", roleName: "Cashier", access: { payments: "create", parties: "view", masters: "view" }, ch: false, chManager: false }] }));
+  await page.goto("/app/employees");
+  await expect(page.getByRole("button", { name: "Add employee" })).toHaveCount(0);
+  if (info.project.name === "desktop") {
+    const menu = page.getByRole("navigation").first();
+    await expect(menu.getByRole("button", { name: "Parties" })).toBeVisible();
+    for (const closed of ["Sales", "Purchase", "Stock", "Staff"]) await expect(menu.getByRole("button", { name: closed })).toHaveCount(0);
+  }
+});

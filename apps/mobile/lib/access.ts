@@ -1,12 +1,12 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { can, type Action, type Module } from "@dhagabook/shared";
+import { can, roleTitle, type Action, type Module, type TeamSummary } from "@dhagabook/shared";
 import { api } from "./client";
 
 export interface Mods { production: boolean; staff: boolean; crm: boolean; eInvoice: boolean }
-export interface Access { ready: boolean; role: string; ch: boolean; teamName: string; mods: Mods; can: (m: Module, a: Action) => boolean }
+export interface Access { ready: boolean; role: string; /** Its name as people see it. */ roleName: string; /** An employee of this company: can punch in and out. */ punches: boolean; ch: boolean; teamName: string; mods: Mods; can: (m: Module, a: Action) => boolean }
 
-const make = (role: string, ch: boolean, teamName: string, mods: Mods, ready: boolean): Access => ({ ready, role, ch, teamName, mods, can: (m, a) => can(role, m, a) });
-const EMPTY = make("", false, "", { production: false, staff: false, crm: false, eInvoice: false }, false);
+const make = (x: Pick<TeamSummary, "ch" | "name" | "roleName" | "access" | "punches"> & { role: string }, mods: Mods, ready: boolean): Access => ({ ready, role: x.role, roleName: roleTitle(x.role, x.roleName), punches: !!x.punches, ch: x.ch, teamName: x.name, mods, can: (m, a) => can(x.access ?? x.role, m, a) });
+const EMPTY = make({ role: "", ch: false, name: "" }, { production: false, staff: false, crm: false, eInvoice: false }, false);
 
 let cur = EMPTY, of = -1, busy = -1;
 const subs = new Set<() => void>();
@@ -20,7 +20,7 @@ export async function refreshAccess(): Promise<void> {
   try {
     const [me, teams, mods] = await Promise.all([api.me(), api.teams(), api.get<Mods>("/modules").catch(() => EMPTY.mods)]);
     const team = teams.find((x) => x.id === me.teamId);
-    if (team && s === api.session()) { of = s; put(make(team.role, team.ch, team.name, mods, true)); }
+    if (team && s === api.session()) { of = s; put(make(team, mods, true)); }
   } catch { /* signed out or offline: nothing optional is shown */ } finally { busy = -1; }
 }
 

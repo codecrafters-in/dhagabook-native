@@ -31,7 +31,7 @@ export class SalesController {
 
   /** Cancels sales papers and, when asked, the unfinished production made for the orders among them; all of it or nothing. */
   private async stopping<T>(r: AuthedRequest, orderIds: string[], x: { reason: string; production: boolean }, fn: () => Promise<T>): Promise<T> {
-    if (x.production && !can(r.auth.role, "production", "edit")) throw new ForbiddenException("You may not cancel production. Ask the person who looks after it.");
+    if (x.production && !can(r.auth.may, "production", "edit")) throw new ForbiddenException("You may not cancel production. Ask the person who looks after it.");
     const out = await fn();
     if (x.production) await this.production.cancelFor(r.auth.teamId!, r.auth.userId, orderIds, x.reason);
     return out;
@@ -77,7 +77,7 @@ export class SalesController {
   @TenantResource() @Can("sales", "delete") @Get("sales/docs/:docId/delete-check") deleteCheck(@Param("docId", uuid) id: string) { return this.sales.deleteCheck(id); }
   @TenantResource() @Can("sales", "delete") @Post("sales/docs/:docId/cancel") @HttpCode(200) cancel(@Req() r: AuthedRequest, @Param("docId", uuid) id: string, @Body() b: unknown) { const x = parse(CancelSchema, b); return this.stopping(r, [id], x, () => this.sales.cancel(ctx(r), id, x.reason)); }
   @TenantResource() @Can("sales", "delete") @Get("sales/docs/:docId/undo-check") undoCheck(@Param("docId", uuid) id: string) { return this.sales.undoCheck(id); }
-  @TenantResource() @Can("sales", "delete") @Post("sales/docs/:docId/undo") @HttpCode(200) async undo(@Req() r: AuthedRequest, @Param("docId", uuid) id: string, @Body() b: unknown) { const x = parse(CancelSchema, b); return this.stopping(r, x.production ? await this.ordersOf(id) : [], x, () => this.sales.undo(ctx(r), id, x.reason, can(r.auth.role, "payments", "delete"))); }
+  @TenantResource() @Can("sales", "delete") @Post("sales/docs/:docId/undo") @HttpCode(200) async undo(@Req() r: AuthedRequest, @Param("docId", uuid) id: string, @Body() b: unknown) { const x = parse(CancelSchema, b); return this.stopping(r, x.production ? await this.ordersOf(id) : [], x, () => this.sales.undo(ctx(r), id, x.reason, can(r.auth.may, "payments", "delete"))); }
   /** The unfinished production behind a sale, to ask about when it is cancelled. */
   @TenantResource() @Can("sales", "delete") @Get("sales/docs/:docId/open-production") async openProduction(@Param("docId", uuid) id: string) { return this.production.openFor(await this.ordersOf(id)); }
   @TenantResource() @Can("sales", "create") @Post("sales/docs/:docId/credit-note") @HttpCode(201) credit(@Req() r: AuthedRequest, @Headers("idempotency-key") k: string | undefined, @Param("docId", uuid) id: string, @Body() b: unknown) { return this.sales.creditNote(ctx(r), id, key(k), parse(CreditNoteSchema, b)); }

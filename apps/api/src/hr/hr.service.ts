@@ -4,11 +4,12 @@ import { hashPassword, randomToken, verifyPassword } from "../auth/crypto";
 import { PaymentsService } from "../payments/payments.service";
 import type { Ctx } from "../sales/sales.service";
 import type { AuthInfo } from "../auth/auth.guard";
-import type { AccessRole, AttendanceGrid, DayLog, DayStatus, EmployeeList, EmployeeLog, EmployeeRow, LeaveRow, MyDay, NoEmployee, PayrollView, PublicPunchPage, PunchFound, PunchLinkInfo, PunchPhoto, TodayRow } from "@dhagabook/shared";
+import type { AttendanceGrid, DayLog, DayStatus, EmployeeList, EmployeeLog, EmployeeRow, LeaveRow, MyDay, NoEmployee, PayrollView, PublicPunchPage, PunchFound, PunchLinkInfo, PunchPhoto, TodayRow } from "@dhagabook/shared";
 import type { PUNCH_KINDS } from "@dhagabook/shared";
 import { WORKED } from "../common/step-time";
 import { ArchiveService } from "../archive/archive.service";
 import { Db } from "../db/db.service";
+import { storedRole } from "../settings/roles.service";
 import { insertRow, updateRow } from "../common/rows";
 
 /** Daily ceilings on selfie punches through the shop link (a real day needs a handful per person). */
@@ -26,7 +27,7 @@ export class HrService {
   }
 
   async employees(today: string): Promise<EmployeeList> {
-    const rows = await this.db.q<EmployeeRow>(`SELECT e.work_center_id AS "workCenterId", coalesce((SELECT w.name FROM work_centers w WHERE w.id = e.work_center_id), '') AS "workCenter", (SELECT u.email FROM users u WHERE u.id = e.user_id) AS "loginEmail", e.user_id AS "userId", (SELECT m.role FROM team_members m WHERE m.team_id = e.team_id AND m.user_id = e.user_id) AS access, e.pin_hash IS NOT NULL AS "hasPin", e.id, e.name, e.role, e.place, e.phone, to_char(e.joined_on, 'YYYY-MM-DD') AS "joinedOn", e.basic::float8 AS basic, e.advance::float8 AS advance, e.break_min AS "breakMin", e.shift_hours::float8 AS "shiftHours", e.weekly_off AS "weeklyOff", e.active, to_char(e.left_on, 'YYYY-MM-DD') AS "leftOn", e.left_reason AS "leftReason",
+    const rows = await this.db.q<EmployeeRow>(`SELECT e.work_center_id AS "workCenterId", coalesce((SELECT w.name FROM work_centers w WHERE w.id = e.work_center_id), '') AS "workCenter", (SELECT u.email FROM users u WHERE u.id = e.user_id) AS "loginEmail", e.user_id AS "userId", (SELECT coalesce(m.role_id::text, m.role) FROM team_members m WHERE m.team_id = e.team_id AND m.user_id = e.user_id) AS access, (SELECT r.name FROM team_members m JOIN team_roles r ON r.team_id = m.team_id AND r.id = m.role_id WHERE m.team_id = e.team_id AND m.user_id = e.user_id) AS "accessName", e.pin_hash IS NOT NULL AS "hasPin", e.id, e.name, e.role, e.place, e.phone, to_char(e.joined_on, 'YYYY-MM-DD') AS "joinedOn", e.basic::float8 AS basic, e.advance::float8 AS advance, e.break_min AS "breakMin", e.shift_hours::float8 AS "shiftHours", e.weekly_off AS "weeklyOff", e.active, to_char(e.left_on, 'YYYY-MM-DD') AS "leftOn", e.left_reason AS "leftReason",
         CASE WHEN NOT e.active THEN 'unmarked' WHEN EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND $1::date BETWEEN l.from_date AND l.to_date) THEN 'leave'
           ELSE coalesce((SELECT CASE a.mark WHEN 'P' THEN 'present' WHEN 'L' THEN 'leave' WHEN 'W' THEN 'off' WHEN 'H' THEN 'present' ELSE 'absent' END FROM attendance a WHERE a.employee_id = e.id AND a.day = $1::date), CASE WHEN e.weekly_off = extract(dow FROM $1::date) THEN 'off' ELSE 'unmarked' END) END AS today
       FROM employees e ORDER BY e.active DESC, e.name LIMIT 1000`, [today]);
@@ -43,20 +44,20 @@ export class HrService {
    * The login is a normal team member, so it shows under Users too. Once someone has more than the Employee role, only the owner may change
    * their password, email or role: otherwise a manager could take over another manager's account.
    */
-  async setLogin(a: AuthInfo, id: string, x: { email: string; password: string; role?: AccessRole }) {
-    const teamId = a.teamId!, { email, role } = x;
-    const e = (await this.db.one<{ name: string; user_id: string | null; role: string | null }>("SELECT e.name, e.user_id, (SELECT m.role FROM team_members m WHERE m.team_id = e.team_id AND m.user_id = e.user_id) AS role FROM employees e WHERE e.id = $1 FOR UPDATE", [id]))!;
+  async setLogin(a: AuthInfo, id: string, x: { email: string; password: string; role?: string }) {
+    const teamId = a.teamId!, { email, role } = x, to = await storedRole(this.db, role ?? "employee");
+    const e = (await this.db.one<{ name: string; user_id: string | null; role: string | null }>("SELECT e.name, e.user_id, (SELECT coalesce(m.role_id::text, m.role) FROM team_members m WHERE m.team_id = e.team_id AND m.user_id = e.user_id) AS role FROM employees e WHERE e.id = $1 FOR UPDATE", [id]))!;
     if (e.user_id && e.role) {
       if (e.role === "owner" || (a.role !== "owner" && (e.role !== "employee" || (role && role !== e.role)))) throw new ForbiddenException("Only the owner can change this person's login or access");
       if (await this.db.one("SELECT 1 FROM users WHERE lower(email) = $1 AND id <> $2", [email, e.user_id])) throw new ConflictException("That email already has an account");
       await this.db.q("UPDATE users SET email = $2, password_hash = $3, failed_logins = 0, locked_until = NULL WHERE id = $1", [e.user_id, email, await hashPassword(x.password)]);
       await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL", [e.user_id]);
-      if (role) await this.db.q("UPDATE team_members SET role = $3 WHERE team_id = $1 AND user_id = $2", [teamId, e.user_id, role]);
+      if (role) await this.db.q("UPDATE team_members SET role = $3, role_id = $4 WHERE team_id = $1 AND user_id = $2", [teamId, e.user_id, to.role, to.roleId]);
       return;
     }
     if (await this.db.one("SELECT 1 FROM users WHERE lower(email) = $1", [email])) throw new ConflictException("That email already has an account. Use a different email for this employee.");
     const u = (await this.db.one<{ id: string }>("INSERT INTO users (email, name, password_hash, email_verified_at) VALUES ($1, $2, $3, now()) RETURNING id", [email, e.name, await hashPassword(x.password)]))!;
-    await this.db.q("INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, $3)", [teamId, u.id, role ?? "employee"]);
+    await this.db.q("INSERT INTO team_members (team_id, user_id, role, role_id) VALUES ($1, $2, $3, $4)", [teamId, u.id, to.role, to.roleId]);
     await this.db.q("UPDATE employees SET user_id = $2 WHERE id = $1", [id, u.id]);
   }
   /** Take the login away, whatever its role: they can no longer sign in to this team. Their attendance history stays. */
