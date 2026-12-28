@@ -32,8 +32,9 @@ export function ItemPicker({ visible, onClose, vendorId, lines, onSet }: { visib
   // Two sheets cannot be open together: the new item takes the place of the list until it is saved or closed.
   if (visible && making) return <NewItemSheet visible name={q} buying partyId={vendorId} onClose={() => setMaking(false)} onAdded={(i) => { onSet(i, 1); setQ(""); list.reload(); }} />;
   return (
-    <SheetFrame visible={visible} title="Add items" onClose={onClose} footer={<Button label={picked ? `Done, ${picked} item${picked === 1 ? "" : "s"} added` : "Close"} onPress={onClose} />}>
-      <Field value={q} onChangeText={setQ} placeholder="Search product, design no or barcode" autoFocus returnKeyType="search" />
+    <SheetFrame visible={visible} title="Add items" onClose={onClose}
+      top={<Field value={q} onChangeText={setQ} placeholder="Search product, design no or barcode" autoFocus returnKeyType="search" />}
+      footer={<Button label={picked ? `Done, ${picked} item${picked === 1 ? "" : "s"} added` : "Close"} onPress={onClose} />}>
       {create ? <Button kind="ghost" icon="plus" label={q.trim() ? `New item "${q.trim()}"` : "New item"} onPress={() => setMaking(true)} /> : null}
       {list.loading && !list.data ? <Note>Loading products...</Note> : null}
       {list.error ? <Note bad>{list.error.message}</Note> : null}

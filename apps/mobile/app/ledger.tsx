@@ -6,7 +6,7 @@ import { api } from "../lib/client";
 import { useLoad } from "../lib/hooks";
 import { Paged } from "../lib/list";
 import { statementText, statementWindow } from "../lib/ledger-logic";
-import { PartyPicker, type PickedParty } from "../lib/party-picker";
+import { PartyDropdown, type PickedParty } from "../lib/sales-party-picker";
 import { rupees, shortDate } from "../lib/format";
 import { Actions, Async, Button, Card, Chips, Empty, Field, Row, Screen, Txt, t } from "../lib/ui";
 import { DateField } from "../lib/ui-forms";
@@ -19,25 +19,27 @@ const ACC = [
 /** Ledger: every account at a glance, or one party's statement with running balance. */
 export default function Ledger() {
   const [mode, setMode] = useState<"accounts" | "party">("accounts");
+  const [find, setFind] = useState("");
   return (
-    <Screen title="Ledger">
+    <Screen title="Ledger" top={<>
       <Chips value={mode} onChange={setMode} items={[{ value: "accounts", label: "Accounts" }, { value: "party", label: "Party statement" }]} />
-      {mode === "accounts" ? <Accounts /> : <Statement />}
+      {mode === "accounts" ? <Field value={find} onChangeText={setFind} placeholder="Search by name" /> : null}
+    </>}>
+      {mode === "accounts" ? <Accounts find={find} setFind={setFind} /> : <Statement />}
     </Screen>
   );
 }
 
-function Accounts() {
+/** While searching, only the names found are shown; the totals come back when the search is empty. */
+function Accounts({ find, setFind }: { find: string; setFind: (v: string) => void }) {
   const [sel, setSel] = useState<string>("debtors");
-  const [find, setFind] = useState("");
   const tot = useLoad(() => api.get<LedgerTotals>("/reports/ledger-totals", { book: "gst" }));
   const grp = useLoad(() => api.get<LedgerGroup>("/reports/ledger-group", { group: sel, book: "gst" }), [sel]);
   return (
     <>
-      <Async load={tot}>{(x) => (
+      {find.trim() ? null : <Async load={tot}>{(x) => (
         <Card>{ACC.map((a, i) => <Row key={a.id} first={i === 0} title={a.label} onPress={() => { setSel(a.id); setFind(""); }} right={<Txt size={14} weight={sel === a.id ? "700" : "500"} tone={sel === a.id ? t.primary : t.ink}>{rupees(x[a.key])}</Txt>} />)}</Card>
-      )}</Async>
-      <Field value={find} onChangeText={setFind} placeholder="Search by name" />
+      )}</Async>}
       <Async load={grp}>{(g) => {
         const rows = g.rows.filter((r) => !find.trim() || r.label.toLowerCase().includes(find.trim().toLowerCase()));
         const last = g.head.length - 1;
@@ -60,7 +62,7 @@ function Statement() {
   return (
     <>
       <Chips value={kind} onChange={(k) => { setKind(k); setParty(null); }} items={[{ value: "customer", label: "Customer" }, { value: "vendor", label: "Supplier" }]} />
-      <PartyPicker kind={kind} value={party} onChange={setParty} />
+      <PartyDropdown kind={kind} value={party} onChange={setParty} />
       {party ? (
         <>
           <View style={{ flexDirection: "row", gap: 10 }}>

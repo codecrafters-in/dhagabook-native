@@ -1,21 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
-import { roundQty, type SalesDoc, type SalesDocPage } from "@dhagabook/shared";
+import { roundQty, type SalesDoc } from "@dhagabook/shared";
 import { api } from "../../lib/client";
+import { BillFind } from "../../lib/bill-find";
 import { friendlyError } from "../../lib/errors";
-import { useDebounced, useLoad } from "../../lib/hooks";
+import { useLoad } from "../../lib/hooks";
 import { CN_TYPES, cnBody, cnMissing, leftToReturn, returnValue, type CnType } from "../../lib/cn-logic";
 import { rupees, shortDate } from "../../lib/format";
 import { Select } from "../../lib/ui-forms";
-import { Button, Card, Chips, Empty, Field, Note, Row, Screen, Txt, t } from "../../lib/ui";
+import { Button, Card, Chips, Field, Note, Row, Screen, Txt, t } from "../../lib/ui";
 
 /** New credit note against an invoice: goods returned (per line), or a rate difference, discount or extra charge. */
 export default function NewCreditNote() {
   const { invoice } = useLocalSearchParams<{ invoice?: string }>();
   const [inv, setInv] = useState<SalesDoc | null>(null);
-  const [q, setQ] = useState("");
-  const dq = useDebounced(q);
+  const [finding, setFinding] = useState(!invoice);
   const [type, setType] = useState<CnType>("return");
   const [back, setBack] = useState<Record<string, number>>({});
   const [reason, setReason] = useState("");
@@ -27,8 +27,11 @@ export default function NewCreditNote() {
   const [tried, setTried] = useState(false);
   const key = useRef(`cn-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const godowns = useLoad(() => api.get<{ id: string; name: string }[]>("/masters/godowns"));
-  const found = useLoad(() => (inv || !dq.trim() ? Promise.resolve(null) : api.get<SalesDocPage>("/sales/docs", { kind: "invoice", q: dq.trim(), book: "gst", limit: 15 })), [dq, inv?.id]);
-  useEffect(() => { if (invoice) void api.get<SalesDoc>(`/sales/docs/${invoice}`).then(setInv, (x) => setError(friendlyError(x))); }, [invoice]);
+  async function pick(id: string) {
+    setError("");
+    try { setInv(await api.get<SalesDoc>(`/sales/docs/${id}`)); setBack({}); setFinding(false); } catch (x) { setError(friendlyError(x)); setFinding(true); }
+  }
+  useEffect(() => { if (invoice) void pick(invoice); }, [invoice]);
   // Goods go back to the godown they left from, else the first one.
   useEffect(() => {
     const g = godowns.data ?? [];
@@ -50,16 +53,11 @@ export default function NewCreditNote() {
     } catch (x) { setError(friendlyError(x)); setBusy(false); }
   }
 
+  if (finding) return <BillFind title="New sale return" back="/credit-notes" side="sales" error={error} onPick={(id) => void pick(id)} />;
   return (
     <Screen title="New sale return" back="/credit-notes">
       <Card title="Against which bill">
-        {inv ? <Row first title={inv.number} sub={`${inv.partyName} · ${shortDate(inv.date, true)} · ${rupees(inv.total)}`} right={<Txt size={14} weight="600" tone={t.primary}>Change</Txt>} onPress={() => { setInv(null); setBack({}); }} /> : (
-          <>
-            <Field value={q} onChangeText={setQ} placeholder="Bill number or customer" autoFocus />
-            {(found.data?.items ?? []).filter((d) => d.status !== "cancelled").map((d, i) => <Row key={d.id} first={i === 0} title={`${d.number} · ${d.partyName}`} sub={`${shortDate(d.date)} · ${rupees(d.total)}`} onPress={() => void api.get<SalesDoc>(`/sales/docs/${d.id}`).then(setInv, (x) => setError(friendlyError(x)))} />)}
-            {!dq.trim() ? <Empty title="Find the bill" hint="Search for the bill the goods came back on." /> : null}
-          </>
-        )}
+        {inv ? <Row first title={inv.number} sub={`${inv.partyName} · ${shortDate(inv.date, true)} · ${rupees(inv.total)}`} right={<Txt size={14} weight="600" tone={t.primary}>Change</Txt>} onPress={() => setFinding(true)} /> : <Note>Opening the bill...</Note>}
       </Card>
       {inv ? (
         <>

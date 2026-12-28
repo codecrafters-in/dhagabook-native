@@ -6,7 +6,7 @@ import { api } from "../../lib/client";
 import { friendlyError } from "../../lib/errors";
 import { useLoad } from "../../lib/hooks";
 import { Ico } from "../../lib/icons";
-import { PartyPicker, type PickedParty } from "../../lib/party-picker";
+import { PartyDropdown, type PickedParty } from "../../lib/sales-party-picker";
 import { num, WORK_TYPES } from "../../lib/prod-logic";
 import { GodownSelect, VariantSelect } from "../../lib/prod-ui";
 import { DateField, Select } from "../../lib/ui-forms";
@@ -78,7 +78,7 @@ function Form({ row, history, boms, seed }: { row?: JobWorkRow; history: JobWork
           {sameMat.filter((h) => h.outputVariantId && h.outputVariantId !== out.id).slice(0, 1).map((h) => <Button key={h.id} kind="ghost" label={`Use last result: ${h.outputLabel || "that item"}`} onPress={() => setOut({ id: h.outputVariantId!, label: h.outputLabel ?? "" })} />)}
         </Card></>
       ) : linked ? <Note>Stock has moved for this job ({row.materialLabel}), so the quantity sent cannot be changed here. Use Receive goods for what comes back, or cancel the job and start again.</Note> : null}
-      <PartyPicker kind="vendor" title="Party (job worker)" value={party} onChange={setParty} />
+      <PartyDropdown kind="vendor" label="Party (job worker)" value={party} onChange={setParty} />
       {!row ? sameMat.filter((h) => h.partyId !== party?.id).slice(0, 2).map((h) => <Button key={h.id} kind="ghost" label={`Sent before to ${h.party} (${h.workType})`} onPress={() => { setParty({ id: h.partyId, name: h.party }); setF((x) => ({ ...x, workType: h.workType })); }} />) : null}
       <Card title="Work">
         <Field label="Work" value={f.workType} onChangeText={(v) => setF({ ...f, workType: v })} maxLength={60} autoCapitalize="words" />

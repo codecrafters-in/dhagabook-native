@@ -98,9 +98,8 @@ export function MergeSheet({ id, name, visible, onClose, onDone }: { id: string;
   const hits = useLoad(() => (visible && dq.length > 1 ? api.get<PartyListItem[]>("/parties/search", { q: dq }).then((r) => r.filter((x) => x.id !== id).slice(0, 8)) : Promise.resolve([])), [dq, visible, id]);
   const go = async () => { if (!pick) return; setBusy(true); setErr(""); try { await api.post(`/parties/${id}/merge`, { intoId: pick.id }); onDone(pick.id); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); } };
   return (
-    <BottomSheet visible={visible} title="Merge into another party" onClose={onClose} footer={<Button kind="danger" label={pick ? `Merge into ${pick.name}` : "Merge"} disabled={!pick} busy={busy} onPress={() => void go()} />}>
+    <BottomSheet visible={visible} title="Merge into another party" onClose={onClose} top={<SearchBar value={q} onChange={(v) => { setQ(v); setPick(null); }} placeholder="Search the party to keep" />} footer={<Button kind="danger" label={pick ? `Merge into ${pick.name}` : "Merge"} disabled={!pick} busy={busy} onPress={() => void go()} />}>
       <Txt size={13} tone={t.muted}>All bills, payments, orders and balances of {name} move to the party you choose. {name} is then archived. This cannot be undone.</Txt>
-      <SearchBar value={q} onChange={(v) => { setQ(v); setPick(null); }} placeholder="Search the party to keep" />
       <Async load={hits}>{(l) => <>{dq.length > 1 && !l.length ? <Txt size={13} tone={t.muted}>No match.</Txt> : l.map((h, i) => <Row key={h.id} first={i === 0} title={h.name} sub={[h.city, h.phone].filter(Boolean).join(" · ")} onPress={() => setPick(h)} right={pick?.id === h.id ? "Chosen" : undefined} />)}</>}</Async>
       {err ? <Note bad>{err}</Note> : null}
     </BottomSheet>

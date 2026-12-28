@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
-import type { SalesDoc, SalesDocItem, SalesDocPage } from "@dhagabook/shared";
+import type { SalesDoc } from "@dhagabook/shared";
 import { api, idemKey } from "../../../lib/client";
+import { BillFind } from "../../../lib/bill-find";
 import { friendlyError } from "../../../lib/errors";
-import { useDebounced, useLoad } from "../../../lib/hooks";
+import { useLoad } from "../../../lib/hooks";
 import { inr, rupees, shortDate } from "../../../lib/format";
 import { canReturn, debitValue } from "../../../lib/purchase-calc";
 import { Select, Stepper } from "../../../lib/ui-forms";
@@ -13,8 +14,7 @@ import { Button, Card, Field, Note, Row, Screen, Txt, t } from "../../../lib/ui"
 /** New debit note: pick the vendor bill, enter the quantity of each item returned (or none for a money claim), say why. */
 export default function NewDebitNote() {
   const preset = useLocalSearchParams<{ bill?: string }>().bill;
-  const [q, setQ] = useState("");
-  const dq = useDebounced(q);
+  const [finding, setFinding] = useState(!preset);
   const [bill, setBill] = useState<SalesDoc | null>(null);
   const [qty, setQty] = useState<Record<string, number>>({});
   const [reason, setReason] = useState("");
@@ -23,10 +23,8 @@ export default function NewDebitNote() {
   const [error, setError] = useState("");
   const key = useRef(idemKey());
   const godowns = useLoad(() => api.get<{ id: string; name: string }[]>("/masters/godowns"));
-  const found = useLoad(() => (bill || dq.trim().length === 0 ? Promise.resolve([] as SalesDocItem[]) : api.get<SalesDocPage>("/purchase/docs", { kind: "bill", q: dq.trim(), limit: 8 }).then((p) => p.items.filter((b) => b.status !== "cancelled" && b.status !== "draft"))), [dq, bill?.id]);
-  const recent = useLoad(() => (bill ? Promise.resolve([] as SalesDocItem[]) : api.get<SalesDocPage>("/purchase/docs", { kind: "bill", limit: 6 }).then((p) => p.items.filter((b) => b.status !== "cancelled" && b.status !== "draft"))), [bill?.id]);
   async function pick(id: string) {
-    try { const b = await api.get<SalesDoc>(`/purchase/docs/${id}`); setBill(b); setQty({}); setError(""); setGodownId(b.godownId ?? ""); } catch (x) { setError(friendlyError(x)); }
+    try { const b = await api.get<SalesDoc>(`/purchase/docs/${id}`); setBill(b); setQty({}); setError(""); setGodownId(b.godownId ?? ""); setFinding(false); } catch (x) { setError(friendlyError(x)); setFinding(true); }
   }
   useEffect(() => { if (preset) void pick(preset); }, [preset]);
   useEffect(() => { if (!godownId && godowns.data?.[0] && !bill) setGodownId(godowns.data[0].id); }, [godowns.data, bill]);
@@ -42,19 +40,11 @@ export default function NewDebitNote() {
       router.replace(`/purchase/debit-notes/${d.id}` as Href);
     } catch (x) { setError(friendlyError(x)); setBusy(false); }
   }
-  const shownBills = dq.trim() ? (found.data ?? []) : (recent.data ?? []);
+  if (finding) return <BillFind title="New purchase return" back="/purchase/debit-notes" side="purchase" error={error} onPick={(id) => void pick(id)} />;
   return (
     <Screen title="New purchase return" back="/purchase/debit-notes">
       <Card title="Against which bill?">
-        {bill ? (
-          <Row first title={`${bill.number} · ${bill.partyName}`} sub={`${shortDate(bill.date, true)} · ${rupees(bill.total)}`} right={<Txt size={14} weight="600" tone={t.primary}>Change</Txt>} onPress={() => { setBill(null); setQ(""); }} />
-        ) : (
-          <>
-            <Field value={q} onChangeText={setQ} placeholder="Bill number or supplier" autoFocus />
-            {shownBills.map((b, i) => <Row key={b.id} first={i === 0} title={`${b.number} · ${b.partyName}`} sub={shortDate(b.date, true)} right={rupees(b.total)} onPress={() => void pick(b.id)} />)}
-            {dq.trim() && !found.loading && shownBills.length === 0 ? <Note>No bill matches.</Note> : null}
-          </>
-        )}
+        {bill ? <Row first title={`${bill.number} · ${bill.partyName}`} sub={`${shortDate(bill.date, true)} · ${rupees(bill.total)}`} right={<Txt size={14} weight="600" tone={t.primary}>Change</Txt>} onPress={() => setFinding(true)} /> : <Note>Opening the bill...</Note>}
       </Card>
       {bill ? (
         <Card title="Items returned">

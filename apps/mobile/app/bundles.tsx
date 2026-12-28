@@ -39,9 +39,10 @@ export default function Bundles() {
   }
 
   return (
-    <Screen title="Sets and bundles" refresh={data} right={create ? <IconButton glyph="plus" label={tab === "set" ? "New set" : "New bundle"} onPress={() => go(tab === "set" ? "/bundles/new-set" : "/bundles/new")} /> : undefined}>
+    <Screen title="Sets and bundles" refresh={data} right={create ? <IconButton glyph="plus" label={tab === "set" ? "New set" : "New bundle"} onPress={() => go(tab === "set" ? "/bundles/new-set" : "/bundles/new")} /> : undefined} top={<>
       <Chips<Tab | "away"> value={away ? "away" : tab} onChange={(v) => { setAway(v === "away"); if (v !== "away") setTab(v); }} items={[{ value: "set", label: "Sets" }, { value: "bundle", label: "Bundles" }, { value: "away", label: "Archived" }]} />
       <SearchBar value={q} onChange={setQ} placeholder={tab === "set" ? "Search set or piece" : "Search bundle or design"} />
+    </>}>
       {!away && tab === "bundle" && gl.length > 1 ? <Select label="Godown" value={gf} onChange={setGf} allowEmpty emptyLabel="All godowns" placeholder="All godowns" options={gl.map((g) => ({ value: g.id, label: g.name }))} /> : null}
       {msg ? <Note bad={bad}>{msg}</Note> : null}
       {away ? <ArchiveRows kinds="set,bundle" q={q} onChange={data.reload} /> : <Async load={data}>{({ sets, bundles }) => {

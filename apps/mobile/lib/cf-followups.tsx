@@ -20,7 +20,7 @@ const when = (iso: string): string => { const d = new Date(iso); const hm = `${S
 
 
 /** Collections: customers with overdue bills, a reminder level by how late, last contact and promised date. Same data as web. */
-export function Collections({ followups, reload }: { followups: FollowupRow[]; reload: () => void }) {
+export function Collections({ followups, reload, q }: { followups: FollowupRow[]; reload: () => void; q: string }) {
   const today = todayIso(), { ch } = useAccess();
   const dues = useLoad(async () => {
     const [g, c] = await Promise.all([api.get<AgeingRow[]>("/reports/ageing", { type: "receivable", book: "gst", asOf: today }), ch ? api.get<AgeingRow[]>("/reports/ageing", { type: "receivable", book: "ch", asOf: today }).catch(() => [] as AgeingRow[]) : []]);
@@ -37,7 +37,7 @@ export function Collections({ followups, reload }: { followups: FollowupRow[]; r
     const wa = await api.get<{ connected?: boolean }>("/whatsapp/status").then((x) => !!x.connected, () => false);
     return { rows, phones, wa };
   }, [ch]);
-  const [q, setQ] = useState(""), [call, setCall] = useState<{ partyId: string; name: string; over: number } | null>(null), [msg, setMsg] = useState(""), [sure, setSure] = useState<{ partyId: string; name: string; over: number } | null>(null);
+  const [call, setCall] = useState<{ partyId: string; name: string; over: number } | null>(null), [msg, setMsg] = useState(""), [sure, setSure] = useState<{ partyId: string; name: string; over: number } | null>(null);
   const log = async (r: { partyId: string; name: string; over: number }, kind: "call" | "reminder", about: string, promise?: string) => {
     const made = await api.post<{ id?: string }>("/followups", { partyName: r.name, partyId: r.partyId, dueAt: new Date().toISOString(), about, kind, ownerName: "" });
     if (made?.id) await api.patch(`/followups/${made.id}`, { done: true });
@@ -46,7 +46,6 @@ export function Collections({ followups, reload }: { followups: FollowupRow[]; r
   };
   return (
     <>
-      <Field value={q} onChangeText={setQ} placeholder="Search customer" returnKeyType="search" />
       {msg ? <Note>{msg}</Note> : null}
       <Async load={dues}>{({ rows, phones, wa }) => {
         const shown = rows.filter((r) => !q.trim() || r.name.toLowerCase().includes(q.trim().toLowerCase())).map((r) => {
@@ -115,8 +114,8 @@ function CallLog({ row, onClose, onSave }: { row: { name: string; over: number }
 }
 
 /** Tasks: calls and reminders set by hand, in Today / This week / Overdue / Done. */
-export function Tasks({ followups, reload }: { followups: FollowupRow[]; reload: () => void }) {
-  const [tab, setTab] = useState<TaskTab>("today"), [q, setQ] = useState(""), [del, setDel] = useState<FollowupRow | null>(null), [err, setErr] = useState("");
+export function Tasks({ followups, reload, q }: { followups: FollowupRow[]; reload: () => void; q: string }) {
+  const [tab, setTab] = useState<TaskTab>("today"), [del, setDel] = useState<FollowupRow | null>(null), [err, setErr] = useState("");
   const now = new Date();
   const count = (x: TaskTab) => followups.filter((r) => inTaskTab(r, x, now)).length;
   const shown = useMemo(() => followups.filter((r) => inTaskTab(r, tab, new Date()) && (!q.trim() || `${r.partyName} ${r.about}`.toLowerCase().includes(q.trim().toLowerCase()))).sort((a, b) => (tab === "done" ? b.dueAt.localeCompare(a.dueAt) : a.dueAt.localeCompare(b.dueAt))), [followups, tab, q]);
@@ -124,7 +123,6 @@ export function Tasks({ followups, reload }: { followups: FollowupRow[]; reload:
   return (
     <>
       <Chips<TaskTab> value={tab} onChange={setTab} items={[{ value: "today", label: `Today ${count("today")}` }, { value: "week", label: `This week ${count("week")}` }, { value: "overdue", label: `Overdue ${count("overdue")}` }, { value: "done", label: "Done" }]} />
-      <Field value={q} onChangeText={setQ} placeholder="Search party or about" returnKeyType="search" />
       {err ? <Note bad>{err}</Note> : null}
       {shown.length === 0 ? <Empty title="Nothing due here" action={{ label: "Add follow-up", href: "/followups/new" }} /> : (
         <Paged all={shown} by={[tab, q.trim()]} size={10}>{(page) => <Card>
@@ -150,9 +148,9 @@ const STAGE_LABEL = { new: "New", contacted: "Contacted", quote: "Estimate sent"
 const STAGE_TONE = { new: "muted", contacted: "warn", quote: "muted", won: "good", lost: "muted" } as const;
 
 /** Enquiries (leads): list with stage chips, call, WhatsApp, add and edit. */
-export function Enquiries() {
+export function Enquiries({ q }: { q: string }) {
   const load = useLoad(() => api.get<LeadRow[]>("/leads"));
-  const [stage, setStage] = useState<"open" | "won" | "lost" | "all">("open"), [q, setQ] = useState(""), [edit, setEdit] = useState<LeadRow | "new" | null>(null), [msg, setMsg] = useState("");
+  const [stage, setStage] = useState<"open" | "won" | "lost" | "all">("open"), [edit, setEdit] = useState<LeadRow | "new" | null>(null), [msg, setMsg] = useState("");
   const makeCustomer = async (r: LeadRow) => {
     try { await api.post("/parties", { name: r.name, kinds: ["customer"], phone: r.phone }); await api.patch(`/leads/${r.id}`, { stage: "won" }); setMsg(`${r.name} is now a customer.`); load.reload(); } catch (x) { setMsg(friendlyError(x)); }
   };
@@ -160,7 +158,6 @@ export function Enquiries() {
     <>
       <Actions><Button label="Add enquiry" onPress={() => setEdit("new")} /></Actions>
       <Chips value={stage} onChange={setStage} items={[{ value: "open", label: "Open" }, { value: "won", label: "Won" }, { value: "lost", label: "Lost" }, { value: "all", label: "All" }]} />
-      <Field value={q} onChangeText={setQ} placeholder="Search name or phone" returnKeyType="search" />
       {msg ? <Note>{msg}</Note> : null}
       <Async load={load}>{(all) => {
         const shown = all.filter((r) => (stage === "all" || (stage === "open" ? r.stage !== "won" && r.stage !== "lost" : r.stage === stage)) && (!q.trim() || `${r.name} ${r.phone}`.toLowerCase().includes(q.trim().toLowerCase())));

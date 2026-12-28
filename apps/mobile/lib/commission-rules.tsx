@@ -4,7 +4,8 @@ import { Pressable, View } from "react-native";
 import { api } from "./client";
 import { friendlyError } from "./errors";
 import { useDebounced, useLoad } from "./hooks";
-import { BottomSheet, SearchBar, Select } from "./ui-items";
+import { BottomSheet } from "./ui-items";
+import { Select } from "./ui-forms";
 import { Async, Button, Chips, Field, Note, Txt, t } from "./ui";
 
 const SCOPES: { value: CommissionScope; label: string }[] = [{ value: "customer", label: "Customer" }, { value: "category", label: "Category" }, { value: "product", label: "Product" }];
@@ -27,7 +28,7 @@ export const RuleList = ({ rules, onRemove }: { rules: DraftRule[]; onRemove?: (
 
 export function RuleSheet({ visible, onClose, onAdd }: { visible: boolean; onClose: () => void; /** Saves the rule, or keeps it on a form until that is saved. */ onAdd: (r: DraftRule) => Promise<void> | void }) {
   const [scope, setScope] = useState<CommissionScope>("customer");
-  const [target, setTarget] = useState(""); const [rate, setRate] = useState(""); const [q, setQ] = useState("");
+  const [picked, setPicked] = useState<{ value: string; label: string } | null>(null), target = picked?.value ?? ""; const [rate, setRate] = useState(""); const [q, setQ] = useState("");
   const dq = useDebounced(q);
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   const opts = useLoad(async (): Promise<{ value: string; label: string }[]> => {
@@ -39,13 +40,12 @@ export function RuleSheet({ visible, onClose, onAdd }: { visible: boolean; onClo
   const r = Number(rate);
   async function save() {
     setBusy(true); setError("");
-    try { await onAdd({ scope, targetId: target, targetName: opts.data?.find((o) => o.value === target)?.label ?? "", rate: r }); setTarget(""); setRate(""); onClose(); } catch (x) { setError(friendlyError(x)); } finally { setBusy(false); }
+    try { await onAdd({ scope, targetId: target, targetName: picked?.label ?? "", rate: r }); setPicked(null); setRate(""); onClose(); } catch (x) { setError(friendlyError(x)); } finally { setBusy(false); }
   }
   return (
     <BottomSheet visible={visible} title="Add a commission rule" onClose={onClose} footer={<Button label="Save rule" onPress={() => void save()} busy={busy} disabled={!target || !(r >= 0 && r <= 100) || rate === ""} />}>
-      <Chips value={scope} onChange={(v) => { setScope(v); setTarget(""); }} items={SCOPES} />
-      {scope !== "category" ? <SearchBar value={q} onChange={setQ} placeholder={`Search ${scope}`} /> : null}
-      <Async load={opts}>{(o) => <Select label={scope === "customer" ? "Customer" : scope === "category" ? "Category" : "Product"} value={target} onChange={setTarget} options={o} placeholder={`Choose a ${scope}`} />}</Async>
+      <Chips value={scope} onChange={(v) => { setScope(v); setPicked(null); setQ(""); }} items={SCOPES} />
+      <Async load={opts}>{(o) => <Select label={scope === "customer" ? "Customer" : scope === "category" ? "Category" : "Product"} value={target} onChange={(v) => setPicked(o.find((x) => x.value === v) ?? picked)} options={picked && !o.some((x) => x.value === picked.value) ? [picked, ...o] : o} onSearch={scope === "category" ? undefined : setQ} placeholder={`Choose a ${scope}`} />}</Async>
       <Field label="Rate (%)" value={rate} onChangeText={(v) => setRate(v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="2" />
       {error ? <Note bad>{error}</Note> : null}
     </BottomSheet>

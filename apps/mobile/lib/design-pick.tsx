@@ -22,8 +22,7 @@ export function DesignPick({ label, value, hide = [], onPick, onCustom }: { labe
       <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => setOpen(true)} style={{ minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: t.line, backgroundColor: t.surface, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Txt size={15} tone={value ? t.ink : t.muted} style={{ flex: 1 }}>{value || "Search a design"}</Txt><Ico n="search" size={18} color={t.muted} />
       </Pressable>
-      <SheetFrame visible={open} title={label} onClose={close}>
-        <Field value={q} onChangeText={setQ} placeholder="Search a design" />
+      <SheetFrame visible={open} title={label} onClose={close} top={<Field value={q} onChangeText={setQ} placeholder="Search a design" />}>
         {onCustom ? <Row first title="Custom piece" sub="Only a name, like Lace or Packing. No stock." onPress={() => { onCustom(); close(); }} /> : null}
         {(hits.data ?? []).filter((p) => !hide.includes(p.id)).map((p) => <Row key={p.id} title={`${p.designNo} · ${p.name}`} onPress={() => void pick(p.id)} />)}
         {hits.data && !hits.loading && hits.data.length === 0 ? <Note>No design found.</Note> : null}

@@ -139,8 +139,7 @@ function Picker({ visible, onClose, onAdd }: { visible: boolean; onClose: () => 
     try { const ps = await Promise.all(chosen.map((id) => api.get<ProductDetail>(`/products/${id}`))); setChosen([]); onAdd(ps.flatMap(toItems)); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); }
   }
   return (
-    <BottomSheet visible={visible} title="Pick products" onClose={onClose} footer={<Button label={chosen.length ? `Add all colours and widths (${chosen.length})` : "Add all colours and widths"} onPress={() => void add()} busy={busy} disabled={!chosen.length} />}>
-      <SearchBar value={q} onChange={setQ} placeholder="Search name, code or barcode" />
+    <BottomSheet visible={visible} title="Pick products" onClose={onClose} top={<SearchBar value={q} onChange={setQ} placeholder="Search name, code or barcode" />} footer={<Button label={chosen.length ? `Add all colours and widths (${chosen.length})` : "Add all colours and widths"} onPress={() => void add()} busy={busy} disabled={!chosen.length} />}>
       {(list.data?.items ?? []).map((p) => {
         const on = chosen.includes(p.id);
         return (

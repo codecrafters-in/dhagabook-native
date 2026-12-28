@@ -12,10 +12,11 @@ import { DeliverTo } from "../../lib/deliver-to";
 import { Select } from "../../lib/ui-forms";
 import { Async, Button, Card, Chips, Empty, Field, Note, Row, Screen, Txt, t } from "../../lib/ui";
 
+const TITLE = "New delivery challan";
 /** A challan is made from a sales order or invoice: the goods are copied, you choose how much goes in this delivery. */
 export default function NewChallan() {
   const { doc } = useLocalSearchParams<{ doc?: string }>();
-  return <Screen title="New delivery challan" back="/challans">{doc ? <Make id={doc} /> : <Pick />}</Screen>;
+  return doc ? <Screen title={TITLE} back="/challans"><Make id={doc} /></Screen> : <Pick />;
 }
 
 function Pick() {
@@ -24,14 +25,15 @@ function Pick() {
   const dq = useDebounced(q);
   const list = useLoad(() => api.get<SalesDocPage>("/sales/docs", { kind, q: dq, limit: 30 }), [kind, dq]);
   return (
-    <>
-      <Note>Choose the sales order or bill this delivery is for. A challan does not change stock or accounts.</Note>
+    <Screen title={TITLE} back="/challans" top={<>
       <Chips value={kind} onChange={setKind} items={[{ value: "order", label: "Sales orders" }, { value: "invoice", label: "Bills" }]} />
       <Field value={q} onChangeText={setQ} placeholder="Search number or party" returnKeyType="search" />
+    </>}>
+      <Note>Choose the sales order or bill this delivery is for. A challan does not change stock or accounts.</Note>
       <Async load={list}>{(p) => p.items.length === 0 ? <Empty title="Nothing found" hint="Make a sales order or bill first." /> : (
         <>{p.items.filter((d) => d.status !== "cancelled").map((d, i) => <Row key={d.id} first={i === 0} title={d.partyName} sub={`${d.number || "Draft"} · ${shortDate(d.date)}`} right={`${d.qty}`} onPress={() => router.replace(`/challans/new?doc=${d.id}` as Href)} />)}</>
       )}</Async>
-    </>
+    </Screen>
   );
 }
 

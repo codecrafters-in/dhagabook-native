@@ -6,19 +6,20 @@ import { DateBox } from "./ui-forms";
 import { plusDays as addDaysIso } from "./sales-calc";
 
 /** Bottom sheet that scrolls, with a pinned footer (for pickers and small forms on the bill screens). */
-export function Sheet({ visible, title, onClose, children, footer }: { visible: boolean; title?: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+export function Sheet({ visible, title, onClose, children, top, footer }: { visible: boolean; title?: string; onClose: () => void; children: ReactNode; /** A search box: it stays in place while what it finds scrolls, and the sheet keeps its height. */ top?: ReactNode; footer?: ReactNode }) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, justifyContent: "flex-end" }}>
         <Pressable accessibilityLabel="Close" onPress={onClose} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.35)" }} />
-        <View style={{ backgroundColor: t.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 18, paddingBottom: 24, gap: 12, maxWidth: 520, width: "100%", alignSelf: "center", maxHeight: "88%" }}>
+        <View style={{ backgroundColor: t.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 18, paddingBottom: 24, gap: 12, maxWidth: 520, width: "100%", alignSelf: "center", maxHeight: "88%", height: top ? "88%" : undefined }}>
           {title ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <Txt size={17} weight="700" style={{ flex: 1 }}>{title}</Txt>
               <Pressable accessibilityLabel="Close" onPress={onClose} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", marginRight: -10 }}><Ico n="close" color={t.ink} /></Pressable>
             </View>
           ) : null}
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 10 }}><InCard.Provider value={true}>{children}</InCard.Provider></ScrollView>
+          {top}
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode={top ? "on-drag" : "none"} contentContainerStyle={{ gap: 10 }}><InCard.Provider value={true}>{children}</InCard.Provider></ScrollView>
           {footer}
         </View>
       </KeyboardAvoidingView>
@@ -46,8 +47,7 @@ export function Pick({ label, value, options, onChange, placeholder = "Choose", 
         <Ico n="chevron" size={18} color={t.muted} />
       </Pressable>
       {hint ? <Txt size={12} tone={t.muted}>{hint}</Txt> : null}
-      <Sheet visible={open} title={label ?? placeholder} onClose={close}>
-        {options.length > 8 ? <Field value={q} onChangeText={setQ} placeholder="Search" /> : null}
+      <Sheet visible={open} title={label ?? placeholder} onClose={close} top={options.length > 8 ? <Field value={q} onChangeText={setQ} placeholder="Search" /> : undefined}>
         {allowEmpty ? <Choice label={emptyLabel} on={!value} onPress={() => { onChange(""); close(); }} /> : null}
         {shown.map((o) => <Choice key={o.value} label={o.label} sub={o.sub} on={o.value === value} onPress={() => { onChange(o.value); close(); }} />)}
         {shown.length === 0 ? <Txt size={13} tone={t.muted}>Nothing found.</Txt> : null}

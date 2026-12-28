@@ -35,8 +35,8 @@ export default function ItemPicker() {
 
   return (
     <Screen title={buying ? "Add items to purchase" : "Add items"} back="/quick-sale" bar={false}
+      top={<Field value={q} onChangeText={setQ} placeholder="Search by name, design number or colour" returnKeyType="search" autoFocus />}
       bottom={<View style={{ padding: 12, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}><Button label={count ? `Done · ${count} item${count > 1 ? "s" : ""} · ${rupees(total)}` : "Done"} onPress={() => goBack("/quick-sale")} /></View>}>
-      <Field value={q} onChangeText={setQ} placeholder="Search by name, design number or colour" returnKeyType="search" autoFocus />
       <Async load={list}>{() => groups.length === 0 ? <View style={{ gap: 12 }}><Empty title={q.trim() ? "No items found" : "No products yet"} hint={create ? "Add it here with its price. It goes on the bill and into your products." : "Try another word."} />{newItem}</View> : (
         <View style={{ gap: 8 }}>
           {newItem}
