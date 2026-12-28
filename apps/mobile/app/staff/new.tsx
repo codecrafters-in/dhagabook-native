@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
-import type { EmployeeList, WorkCenterRow } from "@dhagabook/shared";
+import { ACCESS_ROLES, accessForJob, employeeLogin, ROLE_INFO, ROLE_LABEL, type AccessRole, type EmployeeList, type EmployeeRow, type WorkCenterRow } from "@dhagabook/shared";
+import { useAccess } from "../../lib/access";
 import { api } from "../../lib/client";
 import { friendlyError } from "../../lib/errors";
 import { useLoad } from "../../lib/hooks";
@@ -14,12 +15,15 @@ export default function EmployeeFormScreen() {
   const list = useLoad(() => (id ? api.get<EmployeeList>("/employees") : Promise.resolve(null)), [id]);
   return (
     <Screen title={id ? "Edit employee" : "Add employee"} back={id ? `/staff/${id}` : "/staff"} bar={false}>
-      {id ? <Async load={list}>{(l) => { const row = l?.rows.find((r) => r.id === id); return row ? <Form id={id} start={formFromEmployee(row)} /> : <Note bad>Employee not found.</Note>; }}</Async> : <Form start={blankEmployee} />}
+      {id ? <Async load={list}>{(l) => { const row = l?.rows.find((r) => r.id === id); return row ? <Form id={id} row={row} start={formFromEmployee(row)} /> : <Note bad>Employee not found.</Note>; }}</Async> : <Form start={blankEmployee} />}
     </Screen>
   );
 }
 
-function Form({ id, start }: { id?: string; start: EmployeeForm }) {
+function Form({ id, row, start }: { id?: string; row?: EmployeeRow; start: EmployeeForm }) {
+  // App access follows the job title (Manager, Salesman…) until it is chosen by hand. It is always shown, so nobody gets rights unseen.
+  const me = useAccess(), isOwner = me.role === "owner", canLogin = me.can("team", "create"), had = row?.access ?? null;
+  const [access, setAccess] = useState<AccessRole | "">(had && had !== "owner" ? had : ""), [picked, setPicked] = useState(!!had), [email, setEmail] = useState(""), [pw, setPw] = useState("");
   const [f, setF] = useState(start);
   const [busy, setBusy] = useState(false);
   const sections = useLoad(() => api.get<WorkCenterRow[]>("/work-centers").catch(() => [] as WorkCenterRow[]));
@@ -29,11 +33,16 @@ function Form({ id, start }: { id?: string; start: EmployeeForm }) {
   async function save() {
     const r = employeeBody(f, !id);
     if ("error" in r) return setError(r.error);
+    const login = canLogin && !had ? employeeLogin(access, email, pw) : {};
+    if ("error" in login) return setError(login.error);
     setBusy(true); setError("");
     try {
-      if (id) { await api.patch(`/employees/${id}`, r.body); router.replace(`/staff/${id}`); }
+      if (id) { await api.patch(`/employees/${id}`, r.body);
+        if (login.login) await api.put(`/employees/${id}/login`, login.login);
+        else if (isOwner && had && had !== "owner" && access && access !== had && row?.userId) await api.patch(`/members/${row.userId}`, { role: access });
+        router.replace(`/staff/${id}`); }
       else {
-        const made = await api.post<{ id?: string }>("/employees", r.body);
+        const made = await api.post<{ id?: string }>("/employees", { ...r.body, login: login.login });
         if (f.pin && made?.id) await api.put(`/employees/${made.id}/pin`, { pin: f.pin });
         router.replace(made?.id ? `/staff/${made.id}` : "/staff");
       }
@@ -43,7 +52,7 @@ function Form({ id, start }: { id?: string; start: EmployeeForm }) {
     <>
       <Card title="Person">
         <Field label="Name" value={f.name} onChangeText={(name) => set({ name })} autoCapitalize="words" maxLength={120} autoFocus={!id} />
-        <Field label="Role" value={f.role} onChangeText={(role) => set({ role })} placeholder="Salesman" autoCapitalize="words" maxLength={60} />
+        <Field label="Role" value={f.role} onChangeText={(role) => { set({ role }); if (!picked && canLogin) setAccess(accessForJob(role)); }} placeholder="Manager, Salesman, Tailor" autoCapitalize="words" maxLength={60} />
         <Field label="Place" value={f.place} onChangeText={(place) => set({ place })} placeholder="Shop, Surat godown" autoCapitalize="words" maxLength={80} />
         {choices.length ? <><Select label="Works in (section)" value={f.workCenterId} onChange={(workCenterId) => set({ workCenterId })} allowEmpty emptyLabel="Not in a section" placeholder="Not in a section" options={choices.map((c) => ({ value: c.id, label: c.name }))} />
         <Note>When they log in they see only the work of this section.</Note></> : null}
@@ -51,6 +60,19 @@ function Form({ id, start }: { id?: string; start: EmployeeForm }) {
         {!id ? <Field label="PIN for punching in (4 to 6 digits)" value={f.pin} onChangeText={(pin) => set({ pin: pin.replace(/\D/g, "") })} keyboardType="number-pad" maxLength={6} /> : null}
         <DateField label="Joined" value={f.joinedOn} onChange={(joinedOn) => set({ joinedOn })} quick={[0]} optional />
       </Card>
+      {canLogin && had !== "owner" ? (
+        <Card title="App access">
+          {had && !isOwner ? <Note>{ROLE_LABEL[had]}. Only the owner can change it.</Note> : <>
+            <Select label="What they can open" value={access} onChange={(v) => { setPicked(true); setAccess(v); }} allowEmpty={!had} emptyLabel="No app access" placeholder="No app access" options={ACCESS_ROLES.map((x) => ({ value: x, label: ROLE_LABEL[x], sub: ROLE_INFO[x] }))} />
+            <Note>{access ? `${ROLE_INFO[access]} They show under Users too.` : "They cannot sign in. You mark their attendance."}</Note>
+          </>}
+          {!had && access ? <>
+            <Field label="Login email" value={email} onChangeText={setEmail} keyboardType="email-address" />
+            <Field label="Password (10 or more characters)" value={pw} onChangeText={setPw} autoCorrect={false} />
+            <Note>Share the password with them yourself.</Note>
+          </> : null}
+        </Card>
+      ) : null}
       <Card title="Salary and shift">
         <Field label="Salary per month" value={f.basic} onChangeText={(basic) => set({ basic })} keyboardType="decimal-pad" />
         <Field label="Advance to cut" value={f.advance} onChangeText={(advance) => set({ advance })} keyboardType="decimal-pad" />

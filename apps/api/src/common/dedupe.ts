@@ -8,7 +8,7 @@ import type { Db } from "../db/db.service";
  * The second of two simultaneous requests waits for the first to commit, then sees its row and is refused.
  */
 export async function onceWithin(db: Db, userId: string, what: string, body: unknown, seconds = 6): Promise<void> {
-  const key = createHash("sha1").update(`${userId}|${what}|${JSON.stringify(body)}`).digest("hex");
+  const key = createHash("sha1").update(`${userId}|${what}|${JSON.stringify(body, (k, v) => (k === "password" ? undefined : v))}`).digest("hex");
   await db.q("DELETE FROM request_dedupe WHERE created_at < now() - interval '1 hour'");
   const r = await db.q("INSERT INTO request_dedupe (team_id, key) VALUES (app_tid(), $1) ON CONFLICT (team_id, key) DO UPDATE SET created_at = clock_timestamp() WHERE request_dedupe.created_at < clock_timestamp() - make_interval(secs => $2::int) RETURNING key", [key, seconds]);
   if (r.length === 0) throw new ConflictException("The same entry was saved a moment ago. It was not saved again.");

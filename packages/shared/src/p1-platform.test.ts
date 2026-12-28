@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accessOf, CompanySchema, isMetaSample, ROLE_MATRIX, ROLE_MATRIX_ROLES, ROLE_PERMISSIONS, AUTO_INFO, AUTO_SAMPLE, can, MODULES, templateVarCount } from "./index";
+import { accessForJob, accessOf, employeeLogin, CompanySchema, isMetaSample, ROLE_MATRIX, ROLE_MATRIX_ROLES, ROLE_PERMISSIONS, AUTO_INFO, AUTO_SAMPLE, can, MODULES, templateVarCount } from "./index";
 
 describe("role matrix", () => {
   it("is built from the real permission table, so it cannot drift", () => {
@@ -39,5 +39,17 @@ describe("WhatsApp helpers", () => {
   it("sample values fill every blank an automatic message has", () => {
     for (const [e, info] of Object.entries(AUTO_INFO)) expect(AUTO_SAMPLE[e as keyof typeof AUTO_SAMPLE]).toHaveLength(info.vars.length);
     expect(templateVarCount("Hi {{1}}, {{2}}")).toBe(2);
+  });
+});
+
+describe("an employee's app access", () => {
+  it("follows the job title, and says nothing for other jobs", () => {
+    expect(["Manager", "shop manager", "Sales man", "Accountant", "Godown Keeper", "Tailor", "Assistant to manager", "Owner", ""].map(accessForJob)).toEqual(["manager", "manager", "salesperson", "accountant", "staff", "", "", "", ""]);
+  });
+  it("needs an email and a password only when there is access", () => {
+    expect(employeeLogin("", "", "")).toEqual({});
+    expect(employeeLogin("manager", "x", "long-password-1")).toHaveProperty("error");
+    expect(employeeLogin("manager", "a@b.co", "short")).toHaveProperty("error");
+    expect(employeeLogin("manager", " a@b.co ", "long-password-1")).toEqual({ login: { email: "a@b.co", password: "long-password-1", role: "manager" } });
   });
 });

@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
-import type { EmployeeRow } from "@dhagabook/shared";
+import { ACCESS_ROLES, accessForJob, employeeLogin, ROLE_INFO, ROLE_LABEL, type AccessRole, type EmployeeRow } from "@dhagabook/shared";
 import { Btn, Card, Input, PageHead, Sel } from "../../components/ds";
+import { teams } from "../../lib/api";
 import { hr, production } from "../../lib/ext-api";
 import { useReturn } from "../../lib/use-return";
 import { useSession } from "../session";
@@ -11,17 +12,26 @@ import { Err, errMsg, rs, useLoad } from "../_ext/ui";
 export function EmployeeForm({ row }: { row?: EmployeeRow }) {
   const s = useSession(), goBack = useReturn();
   const [f, setF] = useState({ name: row?.name ?? "", role: row?.role ?? "", place: row?.place ?? "", phone: row?.phone ?? "", joinedOn: row?.joinedOn ?? "", basic: String(row?.basic ?? ""), advance: String(row?.advance ?? 0), weeklyOff: row?.weeklyOff == null ? "" : String(row.weeklyOff), shiftHours: String(row?.shiftHours || ""), breakMin: String(row?.breakMin || ""), workCenterId: row?.workCenterId ?? "" });
+  // App access follows the job title (Manager, Salesman…) until it is chosen by hand. It is always shown, so nobody gets rights unseen.
+  const had = row?.access ?? null, [access, setAccess] = useState<AccessRole | "">(had && had !== "owner" ? had : ""), [picked, setPicked] = useState(!!had), [email, setEmail] = useState(""), [pw, setPw] = useState("");
+  const isOwner = s.team.role === "owner", canLogin = s.can("team", "create");
   const centers = useLoad(() => production.workCenters(s.team.id), [s.team.id]);
   const [pin, setPin] = useState(""), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const back = () => goBack(row ? `/app/employees/${row.id}` : "/app/employees");
   const save = async () => {
     if (!f.name.trim()) return setErr("Enter the name.");
     if (!row && pin && !/^\d{4,6}$/.test(pin)) return setErr("The PIN is 4 to 6 digits.");
+    const login = canLogin && !had ? employeeLogin(access, email, pw) : {};
+    if ("error" in login) return setErr(login.error);
     setBusy(true); setErr(undefined);
     const b = { name: f.name.trim(), role: f.role, place: f.place, phone: f.phone, joinedOn: f.joinedOn || null, weeklyOff: f.weeklyOff === "" ? null : Number(f.weeklyOff), basic: Number(f.basic) || 0, advance: Number(f.advance) || 0, shiftHours: Number(f.shiftHours) || 0, breakMin: Math.floor(Number(f.breakMin)) || 0, workCenterId: f.workCenterId || null };
     try {
-      if (row) await hr.setEmployee(s.team.id, row.id, b);
-      else { const made = await hr.addEmployee(s.team.id, b) as { id?: string } | undefined; if (pin && made?.id) await hr.setPin(s.team.id, made.id, pin); }
+      if (row) {
+        await hr.setEmployee(s.team.id, row.id, b);
+        if (login.login) await hr.setLogin(s.team.id, row.id, login.login);
+        else if (isOwner && had && had !== "owner" && access && access !== had && row.userId) await teams.updateMember(s.team.id, row.userId, { role: access });
+      }
+      else { const made = await hr.addEmployee(s.team.id, { ...b, login: login.login }) as { id?: string } | undefined; if (pin && made?.id) await hr.setPin(s.team.id, made.id, pin); }
       back();
     } catch (e) { setErr(errMsg(e)); setBusy(false); }
   };
@@ -37,12 +47,19 @@ export function EmployeeForm({ row }: { row?: EmployeeRow }) {
           <Card title="About the person">
             <div className="fgrid c3">
               <Input label="Name" autoFocus={!row} value={f.name} maxLength={120} onChange={set("name")} />
-              <Input label="Role" value={f.role} maxLength={60} placeholder="Salesman" onChange={set("role")} />
+              <Input label="Role" value={f.role} maxLength={60} placeholder="Manager, Salesman, Tailor" onChange={(e) => { setF({ ...f, role: e.target.value }); if (!picked && canLogin) setAccess(accessForJob(e.target.value)); }} />
               <Input label="Phone" type="tel" value={f.phone} maxLength={20} onChange={set("phone")} />
               <Input label="Place" value={f.place} maxLength={80} placeholder="Shop, Surat godown" onChange={set("place")} />
               <Input label="Joined" type="date" value={f.joinedOn} onChange={set("joinedOn")} />
             </div>
           </Card>
+          {canLogin && had !== "owner" && <Card title="App access" sub="What this person can open when they sign in. They show under Users too.">
+            <div className="fgrid c3">
+              {had && !isOwner ? <p className="sub" style={{ margin: 0 }}>{ROLE_LABEL[had]}. Only the owner can change it.</p> : <Sel label="App access" value={access} hint={access ? ROLE_INFO[access] : "They cannot sign in. You mark their attendance."} onChange={(e) => { setPicked(true); setAccess(e.target.value as AccessRole | ""); }}>{!had && <option value="">No app access</option>}{ACCESS_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</Sel>}
+              {!had && access && <Input label="Login email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />}
+              {!had && access && <Input label="Password (10 or more characters)" type="text" autoComplete="off" value={pw} hint="Share it with them yourself" onChange={(e) => setPw(e.target.value)} />}
+            </div>
+          </Card>}
           <Card title="Salary">
             <div className="fgrid c3">
               <Input label="Salary per month" type="number" min={0} step="1" hint={f.basic ? rs(Number(f.basic)) : undefined} value={f.basic} onChange={set("basic")} />
@@ -72,7 +89,7 @@ export function EmployeeForm({ row }: { row?: EmployeeRow }) {
               <div className="tr"><span>Break</span><strong>{Number(f.breakMin) > 0 ? `${f.breakMin} min` : "None"}</strong></div>
             </div>
           </Card>
-          <Card title="What happens next"><div className="sl-rows"><span>The person shows in Attendance and Payroll.</span><span>Give a login or a PIN so they can punch in from the shop link.</span></div></Card>
+          <Card title="What happens next"><div className="sl-rows"><span>The person shows in Attendance and Payroll.</span><span>With app access they also show under Settings, Users, and see only what their role allows.</span><span>A PIN lets them punch in from the shop link.</span></div></Card>
         </div>
       </div>
       <div className="ph-a" style={{ justifyContent: "flex-end", marginTop: 20 }}>

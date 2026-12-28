@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { EmailSchema } from "./auth";
+import { EmailSchema, PasswordSchema } from "./auth";
 import { GSTIN_MESSAGES, GST_STATES, gstinProblem } from "./gstin";
 
 export const ROLES = ["owner", "manager", "salesperson", "accountant", "staff", "employee"] as const;
@@ -39,4 +39,23 @@ export const ROLE_INFO: Record<Role, string> = {
   staff: "Stock, goods in and out. Can view products and customers.",
   employee: "Only their own attendance: punch in, break, punch out.",
 };
+/** What an employee's own login can be given. "employee" is the punch screen only; the owner's role is never given away. */
+export const ACCESS_ROLES = ["employee", "salesperson", "accountant", "staff", "manager"] as const satisfies readonly Role[];
+export type AccessRole = (typeof ACCESS_ROLES)[number];
+/** The app access that fits a job title ("Sales man" -> salesperson). "" when the title says nothing about it: then nothing is suggested. */
+export function accessForJob(job: string): AccessRole | "" {
+  const j = job.toLowerCase().replace(/[^a-z]/g, "");
+  if (/^(general|shop|store|office|branch|factory|production)?manager$/.test(j)) return "manager";
+  if (/^sales(man|men|person|woman|girl|boy|executive|staff)?$/.test(j)) return "salesperson";
+  if (/^(accountant|accounts?|accountsexecutive|munim)$/.test(j)) return "accountant";
+  if (/^(godown|store|warehouse|stock)(keeper|incharge|man|staff)$/.test(j)) return "staff";
+  return "";
+}
+/** The login typed on the employee form: none when no access is chosen, else checked in plain words. */
+export function employeeLogin(access: AccessRole | "", email: string, password: string): { error: string } | { login?: { email: string; password: string; role: AccessRole } } {
+  if (!access) return {};
+  if (!EmailSchema.safeParse(email.trim()).success) return { error: "Enter their login email, or choose No app access." };
+  if (!PasswordSchema.safeParse(password).success) return { error: "The password needs 10 or more characters." };
+  return { login: { email: email.trim(), password, role: access } };
+}
 export interface PendingInvite { id: string; email: string; role: Exclude<Role, "owner">; expiresAt: string }

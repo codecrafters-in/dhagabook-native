@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import type { AccountBalance, EmployeeList, EmployeeLog } from "@dhagabook/shared";
+import { ACCESS_ROLES, accessForJob, ROLE_INFO, ROLE_LABEL, type AccessRole, type AccountBalance, type EmployeeList, type EmployeeLog } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";
 import { toArchive } from "../../lib/archive-words";
 import { api } from "../../lib/client";
@@ -23,7 +23,7 @@ export default function EmployeeDetail() {
   const log = useLoad(() => api.get<EmployeeLog>(`/employees/${id}/attendance-log`, { month }), [id, month]);
   const emps = useLoad(() => api.get<EmployeeList>("/employees"), [id]);
   const adv = useLoad(() => api.get<Advance[]>(`/employees/${id}/advances`), [id]);
-  const canEdit = useAccess().can("hr", "edit");
+  const me = useAccess(), canEdit = me.can("hr", "edit");
   const [menu, setMenu] = useState(false);
   const [del, setDel] = useState(false);
   const [left, setLeft] = useState(false);
@@ -33,6 +33,7 @@ export default function EmployeeDetail() {
   const [undo, setUndo] = useState<Advance | null>(null);
   const [msg, setMsg] = useState("");
   const prof = emps.data?.rows.find((r) => r.id === id);
+  const has = prof?.access ?? null, mayReset = me.can("team", "create") && has !== "owner" && (me.role === "owner" || !has || has === "employee");
   const reloadAll = () => { log.reload(); emps.reload(); adv.reload(); };
   return (
     <Screen title={prof?.name ?? "Employee"} back="/staff" refresh={log} right={<IconButton glyph="more" label="More" onPress={() => setMenu(true)} />}>
@@ -66,10 +67,10 @@ export default function EmployeeDetail() {
             <Button kind="ghost" label="Give advance" onPress={() => setGiving(true)} />
           </Card>
           <Card title="App login and PIN">
-            <Note>{d.employee.loginEmail ? `Signs in as ${d.employee.loginEmail}. They can punch in, take breaks and punch out.` : "No login yet. Without one, you mark their attendance yourself."}</Note>
+            <Note>{d.employee.loginEmail ? `Signs in as ${d.employee.loginEmail}${has ? `, with ${ROLE_LABEL[has]} access. ${ROLE_INFO[has]}` : "."}` : "No login yet. Without one, you mark their attendance yourself."}</Note>
             <Note>{d.employee.hasPin ? "A shop-link PIN is set." : "No shop-link PIN yet, so they cannot use the shop attendance link."}</Note>
-            <Actions><Button kind="ghost" label={d.employee.loginEmail ? "Reset login" : "Give a login"} onPress={() => setLogin(true)} /><Button kind="ghost" label={d.employee.hasPin ? "Change PIN" : "Set PIN"} onPress={() => setPin(true)} /></Actions>
-            {d.employee.loginEmail ? <Button kind="ghost" label="Remove login" onPress={() => { setMsg(""); void api.del(`/employees/${id}/login`).then(reloadAll, (x) => setMsg(friendlyError(x))); }} /> : null}
+            <Actions>{mayReset ? <Button kind="ghost" label={d.employee.loginEmail ? "Reset login" : "Give a login"} onPress={() => setLogin(true)} /> : null}<Button kind="ghost" label={d.employee.hasPin ? "Change PIN" : "Set PIN"} onPress={() => setPin(true)} /></Actions>
+            {mayReset && d.employee.loginEmail ? <Button kind="ghost" label="Remove login" onPress={() => { setMsg(""); void api.del(`/employees/${id}/login`).then(reloadAll, (x) => setMsg(friendlyError(x))); }} /> : null}
           </Card>
           <Files kind="employee" id={id} canEdit={canEdit} title="Documents and notes" />
           {msg ? <Note bad>{msg}</Note> : null}
@@ -87,7 +88,7 @@ export default function EmployeeDetail() {
       <ConfirmSheet visible={!!undo} title="Undo this advance?" message={undo ? `Undo the ${rupees(undo.amount)} advance? The money goes back into the account. ${toArchive()}` : ""} confirmLabel="Undo advance"
         onConfirm={async () => { if (undo) await api.del(`/advances/${undo.id}`); reloadAll(); }} onClose={() => setUndo(null)} />
       <AdvanceSheet id={id} visible={giving} onClose={() => setGiving(false)} onDone={() => { setGiving(false); reloadAll(); }} />
-      <LoginSheet id={id} current={log.data?.employee.loginEmail ?? ""} visible={login} onClose={() => setLogin(false)} onDone={() => { setLogin(false); reloadAll(); }} />
+      <LoginSheet key={`${has}${prof?.role}${log.data?.employee.loginEmail}`} id={id} owner={me.role === "owner"} access={has && has !== "owner" ? has : accessForJob(prof?.role ?? "") || "employee"} current={log.data?.employee.loginEmail ?? ""} visible={login} onClose={() => setLogin(false)} onDone={() => { setLogin(false); reloadAll(); }} />
       <PinSheet id={id} visible={pin} onClose={() => setPin(false)} onDone={() => { setPin(false); reloadAll(); }} />
     </Screen>
   );
@@ -119,20 +120,22 @@ function AdvanceSheet({ id, visible, onClose, onDone }: { id: string; visible: b
   );
 }
 
-function LoginSheet({ id, current, visible, onClose, onDone }: { id: string; current: string; visible: boolean; onClose: () => void; onDone: () => void }) {
+function LoginSheet({ id, owner, access, current, visible, onClose, onDone }: { id: string; owner: boolean; access: AccessRole; current: string; visible: boolean; onClose: () => void; onDone: () => void }) {
   const [email, setEmail] = useState(current);
+  const [role, setRole] = useState(access);
   const [pw, setPw] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   async function save() {
     setBusy(true); setErr("");
-    try { await api.put(`/employees/${id}/login`, { email: email.trim(), password: pw }); setPw(""); onDone(); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); }
+    try { await api.put(`/employees/${id}/login`, { email: email.trim(), password: pw, role }); setPw(""); onDone(); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); }
   }
   return (
     <SheetFrame visible={visible} title={current ? "Reset login" : "Give a login"} onClose={onClose}>
-      <Note>The employee signs in with this email and password and can only punch in, take breaks and punch out. Share the password with them yourself.</Note>
+      <Note>They sign in with this email and password. Share the password with them yourself.</Note>
       <Field label="Login email" value={email} onChangeText={setEmail} keyboardType="email-address" />
       <Field label="Password (10 or more characters)" value={pw} onChangeText={setPw} autoCorrect={false} />
+      {!current || owner ? <><Select label="App access" value={role} onChange={(v) => { if (v) setRole(v); }} options={ACCESS_ROLES.map((x) => ({ value: x, label: ROLE_LABEL[x], sub: ROLE_INFO[x] }))} /><Note>{ROLE_INFO[role]}</Note></> : null}
       {err ? <Note bad>{err}</Note> : null}
       <Button label="Save login" onPress={() => void save()} busy={busy} />
     </SheetFrame>
