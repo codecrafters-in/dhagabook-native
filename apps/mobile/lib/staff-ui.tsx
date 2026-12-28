@@ -7,10 +7,10 @@ import { Txt, t } from "./ui";
 export function MonthStepper({ month, onChange, max }: { month: string; onChange: (m: string) => void; max?: string }) {
   const btn = { width: 44, height: 44, alignItems: "center", justifyContent: "center" } as const;
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-      <Pressable accessibilityLabel="Previous month" style={btn} onPress={() => onChange(addMonths(month, -1))}><Ico n="back" size={22} color={t.ink} /></Pressable>
-      <Txt weight="600">{monthName(month)}</Txt>
-      <Pressable accessibilityLabel="Next month" disabled={!!max && month >= max} style={[btn, { opacity: max && month >= max ? 0.3 : 1 }]} onPress={() => onChange(addMonths(month, 1))}><Ico n="next" size={22} color={t.ink} /></Pressable>
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: 14 }}>
+      <Pressable accessibilityLabel="Previous month" style={btn} onPress={() => onChange(addMonths(month, -1))}><Ico n="back" size={20} color={t.ink} /></Pressable>
+      <Txt size={15} weight="700">{monthName(month)}</Txt>
+      <Pressable accessibilityLabel="Next month" disabled={!!max && month >= max} style={[btn, { opacity: max && month >= max ? 0.3 : 1 }]} onPress={() => onChange(addMonths(month, 1))}><Ico n="next" size={20} color={t.ink} /></Pressable>
     </View>
   );
 }
