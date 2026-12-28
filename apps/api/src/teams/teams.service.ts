@@ -147,6 +147,7 @@ export class TeamsService {
     const target = await this.db.one<{ role: string }>("SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2", [id, userId]);
     if (!target) throw new NotFoundException("Member not found");
     if (target.role === "owner") throw new ForbiddenException("The owner cannot be removed");
+    await this.db.q("UPDATE employees SET user_id = NULL WHERE team_id = $1 AND user_id = $2", [id, userId]); // their employee record stays, without a login
     await this.db.q("DELETE FROM team_members WHERE team_id = $1 AND user_id = $2", [id, userId]);
   }
 
@@ -154,6 +155,7 @@ export class TeamsService {
     const me = await this.db.one<{ role: string }>("SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2", [id, a.userId]);
     if (!me) throw new NotFoundException("Team not found");
     if (me.role === "owner") throw new ConflictException("The owner cannot leave the team");
+    await this.db.q("UPDATE employees SET user_id = NULL WHERE team_id = $1 AND user_id = $2", [id, a.userId]); // their employee record stays, without a login
     await this.db.q("DELETE FROM team_members WHERE team_id = $1 AND user_id = $2", [id, a.userId]);
     if (a.teamId === id) await this.auth.setActiveTeam(a.userId, a.sid, null);
   }

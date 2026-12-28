@@ -349,6 +349,49 @@ describe("Employee login: punch in, breaks, punch out", () => {
     // another team's employee is not reachable
     expect((await call("GET", `/employees/${id}/attendance-log`, undefined, other)).status).toBeGreaterThanOrEqual(400);
   });
+  it("an employee's login carries a role: it opens what that role allows, shows under Users, and only the owner can change it", async () => {
+    const signIn = async (email: string, password: string) => {
+      const li = await api.call<{ accessToken: string }>("POST", "/auth/login", { body: { email, password } });
+      return { token: (await api.call<{ accessToken: string }>("POST", `/teams/${o.teamId}/switch`, { token: li.body.accessToken })).body.accessToken, teamId: o.teamId };
+    };
+    const row = async (id: string) => (await call<EmployeeList>("GET", "/employees")).body.rows.find((r) => r.id === id)!;
+    const email = api.uniqueEmail("mgr"), password = "mira-password-1";
+    const made = await call("POST", "/employees", { name: "Mira Manager", role: "Manager", phone: "9100000077", login: { email, password, role: "manager" } });
+    const id = made.body.id as string;
+    expect(await row(id)).toMatchObject({ loginEmail: email, access: "manager" });
+    const mgr = await signIn(email, password);
+    expect((await call("GET", "/parties", undefined, mgr)).status).toBe(200);
+    expect((await call("GET", "/me/attendance", undefined, mgr)).body.employee.id).toBe(id);            // still an employee: can punch in
+    const users = (await call<{ id: string; name: string; role: string; phone: string }[]>("GET", "/users")).body;
+    expect(users.find((u) => u.name === "Mira Manager")).toMatchObject({ role: "manager", phone: "9100000077" });
+
+    // the owner's role is never given away, a taken email leaves no half-made employee, and hr alone cannot hand out logins
+    expect((await call("POST", "/employees", { name: "No Owner", login: { email: api.uniqueEmail("own"), password, role: "owner" } })).status).toBe(400);
+    expect((await call("POST", "/employees", { name: "Half Made", login: { email, password, role: "staff" } })).status).toBe(409);
+    expect((await call<EmployeeList>("GET", "/employees")).body.rows.some((r) => r.name === "Half Made")).toBe(false);
+    const acc = await api.joinTeam(o, "extacc", "accountant");
+    expect((await call("POST", "/employees", { name: "By Accounts", login: { email: api.uniqueEmail("x"), password, role: "manager" } }, acc)).status).toBe(403);
+    expect((await call("POST", "/employees", { name: "By Accounts" }, acc)).status).toBe(201);
+
+    // a manager cannot take over another manager's login, nor raise an employee's role; the owner can do both
+    const e2 = api.uniqueEmail("plain"), id2 = (await call("POST", "/employees", { name: "Plain Pooja", login: { email: e2, password } }, mgr)).body.id as string;
+    expect((await row(id2)).access).toBe("employee");
+    expect((await call("PUT", `/employees/${id2}/login`, { email: e2, password, role: "manager" }, mgr)).status).toBe(403);
+    expect((await call("PUT", `/employees/${id2}/login`, { email: e2, password: "pooja-password-2" }, mgr)).status).toBe(204);
+    expect((await call("PUT", `/employees/${id2}/login`, { email: e2, password, role: "salesperson" })).status).toBe(204);
+    expect((await row(id2)).access).toBe("salesperson");
+    expect((await call("PUT", `/employees/${id2}/login`, { email: e2, password: "stolen-password-1" }, mgr)).status).toBe(403);
+
+    // a change under Users shows on the employee; removing the user leaves the employee without a login
+    const uid = (await row(id2)).userId!;
+    expect((await call("PATCH", `/members/${uid}`, { role: "accountant" })).status).toBe(200);
+    expect((await row(id2)).access).toBe("accountant");
+    expect((await call("DELETE", `/members/${uid}`)).status).toBe(204);
+    expect(await row(id2)).toMatchObject({ loginEmail: null, access: null, userId: null });
+    // taking a manager's login away really ends their access
+    expect((await call("DELETE", `/employees/${id}/login`)).status).toBe(204);
+    expect((await call("GET", "/parties", undefined, mgr)).status).toBeGreaterThanOrEqual(401);
+  });
   it("an approved leave stops punching in", async () => {
     const id = (await call("POST", "/employees", { name: "Leave Lalit", basic: 12000, joinedOn: "2026-01-01" })).body.id as string;
     const email = api.uniqueEmail("lalit");

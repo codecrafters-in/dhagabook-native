@@ -1,6 +1,6 @@
-import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, StreamableFile } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, StreamableFile } from "@nestjs/common";
 import { z } from "zod";
-import { AttendanceMarkSchema, LinkPunchSchema, PunchFindSchema, PunchLinkSchema, EmployeeLoginSchema, EmployeeSchema, EmployeeUpdateSchema, LeaveSchema, MyLeaveSchema, MonthSchema, PayrollPaySchema, PinSchema, PayrollRunSchema, PayrollUndoSchema, PunchSchema } from "@dhagabook/shared";
+import { AttendanceMarkSchema, LinkPunchSchema, PunchFindSchema, PunchLinkSchema, EmployeeCreateSchema, EmployeeLoginSchema, EmployeeUpdateSchema, LeaveSchema, MyLeaveSchema, MonthSchema, PayrollPaySchema, PinSchema, PayrollRunSchema, PayrollUndoSchema, PunchSchema, can } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { must } from "../common/rows";
@@ -25,12 +25,18 @@ export class HrController {
   constructor(private readonly s: HrService, private readonly db: Db) {}
 
   @TenantResource() @Can("hr", "view") @Get("employees") employees(@Query("today") t?: string) { return this.s.employees(t && /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : today()); }
-  @TenantResource() @Can("hr", "create") @Post("employees") async addEmp(@Req() r: AuthedRequest, @Body() b: unknown) { return { id: await this.s.createEmployee(r.auth.teamId!, r.auth.userId, parse(EmployeeSchema, b)) }; }
+  @TenantResource() @Can("hr", "create") @Post("employees") async addEmp(@Req() r: AuthedRequest, @Body() b: unknown) {
+    const { login, ...e } = parse(EmployeeCreateSchema, b);
+    if (login && !can(r.auth.role, "team", "create")) throw new ForbiddenException("Only the owner or a manager can give a login");
+    const id = await this.s.createEmployee(r.auth.teamId!, r.auth.userId, e);
+    if (login) await this.s.setLogin(r.auth, id, login);
+    return { id };
+  }
   @TenantResource() @Can("hr", "edit") @Patch("employees/:empId") async setEmp(@Param("empId", uuid) id: string, @Body() b: unknown) { await must(this.db, "employees", id); await this.s.updateEmployee(id, parse(EmployeeUpdateSchema, b)); return { id }; }
 
   @TenantResource() @Can("hr", "delete") @Delete("employees/:empId") @HttpCode(204) async delEmp(@Param("empId", uuid) id: string) { await must(this.db, "employees", id); await this.s.deleteEmployee(id); }
 
-  @TenantResource() @Can("team", "create") @Put("employees/:empId/login") @HttpCode(204) async setLogin(@Req() r: AuthedRequest, @Param("empId", uuid) id: string, @Body() b: unknown) { await must(this.db, "employees", id); const x = parse(EmployeeLoginSchema, b); await this.s.setLogin(r.auth.teamId!, id, x.email, x.password); }
+  @TenantResource() @Can("team", "create") @Put("employees/:empId/login") @HttpCode(204) async setLogin(@Req() r: AuthedRequest, @Param("empId", uuid) id: string, @Body() b: unknown) { await must(this.db, "employees", id); await this.s.setLogin(r.auth, id, parse(EmployeeLoginSchema, b)); }
   @TenantResource() @Can("team", "create") @Delete("employees/:empId/login") @HttpCode(204) async removeLogin(@Param("empId", uuid) id: string) { await must(this.db, "employees", id); await this.s.removeLogin(id); }
   @TenantResource() @Can("hr", "view") @Get("employees/:empId/advances") async advances(@Param("empId", uuid) id: string) { await must(this.db, "employees", id); return this.s.advances(id); }
   @TenantResource() @Can("hr", "edit") @Post("employees/:empId/advances") @HttpCode(200) async giveAdvance(@Req() r: AuthedRequest, @Param("empId", uuid) id: string, @Body() b: unknown) { await must(this.db, "employees", id); await this.s.giveAdvance(ctx(r), id, parse(AdvanceSchema, b)); return this.s.advances(id); }

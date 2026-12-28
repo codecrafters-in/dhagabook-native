@@ -63,3 +63,21 @@ test("owner opens an employee, sees punches and gives a login", async ({ page })
   await dlg.getByRole("button", { name: "Save login" }).click();
   await expect.poll(() => put).toContain("ravi@example.com");
 });
+
+test("a new employee whose job is Manager gets manager access and a login in the same step", async ({ page }) => {
+  await boot(page);
+  let sent: { role?: string; login?: { email: string; role: string } } = {};
+  await page.route("**/teams/t1/employees", (r) => { if (r.request().method() !== "POST") return r.fallback(); sent = JSON.parse(r.request().postData() ?? "{}"); return r.fulfill({ status: 201, json: { id: "e9" } }); });
+  await page.goto("/app/employees/new");
+  await page.getByLabel("Name", { exact: true }).fill("Mira Shah");
+  await expect(page.getByLabel("Login email")).toHaveCount(0);        // nothing to fill in for someone without app access
+  await page.getByLabel("Role", { exact: true }).fill("Manager");
+  await expect(page.getByText("Everything except changing the team.")).toBeVisible();
+  await page.getByRole("button", { name: "Save", exact: true }).first().click();
+  await expect(page.getByText("Enter their login email, or choose No app access.")).toBeVisible();
+  await page.getByLabel("Login email").fill("mira@example.com");
+  await page.getByLabel(/Password/).fill("mira-password-1");
+  await clean(page);
+  await page.getByRole("button", { name: "Save", exact: true }).first().click();
+  await expect.poll(() => sent.login).toMatchObject({ email: "mira@example.com", role: "manager" });
+});
