@@ -9,7 +9,8 @@
     "android": "expo start --android",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "eas-build-post-install": "cd ../.. && npx turbo run build --filter=@dhagabook/shared --filter=@dhagabook/ui"
   },
   "dependencies": {
     "@dhagabook/shared": "^0.0.0",

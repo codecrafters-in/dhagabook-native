@@ -3,7 +3,7 @@
     "name": "Dhagabook",
     "slug": "dhagabook",
     "scheme": "dhagabook",
-    "version": "0.0.0",
+    "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "plugins": [
