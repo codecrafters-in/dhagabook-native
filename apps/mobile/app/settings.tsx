@@ -15,9 +15,9 @@ import { NumberingSection } from "../lib/settings-numbering";
 import { UsersSection } from "../lib/settings-users";
 import { Card, Empty, Ico, Row, Screen, Txt, go, t } from "../lib/ui";
 
-const PAGES: Record<Exclude<SectionId, "activity">, () => ReactElement> = {
+const PAGES: Record<Exclude<SectionId, "activity" | "roles">, () => ReactElement> = {
   company: () => <CompanySection />, branding: () => <BrandingSection />, numbering: () => <NumberingSection />, taxes: () => <MastersSection which="taxes" />, terms: () => <MastersSection which="terms" />,
-  godowns: () => <MastersSection which="godowns" />, units: () => <MastersSection which="units" />, users: () => <UsersSection />, roles: () => <RolesSection />,
+  godowns: () => <MastersSection which="godowns" />, units: () => <MastersSection which="units" />, users: () => <UsersSection />,
   modules: () => <MenuPartsSection />, whatsapp: () => <WhatsappSection />, backup: () => <BackupSection />,
 };
 
@@ -25,6 +25,7 @@ const PAGES: Record<Exclude<SectionId, "activity">, () => ReactElement> = {
 export default function Settings() {
   const { section } = useLocalSearchParams<{ section?: string }>(), cur = SET_GROUPS.flatMap((g) => [...g.items]).find((s) => s.id === section);
   if (cur?.id === "activity") return <ActivitySection title={cur.label} />;
+  if (cur?.id === "roles") return <RolesSection title={cur.label} />;
   return cur ? <Screen key={cur.id} title={cur.label} back="/settings">{PAGES[cur.id]()}</Screen> : <Home />;
 }
 
