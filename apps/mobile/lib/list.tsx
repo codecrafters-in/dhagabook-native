@@ -7,10 +7,10 @@ import { PAGE, pageSlots } from "./pages";
 import { BottomSheet, ChoiceSheet, SearchBar } from "./ui-items";
 import { ActionBar, Async, Button, Chips, Empty, IconButton, Screen, ScrollToView, Txt, go, t, type SelectState, type Tab } from "./ui";
 
-/** Page numbers at the end of a list. Nothing at all when everything fits on one page. */
-export function Pager({ pages: p }: { pages: Pages }) {
+/** Page numbers at the end of a list. Nothing at all when everything fits on one page, unless `always`. */
+export function Pager({ pages: p, always, text }: { pages: Pages; always?: boolean; /** Under the numbers, instead of which rows these are. */ text?: string }) {
   const last = Math.ceil(p.found / p.size);
-  if (last <= 1) return null;
+  if (last < 1 || (last === 1 && !always)) return null;
   const from = (p.page - 1) * p.size + 1;
   const box = { width: 42, height: 42, borderRadius: 13, alignItems: "center", justifyContent: "center" } as const;
   const arrow = (label: string, to: number, icon: "back" | "next") => {
@@ -33,7 +33,7 @@ export function Pager({ pages: p }: { pages: Pages }) {
         ))}
         {arrow("Next", p.page + 1, "next")}
       </View>
-      <Txt size={12} tone={t.muted}>{`${from} to ${Math.min(p.found, from + p.size - 1)} of ${p.found}`}</Txt>
+      <Txt size={12} tone={t.muted}>{text ?? `${from} to ${Math.min(p.found, from + p.size - 1)} of ${p.found}`}</Txt>
     </View>
   );
 }
@@ -108,7 +108,7 @@ export const countOf = (n: number, noun: Noun) => `${n} ${noun[n === 1 ? 0 : 1]}
  * Every list looks and works like this: views, search with filters, chips, then how many and the sort order. Those stay in place;
  * only the rows scroll, with the page numbers after the last row.
  */
-export function ListScreen<C extends string, S extends string>({ title, tab, back, add, load, pages, noun, tabs, search, chips, sort, tags = [], summary, more, select, actions, archive, empty, children, sheets }: {
+export function ListScreen<C extends string, S extends string>({ title, tab, back, add, load, pages, noun, tabs, search, chips, sort, tags = [], summary, more, select, actions, archive, empty, children, sheets, numbered }: {
   title: string; tab?: Tab; back?: string; add?: { label: string; href?: string; /** Instead of `href`, when it opens a sheet on this page. */ onPress?: () => void; /** Other words than Add on the button. */ short?: { text: string; icon: IconName } }; load: Loaded<unknown>; pages: Pages; noun: Noun;
   tabs?: ReactNode; search?: { value: string; onChange: (v: string) => void; placeholder: string; onFilters?: () => void; active?: number };
   chips?: { value: C; onChange: (v: C) => void; items: { value: C; label: string }[] };
@@ -118,7 +118,7 @@ export function ListScreen<C extends string, S extends string>({ title, tab, bac
   /** The kinds in the Archive that belong to this list, such as "invoice,sales_draft": adds the "Archived" filter. */ archive?: string;
   select?: SelectState; /** Buttons for the chosen rows, side by side. */ actions?: ReactNode[];
   /** `none`: nothing was ever added. With a search or filter on, "nothing found" is said instead. */ empty: { narrowed: boolean; title: string; hint: string };
-  children: ReactNode; /** Sheets and dialogs. */ sheets?: ReactNode;
+  children: ReactNode; /** Sheets and dialogs. */ sheets?: ReactNode; /** Show the page number also when there is only one page. */ numbered?: boolean;
 }) {
   const [sorting, setSorting] = useState(false), [pulled, setPulled] = useState(false);
   const body = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -151,7 +151,7 @@ export function ListScreen<C extends string, S extends string>({ title, tab, bac
           {picking || away ? null : summary}
           {away ? <ArchiveRows kinds={archive} q={search?.value ?? ""} onChange={load.reload} /> : <Async load={load}>{() => pages.found === 0
             ? <Empty title={empty.narrowed ? `No ${noun[1]} found` : empty.title} hint={empty.narrowed ? "Try another search or filter." : empty.hint} action={empty.narrowed || !add?.href ? undefined : { label: add.label, href: add.href }} />
-            : <>{children}{picking ? null : <Pager pages={pages} />}</>}</Async>}
+            : <>{children}{picking ? null : <Pager pages={pages} always={numbered} />}</>}</Async>}
         </ScrollView>
       </View>
       {sort ? <ChoiceSheet visible={sorting} title="Sort by" value={sort.value} options={sort.items.map(([value, label]) => ({ value, label }))} onPick={(v) => sort.onChange(v as S)} onClose={() => setSorting(false)} /> : null}

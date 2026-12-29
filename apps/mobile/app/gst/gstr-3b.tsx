@@ -7,12 +7,12 @@ import { api } from "../../lib/client";
 import { friendlyError } from "../../lib/errors";
 import { rupees, shortDate, todayIso } from "../../lib/format";
 import { useLoad } from "../../lib/hooks";
-import { AddButton } from "../../lib/list";
+import { AddButton, Pager } from "../../lib/list";
 import { Stats } from "../../lib/report-ui";
 import { saveCsv, saveFile } from "../../lib/save-file";
 import { ActionSheet, ConfirmSheet } from "../../lib/sheets";
 import { MonthStepper } from "../../lib/staff-ui";
-import { Async, Button, Card, Field, Note, Row, Screen, Txt, t } from "../../lib/ui";
+import { Async, Button, Card, Chips, Field, Note, Row, Screen, Txt, t } from "../../lib/ui";
 import { DateBox, Select, SheetFrame } from "../../lib/ui-forms";
 
 type Tax = { igst: number; cgst: number; sgst: number };
@@ -39,30 +39,33 @@ function parts(g: Gstr3b) {
   return { r31, itc, pay };
 }
 
-/** GSTR-3B for a month: what to pay, the input credit, and credit given back. */
+type Part = "pay" | "sales" | "itc" | "back";
+const PARTS: { value: Part; label: string }[] = [{ value: "pay", label: "Tax to pay" }, { value: "sales", label: "Sales" }, { value: "itc", label: "Input credit" }, { value: "back", label: "Given back" }];
+
+/** GSTR-3B for a month, one part of the return at a time: what to pay, the input credit, and credit given back. */
 export default function Gstr3bScreen() {
-  const [month, setMonth] = useState(todayIso().slice(0, 7)), [err, setErr] = useState(""), [busy, setBusy] = useState(false), [add, setAdd] = useState(false), [drop, setDrop] = useState(""), [send, setSend] = useState(false);
+  const [month, setMonth] = useState(todayIso().slice(0, 7)), [err, setErr] = useState(""), [busy, setBusy] = useState(false), [add, setAdd] = useState(false), [drop, setDrop] = useState(""), [send, setSend] = useState(false), [part, setPart] = useState<Part>("pay"), at = PARTS.findIndex((x) => x.value === part);
   const load = useLoad(() => api.get<Gstr3b>("/reports/gstr3b", { month }), [month]), a = useAccess(), edit = a.can("reports", "edit");
   const json = async () => { setBusy(true); setErr(""); try { await saveFile(`GSTR3B-${month}.json`, JSON.stringify(await api.get<unknown>("/reports/gstr3b/json", { month }), null, 2), "application/json"); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); } };
   const csv = async () => { const g = load.data; if (!g) return; const { r31, itc, pay } = parts(g); setErr(""); try { await saveCsv(`GSTR3B-${month}.csv`, [["Section", "Taxable value", "IGST", "CGST", "SGST"], ...r31.map(([l, x]) => [`3.1 ${l}`, x.taxable, x.igst, x.cgst, x.sgst]), ...g.s32.map((r) => [`3.2 Unregistered, ${r.place}`, r.taxable, r.igst, 0, 0]), ...itc.map((r) => [`${r.ref} ${r.label}`, "", r.igst, r.cgst, r.sgst]), ...pay.map(([l, x]) => [`6.1 ${l}`, "", x.igst, x.cgst, x.sgst])]); } catch (x) { setErr(friendlyError(x)); } };
   return (
-    <Screen title="GSTR-3B" back="/reports" refresh={load} top={<MonthStepper month={month} onChange={setMonth} max={todayIso().slice(0, 7)} />} right={load.data ? <AddButton label="Send the return" short={{ text: busy ? "Wait" : "Send", icon: "share" }} onPress={() => { if (!busy) setSend(true); }} /> : undefined}>
+    <Screen title="GSTR-3B" back="/reports" refresh={load} top={<><MonthStepper month={month} onChange={setMonth} max={todayIso().slice(0, 7)} /><View style={{ marginHorizontal: -16 }}><Chips<Part> key={part} inset={16} value={part} onChange={setPart} items={PARTS} /></View></>} right={load.data ? <AddButton label="Send the return" short={{ text: busy ? "Wait" : "Send", icon: "share" }} onPress={() => { if (!busy) setSend(true); }} /> : undefined}>
       {err ? <Note bad>{err}</Note> : null}
       <Async load={load}>{(g) => {
         const { r31, itc, pay } = parts(g);
         return (
           <>
-            <Stats items={[{ label: "Tax to pay", value: rupees(g.payable.total), note: `after input credit · due ${shortDate(g.due, true)}`, tone: g.payable.total > 0 ? "warn" : "good", wide: true }, { label: "Sales, taxable", value: rupees(g.outward.taxable), note: "less credit notes" }, { label: "Input credit", value: rupees(all(g.itc)) }]} />
-            {g.itcBlocked.bills > 0 ? <Note>{rupees(all(g.itcBlocked))} on {g.itcBlocked.bills} bill{g.itcBlocked.bills === 1 ? "" : "s"} from suppliers with no GSTIN cannot be claimed.</Note> : null}
-            <Card title="6.1 Payment of tax" sub="IGST credit is used first, then CGST, then SGST.">{pay.map(([l, x]) => <TaxLine key={l} label={l} x={x} bold={l === "To pay in cash"} />)}</Card>
-            <Card title="3.1 Sales, and purchases on reverse charge">{r31.map(([l, x]) => <TaxLine key={l} label={l} x={x} taxable={x.taxable} />)}</Card>
-            {g.s32.length ? <Card title="3.2 Unregistered buyers in other states">{g.s32.map((r, i) => <Row key={r.code || r.place} first={i === 0} title={r.place} right={rupees(r.taxable)} rightSub={`IGST ${rupees(r.igst)}`} />)}</Card> : null}
-            <Card title="4. Input tax credit" action={{ label: "See the bills", href: "/reports/register?side=purchase" }}>{itc.map((r) => <TaxLine key={r.ref + r.label} label={`${r.ref} ${r.label}`} x={r} />)}</Card>
-            <Card title="Credit given back this month" sub="Rule 42, rule 43 and blocked credit. It is added to the tax to pay.">
+            {part === "pay" ? <><Stats items={[{ label: "Tax to pay", value: rupees(g.payable.total), note: `after input credit · due ${shortDate(g.due, true)}`, tone: g.payable.total > 0 ? "warn" : "good", wide: true }, { label: "Sales, taxable", value: rupees(g.outward.taxable), note: "less credit notes" }, { label: "Input credit", value: rupees(all(g.itc)) }]} />
+            <Card title="6.1 Payment of tax" sub="IGST credit is used first, then CGST, then SGST.">{pay.map(([l, x]) => <TaxLine key={l} label={l} x={x} bold={l === "To pay in cash"} />)}</Card></> : null}
+            {part === "sales" ? <><Card title="3.1 Sales, and purchases on reverse charge">{r31.map(([l, x]) => <TaxLine key={l} label={l} x={x} taxable={x.taxable} />)}</Card>
+            {g.s32.length ? <Card title="3.2 Unregistered buyers in other states">{g.s32.map((r, i) => <Row key={r.code || r.place} first={i === 0} title={r.place} right={rupees(r.taxable)} rightSub={`IGST ${rupees(r.igst)}`} />)}</Card> : null}</> : null}
+            {part === "itc" ? <><Card title="4. Input tax credit" action={{ label: "See the bills", href: "/reports/register?side=purchase" }}>{itc.map((r) => <TaxLine key={r.ref + r.label} label={`${r.ref} ${r.label}`} x={r} />)}</Card>{g.itcBlocked.bills > 0 ? <Note>{rupees(all(g.itcBlocked))} on {g.itcBlocked.bills} bill{g.itcBlocked.bills === 1 ? "" : "s"} from suppliers with no GSTIN cannot be claimed.</Note> : null}</> : null}
+            {part === "back" ? <Card title="Credit given back this month" sub="Rule 42, rule 43 and blocked credit. It is added to the tax to pay.">
               {g.reversals.map((r, i) => <Row key={r.id} first={i === 0} title={RULE[r.rule] ?? r.rule} sub={`${shortDate(r.revDate)}${r.reason ? ` · ${r.reason}` : ""}`} right={rupees(all(r))} rightSub={edit ? "Tap to remove" : undefined} onPress={edit ? () => setDrop(r.id) : undefined} />)}
               {g.reversals.length === 0 ? <Note>None this month.</Note> : null}
               {edit ? <Button kind="ghost" label="Add credit given back" onPress={() => setAdd(true)} /> : null}
-            </Card>
+            </Card> : null}
+            <Pager always pages={{ page: at + 1, size: 1, found: PARTS.length, key: month, go: (n) => setPart(PARTS[n - 1]!.value) }} text={`Part ${at + 1} of ${PARTS.length}`} />
           </>
         );
       }}</Async>

@@ -8,6 +8,7 @@ import { useLoad, useSlice } from "../../lib/hooks";
 import { ListScreen } from "../../lib/list";
 import { saveFile } from "../../lib/save-file";
 import { ActionSheet, ConfirmSheet } from "../../lib/sheets";
+import { GST_PAGE } from "../../lib/pages";
 import { MonthStepper } from "../../lib/staff-ui";
 import { Badge, Button, Field, Note, Row, Txt, go } from "../../lib/ui";
 import { DateBox, SheetFrame } from "../../lib/ui-forms";
@@ -18,9 +19,9 @@ export default function EInvoices() {
   const load = useLoad(() => api.get<EInvoiceList>("/e-invoices", { month }), [month]), edit = useAccess().can("sales", "edit");
   const file = async (ids: string[]) => { setBusy(true); setErr(""); try { await saveFile(`e-invoices-${month}.json`, JSON.stringify(await api.get<unknown>("/e-invoices/json", { ids: ids.join(",") }), null, 2), "application/json"); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); } };
   const all = load.data?.rows ?? [], of = (x: EInvoiceRow["status"]) => all.filter((r) => r.status === x), w = q.trim().toLowerCase(), waiting = of("pending");
-  const { rows, pages } = useSlice(of(tab).filter((r) => !w || `${r.number} ${r.party} ${r.gstin} ${r.irn}`.toLowerCase().includes(w)), [month, tab, w]);
+  const { rows, pages } = useSlice(of(tab).filter((r) => !w || `${r.number} ${r.party} ${r.gstin} ${r.irn}`.toLowerCase().includes(w)), [month, tab, w], GST_PAGE);
   return (
-    <ListScreen title="e-Invoice" load={load} pages={pages} noun={["invoice", "invoices"]} tabs={<MonthStepper month={month} onChange={setMonth} max={todayIso().slice(0, 7)} />}
+    <ListScreen numbered title="e-Invoice" load={load} pages={pages} noun={["invoice", "invoices"]} tabs={<MonthStepper month={month} onChange={setMonth} max={todayIso().slice(0, 7)} />}
       add={waiting.length ? { label: `Send the file for all ${waiting.length} ready invoices`, short: { text: busy ? "Wait" : "Send all", icon: "share" }, onPress: () => { if (!busy) void file(waiting.map((r) => r.docId)); } } : undefined}
       search={{ value: q, onChange: setQ, placeholder: "Search invoice, customer or GSTIN" }}
       chips={{ value: tab, onChange: setTab, items: [{ value: "pending", label: `Ready (${waiting.length})` }, { value: "done", label: `IRN received (${of("done").length})` }, { value: "cancelled", label: `Cancelled (${of("cancelled").length})` }] }}

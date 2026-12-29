@@ -7,6 +7,7 @@ import { useLoad, useSlice } from "../../lib/hooks";
 import { ListScreen, Stats, countOf } from "../../lib/list";
 import { saveCsv, saveFile } from "../../lib/save-file";
 import { ActionSheet } from "../../lib/sheets";
+import { GST_PAGE } from "../../lib/pages";
 import { MonthStepper } from "../../lib/staff-ui";
 import { BottomSheet } from "../../lib/ui-items";
 import { Ico, Note, Row, Txt, go, t } from "../../lib/ui";
@@ -34,12 +35,12 @@ export default function Gstr1Screen() {
   const [month, setMonth] = useState(todayIso().slice(0, 7)), [tab, setTab] = useState<Tab>("b2b"), [q, setQ] = useState(""), [err, setErr] = useState(""), [sheet, setSheet] = useState<"send" | "fix" | null>(null);
   const load = useLoad(() => api.get<Gstr1>("/reports/gstr1", { month }), [month]), picked = useRef(false), g = load.data, w = q.trim().toLowerCase();
   useEffect(() => { if (g && !picked.current) setTab(g.b2b.length ? "b2b" : g.b2cl.length ? "b2cl" : g.b2c.length ? "b2c" : g.creditNotes.length ? "cn" : "b2b"); }, [g]);
-  const { rows, pages } = useSlice(g ? lines(g, tab).filter((r) => !w || `${r.title} ${r.sub}`.toLowerCase().includes(w)) : [], [month, tab, w]);
+  const { rows, pages } = useSlice(g ? lines(g, tab).filter((r) => !w || `${r.title} ${r.sub}`.toLowerCase().includes(w)) : [], [month, tab, w], GST_PAGE);
   const send = async (fn: () => Promise<unknown>) => { setErr(""); try { await fn(); } catch (x) { setErr(friendlyError(x)); } };
   const json = async () => saveFile(`GSTR1-${month}.json`, JSON.stringify(await api.get<unknown>("/reports/gstr1/json", { month }), null, 2), "application/json");
   const csv = async () => g && saveCsv(`GSTR1-${month}-invoices.csv`, [["GSTIN", "Customer", "Invoice", "Date", "Place of supply", "Taxable value", "IGST", "CGST", "SGST", "Total"], ...g.invoices.map((i) => [i.gstin, i.party, i.number, i.date, i.place, i.taxable, i.igst, i.cgst, i.sgst, i.total])]);
   return (
-    <ListScreen title="GSTR-1" back="/reports" load={load} pages={pages} noun={["line", "lines"]} tabs={<MonthStepper month={month} onChange={setMonth} max={todayIso().slice(0, 7)} />}
+    <ListScreen numbered title="GSTR-1" back="/reports" load={load} pages={pages} noun={["line", "lines"]} tabs={<MonthStepper month={month} onChange={setMonth} max={todayIso().slice(0, 7)} />}
       add={g ? { label: "Send the return", short: { text: "Send", icon: "share" }, onPress: () => setSheet("send") } : undefined}
       search={{ value: q, onChange: setQ, placeholder: "Search name, GSTIN or number" }}
       chips={g ? { value: tab, onChange: (v) => { picked.current = true; setTab(v); }, items: [{ value: "b2b", label: `B2B (${g.b2b.length})` }, { value: "b2cl", label: `B2C large (${g.b2cl.length})` }, { value: "b2c", label: `B2C (${g.b2c.length})` }, { value: "cn", label: `Credit notes (${g.creditNotes.length})` }, { value: "hsn", label: `HSN (${g.hsn.length})` }, { value: "docs", label: "Documents" }, { value: "adv", label: `Advances (${g.advances?.length ?? 0})` }] } : undefined}

@@ -6,6 +6,7 @@ import { inr, rupees, todayIso } from "../../lib/format";
 import { useLoad, useSlice } from "../../lib/hooks";
 import { ListScreen, Stats } from "../../lib/list";
 import { saveCsv } from "../../lib/save-file";
+import { GST_PAGE } from "../../lib/pages";
 import { MonthStepper } from "../../lib/staff-ui";
 import { Note, Row } from "../../lib/ui";
 
@@ -14,14 +15,14 @@ export default function Hsn() {
   const [month, setMonth] = useState(todayIso().slice(0, 7)), [q, setQ] = useState(""), [only, setOnly] = useState<"all" | "missing">("all"), [err, setErr] = useState("");
   const load = useLoad(() => api.get<HsnSummary>("/reports/hsn-summary", { month }), [month]), h = load.data, x = h?.totals;
   const missing = (h?.rows ?? []).filter((r) => !r.hsn).length, at = missing ? only : "all", w = q.trim().toLowerCase();
-  const { rows, pages } = useSlice((h?.rows ?? []).filter((r) => (at === "all" || !r.hsn) && (!w || `${r.hsn} ${r.description}`.toLowerCase().includes(w))), [month, at, w]);
+  const { rows, pages } = useSlice((h?.rows ?? []).filter((r) => (at === "all" || !r.hsn) && (!w || `${r.hsn} ${r.description}`.toLowerCase().includes(w))), [month, at, w], GST_PAGE);
   const send = async () => {
     if (!h || !x) return;
     setErr("");
     try { await saveCsv(`HSN-${month}.csv`, [["HSN", "Description", "UQC", "Quantity", "Rate %", "Taxable value", "IGST", "CGST", "SGST"], ...h.rows.map((r) => [r.hsn, r.description, r.uqc, r.qty, r.rate, r.taxable, r.igst, r.cgst, r.sgst]), ["Total", "", "", "", "", x.taxable, x.igst, x.cgst, x.sgst]]); } catch (e) { setErr(friendlyError(e)); }
   };
   return (
-    <ListScreen title="HSN summary" back="/reports" load={load} pages={pages} noun={["HSN line", "HSN lines"]} tabs={<MonthStepper month={month} onChange={setMonth} max={todayIso().slice(0, 7)} />}
+    <ListScreen numbered title="HSN summary" back="/reports" load={load} pages={pages} noun={["HSN line", "HSN lines"]} tabs={<MonthStepper month={month} onChange={setMonth} max={todayIso().slice(0, 7)} />}
       add={h?.rows.length ? { label: "Send as Excel file (CSV)", short: { text: "Send", icon: "share" }, onPress: () => void send() } : undefined}
       search={{ value: q, onChange: setQ, placeholder: "Search HSN or goods" }}
       chips={missing ? { value: at, onChange: setOnly, items: [{ value: "all", label: "All" }, { value: "missing", label: `HSN missing (${missing})` }] } : undefined}
