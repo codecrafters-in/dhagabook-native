@@ -8,3 +8,6 @@ export function pageSlots(page: number, last: number): (number | null)[] {
   if (page >= last - 2) return [1, null, last - 2, last - 1, last];
   return [1, null, page, null, last];
 }
+
+/** Rows on one page of the GST lists, which are read a page at a time rather than scrolled. */
+export const GST_PAGE = 10;

@@ -7,6 +7,7 @@ import { friendlyError } from "../../lib/errors";
 import { rupees, shortDate, todayIso } from "../../lib/format";
 import { useDebounced, useLoad, useSlice } from "../../lib/hooks";
 import { ListScreen, Stats, countOf } from "../../lib/list";
+import { GST_PAGE } from "../../lib/pages";
 import { Async, Badge, Field, Note, Row, Txt, go, t } from "../../lib/ui";
 import { SheetFrame } from "../../lib/ui-forms";
 
@@ -19,9 +20,9 @@ export default function Eways() {
   const load = useLoad(() => api.get<EWayBillList>("/e-way-bills")), a = useAccess(), today = todayIso(), d = load.data;
   const [tab, setTab] = useState<Tab>(useLocalSearchParams<{ tab?: string }>().tab === "draft" ? "draft" : "all"), [q, setQ] = useState(""), [add, setAdd] = useState(false), w = q.trim().toLowerCase();
   const found = (d?.rows ?? []).filter((r) => (tab === "all" || tabOf(r) === tab) && (!w || `${r.billNo} ${r.vehicleNo} ${r.invoice} ${r.party}`.toLowerCase().includes(w)));
-  const { rows, pages } = useSlice(found, [tab, w]), waiting = (d?.rows ?? []).filter((r) => r.status === "draft").length;
+  const { rows, pages } = useSlice(found, [tab, w], GST_PAGE), waiting = (d?.rows ?? []).filter((r) => r.status === "draft").length;
   return (
-    <ListScreen title="e-Way bill" archive="eway" load={load} pages={pages} noun={["e-way bill", "e-way bills"]} add={a.can("sales", "create") ? { label: "New e-way bill", onPress: () => setAdd(true) } : undefined}
+    <ListScreen numbered title="e-Way bill" archive="eway" load={load} pages={pages} noun={["e-way bill", "e-way bills"]} add={a.can("sales", "create") ? { label: "New e-way bill", onPress: () => setAdd(true) } : undefined}
       search={{ value: q, onChange: setQ, placeholder: "Search bill, customer or vehicle" }}
       chips={{ value: tab, onChange: setTab, items: [{ value: "all", label: "All" }, { value: "draft", label: "Pending" }, { value: "made", label: "Generated" }, { value: "cancelled", label: "Cancelled" }] }}
       summary={d && d.rows.length ? <Stats items={[{ label: "Pending", value: String(waiting), note: "To make on the portal", tone: waiting ? t.pay.text : undefined }, { label: "Ends today", value: String(d.endingToday), note: "Extend or deliver", tone: d.endingToday ? t.alert : undefined }]} /> : null}
