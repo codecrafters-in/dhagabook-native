@@ -13,18 +13,19 @@ const many = (n: number) => (n === 1 ? "1 person" : `${n} people`);
 
 /** Roles: the ones you made (add, change, delete), and what each ready-made one can do. */
 export function RolesSection() {
-  const owner = useAccess().role === "owner", load = useLoad(() => api.get<TeamRole[]>("/roles"));
+  const me = useAccess(), owner = me.role === "owner", mayAdd = me.can("team", "create"), load = useLoad(() => api.get<TeamRole[]>("/roles"));
   const [edit, setEdit] = useState<TeamRole | "new" | null>(null), [gone, setGone] = useState<TeamRole | null>(null);
   const [role, setRole] = useState<string>(ROLE_MATRIX_ROLES[0]!), i = Math.max(0, ROLE_MATRIX_ROLES.findIndex((r) => r === role));
   return (
     <>
       <Intro>What each role can see and do. Give a role when you add an employee or a user.</Intro>
-      <Async load={load}>{(own) => owner || own.length ? (
+      <Async load={load}>{(own) => (
         <Card title="Your own roles">
-          {own.length === 0 ? <Note>None yet. Add a role such as Cashier and choose what it can open.</Note> : own.map((r, k) => <Row key={r.id} first={k === 0} title={r.name} sub={accessText(r.access)} right={many(r.people)} onPress={owner ? () => setEdit(r) : undefined} />)}
-          {owner ? <Button kind="ghost" icon="plus" label="Add role" onPress={() => setEdit("new")} /> : null}
+          {own.length === 0 ? <Note>{mayAdd ? "None yet. Add a role such as Cashier and choose what it can open." : "None yet. The owner or a manager can add one."}</Note> : own.map((r, k) => <Row key={r.id} first={k === 0} title={r.name} sub={accessText(r.access)} right={many(r.people)} onPress={owner || (mayAdd && r.people === 0) ? () => setEdit(r) : undefined} />)}
+          {mayAdd && !owner && own.some((r) => r.people > 0) ? <Note>Only the owner can change a role that someone has.</Note> : null}
+          {mayAdd ? <Button kind="ghost" icon="plus" label="Add role" onPress={() => setEdit("new")} /> : null}
         </Card>
-      ) : null}</Async>
+      )}</Async>
       <Select label="Ready-made roles" value={role} onChange={(v) => v && setRole(v)} options={ROLE_MATRIX_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} />
       <Card title={`What ${ROLE_LABEL[ROLE_MATRIX_ROLES[i]!]} can do`}>{ROLE_MATRIX.map((r, k) => { const x = r.access[i] ?? "No access"; return <Row key={r.area} first={k === 0} title={r.area} right={<Badge label={x} tone={x === "No access" ? "muted" : x === "View" ? "warn" : "good"} />} />; })}</Card>
       {edit ? <RoleSheet key={edit === "new" ? "new" : edit.id} role={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); load.reload(); }} onDelete={(r) => { setEdit(null); setGone(r); }} /> : null}

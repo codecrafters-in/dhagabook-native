@@ -398,8 +398,11 @@ describe("Employee login: punch in, breaks, punch out", () => {
       return { token: (await api.call<{ accessToken: string }>("POST", `/teams/${o.teamId}/switch`, { token: li.body.accessToken })).body.accessToken, teamId: o.teamId };
     };
     const password = "cashier-password-1", mgr = await api.joinTeam(o, "rolemgr", "manager");
-    // only the owner makes roles
-    expect((await call("POST", "/roles", { name: "Cashier", access: { payments: "create" } }, mgr)).status).toBe(403);
+    // the owner and managers make roles; nobody else does
+    expect((await call("POST", "/roles", { name: "Cashier", access: { payments: "create" } }, sales)).status).toBe(403);
+    const draft = (await call("POST", "/roles", { name: "Draft", access: { payments: "create" } }, mgr)).body.id as string;
+    expect((await call("PUT", `/roles/${draft}`, { name: "Draft 2", access: { sales: "view" } }, mgr)).status).toBe(200);
+    expect((await call("DELETE", `/roles/${draft}`, undefined, mgr)).status).toBe(204);
     expect((await call("POST", "/roles", { name: "Manager", access: { payments: "create" } })).status).toBe(400);
     expect((await call("POST", "/roles", { name: "Sneaky", access: { team: "full" } })).status).toBe(400);
     const role = (await call("POST", "/roles", { name: "Cashier", access: { payments: "create" } })).body.id as string;
@@ -414,6 +417,8 @@ describe("Employee login: punch in, breaks, punch out", () => {
     expect((await call("POST", "/roles", { name: "Mine", access: { hr: "full" } }, me)).status).toBe(403);
     expect((await api.call<{ id: string }[]>("GET", "/teams", { token: me.token })).body[0]).toMatchObject({ role: "custom", roleName: "Cashier", punches: true, access: { payments: "create" } });
 
+    // once someone has it, changing it is for the owner
+    expect((await call("PUT", `/roles/${role}`, { name: "Cashier", access: { hr: "full" } }, mgr)).status).toBe(403);
     // a change to the role counts from the next request, for everyone who has it
     expect((await call("PUT", `/roles/${role}`, { name: "Cashier", access: { hr: "view" } })).status).toBe(200);
     expect([await get("/employees"), await get("/parties")]).toEqual([200, 403]);

@@ -68,7 +68,7 @@ function Form({ id, row, start }: { id?: string; row?: EmployeeRow; start: Emplo
             <Select label="What they can open" value={access} onChange={(v) => { setPicked(true); setAccess(v); }} allowEmpty={!had} emptyLabel="No app access" placeholder="No app access" options={roles.map((c) => ({ value: c.value, label: c.label, sub: c.info }))} />
             <Note>{access ? `${roles.find((c) => c.value === access)?.info.replace(/\.$/, "") ?? ""}. They show under Users too.` : "They cannot sign in. You mark their attendance."}</Note>
           </>}
-          {isOwner ? <Button kind="ghost" label="Make your own role" onPress={() => router.push("/settings?section=roles")} /> : null}
+          {canLogin ? <Button kind="ghost" label="Make your own role" onPress={() => router.push("/settings?section=roles")} /> : null}
           {!had && access ? <>
             <Field label="Login email" value={email} onChangeText={setEmail} keyboardType="email-address" />
             <Field label="Password (10 or more characters)" value={pw} onChangeText={setPw} autoCorrect={false} />

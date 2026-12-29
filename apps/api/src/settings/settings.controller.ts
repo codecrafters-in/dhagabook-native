@@ -92,11 +92,11 @@ export class SettingsController {
     return this.company.putPref(r.auth.teamId!, k, parse(PREF_SCHEMAS[k], b) as never);
   }
 
-  // Roles the company makes itself. Everyone who can be shown a role may read them; only the owner (team: edit) makes or changes one.
+  // Roles the company makes itself. Everyone who can be shown a role may read them; the owner and managers make them, and only the owner changes one that someone has.
   @TenantResource() @Can("masters", "view") @Get("roles") listRoles() { return this.roles.list(); }
-  @TenantResource() @Can("team", "edit") @Post("roles") addRole(@Req() r: AuthedRequest, @Body() b: unknown) { return this.roles.add(r.auth.userId, parse(TeamRoleSchema, b)); }
-  @TenantResource() @Can("team", "edit") @Put("roles/:roleId") changeRole(@Param("roleId", uuid) id: string, @Body() b: unknown) { return this.roles.change(id, parse(TeamRoleSchema, b)); }
-  @TenantResource() @Can("team", "delete") @Delete("roles/:roleId") @HttpCode(204) async removeRole(@Param("roleId", uuid) id: string) { await this.roles.remove(id); }
+  @TenantResource() @Can("team", "create") @Post("roles") addRole(@Req() r: AuthedRequest, @Body() b: unknown) { return this.roles.add(r.auth.userId, parse(TeamRoleSchema, b)); }
+  @TenantResource() @Can("team", "create") @Put("roles/:roleId") changeRole(@Req() r: AuthedRequest, @Param("roleId", uuid) id: string, @Body() b: unknown) { return this.roles.change(r.auth.role === "owner", id, parse(TeamRoleSchema, b)); }
+  @TenantResource() @Can("team", "create") @Delete("roles/:roleId") @HttpCode(204) async removeRole(@Param("roleId", uuid) id: string) { await this.roles.remove(id); }
 
   @TenantResource() @Can("team", "view") @Get("users") listUsers() { return this.users.list(); }
   @TenantResource() @Can("team", "create") @Post("users")

@@ -56,7 +56,7 @@ export function EmployeeForm({ row }: { row?: EmployeeRow }) {
               <Input label="Joined" type="date" value={f.joinedOn} onChange={set("joinedOn")} />
             </div>
           </Card>
-          {canLogin && had !== "owner" && <Card title="App access" sub="What this person can open when they sign in. They show under Users too." action={isOwner ? <LinkBtn kind="secondary" className="sm" href="/app/settings/roles">Make your own role</LinkBtn> : undefined}>
+          {canLogin && had !== "owner" && <Card title="App access" sub="What this person can open when they sign in. They show under Users too." action={canLogin ? <LinkBtn kind="secondary" className="sm" href="/app/settings/roles">Make your own role</LinkBtn> : undefined}>
             <div className="fgrid c3">
               {had && !isOwner ? <p className="sub" style={{ margin: 0 }}>{roleTitle(had, row?.accessName)}. Only the owner can change it.</p> : <Sel label="App access" value={access} hint={access ? choices.find((c) => c.value === access)?.info : "They cannot sign in. You mark their attendance."} onChange={(e) => { setPicked(true); setAccess(e.target.value); }}>{!had && <option value="">No app access</option>}{had && !choices.some((c) => c.value === had) && <option value={had}>{roleTitle(had, row?.accessName)}</option>}{choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}</Sel>}
               {!had && access && <Input label="Login email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />}
