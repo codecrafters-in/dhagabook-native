@@ -36,7 +36,8 @@ function FollowupsView() {
   const s = useSession();
   const { data, error, reload } = useLoad(() => crm.followups(s.team.id), [s.team.id]);
   const start = useSearchParams().get("tab");
-  const [view, setView] = useState<View>(start === "enquiries" ? "enquiries" : start === "tasks" ? "tasks" : "collections");
+  const dues = s.can("reports", "view"); // who owes what comes from the reports
+  const [view, setView] = useState<View>(start === "enquiries" ? "enquiries" : start === "tasks" ? "tasks" : dues ? "collections" : "enquiries");
   const [tab, setTab] = useState<Tab>(view === "tasks" ? "today" : "dues"), [q, setQ] = useState(""), [owner, setOwner] = useState("");
   const { sel, toggle, all } = useSelection();
   const [edit, setEdit] = useState<FollowupRow | "new" | null>(null), [err, setErr] = useState<string>(), [del, setDel] = useState<FollowupRow | null>(null);
@@ -54,7 +55,7 @@ function FollowupsView() {
     <>
       <PageHead title="Follow-ups" sub="Who to call today: customers who owe, enquiries and your tasks" primary={{ label: "Add follow-up", onClick: () => setEdit("new"), hidden: !(view === "tasks" && s.can("crm", "create")) }} />
       <Err>{error ?? err}</Err>
-      <TabsBar items={[{ id: "collections", label: "Collections" }, { id: "enquiries", label: "Enquiries" }, { id: "tasks", label: "Tasks" }]} value={view} onChange={(v) => { setView(v as View); setTab(v === "collections" ? "dues" : tab === "dues" ? "today" : tab); }} />
+      <TabsBar items={[...(dues ? [{ id: "collections", label: "Collections" }] : []), { id: "enquiries", label: "Enquiries" }, { id: "tasks", label: "Tasks" }]} value={view} onChange={(v) => { setView(v as View); setTab(v === "collections" ? "dues" : tab === "dues" ? "today" : tab); }} />
       {view === "enquiries" ? <EnquiriesPanel /> : view === "collections" ? <PaymentDues all={data ?? []} reload={reload} /> : <>
       <TabsBar items={[{ id: "today", label: `Today ${count("today")}` }, { id: "week", label: `This week ${count("week")}` }, { id: "overdue", label: `Overdue ${count("overdue")}` }, { id: "done", label: "Done" }]} value={tab} onChange={(v) => setTab(v as Tab)} />
       <ListToolbar archive={arc} search={{ value: q, onChange: setQ, placeholder: "Search party or lead" }} active={owner ? 1 : 0} filters={<FSel label="Owner" value={owner} onChange={setOwner} options={[{ v: "", label: "All people" }, ...[...new Set(rows.map((r) => r.ownerName).filter(Boolean))].sort().map((p) => ({ v: p, label: p }))]} />} actions={<ExportPrint onExport={() => exportRows("follow-ups.csv", ["When", "Party", "About", "Owner"], shown.map((r) => [r.dueAt, r.partyName, r.about, r.ownerName]))} />} />

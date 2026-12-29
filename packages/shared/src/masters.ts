@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RoleChoiceSchema } from "./teams";
 import { GSTIN_MESSAGES, GST_STATES, gstinProblem } from "./gstin";
 
 const name = z.string().trim().min(1).max(60);
@@ -53,7 +54,7 @@ export const NumberingPatchSchema = z.object({
 export interface NumberingSeries { id: string; docType: string; book: "gst" | "ch"; pattern: string; resetFy: boolean; next: number; preview: string }
 
 export const MemberPatchSchema = z.object({
-  role: z.enum(["manager", "salesperson", "accountant", "staff"]).optional(),
+  role: RoleChoiceSchema.optional(),
   chAccess: z.boolean().optional(),
   chManager: z.boolean().optional(),
 });

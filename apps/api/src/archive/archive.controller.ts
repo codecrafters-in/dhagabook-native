@@ -4,7 +4,7 @@ import { TenantResource } from "../common/tenant-resource";
 import { ArchiveService } from "./archive.service";
 
 const uuid = new ParseUUIDPipe();
-const who = (r: AuthedRequest) => ({ teamId: r.auth.teamId!, userId: r.auth.userId, role: r.auth.role ?? null });
+const who = (r: AuthedRequest) => ({ teamId: r.auth.teamId!, userId: r.auth.userId, may: r.auth.may ?? null });
 
 /** Everything that was deleted or put away. Each kind follows the right of its own module, so the check is in the service. */
 @Controller("teams/:tid")

@@ -1,13 +1,12 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { ROLE_INFO, ROLES, whatsappLink, type MasterItem, type MemberInfo, type TeamUser } from "@dhagabook/shared";
+import { roleChoices, roleTitle, whatsappLink, type MasterItem, type MemberInfo, type TeamRole, type TeamUser } from "@dhagabook/shared";
 import { teams } from "../../lib/api";
 import { Btn, Card, Chip, Input, PageHead, Sel, Tbl, SkelRows } from "../../components/ds";
 import { useSession } from "../session";
 import { sx } from "./api";
 import { errText, Modal } from "./ui";
 
-const ROLE_LABEL: Record<string, string> = { owner: "Owner", manager: "Manager", accountant: "Accountant", salesperson: "Salesman", staff: "Godown keeper", employee: "Employee" };
 const ago = (iso: string | null) => {
   if (!iso) return "-";
   const m = (Date.now() - new Date(iso).getTime()) / 60000;
@@ -21,6 +20,7 @@ export function Users() {
   const s = useSession();
   const [list, setList] = useState<TeamUser[] | null>(null);
   const [godowns, setGodowns] = useState<MasterItem[]>([]);
+  const [own, setOwn] = useState<TeamRole[]>([]), choices = roleChoices(own);
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(empty);
   const [error, setError] = useState<string>();
@@ -34,7 +34,7 @@ export function Users() {
   const load = useCallback(() => { void sx.users(s.team.id).then(setList).catch((e) => { setError(errText(e)); setList([]); }); void teams.members(s.team.id).then(setMembers).catch(() => undefined); }, [s.team.id]);
   const mem = (id: string) => members.find((m) => m.userId === id);
   const act = async (fn: () => Promise<unknown>) => { setError(undefined); try { await fn(); load(); } catch (e) { setError(errText(e)); } };
-  useEffect(() => { load(); void sx.masters(s.team.id, "godowns").then(setGodowns).catch(() => undefined); }, [load, s.team.id]);
+  useEffect(() => { load(); void sx.masters(s.team.id, "godowns").then(setGodowns).catch(() => undefined); void sx.roles(s.team.id).then(setOwn).catch(() => undefined); }, [load, s.team.id]);
   const close = () => { setOpen(false); setF(empty); setError(undefined); };
   const send = async () => {
     setBusy(true); setError(undefined);
@@ -52,11 +52,11 @@ export function Users() {
               <td className="b">{u.name}{u.id === s.userId ? " (you)" : ""}<div className="sub" style={{ fontWeight: 400 }}>{u.email}</div></td>
               <td>{u.phone || "–"}</td><td>{isOwner && u.kind === "member" && u.role !== "owner" && u.id !== s.userId ? (
                 <span className="flex">
-                  <select aria-label={`Role of ${u.name}`} value={u.role} onChange={(e) => void act(() => teams.updateMember(s.team.id, u.id, { role: e.target.value }))}>{ROLES.filter((x) => x !== "owner").map((x) => <option key={x} value={x}>{ROLE_LABEL[x]}</option>)}</select>
+                  <select aria-label={`Role of ${u.name}`} value={u.role} onChange={(e) => void act(() => teams.updateMember(s.team.id, u.id, { role: e.target.value }))}>{!choices.some((c) => c.value === u.role) && <option value={u.role}>{roleTitle(u.role, u.roleName)}</option>}{choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}</select>
                   {s.team.ch && mem(u.id) && <>
                     <label className="chk"><input type="checkbox" checked={mem(u.id)!.chAccess} disabled={mem(u.id)!.chManager} onChange={(e) => void act(() => teams.updateMember(s.team.id, u.id, { chAccess: e.target.checked }))} />CH</label>
                     <label className="chk"><input type="checkbox" checked={mem(u.id)!.chManager} onChange={(e) => void act(() => teams.updateMember(s.team.id, u.id, { chManager: e.target.checked }))} />CH manager</label></>}
-                </span>) : (ROLE_LABEL[u.role] ?? u.role)}</td><td>{u.godown}</td><td>{ago(u.lastSeen)}</td>
+                </span>) : roleTitle(u.role, u.roleName)}</td><td>{u.godown}</td><td>{ago(u.lastSeen)}</td>
               <td><Chip tone={u.status === "Active" ? "green" : "yellow"}>{u.status}</Chip></td>
               <td className="r">{canManage && u.kind === "invite" && <Btn kind="secondary" className="sm" aria-label={`Cancel invite for ${u.email}`} onClick={() => void act(() => teams.revokeInvite(s.team.id, u.id))}>Cancel invite</Btn>}
                 {canManage && u.kind === "member" && u.role !== "owner" && u.id !== s.userId && <Btn kind="danger" className="sm" aria-label={`Remove ${u.name}`} onClick={() => setGone(u)}>Remove</Btn>}
@@ -90,7 +90,7 @@ export function Users() {
             <Input label="Name" placeholder="Meena Joshi" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
             <Input label="Mobile number" type="tel" inputMode="tel" autoComplete="tel" placeholder="+91 98XXX XXXXX" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
             <Input label="Email" type="email" placeholder="meena@example.com" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
-            <Sel label="Role" hint={ROLE_INFO[f.role as keyof typeof ROLE_INFO]} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{["salesperson", "accountant", "staff", "manager"].map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</Sel>
+            <Sel label="Role" hint={choices.find((c) => c.value === f.role)?.info} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{choices.filter((c) => c.value !== "employee").map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}</Sel>
             <Sel label="Godown access" value={f.godownId} onChange={(e) => setF({ ...f, godownId: e.target.value })}><option value="">All</option>{godowns.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Sel>
             <p className="sub" style={{ margin: 0, alignSelf: "end" }}>The user gets an email invite to join. No password to remember.</p>
             {error && <p className="set-err" role="alert" style={{ gridColumn: "1 / -1" }}>{error}</p>}

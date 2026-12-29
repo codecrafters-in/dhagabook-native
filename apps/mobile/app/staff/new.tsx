@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
-import { ACCESS_ROLES, accessForJob, employeeLogin, ROLE_INFO, ROLE_LABEL, type AccessRole, type EmployeeList, type EmployeeRow, type WorkCenterRow } from "@dhagabook/shared";
+import { accessForJob, employeeLogin, roleChoices, roleTitle, type EmployeeList, type EmployeeRow, type TeamRole, type WorkCenterRow } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";
 import { api } from "../../lib/client";
 import { friendlyError } from "../../lib/errors";
@@ -23,7 +23,8 @@ export default function EmployeeFormScreen() {
 function Form({ id, row, start }: { id?: string; row?: EmployeeRow; start: EmployeeForm }) {
   // App access follows the job title (Manager, Salesman…) until it is chosen by hand. It is always shown, so nobody gets rights unseen.
   const me = useAccess(), isOwner = me.role === "owner", canLogin = me.can("team", "create"), had = row?.access ?? null;
-  const [access, setAccess] = useState<AccessRole | "">(had && had !== "owner" ? had : ""), [picked, setPicked] = useState(!!had), [email, setEmail] = useState(""), [pw, setPw] = useState("");
+  const [access, setAccess] = useState<string>(had && had !== "owner" ? had : ""), [picked, setPicked] = useState(!!had), [email, setEmail] = useState(""), [pw, setPw] = useState("");
+  const own = useLoad(() => api.get<TeamRole[]>("/roles").catch(() => [] as TeamRole[])).data ?? [], roles = roleChoices(own), titles = [...new Set([...roles.filter((c) => c.value !== "employee").map((c) => c.label), start.role])].filter(Boolean);
   const [f, setF] = useState(start);
   const [busy, setBusy] = useState(false);
   const sections = useLoad(() => api.get<WorkCenterRow[]>("/work-centers").catch(() => [] as WorkCenterRow[]));
@@ -52,7 +53,8 @@ function Form({ id, row, start }: { id?: string; row?: EmployeeRow; start: Emplo
     <>
       <Card title="Person">
         <Field label="Name" value={f.name} onChangeText={(name) => set({ name })} autoCapitalize="words" maxLength={120} autoFocus={!id} />
-        <Field label="Role" value={f.role} onChangeText={(role) => { set({ role }); if (!picked && canLogin) setAccess(accessForJob(role)); }} placeholder="Manager, Salesman, Tailor" autoCapitalize="words" maxLength={60} />
+        <Select label="Role" value={f.role} placeholder="Manager, Salesman, Tailor" allowEmpty emptyLabel="No role" onChange={(role) => { set({ role }); if (!picked && canLogin) setAccess(accessForJob(role, own)); }}
+          options={[...titles, ...(f.role && !titles.includes(f.role) ? [f.role] : [])].map((x) => ({ value: x, label: x }))} onCreate={(x) => Promise.resolve(x.slice(0, 60))} />
         <Field label="Place" value={f.place} onChangeText={(place) => set({ place })} placeholder="Shop, Surat godown" autoCapitalize="words" maxLength={80} />
         {choices.length ? <><Select label="Works in (section)" value={f.workCenterId} onChange={(workCenterId) => set({ workCenterId })} allowEmpty emptyLabel="Not in a section" placeholder="Not in a section" options={choices.map((c) => ({ value: c.id, label: c.name }))} />
         <Note>When they log in they see only the work of this section.</Note></> : null}
@@ -62,10 +64,11 @@ function Form({ id, row, start }: { id?: string; row?: EmployeeRow; start: Emplo
       </Card>
       {canLogin && had !== "owner" ? (
         <Card title="App access">
-          {had && !isOwner ? <Note>{ROLE_LABEL[had]}. Only the owner can change it.</Note> : <>
-            <Select label="What they can open" value={access} onChange={(v) => { setPicked(true); setAccess(v); }} allowEmpty={!had} emptyLabel="No app access" placeholder="No app access" options={ACCESS_ROLES.map((x) => ({ value: x, label: ROLE_LABEL[x], sub: ROLE_INFO[x] }))} />
-            <Note>{access ? `${ROLE_INFO[access]} They show under Users too.` : "They cannot sign in. You mark their attendance."}</Note>
+          {had && !isOwner ? <Note>{roleTitle(had, row?.accessName)}. Only the owner can change it.</Note> : <>
+            <Select label="What they can open" value={access} onChange={(v) => { setPicked(true); setAccess(v); }} allowEmpty={!had} emptyLabel="No app access" placeholder="No app access" options={roles.map((c) => ({ value: c.value, label: c.label, sub: c.info }))} />
+            <Note>{access ? `${roles.find((c) => c.value === access)?.info.replace(/\.$/, "") ?? ""}. They show under Users too.` : "They cannot sign in. You mark their attendance."}</Note>
           </>}
+          {isOwner ? <Button kind="ghost" label="Make your own role" onPress={() => router.push("/settings?section=roles")} /> : null}
           {!had && access ? <>
             <Field label="Login email" value={email} onChangeText={setEmail} keyboardType="email-address" />
             <Field label="Password (10 or more characters)" value={pw} onChangeText={setPw} autoCorrect={false} />

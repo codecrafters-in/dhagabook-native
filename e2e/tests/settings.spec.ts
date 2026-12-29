@@ -168,7 +168,7 @@ test("users and roles pages", async ({ page }, info) => {
   if (info.project.name === "phone") { // one role at a time
     const row = (t: string) => page.locator(".roles-list li", { hasText: t });
     await expect(row("Sales and bills")).toContainText("Full");
-    await page.getByRole("button", { name: "Role" }).click();
+    await page.getByRole("button", { name: /^Role:/ }).click();
     await page.getByRole("option", { name: "Godown keeper" }).click();
     await expect(row("Sales and bills")).toContainText("No access");
     await expect(row("Stock")).toContainText("Add and edit");

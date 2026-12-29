@@ -1,11 +1,12 @@
 import { ConflictException, ForbiddenException, GoneException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { GST_STATES, type CreateTeam, type BooksState, type MemberInfo, PendingInvite, Role, TeamSummary, TokenPair } from "@dhagabook/shared";
+import { GST_STATES, roleTitle, type CreateTeam, type BooksState, type MemberInfo, PendingInvite, TeamSummary, TokenPair } from "@dhagabook/shared";
 import { AuthService } from "../auth/auth.service";
 import { hashPassword, randomToken, sha256, verifyPassword } from "../auth/crypto";
 import { MAILER, type Mailer } from "../auth/mailer";
 import { Db } from "../db/db.service";
 import type { AuthInfo } from "../auth/auth.guard";
 import { cashBookOn } from "../common/env";
+import { storedRole } from "../settings/roles.service";
 import { seedTeam } from "../settings/seed";
 
 const INVITE_DAYS = 7;
@@ -40,11 +41,11 @@ export class TeamsService {
   }
 
   list(a: AuthInfo): Promise<TeamSummary[]> {
-    return this.db.q<TeamSummary>(`SELECT t.id, t.name, m.role, (${this.book()} AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS ch, (${this.book()} AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = $1 ORDER BY m.last_used_at DESC NULLS LAST, m.created_at DESC, t.name`, [a.userId]);
+    return this.db.q<TeamSummary>(`SELECT t.id, t.name, m.role, r.name AS "roleName", r.access, EXISTS (SELECT 1 FROM employees e WHERE e.team_id = m.team_id AND e.user_id = m.user_id AND e.active) AS punches, (${this.book()} AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS ch, (${this.book()} AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM team_members m JOIN teams t ON t.id = m.team_id LEFT JOIN team_roles r ON r.team_id = m.team_id AND r.id = m.role_id WHERE m.user_id = $1 ORDER BY m.last_used_at DESC NULLS LAST, m.created_at DESC, t.name`, [a.userId]);
   }
 
   async get(a: AuthInfo, id: string): Promise<TeamSummary> {
-    const t = await this.db.one<TeamSummary>(`SELECT t.id, t.name, m.role, (${this.book()} AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS ch, (${this.book()} AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM teams t JOIN team_members m ON m.team_id = t.id AND m.user_id = $2 WHERE t.id = $1`, [id, a.userId]);
+    const t = await this.db.one<TeamSummary>(`SELECT t.id, t.name, m.role, r.name AS "roleName", r.access, EXISTS (SELECT 1 FROM employees e WHERE e.team_id = m.team_id AND e.user_id = m.user_id AND e.active) AS punches, (${this.book()} AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS ch, (${this.book()} AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM teams t JOIN team_members m ON m.team_id = t.id AND m.user_id = $2 LEFT JOIN team_roles r ON r.team_id = m.team_id AND r.id = m.role_id WHERE t.id = $1`, [id, a.userId]);
     if (!t) throw new NotFoundException("Team not found");
     return t;
   }
@@ -92,13 +93,13 @@ export class TeamsService {
     this.requireActive(a, id);
     const canSeeEmail = a.role === "owner" || a.role === "manager"; // staff see names only
     return this.db.q<MemberInfo>(
-      `SELECT u.id AS "userId", u.name, CASE WHEN $2 THEN u.email ELSE '' END AS email, m.role, ($3 AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS "chAccess", ($3 AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 ORDER BY u.name`, [id, canSeeEmail, cashBookOn()]);
+      `SELECT u.id AS "userId", u.name, CASE WHEN $2 THEN u.email ELSE '' END AS email, coalesce(m.role_id::text, m.role) AS role, (SELECT r.name FROM team_roles r WHERE r.team_id = m.team_id AND r.id = m.role_id) AS "roleName", ($3 AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS "chAccess", ($3 AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 ORDER BY u.name`, [id, canSeeEmail, cashBookOn()]);
   }
 
   /** Invites that were sent and not yet accepted or expired. */
   async pendingInvites(a: AuthInfo, id: string): Promise<PendingInvite[]> {
     this.requireActive(a, id); this.requireManager(a);
-    return this.db.q<PendingInvite>(`SELECT id, email, role, to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "expiresAt" FROM team_invites WHERE team_id = $1 AND accepted_at IS NULL AND expires_at > now() ORDER BY created_at DESC`, [id]);
+    return this.db.q<PendingInvite>(`SELECT id, email, coalesce(role_id::text, role) AS role, to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "expiresAt" FROM team_invites WHERE team_id = $1 AND accepted_at IS NULL AND expires_at > now() ORDER BY created_at DESC`, [id]);
   }
 
   async revokeInvite(a: AuthInfo, id: string, inviteId: string): Promise<void> {
@@ -107,25 +108,29 @@ export class TeamsService {
     if (!r) throw new NotFoundException("Invite not found");
   }
 
-  async invite(a: AuthInfo, id: string, email: string, role: Exclude<Role, "owner">): Promise<{ id: string; link: string; mailed: boolean }> {
+  async invite(a: AuthInfo, id: string, email: string, role: string): Promise<{ id: string; link: string; mailed: boolean }> {
     this.requireActive(a, id);
     this.requireManager(a);
     const already = await this.db.one("SELECT 1 FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 AND lower(u.email) = $2", [id, email]);
     if (already) throw new ConflictException("Already a member");
-    const token = randomToken();
+    const token = randomToken(), to = await storedRole(this.db, role);
     const inv = await this.db.one<{ id: string }>(
-      "INSERT INTO team_invites (team_id, email, role, token_hash, invited_by, expires_at) VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6)) RETURNING id",
-      [id, email, role, sha256(token), a.userId, INVITE_DAYS]);
+      "INSERT INTO team_invites (team_id, email, role, token_hash, invited_by, expires_at, role_id) VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6), $7) RETURNING id",
+      [id, email, to.role, sha256(token), a.userId, INVITE_DAYS, to.roleId]);
     const team = await this.db.one<{ name: string }>("SELECT name FROM teams WHERE id = $1", [id]);
     const link = `${process.env.APP_URL ?? "http://localhost:3000"}/invite?token=${token}`;
     // The invite exists either way. If the email cannot go out, the caller gets the link to share by hand.
     let mailed: boolean;
-    try { await this.mailer.send({ to: email, subject: `Join ${team?.name ?? "a team"} on Dhagabook`, text: `You were invited to join ${team?.name ?? "a team"} as ${role}. Accept: ${link}` }); mailed = this.mailer.delivers; } catch { mailed = false; }
+    try { await this.mailer.send({ to: email, subject: `Join ${team?.name ?? "a team"} on Dhagabook`, text: `You were invited to join ${team?.name ?? "a team"} as ${await this.titleOf(to)}. Accept: ${link}` }); mailed = this.mailer.delivers; } catch { mailed = false; }
     return { id: inv!.id, link, mailed };
   }
 
+  private async titleOf(x: { role: string; roleId: string | null }): Promise<string> {
+    return roleTitle(x.role, x.roleId ? (await this.db.one<{ name: string }>("SELECT name FROM team_roles WHERE id = $1", [x.roleId]))?.name : null);
+  }
+
   /** Owner only: change a member's role and CH rights. CH Manager implies CH access. The owner's own row cannot change. */
-  async updateMember(a: AuthInfo, userId: string, p: { role?: Role; chAccess?: boolean; chManager?: boolean }): Promise<MemberInfo> {
+  async updateMember(a: AuthInfo, userId: string, p: { role?: string; chAccess?: boolean; chManager?: boolean }): Promise<MemberInfo> {
     if (a.role !== "owner") throw new ForbiddenException("Only the owner can change roles");
     if (!cashBookOn() && (p.chAccess || p.chManager)) throw new NotFoundException();
     const m = await this.db.one<{ role: string }>("SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2", [a.teamId, userId]);
@@ -134,9 +139,10 @@ export class TeamsService {
     // CH manager implies CH access: granting manager grants access, and removing access also removes manager.
     const chManager = p.chManager ?? (p.chAccess === false ? false : undefined);
     const chAccess = chManager ? true : p.chAccess;
+    const to = p.role ? await storedRole(this.db, p.role) : null;
     await this.db.q(
-      "UPDATE team_members SET role = coalesce($3, role), ch_access = coalesce($4, ch_access), ch_manager = coalesce($5, ch_manager) WHERE team_id = $1 AND user_id = $2",
-      [a.teamId, userId, p.role ?? null, chAccess ?? null, chManager ?? null]);
+      "UPDATE team_members SET role = coalesce($3, role), role_id = CASE WHEN $3::text IS NULL THEN role_id ELSE $6::uuid END, ch_access = coalesce($4, ch_access), ch_manager = coalesce($5, ch_manager) WHERE team_id = $1 AND user_id = $2",
+      [a.teamId, userId, to?.role ?? null, chAccess ?? null, chManager ?? null, to?.roleId ?? null]);
     const list = await this.members(a, a.teamId!);
     return list.find((x) => x.userId === userId)!;
   }
@@ -163,11 +169,11 @@ export class TeamsService {
   /** Needs a verified email: the invite is addressed to an email, and only its verified owner may use it. */
   async acceptInvite(a: AuthInfo, token: string): Promise<TokenPair> {
     if (!a.verified) throw new ForbiddenException("Verify your email first");
-    const inv = await this.db.one<{ id: string; team_id: string; role: string; expired: boolean; accepted: boolean }>(
-      "SELECT id, team_id, role, expires_at < now() AS expired, accepted_at IS NOT NULL AS accepted FROM team_invites WHERE token_hash = $1", [sha256(token)]);
+    const inv = await this.db.one<{ id: string; team_id: string; role: string; role_id: string | null; expired: boolean; accepted: boolean }>(
+      "SELECT id, team_id, role, role_id, expires_at < now() AS expired, accepted_at IS NOT NULL AS accepted FROM team_invites WHERE token_hash = $1", [sha256(token)]);
     if (!inv) throw new NotFoundException("Invite not found"); // not addressed to this verified email, or no such invite
     if (inv.accepted || inv.expired) throw new GoneException("This invite is no longer valid");
-    await this.db.q("INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", [inv.team_id, a.userId, inv.role]);
+    await this.db.q("INSERT INTO team_members (team_id, user_id, role, role_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING", [inv.team_id, a.userId, inv.role, inv.role_id]);
     await this.db.q("UPDATE team_invites SET accepted_at = now() WHERE id = $1", [inv.id]);
     return this.auth.setActiveTeam(a.userId, a.sid, inv.team_id);
   }

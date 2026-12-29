@@ -1,5 +1,5 @@
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { can, MODULES, r2, type ArchivePage, type ArchiveRow, type Module } from "@dhagabook/shared";
+import { can, MODULES, r2, type ArchivePage, type ArchiveRow, type Module, type RoleAccess } from "@dhagabook/shared";
 import { AuditService } from "../audit/audit.service";
 import { signImage } from "../catalog/images";
 import { CONFIG, type AppConfig } from "../config";
@@ -40,7 +40,7 @@ export type KeptKind = keyof typeof KEPT;
 const ON_RESTORE: Partial<Record<KeptKind, string>> = { job_work: "UPDATE job_works SET cancelled_at = coalesce(cancelled_at, now()) WHERE id = $1", plan: "UPDATE production_plans SET status = 'cancelled' WHERE id = $1",
   advance: "UPDATE employees e SET advance = e.advance + a.amount FROM employee_advances a WHERE a.id = $1 AND e.id = a.employee_id" };
 
-interface Who { teamId: string; userId: string; role: string | null }
+interface Who { teamId: string; userId: string; may: string | RoleAccess | null }
 type Rows = { t: string; r: Record<string, unknown> }[];
 const isMarked = (kind: string) => Object.hasOwn(MARKED, kind);
 const ident = (s: string) => `"${s.replace(/"/g, '""')}"`;
@@ -86,7 +86,7 @@ export class ArchiveService {
   }
 
   async list(who: Who, f: { q?: string; kind?: string }): Promise<ArchivePage> {
-    const see = (m: string) => can(who.role, m as Module, "view");
+    const see = (m: string) => can(who.may, m as Module, "view");
     const at = (c: string) => `to_char(${c} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
     const parts = Object.entries(MARKED).filter(([, m]) => see(m.module)).map(([k, m]) => `(SELECT '${k}' AS kind, x.id, ${m.title ?? "x.name"} AS title, ${m.detail ?? "''"} AS detail, '${m.module}' AS module, x.archived_at AS at0, x.archived_by AS by0,
       ${k === "party" ? "array_remove(ARRAY[CASE WHEN x.is_customer THEN 'customer' END, CASE WHEN x.is_vendor THEN 'vendor' END, CASE WHEN x.is_agent THEN 'agent' END, CASE WHEN x.is_transporter THEN 'transporter' END], NULL)" : "NULL::text[]"} AS roles
@@ -104,7 +104,7 @@ export class ArchiveService {
     const count = await this.db.q<{ kind: string; n: number }>(`SELECT a.kind, count(*)::int AS n FROM (${all}) a WHERE ${found} GROUP BY a.kind`, [like, mine]);
     const type = (k: string) => MARKED[k]?.type ?? KEPT[k as KeptKind] ?? k;
     const items: ArchiveRow[] = rows.map(({ module, img, ...r }) => ({ ...r, type: type(r.kind), thumbUrl: img ? `/img/${img}/thumb?s=${signImage(this.cfg.jwtSecret, img)}` : null,
-      canRestore: can(who.role, module as Module, "edit"), canRemove: !MARKED[r.kind]?.paper && can(who.role, module as Module, "delete") }));
+      canRestore: can(who.may, module as Module, "edit"), canRemove: !MARKED[r.kind]?.paper && can(who.may, module as Module, "delete") }));
     return { items, kinds: count.map(({ kind, n }) => ({ kind, type: type(kind), n })).sort((a, b) => a.type.localeCompare(b.type)) };
   }
 
@@ -118,7 +118,7 @@ export class ArchiveService {
     await this.audit.log(who.teamId, who.userId, "archive", kind, id, r.title);
   }
 
-  private need(who: Who, module: string, action: "edit" | "delete") { if (!can(who.role, module as Module, action)) throw new ForbiddenException("You do not have permission to do this"); }
+  private need(who: Who, module: string, action: "edit" | "delete") { if (!can(who.may, module as Module, action)) throw new ForbiddenException("You do not have permission to do this"); }
   private async marked(kind: string, id: string) {
     const m = MARKED[kind]!, r = await this.db.one<{ title: string }>(`SELECT ${m.title ?? "x.name"} AS title FROM ${m.table} x ${m.join ?? ""} WHERE x.id = $1 AND x.archived AND x.purged_at IS NULL${m.is ? ` AND ${m.is}` : ""} FOR UPDATE OF x`, [id]);
     if (!r) throw new NotFoundException("This is no longer in the Archive");

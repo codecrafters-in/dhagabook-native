@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { ACCESS_ROLES, accessForJob, ROLE_INFO, ROLE_LABEL, type AccessRole, type AccountBalance, type EmployeeList, type EmployeeLog } from "@dhagabook/shared";
+import { accessForJob, roleChoices, roleTitle, type AccountBalance, type EmployeeList, type EmployeeLog, type TeamRole } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";
 import { toArchive } from "../../lib/archive-words";
 import { api } from "../../lib/client";
@@ -34,6 +34,7 @@ export default function EmployeeDetail() {
   const [msg, setMsg] = useState("");
   const prof = emps.data?.rows.find((r) => r.id === id);
   const has = prof?.access ?? null, mayReset = me.can("team", "create") && has !== "owner" && (me.role === "owner" || !has || has === "employee");
+  const own = useLoad(() => api.get<TeamRole[]>("/roles").catch(() => [] as TeamRole[])).data ?? [], choices = roleChoices(own);
   const reloadAll = () => { log.reload(); emps.reload(); adv.reload(); };
   return (
     <Screen title={prof?.name ?? "Employee"} back="/staff" refresh={log} right={<IconButton glyph="more" label="More" onPress={() => setMenu(true)} />}>
@@ -67,7 +68,7 @@ export default function EmployeeDetail() {
             <Button kind="ghost" label="Give advance" onPress={() => setGiving(true)} />
           </Card>
           <Card title="App login and PIN">
-            <Note>{d.employee.loginEmail ? `Signs in as ${d.employee.loginEmail}${has ? `, with ${ROLE_LABEL[has]} access. ${ROLE_INFO[has]}` : "."}` : "No login yet. Without one, you mark their attendance yourself."}</Note>
+            <Note>{d.employee.loginEmail ? `Signs in as ${d.employee.loginEmail}${has ? `, with ${roleTitle(has, prof?.accessName)} access. ${choices.find((c) => c.value === has)?.info ?? ""}` : "."}` : "No login yet. Without one, you mark their attendance yourself."}</Note>
             <Note>{d.employee.hasPin ? "A shop-link PIN is set." : "No shop-link PIN yet, so they cannot use the shop attendance link."}</Note>
             <Actions>{mayReset ? <Button kind="ghost" label={d.employee.loginEmail ? "Reset login" : "Give a login"} onPress={() => setLogin(true)} /> : null}<Button kind="ghost" label={d.employee.hasPin ? "Change PIN" : "Set PIN"} onPress={() => setPin(true)} /></Actions>
             {mayReset && d.employee.loginEmail ? <Button kind="ghost" label="Remove login" onPress={() => { setMsg(""); void api.del(`/employees/${id}/login`).then(reloadAll, (x) => setMsg(friendlyError(x))); }} /> : null}
@@ -88,7 +89,7 @@ export default function EmployeeDetail() {
       <ConfirmSheet visible={!!undo} title="Undo this advance?" message={undo ? `Undo the ${rupees(undo.amount)} advance? The money goes back into the account. ${toArchive()}` : ""} confirmLabel="Undo advance"
         onConfirm={async () => { if (undo) await api.del(`/advances/${undo.id}`); reloadAll(); }} onClose={() => setUndo(null)} />
       <AdvanceSheet id={id} visible={giving} onClose={() => setGiving(false)} onDone={() => { setGiving(false); reloadAll(); }} />
-      <LoginSheet key={`${has}${prof?.role}${log.data?.employee.loginEmail}`} id={id} owner={me.role === "owner"} access={has && has !== "owner" ? has : accessForJob(prof?.role ?? "") || "employee"} current={log.data?.employee.loginEmail ?? ""} visible={login} onClose={() => setLogin(false)} onDone={() => { setLogin(false); reloadAll(); }} />
+      <LoginSheet key={`${own.length}${has}${prof?.role}${log.data?.employee.loginEmail}`} id={id} owner={me.role === "owner"} access={has && has !== "owner" ? has : accessForJob(prof?.role ?? "", own) || "employee"} choices={choices} current={log.data?.employee.loginEmail ?? ""} visible={login} onClose={() => setLogin(false)} onDone={() => { setLogin(false); reloadAll(); }} />
       <PinSheet id={id} visible={pin} onClose={() => setPin(false)} onDone={() => { setPin(false); reloadAll(); }} />
     </Screen>
   );
@@ -120,7 +121,7 @@ function AdvanceSheet({ id, visible, onClose, onDone }: { id: string; visible: b
   );
 }
 
-function LoginSheet({ id, owner, access, current, visible, onClose, onDone }: { id: string; owner: boolean; access: AccessRole; current: string; visible: boolean; onClose: () => void; onDone: () => void }) {
+function LoginSheet({ id, owner, access, choices, current, visible, onClose, onDone }: { id: string; owner: boolean; access: string; choices: ReturnType<typeof roleChoices>; current: string; visible: boolean; onClose: () => void; onDone: () => void }) {
   const [email, setEmail] = useState(current);
   const [role, setRole] = useState(access);
   const [pw, setPw] = useState("");
@@ -135,7 +136,7 @@ function LoginSheet({ id, owner, access, current, visible, onClose, onDone }: { 
       <Note>They sign in with this email and password. Share the password with them yourself.</Note>
       <Field label="Login email" value={email} onChangeText={setEmail} keyboardType="email-address" />
       <Field label="Password (10 or more characters)" value={pw} onChangeText={setPw} autoCorrect={false} />
-      {!current || owner ? <><Select label="App access" value={role} onChange={(v) => { if (v) setRole(v); }} options={ACCESS_ROLES.map((x) => ({ value: x, label: ROLE_LABEL[x], sub: ROLE_INFO[x] }))} /><Note>{ROLE_INFO[role]}</Note></> : null}
+      {!current || owner ? <><Select label="App access" value={role} onChange={(v) => { if (v) setRole(v); }} options={choices.map((c) => ({ value: c.value, label: c.label, sub: c.info }))} /><Note>{choices.find((c) => c.value === role)?.info ?? ""}</Note></> : null}
       {err ? <Note bad>{err}</Note> : null}
       <Button label="Save login" onPress={() => void save()} busy={busy} />
     </SheetFrame>

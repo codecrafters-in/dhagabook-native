@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { Animated, BackHandler, Platform, Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 import { usePathname } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ROLE_LABEL } from "@dhagabook/shared";
 import { refreshAccess, useAccess } from "./access";
 import { PersonPhoto } from "./avatar";
 import { api } from "./client";
@@ -47,7 +46,7 @@ function Inside() {
   const here = (href: string) => href === path;
   const [picked, setPicked] = useState<string | null>(null);
   const openId = picked ?? all.find((g) => g.items.some((i) => here(i.href)))?.id ?? "";
-  const me = who.data?.me, name = me?.name || me?.email.split("@")[0] || "", role = ROLE_LABEL[a.role as keyof typeof ROLE_LABEL] ?? a.role;
+  const me = who.data?.me, name = me?.name || me?.email.split("@")[0] || "", role = a.roleName;
   return (
     <>
       <View style={{ backgroundColor: t.primary, paddingTop: safe.top + 16 }}>
@@ -65,6 +64,7 @@ function Inside() {
         {worker ? <Line icon="staff" label="My attendance" on={here("/my-attendance")} onPress={() => open("/my-attendance")} /> : (
           <>
             <Line icon="home" label="Home" on={here("/home")} onPress={() => open("/home")} />
+            {a.punches ? <Line icon="staff" label="My attendance" on={here("/my-attendance")} onPress={() => open("/my-attendance")} /> : null}
             {all.map((g) => g.href ? <View key={g.id} style={{ borderTopWidth: 1, borderTopColor: t.line, marginTop: 6, paddingTop: 6 }}><Line icon={g.icon} label={g.label} on={here(g.href)} onPress={() => open(g.href!)} /></View> : <Group key={g.id} g={g} open={openId === g.id} here={here} onPress={() => setPicked(openId === g.id ? "" : g.id)} />)}
           </>
         )}

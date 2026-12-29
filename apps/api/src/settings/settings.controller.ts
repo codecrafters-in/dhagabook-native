@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
-import { CompanySchema, MASTER_KINDS, MASTER_SCHEMAS, NumberingPatchSchema, PREF_SCHEMAS, UserInviteSchema, type MasterKind, type PrefSection } from "@dhagabook/shared";
+import { CompanySchema, MASTER_KINDS, MASTER_SCHEMAS, NumberingPatchSchema, PREF_SCHEMAS, TeamRoleSchema, UserInviteSchema, type MasterKind, type PrefSection } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can, RequireCh } from "../common/permissions";
 import { TenantResource } from "../common/tenant-resource";
@@ -7,6 +7,7 @@ import { parse } from "../common/zod";
 import { CompanyService } from "./company.service";
 import { BackupService } from "./backup.service";
 import { MastersService } from "./masters.service";
+import { RolesService } from "./roles.service";
 import { UsersService } from "./users.service";
 
 const uuid = new ParseUUIDPipe();
@@ -24,7 +25,7 @@ function prefOf(k: string): PrefSection {
 @Controller("teams/:tid")
 @TeamScoped()
 export class SettingsController {
-  constructor(private readonly masters: MastersService, private readonly company: CompanyService, private readonly users: UsersService, private readonly backup: BackupService) {}
+  constructor(private readonly masters: MastersService, private readonly company: CompanyService, private readonly users: UsersService, private readonly roles: RolesService, private readonly backup: BackupService) {}
 
   /** Download everything the team has entered as one JSON file. Owner only: it holds every customer, vendor and amount. */
   @TenantResource() @Can("team", "edit") @Get("backup")
@@ -90,6 +91,12 @@ export class SettingsController {
     const k = prefOf(section);
     return this.company.putPref(r.auth.teamId!, k, parse(PREF_SCHEMAS[k], b) as never);
   }
+
+  // Roles the company makes itself. Everyone who can be shown a role may read them; only the owner (team: edit) makes or changes one.
+  @TenantResource() @Can("masters", "view") @Get("roles") listRoles() { return this.roles.list(); }
+  @TenantResource() @Can("team", "edit") @Post("roles") addRole(@Req() r: AuthedRequest, @Body() b: unknown) { return this.roles.add(r.auth.userId, parse(TeamRoleSchema, b)); }
+  @TenantResource() @Can("team", "edit") @Put("roles/:roleId") changeRole(@Param("roleId", uuid) id: string, @Body() b: unknown) { return this.roles.change(id, parse(TeamRoleSchema, b)); }
+  @TenantResource() @Can("team", "delete") @Delete("roles/:roleId") @HttpCode(204) async removeRole(@Param("roleId", uuid) id: string) { await this.roles.remove(id); }
 
   @TenantResource() @Can("team", "view") @Get("users") listUsers() { return this.users.list(); }
   @TenantResource() @Can("team", "create") @Post("users")

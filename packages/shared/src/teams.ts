@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { EmailSchema, PasswordSchema } from "./auth";
+import type { RoleAccess } from "./permissions";
 import { GSTIN_MESSAGES, GST_STATES, gstinProblem } from "./gstin";
 
 export const ROLES = ["owner", "manager", "salesperson", "accountant", "staff", "employee"] as const;
@@ -21,12 +22,11 @@ export const CreateTeamSchema = z.object({
   phone: z.string().trim().max(30).default(""),
 }).refine((v) => !v.gstin || !v.state || GST_STATES[v.gstin.slice(0, 2)] === v.state, { message: "The state does not match the GSTIN", path: ["state"] });
 export type CreateTeam = z.infer<typeof CreateTeamSchema>;
-export const InviteSchema = z.object({ email: EmailSchema, role: RoleSchema.exclude(["owner", "employee"]).default("staff") });
 export const AcceptInviteSchema = z.object({ token: z.string().min(20).max(200) });
 
 /** ch / chManager: the CH (cash book) rights of this member in this team. Owners have both. */
-export interface TeamSummary { id: string; name: string; role: Role; ch: boolean; chManager: boolean }
-export interface MemberInfo { userId: string; name: string; email: string; role: Role; chAccess: boolean; chManager: boolean }
+export interface TeamSummary { id: string; name: string; /** "custom" for a role the company made: `access` then says what it opens and `roleName` is its name. */ role: Role | "custom"; roleName?: string | null; access?: RoleAccess | null; /** This login belongs to an employee of the active team, who can punch in and out. */ punches?: boolean; ch: boolean; chManager: boolean }
+export interface MemberInfo { userId: string; name: string; email: string; role: string; roleName?: string | null; chAccess: boolean; chManager: boolean }
 
 /** Names shown to people (the stored value stays lower case). */
 export const ROLE_LABEL: Record<Role, string> = { owner: "Owner", manager: "Manager", accountant: "Accountant", salesperson: "Salesman", staff: "Godown keeper", employee: "Employee" };
@@ -41,9 +41,21 @@ export const ROLE_INFO: Record<Role, string> = {
 };
 /** What an employee's own login can be given. "employee" is the punch screen only; the owner's role is never given away. */
 export const ACCESS_ROLES = ["employee", "salesperson", "accountant", "staff", "manager"] as const satisfies readonly Role[];
-export type AccessRole = (typeof ACCESS_ROLES)[number];
-/** The app access that fits a job title ("Sales man" -> salesperson). "" when the title says nothing about it: then nothing is suggested. */
-export function accessForJob(job: string): AccessRole | "" {
+/** A role that can be chosen for someone: a ready-made one, or the id of one the company made. */
+export const RoleChoiceSchema = z.union([z.enum(ACCESS_ROLES), z.uuid()]);
+/** The same for an invite, which cannot be for the punch screen only. */
+export const InviteRoleSchema = z.union([z.enum(["manager", "salesperson", "accountant", "staff"]), z.uuid()]);
+export const InviteSchema = z.object({ email: EmailSchema, role: InviteRoleSchema.default("staff") });
+/** The name of a role as people see it. */
+export const roleTitle = (role: string, own?: string | null): string => own ?? ROLE_LABEL[role as Role] ?? role;
+
+/**
+ * The app access that fits a job title: a role the company made with that name, else a ready-made one ("Sales man" -> salesperson).
+ * "" when the title says nothing about it: then nothing is suggested.
+ */
+export function accessForJob(job: string, own: readonly { id: string; name: string }[] = []): string {
+  const mine = own.find((r) => r.name.trim().toLowerCase() === job.trim().toLowerCase());
+  if (mine) return mine.id;
   const j = job.toLowerCase().replace(/[^a-z]/g, "");
   if (/^(general|shop|store|office|branch|factory|production)?manager$/.test(j)) return "manager";
   if (/^sales(man|men|person|woman|girl|boy|executive|staff)?$/.test(j)) return "salesperson";
@@ -52,10 +64,10 @@ export function accessForJob(job: string): AccessRole | "" {
   return "";
 }
 /** The login typed on the employee form: none when no access is chosen, else checked in plain words. */
-export function employeeLogin(access: AccessRole | "", email: string, password: string): { error: string } | { login?: { email: string; password: string; role: AccessRole } } {
+export function employeeLogin(access: string, email: string, password: string): { error: string } | { login?: { email: string; password: string; role: string } } {
   if (!access) return {};
   if (!EmailSchema.safeParse(email.trim()).success) return { error: "Enter their login email, or choose No app access." };
   if (!PasswordSchema.safeParse(password).success) return { error: "The password needs 10 or more characters." };
   return { login: { email: email.trim(), password, role: access } };
 }
-export interface PendingInvite { id: string; email: string; role: Exclude<Role, "owner">; expiresAt: string }
+export interface PendingInvite { id: string; email: string; role: string; expiresAt: string }

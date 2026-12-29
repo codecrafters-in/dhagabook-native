@@ -1,10 +1,11 @@
 "use client";
 import { useState } from "react";
-import { ACCESS_ROLES, accessForJob, employeeLogin, ROLE_INFO, ROLE_LABEL, type AccessRole, type EmployeeRow } from "@dhagabook/shared";
-import { Btn, Card, Input, PageHead, Sel } from "../../components/ds";
+import { accessForJob, employeeLogin, roleChoices, roleTitle, type EmployeeRow } from "@dhagabook/shared";
+import { Btn, Card, Input, LinkBtn, PageHead, Sel } from "../../components/ds";
 import { teams } from "../../lib/api";
 import { hr, production } from "../../lib/ext-api";
 import { useReturn } from "../../lib/use-return";
+import { sx } from "../settings/api";
 import { useSession } from "../session";
 import { Err, errMsg, rs, useLoad } from "../_ext/ui";
 
@@ -13,7 +14,8 @@ export function EmployeeForm({ row }: { row?: EmployeeRow }) {
   const s = useSession(), goBack = useReturn();
   const [f, setF] = useState({ name: row?.name ?? "", role: row?.role ?? "", place: row?.place ?? "", phone: row?.phone ?? "", joinedOn: row?.joinedOn ?? "", basic: String(row?.basic ?? ""), advance: String(row?.advance ?? 0), weeklyOff: row?.weeklyOff == null ? "" : String(row.weeklyOff), shiftHours: String(row?.shiftHours || ""), breakMin: String(row?.breakMin || ""), workCenterId: row?.workCenterId ?? "" });
   // App access follows the job title (Manager, Salesman…) until it is chosen by hand. It is always shown, so nobody gets rights unseen.
-  const had = row?.access ?? null, [access, setAccess] = useState<AccessRole | "">(had && had !== "owner" ? had : ""), [picked, setPicked] = useState(!!had), [email, setEmail] = useState(""), [pw, setPw] = useState("");
+  const had = row?.access ?? null, [access, setAccess] = useState<string>(had && had !== "owner" ? had : ""), [picked, setPicked] = useState(!!had), [email, setEmail] = useState(""), [pw, setPw] = useState("");
+  const own = useLoad(() => sx.roles(s.team.id), [s.team.id]).data ?? [], choices = roleChoices(own);
   const isOwner = s.team.role === "owner", canLogin = s.can("team", "create");
   const centers = useLoad(() => production.workCenters(s.team.id), [s.team.id]);
   const [pin, setPin] = useState(""), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
@@ -47,15 +49,16 @@ export function EmployeeForm({ row }: { row?: EmployeeRow }) {
           <Card title="About the person">
             <div className="fgrid c3">
               <Input label="Name" autoFocus={!row} value={f.name} maxLength={120} onChange={set("name")} />
-              <Input label="Role" value={f.role} maxLength={60} placeholder="Manager, Salesman, Tailor" onChange={(e) => { setF({ ...f, role: e.target.value }); if (!picked && canLogin) setAccess(accessForJob(e.target.value)); }} />
+              <Input label="Role" value={f.role} maxLength={60} placeholder="Manager, Salesman, Tailor" list="job-titles" onChange={(e) => { setF({ ...f, role: e.target.value }); if (!picked && canLogin) setAccess(accessForJob(e.target.value, own)); }} />
+              <datalist id="job-titles">{choices.filter((c) => c.value !== "employee").map((c) => <option key={c.value} value={c.label} />)}</datalist>
               <Input label="Phone" type="tel" value={f.phone} maxLength={20} onChange={set("phone")} />
               <Input label="Place" value={f.place} maxLength={80} placeholder="Shop, Surat godown" onChange={set("place")} />
               <Input label="Joined" type="date" value={f.joinedOn} onChange={set("joinedOn")} />
             </div>
           </Card>
-          {canLogin && had !== "owner" && <Card title="App access" sub="What this person can open when they sign in. They show under Users too.">
+          {canLogin && had !== "owner" && <Card title="App access" sub="What this person can open when they sign in. They show under Users too." action={isOwner ? <LinkBtn kind="secondary" className="sm" href="/app/settings/roles">Make your own role</LinkBtn> : undefined}>
             <div className="fgrid c3">
-              {had && !isOwner ? <p className="sub" style={{ margin: 0 }}>{ROLE_LABEL[had]}. Only the owner can change it.</p> : <Sel label="App access" value={access} hint={access ? ROLE_INFO[access] : "They cannot sign in. You mark their attendance."} onChange={(e) => { setPicked(true); setAccess(e.target.value as AccessRole | ""); }}>{!had && <option value="">No app access</option>}{ACCESS_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</Sel>}
+              {had && !isOwner ? <p className="sub" style={{ margin: 0 }}>{roleTitle(had, row?.accessName)}. Only the owner can change it.</p> : <Sel label="App access" value={access} hint={access ? choices.find((c) => c.value === access)?.info : "They cannot sign in. You mark their attendance."} onChange={(e) => { setPicked(true); setAccess(e.target.value); }}>{!had && <option value="">No app access</option>}{had && !choices.some((c) => c.value === had) && <option value={had}>{roleTitle(had, row?.accessName)}</option>}{choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}</Sel>}
               {!had && access && <Input label="Login email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />}
               {!had && access && <Input label="Password (10 or more characters)" type="text" autoComplete="off" value={pw} hint="Share it with them yourself" onChange={(e) => setPw(e.target.value)} />}
             </div>

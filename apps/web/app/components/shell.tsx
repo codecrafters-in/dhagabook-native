@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { partyWord, type Module } from "@dhagabook/shared";
+import { partyWord, roleTitle, type Module } from "@dhagabook/shared";
 import { catalog, parties as partiesApi, sales as salesApi, teams as teamsApi } from "../lib/api";
 import { sx } from "../app/settings/api";
 import { useI18n } from "../lib/i18n";
@@ -14,7 +14,7 @@ import type { IconName } from "./icons";
 
 /** The menu, exactly as in the design (Dashboard.dc.html). `mod` gates the entry by role; the API refuses the same requests anyway. */
 type Opt = "production" | "staff" | "eInvoice";
-type Leaf = { href: string; label: string; opt?: Opt };
+type Leaf = { href: string; label: string; opt?: Opt; /** What the role must be allowed to see, when it is more than the group asks. */ mod?: Module };
 type Group = { id: string; label: string; icon: IconName; mod?: Module; opt?: Opt; items: Leaf[] } | { id: string; label: string; icon: IconName; mod?: Module; opt?: Opt; href: string };
 const MENU: Group[] = [
   { id: "me", label: "My attendance", icon: "staff", href: "/app/my-attendance" },
@@ -25,21 +25,21 @@ const MENU: Group[] = [
   { id: "purchase", label: "Purchase", icon: "cart", mod: "purchase", items: [
     { href: "/app/purchase-orders", label: "Purchase orders" }, { href: "/app/vendor-bills", label: "Purchase bills" }, { href: "/app/debit-notes", label: "Purchase returns" }] },
   { id: "inventory", label: "Inventory", icon: "box", mod: "products", items: [
-    { href: "/app/products", label: "Products" }, { href: "/app/categories", label: "Categories and options" }, { href: "/app/stock", label: "Stock" },
-    { href: "/app/transfers", label: "Transfers" }, { href: "/app/stock-count", label: "Stock count" }, { href: "/app/bundles", label: "Sets and bundles" },
+    { href: "/app/products", label: "Products" }, { href: "/app/categories", label: "Categories and options" }, { href: "/app/stock", label: "Stock", mod: "stock" },
+    { href: "/app/transfers", label: "Transfers", mod: "stock" }, { href: "/app/stock-count", label: "Stock count", mod: "stock" }, { href: "/app/bundles", label: "Sets and bundles" },
     { href: "/app/barcode-labels", label: "Labels" }] },
   { id: "parties", label: "Parties", icon: "users", mod: "parties", items: [
     { href: "/app/customers", label: "Customers" }, { href: "/app/vendors", label: "Suppliers" }, { href: "/app/agents", label: "Agents" }, { href: "/app/transporters", label: "Transporters" }] },
   { id: "money", label: "Accounts", icon: "wallet", mod: "payments", items: [
-    { href: "/app/payments", label: "Payments" }, { href: "/app/expenses", label: "Expenses" }, { href: "/app/ledger", label: "Ledger" },
-    { href: "/app/day-book", label: "Day book" }, { href: "/app/cash-bank", label: "Cash and bank" }, { href: "/app/followups", label: "Follow-ups" }] },
+    { href: "/app/payments", label: "Payments" }, { href: "/app/expenses", label: "Expenses" }, { href: "/app/ledger", label: "Ledger", mod: "reports" },
+    { href: "/app/day-book", label: "Day book", mod: "reports" }, { href: "/app/cash-bank", label: "Cash and bank" }, { href: "/app/followups", label: "Follow-ups", mod: "crm" }] },
   { id: "followups", label: "Follow-ups", icon: "target", mod: "crm", href: "/app/followups" }, // only for people who cannot see Accounts, where it normally is
   { id: "gst", label: "GST and e-way", icon: "gst", mod: "reports", items: [
     { href: "/app/e-invoice", label: "e-Invoice", opt: "eInvoice" }, { href: "/app/e-way-bill", label: "e-Way bill" }, { href: "/app/gstr-1", label: "GSTR-1" },
     { href: "/app/gstr-3b", label: "GSTR-3B" }, { href: "/app/hsn-summary", label: "HSN summary" }] },
-  { id: "mfg", label: "Production", icon: "factory", opt: "production", items: [
+  { id: "mfg", label: "Production", icon: "factory", mod: "production", opt: "production", items: [
     { href: "/app/production-plan", label: "Production" }, { href: "/app/shop-floor", label: "Shop floor" }, { href: "/app/bom", label: "Bill of materials" }, { href: "/app/work-centers", label: "Work centers" }, { href: "/app/job-work", label: "Job work" }] },
-  { id: "hr", label: "Staff and payroll", icon: "staff", opt: "staff", items: [
+  { id: "hr", label: "Staff and payroll", icon: "staff", mod: "hr", opt: "staff", items: [
     { href: "/app/employees", label: "Employees" }, { href: "/app/attendance", label: "Attendance" }, { href: "/app/leave", label: "Leave" }, { href: "/app/payroll", label: "Payroll" }] },
   { id: "wa", label: "WhatsApp", icon: "chat", items: [{ href: "/app/whatsapp/chats", label: "Chats" }, { href: "/app/whatsapp/share", label: "Send designs" }, { href: "/app/whatsapp/broadcast", label: "Broadcasts" }, { href: "/app/whatsapp/automation", label: "Automatic messages" }, { href: "/app/whatsapp/messages", label: "Messages" }, { href: "/app/whatsapp/templates", label: "Templates" }, { href: "/app/whatsapp/connection", label: "Number and limits" }] },
   { id: "reports", label: "Reports", icon: "chart", mod: "reports", href: "/app/reports" },
@@ -49,8 +49,8 @@ const MENU: Group[] = [
 /** Phone only (shown by CSS): the places used most, as big buttons above the full menu. */
 const QUICK: { href: string; label: string; icon: IconName; mod?: Module }[] = [
   { href: "/app/payments", label: "Payments", icon: "wallet", mod: "payments" }, { href: "/app/expenses", label: "Expenses", icon: "tag", mod: "payments" }, { href: "/app/reports", label: "Reports", icon: "chart", mod: "reports" },
-  { href: "/app/stock", label: "Stock", icon: "box", mod: "products" }, { href: "/app/whatsapp/chats", label: "WhatsApp", icon: "chat" }, { href: "/app/invoices/new", label: "New bill", icon: "receipt", mod: "sales" },
-  { href: "/app/ledger", label: "Ledger", icon: "users", mod: "payments" }, { href: "/app/settings", label: "Settings", icon: "settings" },
+  { href: "/app/stock", label: "Stock", icon: "box", mod: "stock" }, { href: "/app/whatsapp/chats", label: "WhatsApp", icon: "chat" }, { href: "/app/invoices/new", label: "New bill", icon: "receipt", mod: "sales" },
+  { href: "/app/ledger", label: "Ledger", icon: "users", mod: "reports" }, { href: "/app/settings", label: "Settings", icon: "settings" },
 ];
 const on = (path: string, href: string) => (href === "/app" ? path === href : path === href || path.startsWith(href + "/"));
 
@@ -59,7 +59,7 @@ export function Sidebar({ path, session, onNavigate }: { path: string; session: 
   const [mods, setMods] = useState<Record<Opt, boolean> | null>(null);
   useEffect(() => { if (!emp) void sx.modules(session.team.id).then(setMods, () => undefined); }, [emp, session.team.id, path]);
   const shown = (o?: Opt) => !o || !!mods?.[o];
-  const groups = MENU.filter((g) => (emp ? g.id === "me" : g.id !== "me") && (!g.mod || session.can(g.mod, "view")) && shown(g.opt) && (g.id !== "followups" || !session.can("payments", "view"))).map((g) => ("items" in g ? { ...g, items: g.items.filter((i) => shown(i.opt)) } : g));
+  const groups = MENU.filter((g) => (emp ? g.id === "me" : g.id !== "me" || !!session.team.punches) && (!g.mod || session.can(g.mod, "view")) && shown(g.opt) && (g.id !== "followups" || !session.can("payments", "view"))).map((g) => ("items" in g ? { ...g, items: g.items.filter((i) => shown(i.opt) && (!i.mod || session.can(i.mod, "view"))) } : g));
   const { w: tl } = useI18n();
   const activeGroup = groups.find((g) => "items" in g && g.items.some((i) => on(path, i.href)))?.id;
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -200,7 +200,7 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
         <button type="button" className="tbtn" aria-label={`${initials}, account menu`} aria-expanded={user.open} onClick={() => user.setOpen(!user.open)} style={{ borderRadius: 999, paddingInlineStart: 6 }}>{session.avatar ? <img className="avt" src={session.avatar} alt="" style={{ objectFit: "cover" }} /> : <span className="avt">{initials}</span>}<Ico n="chevron" size={16} className="hide-sm" /></button>
         {user.open && (
           <div className="pop r" style={{ width: 260 }}>
-            <div className="two" style={{ padding: "8px 12px" }}><strong>{session.email.split("@")[0]}</strong><small>{session.team.role} · {session.team.name}</small></div>
+            <div className="two" style={{ padding: "8px 12px" }}><strong>{session.email.split("@")[0]}</strong><small>{roleTitle(session.team.role, session.team.roleName)} · {session.team.name}</small></div>
             <hr />
             <Link href="/app/profile" onClick={() => user.setOpen(false)}><Ico n="user" size={18} />My account</Link>
             <Link href="/app/settings" onClick={() => user.setOpen(false)}><Ico n="settings" size={18} />Settings</Link>

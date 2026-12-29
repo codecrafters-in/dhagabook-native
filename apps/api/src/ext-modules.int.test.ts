@@ -392,6 +392,55 @@ describe("Employee login: punch in, breaks, punch out", () => {
     expect((await call("DELETE", `/employees/${id}/login`)).status).toBe(204);
     expect((await call("GET", "/parties", undefined, mgr)).status).toBeGreaterThanOrEqual(401);
   });
+  it("a role the company makes opens exactly what it names, for an employee's login, a user and an invite", async () => {
+    const signIn = async (email: string, pw: string) => {
+      const li = await api.call<{ accessToken: string }>("POST", "/auth/login", { body: { email, password: pw } });
+      return { token: (await api.call<{ accessToken: string }>("POST", `/teams/${o.teamId}/switch`, { token: li.body.accessToken })).body.accessToken, teamId: o.teamId };
+    };
+    const password = "cashier-password-1", mgr = await api.joinTeam(o, "rolemgr", "manager");
+    // only the owner makes roles
+    expect((await call("POST", "/roles", { name: "Cashier", access: { payments: "create" } }, mgr)).status).toBe(403);
+    expect((await call("POST", "/roles", { name: "Manager", access: { payments: "create" } })).status).toBe(400);
+    expect((await call("POST", "/roles", { name: "Sneaky", access: { team: "full" } })).status).toBe(400);
+    const role = (await call("POST", "/roles", { name: "Cashier", access: { payments: "create" } })).body.id as string;
+    expect((await call("POST", "/roles", { name: "cashier", access: { sales: "view" } })).status).toBe(409);
+    expect((await call("GET", "/roles", undefined, mgr)).body).toEqual([{ id: role, name: "Cashier", access: { payments: "create", parties: "view", masters: "view" }, people: 0 }]);
+
+    const email = api.uniqueEmail("cash"), emp = (await call("POST", "/employees", { name: "Cash Chetan", role: "Cashier", login: { email, password, role } })).body.id as string;
+    expect((await call<EmployeeList>("GET", "/employees")).body.rows.find((r) => r.id === emp)).toMatchObject({ access: role, accessName: "Cashier" });
+    const me = await signIn(email, password), get = async (p: string) => (await call("GET", p, undefined, me)).status;
+    expect([await get("/parties"), await get("/accounts/balances"), await get("/employees"), await get("/users"), await get("/company")]).toEqual([200, 200, 403, 403, 403]);
+    expect((await call("POST", "/parties", { name: "Nope", kinds: ["customer"] }, me)).status).toBe(403);
+    expect((await call("POST", "/roles", { name: "Mine", access: { hr: "full" } }, me)).status).toBe(403);
+    expect((await api.call<{ id: string }[]>("GET", "/teams", { token: me.token })).body[0]).toMatchObject({ role: "custom", roleName: "Cashier", punches: true, access: { payments: "create" } });
+
+    // a change to the role counts from the next request, for everyone who has it
+    expect((await call("PUT", `/roles/${role}`, { name: "Cashier", access: { hr: "view" } })).status).toBe(200);
+    expect([await get("/employees"), await get("/parties")]).toEqual([200, 403]);
+
+    // Users shows its name; a manager cannot change it, the owner can, both ways
+    const uid = (await call<{ id: string; name: string; role: string; roleName: string }[]>("GET", "/users")).body.find((u) => u.name === "Cash Chetan")!;
+    expect(uid).toMatchObject({ role, roleName: "Cashier" });
+    expect((await call("DELETE", `/roles/${role}`)).status).toBe(409);
+    expect((await call("PATCH", `/members/${uid.id}`, { role: "manager" }, mgr)).status).toBe(403);
+    expect((await call("PATCH", `/members/${uid.id}`, { role: "employee" })).body.role).toBe("employee");
+    expect(await get("/employees")).toBe(403);
+    expect((await call("PATCH", `/members/${uid.id}`, { role })).body).toMatchObject({ role, roleName: "Cashier" });
+
+    // an invite carries it; another company's role is refused
+    const guest = await api.newUser("roleguest"), inv = await call("POST", "/users", { name: "Guest", email: guest.email, role });
+    expect(inv.status).toBe(201);
+    expect((await api.call("POST", "/invites/accept", { token: guest.token, body: { token: new URL(inv.body.link).searchParams.get("token") } })).status).toBe(200);
+    expect((await call("GET", "/roles")).body[0].people).toBe(2);
+    const theirs = (await call("POST", "/roles", { name: "Theirs", access: { sales: "full" } }, other)).body.id as string;
+    expect((await call("PATCH", `/members/${uid.id}`, { role: theirs })).status).toBe(400);
+    expect((await call("PUT", `/roles/${theirs}`, { name: "Taken", access: { sales: "view" } })).status).toBe(404);
+    expect((await call("GET", "/roles")).body).toHaveLength(1);
+
+    // free of people, it can go
+    for (const u of (await call("GET", "/users")).body as { id: string; role: string }[]) if (u.role === role) expect((await call("DELETE", `/members/${u.id}`)).status).toBe(204);
+    expect((await call("DELETE", `/roles/${role}`)).status).toBe(204);
+  });
   it("an approved leave stops punching in", async () => {
     const id = (await call("POST", "/employees", { name: "Leave Lalit", basic: 12000, joinedOn: "2026-01-01" })).body.id as string;
     const email = api.uniqueEmail("lalit");

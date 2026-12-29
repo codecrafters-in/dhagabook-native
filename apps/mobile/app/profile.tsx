@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { View } from "react-native";
-import { ROLE_LABEL } from "@dhagabook/shared";
 import { useAccess } from "../lib/access";
 import type { Me } from "../lib/api";
 import { PersonPhoto } from "../lib/avatar";
@@ -20,7 +19,7 @@ export default function Profile() {
         <>
           <Edit key={me.userId} me={me} onSaved={load.reload} />
           <Card title="Team">
-            <Row first title={a.teamName || "Current team"} sub={ROLE_LABEL[a.role as keyof typeof ROLE_LABEL] ?? a.role} right="Current" />
+            <Row first title={a.teamName || "Current team"} sub={a.roleName} right="Current" />
             {teams.length > 1 ? <Row title="Switch team" sub={`${teams.length} teams`} href="/teams" /> : null}
             {a.can("team", "view") ? <Row title="Team members and roles" sub="Settings" href="/settings?section=users" /> : null}
           </Card>

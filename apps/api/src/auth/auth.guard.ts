@@ -1,11 +1,12 @@
 import { type CanActivate, type ExecutionContext, Inject, Injectable, UnauthorizedException, applyDecorators, UseGuards, UseInterceptors } from "@nestjs/common";
+import type { RoleAccess } from "@dhagabook/shared";
 import type { FastifyRequest } from "fastify";
 import { CONFIG, type AppConfig } from "../config";
 import { Db } from "../db/db.service";
 import { TenantInterceptor } from "../common/tenant.interceptor";
 import { verifyAccess } from "./tokens";
 
-export interface AuthInfo { userId: string; sid: string; teamId: string | null; email: string | null; verified: boolean; role: string | null; ch?: boolean; chManager?: boolean }
+export interface AuthInfo { userId: string; sid: string; teamId: string | null; email: string | null; verified: boolean; role: string | null; /** What `can` is asked with; see TenantInfo. */ may?: string | RoleAccess | null; ch?: boolean; chManager?: boolean }
 export type AuthedRequest = FastifyRequest & { auth: AuthInfo };
 
 /** Checks the bearer token AND that its session is still active (so logout takes effect immediately). */

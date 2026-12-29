@@ -1714,6 +1714,7 @@ fieldset.fld{border:0;padding:0;margin:0}.wa-ex{font-weight:600}.wa-ex>:first-ch
 @media(max-width:1000px){.pr-split2>:first-child{order:2}}
 /* Roles: the full matrix on desktop, one role at a time on phones. */
 .roles-phone{display:none}
+.roles-edit li>span:first-child,.roles-own li>span:first-child{flex:1;min-width:0}.roles-own .flex{flex:none}.roles-edit small{display:block}
 @media screen and (max-width:700px){.roles-desk{display:none}.roles-phone{display:block}}
 .roles-list{list-style:none;margin:12px 0 0;padding:0}
 .roles-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}

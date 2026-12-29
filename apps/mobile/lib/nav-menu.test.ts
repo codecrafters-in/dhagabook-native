@@ -12,8 +12,14 @@ describe("new menu", () => it("has every route start with a slash", () => expect
 describe("what a person sees", () => {
   const off = { production: false, staff: false, eInvoice: false }, on = { production: true, staff: true, eInvoice: true };
   const ids = (role: string, parts = on) => menuFor((m, a) => can(role, m, a), parts).map((g) => g.id);
-  it("hides the optional parts that are switched off", () => { expect(ids("owner", off)).not.toContain("production"); expect(ids("owner")).toEqual(MENU.map((g) => g.id)); });
+  it("hides the optional parts that are switched off", () => { expect(ids("owner", off)).not.toContain("production"); expect(ids("owner")).toEqual(MENU.map((g) => g.id).filter((x) => x !== "followups")); /* it is inside Accounts for whoever sees that */ });
   it("hides what a role may not open", () => { expect(ids("staff")).not.toContain("sales"); expect(ids("salesperson")).not.toContain("purchase"); });
+  it("fits a role the company made", () => {
+    const cashier = { payments: "create", parties: "view", masters: "view" } as const, menu = menuFor((m, a) => can(cashier, m, a), on);
+    expect(menu.map((g) => g.id)).toEqual(["parties", "accounts", "wa", "archive", "settings"]);
+    expect(menu.find((g) => g.id === "accounts")!.items.map((i) => i.label)).toEqual(["Payments", "Expenses", "Cash and bank"]);
+    expect(menuFor((m, a) => can({ crm: "edit" }, m, a), on).map((g) => g.id)).toContain("followups");
+  });
   it("offers only what a role may create", () => expect(newFor((m, a) => can("salesperson", m, a), on).flatMap((g) => g.items.map((i) => i.label))).not.toContain("New purchase bill"));
 });
 it("every link in the menus opens a screen that exists", () => {
