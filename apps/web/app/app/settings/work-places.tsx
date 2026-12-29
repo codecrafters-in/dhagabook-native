@@ -1,6 +1,6 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
-import { distanceText, mapUrl, parsePoint, roleChoices, type TeamRole, type WorkPlace } from "@dhagabook/shared";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { distanceText, findMapLink, mapUrl, parsePoint, roleChoices, type TeamRole, type WorkPlace } from "@dhagabook/shared";
 import { Btn, Card, Input, PageHead, Sel, SkelRows, Tbl } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { whereNow } from "../../lib/where";
@@ -48,6 +48,19 @@ function PlaceForm({ place, roles, onClose, onSaved }: { place?: WorkPlace; role
   const [picked, setPicked] = useState<string[]>(place ? place.roles.filter((r) => roles.some((c) => c.value === r)) : ["employee"]), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const at = parsePoint(point) ?? (place && point === `${place.lat}, ${place.lng}` ? place : null);
   const here = async () => { setBusy(true); setErr(undefined); const w = await whereNow(); setBusy(false); if ("at" in w) { setPoint(`${w.at.lat.toFixed(6)}, ${w.at.lng.toFixed(6)}`); setOff(Math.round(w.at.accuracyM)); } else setErr(w.why); };
+  const last = useRef("");
+  /** A short link from Google's Share button holds no numbers, so the server opens it. */
+  const typed = async (v: string) => {
+    setPoint(v); setOff(undefined); setErr(undefined); last.current = v;
+    if (parsePoint(v) || !findMapLink(v)) return setBusy(false);
+    setBusy(true);
+    try {
+      const f = await hr.findPlace(s.team.id, v);
+      if (last.current !== v) return;
+      if (f.point) { setPoint(`${f.point.lat}, ${f.point.lng}`); if (f.name) setName((n) => n || f.name.split(",")[0]!.slice(0, 60)); }
+      else setErr(`That link has only the name "${f.name}". In Google Maps, right-click the place and copy the numbers that show.`);
+    } catch (e) { if (last.current === v) setErr(errText(e)); } finally { if (last.current === v) setBusy(false); }
+  };
   const save = async () => {
     if (!name.trim()) return setErr("Enter a name, like Shop.");
     if (!at) return setErr(point.trim() ? "There is no location in that text. In Google Maps, right-click the place and copy the numbers that show." : "Set the location first.");
@@ -58,7 +71,7 @@ function PlaceForm({ place, roles, onClose, onSaved }: { place?: WorkPlace; role
     <Modal title={place ? `Edit ${place.name}` : "Add work location"} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
       <div className="set-mb">
         <Input label="Name" value={name} maxLength={60} placeholder="Shop, Surat godown" onChange={(e) => setName(e.target.value)} />
-        <Input label="Location" value={point} placeholder="21.1702, 72.8311 or a Google Maps link" hint={at ? <>{off !== undefined ? `Exact to about ${distanceText(off)}. ` : ""}<a href={mapUrl(at)!} target="_blank" rel="noreferrer">Check it on the map</a></> : "In Google Maps, right-click the place and copy the numbers"} onChange={(e) => { setPoint(e.target.value); setOff(undefined); }} />
+        <Input label="Location" value={point} placeholder="21.1702, 72.8311 or a Google Maps link" hint={at ? <>{off !== undefined ? `Exact to about ${distanceText(off)}. ` : ""}<a href={mapUrl(at)!} target="_blank" rel="noreferrer">Check it on the map</a></> : "In Google Maps, press Share and paste the link, or right-click the place and copy the numbers"} onChange={(e) => void typed(e.target.value)} />
         <Btn kind="secondary" busy={busy} onClick={() => void here()}>I am there now, use this place</Btn>
         {off !== undefined && off > 100 && <p className="set-err" role="alert">This is not very exact. A computer often cannot tell; use a phone at the place, or paste it from Google Maps.</p>}
         <Sel label="How near must they be?" value={radius} onChange={(e) => setRadius(Number(e.target.value))}>{[...new Set([...RADII, radius])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{distanceText(m)}</option>)}</Sel>

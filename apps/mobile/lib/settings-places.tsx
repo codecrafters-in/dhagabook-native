@@ -1,17 +1,18 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Linking, View } from "react-native";
-import { distanceText, mapUrl, parsePoint, roleChoices, type TeamRole, type WorkPlace } from "@dhagabook/shared";
+import { distanceText, findMapLink, mapUrl, parsePoint, roleChoices, type FoundPlace, type TeamRole, type WorkPlace } from "@dhagabook/shared";
 import { useAccess } from "./access";
 import { api } from "./client";
 import { friendlyError } from "./errors";
 import { useLoad } from "./hooks";
 import { AddButton } from "./list";
+import { PlaceMap } from "./place-map";
 import { Intro } from "./settings-ui";
 import { ConfirmSheet } from "./sheets";
 import { SheetFrame } from "./ui-forms";
 import { MultiChips } from "./ui-items";
 import { Async, Button, Card, Chips, Empty, Field, Note, Row, Screen, Txt, t } from "./ui";
-import { whereNow, whyText } from "./where";
+import { searchPlace, whereNow, whyText } from "./where";
 
 const RADII = [100, 200, 500, 1000, 2000];
 
@@ -24,7 +25,7 @@ export function PlacesSection({ title }: { title: string }) {
   return (
     <Screen title={title} back="/settings" refresh={load} right={edit ? <AddButton label="Add work location" onPress={() => setOpen("new")} /> : undefined}>
       <Intro>Set where people must be to punch in. A role with no location can punch in from anywhere, and you still see from where.</Intro>
-      <Async load={load}>{(l) => l.length === 0 ? <Empty title="No work locations yet" hint={edit ? "Go to your shop and press Add at the top." : "The owner or a manager can add one."} /> : (
+      <Async load={load}>{(l) => l.length === 0 ? <Empty title="No work locations yet" hint={edit ? "Press Add at the top, then search your shop or mark it on the map." : "The owner or a manager can add one."} /> : (
         <Card>{l.map((p, i) => <Row key={p.id} first={i === 0} title={p.name} sub={who(p)} right={distanceText(p.radiusM)} onPress={edit ? () => setOpen(p) : undefined} next={edit} />)}</Card>
       )}</Async>
       <Card title="For one person">
@@ -38,17 +39,36 @@ export function PlacesSection({ title }: { title: string }) {
 
 function PlaceSheet({ place, roles, onClose, onDone, onDelete }: { place?: WorkPlace; roles: ReturnType<typeof roleChoices>; onClose: () => void; onDone: () => void; onDelete: (p: WorkPlace) => void }) {
   const [name, setName] = useState(place?.name ?? ""), [at, setAt] = useState<{ lat: number; lng: number; off?: number } | null>(place ?? null), [radius, setRadius] = useState(place?.radiusM ?? 500);
-  const [picked, setPicked] = useState<string[]>(place ? place.roles.filter((r) => roles.some((c) => c.value === r)) : ["employee"]), [link, setLink] = useState("");
+  const [picked, setPicked] = useState<string[]>(place ? place.roles.filter((r) => roles.some((c) => c.value === r)) : ["employee"]), [q, setQ] = useState(""), [told, setTold] = useState(""), run = useRef(0);
   const [err, setErr] = useState(""), [busy, setBusy] = useState(false), [finding, setFinding] = useState(false), url = at ? mapUrl(at) : null;
   async function here() {
-    setErr(""); setFinding(true);
-    try { const w = await whereNow(); if ("at" in w) { setAt({ lat: w.at.lat, lng: w.at.lng, off: Math.round(w.at.accuracyM) }); setLink(""); } else setErr(whyText(w)); } finally { setFinding(false); }
+    const me = ++run.current; setErr(""); setTold(""); setFinding(true);
+    try { const w = await whereNow(); if (me !== run.current) return; if ("at" in w) { setAt({ lat: w.at.lat, lng: w.at.lng, off: Math.round(w.at.accuracyM) }); setQ(""); } else setErr(whyText(w)); } finally { if (me === run.current) setFinding(false); }
   }
-  function paste(v: string) { setLink(v); setErr(""); const p = parsePoint(v); if (p) setAt(p); }
+  /** Numbers, a Google Maps link (the server opens short ones), or a name or address to look up. Only the latest search counts. */
+  async function find(v: string) {
+    if (!v.trim()) return;
+    const me = ++run.current; setErr(""); setTold(""); setFinding(true);
+    try {
+      let p = parsePoint(v), words = v.trim();
+      if (!p && findMapLink(v)) {
+        const f = await api.post<FoundPlace>("/work-places/find", { link: v });
+        p = f.point; words = f.name;
+        if (f.name && me === run.current) setName((n) => n || f.name.split(",")[0]!.slice(0, 60));
+      }
+      const sure = !!p;
+      p ??= await searchPlace(words);
+      if (me !== run.current) return;
+      if (!p) return setErr(`Could not find "${words.slice(0, 80)}". Add the area and city, or move the map and tap your shop.`);
+      setAt({ lat: p.lat, lng: p.lng }); setQ(""); setTold(sure ? "Found. Check the pin on the map." : "This is the nearest match and can be wrong. Check the pin, and tap the exact place on the map.");
+    } catch (x) { if (me === run.current) setErr(friendlyError(x)); } finally { if (me === run.current) setFinding(false); }
+  }
+  function typed(v: string) { run.current++; setFinding(false); setQ(v); setErr(""); if (parsePoint(v) || findMapLink(v)) void find(v); }
+  function moved(p: { lat: number; lng: number }) { run.current++; setFinding(false); setAt(p); setQ(""); setTold(""); setErr(""); }
   async function save() {
     if (!name.trim()) return setErr("Enter a name, like Shop.");
-    if (link.trim() && !parsePoint(link)) return setErr("That link has no location in it. Open it in Google Maps, hold on the place, and copy the numbers that show.");
-    if (!at) return setErr("Set the location first.");
+    if (q.trim()) return setErr("Press Find for what you typed, or clear it.");
+    if (!at) return setErr("Set the location first: search it, or tap it on the map.");
     setBusy(true); setErr("");
     const body = { name: name.trim(), lat: at.lat, lng: at.lng, radiusM: radius, roles: picked };
     try { await (place ? api.put(`/work-places/${place.id}`, body) : api.post("/work-places", body)); onDone(); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); }
@@ -58,8 +78,12 @@ function PlaceSheet({ place, roles, onClose, onDone, onDelete }: { place?: WorkP
       <Field label="Name" value={name} onChangeText={setName} placeholder="Shop, Surat godown" autoCapitalize="words" maxLength={60} />
       <View style={{ gap: 8 }}>
         <Txt size={13} weight="600" tone={t.muted}>Where is it?</Txt>
-        <Button kind="ghost" label={finding ? "Finding…" : at && !link ? "Set again: I am there now" : "I am there now, use this place"} busy={finding} onPress={() => void here()} />
-        <Field accessibilityLabel="Google Maps link or numbers" value={link} onChangeText={paste} placeholder="Or paste a Google Maps link or 21.1702, 72.8311" autoCorrect={false} />
+        <Field accessibilityLabel="Search a place or paste a Google Maps link" value={q} onChangeText={typed} placeholder="Name and area, or Google Maps link" autoCorrect={false} onSubmitEditing={() => void find(q)} />
+        {q.trim() ? <Button label={finding ? "Finding…" : "Find"} busy={finding} onPress={() => void find(q)} /> : null}
+        {told ? <Note>{told}</Note> : null}
+        <PlaceMap at={at} radiusM={radius} onMove={moved} />
+        <Note>Tap the map to put the pin on your shop. The circle is how near people must be.</Note>
+        <Button kind="ghost" label={finding && !q ? "Finding…" : "I am there now, use this place"} busy={finding} onPress={() => void here()} />
         {at ? <Row first title={`${at.lat.toFixed(5)}, ${at.lng.toFixed(5)}`} sub={at.off !== undefined ? `Exact to about ${distanceText(at.off)}` : "Location is set"} right="See on map" onPress={() => { if (url) void Linking.openURL(url); }} /> : null}
         {at?.off !== undefined && at.off > 100 ? <Note bad>This is not very exact. Stand outside the shop and try again.</Note> : null}
       </View>

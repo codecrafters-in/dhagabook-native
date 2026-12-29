@@ -34,6 +34,10 @@ describe("work locations", () => {
     const worker = await person("Peon", "employee");
     expect((await call("GET", "/work-places", undefined, worker)).status).toBe(403);
     expect((await call("DELETE", `/work-places/${place}`, undefined, worker)).status).toBe(403);
+    // a pasted map link: only people who edit staff may have it opened, and only Google Maps links count
+    expect((await call("POST", "/work-places/find", { link: "https://www.google.com/maps/@21.17,72.83,17z" }, worker)).status).toBe(403);
+    expect((await call("POST", "/work-places/find", { link: "https://www.google.com/maps/place/Asha/@21.17,72.83,17z" })).body).toEqual({ point: shop, name: "Asha" });
+    expect((await call("POST", "/work-places/find", { link: "http://169.254.169.254/" })).status).toBe(400);
     // another company neither sees it nor can touch it
     const theirs = (m: string, p: string, body?: unknown) => api.call(m, `/teams/${other.teamId}${p}`, { token: other.token, body });
     expect((await theirs("GET", "/work-places")).body).toEqual([]);

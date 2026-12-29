@@ -34,15 +34,19 @@ test("the owner adds a work location from a Google Maps link", async ({ page }) 
   await page.route("**/teams/t1/roles", (r) => r.fulfill({ json: [] }));
   let sent: object | null = null;
   await page.route("**/teams/t1/work-places", (r) => { if (r.request().method() === "POST") { sent = r.request().postDataJSON(); return r.fulfill({ json: { id: "w1" } }); } return r.fulfill({ json: sent ? [{ id: "w1", ...sent, people: 0 }] : [] }); });
+  await page.route("**/teams/t1/work-places/find", (r) => r.fulfill({ json: r.request().postDataJSON().link.endsWith("/named") ? { point: null, name: "Asha Textiles" } : { point: { lat: 21.17, lng: 72.83 }, name: "Asha Textiles, Surat" } }));
   await page.goto("/app/settings/work-places");
   await expect(page.getByText("No work locations yet.")).toBeVisible();
   await page.getByRole("button", { name: "Add work location" }).first().click();
   const box = page.getByRole("dialog", { name: "Add work location" });
   await box.getByLabel("Name").fill("Shop");
-  await box.getByLabel("Location").fill("https://maps.app.goo.gl/AbC");
+  await box.getByLabel("Location").fill("Surat");
   await box.getByRole("button", { name: "Save" }).click();
   await expect(box.getByText("There is no location in that text.")).toBeVisible();
-  await box.getByLabel("Location").fill("https://www.google.com/maps/@21.17,72.83,17z");
+  await box.getByLabel("Location").fill("https://maps.app.goo.gl/named");
+  await expect(box.getByText('That link has only the name "Asha Textiles".')).toBeVisible();
+  await box.getByLabel("Location").fill("https://maps.app.goo.gl/AbC"); // the short link from Share
+  await expect(box.getByLabel("Location")).toHaveValue("21.17, 72.83");
   await box.getByLabel("Salesman").check();
   await clean(page);
   await box.getByRole("button", { name: "Save" }).click();

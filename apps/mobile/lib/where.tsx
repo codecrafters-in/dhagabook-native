@@ -18,6 +18,14 @@ export async function whereNow(): Promise<Where> {
   clearTimeout(timer);
   return p ? { at: { lat: p.coords.latitude, lng: p.coords.longitude, accuracyM: Math.max(0, p.coords.accuracy ?? 0), mocked: !!p.mocked } } : { why: "off" };
 }
+/** Looks a name or address up with the phone's own search. Null when it finds nothing. */
+export async function searchPlace(words: string): Promise<{ lat: number; lng: number } | null> {
+  try {
+    if (!(await Location.requestForegroundPermissionsAsync()).granted) return null; // Android looks up nothing without it
+    const p = (await Location.geocodeAsync(words))[0];
+    return p ? { lat: p.latitude, lng: p.longitude } : null;
+  } catch { return null; }
+}
 export const whyText = (w: { why: keyof typeof WHY }): string => WHY[w.why];
 
 /** Punching for myself: in and out go with the place they were made at. Without a place to be at, a phone with no location can still punch. */

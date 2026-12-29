@@ -49,13 +49,27 @@ export function punchInProblem(at: PunchAt | undefined, places: (Point & PunchPl
 export const spotText = (s: PunchSpot | null | undefined): string => (!s ? "" : s.place && s.distanceM !== null ? (s.inside ? `At ${s.place}` : `${distanceText(s.distanceM)} from ${s.place}`) : "Location saved");
 export const mapUrl = (p: { lat: number | null; lng: number | null }): string | null => (p.lat === null || p.lng === null ? null : `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`);
 
-/** The point in a pasted "21.17, 72.83" or a long Google Maps link (short links hold no numbers). */
+/** The point in a pasted "21.17, 72.83" or a long Google Maps link (short links hold no numbers: the server opens those). */
 export function parsePoint(text: string): Point | null {
   let s = text.trim();
   try { s = decodeURIComponent(s); } catch { /* keep it as typed */ }
   const n = "(-?\\d{1,3}\\.\\d+)";
-  const m = new RegExp(`!3d${n}!4d${n}`).exec(s) ?? new RegExp(`[?&](?:q|query|ll|destination)=(?:loc:)?${n},\\s*\\+?${n}`).exec(s) ?? new RegExp(`@${n},${n}`).exec(s) ?? new RegExp(`^\\(?${n}\\s*[, ]\\s*${n}\\)?$`).exec(s);
+  const m = new RegExp(`!3d${n}!4d${n}`).exec(s) ?? new RegExp(`[?&](?:q|query|ll|destination)=(?:loc:)?${n},\\s*\\+?${n}`).exec(s) ?? new RegExp(`/maps/(?:search|place)/${n},\\s*\\+?${n}`).exec(s) ?? new RegExp(`@${n},${n}`).exec(s) ?? new RegExp(`^\\(?${n}\\s*[, ]\\s*${n}\\)?$`).exec(s);
   if (!m) return null;
   const lat = Number(m[1]), lng = Number(m[2]);
   return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+}
+
+/** What a Google Maps link turned out to be. Some links shared from the phone app hold only the name, so the point can be missing. */
+export interface FoundPlace { point: Point | null; name: string }
+export const MapLinkSchema = z.object({ link: z.string().trim().min(1, "Paste a Google Maps link").max(3000) });
+/** The web address in a pasted text (Google's Share gives the name and the link together). */
+export const findMapLink = (text: string): string | null => { const u = /https?:\/\/\S+/i.exec(text)?.[0]; return u && URL.canParse(u) ? u : null; };
+/** The place name a long Google Maps link carries, if any. */
+export function mapLinkName(link: string): string {
+  if (!URL.canParse(link)) return "";
+  const u = new URL(link), raw = /\/maps\/place\/([^/@]+)/.exec(u.pathname)?.[1];
+  let name = u.searchParams.get("q") ?? u.searchParams.get("query") ?? "";
+  if (raw) try { name = decodeURIComponent(raw.replace(/\+/g, " ")); } catch { name = ""; }
+  return parsePoint(name) ? "" : name.trim().slice(0, 200);
 }
