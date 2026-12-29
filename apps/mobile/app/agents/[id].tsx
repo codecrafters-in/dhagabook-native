@@ -9,10 +9,11 @@ import { useLoad } from "../../lib/hooks";
 import { digits, parseAmount } from "../../lib/forms";
 import { friendlyError } from "../../lib/errors";
 import { rupees, shortDate, todayIso } from "../../lib/format";
+import { PartyHead } from "../../lib/party-head";
 import { ActionSheet, ConfirmSheet } from "../../lib/sheets";
 import { DateBox } from "../../lib/ui-forms";
 import { BottomSheet, EditCard, KV, Select } from "../../lib/ui-items";
-import { Actions, Async, Button, Chips, Field, IconButton, Note, Row, Screen, Txt, go, t } from "../../lib/ui";
+import { Async, Button, Chips, Field, IconButton, Note, Row, Screen, Txt, go, t } from "../../lib/ui";
 
 const MODES = [{ value: "cash", label: "Cash" }, { value: "bank", label: "Bank" }, { value: "upi", label: "UPI" }, { value: "cheque", label: "Cheque" }];
 const monthStart = () => `${todayIso().slice(0, 8)}01`;
@@ -46,20 +47,13 @@ export default function Agent() {
         const phone = digits(a.phone);
         return (
           <>
-            <View style={{ gap: 2 }}>
-              <Txt size={22} weight="700">{a.name}</Txt>
-              <Txt size={13} tone={t.muted}>{[a.city, a.phone].filter(Boolean).join(" · ")}</Txt>
-            </View>
+            <PartyHead name={a.name} sub={["Agent", a.city, a.phone].filter(Boolean).join(" · ")}
+              figures={[{ label: "Commission due", value: a.due > 0 ? rupees(a.due) : "Settled", tone: a.due > 0 ? t.pay.text : undefined }, { label: "Sales this month", value: rupees(a.salesMonth), note: "Before GST" }, { label: "Customers", value: String(a.customers) }]}
+              actions={[{ label: "Pay", hint: "Pay commission", icon: "wallet", disabled: a.due <= 0, onPress: () => setPay(true) }, { label: "Call", hint: "Call", icon: "phone", disabled: !phone, onPress: () => void Linking.openURL(`tel:${phone}`) }]} />
             <EditCard title="Commission" href={`/party/edit?id=${id}`}>
               <KV k="Default rate" v={`${a.commissionRate}% on ${a.commissionBasis === "billing" ? "billing" : "payment received"}`} />
-              <KV k="Customers" v={String(a.customers)} /><KV k="Sales this month (before GST)" v={rupees(a.salesMonth)} />
               <KV k="Earned" v={rupees(a.earned - a.reversed)} /><KV k="Paid" v={rupees(a.paid)} />
-              <KV k="Commission due" v={rupees(a.due)} />
             </EditCard>
-            <Actions>
-              <Button label="Pay commission" onPress={() => setPay(true)} disabled={a.due <= 0} />
-              <Button kind="ghost" label="Call" disabled={!phone} onPress={() => void Linking.openURL(`tel:${phone}`)} />
-            </Actions>
             {msg ? <Note>{msg}</Note> : null}
 
             <EditCard title={`Commission rules (${d.rules.length})`}>

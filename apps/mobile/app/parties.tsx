@@ -6,12 +6,13 @@ import { useAccess } from "../lib/access";
 import { toArchive } from "../lib/archive-words";
 import { api } from "../lib/client";
 import { useDebounced, useLoad, usePages } from "../lib/hooks";
-import { initials, rupees, shortDate } from "../lib/format";
+import { rupees, shortDate } from "../lib/format";
 import { sendReminders } from "../lib/remind";
 import { useSelection } from "../lib/selection";
 import { friendlyError } from "../lib/errors";
 import { saveCsv } from "../lib/save-file";
-import { KIND_LABEL, KIND_PLURAL, partyCsv, termLabel } from "../lib/party-logic";
+import { Initials } from "../lib/party-head";
+import { KIND_LABEL, KIND_PLURAL, partyCsv } from "../lib/party-logic";
 import { ActionSheet, ConfirmSheet, InfoSheet } from "../lib/sheets";
 import { PAGE } from "../lib/pages";
 import { FilterSheet, ListScreen, Segments, Stats, countOf } from "../lib/list";
@@ -43,12 +44,12 @@ export default function Parties() {
   const [info, setInfo] = useState("");
   const pay = kind === "vendor";
   const items = list.data?.items ?? [];
-  const filters = [city, bal, agent].filter(Boolean).length;
+  const money = kind === "customer" || kind === "vendor", filters = [city, agent].filter(Boolean).length;
   const fab = { label: `Add ${KIND_LABEL[kind].toLowerCase()}`, href: `/party/new?kind=${kind}` };
   const noun = [KIND_LABEL[kind].toLowerCase(), KIND_PLURAL[kind].toLowerCase()] as const;
-  const clear = () => { setCity(""); setBal(""); setAgent(""); };
+  const clear = () => { setCity(""); setAgent(""); };
   const tags = [
-    ...(city ? [{ label: city.split("|").join(", "), clear: () => setCity("") }] : []), ...(bal ? [{ label: "Has balance", clear: () => setBal("") }] : []),
+    ...(city ? [{ label: city.split("|").join(", "), clear: () => setCity("") }] : []),
     ...(agent ? [{ label: agent === "none" ? "Direct (no agent)" : agents.data?.find((a) => a.id === agent)?.name ?? "Agent", clear: () => setAgent("") }] : []),
   ];
   const commOf = (id: string) => comm.data?.rows.find((r) => r.id === id);
@@ -76,37 +77,39 @@ export default function Parties() {
     const m = await sendReminders(dues);
     if (m) setInfo(m); else pick.clear();
   }
-  const rowRight = (x: PartyRow): { right: string; sub?: string } => {
-    if (kind === "agent") { const c = commOf(x.id); return { right: rupees(c?.due ?? x.commissionDue), sub: "commission due" }; }
-    if (kind === "transporter") return { right: x.lastUsed ? shortDate(x.lastUsed) : "Not used", sub: x.ewayMonth ? `${x.ewayMonth} e-way this month` : "last used" };
+  const rowRight = (x: PartyRow): { right: string; sub?: string; tone?: string } => {
+    if (kind === "agent") { const c = commOf(x.id); const due = c?.due ?? x.commissionDue; return due > 0 ? { right: rupees(due), sub: "due", tone: t.pay.text } : { right: "Settled" }; }
+    if (kind === "transporter") return { right: x.lastUsed ? shortDate(x.lastUsed) : "Not used", sub: x.lastUsed ? "last used" : undefined, tone: x.lastUsed ? t.ink : undefined };
     const amt = pay ? x.owe : x.owes;
-    return { right: amt > 0 ? rupees(amt) : "Settled", sub: amt > 0 ? (pay ? "to pay" : "to receive") : undefined };
+    return amt > 0 ? { right: rupees(amt), sub: pay ? "to pay" : "to receive", tone: pay ? t.pay.text : t.receive.text } : { right: "Settled" };
   };
   const people = (n: number) => countOf(n, noun);
   const rowSub = (x: PartyRow) => {
-    if (kind === "agent") return [x.city || x.phone, `${x.commissionRate}% commission`, `${x.customers} customer${x.customers === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
-    if (kind === "transporter") return [x.city, x.phone, x.destinations].filter(Boolean).join(" · ");
-    return [x.city || x.phone, kind === "customer" && x.agentName ? `Agent ${x.agentName}` : "", kind === "vendor" ? termLabel(x.creditDays) : "", x.lastBill ? `Last bill ${shortDate(x.lastBill)}` : "", x.kinds.length > 1 ? x.kinds.filter((k) => k !== kind).map((k) => KIND_LABEL[k]).join(", ") : ""].filter(Boolean).join(" · ");
+    // Short enough for one line on a small phone; the rest is on the party's own page.
+    const at = x.city || x.phone;
+    if (kind === "agent") return [at, `${x.commissionRate}%`, countOf(x.customers, ["customer", "customers"])].filter(Boolean).join(" · ");
+    if (kind === "transporter") return [at, x.ewayMonth ? countOf(x.ewayMonth, ["e-way bill", "e-way bills"]) : x.destinations].filter(Boolean).join(" · ");
+    return [at, x.lastBill ? `Last bill ${shortDate(x.lastBill)}` : "No bills yet"].filter(Boolean).join(" · ");
   };
 
   return (
     <ListScreen archive={`party:${kind}`} tab="Parties" title="Parties" add={fab} load={list} pages={list.pages} noun={noun}
-      tabs={<Segments value={kind} onChange={(k) => { setKind(k); pick.clear(); clear(); if (sort === "balance") setSort("new"); }} items={TABS.map((k) => ({ value: k, label: KIND_PLURAL[k], count: counts[k] }))} />}
+      tabs={<Segments value={kind} onChange={(k) => { setKind(k); pick.clear(); clear(); setBal(""); if (sort === "balance") setSort("new"); }} items={TABS.map((k) => ({ value: k, label: k === "transporter" ? "Transport" : KIND_PLURAL[k], count: counts[k] }))} />}
       search={{ value: q, onChange: setQ, placeholder: "Search name, phone or GSTIN", onFilters: () => setSheet(true), active: filters }}
-      sort={{ value: sort, onChange: setSort, items: kind === "customer" || kind === "vendor" ? SORTS : SORTS.filter(([k]) => k !== "balance") }} tags={tags}
+      chips={money ? { value: bal || "all", onChange: (v) => { setBal(v === "1" ? "1" : ""); pick.clear(); }, items: [{ value: "all", label: "All" }, { value: "1", label: pay ? "To pay" : "To receive" }] } : undefined}
+      sort={{ value: sort, onChange: setSort, items: money ? SORTS : SORTS.filter(([k]) => k !== "balance") }} tags={tags}
       summary={kind === "agent" && comm.data ? <Stats items={[{ label: "Sales this month", value: rupees(comm.data.salesMonth) }, { label: "Commission due", value: rupees(comm.data.due), tone: t.pay.text }]} />
-        : sum.data && (kind === "customer" || kind === "vendor") ? <Stats items={[{ label: pay ? "You owe" : "Owed to you", value: rupees(sum.data.owed), tone: pay ? t.pay.text : t.receive.text, note: people(sum.data.owedParties) }, pay ? { label: "Due this week", value: rupees(sum.data.dueWeek), note: `${sum.data.dueWeekBills} bill${sum.data.dueWeekBills === 1 ? "" : "s"}` } : { label: "Overdue", value: rupees(sum.data.overdue), note: people(sum.data.overdueParties) }]} /> : null}
+        : sum.data && money ? <Stats items={[{ label: pay ? "You owe" : "Owed to you", value: rupees(sum.data.owed), tone: pay ? t.pay.text : t.receive.text, note: people(sum.data.owedParties) }, pay ? { label: "Due this week", value: rupees(sum.data.dueWeek), note: `${sum.data.dueWeekBills} bill${sum.data.dueWeekBills === 1 ? "" : "s"}` } : { label: "Overdue", value: rupees(sum.data.overdue), note: people(sum.data.overdueParties) }]} /> : null}
       select={{ count: pick.count, total: items.length, onClose: pick.clear, onAll: () => pick.all(items.map((x) => x.id)) }}
       more={() => setMenu("list")}
       actions={[
         kind === "customer" ? <Button key="0" kind="ghost" label="Send reminder" onPress={() => void remind()} /> : null,
         <Button key="1" kind="ghost" label="More" onPress={() => setMenu("picked")} />,
       ]}
-      empty={{ narrowed: !!(dq || filters), title: `No ${noun[1]} yet`, hint: hint[kind] }}
+      empty={{ narrowed: !!(dq || filters || bal), title: `No ${noun[1]} yet`, hint: hint[kind] }}
       sheets={<>
       <FilterSheet visible={sheet} onClose={() => setSheet(false)} active={filters} onClear={clear} pages={list.pages} busy={list.loading || !list.data} noun={noun}>
         {sum.data?.cities?.length ? <View style={{ gap: 8 }}><Txt size={13} weight="600" tone={t.muted}>City</Txt><MultiChips items={sum.data.cities.map((c) => ({ value: c, label: c }))} picked={city ? city.split("|") : []} onChange={(v) => setCity(v.join("|"))} /></View> : null}
-        {kind === "customer" || kind === "vendor" ? <Select label="Balance" value={bal} onChange={setBal} options={[{ value: "", label: "Everyone" }, { value: "1", label: "Has balance only" }]} /> : null}
         {kind === "customer" ? <Select label="Agent" value={agent} onChange={setAgent} options={[{ value: "", label: "All agents" }, { value: "none", label: "Direct (no agent)" }, ...(agents.data ?? []).map((a) => ({ value: a.id, label: a.name }))]} /> : null}
       </FilterSheet>
       <ActionSheet visible={menu !== null} title={menu === "picked" ? `${pick.count} selected` : KIND_PLURAL[kind]} onClose={() => setMenu(null)} actions={menu === "picked" ? [
@@ -122,9 +125,9 @@ export default function Parties() {
       </>}>
       {items.map((x) => {
         const r = rowRight(x);
-        return <Row key={x.id} href={pick.active ? undefined : kind === "agent" ? `/agents/${x.id}` : `/party/${x.id}`} onPress={pick.active ? () => pick.toggle(x.id) : undefined} onLongPress={() => pick.toggle(x.id)} selecting={pick.active} selected={pick.has(x.id)} title={x.name} sub={rowSub(x)}
-          lead={pick.active ? undefined : <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: t.primaryTint, alignItems: "center", justifyContent: "center" }}><Txt weight="700" tone={t.primary}>{initials(x.name)}</Txt></View>}
-          right={r.right} rightSub={r.sub} />;
+        return <Row key={x.id} href={pick.active ? undefined : kind === "agent" ? `/agents/${x.id}` : `/party/${x.id}`} onPress={pick.active ? () => pick.toggle(x.id) : undefined} onLongPress={() => pick.toggle(x.id)} selecting={pick.active} selected={pick.has(x.id)} short title={x.name} sub={rowSub(x)}
+          lead={pick.active ? undefined : <Initials name={x.name} />}
+          right={<Txt size={r.tone ? 15 : 13} weight={r.tone ? "700" : "600"} tone={r.tone ?? t.muted}>{r.right}</Txt>} rightSub={r.sub} />;
       })}
     </ListScreen>
   );

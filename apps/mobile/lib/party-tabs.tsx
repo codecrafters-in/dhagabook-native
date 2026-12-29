@@ -16,23 +16,23 @@ import { BillRow } from "./purchase-bits";
 import { DocRow } from "./ui-sales";
 import { Async, Badge, Button, Chips, Field, Note, Row, Txt, go, t } from "./ui";
 
-type Tab = "ledger" | "invoices" | "bills" | "payments" | "orders" | "items" | "followups" | "notes" | "shipments" | "places" | "jobwork";
+type Tab = "details" | "ledger" | "invoices" | "bills" | "payments" | "orders" | "items" | "followups" | "notes" | "shipments" | "places" | "jobwork";
 const Nothing = ({ children }: { children: ReactNode }) => <View style={{ paddingVertical: 18, alignItems: "center" }}><Txt size={13} tone={t.muted} style={{ textAlign: "center" }}>{children}</Txt></View>;
 
 /** Everything done with one party: the same parts as the web party page. */
-export function PartyTabs({ p, vendor, ledger, book, setBook, reload }: { p: PartyDetail; vendor: boolean; ledger: Loaded<{ rows: LedgerRow[]; closing: number }>; book: "gst" | "ch"; setBook: (b: "gst" | "ch") => void; reload: () => void }) {
-  const may = useAccess(), [tab, setTab] = useState<Tab>(may.can("payments", "view") ? "ledger" : "invoices");
+export function PartyTabs({ p, vendor, ledger, book, setBook, reload, details }: { /** Address, tax, old bills and files. */ details: ReactNode; p: PartyDetail; vendor: boolean; ledger: Loaded<{ rows: LedgerRow[]; closing: number }>; book: "gst" | "ch"; setBook: (b: "gst" | "ch") => void; reload: () => void }) {
+  const may = useAccess(), [tab, setTab] = useState<Tab>("ledger");
   const cust = p.kinds.includes("customer"), vend = p.kinds.includes("vendor"), sales = may.can("sales", "view");
   const tabs: [Tab, string, boolean][] = [
-    ["ledger", "Ledger", may.can("payments", "view")], ["invoices", "Bills", cust && sales], ["bills", "Bills", vend && may.can("purchase", "view")], ["payments", "Payments", may.can("payments", "view")],
-    ["orders", "Orders and estimates", cust && sales], ["items", "Items bought", cust], ["shipments", "Shipments", p.kinds.includes("transporter") && sales], ["places", "Addresses", true],
+    ["ledger", "Ledger", may.can("payments", "view")], ["invoices", cust && vend ? "Sale bills" : "Bills", cust && sales], ["bills", cust && vend ? "Purchase bills" : "Bills", vend && may.can("purchase", "view")], ["payments", "Payments", may.can("payments", "view")],
+    ["details", "Details", true], ["orders", "Orders and estimates", cust && sales], ["items", "Items bought", cust], ["shipments", "Shipments", p.kinds.includes("transporter") && sales], ["places", "Addresses", true],
     ["followups", "Follow-ups", may.can("crm", "view")], ["notes", "Notes", true], ["jobwork", "Job work", may.mods.production && may.can("production", "view")],
   ];
   const shown = tabs.filter(([, , on]) => on), at = shown.some(([id]) => id === tab) ? tab : shown[0]![0];
   return (
     <View style={{ gap: 12 }}>
       <View style={{ marginHorizontal: -16 }}><Chips<Tab> inset={16} value={at} onChange={setTab} items={shown.map(([value, label]) => ({ value, label }))} /></View>
-      {at === "ledger" ? (
+      {at === "details" ? details : at === "ledger" ? (
         <>
           {may.ch ? <Segments value={book} onChange={setBook} items={[{ value: "gst", label: "GST" }, { value: "ch", label: "CH" }]} /> : null}
           <Async load={ledger}>{(l) => <Ledger rows={l.rows} vendor={vendor} />}</Async>
