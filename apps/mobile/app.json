@@ -5,10 +5,19 @@
     "scheme": "dhagabook",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "plugins": [
       "expo-router",
       "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "imageWidth": 130,
+          "backgroundColor": "#16302A"
+        }
+      ],
       "expo-secure-store",
       "expo-sharing",
       [
@@ -38,7 +47,12 @@
       "bundleIdentifier": "in.codecrafters.dhagabook"
     },
     "android": {
-      "package": "in.codecrafters.dhagabook"
+      "package": "in.codecrafters.dhagabook",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/android-icon.png",
+        "monochromeImage": "./assets/android-icon-mono.png",
+        "backgroundColor": "#16302A"
+      }
     }
   }
 }
