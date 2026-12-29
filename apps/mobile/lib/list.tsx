@@ -50,9 +50,9 @@ export function Paged<T>({ all, by, size = PAGE, children }: { all: T[]; by: unk
 }
 
 /** The Add button at the right of a list's title. */
-export function AddButton({ label, href, short }: { label: string; href: string; short?: { text: string; icon: IconName } }) {
+export function AddButton({ label, href, onPress, short }: { label: string; href?: string; /** Instead of `href`, when it opens a sheet on this page. */ onPress?: () => void; short?: { text: string; icon: IconName } }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={6} onPress={() => go(href)} style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 38, paddingLeft: 10, paddingRight: 14, borderRadius: 12, backgroundColor: t.primary }}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={6} onPress={onPress ?? (() => href && go(href))} style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 38, paddingLeft: 10, paddingRight: 14, borderRadius: 12, backgroundColor: t.primary }}>
       <Ico n={short?.icon ?? "plus"} size={17} color={t.primaryOnColor} stroke={2.4} /><Txt size={14} weight="700" tone={t.primaryOnColor}>{short?.text ?? "Add"}</Txt>
     </Pressable>
   );
