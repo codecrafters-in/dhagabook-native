@@ -124,3 +124,16 @@ test("someone with a role of your own sees only the parts it opens", async ({ pa
     for (const closed of ["Sales", "Purchase", "Stock", "Staff"]) await expect(menu.getByRole("button", { name: closed })).toHaveCount(0);
   }
 });
+
+test("a manager can add a role, and sees why one that is in use cannot be changed", async ({ page }) => {
+  await boot(page);
+  await page.route("**/teams", (r) => r.fulfill({ json: [{ id: "t1", name: "Asha Textiles", role: "manager", ch: false, chManager: false }] }));
+  await page.route("**/teams/t1/roles", (r) => r.fulfill({ json: [{ id: "r1", name: "Cashier", people: 2, access: { payments: "create" } }, { id: "r2", name: "Helper", people: 0, access: { stock: "view" } }] }));
+  await page.goto("/app/settings/roles");
+  await expect(page.getByText("Only the owner can change it")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit Cashier" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit Helper" })).toBeVisible();
+  await clean(page);
+  await page.getByRole("button", { name: "Add role" }).first().click();
+  await expect(page.getByLabel("Role name")).toBeVisible();
+});

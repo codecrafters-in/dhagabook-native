@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { ACCESS_ROLES, type TeamRole, type TeamRoleInput } from "@dhagabook/shared";
 import { Db } from "../db/db.service";
 
@@ -28,7 +28,15 @@ export class RolesService {
     return (await this.db.one<{ id: string }>("INSERT INTO team_roles (team_id, name, access, created_by) VALUES (app_tid(), $1, $2, $3) RETURNING id", [b.name, JSON.stringify(b.access), userId]))!;
   }
 
-  async change(id: string, b: TeamRoleInput): Promise<{ id: string }> {
+  /** How many people have the role, and how many open invites carry it. */
+  private async held(id: string) {
+    return (await this.db.one<{ people: number; invites: number }>(`SELECT (SELECT count(*)::int FROM team_members WHERE team_id = app_tid() AND role_id = $1) AS people,
+      (SELECT count(*)::int FROM team_invites WHERE team_id = app_tid() AND role_id = $1 AND accepted_at IS NULL AND expires_at > now()) AS invites`, [id]))!;
+  }
+
+  /** Changing a role changes what the people who have it can open, so once someone has it that is for the owner, like changing anyone's role. */
+  async change(owner: boolean, id: string, b: TeamRoleInput): Promise<{ id: string }> {
+    if (!owner) { const n = await this.held(id); if (n.people || n.invites) throw new ForbiddenException("Someone already has this role, so only the owner can change it."); }
     await this.free(b.name, id);
     const r = await this.db.one<{ id: string }>("UPDATE team_roles SET name = $2, access = $3 WHERE id = $1 AND team_id = app_tid() RETURNING id", [id, b.name, JSON.stringify(b.access)]);
     if (!r) throw new NotFoundException("Role not found");
@@ -36,10 +44,9 @@ export class RolesService {
   }
 
   async remove(id: string): Promise<void> {
-    const n = await this.db.one<{ people: number; invites: number }>(`SELECT (SELECT count(*)::int FROM team_members WHERE team_id = app_tid() AND role_id = $1) AS people,
-      (SELECT count(*)::int FROM team_invites WHERE team_id = app_tid() AND role_id = $1 AND accepted_at IS NULL AND expires_at > now()) AS invites`, [id]);
-    if (n!.people) throw new ConflictException(`${n!.people} ${n!.people === 1 ? "person has" : "people have"} this role. Give them another role first.`);
-    if (n!.invites) throw new ConflictException("Someone is invited with this role. Cancel that invite first.");
+    const n = await this.held(id);
+    if (n.people) throw new ConflictException(`${n.people} ${n.people === 1 ? "person has" : "people have"} this role. Give them another role first.`);
+    if (n.invites) throw new ConflictException("Someone is invited with this role. Cancel that invite first.");
     if (!(await this.db.one("DELETE FROM team_roles WHERE id = $1 AND team_id = app_tid() RETURNING id", [id]))) throw new NotFoundException("Role not found");
   }
 }
