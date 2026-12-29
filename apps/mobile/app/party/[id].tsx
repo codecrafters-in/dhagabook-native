@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Linking, View } from "react-native";
+import { Linking } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { GST_STATES, whatsappLink, type LedgerRow, type OpenBill, type PartyDetail } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";
@@ -12,10 +12,11 @@ import { friendlyError } from "../../lib/errors";
 import { rupees, shortDate, todayIso } from "../../lib/format";
 import { ActionSheet, ConfirmSheet } from "../../lib/sheets";
 import { Files, MergeSheet, OldBills } from "../../lib/party-parts";
+import { PartyHead, type Figure, type QuickAction } from "../../lib/party-head";
 import { PartyTabs } from "../../lib/party-tabs";
 import { BottomSheet, EditCard, KV } from "../../lib/ui-items";
 import { KIND_LABEL, statementText, termLabel } from "../../lib/party-logic";
-import { Actions, Async, Badge, Button, Field, IconButton, Note, Screen, Txt, go, t } from "../../lib/ui";
+import { Async, Badge, Button, Field, IconButton, Note, Screen, Txt, go, t } from "../../lib/ui";
 
 /** One party: balance, everything done with them, their details, old bills and files (the web party page). */
 export default function Party() {
@@ -42,7 +43,7 @@ export default function Party() {
   const sell = cust && live && may.can("sales", "create"), pay = may.can("payments", "create"), buy = vend && live && may.can("purchase", "create");
 
   return (
-    <Screen title="Party" back="/parties" refresh={load} right={<IconButton glyph="more" label="More" onPress={() => setMenu(true)} />}>
+    <Screen title={p ? KIND_LABEL[vendor ? "vendor" : p.kinds[0]!] : "Party"} back="/parties" refresh={load} right={<IconButton glyph="more" label="More" onPress={() => setMenu(true)} />}>
       <ActionSheet visible={menu} onClose={() => setMenu(false)} title={name} actions={[
         ...(edit ? [{ label: "Edit all details", onPress: () => go(`/party/edit?id=${id}`) }] : []),
         ...(sell ? [{ label: "New estimate", onPress: () => cart("quotation") }, { label: "New order", onPress: () => cart("order") }] : []),
@@ -63,58 +64,41 @@ export default function Party() {
         // Below zero on the ledger means money was paid ahead of the bills.
         const closing = ledger.data?.closing ?? null, advance = closing === null ? (vendor ? p.advOut : p.advIn) ?? 0 : vendor ? Math.max(0, closing) : Math.max(0, -closing);
         const left = p.creditLimit > 0 ? p.creditLimit - Math.max(0, closing !== null && book === "gst" ? closing : p.owes) : null;
-        const boxes: Box[] = [
-          ...(dual ? [{ label: "They owe you", value: rupees(p.owes), note: "Open bills", tone: t.receive.text }, { label: "You owe them", value: rupees(p.owe), note: "Open purchase bills", tone: t.pay.text }, { label: "Net position", value: net === 0 ? "Settled" : rupees(Math.abs(net)), note: net === 0 ? "Nothing either way" : net > 0 ? "They owe you" : "You owe them" }]
-            : [{ label: vendor ? "You owe" : cust ? "Owes you" : "Balance", value: rupees(vendor ? p.owe : p.owes), note: p.openings.length ? "With opening balance" : "Open bills", tone: vendor ? t.pay.text : t.receive.text }]),
+        const due = vendor ? p.owe : p.owes, last = { label: "Last payment", value: p.lastPayment ? rupees(p.lastPayment.amount) : "None", note: p.lastPayment ? shortDate(p.lastPayment.date, true) : "No payments yet" };
+        const figures: Figure[] = [
+          ...(dual ? [{ label: "Net position", value: net === 0 ? "Settled" : rupees(Math.abs(net)), note: net === 0 ? "Nothing either way" : net > 0 ? "They owe you" : "You owe them", tone: net === 0 ? undefined : net > 0 ? t.receive.text : t.pay.text }, { label: "They owe you", value: rupees(p.owes), note: "Open bills" }, { label: "You owe them", value: rupees(p.owe), note: "Open purchase bills" }]
+            : [{ label: vendor ? "You owe" : cust ? "Owes you" : "Balance", value: due > 0 ? rupees(due) : "Settled", note: due <= 0 ? "Nothing due" : p.openings.length ? "With opening balance" : "Open bills", tone: due <= 0 ? undefined : vendor ? t.pay.text : t.receive.text }]),
           ...(advance > 0 ? [{ label: vendor ? "Paid in advance" : "Advance with you", value: rupees(advance), note: vendor ? "More than you owed" : "To set against a bill" }] : []),
           ...(cust ? [left !== null && left < 0 ? { label: "Over credit limit", value: rupees(-left), note: `Limit ${rupees(p.creditLimit)}`, tone: t.alert } : { label: "Credit left", value: left === null ? "No limit" : rupees(left), note: p.creditLimit ? `Limit ${rupees(p.creditLimit)}` : "No limit set" }] : []),
-          { label: "Last payment", value: p.lastPayment ? rupees(p.lastPayment.amount) : "None", note: p.lastPayment ? shortDate(p.lastPayment.date, true) : "No payments yet" },
+          last,
+        ];
+        const actions: QuickAction[] = [
+          ...(pay && cust && live ? [{ label: "Receive", hint: "Receive payment", icon: "wallet" as const, onPress: () => go(`/payment?partyId=${p.id}`) }] : []),
+          ...(sell ? [{ label: "New bill", hint: "New bill", icon: "receipt" as const, onPress: () => cart("invoice") }] : []),
+          ...(pay && vend ? [{ label: "Pay", hint: "Make payment", icon: "wallet" as const, onPress: () => go(`/payment?kind=payment&partyId=${p.id}`) }] : []),
+          ...(buy ? [{ label: "Purchase", hint: "New purchase bill", icon: "cart" as const, onPress: () => go(`/purchase/new?partyId=${p.id}`) }] : []),
+          { label: "Statement", hint: "Send statement", icon: "chat", onPress: () => void writeStatement() },
+          { label: "Call", hint: "Call", icon: "phone", disabled: !phone, onPress: () => void Linking.openURL(`tel:${phone}`) },
         ];
         return (
           <>
-            <View style={{ gap: 4 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Txt size={22} weight="700" style={{ flexShrink: 1 }}>{p.name}</Txt>{p.archived ? <Badge label="In the Archive" /> : null}</View>
-              <Txt size={13} tone={t.muted}>{[p.kinds.map((k) => KIND_LABEL[k]).join(" and "), cust ? (p.gstin ? "Business" : "Retail") : "", [p.city, p.stateCode ? GST_STATES[p.stateCode] : ""].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</Txt>
-            </View>
-            <Boxes items={boxes} />
+            <PartyHead name={p.name} badge={p.archived ? <Badge label="In the Archive" /> : undefined} figures={figures} actions={actions}
+              sub={[p.kinds.map((k) => KIND_LABEL[k]).join(" and "), cust ? (p.gstin ? "Business" : "Retail") : "", [p.city, p.stateCode ? GST_STATES[p.stateCode] : ""].filter(Boolean).join(", ")].filter(Boolean).join(" · ")} />
             {msg ? <Note bad={msg.bad}>{msg.text}</Note> : null}
-            <Actions>
-              <Button kind="ghost" label="Call" disabled={!phone} onPress={() => void Linking.openURL(`tel:${phone}`)} />
-              <Button kind="ghost" label="Send statement" onPress={() => void writeStatement()} />
-            </Actions>
-            {sell || (pay && cust && live) ? <Actions>
-              {pay && cust && live ? <Button label="Receive payment" onPress={() => go(`/payment?partyId=${p.id}`)} /> : null}
-              {sell ? <Button kind="ghost" label="New bill" onPress={() => cart("invoice")} /> : null}
-            </Actions> : null}
-            {buy || (pay && vend) ? <Actions>
-              {pay && vend ? <Button kind={cust ? "ghost" : "primary"} label="Make payment" onPress={() => go(`/payment?kind=payment&partyId=${p.id}`)} /> : null}
-              {buy ? <Button kind="ghost" label="New purchase bill" onPress={() => go(`/purchase/new?partyId=${p.id}`)} /> : null}
-            </Actions> : null}
             {pay && advance > 0 && !vendor ? <Button kind="ghost" label={`Apply ${rupees(advance)} advance`} onPress={() => void applyAdvance()} /> : null}
-            <EditCard title="Details" href={edit ? `/party/edit?id=${p.id}` : undefined}>
-              {([["Contact person", p.contactPerson], ["Phone", p.phone], ["Email", p.email], ["GSTIN", p.gstin], ["PAN", p.pan], ["Address", [p.address, p.city, p.pincode].filter(Boolean).join(", ")], ["Send goods to", p.deliveryAddress],
-                ["Payment terms", termLabel(p.creditDays)], ["Price list", p.pricelistName], ["Agent", cust ? p.agentName || "Direct" : ""], ["Commission", p.kinds.includes("agent") ? `${p.commissionRate}% on ${p.commissionBasis === "billing" ? "billing" : "payment received"}` : ""],
-                ["Bank", [p.bankAccountName, p.bankAccountNo, p.bankIfsc].filter(Boolean).join(" · ")], ...p.extra.map((e) => [e.label, e.value])] as [string, string][]).filter(([, v]) => v).map(([k, v]) => <KV key={k} k={k} v={v} />)}
-            </EditCard>
-            {p.kinds.includes("agent") ? <Button kind="ghost" label="Open agent commission" onPress={() => go(`/agents/${p.id}`)} /> : null}
-            <PartyTabs p={p} vendor={vendor} ledger={ledger} book={book} setBook={setBook} reload={reload} />
-            <OldBills id={p.id} openings={p.openings} vendorOnly={vendor} canEdit={may.can("parties", "create")} canDelete={del} reload={reload} />
-            <Files kind="party" id={p.id} canEdit={edit} />
+            <PartyTabs p={p} vendor={vendor} ledger={ledger} book={book} setBook={setBook} reload={reload} details={<>
+              <EditCard title="Details" href={edit ? `/party/edit?id=${p.id}` : undefined}>
+                {([["Contact person", p.contactPerson], ["Phone", p.phone], ["Email", p.email], ["GSTIN", p.gstin], ["PAN", p.pan], ["Address", [p.address, p.city, p.pincode].filter(Boolean).join(", ")], ["Send goods to", p.deliveryAddress],
+                  ["Payment terms", termLabel(p.creditDays)], ["Price list", p.pricelistName], ["Agent", cust ? p.agentName || "Direct" : ""], ["Commission", p.kinds.includes("agent") ? `${p.commissionRate}% on ${p.commissionBasis === "billing" ? "billing" : "payment received"}` : ""],
+                  ["Bank", [p.bankAccountName, p.bankAccountNo, p.bankIfsc].filter(Boolean).join(" · ")], ...p.extra.map((e) => [e.label, e.value])] as [string, string][]).filter(([, v]) => v).map(([k, v]) => <KV key={k} k={k} v={v} />)}
+              </EditCard>
+              {p.kinds.includes("agent") ? <Button kind="ghost" label="Open agent commission" onPress={() => go(`/agents/${p.id}`)} /> : null}
+              <OldBills id={p.id} openings={p.openings} vendorOnly={vendor} canEdit={may.can("parties", "create")} canDelete={del} reload={reload} />
+              <Files kind="party" id={p.id} canEdit={edit} />
+            </>} />
           </>
         );
       }}</Async>
     </Screen>
   );
 }
-
-interface Box { label: string; value: string; note: string; tone?: string }
-/** Figures two in a row; a lone last one takes the whole width. */
-const Boxes = ({ items }: { items: Box[] }) => (
-  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-    {items.map((b) => (
-      <View key={b.label} style={{ flexGrow: 1, flexBasis: "45%", backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: 16, padding: 12, gap: 2 }}>
-        <Txt size={12} weight="600" tone={t.muted}>{b.label}</Txt><Txt size={18} weight="700" tone={b.tone} lines={1}>{b.value}</Txt><Txt size={12} tone={t.muted} lines={1}>{b.note}</Txt>
-      </View>
-    ))}
-  </View>
-);

@@ -6,6 +6,7 @@ import { useAccess } from "./access";
 import { api } from "./client";
 import { RuleList, RuleSheet, type DraftRule } from "./commission-rules";
 import { useLoad } from "./hooks";
+import { Segments } from "./list";
 import { friendlyError } from "./errors";
 import { isDuplicateMsg } from "./forms";
 import { rupees } from "./format";
@@ -105,7 +106,8 @@ function Form({ lists, agents, trans, godowns, party, places: had, rules: hadRul
       {saved ? <Note>{saved} is saved. Add the next one.</Note> : null}
       <View style={{ gap: 8 }}>
         <Txt size={13} weight="600" tone={t.muted}>This party is a</Txt>
-        <MultiChips items={PARTY_KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))} picked={kinds} onChange={(v) => choose(v as PartyKind[])} />
+        {!id ? <Segments value={kinds[0]!} onChange={(k) => choose([k])} items={(["customer", "vendor", "transporter", "agent"] as const).map((k) => ({ value: k, label: k === "transporter" ? "Transport" : KIND_LABEL[k] }))} />
+          : <MultiChips items={PARTY_KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))} picked={kinds} onChange={(v) => choose(v as PartyKind[])} />}
       </View>
 
       <Card title="Business details" sub="Name and phone are enough to start">

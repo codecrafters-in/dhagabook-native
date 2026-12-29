@@ -133,9 +133,9 @@ export const Card = ({ children, title, sub, action }: { children?: ReactNode; t
   </View>
 );
 
-export function Row({ title, sub, right, rightSub, href, onPress, lead, first, next, onLongPress, selecting, selected }: {
+export function Row({ title, sub, right, rightSub, href, onPress, lead, first, next, onLongPress, selecting, selected, short }: {
   title: string; sub?: string; right?: ReactNode; rightSub?: string; href?: string; onPress?: () => void; lead?: ReactNode; first?: boolean; /** Show the arrow also when it opens with `onPress`. */ next?: boolean;
-  /** Long press to start selecting; while `selecting`, a tap calls onPress to toggle and a checkbox shows. */ onLongPress?: () => void; selecting?: boolean; selected?: boolean;
+  /** Long press to start selecting; while `selecting`, a tap calls onPress to toggle and a checkbox shows. */ onLongPress?: () => void; selecting?: boolean; selected?: boolean; /** For long lists: the name takes two lines at most and the line under it one, so rows stay level. */ short?: boolean;
 }) {
   const bare = useBareRow();
   const press = onPress ?? (href ? () => go(href) : undefined);
@@ -145,8 +145,8 @@ export function Row({ title, sub, right, rightSub, href, onPress, lead, first, n
       {selecting ? <View style={{ width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: selected ? t.primary : t.muted, backgroundColor: selected ? t.primary : "transparent", alignItems: "center", justifyContent: "center" }}>{selected ? <Ico n="check" size={15} color={t.primaryOnColor} stroke={2.4} /> : null}</View> : null}
       {lead}
       <View style={{ flex: 1, gap: 2 }}>
-        <Txt size={15} weight="600">{title}</Txt>
-        {sub ? <Txt size={13} tone={t.muted}>{sub}</Txt> : null}
+        <Txt size={15} weight="600" lines={short ? 2 : undefined}>{title}</Txt>
+        {sub ? <Txt size={13} tone={t.muted} lines={short ? 1 : undefined}>{sub}</Txt> : null}
       </View>
       <View style={{ alignItems: "flex-end", gap: 4 }}>
         {typeof right === "string" ? <Txt size={14} weight="600">{right}</Txt> : right}
