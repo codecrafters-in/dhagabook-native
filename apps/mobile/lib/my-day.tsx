@@ -8,6 +8,7 @@ import { useLoad } from "./hooks";
 import { hrs } from "./staff-logic";
 import { Badge, Button, Card, Field, Note, Row, Txt, t } from "./ui";
 import { DateBox, Select, SheetFrame } from "./ui-forms";
+import { PunchNotes, usePunch } from "./where";
 
 export type Unlinked = { linked: boolean };
 const LABEL: Record<MyDay["status"], [string, "good" | "warn" | "muted"]> = { not_in: ["Not punched in", "muted"], working: ["Working", "good"], on_break: ["On a break", "warn"], out: ["Done for today", "muted"], leave: ["On leave today", "warn"] };
@@ -15,22 +16,21 @@ const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
 /** The big punch card: the time now, and only the button that fits. */
 export function Punch({ d, reload }: { d: MyDay; reload: () => void }) {
-  const [now, setNow] = useState(() => new Date()), [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const [now, setNow] = useState(() => new Date()), p = usePunch(d, reload), { punch, busy } = p;
   useEffect(() => { const i = setInterval(() => { setNow(new Date()); reload(); }, 60_000); return () => clearInterval(i); }, [reload]);
-  const punch = async (kind: string) => { setBusy(true); setErr(""); try { await api.post("/me/attendance/punch", { kind }); reload(); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); } };
   const [label, tone] = LABEL[d.status];
   return (
     <Card>
       <View style={{ alignItems: "center", gap: 8, paddingVertical: 8 }}>
         <Txt size={40} weight="700">{now.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true })}</Txt>
-        <Badge label={label} tone={tone} />
+        <View style={{ alignSelf: "center" }}><Badge label={label} tone={tone} /></View>
         {d.inAt ? <Txt size={13} tone={t.muted}>In {d.inAt}{d.outAt ? ` · out ${d.outAt}` : ""} · worked {hrs(d.workedMin)}{d.breakMin ? ` · break ${hrs(d.breakMin)}` : ""}</Txt> : null}
       </View>
       {d.status === "not_in" ? <Button label="Punch in" busy={busy} onPress={() => void punch("in")} /> : null}
       {d.status === "working" ? <>{d.fixedBreakMin === 0 && !d.breakTaken ? <Button kind="ghost" label="Start break" disabled={busy} onPress={() => void punch("break_start")} /> : null}<Button label="Punch out" busy={busy} onPress={() => void punch("out")} />{d.fixedBreakMin > 0 ? <Note>Break {hrs(d.fixedBreakMin)} is fixed and taken off automatically.</Note> : null}</> : null}
       {d.status === "on_break" ? <Button label="End break" busy={busy} onPress={() => void punch("break_end")} /> : null}
       {d.status === "out" ? <Note>You are done for today. See you tomorrow.</Note> : d.status === "leave" ? <Note>You are on approved leave today.</Note> : null}
-      {err ? <Note bad>{err}</Note> : null}
+      <PunchNotes d={d} p={p} />
     </Card>
   );
 }

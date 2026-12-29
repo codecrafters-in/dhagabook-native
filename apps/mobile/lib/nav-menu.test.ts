@@ -31,6 +31,6 @@ describe("settings", () => {
   it("opens as its own page, with nothing to unfold", () => expect(MENU.find((g) => g.id === "settings")?.href).toBe("/settings"));
   it("shows a role only the pages it may open", () => {
     const ids = (role: string) => settingsFor((m, a) => can(role, m, a)).flatMap((g) => g.items.map((i) => i.id));
-    expect(ids("owner")).toHaveLength(13); expect(ids("salesperson")).toEqual(["taxes", "terms", "godowns", "units"]); expect(ids("employee")).toEqual([]);
+    expect(ids("owner")).toHaveLength(14); expect(ids("salesperson")).toEqual(["taxes", "terms", "godowns", "units"]); expect(ids("employee")).toEqual([]);
   });
 });

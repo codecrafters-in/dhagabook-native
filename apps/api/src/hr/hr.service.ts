@@ -4,6 +4,7 @@ import { hashPassword, randomToken, verifyPassword } from "../auth/crypto";
 import { PaymentsService } from "../payments/payments.service";
 import type { Ctx } from "../sales/sales.service";
 import type { AuthInfo } from "../auth/auth.guard";
+import { nearestPlace, punchInProblem, type PunchAt, type PunchPlace, type PunchSpot, type WorkPlace, type WorkPlaceInput } from "@dhagabook/shared";
 import type { AttendanceGrid, DayLog, DayStatus, EmployeeList, EmployeeLog, EmployeeRow, LeaveRow, MyDay, NoEmployee, PayrollView, PublicPunchPage, PunchFound, PunchLinkInfo, PunchPhoto, TodayRow } from "@dhagabook/shared";
 import type { PUNCH_KINDS } from "@dhagabook/shared";
 import { WORKED } from "../common/step-time";
@@ -27,15 +28,19 @@ export class HrService {
   }
 
   async employees(today: string): Promise<EmployeeList> {
-    const rows = await this.db.q<EmployeeRow>(`SELECT e.work_center_id AS "workCenterId", coalesce((SELECT w.name FROM work_centers w WHERE w.id = e.work_center_id), '') AS "workCenter", (SELECT u.email FROM users u WHERE u.id = e.user_id) AS "loginEmail", e.user_id AS "userId", (SELECT coalesce(m.role_id::text, m.role) FROM team_members m WHERE m.team_id = e.team_id AND m.user_id = e.user_id) AS access, (SELECT r.name FROM team_members m JOIN team_roles r ON r.team_id = m.team_id AND r.id = m.role_id WHERE m.team_id = e.team_id AND m.user_id = e.user_id) AS "accessName", e.pin_hash IS NOT NULL AS "hasPin", e.id, e.name, e.role, e.place, e.phone, to_char(e.joined_on, 'YYYY-MM-DD') AS "joinedOn", e.basic::float8 AS basic, e.advance::float8 AS advance, e.break_min AS "breakMin", e.shift_hours::float8 AS "shiftHours", e.weekly_off AS "weeklyOff", e.active, to_char(e.left_on, 'YYYY-MM-DD') AS "leftOn", e.left_reason AS "leftReason",
+    const rows = await this.db.q<EmployeeRow>(`SELECT e.work_place_id AS "workPlaceId", e.punch_anywhere AS "punchAnywhere", e.work_center_id AS "workCenterId", coalesce((SELECT w.name FROM work_centers w WHERE w.id = e.work_center_id), '') AS "workCenter", (SELECT u.email FROM users u WHERE u.id = e.user_id) AS "loginEmail", e.user_id AS "userId", (SELECT coalesce(m.role_id::text, m.role) FROM team_members m WHERE m.team_id = e.team_id AND m.user_id = e.user_id) AS access, (SELECT r.name FROM team_members m JOIN team_roles r ON r.team_id = m.team_id AND r.id = m.role_id WHERE m.team_id = e.team_id AND m.user_id = e.user_id) AS "accessName", e.pin_hash IS NOT NULL AS "hasPin", e.id, e.name, e.role, e.place, e.phone, to_char(e.joined_on, 'YYYY-MM-DD') AS "joinedOn", e.basic::float8 AS basic, e.advance::float8 AS advance, e.break_min AS "breakMin", e.shift_hours::float8 AS "shiftHours", e.weekly_off AS "weeklyOff", e.active, to_char(e.left_on, 'YYYY-MM-DD') AS "leftOn", e.left_reason AS "leftReason",
         CASE WHEN NOT e.active THEN 'unmarked' WHEN EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND $1::date BETWEEN l.from_date AND l.to_date) THEN 'leave'
           ELSE coalesce((SELECT CASE a.mark WHEN 'P' THEN 'present' WHEN 'L' THEN 'leave' WHEN 'W' THEN 'off' WHEN 'H' THEN 'present' ELSE 'absent' END FROM attendance a WHERE a.employee_id = e.id AND a.day = $1::date), CASE WHEN e.weekly_off = extract(dow FROM $1::date) THEN 'off' ELSE 'unmarked' END) END AS today
       FROM employees e ORDER BY e.active DESC, e.name LIMIT 1000`, [today]);
     const act = rows.filter((r) => r.active);
     return { rows, total: act.length, presentToday: act.filter((r) => r.today === "present").length, onLeaveToday: act.filter((r) => r.today === "leave").length };
   }
-  createEmployee(teamId: string, userId: string, b: object) { return insertRow(this.db, "employees", teamId, { ...b, createdBy: userId }); }
-  updateEmployee(id: string, b: object) { return updateRow(this.db, "employees", id, b); }
+  /** The database would refuse an unknown place too, but not in words. */
+  private async knownPlace(b: { workPlaceId?: string | null }) {
+    if (b.workPlaceId && !(await this.db.one("SELECT 1 FROM work_places WHERE id = $1", [b.workPlaceId]))) throw new BadRequestException("That work location no longer exists. Choose another one.");
+  }
+  async createEmployee(teamId: string, userId: string, b: { workPlaceId?: string | null }) { await this.knownPlace(b); return insertRow(this.db, "employees", teamId, { ...b, createdBy: userId }); }
+  async updateEmployee(id: string, b: { workPlaceId?: string | null }) { await this.knownPlace(b); return updateRow(this.db, "employees", id, b); }
 
 
   // ---------- employee login, punches and breaks ----------
@@ -97,10 +102,11 @@ export class HrService {
     const byDay = new Map<string, { kind: string; at: Date }[]>();
     for (const e of ev) byDay.set(e.day, [...(byDay.get(e.day) ?? []), e]);
     const days = new Set([...byDay.keys(), ...marks.map((m) => m.day)]);
+    const spots = await this.spots("employee_id = $1 AND to_char(day,'YYYY-MM') = $2", [employeeId, month]), at = (day: string, kind: string) => spots.find((s) => s.day === day && s.kind === kind)?.spot ?? null;
     const now = new Date(), fx = (await this.shift(employeeId)).breakMin;
     const rows = [...days].sort().reverse().map((date) => {
       const x = this.summarize(byDay.get(date) ?? [], now, fx);
-      return { date, mark: marks.find((m) => m.day === date)?.mark ?? "", inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin };
+      return { inSpot: at(date, "in"), outSpot: at(date, "out"), date, mark: marks.find((m) => m.day === date)?.mark ?? "", inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin };
     });
     return { daysPresent: marks.filter((m) => m.mark === "P").length, workedMin: rows.reduce((t, r) => t + r.workedMin, 0), rows };
   }
@@ -119,10 +125,11 @@ export class HrService {
     const ev = await this.db.q<{ employee_id: string; kind: string; at: Date }>("SELECT employee_id, kind, at FROM attendance_events WHERE day = $1::date ORDER BY at", [day]);
     const ph = await this.db.q<{ id: string; employee_id: string; kind: string }>("SELECT id, employee_id, kind FROM attendance_events WHERE day = $1::date AND kind IN ('in','out') AND photo IS NOT NULL ORDER BY at", [day]);
     const face = (id: string, kind: string) => ph.filter((v) => v.employee_id === id && v.kind === kind).at(-1)?.id ?? null;
+    const spots = await this.spots("day = $1::date", [day]), at = (id: string, kind: string) => spots.find((s) => s.employeeId === id && s.kind === kind)?.spot ?? null;
     const now = new Date();
     return emps.map((e) => {
       const x = this.summarize(ev.filter((v) => v.employee_id === e.id), now, e.fb);
-      return { id: e.id, name: e.name, mark: e.mark ?? "", status: e.leave || e.mark === "L" ? "leave" : x.status, inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin, hasLogin: e.has_login, shiftMin: e.sm, fixedBreakMin: e.fb, inPhotoId: face(e.id, "in"), outPhotoId: face(e.id, "out") };
+      return { inSpot: at(e.id, "in"), outSpot: at(e.id, "out"), id: e.id, name: e.name, mark: e.mark ?? "", status: e.leave || e.mark === "L" ? "leave" : x.status, inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin, hasLogin: e.has_login, shiftMin: e.sm, fixedBreakMin: e.fb, inPhotoId: face(e.id, "in"), outPhotoId: face(e.id, "out") };
     });
   }
 
@@ -141,13 +148,14 @@ export class HrService {
     const ev = await this.db.q<{ kind: string; at: Date }>("SELECT kind, at FROM attendance_events WHERE employee_id = $1 AND day = $2::date ORDER BY at", [e.id, day]);
     const sh = await this.shift(e.id), x = this.summarize(ev, new Date(), sh.breakMin);
     const onLeave = !!(await this.db.one("SELECT 1 FROM leave_requests WHERE employee_id = $1 AND status = 'approved' AND $2::date BETWEEN from_date AND to_date", [e.id, day]));
-    return { breakTaken: ev.some((v) => v.kind === "break_end"), employee: e, date: day, status: onLeave && x.status === "not_in" ? "leave" : x.status, since: x.since, events: ev.map((v) => ({ kind: v.kind, t: HrService.hm(v.at)! })), inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin, shiftMin: sh.shiftMin, fixedBreakMin: sh.breakMin, month: await this.dayLog(e.id, month ?? day.slice(0, 7)) };
+    const punchPlaces: PunchPlace[] = (await this.placesFor(e.id)).map((p) => ({ name: p.name, radiusM: p.radiusM }));
+    return { punchPlaces, breakTaken: ev.some((v) => v.kind === "break_end"), employee: e, date: day, status: onLeave && x.status === "not_in" ? "leave" : x.status, since: x.since, events: ev.map((v) => ({ kind: v.kind, t: HrService.hm(v.at)! })), inAt: HrService.hm(x.inAt), outAt: HrService.hm(x.outAt), breakMin: x.breakMin, workedMin: x.workedMin, shiftMin: sh.shiftMin, fixedBreakMin: sh.breakMin, month: await this.dayLog(e.id, month ?? day.slice(0, 7)) };
   }
   /** Punch in, start or end a break, punch out. Only in the right order; punching in marks the day present. */
-  async punch(userId: string, teamId: string, kind: (typeof PUNCH_KINDS)[number]): Promise<MyDay> {
-    return this.punchAs(await this.myEmployee(userId), teamId, kind, "login", null);
+  async punch(userId: string, teamId: string, kind: (typeof PUNCH_KINDS)[number], at?: PunchAt): Promise<MyDay> {
+    return this.punchAs(await this.myEmployee(userId), teamId, kind, "login", null, { at });
   }
-  async punchAs(e: { id: string; name: string }, teamId: string, kind: (typeof PUNCH_KINDS)[number], source: "login" | "link", photo: Buffer | null, origin: { ip?: string; device?: string } = {}): Promise<MyDay> {
+  async punchAs(e: { id: string; name: string }, teamId: string, kind: (typeof PUNCH_KINDS)[number], source: "login" | "link", photo: Buffer | null, origin: { ip?: string; device?: string; at?: PunchAt } = {}): Promise<MyDay> {
     const day = istToday();
     await this.dropOldPhotos();
     await this.db.q("SELECT 1 FROM employees WHERE id = $1 FOR UPDATE", [e.id]); // two taps at once cannot both pass the checks
@@ -159,12 +167,17 @@ export class HrService {
     if (fixed > 0 && (kind === "break_start" || kind === "break_end")) throw new ConflictException(`Your break is fixed at ${fixed} minutes and is taken off automatically. Just punch out when you finish.`);
     if (kind === "break_start" && today.breakTaken) throw new ConflictException(`You have already taken your break today (${today.breakMin} min). Just punch out when you finish.`);
     await this.assertOpen(e.id, day, day);
+    // Only punching in needs the right place. Breaks and going home are never refused, only noted: someone who has left must still be able to punch out.
+    const must = await this.placesFor(e.id), at = origin.at, problem = kind === "in" ? punchInProblem(at, must) : null;
+    if (problem) throw new BadRequestException(problem);
+    const near = at && (nearestPlace(at, must) ?? nearestPlace(at, await this.places()));
     if (source === "link") {
       // A leaked link must not be able to fill the database: a cap per person and one for the whole link, per day.
       const n = await this.db.one<{ p: number; t: number }>("SELECT count(*) FILTER (WHERE employee_id = $1)::int AS p, count(*)::int AS t FROM attendance_events WHERE day = $2::date AND source = 'link'", [e.id, day]);
       if ((n?.p ?? 0) >= LINK_PUNCHES_PER_PERSON_DAY || (n?.t ?? 0) >= LINK_PUNCHES_PER_LINK_DAY) throw new ConflictException("Too many punches today. Ask your manager.");
     }
-    await this.db.q("INSERT INTO attendance_events (team_id, employee_id, day, kind, source, photo, ip, device) VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8)", [teamId, e.id, day, kind, source, photo, origin.ip?.slice(0, 64) ?? null, origin.device?.slice(0, 200) ?? null]);
+    await this.db.q("INSERT INTO attendance_events (team_id, employee_id, day, kind, source, photo, ip, device, lat, lng, accuracy_m, place, distance_m, inside) VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)", [teamId, e.id, day, kind, source, photo, origin.ip?.slice(0, 64) ?? null, origin.device?.slice(0, 200) ?? null,
+      at?.lat ?? null, at?.lng ?? null, at ? Math.round(at.accuracyM) : null, near?.place.name ?? null, near?.distanceM ?? null, near?.inside ?? null]);
     // Gone home: the clock of a step still running under this name stops, so the night is not counted.
     if (kind === "out") await this.db.q(`WITH x AS (UPDATE work_orders SET worked_sec = ${WORKED}, running_since = NULL WHERE employee_id = $2 AND status = 'in_progress' AND running_since IS NOT NULL RETURNING name, plan_id)
       INSERT INTO audit_log (team_id, book, action, entity, entity_id, detail) SELECT $1, 'gst', 'Paused', 'shop floor', x.plan_id, $3 || ': ' || x.name || ', ' || p.number || ' (punched out)' FROM x JOIN production_plans p ON p.id = x.plan_id`, [teamId, e.id, e.name]);
@@ -172,10 +185,39 @@ export class HrService {
     return this.dayFor(e);
   }
 
-  /** Punch selfies are personal data: the picture is kept 60 days, then dropped (the punch time stays). Runs on every punch, for this company only. */
+  /** Punch selfies and the exact point are personal data: kept 60 days, then dropped (the time, place name and distance stay). Runs on every punch, for this company only. */
   async dropOldPhotos(): Promise<number> {
-    return (await this.db.q<{ n: number }>("WITH d AS (UPDATE attendance_events SET photo = NULL WHERE photo IS NOT NULL AND at < now() - interval '60 days' RETURNING 1) SELECT count(*)::int AS n FROM d"))[0]?.n ?? 0;
+    return (await this.db.q<{ n: number }>("WITH d AS (UPDATE attendance_events SET photo = NULL, lat = NULL, lng = NULL WHERE (photo IS NOT NULL OR lat IS NOT NULL) AND at < now() - interval '60 days' RETURNING 1) SELECT count(*)::int AS n FROM d"))[0]?.n ?? 0;
   }
+
+  // ---------- work locations: where people may punch in ----------
+  places(): Promise<WorkPlace[]> {
+    return this.db.q<WorkPlace>(`SELECT p.id, p.name, p.lat, p.lng, p.radius_m AS "radiusM", p.roles, (SELECT count(*)::int FROM employees e WHERE e.work_place_id = p.id AND e.active AND NOT e.punch_anywhere) AS people FROM work_places p ORDER BY lower(p.name)`);
+  }
+  /** Where this person must be to punch in (empty = anywhere): what is set on them by name comes before what their role says. No login counts as the Employee role. */
+  private placesFor(employeeId: string): Promise<{ name: string; lat: number; lng: number; radiusM: number }[]> {
+    return this.db.q(`SELECT p.name, p.lat, p.lng, p.radius_m AS "radiusM" FROM employees e JOIN work_places p ON p.team_id = e.team_id
+        AND CASE WHEN e.work_place_id IS NOT NULL THEN p.id = e.work_place_id
+          ELSE coalesce((SELECT coalesce(m.role_id::text, m.role) FROM team_members m WHERE m.team_id = e.team_id AND m.user_id = e.user_id), 'employee') = ANY (p.roles) END
+      WHERE e.id = $1 AND NOT e.punch_anywhere ORDER BY lower(p.name)`, [employeeId]);
+  }
+  /** Where the in and out punches of some days were made. `where` is a constant of this file, never input. */
+  private async spots(where: string, args: unknown[]): Promise<{ employeeId: string; day: string; kind: string; spot: PunchSpot }[]> {
+    const r = await this.db.q<PunchSpot & { employeeId: string; day: string; kind: string }>(`SELECT employee_id AS "employeeId", to_char(day,'YYYY-MM-DD') AS day, kind, place, distance_m AS "distanceM", coalesce(inside, false) AS inside, lat, lng, accuracy_m AS "accuracyM"
+      FROM attendance_events WHERE ${where} AND kind IN ('in','out') AND accuracy_m IS NOT NULL ORDER BY at`, args);
+    return r.map(({ employeeId, day, kind, ...spot }) => ({ employeeId, day, kind, spot }));
+  }
+  /** Adds a place, or changes the one with this id. */
+  async savePlace(teamId: string, b: WorkPlaceInput, id: string | null = null): Promise<{ id: string }> {
+    const roles = [...new Set(b.roles)];
+    for (const r of roles) await storedRole(this.db, r);
+    if (await this.db.one("SELECT 1 FROM work_places WHERE lower(name) = lower($1) AND id IS DISTINCT FROM $2::uuid", [b.name, id])) throw new ConflictException(`You already have a location called "${b.name}".`);
+    const v = [b.name, b.lat, b.lng, b.radiusM, roles];
+    return (await (id ? this.db.one<{ id: string }>("UPDATE work_places SET name = $1, lat = $2, lng = $3, radius_m = $4, roles = $5 WHERE id = $6 RETURNING id", [...v, id])
+      : this.db.one<{ id: string }>("INSERT INTO work_places (name, lat, lng, radius_m, roles, team_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id", [...v, teamId])))!;
+  }
+  /** People set to it go back to what their role says. Past punches keep its name. */
+  async deletePlace(id: string) { await this.db.q("DELETE FROM work_places WHERE id = $1", [id]); }
 
   // ---------- the shop attendance link (PIN + selfie, no account) ----------
   async getLink(): Promise<PunchLinkInfo> {

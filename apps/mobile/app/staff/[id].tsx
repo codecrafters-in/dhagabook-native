@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { accessForJob, roleChoices, roleTitle, type AccountBalance, type EmployeeList, type EmployeeLog, type TeamRole } from "@dhagabook/shared";
+import { accessForJob, roleChoices, roleTitle, spotText, type AccountBalance, type DayLog, type EmployeeList, type EmployeeLog, type TeamRole } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";
 import { toArchive } from "../../lib/archive-words";
 import { api } from "../../lib/client";
@@ -13,6 +13,7 @@ import { ActionSheet, ConfirmSheet } from "../../lib/sheets";
 import { DateField, Select, SheetFrame } from "../../lib/ui-forms";
 import { hrs, MARK_NAME, monthName, WEEKDAYS } from "../../lib/staff-logic";
 import { Kpis, Line, MonthStepper } from "../../lib/staff-ui";
+import { SpotRows } from "../../lib/where";
 import { Actions, Async, Button, Card, Field, IconButton, Note, Row, Screen, Txt, t } from "../../lib/ui";
 
 type Advance = { id: string; date: string; amount: number; mode: string; note: string };
@@ -30,7 +31,7 @@ export default function EmployeeDetail() {
   const [login, setLogin] = useState(false);
   const [pin, setPin] = useState(false);
   const [giving, setGiving] = useState(false);
-  const [undo, setUndo] = useState<Advance | null>(null);
+  const [undo, setUndo] = useState<Advance | null>(null), [spot, setSpot] = useState<DayLog | null>(null);
   const [msg, setMsg] = useState("");
   const prof = emps.data?.rows.find((r) => r.id === id);
   const has = prof?.access ?? null, mayReset = me.can("team", "create") && has !== "owner" && (me.role === "owner" || !has || has === "employee");
@@ -58,7 +59,7 @@ export default function EmployeeDetail() {
           <Kpis items={[{ label: "Days present", value: String(d.daysPresent), note: monthName(month), tone: "good" }, { label: "Hours worked", value: hrs(d.workedMin), note: "From punches" }]} />
           <Card title={`Attendance, ${monthName(month)}`}>
             {d.rows.length === 0 ? <Note>No attendance for this month yet.</Note> : d.rows.map((r, i) => (
-              <Row key={r.date} first={i === 0} title={shortDate(r.date)} sub={r.inAt ? `In ${r.inAt} · Out ${r.outAt ?? "-"} · break ${hrs(r.breakMin)}` : undefined} right={r.mark ? `${MARK_NAME[r.mark] ?? r.mark}${r.inAt ? ` · ${hrs(r.workedMin)}` : ""}` : ""} />
+              <Row key={r.date} first={i === 0} title={shortDate(r.date)} sub={r.inAt ? `In ${r.inAt} · Out ${r.outAt ?? "-"} · break ${hrs(r.breakMin)}${r.inSpot ? `\n${spotText(r.inSpot)}` : ""}` : undefined} onPress={r.inSpot || r.outSpot ? () => setSpot(r) : undefined} right={r.mark ? `${MARK_NAME[r.mark] ?? r.mark}${r.inAt ? ` · ${hrs(r.workedMin)}` : ""}` : ""} />
             ))}
           </Card>
           <Card title="Salary advances">
@@ -88,6 +89,7 @@ export default function EmployeeDetail() {
         onConfirm={async () => { await api.del(`/employees/${id}`); router.replace("/staff"); }} onClose={() => setDel(false)} />
       <ConfirmSheet visible={!!undo} title="Undo this advance?" message={undo ? `Undo the ${rupees(undo.amount)} advance? The money goes back into the account. ${toArchive()}` : ""} confirmLabel="Undo advance"
         onConfirm={async () => { if (undo) await api.del(`/advances/${undo.id}`); reloadAll(); }} onClose={() => setUndo(null)} />
+      <SheetFrame visible={!!spot} title={spot ? shortDate(spot.date, true) : ""} onClose={() => setSpot(null)}>{spot ? <SpotRows {...spot} /> : null}</SheetFrame>
       <AdvanceSheet id={id} visible={giving} onClose={() => setGiving(false)} onDone={() => { setGiving(false); reloadAll(); }} />
       <LoginSheet key={`${own.length}${has}${prof?.role}${log.data?.employee.loginEmail}`} id={id} owner={me.role === "owner"} access={has && has !== "owner" ? has : accessForJob(prof?.role ?? "", own) || "employee"} choices={choices} current={log.data?.employee.loginEmail ?? ""} visible={login} onClose={() => setLogin(false)} onDone={() => { setLogin(false); reloadAll(); }} />
       <PinSheet id={id} visible={pin} onClose={() => setPin(false)} onDone={() => { setPin(false); reloadAll(); }} />

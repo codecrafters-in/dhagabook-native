@@ -2,6 +2,7 @@ import { z } from "zod";
 import { qtyNum } from "./qty";
 import { EmailSchema, PasswordSchema } from "./auth";
 import { RoleChoiceSchema } from "./teams";
+import { PunchAtSchema, type PunchPlace, type PunchSpot } from "./work-places";
 
 /** GST filing views, e-invoice / e-way records, production, HR and CRM (design modules built on simple tenant tables). */
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
@@ -205,24 +206,24 @@ export interface PlanRow { id: string; number: string; item: string; bomId: stri
 export interface OrderStock { number: string; /** Every production order made for this sales order, also after the goods were invoiced. */ productionPlans: { id: string; number: string; status: string; qty: number; item: string }[]; /** Purchase orders made for the materials of this order's production. */ purchaseOrders: { id: string; number: string; status: string; party: string }[]; lines: { variantId: string; label: string; pending: number; inStock: number; short: number; inProduction: number; toMake: number; hasBom: boolean; plans: { id: string; number: string; status: string; qty: number; /** The open step; an order with steps is done on the shop floor. */ step: string }[] }[] }
 
 // ---- HR ----
-export const EmployeeSchema = z.object({ name, role: text(60).default(""), place: text(80).default(""), phone: text(20).regex(/^(|[0-9+\- ()]{6,20})$/, "Enter a phone number with digits only").default(""), joinedOn: date.nullable().optional(), basic: qty.default(0), advance: qty.default(0), breakMin: z.number().int().min(0).max(480).default(0), shiftHours: z.number().min(0).max(24).default(0), /** Weekday that is a paid day off for this person: 0 Sunday to 6 Saturday. */ weeklyOff: z.number().int().min(0).max(6).nullable().optional(), active: z.boolean().default(true), /** The work center this person works in: they see only its work orders on the shop floor. */ workCenterId: z.string().uuid().nullable().optional(), /** Last working day of someone who left, and why. */ leftOn: date.nullable().optional(), leftReason: text(200).optional() });
+export const EmployeeSchema = z.object({ name, role: text(60).default(""), place: text(80).default(""), phone: text(20).regex(/^(|[0-9+\- ()]{6,20})$/, "Enter a phone number with digits only").default(""), joinedOn: date.nullable().optional(), basic: qty.default(0), advance: qty.default(0), breakMin: z.number().int().min(0).max(480).default(0), shiftHours: z.number().min(0).max(24).default(0), /** Weekday that is a paid day off for this person: 0 Sunday to 6 Saturday. */ weeklyOff: z.number().int().min(0).max(6).nullable().optional(), active: z.boolean().default(true), /** The work center this person works in: they see only its work orders on the shop floor. */ workCenterId: z.string().uuid().nullable().optional(), /** Where they may punch in: this place, or anywhere; with neither, what their role says. */ workPlaceId: z.string().uuid().nullable().optional(), punchAnywhere: z.boolean().optional(), /** Last working day of someone who left, and why. */ leftOn: date.nullable().optional(), leftReason: text(200).optional() });
 /** `role` is what the login may open (Employee, only their own attendance, when left out). */
 export const EmployeeLoginSchema = z.object({ email: EmailSchema, password: PasswordSchema, role: RoleChoiceSchema.optional() });
 /** A new employee can be given their login in the same step. */
 export const EmployeeCreateSchema = EmployeeSchema.extend({ login: EmployeeLoginSchema.optional() });
 export const EmployeeUpdateSchema = patchOf(EmployeeSchema);
-export interface EmployeeRow { workCenterId: string | null; workCenter: string; loginEmail: string | null; /** The person's account in the team, and the role it has there (null without a login). */ userId: string | null; /** A ready-made role, or the id of one the company made (then accessName is its name). */ access: string | null; accessName: string | null; hasPin: boolean; id: string; name: string; role: string; place: string; phone: string; joinedOn: string | null; basic: number; advance: number; breakMin: number; shiftHours: number; weeklyOff?: number | null; active: boolean; leftOn: string | null; leftReason: string; today: "present" | "leave" | "absent" | "off" | "unmarked" }
+export interface EmployeeRow { workPlaceId?: string | null; punchAnywhere?: boolean; workCenterId: string | null; workCenter: string; loginEmail: string | null; /** The person's account in the team, and the role it has there (null without a login). */ userId: string | null; /** A ready-made role, or the id of one the company made (then accessName is its name). */ access: string | null; accessName: string | null; hasPin: boolean; id: string; name: string; role: string; place: string; phone: string; joinedOn: string | null; basic: number; advance: number; breakMin: number; shiftHours: number; weeklyOff?: number | null; active: boolean; leftOn: string | null; leftReason: string; today: "present" | "leave" | "absent" | "off" | "unmarked" }
 export interface EmployeeList { rows: EmployeeRow[]; total: number; presentToday: number; onLeaveToday: number }
 /** P present, L leave, W weekly off, A absent, H half day (half a paid day). */
 export const MARKS = ["P", "L", "W", "A", "H"] as const;
 export const AttendanceMarkSchema = z.object({ employeeId: z.string().uuid(), date, mark: z.enum(MARKS).nullable() });
 export interface AttendanceGrid { month: string; days: number; employees: { id: string; name: string; marks: Record<string, string>; total: number }[] }
 export const PUNCH_KINDS = ["in", "break_start", "break_end", "out"] as const;
-export const PunchSchema = z.object({ kind: z.enum(PUNCH_KINDS) });
+export const PunchSchema = z.object({ kind: z.enum(PUNCH_KINDS), at: PunchAtSchema.optional() });
 
 export const PinSchema = z.object({ pin: z.string().regex(/^\d{4,6}$/, "PIN is 4 to 6 digits") });
 /** The public attendance link: picks a name, PIN, a small selfie (data URL) and what they are doing. */
-export const LinkPunchSchema = z.object({ employeeId: z.string().uuid(), pin: z.string().regex(/^\d{4,6}$/, "PIN is 4 to 6 digits").optional(), kind: z.enum(PUNCH_KINDS).optional(), photo: z.string().regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/, "Take a selfie first").max(150_000, "Photo is too large").optional() });
+export const LinkPunchSchema = z.object({ employeeId: z.string().uuid(), pin: z.string().regex(/^\d{4,6}$/, "PIN is 4 to 6 digits").optional(), kind: z.enum(PUNCH_KINDS).optional(), at: PunchAtSchema.optional(), photo: z.string().regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/, "Take a selfie first").max(150_000, "Photo is too large").optional() });
 /** The shop link can end on a day: `days` from now, or never (null). */
 export const PunchLinkSchema = z.object({ days: z.number().int().min(1).max(365).nullable().default(null) });
 /** The public page first asks for a phone number; only then is the name shown, and the PIN is asked for that person. */
@@ -232,11 +233,11 @@ export interface PublicPunchPage { team: string }
 export interface PunchFound { id: string; name: string }
 export type DayStatus = "not_in" | "working" | "on_break" | "out" | "leave";
 /** One day of an employee's punches: first in, last out, total break and the time actually worked (minutes). */
-export interface DayLog { date: string; mark: string; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number }
+export interface DayLog { inSpot?: PunchSpot | null; outSpot?: PunchSpot | null; date: string; mark: string; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number }
 /** What /me/attendance returns for a login with no employee record (the owner): a plain answer, not an error. */
 export interface NoEmployee { linked: false }
-export interface MyDay { /** The one break of the day is already taken: no second break is offered. */ breakTaken: boolean; employee: { id: string; name: string }; date: string; status: DayStatus; since: string | null; events: { kind: string; t: string }[]; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; shiftMin: number; fixedBreakMin: number; month: { daysPresent: number; workedMin: number; rows: DayLog[] } }
-export interface TodayRow { id: string; name: string; mark: string; status: DayStatus; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; hasLogin: boolean; shiftMin: number; fixedBreakMin: number; /** Ids of the punch selfies; fetch the bytes from /teams/:tid/attendance/punch/:id/photo (kept out of the JSON). */ inPhotoId: string | null; outPhotoId: string | null }
+export interface MyDay { /** They must be at one of these to punch in; empty = anywhere. */ punchPlaces?: PunchPlace[]; /** The one break of the day is already taken: no second break is offered. */ breakTaken: boolean; employee: { id: string; name: string }; date: string; status: DayStatus; since: string | null; events: { kind: string; t: string }[]; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; shiftMin: number; fixedBreakMin: number; month: { daysPresent: number; workedMin: number; rows: DayLog[] } }
+export interface TodayRow { inSpot?: PunchSpot | null; outSpot?: PunchSpot | null; id: string; name: string; mark: string; status: DayStatus; inAt: string | null; outAt: string | null; breakMin: number; workedMin: number; hasLogin: boolean; shiftMin: number; fixedBreakMin: number; /** Ids of the punch selfies; fetch the bytes from /teams/:tid/attendance/punch/:id/photo (kept out of the JSON). */ inPhotoId: string | null; outPhotoId: string | null }
 export interface PunchPhoto { kind: string; t: string; photoId: string | null }
 export interface EmployeeLog { employee: { id: string; name: string; loginEmail: string | null; hasPin: boolean; advance: number }; month: string; daysPresent: number; workedMin: number; rows: DayLog[] }
 export const LEAVE_TYPES = ["casual", "sick", "earned", "unpaid"] as const;

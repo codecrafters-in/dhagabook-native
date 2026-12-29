@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { accessForJob, employeeLogin, roleChoices, roleTitle, type EmployeeRow } from "@dhagabook/shared";
+import { accessForJob, distanceText, employeeLogin, roleChoices, roleTitle, type EmployeeRow } from "@dhagabook/shared";
 import { Btn, Card, Input, LinkBtn, PageHead, Sel } from "../../components/ds";
 import { teams } from "../../lib/api";
 import { hr, production } from "../../lib/ext-api";
@@ -12,12 +12,13 @@ import { Err, errMsg, rs, useLoad } from "../_ext/ui";
 /** Add or change an employee, as a page like a new quotation or purchase order: details on the left, what it means on the right. */
 export function EmployeeForm({ row }: { row?: EmployeeRow }) {
   const s = useSession(), goBack = useReturn();
-  const [f, setF] = useState({ name: row?.name ?? "", role: row?.role ?? "", place: row?.place ?? "", phone: row?.phone ?? "", joinedOn: row?.joinedOn ?? "", basic: String(row?.basic ?? ""), advance: String(row?.advance ?? 0), weeklyOff: row?.weeklyOff == null ? "" : String(row.weeklyOff), shiftHours: String(row?.shiftHours || ""), breakMin: String(row?.breakMin || ""), workCenterId: row?.workCenterId ?? "" });
+  const [f, setF] = useState({ name: row?.name ?? "", role: row?.role ?? "", place: row?.place ?? "", phone: row?.phone ?? "", joinedOn: row?.joinedOn ?? "", basic: String(row?.basic ?? ""), advance: String(row?.advance ?? 0), weeklyOff: row?.weeklyOff == null ? "" : String(row.weeklyOff), shiftHours: String(row?.shiftHours || ""), breakMin: String(row?.breakMin || ""), workCenterId: row?.workCenterId ?? "", punchFrom: row?.punchAnywhere ? "any" : row?.workPlaceId ?? "" });
   // App access follows the job title (Manager, Salesman…) until it is chosen by hand. It is always shown, so nobody gets rights unseen.
   const had = row?.access ?? null, [access, setAccess] = useState<string>(had && had !== "owner" ? had : ""), [picked, setPicked] = useState(!!had), [email, setEmail] = useState(""), [pw, setPw] = useState("");
   const own = useLoad(() => sx.roles(s.team.id), [s.team.id]).data ?? [], choices = roleChoices(own);
   const isOwner = s.team.role === "owner", canLogin = s.can("team", "create");
   const centers = useLoad(() => production.workCenters(s.team.id), [s.team.id]);
+  const places = useLoad(() => hr.places(s.team.id), [s.team.id]);
   const [pin, setPin] = useState(""), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
   const back = () => goBack(row ? `/app/employees/${row.id}` : "/app/employees");
   const save = async () => {
@@ -26,7 +27,7 @@ export function EmployeeForm({ row }: { row?: EmployeeRow }) {
     const login = canLogin && !had ? employeeLogin(access, email, pw) : {};
     if ("error" in login) return setErr(login.error);
     setBusy(true); setErr(undefined);
-    const b = { name: f.name.trim(), role: f.role, place: f.place, phone: f.phone, joinedOn: f.joinedOn || null, weeklyOff: f.weeklyOff === "" ? null : Number(f.weeklyOff), basic: Number(f.basic) || 0, advance: Number(f.advance) || 0, shiftHours: Number(f.shiftHours) || 0, breakMin: Math.floor(Number(f.breakMin)) || 0, workCenterId: f.workCenterId || null };
+    const b = { name: f.name.trim(), role: f.role, place: f.place, phone: f.phone, joinedOn: f.joinedOn || null, weeklyOff: f.weeklyOff === "" ? null : Number(f.weeklyOff), basic: Number(f.basic) || 0, advance: Number(f.advance) || 0, shiftHours: Number(f.shiftHours) || 0, breakMin: Math.floor(Number(f.breakMin)) || 0, workCenterId: f.workCenterId || null, punchAnywhere: f.punchFrom === "any", workPlaceId: f.punchFrom && f.punchFrom !== "any" ? f.punchFrom : null };
     try {
       if (row) {
         await hr.setEmployee(s.team.id, row.id, b);
@@ -79,6 +80,7 @@ export function EmployeeForm({ row }: { row?: EmployeeRow }) {
               <Input label="Daily hours" type="number" min={0} max={24} step="0.5" placeholder="9" hint="Shift length, for example 9. Leave empty if not fixed." value={f.shiftHours} onChange={set("shiftHours")} />
               <Input label="Fixed break (minutes)" type="number" min={0} max={480} step="5" placeholder="60" hint="Taken off automatically. They only punch in and out." value={f.breakMin} onChange={set("breakMin")} />
               <Sel label="Weekly off" value={f.weeklyOff} onChange={set("weeklyOff")} hint="A paid day off every week, unless you mark that day"><option value="">None</option>{["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((d, i) => <option key={d} value={i}>{d}</option>)}</Sel>
+              <Sel label="Punch in from" value={f.punchFrom} onChange={set("punchFrom")} hint={places.data?.length ? "Only from there; their role decides unless you choose here" : "Add your shop under Settings, Work locations"}><option value="">Same as their role</option><option value="any">Anywhere</option>{(places.data ?? []).map((p) => <option key={p.id} value={p.id}>{`${p.name} (${distanceText(p.radiusM)})`}</option>)}</Sel>
               {!row && <Input label="PIN for punching in (4 to 6 digits)" inputMode="numeric" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} hint="Staff need a PIN to punch in from the shop link" />}
             </div>
           </Card>
