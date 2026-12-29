@@ -18,6 +18,7 @@ export const SET_GROUPS = [
   { title: "People", items: [
     { id: "users", label: "Team", sub: "People who can sign in", icon: "users", need: "team" },
     { id: "roles", label: "Roles and access", sub: "What each role can do", icon: "shield", need: "settings" },
+    { id: "places", label: "Work locations", sub: "Where each role can punch in", icon: "pin", need: "hr" },
     { id: "activity", label: "Activity log", sub: "Who changed what, and when", icon: "eye", need: "settings" },
   ] },
   { title: "App", items: [

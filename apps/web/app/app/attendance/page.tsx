@@ -4,6 +4,7 @@ import type { TodayRow } from "@dhagabook/shared";
 import { Btn, Card, Chip, Empty, PageHead, Sel, Input, TabsBar } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { PunchImg } from "../../components/punch-photo";
+import { Spot } from "../../components/spot";
 import { useSession } from "../session";
 import { Err, MonthPick, Modal, errMsg, hrs, monthName, thisMonth, useLoad } from "../_ext/ui";
 import { todayIso } from "../../lib/dates";
@@ -108,7 +109,7 @@ export default function Attendance() {
               {rows.map((e) => { const m = e.mark, c = chip(e); return (
                 <li key={e.id}>
                   <span className="att-who">{e.inPhotoId ? <button type="button" className="att-face" aria-label={`See ${e.name}'s photo`} onClick={() => setFaces(e)}><PunchImg tid={s.team.id} id={e.inPhotoId} alt="" /></button> : <span className="att-face none" aria-hidden="true">{e.name.slice(0, 1)}</span>}<span><b>{e.name}</b> <Chip tone={c[1]}>{c[0]}</Chip>
-                    <span className="sub" style={{ display: "block" }}>{e.inAt ? `In ${e.inAt}${e.outAt ? ` · Out ${e.outAt}` : ""} · Break ${e.breakMin > 0 ? hrs(e.breakMin) : e.fixedBreakMin > 0 ? `${hrs(e.fixedBreakMin)} fixed` : "none"}${e.status === "out" ? ` · Worked ${hrs(e.workedMin)}` : ""}` : m === "L" && e.status !== "leave" ? "Leave without a leave request: unpaid" : m ? "Marked by you" : "Has not punched in yet"}{e.shiftMin > 0 && e.inAt ? ` · Shift ${hrs(e.shiftMin)}` : ""}</span></span></span></li>); })}
+                    <span className="sub" style={{ display: "block" }}>{e.inAt ? `In ${e.inAt}${e.outAt ? ` · Out ${e.outAt}` : ""} · Break ${e.breakMin > 0 ? hrs(e.breakMin) : e.fixedBreakMin > 0 ? `${hrs(e.fixedBreakMin)} fixed` : "none"}${e.status === "out" ? ` · Worked ${hrs(e.workedMin)}` : ""}` : m === "L" && e.status !== "leave" ? "Leave without a leave request: unpaid" : m ? "Marked by you" : "Has not punched in yet"}{e.shiftMin > 0 && e.inAt ? ` · Shift ${hrs(e.shiftMin)}` : ""}</span>{(e.inSpot || e.outSpot) && <span className="sub" style={{ display: "block" }}>{e.inSpot && <>In: <Spot spot={e.inSpot} /></>}{e.inSpot && e.outSpot && " · "}{e.outSpot && <>Out: <Spot spot={e.outSpot} /></>}</span>}</span></span></li>); })}
             </ul>}
           </Card>
         );

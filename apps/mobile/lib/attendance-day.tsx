@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import type { AttendanceGrid, LeaveRow, TodayRow } from "@dhagabook/shared";
+import { spotText, type AttendanceGrid, type LeaveRow, type TodayRow } from "@dhagabook/shared";
 import { api } from "./client";
 import { friendlyError } from "./errors";
 import { addDays } from "./forms";
@@ -11,6 +11,7 @@ import type { IconName } from "./icons";
 import { ConfirmSheet } from "./sheets";
 import { hrs, MARK_NAME } from "./staff-logic";
 import { Select, SheetFrame } from "./ui-forms";
+import { SpotRows } from "./where";
 import { Async, Button, Empty, Field, Ico, Note, Txt, go, t } from "./ui";
 
 type Person = AttendanceGrid["employees"][number];
@@ -112,12 +113,12 @@ export function DayPeople({ d, day, show, onShow, grid, edit, onDone }: { d: Day
         : (
           <View style={{ backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: 16, paddingHorizontal: 12 }}>
             {rows.map((e, i) => {
-              const m = d.of(e), c = LOOK[m] ?? PLAIN, sub = line(e);
+              const m = d.of(e), c = LOOK[m] ?? PLAIN, sub = line(e), spot = d.now(e)?.inSpot;
               return (
-                <View key={e.id} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 60, borderTopWidth: i ? 1 : 0, borderTopColor: t.line }}>
+                <View key={e.id} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 60, paddingVertical: spot ? 6 : 0, borderTopWidth: i ? 1 : 0, borderTopColor: t.line }}>
                   <Pressable accessibilityRole="button" accessibilityLabel={`${e.name}, ${MARK_NAME[m]}`} onPress={() => (edit ? setOpen(e.id) : go(`/staff/${e.id}`))} style={{ flex: 1, minHeight: 60, flexDirection: "row", alignItems: "center", gap: 10 }}>
                     <View style={{ width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: c.bg }}><Txt size={13} weight="700" tone={c.text}>{initials(e.name)}</Txt></View>
-                    <View style={{ flex: 1, gap: 1 }}><Txt size={15} weight="600" lines={1}>{e.name}</Txt>{sub ? <Txt size={12} tone={t.muted} lines={1}>{sub}</Txt> : null}</View>
+                    <View style={{ flex: 1, gap: 1 }}><Txt size={15} weight="600" lines={1}>{e.name}</Txt>{sub ? <Txt size={12} tone={t.muted} lines={1}>{sub}</Txt> : null}{spot ? <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}><Ico n="pin" size={13} color={spot.inside || !spot.place ? t.muted : t.pay.text} /><Txt size={12} tone={spot.inside || !spot.place ? t.muted : t.pay.text} lines={1} style={{ flex: 1 }}>{spotText(spot)}</Txt></View> : null}</View>
                     {m ? <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, height: 30, borderRadius: 15, backgroundColor: c.bg }}><Txt size={13} weight="700" tone={c.text}>{MARK_NAME[m]}</Txt>{edit ? <Ico n="chevron" size={14} color={c.text} /> : null}</View> : null}
                   </Pressable>
                   {!m && edit ? <>{quick(e, "P", "check")}{quick(e, "A", "close")}</> : null}
@@ -194,6 +195,7 @@ function MarkSheet({ who, day, d, onClose, onDone }: { who?: Person; day: string
               );
             })}
           </View>
+          {who && d.now(who)?.inAt ? <SpotRows {...d.now(who)!} /> : null}
           <View style={{ flexDirection: "row", gap: 10 }}>
             {who && d.own(who) && cur !== "L" ? <View style={{ flex: 1 }}><Button kind="ghost" label="Clear mark" onPress={() => { void d.set(who, ""); onClose(); }} /></View> : null}
             <View style={{ flex: 1 }}><Button kind="ghost" label="Open profile" onPress={() => { const id = who?.id; onClose(); if (id) go(`/staff/${id}`); }} /></View>

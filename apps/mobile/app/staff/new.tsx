@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
-import { accessForJob, employeeLogin, roleChoices, roleTitle, type EmployeeList, type EmployeeRow, type TeamRole, type WorkCenterRow } from "@dhagabook/shared";
+import { accessForJob, distanceText, employeeLogin, roleChoices, roleTitle, type EmployeeList, type EmployeeRow, type TeamRole, type WorkCenterRow, type WorkPlace } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";
 import { api } from "../../lib/client";
 import { friendlyError } from "../../lib/errors";
@@ -29,6 +29,7 @@ function Form({ id, row, start }: { id?: string; row?: EmployeeRow; start: Emplo
   const [busy, setBusy] = useState(false);
   const sections = useLoad(() => api.get<WorkCenterRow[]>("/work-centers").catch(() => [] as WorkCenterRow[]));
   const choices = (sections.data ?? []).filter((c) => !c.archived || c.id === start.workCenterId);
+  const places = useLoad(() => api.get<WorkPlace[]>("/work-places").catch(() => [] as WorkPlace[])).data ?? [];
   const [error, setError] = useState("");
   const set = (p: Partial<EmployeeForm>) => setF({ ...f, ...p });
   async function save() {
@@ -82,6 +83,8 @@ function Form({ id, row, start }: { id?: string; row?: EmployeeRow; start: Emplo
         <Select label="Weekly off (a paid day off every week)" value={f.weeklyOff} onChange={(weeklyOff) => set({ weeklyOff })} allowEmpty emptyLabel="None" placeholder="None" options={WEEKDAYS.map((d, i) => ({ value: String(i), label: d }))} />
         <Field label="Daily hours (shift length, for example 9)" value={f.shiftHours} onChangeText={(shiftHours) => set({ shiftHours })} keyboardType="decimal-pad" />
         <Field label="Fixed break (minutes, taken off automatically)" value={f.breakMin} onChangeText={(breakMin) => set({ breakMin })} keyboardType="number-pad" />
+        <Select label="Punch in from" value={f.punchFrom} onChange={(punchFrom) => set({ punchFrom })} allowEmpty emptyLabel="Same as their role" placeholder="Same as their role" options={[{ value: "any", label: "Anywhere" }, ...places.map((p) => ({ value: p.id, label: p.name, sub: `Within ${distanceText(p.radiusM)}` }))]} />
+        {places.length === 0 ? <Note>To make people punch in only at your shop, add it under Settings, Work locations.</Note> : null}
       </Card>
       {error ? <Note bad>{error}</Note> : null}
       <Button label={id ? "Save changes" : "Save employee"} onPress={() => void save()} busy={busy} />

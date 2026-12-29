@@ -9,13 +9,14 @@ import { BackupSection, BrandingSection, WhatsappSection } from "../lib/settings
 import { CompanySection } from "../lib/settings-company";
 import { MastersSection } from "../lib/settings-masters";
 import { ActivitySection, MenuPartsSection } from "../lib/settings-more";
+import { PlacesSection } from "../lib/settings-places";
 import { RolesSection } from "../lib/settings-roles";
 import { SET_GROUPS, settingsFor, type SectionId } from "../lib/settings-nav";
 import { NumberingSection } from "../lib/settings-numbering";
 import { UsersSection } from "../lib/settings-users";
 import { Card, Empty, Ico, Row, Screen, Txt, go, t } from "../lib/ui";
 
-const PAGES: Record<Exclude<SectionId, "activity" | "roles">, () => ReactElement> = {
+const PAGES: Record<Exclude<SectionId, "activity" | "roles" | "places">, () => ReactElement> = {
   company: () => <CompanySection />, branding: () => <BrandingSection />, numbering: () => <NumberingSection />, taxes: () => <MastersSection which="taxes" />, terms: () => <MastersSection which="terms" />,
   godowns: () => <MastersSection which="godowns" />, units: () => <MastersSection which="units" />, users: () => <UsersSection />,
   modules: () => <MenuPartsSection />, whatsapp: () => <WhatsappSection />, backup: () => <BackupSection />,
@@ -26,6 +27,7 @@ export default function Settings() {
   const { section } = useLocalSearchParams<{ section?: string }>(), cur = SET_GROUPS.flatMap((g) => [...g.items]).find((s) => s.id === section);
   if (cur?.id === "activity") return <ActivitySection title={cur.label} />;
   if (cur?.id === "roles") return <RolesSection title={cur.label} />;
+  if (cur?.id === "places") return <PlacesSection title={cur.label} />;
   return cur ? <Screen key={cur.id} title={cur.label} back="/settings">{PAGES[cur.id]()}</Screen> : <Home />;
 }
 

@@ -2,8 +2,9 @@
 import { toArchive } from "../../../lib/archive-words";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { accessForJob, roleChoices, roleTitle, type AccountBalance } from "@dhagabook/shared";
+import { accessForJob, roleChoices, roleTitle, type AccountBalance, type DayLog } from "@dhagabook/shared";
 import { Attachments } from "../../../components/attachments";
+import { Spot } from "../../../components/spot";
 import { PunchImg } from "../../../components/punch-photo";
 import { payments } from "../../../lib/api";
 import { Btn, Card, Empty, Input, Kpi, ListSkel, PageHead, Sel, Tbl } from "../../../components/ds";
@@ -46,12 +47,14 @@ function PinDialog({ id, onClose, onDone }: { id: string; onClose: () => void; o
   );
 }
 
-function Photos({ id, day, onClose }: { id: string; day: string; onClose: () => void }) {
+function Photos({ id, day, row, onClose }: { id: string; day: string; row?: DayLog; onClose: () => void }) {
   const s = useSession();
   const { data, error } = useLoad(() => hr.photos(s.team.id, id, day), [s.team.id, id, day]);
   return (
-    <Modal title={`Selfies, ${dmy(day)}`} onClose={onClose} footer={<Btn onClick={onClose}>Close</Btn>}>
+    <Modal title={`Selfies and location, ${dmy(day)}`} onClose={onClose} footer={<Btn onClick={onClose}>Close</Btn>}>
       <Err>{error}</Err>
+      {row?.inSpot && <p style={{ margin: "0 0 4px" }}>Punched in {row.inAt}: <Spot spot={row.inSpot} /></p>}
+      {row?.outSpot && <p style={{ margin: "0 0 4px" }}>Punched out {row.outAt}: <Spot spot={row.outSpot} /></p>}
       {data && data.length === 0 && <Empty>No punches this day.</Empty>}
       <div className="photo-grid">{(data ?? []).map((p, i) => <figure key={i}>{p.photoId ? <PunchImg tid={s.team.id} id={p.photoId} alt={`${KIND[p.kind]} at ${p.t}`} /> : <div className="nophoto">No photo</div>}<figcaption>{KIND[p.kind]} {p.t}</figcaption></figure>)}</div>
     </Modal>
@@ -141,14 +144,14 @@ export default function EmployeeDetail() {
             <Btn kind={view === "list" ? "primary" : "secondary"} onClick={() => setView("list")}>List</Btn>
           </div>
           {view === "calendar" ? <Card><AttendanceCalendar month={month} rows={d.rows} onDay={setPhotoDay} /></Card> : d.rows.length === 0 ? <Card><Empty>No attendance for this month yet.</Empty></Card> : (
-            <Tbl cards min={560} head={[{ label: "Date" }, { label: "Status" }, { label: "In" }, { label: "Out" }, { label: "Break", right: true }, { label: "Worked", right: true }, { label: "Selfies" }]}>
-              {d.rows.map((r) => <tr key={r.date}><td className="b">{dmy(r.date)}</td><td>{MARK[r.mark]}</td><td>{r.inAt ?? "–"}</td><td>{r.outAt ?? "–"}</td><td className="r">{r.inAt ? hrs(r.breakMin) : "–"}</td><td className="r">{r.inAt ? hrs(r.workedMin) : "–"}</td><td>{r.inAt ? <button type="button" className="xt-act" onClick={() => setPhotoDay(r.date)}>View</button> : null}</td></tr>)}
+            <Tbl cards min={560} head={[{ label: "Date" }, { label: "Status" }, { label: "In" }, { label: "Out" }, { label: "Break", right: true }, { label: "Worked", right: true }, { label: "Where" }, { label: "Selfies" }]}>
+              {d.rows.map((r) => <tr key={r.date}><td className="b">{dmy(r.date)}</td><td>{MARK[r.mark]}</td><td>{r.inAt ?? "–"}</td><td>{r.outAt ?? "–"}</td><td className="r">{r.inAt ? hrs(r.breakMin) : "–"}</td><td className="r">{r.inAt ? hrs(r.workedMin) : "–"}</td><td><Spot spot={r.inSpot} /></td><td>{r.inAt ? <button type="button" className="xt-act" onClick={() => setPhotoDay(r.date)}>View</button> : null}</td></tr>)}
             </Tbl>
           )}
         </>
       )}
       {pinOpen && <PinDialog id={id} onClose={() => setPinOpen(false)} onDone={() => { setPinOpen(false); void reload(); }} />}
-      {photoDay && <Photos id={id} day={photoDay} onClose={() => setPhotoDay(undefined)} />}
+      {photoDay && <Photos id={id} day={photoDay} row={d?.rows.find((r) => r.date === photoDay)} onClose={() => setPhotoDay(undefined)} />}
       {login && <LoginDialog id={id} current={d?.employee.loginEmail ?? null} access={prof?.access && prof.access !== "owner" ? prof.access : accessForJob(prof?.role ?? "", own) || "employee"} choices={choices} onClose={() => setLogin(false)} onDone={() => { setLogin(false); void reload(); void emps.reload(); }} />}
     </>
   );

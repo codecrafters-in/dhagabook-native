@@ -23,6 +23,12 @@
         {
           "cameraPermission": "Scan barcodes and QR labels"
         }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Your location is saved with your attendance when you punch in or out"
+        }
       ]
     ],
     "experiments": {

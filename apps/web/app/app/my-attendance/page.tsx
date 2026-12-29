@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { LEAVE_TYPES, type DayStatus, type LeaveRow } from "@dhagabook/shared";
+import { LEAVE_TYPES, placesText, type DayStatus, type LeaveRow } from "@dhagabook/shared";
 import { Btn, Card, Chip, Empty, Input, Kpi, PageHead, Sel, Tbl } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
+import { punchWhere } from "../../lib/where";
 import { useSession } from "../session";
 import { AttendanceCalendar } from "../_ext/calendar";
 import { Err, Modal, MonthPick, thisMonth, dmy, errMsg, hrs, useLoad } from "../_ext/ui";
@@ -18,9 +19,9 @@ export default function MyAttendance() {
   const [month, setMonth] = useState(thisMonth()), [view, setView] = useState<"list" | "calendar">("calendar");
   const { data: res, error, reload } = useLoad(() => hr.myDay(s.team.id, month), [s.team.id, month]);
   const d = res && "linked" in res ? undefined : res, unlinked = !!res && "linked" in res;
-  const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false), [now, setNow] = useState(() => new Date());
+  const [err, setErr] = useState<string>(), [note, setNote] = useState<string>(), [busy, setBusy] = useState(false), [now, setNow] = useState(() => new Date());
   useEffect(() => { const i = setInterval(() => { setNow(new Date()); void reload(); }, 60_000); return () => clearInterval(i); }, [reload]);
-  const go = async (kind: string) => { setBusy(true); setErr(undefined); try { await hr.punch(s.team.id, kind); await reload(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
+  const go = async (kind: string) => { setBusy(true); setErr(undefined); setNote(undefined); try { const w = await punchWhere(kind, !!d?.punchPlaces?.length); if (w.stop) { setErr(w.stop); return; } await hr.punch(s.team.id, kind, w.at); setNote(w.note); await reload(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
   const st = d?.status ?? "not_in";
   const live = d?.workedMin ?? 0;
   return (
@@ -47,6 +48,9 @@ export default function MyAttendance() {
                 {st === "leave" && <p className="sub" style={{ margin: 0 }}>You are on approved leave today.</p>}
               </div>
             </div>
+            {st === "not_in" && !!d.punchPlaces?.length && <p style={{ margin: "10px 0 0" }}>You can punch in within {placesText(d.punchPlaces)}.</p>}
+            {(st === "not_in" || st === "working") && <p className="sub" style={{ margin: "6px 0 0" }}>Your location is taken only when you punch in or out.</p>}
+            {note && <p className="sub" role="status" style={{ margin: "6px 0 0" }}>{note}</p>}
             {d.events.length > 0 && <ul className="punch-log" aria-label="Today">{d.events.map((e, i) => <li key={i}><b>{e.t}</b> {EV[e.kind]}</li>)}</ul>}
           </Card>
           <div className="kpis">

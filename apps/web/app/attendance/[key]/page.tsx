@@ -1,8 +1,9 @@
 "use client";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MyDay, PublicPunchPage, PunchFound } from "@dhagabook/shared";
+import { placesText, type MyDay, type PublicPunchPage, type PunchFound } from "@dhagabook/shared";
 import { api } from "../../lib/api";
+import { punchWhere } from "../../lib/where";
 import { Btn, Chip } from "../../components/ds";
 
 type Tone = "green" | "yellow" | "grey" | "blue";
@@ -54,8 +55,10 @@ export default function PunchPage() {
     if (!photo || !who) { setErr("The camera is not ready. Allow it and try again."); return; }
     setBusy(true); setErr(undefined);
     try {
-      const r = await api<MyDay>(base, { body: { employeeId: who.id, pin, kind, photo } });
-      setDone(`${r.employee.name}: ${kind === "in" ? "punched in" : kind === "out" ? "punched out" : kind === "break_start" ? "break started (break out)" : "break ended (break in)"} at ${r.events.at(-1)?.t ?? ""}.`);
+      const w = await punchWhere(kind, !!day?.punchPlaces?.length);
+      if (w.stop) { setErr(w.stop); return; }
+      const r = await api<MyDay>(base, { body: { employeeId: who.id, pin, kind, photo, at: w.at } });
+      setDone(`${r.employee.name}: ${kind === "in" ? "punched in" : kind === "out" ? "punched out" : kind === "break_start" ? "break started (break out)" : "break ended (break in)"} at ${r.events.at(-1)?.t ?? ""}.${w.note ? ` ${w.note}` : ""}`);
       reset();
     } catch (x) { setErr(msg(x)); } finally { setBusy(false); }
   };
@@ -101,6 +104,8 @@ export default function PunchPage() {
           </div>
           {day.status === "working" && day.fixedBreakMin > 0 && <p className="sub" style={{ margin: 0 }}>Your {day.fixedBreakMin} minute break is fixed and taken off automatically. Just punch out when you finish.</p>}
           {day.status === "working" && day.fixedBreakMin === 0 && day.breakTaken && <p className="sub" style={{ margin: 0 }}>Your break is done. Just punch out when you finish.</p>}
+          {day.status === "not_in" && !!day.punchPlaces?.length && <p style={{ margin: 0 }}>You can punch in within {placesText(day.punchPlaces)}.</p>}
+          {(day.status === "not_in" || day.status === "working") && <p className="sub" style={{ margin: 0 }}>Your location is taken only when you punch in or out. Allow it when your phone asks.</p>}
           <Btn kind="secondary" onClick={reset}>Not me</Btn>
         </div>
       )}

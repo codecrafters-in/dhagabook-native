@@ -1,5 +1,6 @@
 // SVG paths copied from the design (24x24, stroke 1.8, round caps). Name = what it draws.
 export const ICONS = {
+  pin: "M12 21s7-6.3 7-11.5a7 7 0 10-14 0C5 14.7 12 21 12 21zM12 12a2.5 2.5 0 100-5 2.5 2.5 0 000 5z",
   logo: "M4 8c4-4 12 4 16 0M4 13c4-4 12 4 16 0M4 18c4-4 12 4 16 0",
   home: "M3 11l9-8 9 8M5 10v10h14V10",
   receipt: "M6 3h12v18l-3-2-3 2-3-2-3 2V3zM9 8h6M9 12h6",

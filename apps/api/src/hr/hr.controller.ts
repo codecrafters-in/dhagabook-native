@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, StreamableFile } from "@nestjs/common";
 import { z } from "zod";
-import { AttendanceMarkSchema, LinkPunchSchema, PunchFindSchema, PunchLinkSchema, EmployeeCreateSchema, EmployeeLoginSchema, EmployeeUpdateSchema, LeaveSchema, MyLeaveSchema, MonthSchema, PayrollPaySchema, PinSchema, PayrollRunSchema, PayrollUndoSchema, PunchSchema, can } from "@dhagabook/shared";
+import { AttendanceMarkSchema, LinkPunchSchema, PunchFindSchema, PunchLinkSchema, EmployeeCreateSchema, EmployeeLoginSchema, EmployeeUpdateSchema, LeaveSchema, MyLeaveSchema, MonthSchema, PayrollPaySchema, PinSchema, PayrollRunSchema, PayrollUndoSchema, PunchSchema, WorkPlaceSchema, can } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { must } from "../common/rows";
@@ -51,7 +51,12 @@ export class HrController {
   @TenantResource() @Can("hr", "view") @Get("attendance/punch/:id/photo") async punchPhoto(@Param("id", uuid) id: string) { return new StreamableFile(await this.s.punchPhoto(id), { type: "image/jpeg" }); }
   /** Self-service for a member linked to an employee: no module right needed, only their own record is reachable. */
   @TenantResource() @Get("me/attendance") myDay(@Req() r: AuthedRequest, @Query("month") m?: string) { return this.s.myDay(r.auth.userId, monthOf(m)); }
-  @TenantResource() @Post("me/attendance/punch") @HttpCode(200) punch(@Req() r: AuthedRequest, @Body() b: unknown) { return this.s.punch(r.auth.userId, r.auth.teamId!, parse(PunchSchema, b).kind); }
+  @TenantResource() @Post("me/attendance/punch") @HttpCode(200) punch(@Req() r: AuthedRequest, @Body() b: unknown) { const x = parse(PunchSchema, b); return this.s.punch(r.auth.userId, r.auth.teamId!, x.kind, x.at); }
+
+  @TenantResource() @Can("hr", "view") @Get("work-places") places() { return this.s.places(); }
+  @TenantResource() @Can("hr", "edit") @Post("work-places") addPlace(@Req() r: AuthedRequest, @Body() b: unknown) { return this.s.savePlace(r.auth.teamId!, parse(WorkPlaceSchema, b)); }
+  @TenantResource() @Can("hr", "edit") @Put("work-places/:placeId") async setPlace(@Req() r: AuthedRequest, @Param("placeId", uuid) id: string, @Body() b: unknown) { await must(this.db, "work_places", id); return this.s.savePlace(r.auth.teamId!, parse(WorkPlaceSchema, b), id); }
+  @TenantResource() @Can("hr", "edit") @Delete("work-places/:placeId") @HttpCode(204) async delPlace(@Param("placeId", uuid) id: string) { await must(this.db, "work_places", id); await this.s.deletePlace(id); }
 
   @TenantResource() @Get("me/leave-requests") myLeaves(@Req() r: AuthedRequest) { return this.s.myLeaves(r.auth.userId); }
   @TenantResource() @Post("me/leave-requests") async applyLeave(@Req() r: AuthedRequest, @Body() b: unknown) { return { id: await this.s.applyLeave(r.auth.teamId!, r.auth.userId, parse(MyLeaveSchema, b)) }; }
@@ -100,7 +105,7 @@ export class PublicPunchController {
       const teamId = (await this.db.one<{ t: string }>("SELECT app_tid()::text AS t"))!.t;
       if (!x.kind) return { day: await this.s.dayFor(who) };
       if (!x.photo) throw new BadRequestException("Take a selfie first");
-      return { day: await this.s.punchAs(who, teamId, x.kind, "link", Buffer.from(x.photo.split(",")[1]!, "base64"), { ip: r.ip, device: String(r.headers["user-agent"] ?? "") }) };
+      return { day: await this.s.punchAs(who, teamId, x.kind, "link", Buffer.from(x.photo.split(",")[1]!, "base64"), { ip: r.ip, device: String(r.headers["user-agent"] ?? ""), at: x.at }) };
     });
     if ("error" in out) throw new BadRequestException(out.error);
     return out.day;

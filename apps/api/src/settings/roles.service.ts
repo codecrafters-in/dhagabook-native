@@ -48,5 +48,6 @@ export class RolesService {
     if (n.people) throw new ConflictException(`${n.people} ${n.people === 1 ? "person has" : "people have"} this role. Give them another role first.`);
     if (n.invites) throw new ConflictException("Someone is invited with this role. Cancel that invite first.");
     if (!(await this.db.one("DELETE FROM team_roles WHERE id = $1 AND team_id = app_tid() RETURNING id", [id]))) throw new NotFoundException("Role not found");
+    await this.db.q("UPDATE work_places SET roles = array_remove(roles, $1::text) WHERE $1::text = ANY (roles)", [id]);
   }
 }

@@ -12,6 +12,7 @@ import { todayIso } from "../lib/format";
 import { Select, SheetFrame } from "../lib/ui-forms";
 import { hrs } from "../lib/staff-logic";
 import { Kpis, MonthStepper } from "../lib/staff-ui";
+import { PunchNotes, usePunch } from "../lib/where";
 import { Async, Badge, Button, Card, IconButton, Note, Row, Screen, Txt, t } from "../lib/ui";
 
 const TODAY = todayIso();
@@ -59,16 +60,10 @@ export default function Attendance() {
 
 /** My own punch card (employees with a login; the owner has none and sees nothing). */
 function PunchCard({ load }: { load: ReturnType<typeof useLoad<MyDay | NoEmployee>> }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
   const [, tick] = useState(0);
   useEffect(() => { const i = setInterval(() => { tick((x) => x + 1); load.reload(); }, 60_000); return () => clearInterval(i); }, [load.reload]);
-  const d = load.data && !("linked" in load.data) ? load.data : null;
+  const d = load.data && !("linked" in load.data) ? load.data : null, p = usePunch(d, load.reload), { punch, busy } = p;
   if (!d) return null;
-  async function punch(kind: string) {
-    setBusy(true); setErr("");
-    try { await api.post("/me/attendance/punch", { kind }); load.reload(); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); }
-  }
   const [label, tone] = LABEL[d.status] ?? ["", "muted"];
   return (
     <Card title="My attendance">
@@ -79,8 +74,8 @@ function PunchCard({ load }: { load: ReturnType<typeof useLoad<MyDay | NoEmploye
       {d.status === "on_break" ? <Button label="Break in" onPress={() => void punch("break_end")} busy={busy} /> : null}
       {d.status === "out" ? <Note>You are done for today. See you tomorrow.</Note> : null}
       {d.status === "leave" ? <Note>You are on approved leave today.</Note> : null}
+      <PunchNotes d={d} p={p} />
       <Kpis items={[{ label: "Days present", value: String(d.month.daysPresent), note: "This month", tone: "good" }, { label: "Hours worked", value: hrs(d.month.workedMin), note: "This month" }]} />
-      {err ? <Note bad>{err}</Note> : null}
     </Card>
   );
 }

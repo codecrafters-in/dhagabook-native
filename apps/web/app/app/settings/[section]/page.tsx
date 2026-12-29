@@ -16,11 +16,12 @@ import { Taxes } from "../taxes";
 import { Terms } from "../terms";
 import { Units } from "../units";
 import { Users } from "../users";
+import { WorkPlaces } from "../work-places";
 import { WhatsApp } from "../whatsapp";
 
 const PAGES: Record<string, ComponentType> = {
   company: Company, books: Books, branding: Branding, numbering: Numbering, godowns: Godowns, units: Units, taxes: Taxes, terms: Terms,
-  users: Users, modules: Modules, roles: Roles, whatsapp: WhatsApp, import: ImportBackup, activity: Activity,
+  users: Users, modules: Modules, roles: Roles, whatsapp: WhatsApp, import: ImportBackup, activity: Activity, "work-places": WorkPlaces,
 };
 
 export default function Section() {
