@@ -14,5 +14,5 @@ export default function EditExpense() {
     if (!row) throw new Error("That expense was not found. It may have been deleted.");
     return row;
   }, [id]);
-  return <Screen title="Edit expense" back="/payments"><Async load={load}>{(row) => <ExpenseForm row={row} />}</Async></Screen>;
+  return load.data ? <ExpenseForm row={load.data} /> : <Screen title="Edit expense" back="/payments"><Async load={load}>{() => null}</Async></Screen>;
 }
