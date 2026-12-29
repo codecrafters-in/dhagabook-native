@@ -1,30 +1,37 @@
 import { useState } from "react";
 import type { HsnSummary } from "@dhagabook/shared";
 import { api } from "../../lib/client";
-import { rupees, todayIso } from "../../lib/format";
-import { useLoad } from "../../lib/hooks";
-import { CsvButton, Stats } from "../../lib/report-ui";
+import { friendlyError } from "../../lib/errors";
+import { inr, rupees, todayIso } from "../../lib/format";
+import { useLoad, useSlice } from "../../lib/hooks";
+import { ListScreen, Stats } from "../../lib/list";
+import { saveCsv } from "../../lib/save-file";
 import { MonthStepper } from "../../lib/staff-ui";
-import { Async, Empty, Note, Row, Screen } from "../../lib/ui";
+import { Note, Row } from "../../lib/ui";
 
 /** Goods sold in a month by HSN code. */
 export default function Hsn() {
-  const [month, setMonth] = useState(todayIso().slice(0, 7));
-  const load = useLoad(() => api.get<HsnSummary>("/reports/hsn-summary", { month }), [month]);
+  const [month, setMonth] = useState(todayIso().slice(0, 7)), [q, setQ] = useState(""), [only, setOnly] = useState<"all" | "missing">("all"), [err, setErr] = useState("");
+  const load = useLoad(() => api.get<HsnSummary>("/reports/hsn-summary", { month }), [month]), h = load.data, x = h?.totals;
+  const missing = (h?.rows ?? []).filter((r) => !r.hsn).length, at = missing ? only : "all", w = q.trim().toLowerCase();
+  const { rows, pages } = useSlice((h?.rows ?? []).filter((r) => (at === "all" || !r.hsn) && (!w || `${r.hsn} ${r.description}`.toLowerCase().includes(w))), [month, at, w]);
+  const send = async () => {
+    if (!h || !x) return;
+    setErr("");
+    try { await saveCsv(`HSN-${month}.csv`, [["HSN", "Description", "UQC", "Quantity", "Rate %", "Taxable value", "IGST", "CGST", "SGST"], ...h.rows.map((r) => [r.hsn, r.description, r.uqc, r.qty, r.rate, r.taxable, r.igst, r.cgst, r.sgst]), ["Total", "", "", "", "", x.taxable, x.igst, x.cgst, x.sgst]]); } catch (e) { setErr(friendlyError(e)); }
+  };
   return (
-    <Screen title="HSN summary" back="/reports" refresh={load}>
-      <MonthStepper month={month} onChange={setMonth} max={todayIso().slice(0, 7)} />
-      <Async load={load}>{(h) => {
-        const x = h.totals, missing = h.rows.filter((r) => !r.hsn).length;
-        return h.rows.length === 0 ? <Empty title="No items sold in this month" /> : (
-          <>
-            <Stats items={[{ label: "Taxable value", value: rupees(x.taxable), note: `${h.rows.length} HSN lines`, tone: "good", wide: true }, { label: "Tax", value: rupees(x.igst + x.cgst + x.sgst) }, { label: "Without HSN", value: missing, note: missing ? "add before filing" : "all set", tone: missing ? "warn" : "plain" }]} />
-            {missing ? <Note bad>Open the product and write its HSN code. It then shows here by itself.</Note> : null}
-            {h.rows.map((r, i) => <Row key={r.hsn + r.rate + r.uqc} first={i === 0} title={r.hsn || "HSN missing"} sub={`${r.description}\n${r.qty} ${r.uqc} · ${r.rate}%`} right={rupees(r.taxable)} rightSub={`Tax ${rupees(r.igst + r.cgst + r.sgst)}`} />)}
-            <CsvButton name={`HSN-${month}.csv`} rows={() => [["HSN", "Description", "UQC", "Quantity", "Rate %", "Taxable value", "IGST", "CGST", "SGST"], ...h.rows.map((r) => [r.hsn, r.description, r.uqc, r.qty, r.rate, r.taxable, r.igst, r.cgst, r.sgst]), ["Total", "", "", "", "", x.taxable, x.igst, x.cgst, x.sgst]]} />
-          </>
-        );
-      }}</Async>
-    </Screen>
+    <ListScreen title="HSN summary" back="/reports" load={load} pages={pages} noun={["HSN line", "HSN lines"]} tabs={<MonthStepper month={month} onChange={setMonth} max={todayIso().slice(0, 7)} />}
+      add={h?.rows.length ? { label: "Send as Excel file (CSV)", short: { text: "Send", icon: "share" }, onPress: () => void send() } : undefined}
+      search={{ value: q, onChange: setQ, placeholder: "Search HSN or goods" }}
+      chips={missing ? { value: at, onChange: setOnly, items: [{ value: "all", label: "All" }, { value: "missing", label: `HSN missing (${missing})` }] } : undefined}
+      summary={<>
+        {err ? <Note bad>{err}</Note> : null}
+        {x && h.rows.length ? <Stats items={[{ label: "Taxable value", value: rupees(x.taxable) }, { label: "Tax", value: rupees(x.igst + x.cgst + x.sgst) }]} /> : null}
+        {missing ? <Note bad>Open the product and write its HSN code. It then shows here by itself.</Note> : null}
+      </>}
+      empty={{ narrowed: !!w || at !== "all", title: "No items sold in this month", hint: "Choose another month above." }}>
+      {rows.map((r) => <Row key={r.hsn + r.rate + r.uqc} short title={r.hsn ? `HSN ${r.hsn}` : "HSN missing"} sub={[r.description, `${inr(r.qty)} ${r.uqc}`, `${r.rate}%`].filter(Boolean).reverse().join(" · ")} right={rupees(r.taxable)} rightSub={`Tax ${rupees(r.igst + r.cgst + r.sgst)}`} />)}
+    </ListScreen>
   );
 }

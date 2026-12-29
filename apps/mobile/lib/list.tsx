@@ -108,9 +108,9 @@ export const countOf = (n: number, noun: Noun) => `${n} ${noun[n === 1 ? 0 : 1]}
  * Every list looks and works like this: views, search with filters, chips, then how many and the sort order. Those stay in place;
  * only the rows scroll, with the page numbers after the last row.
  */
-export function ListScreen<C extends string, S extends string>({ title, tab, add, load, pages, noun, tabs, search, chips, sort, tags = [], summary, more, select, actions, archive, empty, children, sheets }: {
-  title: string; tab?: Tab; add?: { label: string; href: string; /** Other words than Add on the button. */ short?: { text: string; icon: IconName } }; load: Loaded<unknown>; pages: Pages; noun: Noun;
-  tabs?: ReactNode; search: { value: string; onChange: (v: string) => void; placeholder: string; onFilters?: () => void; active?: number };
+export function ListScreen<C extends string, S extends string>({ title, tab, back, add, load, pages, noun, tabs, search, chips, sort, tags = [], summary, more, select, actions, archive, empty, children, sheets }: {
+  title: string; tab?: Tab; back?: string; add?: { label: string; href?: string; /** Instead of `href`, when it opens a sheet on this page. */ onPress?: () => void; /** Other words than Add on the button. */ short?: { text: string; icon: IconName } }; load: Loaded<unknown>; pages: Pages; noun: Noun;
+  tabs?: ReactNode; search?: { value: string; onChange: (v: string) => void; placeholder: string; onFilters?: () => void; active?: number };
   chips?: { value: C; onChange: (v: C) => void; items: { value: C; label: string }[] };
   sort?: { value: S; onChange: (v: S) => void; items: readonly (readonly [S, string])[] };
   /** Filters in force; a tap takes one away. */ tags?: { label: string; clear: () => void }[];
@@ -130,10 +130,10 @@ export function ListScreen<C extends string, S extends string>({ title, tab, add
   useEffect(() => { if (!load.loading) setPulled(false); }, [load.loading]);
   useEffect(() => { body.current?.scrollTo({ y: 0, animated: false }); }, [pages.page, pages.key]);
   return (
-    <Screen tab={tab} title={title} scroll={false} right={more ? <View style={{ flexDirection: "row", alignItems: "center" }}><IconButton glyph="more" label="More" onPress={more} />{add ? <AddButton {...add} /> : null}</View> : add ? <AddButton {...add} /> : undefined} select={select} bottom={picking && actions ? <ActionBar>{actions}</ActionBar> : undefined}>
+    <Screen tab={tab} title={title} back={back} scroll={false} right={more ? <View style={{ flexDirection: "row", alignItems: "center" }}><IconButton glyph="more" label="More" onPress={more} />{add ? <AddButton {...add} /> : null}</View> : add ? <AddButton {...add} /> : undefined} select={select} bottom={picking && actions ? <ActionBar>{actions}</ActionBar> : undefined}>
       <View style={{ gap: 12, opacity: picking ? 0.35 : 1, pointerEvents: picking ? "none" : "auto" }}>
         {tabs}
-        <SearchBar {...search} onFilters={away ? undefined : search.onFilters} />
+        {search ? <SearchBar {...search} onFilters={away ? undefined : search.onFilters} /> : null}
         {row ? <View style={{ marginHorizontal: -16 }}><Chips inset={16} {...row} /></View> : null}
         {away ? null : <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: sort ? 32 : 20 }}>
           <Txt size={13} weight="600" tone={t.muted} lines={1} style={{ flex: 1 }}>{load.data ? countOf(pages.found, noun) : " "}</Txt>
@@ -149,8 +149,8 @@ export function ListScreen<C extends string, S extends string>({ title, tab, add
         <ScrollView ref={body} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 10 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={pulled && load.loading} onRefresh={() => { setPulled(true); load.reload(); }} tintColor={t.primary} />}>
           {picking || away ? null : summary}
-          {away ? <ArchiveRows kinds={archive} q={search.value} onChange={load.reload} /> : <Async load={load}>{() => pages.found === 0
-            ? <Empty title={empty.narrowed ? `No ${noun[1]} found` : empty.title} hint={empty.narrowed ? "Try another search or filter." : empty.hint} action={empty.narrowed ? undefined : add} />
+          {away ? <ArchiveRows kinds={archive} q={search?.value ?? ""} onChange={load.reload} /> : <Async load={load}>{() => pages.found === 0
+            ? <Empty title={empty.narrowed ? `No ${noun[1]} found` : empty.title} hint={empty.narrowed ? "Try another search or filter." : empty.hint} action={empty.narrowed || !add?.href ? undefined : { label: add.label, href: add.href }} />
             : <>{children}{picking ? null : <Pager pages={pages} />}</>}</Async>}
         </ScrollView>
       </View>

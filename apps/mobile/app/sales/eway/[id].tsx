@@ -10,9 +10,9 @@ import { shortDate, todayIso } from "../../../lib/format";
 import { plusDays } from "../../../lib/sales-calc";
 import { EwayForm, EwayIssueRow } from "../../../lib/eway-form";
 import { useLookups } from "../../../lib/sales-data";
-import { ConfirmSheet } from "../../../lib/sheets";
+import { ActionSheet, ConfirmSheet } from "../../../lib/sheets";
 import { DateInput, Pick, Sheet } from "../../../lib/ui-sales";
-import { Async, Badge, Button, Card, Field, Note, Screen, Txt, go, t } from "../../../lib/ui";
+import { ActionBar, Async, Badge, Button, Card, Field, IconButton, Note, Screen, Txt, go, t } from "../../../lib/ui";
 
 const REASONS = (o: Record<number, string>) => Object.entries(o).map(([v, l]) => ({ value: v, label: l }));
 type Dlg = "gen" | "cancel" | "reset" | "delete" | "partb" | "extend" | null;
@@ -21,14 +21,21 @@ type Dlg = "gen" | "cancel" | "reset" | "delete" | "partb" | "extend" | null;
 export default function EwayBill() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const load = useLoad(() => api.get<EWayBillDetail>(`/e-way-bills/${id}`), [id]);
-  const lk = useLookups();
+  const lk = useLookups(), now = load.data, [menu, setMenu] = useState(false);
   const [dlg, setDlg] = useState<Dlg>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const run = async (f: () => Promise<unknown>, msg: string) => { setError(""); setNote(""); try { await f(); load.reload(); setNote(msg); } catch (x) { setError(friendlyError(x)); throw x; } };
 
   return (
-    <Screen title="e-Way bill" back="/invoices" refresh={load}>
+    <Screen title="e-Way bill" back="/gst/eway" refresh={load} right={now ? <IconButton glyph="more" label="More" onPress={() => setMenu(true)} /> : undefined}
+      bottom={!now || now.status === "cancelled" ? undefined : <ActionBar>{now.status === "draft" ? <Button label="Mark as generated" onPress={() => setDlg("gen")} disabled={now.issues.length > 0} /> : [<Button key="b" kind="ghost" label="Update vehicle" onPress={() => setDlg("partb")} />, <Button key="e" label="Extend validity" onPress={() => setDlg("extend")} />]}</ActionBar>}>
+      <ActionSheet visible={menu} title={now ? `Invoice ${now.invoice}` : undefined} onClose={() => setMenu(false)} actions={now ? [
+        { label: "Open the bill", onPress: () => go(`/invoice/${now.docId}`) },
+        ...(now.status === "cancelled" ? [{ label: "Reset to pending", onPress: () => setDlg("reset") }] : []),
+        ...(now.status === "active" || now.status === "done" ? [{ label: "Cancel e-way bill", danger: true, onPress: () => setDlg("cancel") }] : []),
+        ...(now.status === "draft" ? [{ label: "Delete", danger: true, onPress: () => setDlg("delete") }] : []),
+      ] : []} />
       <Async load={load}>{(d) => {
         const edit = d.status === "draft";
         return (
@@ -47,18 +54,6 @@ export default function EwayBill() {
             {edit && d.issues.length > 0 ? <Card title="Fix these first">{d.issues.map((i) => <EwayIssueRow key={i.t} issue={i} onSaved={() => { setNote("Pincode saved."); load.reload(); }} />)}</Card> : null}
             <EwayForm key={JSON.stringify([d.docType, d.subType, d.shipFromSet, d.shipToSet, d.shipFrom, d.shipTo, d.transporterId, d.transporterGstin, d.mode, d.vehicleType, d.vehicleNo, d.distanceKm, d.transDocNo, d.transDocDate, d.status])} d={d} edit={edit} transporters={lk.data?.transporters ?? []} onSave={(b) => run(() => api.patch(`/e-way-bills/${id}`, b), "Saved.")} onSaved={(m) => { setNote(m); load.reload(); }} />
             {d.history.length > 0 ? <Card title="History">{d.history.map((h) => <Txt key={h.id} size={13}>{`${h.kind === "part_b" ? "Vehicle" : "Extended"} ${h.vehicleNo || h.fromPlace}${h.validTill ? ` till ${shortDate(h.validTill)}` : ""}`}</Txt>)}</Card> : null}
-            {edit ? <Button label="Mark as generated" onPress={() => setDlg("gen")} disabled={d.issues.length > 0} /> : null}
-            {d.status === "active" || d.status === "done" ? (
-              <>
-                <Button kind="ghost" label="Update vehicle (Part B)" onPress={() => setDlg("partb")} />
-                <Button kind="ghost" label="Extend validity" onPress={() => setDlg("extend")} />
-                <Button kind="danger" label="Cancel e-way bill" onPress={() => setDlg("cancel")} />
-              </>
-            ) : null}
-            {d.status === "cancelled" ? <Button kind="ghost" label="Reset to pending" onPress={() => setDlg("reset")} /> : null}
-            {edit ? <Button kind="danger" label="Delete" onPress={() => setDlg("delete")} /> : null}
-            <Button kind="ghost" label="Open the bill" onPress={() => go(`/invoice/${d.docId}`)} />
-
             <GenSheet open={dlg === "gen"} d={d} onClose={() => setDlg(null)} onDone={(b) => run(() => api.post(`/e-way-bills/${id}/number`, b), "Marked as generated.")} />
             <PartBSheet open={dlg === "partb"} d={d} onClose={() => setDlg(null)} onDone={(b) => run(() => api.post(`/e-way-bills/${id}/part-b`, b), "Vehicle updated.")} />
             <ExtendSheet open={dlg === "extend"} d={d} onClose={() => setDlg(null)} onDone={(b) => run(() => api.post(`/e-way-bills/${id}/extend`, b), "Validity extended.")} />
@@ -118,7 +113,7 @@ function PartBSheet({ open, d, onClose, onDone }: { open: boolean; d: EWayBillDe
 }
 
 function ExtendSheet({ open, d, onClose, onDone }: { open: boolean; d: EWayBillDetail; onClose: () => void; onDone: (b: object) => Promise<void> }) {
-  const [till, setTill] = useState(d.validTill ? plusDays(d.validTill, 1) : plusDays(todayIso(), 1));
+  const [till, setTill] = useState(d.validTill ? plusDays(d.validTill.slice(0, 10), 1) /* it comes with a time */ : plusDays(todayIso(), 1));
   const [km, setKm] = useState("");
   const [at, setAt] = useState(d.fromPlace);
   const [reason, setReason] = useState("5");
