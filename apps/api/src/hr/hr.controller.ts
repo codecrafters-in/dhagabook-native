@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, StreamableFile } from "@nestjs/common";
 import { z } from "zod";
-import { AttendanceMarkSchema, LinkPunchSchema, PunchFindSchema, PunchLinkSchema, EmployeeCreateSchema, EmployeeLoginSchema, EmployeeUpdateSchema, LeaveSchema, MyLeaveSchema, MonthSchema, PayrollPaySchema, PinSchema, PayrollRunSchema, PayrollUndoSchema, PunchSchema, WorkPlaceSchema, can } from "@dhagabook/shared";
+import { AttendanceMarkSchema, MapLinkSchema, LinkPunchSchema, PunchFindSchema, PunchLinkSchema, EmployeeCreateSchema, EmployeeLoginSchema, EmployeeUpdateSchema, LeaveSchema, MyLeaveSchema, MonthSchema, PayrollPaySchema, PinSchema, PayrollRunSchema, PayrollUndoSchema, PunchSchema, WorkPlaceSchema, can } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { must } from "../common/rows";
@@ -8,6 +8,7 @@ import { TenantResource } from "../common/tenant-resource";
 import { parse } from "../common/zod";
 import { Db } from "../db/db.service";
 import { HrService } from "./hr.service";
+import { openMapLink } from "./map-link";
 import { istToday } from "../today";
 import type { Ctx } from "../sales/sales.service";
 
@@ -54,6 +55,7 @@ export class HrController {
   @TenantResource() @Post("me/attendance/punch") @HttpCode(200) punch(@Req() r: AuthedRequest, @Body() b: unknown) { const x = parse(PunchSchema, b); return this.s.punch(r.auth.userId, r.auth.teamId!, x.kind, x.at); }
 
   @TenantResource() @Can("hr", "view") @Get("work-places") places() { return this.s.places(); }
+  @TenantResource() @Can("hr", "edit") @Post("work-places/find") @HttpCode(200) findPlace(@Body() b: unknown) { return openMapLink(parse(MapLinkSchema, b).link); }
   @TenantResource() @Can("hr", "edit") @Post("work-places") addPlace(@Req() r: AuthedRequest, @Body() b: unknown) { return this.s.savePlace(r.auth.teamId!, parse(WorkPlaceSchema, b)); }
   @TenantResource() @Can("hr", "edit") @Put("work-places/:placeId") async setPlace(@Req() r: AuthedRequest, @Param("placeId", uuid) id: string, @Body() b: unknown) { await must(this.db, "work_places", id); return this.s.savePlace(r.auth.teamId!, parse(WorkPlaceSchema, b), id); }
   @TenantResource() @Can("hr", "edit") @Delete("work-places/:placeId") @HttpCode(204) async delPlace(@Param("placeId", uuid) id: string) { await must(this.db, "work_places", id); await this.s.deletePlace(id); }

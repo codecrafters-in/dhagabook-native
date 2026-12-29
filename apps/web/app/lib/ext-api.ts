@@ -1,4 +1,4 @@
-import type { ShopFloor, StepPeople, FloorLinkInfo, ShopPerson, WorkCenterRow, PunchLinkInfo, PunchAt, PunchPhoto, WorkPlace, WorkPlaceInput, AttendanceGrid, EmployeeLog, MyDay, NoEmployee, TodayRow, BomRow, OrderStock, PlanDetail, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, Itc04Row, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow, PlanSuggestion } from "@dhagabook/shared";
+import type { FoundPlace, ShopFloor, StepPeople, FloorLinkInfo, ShopPerson, WorkCenterRow, PunchLinkInfo, PunchAt, PunchPhoto, WorkPlace, WorkPlaceInput, AttendanceGrid, EmployeeLog, MyDay, NoEmployee, TodayRow, BomRow, OrderStock, PlanDetail, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, Itc04Row, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow, PlanSuggestion } from "@dhagabook/shared";
 import { api } from "./api";
 
 /** Client for the GST, production, HR and CRM modules. Every call is for the active team. */
@@ -91,6 +91,7 @@ export const hr = {
   punch: (tid: string, kind: string, at?: PunchAt) => send<MyDay>(tid, "/me/attendance/punch", { kind, at }),
   places: (tid: string) => get<WorkPlace[]>(tid, "/work-places"),
   savePlace: (tid: string, id: string | undefined, b: WorkPlaceInput) => (id ? send(tid, `/work-places/${id}`, b, "PUT") : send(tid, "/work-places", b)),
+  findPlace: (tid: string, link: string) => send<FoundPlace>(tid, "/work-places/find", { link }),
   deletePlace: (tid: string, id: string) => api(t(tid, `/work-places/${id}`), { auth: true, method: "DELETE" }),
   attendance: (tid: string, month: string) => get<AttendanceGrid>(tid, `/attendance?month=${month}`),
   mark: (tid: string, b: { employeeId: string; date: string; mark: string | null }) => send(tid, "/attendance", b, "PUT"),

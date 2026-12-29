@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { distanceText, metersBetween, nearestPlace, parsePoint, punchInProblem, spotText } from "./work-places";
+import { distanceText, findMapLink, mapLinkName, metersBetween, nearestPlace, parsePoint, punchInProblem, spotText } from "./work-places";
 
 const shop = { name: "Shop", lat: 21.17, lng: 72.83, radiusM: 500 }, godown = { name: "Godown", lat: 21.2, lng: 72.83, radiusM: 1000 };
 const north = (m: number) => ({ lat: shop.lat + m / 111_195, lng: shop.lng, accuracyM: 20, mocked: false });
@@ -35,7 +35,14 @@ describe("work places", () => {
   });
   it("reads a pasted point or Google Maps link", () => {
     const p = { lat: 21.17, lng: 72.83 };
-    for (const x of ["21.17, 72.83", "(21.17,72.83)", "https://www.google.com/maps?q=21.17,72.83", "https://www.google.com/maps/@21.17,72.83,17z", "https://www.google.com/maps/place/X/@1.5,2.5,17z/data=!3m1!3d21.17!4d72.83", "https://www.google.com/maps/search/?api=1&query=21.17%2C72.83"]) expect(parsePoint(x)).toEqual(p);
+    for (const x of ["21.17, 72.83", "(21.17,72.83)", "https://www.google.com/maps?q=21.17,72.83", "https://www.google.com/maps/@21.17,72.83,17z", "https://www.google.com/maps/place/X/@1.5,2.5,17z/data=!3m1!3d21.17!4d72.83", "https://www.google.com/maps/search/?api=1&query=21.17%2C72.83", "https://www.google.com/maps/search/21.17,+72.83?entry=tts"]) expect(parsePoint(x)).toEqual(p);
     for (const x of ["", "Surat", "https://maps.app.goo.gl/AbC123", "121.17, 72.83"]) expect(parsePoint(x)).toBeNull();
+  });
+  it("finds the link and the name in what Google Maps shares", () => {
+    expect(findMapLink("Asha Textiles\nhttps://maps.app.goo.gl/AbC?g_st=ac")).toBe("https://maps.app.goo.gl/AbC?g_st=ac");
+    expect(findMapLink("Ring Road, Surat")).toBeNull();
+    expect(mapLinkName("https://www.google.com/maps/place/Asha+Textiles,+Surat/data=!4m2")).toBe("Asha Textiles, Surat");
+    expect(mapLinkName("https://maps.google.com/?q=Asha+Textiles&ftid=0x1:0x2")).toBe("Asha Textiles");
+    expect(mapLinkName("https://www.google.com/maps?q=21.17,72.83")).toBe("");
   });
 });
