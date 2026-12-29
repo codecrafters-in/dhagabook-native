@@ -1,7 +1,8 @@
 {
   "expo": {
     "name": "Dhagabook",
-    "slug": "dhagabook",
+    "slug": "dhagabook-native",
+    "owner": "jaiminshah",
     "scheme": "dhagabook",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -52,6 +53,11 @@
         "foregroundImage": "./assets/android-icon.png",
         "monochromeImage": "./assets/android-icon-mono.png",
         "backgroundColor": "#16302A"
+      }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "d6530547-b91c-49c2-8cac-a2993b11c5a1"
       }
     }
   }
