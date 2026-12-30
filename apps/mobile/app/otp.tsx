@@ -21,7 +21,7 @@ export default function Otp() {
 
   async function verify() {
     setBusy(true); setError("");
-    try { await api.verifyOtp(email, code); router.replace("/home"); } catch (x) { setError(otpError(x)); } finally { setBusy(false); }
+    try { const me = await api.verifyOtp(email, code); router.replace(me.teamId ? "/home" : "/setup"); } catch (x) { setError(otpError(x)); } finally { setBusy(false); }
   }
   async function resend() {
     try { await api.requestOtp(email); setLeft(30); } catch (x) { setError(loginError(x)); }
@@ -29,7 +29,7 @@ export default function Otp() {
 
   return (
     <Screen title="Enter OTP" back="/login">
-      <Txt tone={t.muted}>We sent a 6 digit code to {email}</Txt>
+      <Txt tone={t.muted}>If {email} has an account, we have sent it a 6 digit code.</Txt>
       <Pressable onPress={() => input.current?.focus()} style={{ flexDirection: "row", gap: 8, justifyContent: "center" }}>
         {Array.from({ length: 6 }, (_, i) => (
           <View key={i} style={{ width: 46, height: 56, borderRadius: 12, borderWidth: 1, borderColor: i === code.length ? t.primary : t.line, backgroundColor: t.surface, alignItems: "center", justifyContent: "center" }}>
@@ -41,6 +41,10 @@ export default function Otp() {
       {error ? <Note bad>{error}</Note> : null}
       <Button label="Verify and open" onPress={verify} busy={busy} disabled={code.length !== 6} />
       {left > 0 ? <Note>Resend code in 0:{String(left).padStart(2, "0")}</Note> : <Pressable onPress={resend}><Txt weight="600" tone={t.primary}>Resend code</Txt></Pressable>}
+      <View style={{ gap: 10, borderTopWidth: 1, borderTopColor: t.line, paddingTop: 16 }}>
+        <Note>No code? Look in your spam folder. If you are new, create an account first.</Note>
+        <Button kind="ghost" label="Create account" onPress={() => router.replace({ pathname: "/signup", params: { email } })} />
+      </View>
     </Screen>
   );
 }

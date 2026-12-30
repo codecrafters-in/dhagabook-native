@@ -75,6 +75,26 @@ describe("api client", () => {
     expect((f.calls.at(-1)!.init.headers as Record<string, string>)["Idempotency-Key"]).toBe("key-12345678");
   });
 
+  it("opens a new account with no business, then makes the business once", async () => {
+    let made = false;
+    const f = fake((url, init) => {
+      if (url.endsWith("/auth/signup")) return { body: pair("1") };
+      if (url.endsWith("/auth/me")) return { body: { userId: "u", email: "e", emailVerified: false, teamId: made ? "T1" : null } };
+      if (url.endsWith("/teams") && init.method === "POST") { made = true; return { body: { ...pair("2"), team: { id: "T1" } } }; }
+      return { body: [] };
+    });
+    const store = memoryStore(), api = createApi({ baseUrl: "http://x", fetchImpl: f.fetchImpl, store });
+    expect((await api.signUp("Asha", "e", "ten-letters")).teamId).toBeNull();
+    // Closed before finishing: opening the app again still knows the person, without a business.
+    expect(await createApi({ baseUrl: "http://x", fetchImpl: f.fetchImpl, store }).restore()).toMatchObject({ userId: "u", teamId: null });
+    const body = { name: "Asha Stores", gstin: "", state: "Gujarat", city: "Surat", phone: "9825012345" }, before = api.session();
+    expect((await api.createBusiness(body)).teamId).toBe("T1");
+    expect(api.session()).toBeGreaterThan(before);
+    expect((await store.load())?.accessToken).toBe("a2");
+    await api.createBusiness(body);
+    expect(f.calls.filter((c) => c.url.endsWith("/teams") && c.init.method === "POST")).toHaveLength(1);
+  });
+
   it("restore returns null when signed out and refuses team calls", async () => {
     const api = createApi({ baseUrl: "http://x", fetchImpl: fake(() => ({})).fetchImpl });
     expect(await api.restore()).toBeNull();

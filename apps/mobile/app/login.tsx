@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { api } from "../lib/client";
 import { loginError } from "../lib/errors";
 import { Button, Field, Note, PasswordField, Screen, Txt, t } from "../lib/ui";
 
 export default function Login() {
-  const [email, setEmail] = useState("");
+  const params = useLocalSearchParams<{ email?: string }>();
+  const [email, setEmail] = useState(params.email ?? "");
   const [password, setPassword] = useState("");
   const [usePassword, setUsePassword] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -18,7 +19,7 @@ export default function Login() {
     if (!emailOk) return setError("Enter a full email address, like name@shop.com.");
     setBusy(true); setError("");
     try {
-      if (usePassword) { await api.login(e, password); router.replace("/home"); }
+      if (usePassword) { const me = await api.login(e, password); router.replace(me.teamId ? "/home" : "/setup"); }
       else { await api.requestOtp(e); router.push({ pathname: "/otp", params: { email: e } }); }
     } catch (x) { setError(loginError(x)); } finally { setBusy(false); }
   }
@@ -42,6 +43,10 @@ export default function Login() {
       <Pressable onPress={() => { setUsePassword(!usePassword); setError(""); }} style={{ alignItems: "center", minHeight: 44, justifyContent: "center" }}>
         <Txt weight="600" tone={t.primary}>{usePassword ? "Use a code instead" : "Use email and password"}</Txt>
       </Pressable>
+      <View style={{ gap: 10, borderTopWidth: 1, borderTopColor: t.line, paddingTop: 16 }}>
+        <Txt weight="600" style={{ textAlign: "center" }}>New to Dhagabook?</Txt>
+        <Button kind="ghost" label="Create account" onPress={() => router.push({ pathname: "/signup", params: { email: e } })} />
+      </View>
       <Note>You stay signed in on this phone until you sign out.</Note>
       <Note>Need help? Call your Dhagabook contact.</Note>
     </Screen>
