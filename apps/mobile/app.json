@@ -19,6 +19,14 @@
           "backgroundColor": "#16302A"
         }
       ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "# react-native-maps brings in WorkManager, whose database is created by name when the app opens. Without this the release build removes its constructor and the app closes at once.\n-keep class * extends androidx.room.RoomDatabase { <init>(); }"
+          }
+        }
+      ],
       "expo-secure-store",
       "expo-sharing",
       [
