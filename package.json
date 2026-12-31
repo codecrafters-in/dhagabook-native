@@ -34,7 +34,7 @@
     "globals": "^17.15.0",
     "knip": "^6.57.0",
     "tsup": "^9.0.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "turbo": "^2.11.14",
     "typescript": "5.9",
     "typescript-eslint": "^8.77.0",
