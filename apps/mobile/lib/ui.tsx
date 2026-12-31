@@ -9,6 +9,7 @@ import { tabFor, type TabId } from "./nav-menu";
 import { color, radius } from "@dhagabook/ui";
 import { ApiError } from "./api";
 import type { Loaded } from "./hooks";
+import { Lift, useFieldInView, useKeyboardUp } from "./keyboard";
 
 /** Tiny design system: tokens come from @dhagabook/ui, sizes from the mobile design (390px canvas). */
 export const t = {
@@ -66,20 +67,20 @@ export function Screen({ children, tab, bar = true, fab, scroll = true, title, b
   /** Set while rows are being selected: replaces the header and hides the tab bar and the add button. */ select?: SelectState;
 }) {
   const picking = !!select && select.count > 0;
-  const body = useRef<ComponentRef<typeof ScrollView>>(null), inner = useRef<ComponentRef<typeof View>>(null);
-  const toView = useCallback((v: ComponentRef<typeof View> | null) => { if (v && inner.current) v.measureLayout(inner.current, (_x, y) => body.current?.scrollTo({ y: Math.max(0, y - 12), animated: false })); }, []);
+  const { body, inner, scroll: scroller, content } = useFieldInView(), typing = useKeyboardUp();
+  const toView = useCallback((v: ComponentRef<typeof View> | null) => { if (v && inner.current) v.measureLayout(inner.current, (_x, y) => body.current?.scrollTo({ y: Math.max(0, y - 12), animated: false })); }, [body, inner]);
   return (
-    <SafeAreaView style={s.screen} edges={["top", "bottom"]}>
+    <SafeAreaView style={s.screen} edges={["top", "bottom"]}><Lift>
       {picking ? <SelectHeader {...select} /> : title ? <Header title={title} back={back} right={right} /> : null}
       {top && !picking ? <View style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 10, gap: 10 }}>{top}</View> : null}
       {scroll ? (
-        <ScrollView ref={body} keyboardDismissMode={top ? "on-drag" : "none"} keyboardShouldPersistTaps="handled"
-          refreshControl={refresh ? <RefreshControl refreshing={refresh.loading && refresh.data !== null} onRefresh={refresh.reload} tintColor={t.primary} /> : undefined}><View ref={inner} collapsable={false} style={[s.body, fab && !picking ? { paddingBottom: 96 } : null]}><ScrollToView.Provider value={toView}>{children}</ScrollToView.Provider></View></ScrollView>
+        <ScrollView {...scroller} keyboardDismissMode={top ? "on-drag" : "none"} keyboardShouldPersistTaps="handled"
+          refreshControl={refresh ? <RefreshControl refreshing={refresh.loading && refresh.data !== null} onRefresh={refresh.reload} tintColor={t.primary} /> : undefined}><View {...content} style={[s.body, fab && !picking ? { paddingBottom: 96 } : null]}><ScrollToView.Provider value={toView}>{children}</ScrollToView.Provider></View></ScrollView>
       ) : <View style={[s.body, { flex: 1 }]}>{children}</View>}
-      {fab && !picking ? <Pressable accessibilityRole="button" style={s.fab} onPress={() => go(fab.href)}><Text style={{ color: t.primaryOnColor, fontWeight: "700", fontSize: 15 }}>+ {fab.label}</Text></Pressable> : null}
+      {fab && !picking && !typing ? <Pressable accessibilityRole="button" style={s.fab} onPress={() => go(fab.href)}><Text style={{ color: t.primaryOnColor, fontWeight: "700", fontSize: 15 }}>+ {fab.label}</Text></Pressable> : null}
       {bottom}
-      {bar && !picking ? <TabBar tab={tab ? TAB_ID[tab] : undefined} /> : null}
-    </SafeAreaView>
+      {bar && !picking && !typing ? <TabBar tab={tab ? TAB_ID[tab] : undefined} /> : null}
+    </Lift></SafeAreaView>
   );
 }
 
