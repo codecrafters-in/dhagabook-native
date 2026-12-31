@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
 import type { Company } from "@dhagabook/shared";
 import { useAccess } from "../lib/access";
 import { ApiError } from "../lib/api";
@@ -18,15 +18,13 @@ const icon = { width: 44, height: 44, alignItems: "center", justifyContent: "cen
 
 /** Home: money to come and go, then a short summary of each department. Making something new is under +. */
 export default function Home() {
-  const a = useAccess(), [tick, setTick] = useState(0), seen = useRef(false);
+  const a = useAccess(), [tick, setTick] = useState(0);
   const load = useLoad(async () => {
     const [dash, company, me] = await Promise.all([mayFail(api.get<Dash>("/reports/dashboard")), mayFail(api.get<Company>("/company")), api.me()]);
     return { dash, company, me };
   }, [tick]);
   const alerts = useLoad(fetchAlerts, [tick]);
   useEffect(() => { if (a.role === "employee") router.replace("/my-attendance"); }, [a.role]);
-  // Coming back from another screen: show what changed there.
-  useFocusEffect(useCallback(() => { if (seen.current) setTick((n) => n + 1); seen.current = true; }, []));
   const unread = alerts.data ? unreadCount(alerts.data.alerts, alerts.data.state.read) : 0;
   const sales = a.can("sales", "view"), purchase = a.can("purchase", "view"), making = a.mods.production && a.can("production", "view");
   const money = (label: string, value: number, note: string, href: string, c: { bg: string; text: string }) => (

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import type { CommissionAgentList, PartyKind, PartyPage, PartyRow, PartySummary } from "@dhagabook/shared";
@@ -38,8 +38,7 @@ export default function Parties() {
   const comm = useLoad(() => (kind === "agent" ? api.get<CommissionAgentList>("/commission/agents") : Promise.resolve(null)), [kind]);
   const sum = useLoad(() => api.get<PartySummary>("/parties/summary", { kind }).catch(() => null), [kind]);
   const agents = useLoad(() => api.get<PartyPage>("/parties", { kind: "agent", limit: 100 }).then((p) => p.items));
-  const [counts, setCounts] = useState<Partial<Record<PartyKind, number>>>({});
-  useEffect(() => { void Promise.all(TABS.map((k) => api.get<PartySummary>("/parties/summary", { kind: k }).then((s) => [k, s.count] as const).catch(() => [k, undefined] as const))).then((r) => setCounts(Object.fromEntries(r.filter(([, n]) => n !== undefined)))); }, []);
+  const counts: Partial<Record<PartyKind, number>> = useLoad(() => Promise.all(TABS.map((k) => api.get<PartySummary>("/parties/summary", { kind: k }).then((s) => [k, s.count] as const).catch(() => [k, undefined] as const))).then((r) => Object.fromEntries(r.filter(([, n]) => n !== undefined)))).data ?? {};
   const pick = useSelection();
   const [info, setInfo] = useState("");
   const pay = kind === "vendor";

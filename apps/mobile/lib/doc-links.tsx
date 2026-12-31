@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import { router, useFocusEffect, type Href } from "expo-router";
+import { router, type Href } from "expo-router";
 import type { ChallanCover, OrderStock, PartyContext, PartyListItem, SalesDoc, ShipTo, StockVariantHit } from "@dhagabook/shared";
 import { useAccess } from "./access";
 import { api, idemKey } from "./client";
@@ -149,8 +149,6 @@ export function PayLinked({ d }: { d: SalesDoc }) {
     const one = inv ? await api.get<SalesDoc>(`/sales/docs/${inv}`).catch(() => null) : null, pid = d.kind === "invoice" ? d.pairId : one?.pairId;
     return [one, pid && a.ch ? await api.get<SalesDoc>(`/sales/docs/${pid}`).catch(() => null) : null].filter((x): x is SalesDoc => !!x && x.status === "confirmed" && x.outstanding > 0);
   }, [d, inv, a.ch]);
-  const reload = load.reload;
-  useFocusEffect(useCallback(() => { reload(); }, [reload]));
   if (!pay || !load.data?.length) return null;
   return <>{load.data.map((x) => <Button key={x.id} kind={x.book === "ch" ? "ghost" : undefined} label={`Receive ${rupees(x.outstanding)} on ${x.book === "ch" ? "CH bill" : "bill"} ${x.number}`} onPress={() => go(`/payment?partyId=${x.partyId}&againstId=${x.id}&amount=${x.outstanding}`)} />)}</>;
 }
