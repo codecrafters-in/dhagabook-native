@@ -36,7 +36,7 @@ export default function NewCreditNote() {
   useEffect(() => {
     const g = godowns.data ?? [];
     setGodownId(inv?.godownId && g.some((x) => x.id === inv.godownId) ? inv.godownId : g[0]?.id ?? "");
-  }, [inv, godowns.data]);
+  }, [inv, !!godowns.data]);
 
   const lines = inv ? inv.lines.map((l) => ({ l, left: leftToReturn(l.qty, inv.credited[l.variantId] ?? 0) })) : [];
   const val = returnValue(lines.map(({ l }) => ({ variantId: l.variantId, qty: l.qty, taxable: l.taxable, tax: l.tax })), back);

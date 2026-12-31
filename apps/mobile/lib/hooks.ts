@@ -1,23 +1,44 @@
-import { useCallback, useEffect, useState } from "react";
-import { ApiError } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
+import { useFocusEffect } from "expo-router";
+import type { ApiError } from "./api";
+import { api } from "./client";
 import { PAGE } from "./pages";
+import { isStale, type Read } from "./stale";
 
 export interface Loaded<T> { data: T | null; error: ApiError | Error | null; loading: boolean; reload: () => void }
 
-/** Run an async loader when the screen opens or `deps` change. */
+/**
+ * Run an async loader when the screen opens or `deps` change. When the screen shows again (after adding something, or back in the app)
+ * it is read again if it may be out of date: quietly, so what is on the screen stays until the new data is there.
+ */
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []): Loaded<T> {
   const [state, setState] = useState<{ data: T | null; error: Error | null; loading: boolean }>({ data: null, error: null, loading: true });
   const [tick, setTick] = useState(0);
+  const read = useRef<Read | null>(null), quiet = useRef(false);
   useEffect(() => {
     let live = true;
-    setState((s) => ({ ...s, loading: true, error: null }));
+    const quietly = quiet.current;
+    quiet.current = false;
+    read.current = { changes: api.changes(), at: Date.now() };
+    if (!quietly) setState((s) => ({ ...s, loading: true, error: null }));
     Promise.resolve().then(load).then(
       (data) => { if (live) setState({ data, error: null, loading: false }); },
-      (error: Error) => { if (live) setState({ data: null, error, loading: false }); },
+      (error: Error) => {
+        if (!live) return;
+        read.current = null;
+        setState((s) => (quietly && s.data !== null ? { ...s, loading: false } : { data: null, error, loading: false }));
+      },
     );
     return () => { live = false; };
   }, [...deps, tick]);
-  const reload = useCallback(() => setTick((t) => t + 1), []);
+  const reload = useCallback(() => { quiet.current = false; setTick((t) => t + 1); }, []);
+  useFocusEffect(useCallback(() => {
+    const check = () => { if (isStale(read.current, api.changes(), Date.now())) { quiet.current = true; setTick((t) => t + 1); } };
+    check();
+    const app = AppState.addEventListener("change", (s) => { if (s === "active") check(); });
+    return () => app.remove();
+  }, []));
   return { ...state, reload };
 }
 

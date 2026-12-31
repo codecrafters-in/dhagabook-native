@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { useFocusEffect } from "expo-router";
 import type { OrderStock, PartyContext, SalesDoc, ShipTo } from "@dhagabook/shared";
 import { api, idemKey } from "./client";
 import { useAccess } from "./access";
@@ -54,7 +53,6 @@ export function OrderParts({ d, onDone }: { d: SalesDoc; onDone: () => void }) {
 /** What stock holds for the order, what is short and what is being made for it. One button sends the short items to production. */
 export function OrderStockCard({ orderId, onChange }: { orderId: string; onChange: () => void }) {
   const a = useAccess(), can = a.can("production", "create"), load = useLoad(() => api.get<OrderStock>(`/production-plans/for-order/${orderId}`).catch(() => null), [orderId]), reload = load.reload, d = load.data;
-  useFocusEffect(useCallback(() => { reload(); }, [reload]));
   const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [noVendor, setNoVendor] = useState<string[]>([]);
   if (!d || d.lines.length === 0) return null;
   const toMake = d.lines.filter((l) => l.toMake > 0), short = d.lines.some((l) => l.short > 0);
