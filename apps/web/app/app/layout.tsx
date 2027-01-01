@@ -8,6 +8,7 @@ import { useSubmit } from "../components/use-form";
 import { canDo, SessionCtx, type Session } from "./session";
 import { BottomNav, QuietSwitch, Sidebar, Topbar } from "../components/shell";
 import { PrintMeta } from "../components/print";
+import { PlanBar } from "../components/plan-bar";
 import { Setup } from "../components/setup";
 import { useI18n, type Lang } from "../lib/i18n";
 import { noteVisit } from "../lib/nav-trail";
@@ -78,7 +79,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         <div className="col">
           <QuietSwitch session={session} />
           <Topbar session={session} onSignOut={signOut} onMenu={() => setMenu((m) => !m)} />
-          <main className="main" id="main"><PrintMeta team={session.team.name} />{children}</main>
+          <main className="main" id="main"><PrintMeta team={session.team.name} /><PlanBar team={session.team} />{children}</main>
         </div>
         {menu && <div className="scrim" role="presentation" onClick={() => setMenu(false)} />}
         <BottomNav path={path} session={session} moreOpen={menu} onMore={() => setMenu((m) => !m)} />

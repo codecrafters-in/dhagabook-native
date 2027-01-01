@@ -7,9 +7,16 @@ import { Db } from "../db/db.service";
 import type { AuthInfo } from "../auth/auth.guard";
 import { cashBookOn } from "../common/env";
 import { storedRole } from "../settings/roles.service";
+import { PLAN_COLUMNS, planOf, type PlanRow } from "../plan/rules";
 import { seedTeam } from "../settings/seed";
 
 const INVITE_DAYS = 7;
+
+/** The plan is added only when there is something to say, so a company with time left gets the same answer as before. */
+function withPlan({ created_on, paid_until, ...t }: TeamSummary & PlanRow): TeamSummary {
+  const plan = planOf({ created_on, paid_until });
+  return plan.stage === "ok" ? t : { ...t, plan };
+}
 
 @Injectable()
 export class TeamsService {
@@ -40,14 +47,14 @@ export class TeamsService {
     return { ...tokens, team: { id: t!.id, name, role: "owner", ch: false, chManager: false } };
   }
 
-  list(a: AuthInfo): Promise<TeamSummary[]> {
-    return this.db.q<TeamSummary>(`SELECT t.id, t.name, m.role, r.name AS "roleName", r.access, EXISTS (SELECT 1 FROM employees e WHERE e.team_id = m.team_id AND e.user_id = m.user_id AND e.active) AS punches, (${this.book()} AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS ch, (${this.book()} AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM team_members m JOIN teams t ON t.id = m.team_id LEFT JOIN team_roles r ON r.team_id = m.team_id AND r.id = m.role_id WHERE m.user_id = $1 ORDER BY m.last_used_at DESC NULLS LAST, m.created_at DESC, t.name`, [a.userId]);
+  async list(a: AuthInfo): Promise<TeamSummary[]> {
+    return (await this.db.q<TeamSummary & PlanRow>(`SELECT t.id, t.name, ${PLAN_COLUMNS}, m.role, r.name AS "roleName", r.access, EXISTS (SELECT 1 FROM employees e WHERE e.team_id = m.team_id AND e.user_id = m.user_id AND e.active) AS punches, (${this.book()} AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS ch, (${this.book()} AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM team_members m JOIN teams t ON t.id = m.team_id LEFT JOIN team_roles r ON r.team_id = m.team_id AND r.id = m.role_id WHERE m.user_id = $1 ORDER BY m.last_used_at DESC NULLS LAST, m.created_at DESC, t.name`, [a.userId])).map(withPlan);
   }
 
   async get(a: AuthInfo, id: string): Promise<TeamSummary> {
-    const t = await this.db.one<TeamSummary>(`SELECT t.id, t.name, m.role, r.name AS "roleName", r.access, EXISTS (SELECT 1 FROM employees e WHERE e.team_id = m.team_id AND e.user_id = m.user_id AND e.active) AS punches, (${this.book()} AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS ch, (${this.book()} AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM teams t JOIN team_members m ON m.team_id = t.id AND m.user_id = $2 LEFT JOIN team_roles r ON r.team_id = m.team_id AND r.id = m.role_id WHERE t.id = $1`, [id, a.userId]);
+    const t = await this.db.one<TeamSummary & PlanRow>(`SELECT t.id, t.name, ${PLAN_COLUMNS}, m.role, r.name AS "roleName", r.access, EXISTS (SELECT 1 FROM employees e WHERE e.team_id = m.team_id AND e.user_id = m.user_id AND e.active) AS punches, (${this.book()} AND (m.role = 'owner' OR m.ch_access OR m.ch_manager)) AS ch, (${this.book()} AND (m.role = 'owner' OR m.ch_manager)) AS "chManager" FROM teams t JOIN team_members m ON m.team_id = t.id AND m.user_id = $2 LEFT JOIN team_roles r ON r.team_id = m.team_id AND r.id = m.role_id WHERE t.id = $1`, [id, a.userId]);
     if (!t) throw new NotFoundException("Team not found");
-    return t;
+    return withPlan(t);
   }
 
   /** Owner only: show or hide the CH (second) book for the whole team. Hidden rows stay in the database. */

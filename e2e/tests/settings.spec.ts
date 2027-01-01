@@ -64,7 +64,7 @@ test("Settings opens Company details straight away, with every section listed be
   await page.goto("/app/settings");
   await expect(page).toHaveURL(/\/app\/settings\/company$/, { timeout: 20000 });
   await expect(page.getByRole("heading", { name: "Company details" })).toBeVisible();
-  const names = ["Company details", "Logo and print look", "Numbering", "Godowns and shops", "Units", "Taxes and GST rates", "Payment terms", "Users", "Roles and access", "Activity log", "Menu parts", "WhatsApp number", "Import and backup"];
+  const names = ["Delete my account", "Company details", "Logo and print look", "Numbering", "Godowns and shops", "Units", "Taxes and GST rates", "Payment terms", "Users", "Roles and access", "Activity log", "Menu parts", "WhatsApp number", "Import and backup"];
   if (info.project.name === "phone") { // phones pick the section from a list
     const pick = page.locator("select.set-pick-sel, .set-pick select");
     for (const t of names) await expect(pick.locator("option", { hasText: t })).toHaveCount(1);

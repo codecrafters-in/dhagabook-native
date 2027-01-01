@@ -19,6 +19,7 @@ export class WhatsappCronController {
     for (const id of teams.slice(0, 500)) {
       try {
         await this.db.scoped({ "app.team_id": id }, async () => {
+          if (await this.db.planLocked()) return;
           await this.bc.tick();
           if (!(await this.auto.hasRules())) return;
           const r = await this.auto.run(); sent += r.sent; failed += r.failed; queued += r.queued;

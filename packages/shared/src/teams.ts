@@ -1,3 +1,4 @@
+import type { PlanState } from "./plan";
 import { z } from "zod";
 import { EmailSchema, PasswordSchema } from "./auth";
 import type { RoleAccess } from "./permissions";
@@ -25,7 +26,7 @@ export type CreateTeam = z.infer<typeof CreateTeamSchema>;
 export const AcceptInviteSchema = z.object({ token: z.string().min(20).max(200) });
 
 /** ch / chManager: the CH (cash book) rights of this member in this team. Owners have both. */
-export interface TeamSummary { id: string; name: string; /** "custom" for a role the company made: `access` then says what it opens and `roleName` is its name. */ role: Role | "custom"; roleName?: string | null; access?: RoleAccess | null; /** This login belongs to an employee of the active team, who can punch in and out. */ punches?: boolean; ch: boolean; chManager: boolean }
+export interface TeamSummary { id: string; name: string; /** "custom" for a role the company made: `access` then says what it opens and `roleName` is its name. */ role: Role | "custom"; roleName?: string | null; access?: RoleAccess | null; /** This login belongs to an employee of the active team, who can punch in and out. */ punches?: boolean; ch: boolean; chManager: boolean; /** Sent only when there is something to say: the free or paid time is ending or has ended. */ plan?: PlanState }
 export interface MemberInfo { userId: string; name: string; email: string; role: string; roleName?: string | null; chAccess: boolean; chManager: boolean }
 
 /** Names shown to people (the stored value stays lower case). */

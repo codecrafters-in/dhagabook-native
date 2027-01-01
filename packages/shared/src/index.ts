@@ -24,3 +24,4 @@ export * from "./qty";
 export * from "./doc-bundles";
 export * from "./archive";
 export * from "./work-places";
+export * from "./plan";
