@@ -253,7 +253,8 @@ export const PayrollRunSchema = z.object({ month: MonthSchema });
 export interface PayrollRow { id: string; employeeId: string; name: string; basic: number; daysPaid: number; daysInMonth: number; absentDays: number; earned: number; advance: number; netPay: number; paidOn: string | null; accountName: string | null; /** Last working day, when the person has left. */ leftOn: string | null; leftReason: string }
 export const PayrollPaySchema = z.object({ month: MonthSchema, accountId: z.string().uuid(), date: date.optional(), employeeIds: z.array(z.string().uuid()).max(500).optional() });
 export const PayrollUndoSchema = z.object({ month: MonthSchema, employeeId: z.string().uuid() });
-export interface PayrollView { month: string; rows: PayrollRow[]; total: number; basic: number; advance: number; toPay: number; /** Working employees with no basic salary set: they are not in the rows until a salary is entered. */ noSalary?: { id: string; name: string }[] }
+export interface PayrollView { month: string; rows: PayrollRow[]; total: number; basic: number; advance: number; toPay: number; /** Working employees with no basic salary set: they are not in the rows until a salary is entered. */ noSalary?: { id: string; name: string }[]; /** Months already over (of the last three) with salary still to pay, newest first. */ due?: PayrollDue[] }
+export interface PayrollDue { month: string; people: number; toPay: number }
 
 // ---- CRM ----
 export const LEAD_STAGES = ["new", "contacted", "quote", "won", "lost"] as const;

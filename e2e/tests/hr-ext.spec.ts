@@ -41,10 +41,35 @@ test("employees, attendance, leave and payroll", async ({ page }) => {
   await expect.poll(() => decided).toContain("approved");
   await clean(page);
 
-  await page.route("**/teams/t1/payroll?*", (r) => r.fulfill({ json: { month: "2026-12", rows: [{ id: "x1", employeeId: "e1", name: "Ravi Patel", basic: 14000, daysPaid: 26, earned: 14000, advance: 3000, netPay: 11000, paidOn: null }], total: 14000, basic: 14000, advance: 3000, toPay: 11000 } }));
+  await page.route(/teams\/t1\/payroll(\?|$)/, (r) => r.fulfill({ json: { month: "2026-12", rows: [{ id: "x1", employeeId: "e1", name: "Ravi Patel", basic: 14000, daysPaid: 26, earned: 14000, advance: 3000, netPay: 11000, paidOn: null }], total: 14000, basic: 14000, advance: 3000, toPay: 11000 } }));
   await page.goto("/app/payroll");
   await expect(page.getByTestId("pay-topay")).toContainText("₹11,000");
   await page.getByRole("button", { name: "View" }).click();
   await expect(page.getByRole("dialog", { name: /Salary slip/ })).toBeVisible();
   await clean(page);
+});
+
+test("payroll opens on last month while it is unpaid, and stays there after paying", async ({ page }) => {
+  await boot(page);
+  const asked: string[] = []; let paid = false, body: unknown;
+  const row = () => ({ id: "x1", employeeId: "e1", name: "Ravi Patel", basic: 14000, daysPaid: 30, daysInMonth: 30, absentDays: 0, earned: 14000, advance: 0, netPay: 14000, paidOn: paid ? "2026-12-01" : null, accountName: paid ? "Cash" : null, leftOn: null, leftReason: "" });
+  await page.route("**/teams/t1/accounts/balances*", (r) => r.fulfill({ json: [{ id: "a1", name: "Cash", kind: "cash", book: "gst", balance: 50000 }] }));
+  await page.route(/teams\/t1\/payroll(\?|$)/, (r) => {
+    const q = new URL(r.request().url()).searchParams.get("month") ?? ""; asked.push(q);
+    const month = q || "2026-11", due = [...(paid ? [] : [{ month: "2026-11", people: 1, toPay: 14000 }]), { month: "2026-10", people: 2, toPay: 9000 }];
+    return r.fulfill({ json: { month, rows: [row()], total: 14000, basic: 14000, advance: 0, toPay: paid ? 0 : 14000, due } });
+  });
+  await page.route("**/teams/t1/payroll/pay", (r) => { body = r.request().postDataJSON(); paid = true; return r.fulfill({ json: {} }); });
+  await page.goto("/app/payroll");
+  await expect(page.getByText("Salary for November 2026", { exact: true })).toBeVisible();
+  expect(asked[0]).toBe("");
+  await expect(page.getByText("Salary for October 2026 is still to be paid: 2 people, ₹9,000.")).toBeVisible();
+  await clean(page);
+  await page.getByRole("button", { name: "Pay salary" }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Pay ₹14,000" }).click();
+  await expect(page.getByText(/^Paid 0?1/).first()).toBeVisible();
+  expect(body).toMatchObject({ month: "2026-11", employeeIds: ["e1"] });
+  await expect(page.getByText("Salary for November 2026", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Open October 2026" }).click();
+  await expect(page.getByText("Salary for October 2026", { exact: true })).toBeVisible();
 });

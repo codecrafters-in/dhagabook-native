@@ -72,7 +72,7 @@ export class HrController {
   @TenantResource() @Can("hr", "edit") @Patch("leave-requests/:leaveId") async setLeave(@Param("leaveId", uuid) id: string, @Body() b: unknown) { await must(this.db, "leave_requests", id); await this.s.updateLeave(id, parse(LeaveEdit, b)); return { id }; }
   @TenantResource() @Can("hr", "edit") @Post("leave-requests/:leaveId/decision") @HttpCode(200) async decide(@Req() r: AuthedRequest, @Param("leaveId", uuid) id: string, @Body() b: unknown) { await must(this.db, "leave_requests", id); await this.s.decide(id, r.auth.userId, r.auth.teamId!, parse(Decision, b).status); return { id }; }
 
-  @TenantResource() @Can("hr", "view") @Get("payroll") payroll(@Query("month") m?: string) { return this.s.payroll(monthOf(m)); }
+  @TenantResource() @Can("hr", "view") @Get("payroll") payroll(@Query("month") m?: string) { return this.s.payrollSheet(m ? monthOf(m) : undefined); }
   @TenantResource() @Can("hr", "create") @Post("payroll/run") @HttpCode(200) run(@Req() r: AuthedRequest, @Body() b: unknown) { return this.s.runPayroll(r.auth.teamId!, r.auth.userId, parse(PayrollRunSchema, b).month); }
   @TenantResource() @Can("hr", "edit") @Post("payroll/pay") @HttpCode(200) pay(@Req() r: AuthedRequest, @Body() b: unknown) { const x = parse(PayrollPaySchema, b); return this.s.pay(ctx(r), x.month, x.accountId, x.date, x.employeeIds); }
   @TenantResource() @Can("hr", "edit") @Post("payroll/unpay") @HttpCode(200) unpay(@Req() r: AuthedRequest, @Body() b: unknown) { const x = parse(PayrollUndoSchema, b); return this.s.undoPay(ctx(r), x.month, x.employeeId); }

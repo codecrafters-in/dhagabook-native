@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AccountBalance, Company, PayrollRow } from "@dhagabook/shared";
 import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl, ListSkel } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
@@ -31,9 +31,12 @@ function PayDialog({ month, who, onClose, onDone }: { month: string; who: Payrol
 
 export default function Payroll() {
   const s = useSession();
-  const [month, setMonth] = useState(thisMonth()), [err, setErr] = useState<string>();
+  const [picked, setMonth] = useState<string>(), [err, setErr] = useState<string>();
   const [slip, setSlip] = useState<PayrollRow>(), [undoing, setUndoing] = useState<PayrollRow>(), [paying, setPaying] = useState<PayrollRow[] | null>(null), [co, setCo] = useState<Company>();
-  const { data: p, error, reload } = useLoad(() => hr.payroll(s.team.id, month), [s.team.id, month]);
+  // The server picks the month to pay now. It stays on screen after paying, until another month is chosen.
+  const shown = useRef<string>(undefined);
+  const { data: p, error, reload } = useLoad(async () => { const v = await hr.payroll(s.team.id, picked ?? shown.current); shown.current = v.month; return v; }, [s.team.id, picked]);
+  const month = picked ?? p?.month ?? thisMonth(), others = (p?.due ?? []).filter((d) => d.month !== month);
   useEffect(() => { void settings.company(s.team.id).then(setCo, () => undefined); }, [s.team.id]);
   const canPay = s.can("hr", "edit");
   const undo = async (r: PayrollRow) => { setErr(undefined); try { await hr.unpayPayroll(s.team.id, month, r.employeeId); setSlip(undefined); await reload(); } catch (e) { setErr(errMsg(e)); } };
@@ -49,6 +52,7 @@ export default function Payroll() {
       <PageHead title="Payroll" sub={`Salary for ${monthName(month)}`} primary={{ label: payable.length > 1 ? `Pay all ${payable.length}` : "Pay salary", icon: "check", onClick: () => { if (payable.length && ended) setPaying(payable); }, hidden: !canPay || payable.length === 0, disabled: !ended }}
         more={[{ label: "Download CSV", icon: "download", onClick: slips, keep: true, disabled: n === 0 }]}><MonthPick value={month} onChange={setMonth} /></PageHead>
       {canPay && !ended && open.length > 0 && <p className="sub" role="note">The Pay buttons switch on when {monthName(month)} is over, so every day is counted. To give money earlier, record an advance on the employee.</p>}
+      {others.length > 0 && <div className="warnbox" role="note">{others.map((d) => <span key={d.month}>Salary for {monthName(d.month)} is still to be paid: {d.people} {d.people === 1 ? "person" : "people"}, {rs(d.toPay)}. <button type="button" className="xt-act" onClick={() => setMonth(d.month)}>Open {monthName(d.month)}</button></span>)}</div>}
       {(p?.noSalary?.length ?? 0) > 0 && <p className="warnbox" role="note">Not in this sheet because no salary is set: {p!.noSalary!.map((x) => x.name).join(", ")}. <a href="/app/employees">Set their salary</a> to include them.</p>}
       <Err>{error ?? err}</Err>
       <p className="sub hide-sm" style={{ margin: "0 0 12px" }}>This sheet follows attendance and leave by itself. Once a salary is paid it is locked.</p>

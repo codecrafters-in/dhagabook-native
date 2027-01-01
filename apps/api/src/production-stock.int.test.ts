@@ -199,6 +199,23 @@ describe("payroll advance and paid leave", () => {
   });
 });
 
+describe("payroll opens on the month to pay", () => {
+  it("last month while it is unpaid, then this month; a weekly off alone is not a salary due", async () => {
+    const now = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7), back = (n: number) => new Date(Date.UTC(+now.slice(0, 4), +now.slice(5, 7) - 1 - n, 1)).toISOString().slice(0, 7), last = back(1);
+    const sheet = async (q = "") => (await call<PayrollView>("GET", `/payroll${q}`)).body, people = async (m: string) => (await sheet()).due?.find((d) => d.month === m)?.people ?? 0;
+    const before = await people(last), acc = (await call("GET", "/accounts")).body.find((a: { name: string }) => a.name === "Pay Cash").id as string;
+    const e = (await call("POST", "/employees", { name: "Month Worker", basic: 31000, joinedOn: "2025-01-01" })).body.id as string;
+    await call("POST", "/employees", { name: "Only Sundays", basic: 31000, weeklyOff: 0, joinedOn: "2025-01-01" });
+    await call("PUT", "/attendance", { employeeId: e, date: `${last}-10`, mark: "P" });
+    const open = await sheet();
+    expect(open.month).toBe(last); expect(open.due?.[0]).toMatchObject({ month: last, people: before + 1 });
+    expect((await sheet(`?month=${now}`)).month).toBe(now);
+    const todo = open.rows.filter((r) => !r.paidOn && r.netPay > 0).map((r) => r.employeeId);
+    const paid = await call("POST", "/payroll/pay", { month: last, accountId: acc, employeeIds: todo }); expect(paid.status, JSON.stringify(paid.body)).toBe(200);
+    const after = await sheet(); expect(after.month).toBe(now); expect(after.due?.some((d) => d.month === last)).toBe(false);
+  });
+});
+
 describe("payroll pays only for days paid, out of the calendar month", () => {
   const month = "2026-08"; // 31 days
   const row = async (m: string, name: string) => (await call<PayrollView>("GET", `/payroll?month=${m}`)).body.rows.find((r) => r.name === name)!;
