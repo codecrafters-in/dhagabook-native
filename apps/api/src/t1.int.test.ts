@@ -49,7 +49,8 @@ describe("cash flow", () => {
   it("groups cash movements into operating, investing and financing and ties the closing to the balances", async () => {
     await call("POST", "/expenses", { accountId: (await call("GET", "/accounts")).body.find((a: { name: string }) => a.name === "Cash").id, category: "Salaries", amount: 100, date: "2026-02-01", note: "" });
     await call("POST", "/expenses", { accountId: (await call("GET", "/accounts")).body.find((a: { name: string }) => a.name === "Cash").id, category: "Machinery", amount: 200, date: "2026-02-02", note: "" });
-    const cf = (await call("GET", "/reports/cash-flow?from=2026-01-01&to=2026-12-31&book=gst")).body;
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); // the balance is compared only for a report up to today
+    const cf = (await call("GET", `/reports/cash-flow?from=2026-01-01&to=${today}&book=gst`)).body;
     expect(cf).toMatchObject({ opening: 1000, operatingTotal: -100, investingTotal: -200, financingTotal: 0, net: -300, closing: 700, ledgerBalance: 700 });
     expect(cf.operating.find((l: { label: string }) => l.label.startsWith("Salaries"))?.amount).toBe(-100);
     expect(cf.investing[0].amount).toBe(-200);
