@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { roleTitle, type SessionInfo } from "@dhagabook/shared";
@@ -88,6 +89,9 @@ export default function Profile() {
             </Tbl>)}
           {list && list.length > 10 && !allDev && <div style={{ marginTop: 8 }}><Btn kind="secondary" onClick={() => setAllDev(true)}>Show all {list.length}</Btn></div>}
           <div style={{ marginTop: 12 }}><Btn kind="danger" block busy={all.busy} onClick={() => void all.submit()}><Ico n="logout" size={18} />Sign out of all devices</Btn></div>
+        </Card>
+        <Card title="Delete account" sub="Removes your account for good, with any company you own and all its records.">
+          <Link href="/delete-account" className="btn danger">Delete my account</Link>
         </Card>
       </div>
     </>

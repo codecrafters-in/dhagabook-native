@@ -25,6 +25,9 @@ export default function Profile() {
           </Card>
           <Button kind="ghost" label="Sign out" onPress={out.ask} />
           {out.sheet}
+          <Card title="Delete account">
+            <Row first title="Delete my account" sub="Removes your account and your data for good" href="/delete-account" />
+          </Card>
         </>
       )}</Async>
     </Screen>
