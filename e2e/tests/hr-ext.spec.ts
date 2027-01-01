@@ -73,3 +73,31 @@ test("payroll opens on last month while it is unpaid, and stays there after payi
   await page.getByRole("button", { name: "Open October 2026" }).click();
   await expect(page.getByText("Salary for October 2026", { exact: true })).toBeVisible();
 });
+
+test("salary from a bank shows where to send it, and the slip goes out on WhatsApp", async ({ page, context }) => {
+  await boot(page);
+  const row = { id: "x1", employeeId: "e1", name: "Ravi Patel", phone: "9876543210", basic: 15000, daysPaid: 29, daysInMonth: 30, absentDays: 1, earned: 14500, advance: 0, netPay: 14500, paidOn: null, accountName: null, leftOn: null, leftReason: "", bankName: "SBI", bankAccountName: "", bankAccountNo: "00123456789", bankIfsc: "SBIN0001234", upiId: "" };
+  await page.route("**/teams/t1/accounts/balances*", (r) => r.fulfill({ json: [{ id: "a1", name: "Cash", kind: "cash", book: "gst", balance: 50000 }, { id: "a2", name: "HDFC", kind: "bank", book: "gst", balance: 90000 }] }));
+  await page.route(/teams\/t1\/payroll(\?|$)/, (r) => r.fulfill({ json: { month: "2026-11", rows: [row, { ...row, id: "x2", employeeId: "e2", name: "Sunita Devi", phone: "", bankName: "", bankAccountNo: "", bankIfsc: "" }], total: 29000, basic: 30000, advance: 0, toPay: 29000 } }));
+  await page.route("**/payroll/slip/e1?month=2026-11", (r) => r.fulfill({ contentType: "application/pdf", body: "%PDF-1.4 test" }));
+  await context.route("https://wa.me/**", (r) => r.fulfill({ contentType: "text/html", body: "ok" }));
+  await page.goto("/app/payroll");
+  await page.getByRole("button", { name: "Pay all 2" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("00123456789", { exact: false })).toHaveCount(0);
+  await dialog.getByLabel("Pay from").click();
+  await page.getByRole("option", { name: /HDFC/ }).click();
+  await expect(dialog.getByText("SBI, A/c 00123456789, SBIN0001234")).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "Add bank details" })).toHaveAttribute("href", "/app/employees/e2/edit");
+  await clean(page);
+  const [csv] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Bank list (CSV)" }).click()]);
+  expect(csv.suggestedFilename()).toBe("salary-bank-2026-11.csv");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "View" }).first().click();
+  await expect(dialog.getByText("SBI, A/c XXXX6789")).toBeVisible();
+  const [chat] = await Promise.all([context.waitForEvent("page"), dialog.getByRole("button", { name: "Send on WhatsApp" }).click()]);
+  await expect.poll(() => decodeURIComponent(chat.url())).toContain("wa.me/919876543210?text=*Salary slip, November 2026*");
+  const [pdf] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "PDF", exact: true }).click()]);
+  expect(pdf.suggestedFilename()).toBe("salary-2026-11-Ravi-Patel.pdf");
+  await clean(page);
+});

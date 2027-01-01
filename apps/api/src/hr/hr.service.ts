@@ -5,6 +5,8 @@ import { PaymentsService } from "../payments/payments.service";
 import type { Ctx } from "../sales/sales.service";
 import type { AuthInfo } from "../auth/auth.guard";
 import { nearestPlace, punchInProblem, type PunchAt, type PunchPlace, type PunchSpot, type WorkPlace, type WorkPlaceInput } from "@dhagabook/shared";
+import { CompanyService } from "../settings/company.service";
+import { slipPdf } from "./slip-pdf";
 import type { AttendanceGrid, DayLog, DayStatus, EmployeeList, EmployeeLog, EmployeeRow, LeaveRow, MyDay, NoEmployee, PayrollDue, PayrollView, PublicPunchPage, PunchFound, PunchLinkInfo, PunchPhoto, TodayRow } from "@dhagabook/shared";
 import type { PUNCH_KINDS } from "@dhagabook/shared";
 import { WORKED } from "../common/step-time";
@@ -19,7 +21,7 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.p
 
 @Injectable()
 export class HrService {
-  constructor(private readonly db: Db, private readonly archive: ArchiveService, private readonly payments: PaymentsService) {}
+  constructor(private readonly db: Db, private readonly archive: ArchiveService, private readonly payments: PaymentsService, private readonly company: CompanyService) {}
 
   /** Salary already paid for a month is final: marks, leave and advances for those days cannot change until the payment is undone. */
   private async assertOpen(employeeId: string, from: string, to: string) {
@@ -28,7 +30,7 @@ export class HrService {
   }
 
   async employees(today: string): Promise<EmployeeList> {
-    const rows = await this.db.q<EmployeeRow>(`SELECT e.work_place_id AS "workPlaceId", e.punch_anywhere AS "punchAnywhere", e.work_center_id AS "workCenterId", coalesce((SELECT w.name FROM work_centers w WHERE w.id = e.work_center_id), '') AS "workCenter", (SELECT u.email FROM users u WHERE u.id = e.user_id) AS "loginEmail", e.user_id AS "userId", (SELECT coalesce(m.role_id::text, m.role) FROM team_members m WHERE m.team_id = e.team_id AND m.user_id = e.user_id) AS access, (SELECT r.name FROM team_members m JOIN team_roles r ON r.team_id = m.team_id AND r.id = m.role_id WHERE m.team_id = e.team_id AND m.user_id = e.user_id) AS "accessName", e.pin_hash IS NOT NULL AS "hasPin", e.id, e.name, e.role, e.place, e.phone, to_char(e.joined_on, 'YYYY-MM-DD') AS "joinedOn", e.basic::float8 AS basic, e.advance::float8 AS advance, e.break_min AS "breakMin", e.shift_hours::float8 AS "shiftHours", e.weekly_off AS "weeklyOff", e.active, to_char(e.left_on, 'YYYY-MM-DD') AS "leftOn", e.left_reason AS "leftReason",
+    const rows = await this.db.q<EmployeeRow>(`SELECT e.work_place_id AS "workPlaceId", e.punch_anywhere AS "punchAnywhere", e.work_center_id AS "workCenterId", coalesce((SELECT w.name FROM work_centers w WHERE w.id = e.work_center_id), '') AS "workCenter", (SELECT u.email FROM users u WHERE u.id = e.user_id) AS "loginEmail", e.user_id AS "userId", (SELECT coalesce(m.role_id::text, m.role) FROM team_members m WHERE m.team_id = e.team_id AND m.user_id = e.user_id) AS access, (SELECT r.name FROM team_members m JOIN team_roles r ON r.team_id = m.team_id AND r.id = m.role_id WHERE m.team_id = e.team_id AND m.user_id = e.user_id) AS "accessName", e.pin_hash IS NOT NULL AS "hasPin", e.id, e.name, e.role, e.place, e.phone, to_char(e.joined_on, 'YYYY-MM-DD') AS "joinedOn", e.basic::float8 AS basic, e.advance::float8 AS advance, e.break_min AS "breakMin", e.shift_hours::float8 AS "shiftHours", e.weekly_off AS "weeklyOff", e.active, to_char(e.left_on, 'YYYY-MM-DD') AS "leftOn", e.left_reason AS "leftReason", e.bank_name AS "bankName", e.bank_account_name AS "bankAccountName", e.bank_account_no AS "bankAccountNo", e.bank_ifsc AS "bankIfsc", e.upi_id AS "upiId",
         CASE WHEN NOT e.active THEN 'unmarked' WHEN EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND $1::date BETWEEN l.from_date AND l.to_date) THEN 'leave'
           ELSE coalesce((SELECT CASE a.mark WHEN 'P' THEN 'present' WHEN 'L' THEN 'leave' WHEN 'W' THEN 'off' WHEN 'H' THEN 'present' ELSE 'absent' END FROM attendance a WHERE a.employee_id = e.id AND a.day = $1::date), CASE WHEN e.weekly_off = extract(dow FROM $1::date) THEN 'off' ELSE 'unmarked' END) END AS today
       FROM employees e ORDER BY e.active DESC, e.name LIMIT 1000`, [today]);
@@ -370,7 +372,7 @@ export class HrService {
   private static readonly LIVE = `SELECT e.id AS "employeeId", e.name, e.id AS emp_id,
       coalesce(p.basic, e.basic) AS basic, coalesce(p.days_paid, d.n)::float8 AS "daysPaid", m.dim AS "daysInMonth", ab.n AS "absentDays", coalesce(p.net_pay + p.advance, x.earned) AS earned, coalesce(p.advance, LEAST(e.advance, x.earned)) AS advance,
       coalesce(p.net_pay, x.earned - LEAST(e.advance, x.earned)) AS net_pay,
-      to_char(p.paid_on, 'YYYY-MM-DD') AS "paidOn", ac.name AS "accountName", to_char(e.left_on, 'YYYY-MM-DD') AS "leftOn", e.left_reason AS "leftReason", p.id AS entry_id
+      to_char(p.paid_on, 'YYYY-MM-DD') AS "paidOn", ac.name AS "accountName", to_char(e.left_on, 'YYYY-MM-DD') AS "leftOn", e.left_reason AS "leftReason", e.phone, e.bank_name AS "bankName", e.bank_account_name AS "bankAccountName", e.bank_account_no AS "bankAccountNo", e.bank_ifsc AS "bankIfsc", e.upi_id AS "upiId", p.id AS entry_id
     FROM employees e
     LEFT JOIN payroll_entries p ON p.employee_id = e.id AND p.month = $1 AND p.paid_on IS NOT NULL
     LEFT JOIN accounts ac ON ac.id = p.account_id
@@ -460,6 +462,13 @@ export class HrService {
       if (r.advance > 0) await this.db.q("UPDATE employees SET advance = GREATEST(advance - $2, 0) WHERE id = $1", [r.employeeId, r.advance]);
     }
     return this.payroll(month);
+  }
+
+  /** One person's salary slip as a PDF, to download or send. */
+  async slip(month: string, employeeId: string): Promise<{ bytes: Buffer; name: string }> {
+    const r = (await this.payroll(month)).rows.find((x) => x.employeeId === employeeId);
+    if (!r) throw new NotFoundException();
+    return { bytes: slipPdf(r, month, await this.company.forPrint()), name: `salary-${month}-${r.name.replace(/[^\w]+/g, "-")}.pdf` };
   }
 
   /** Take a salary payment back: the expense goes, the advance is owed again, and the month is open for that person. */

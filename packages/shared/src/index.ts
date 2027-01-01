@@ -15,6 +15,7 @@ export * from "./payments";
 export * from "./gstr2b";
 export * from "./purchase-orders";
 export * from "./ext-modules";
+export * from "./salary";
 export * from "./settings";
 export * from "./reports";
 export * from "./commission";

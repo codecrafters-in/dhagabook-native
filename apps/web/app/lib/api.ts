@@ -89,16 +89,18 @@ export async function api<T = void>(path: string, opts: { method?: string; body?
   return parse<T>(r);
 }
 
-/** Load a photo that needs the bearer token (an img tag cannot send it) and return a local object URL. */
-export async function imageUrl(path: string): Promise<string> {
+/** Load a file that needs the bearer token: a photo or a PDF. */
+export async function fileBlob(path: string): Promise<Blob> {
   let t = tokens.get();
   if (t && !t.accessToken) t = await refresh();
   if (!t) throw new ApiError(401, "Please sign in");
   let r = await raw(path, { method: "GET" }, t.accessToken);
   if (r.status === 401 && (t = await refresh())) r = await raw(path, { method: "GET" }, t.accessToken);
-  if (!r.ok) throw new ApiError(r.status, "Could not load the photo");
-  return URL.createObjectURL(await r.blob());
+  if (!r.ok) throw new ApiError(r.status, "Could not load the file");
+  return r.blob();
 }
+/** The same as a local object URL, for an img tag (it cannot send the token). */
+export const imageUrl = async (path: string): Promise<string> => URL.createObjectURL(await fileBlob(path));
 
 export const auth = {
   async signUp(b: { email: string; password: string; name: string }) { await tokens.set(await api<TokenPair>("/auth/signup", { body: b })); },

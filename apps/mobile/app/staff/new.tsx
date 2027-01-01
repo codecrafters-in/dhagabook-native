@@ -86,6 +86,13 @@ function Form({ id, row, start }: { id?: string; row?: EmployeeRow; start: Emplo
         <Select label="Punch in from" value={f.punchFrom} onChange={(punchFrom) => set({ punchFrom })} allowEmpty emptyLabel="Same as their role" placeholder="Same as their role" options={[{ value: "any", label: "Anywhere" }, ...places.map((p) => ({ value: p.id, label: p.name, sub: `Within ${distanceText(p.radiusM)}` }))]} />
         {places.length === 0 ? <Note>To make people punch in only at your shop, add it under Settings, Work locations.</Note> : null}
       </Card>
+      <Card title="Bank account for salary" sub="Optional. It shows when you pay the salary from a bank, and on the salary slip.">
+        <Field label="Bank name" value={f.bankName} onChangeText={(bankName) => set({ bankName })} autoCapitalize="words" maxLength={80} placeholder="State Bank of India" />
+        <Field label="Account number" value={f.bankAccountNo} onChangeText={(bankAccountNo) => set({ bankAccountNo })} keyboardType="number-pad" maxLength={34} />
+        <Field label="IFSC" value={f.bankIfsc} onChangeText={(v) => set({ bankIfsc: v.toUpperCase() })} autoCapitalize="characters" maxLength={11} placeholder="SBIN0001234" />
+        <Field label="Name on the account (if different)" value={f.bankAccountName} onChangeText={(bankAccountName) => set({ bankAccountName })} autoCapitalize="words" maxLength={120} />
+        <Field label="UPI ID" value={f.upiId} onChangeText={(upiId) => set({ upiId })} keyboardType="email-address" maxLength={80} placeholder="name@bank" />
+      </Card>
       {error ? <Note bad>{error}</Note> : null}
       <Button label={id ? "Save changes" : "Save employee"} onPress={() => void save()} busy={busy} />
     </>
