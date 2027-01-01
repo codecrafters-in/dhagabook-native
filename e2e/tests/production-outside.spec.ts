@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
-import type { StepJob } from "@dhagabook/shared";
 import { boot, clean } from "./ext-helpers";
+
+type StepJob = { id: string; number: string; partyId: string; party: string; sent: number; good: number; rejected: number; left: number; dueDate: string | null; charge: number; entries: number };
 
 /** A production order with a step done outside: send it from the order, receive it back in lots, and the next step opens. */
 test("a step goes to an outside party and comes back on the production order", async ({ page }) => {
