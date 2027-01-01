@@ -20,6 +20,17 @@ describe("S1-TC-01 sign up", () => {
       expect((await api.call("POST", "/auth/signup", { body })).status).toBe(400);
     }
   });
+  it("keeps the new account when the email with the code cannot be sent, and a later code still verifies it", async () => {
+    const email = api.uniqueEmail("nomail"), password = "correct-horse-battery", send = api.mailer.send;
+    api.mailer.send = async () => { throw new Error("Email provider refused the message (422)"); };
+    let r;
+    try { r = await api.call<TokenPair>("POST", "/auth/signup", { body: { email, password, name: "Asha" } }); } finally { api.mailer.send = send; }
+    expect(r.status).toBe(201);
+    expect((await api.call("GET", "/auth/me", { token: r.body.accessToken })).body).toMatchObject({ email, emailVerified: false });
+    expect((await api.call("POST", "/auth/login", { body: { email, password } })).status).toBe(200);
+    expect((await api.call("POST", "/auth/resend-verification", { token: r.body.accessToken })).status).toBe(204);
+    expect((await api.call("POST", "/auth/verify-email", { body: { email, code: api.mailer.code(email) } })).status).toBe(204);
+  });
   it("rejects a duplicate email, ignoring case", async () => {
     const u = await api.newUser("dup");
     const r = await api.call("POST", "/auth/signup", { body: { email: u.email.toUpperCase(), password: "another-long-password", name: "X" } });
