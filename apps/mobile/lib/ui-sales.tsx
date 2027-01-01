@@ -1,15 +1,17 @@
 import { useState, type ReactNode } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
+import { Modal, Pressable, ScrollView, TextInput, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { Badge, Field, Ico, InCard, Txt, t, useBareRow } from "./ui";
 import { DateBox } from "./ui-forms";
+import { Lift, useFieldInView } from "./keyboard";
 import { plusDays as addDaysIso } from "./sales-calc";
 
 /** Bottom sheet that scrolls, with a pinned footer (for pickers and small forms on the bill screens). */
 export function Sheet({ visible, title, onClose, children, top, footer }: { visible: boolean; title?: string; onClose: () => void; children: ReactNode; /** A search box: it stays in place while what it finds scrolls, and the sheet keeps its height. */ top?: ReactNode; footer?: ReactNode }) {
+  const { scroll, content } = useFieldInView();
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, justifyContent: "flex-end" }}>
+      <Lift style={{ justifyContent: "flex-end" }}>
         <Pressable accessibilityLabel="Close" onPress={onClose} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.35)" }} />
         <View style={{ backgroundColor: t.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 18, paddingBottom: 24, gap: 12, maxWidth: 520, width: "100%", alignSelf: "center", maxHeight: "88%", height: top ? "88%" : undefined }}>
           {title ? (
@@ -19,10 +21,10 @@ export function Sheet({ visible, title, onClose, children, top, footer }: { visi
             </View>
           ) : null}
           {top}
-          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode={top ? "on-drag" : "none"} contentContainerStyle={{ gap: 10 }}><InCard.Provider value={true}>{children}</InCard.Provider></ScrollView>
+          <ScrollView {...scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode={top ? "on-drag" : "none"}><View {...content} style={{ gap: 10 }}><InCard.Provider value={true}>{children}</InCard.Provider></View></ScrollView>
           {footer}
         </View>
-      </KeyboardAvoidingView>
+      </Lift>
     </Modal>
   );
 }

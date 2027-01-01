@@ -1,12 +1,16 @@
 "use client";
-import { useEffect, useState } from "react";
-import type { AccountBalance, Company, PayrollRow } from "@dhagabook/shared";
+import { useEffect, useRef, useState } from "react";
+import { bankLine, slipText, whatsappLink, type AccountBalance, type Company, type PayrollRow } from "@dhagabook/shared";
 import { Btn, Card, Empty, Input, Kpi, PageHead, Sel, Tbl, ListSkel } from "../../components/ds";
 import { hr } from "../../lib/ext-api";
 import { payments, settings } from "../../lib/api";
 import { useSession } from "../session";
 import { ConfirmDelete, Err, Modal, MonthPick, dmy, errMsg, exportRows, monthName, rs, thisMonth, useLoad } from "../_ext/ui";
 import { todayIso } from "../../lib/dates";
+import { downloadBlob, sharePdf } from "../../lib/pdf";
+
+/** What the bank needs to send the salaries. The tab keeps a spreadsheet from cutting a long account number or its first zeros. */
+const bankList = (month: string, rows: PayrollRow[]) => exportRows(`salary-bank-${month}.csv`, ["Name", "Name on the account", "Bank", "Account number", "IFSC", "UPI ID", "Amount"], rows.map((r) => [r.name, r.bankAccountName || r.name, r.bankName ?? "", r.bankAccountNo ? `\t${r.bankAccountNo}` : "", r.bankIfsc ?? "", r.upiId ?? "", r.netPay]));
 
 /** Choose the account the salary comes out of. Each paid salary becomes an expense there, so Cash and bank, Expenses and the Day book all show it. */
 function PayDialog({ month, who, onClose, onDone }: { month: string; who: PayrollRow[]; onClose: () => void; onDone: () => void }) {
@@ -24,6 +28,13 @@ function PayDialog({ month, who, onClose, onDone }: { month: string; who: Payrol
         <Sel label="Pay from" value={acc} onChange={(e) => setAcc(e.target.value)}>{(accs ?? []).map((a) => <option key={a.id} value={a.id}>{a.name} ({rs(a.balance)})</option>)}</Sel>
         <Input label="Date paid" type="date" value={date} min={`${month}-01`} onChange={(e) => setDate(e.target.value)} />
       </div>
+      {accs?.find((a) => a.id === acc)?.kind === "bank" && (
+        <div>
+          <p className="sub" style={{ margin: "0 0 6px" }}>Send the money from your bank to these accounts. Dhagabook only records it.</p>
+          {who.map((r) => <div key={r.employeeId} className="xt-item"><span><b>{r.name}</b><br />{bankLine(r) || <a href={`/app/employees/${r.employeeId}/edit`}>Add bank details</a>}</span><strong>{rs(r.netPay)}</strong></div>)}
+          <Btn kind="secondary" icon="download" className="sm" onClick={() => bankList(month, who)}>Bank list (CSV)</Btn>
+        </div>
+      )}
       <Err>{err}</Err>
     </Modal>
   );
@@ -31,11 +42,16 @@ function PayDialog({ month, who, onClose, onDone }: { month: string; who: Payrol
 
 export default function Payroll() {
   const s = useSession();
-  const [month, setMonth] = useState(thisMonth()), [err, setErr] = useState<string>();
+  const [picked, setMonth] = useState<string>(), [err, setErr] = useState<string>();
   const [slip, setSlip] = useState<PayrollRow>(), [undoing, setUndoing] = useState<PayrollRow>(), [paying, setPaying] = useState<PayrollRow[] | null>(null), [co, setCo] = useState<Company>();
-  const { data: p, error, reload } = useLoad(() => hr.payroll(s.team.id, month), [s.team.id, month]);
+  // The server picks the month to pay now. It stays on screen after paying, until another month is chosen.
+  const shown = useRef<string>(undefined);
+  const { data: p, error, reload } = useLoad(async () => { const v = await hr.payroll(s.team.id, picked ?? shown.current); shown.current = v.month; return v; }, [s.team.id, picked]);
+  const month = picked ?? p?.month ?? thisMonth(), others = (p?.due ?? []).filter((d) => d.month !== month);
   useEffect(() => { void settings.company(s.team.id).then(setCo, () => undefined); }, [s.team.id]);
-  const canPay = s.can("hr", "edit");
+  const canPay = s.can("hr", "edit"), company = co?.legalName || s.team.name;
+  /** The PDF goes to the share sheet on a phone (WhatsApp, mail), and is downloaded on a computer. */
+  const slipPdf = async (r: PayrollRow) => { setErr(undefined); const name = `salary-${month}-${r.name.replace(/[^\w]+/g, "-")}.pdf`; try { const b = await hr.slipPdf(s.team.id, month, r.employeeId); if (!(await sharePdf(b, name, `Salary slip, ${monthName(month)}`))) downloadBlob(b, name); } catch (e) { setErr(errMsg(e)); } };
   const undo = async (r: PayrollRow) => { setErr(undefined); try { await hr.unpayPayroll(s.team.id, month, r.employeeId); setSlip(undefined); await reload(); } catch (e) { setErr(errMsg(e)); } };
   const n = p?.rows.length ?? 0, adv = p?.rows.filter((r) => r.advance > 0).length ?? 0;
   /** The server only lets a month be paid once it is over (paying early would lock attendance for the rest of it). */
@@ -47,8 +63,9 @@ export default function Payroll() {
   return (
     <>
       <PageHead title="Payroll" sub={`Salary for ${monthName(month)}`} primary={{ label: payable.length > 1 ? `Pay all ${payable.length}` : "Pay salary", icon: "check", onClick: () => { if (payable.length && ended) setPaying(payable); }, hidden: !canPay || payable.length === 0, disabled: !ended }}
-        more={[{ label: "Download CSV", icon: "download", onClick: slips, keep: true, disabled: n === 0 }]}><MonthPick value={month} onChange={setMonth} /></PageHead>
+        more={[{ label: "Download CSV", icon: "download", onClick: slips, keep: true, disabled: n === 0 }, { label: "Bank list (CSV)", icon: "download", onClick: () => p && bankList(month, p.rows.filter((r) => r.netPay > 0)), keep: true, disabled: n === 0 }]}><MonthPick value={month} onChange={setMonth} /></PageHead>
       {canPay && !ended && open.length > 0 && <p className="sub" role="note">The Pay buttons switch on when {monthName(month)} is over, so every day is counted. To give money earlier, record an advance on the employee.</p>}
+      {others.length > 0 && <div className="warnbox" role="note">{others.map((d) => <span key={d.month}>Salary for {monthName(d.month)} is still to be paid: {d.people} {d.people === 1 ? "person" : "people"}, {rs(d.toPay)}. <button type="button" className="xt-act" onClick={() => setMonth(d.month)}>Open {monthName(d.month)}</button></span>)}</div>}
       {(p?.noSalary?.length ?? 0) > 0 && <p className="warnbox" role="note">Not in this sheet because no salary is set: {p!.noSalary!.map((x) => x.name).join(", ")}. <a href="/app/employees">Set their salary</a> to include them.</p>}
       <Err>{error ?? err}</Err>
       <p className="sub hide-sm" style={{ margin: "0 0 12px" }}>This sheet follows attendance and leave by itself. Once a salary is paid it is locked.</p>
@@ -67,9 +84,9 @@ export default function Payroll() {
       )}
       {paying && <PayDialog month={month} who={paying} onClose={() => setPaying(null)} onDone={() => { setPaying(null); void reload(); }} />}
       {slip && (
-        <Modal title={`Salary slip, ${monthName(month)}`} onClose={() => setSlip(undefined)} footer={<><Btn kind="secondary" onClick={() => setSlip(undefined)}>Close</Btn>{canPay && slip.paidOn && <Btn kind="danger" onClick={() => setUndoing(slip)}>Undo payment</Btn>}<Btn icon="print" onClick={() => window.print()}>Print</Btn></>}>
+        <Modal title={`Salary slip, ${monthName(month)}`} onClose={() => setSlip(undefined)} footer={<>{canPay && slip.paidOn && <Btn kind="danger" onClick={() => setUndoing(slip)}>Undo payment</Btn>}<Btn kind="secondary" icon="print" onClick={() => window.print()}>Print</Btn><Btn kind="secondary" icon="download" onClick={() => void slipPdf(slip)}>PDF</Btn><Btn onClick={() => window.open(whatsappLink(slip.phone, slipText(slip, month, company)), "_blank", "noopener")}>Send on WhatsApp</Btn></>}>
           <div className="stack" style={{ gap: 8 }}>
-            <div className="xt-item"><span>Company</span><strong>{co?.legalName || s.team.name}</strong></div>
+            <div className="xt-item"><span>Company</span><strong>{company}</strong></div>
             <div className="xt-item"><span>Name</span><strong>{slip.name}</strong></div>
             <div className="xt-item"><span>Month</span><strong>{monthName(month)}</strong></div>
             {slip.leftOn && <div className="xt-item"><span>Last working day</span><strong>{dmy(slip.leftOn)}{slip.leftReason ? ` · ${slip.leftReason}` : ""}</strong></div>}
@@ -80,6 +97,8 @@ export default function Payroll() {
             <div className="xt-item"><span>Advance cut</span><strong>{rs(slip.advance)}</strong></div>
             <div className="xt-item"><span>Net pay</span><strong>{rs(slip.netPay)}</strong></div>
             <div className="xt-item"><span>Status</span><strong>{slip.paidOn ? `Paid on ${dmy(slip.paidOn)}${slip.accountName ? ` from ${slip.accountName}` : ""}` : "Not paid yet"}</strong></div>
+            {bankLine(slip) && <div className="xt-item"><span>Bank</span><strong>{bankLine(slip, true)}</strong></div>}
+            {!slip.phone && <p className="sub no-print" style={{ margin: 0 }}>No mobile number is saved for {slip.name}, so WhatsApp will ask whom to send to.</p>}
             <div className="xt-item" style={{ marginTop: 24 }}><span>Employee signature</span><strong>____________________</strong></div>
           </div>
         </Modal>

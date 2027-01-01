@@ -249,7 +249,7 @@ describe("HR flow: attendance, leave and payroll stay in step", () => {
     // overlapping approved leave is refused; future days cannot be marked by hand
     const l3 = await call("POST", "/leave-requests", { employeeId: e2, type: "casual", fromDate: `${month}-06`, toDate: `${month}-07` });
     expect((await call("POST", `/leave-requests/${l3.body.id}/decision`, { status: "approved" })).status).toBe(409);
-    expect((await call("PUT", "/attendance", { employeeId: e2, date: "2027-01-01", mark: "P" })).status).toBe(400);
+    expect((await call("PUT", "/attendance", { employeeId: e2, date: "2099-01-01", mark: "P" })).status).toBe(400);
   });
   it("paying salary records an expense, takes the advance off, and locks the month until the payment is undone", async () => {
     await call("POST", "/accounts", { name: "Salary Cash", kind: "cash", book: "gst", openingAmount: 100000 });

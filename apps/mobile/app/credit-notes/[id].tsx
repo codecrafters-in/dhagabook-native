@@ -1,8 +1,7 @@
 import { usePaper } from "../../lib/archive-list";
 import { useState } from "react";
 import { Share } from "react-native";
-import { useFocusEffect, useLocalSearchParams } from "expo-router";
-import { useCallback } from "react";
+import { useLocalSearchParams } from "expo-router";
 import type { SalesDoc } from "@dhagabook/shared";
 import { DocHead, HeadFigures, IconActions } from "../../lib/doc-head";
 import { api } from "../../lib/client";
@@ -19,7 +18,6 @@ import { Async, Button, Card, IconButton, Note, Row, Screen, Txt, go, t } from "
 export default function CreditNoteDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const load = useLoad(() => api.get<SalesDoc>(`/sales/docs/${id}`), [id]);
-  useFocusEffect(useCallback(() => { load.reload(); }, [id]));
   const [menu, setMenu] = useState(false);
   const [cancel, setCancel] = useState(false);
   const [blocked, setBlocked] = useState("");

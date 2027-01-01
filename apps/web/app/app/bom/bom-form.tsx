@@ -56,15 +56,15 @@ export function BomForm({ row, seed, others, back }: { row?: BomRow; seed?: { id
           </Card>
           <Card title="Who makes it">
             <div className="fgrid c3">
-              <Sel label="Made" value={makeBy} onChange={(e) => setMakeBy(e.target.value as "inhouse" | "jobwork")}><option value="inhouse">In my own place (production)</option><option value="jobwork">Outside party (job work)</option></Sel>
+              <Sel label="Made" value={makeBy} onChange={(e) => setMakeBy(e.target.value as "inhouse" | "jobwork")}><option value="inhouse">In steps, here or outside</option><option value="jobwork">All of it by one outside party</option></Sel>
               {makeBy === "jobwork" && <PartyPicker label="Usual party (optional)" kind="vendor" value={party.name} onPick={(p) => setParty({ id: p.id, name: p.name })} />}
               {makeBy === "jobwork" && <Input label="Work" list="bom-work" value={f.workType} maxLength={60} placeholder="Stitching" onChange={(e) => setF({ ...f, workType: e.target.value })} />}
             </div>
             <datalist id="bom-work">{["Dyeing", "Block print", "Screen print", "Embroidery", "Washing", "Stitching"].map((w) => <option key={w} value={w} />)}</datalist>
-            <p className="sub" style={{ margin: "10px 0 0" }}>{makeBy === "jobwork" ? "These materials are sent to the party. Use Start job work to send them, and the finished item comes into stock when it is received." : "These materials are used up when you make it in your own place, with a production order."}</p>
+            <p className="sub" style={{ margin: "10px 0 0" }}>{makeBy === "jobwork" ? "Made with a production order of one step: press Send to party on it, and the finished item comes into stock when it is received." : "Made with a production order. Any of its steps, like dyeing, can still go to an outside party: choose that on the step below."}</p>
           </Card>
           {makeBy === "inhouse" && (
-            <Card title="Process (steps)" sub="The work in order, for example Cutting, then Stitching, then Finishing. Each step goes to its section, and the people there see only their own orders on the Shop floor.">
+            <Card title="Process (steps)" sub="The work in order, for example Cutting, then Dyeing, then Stitching. A step is done by your own people, or sent to an outside party (job work).">
               <StepsEditor steps={steps} onSteps={setSteps} lines={lines} onLines={setLines} />
             </Card>
           )}
@@ -81,7 +81,7 @@ export function BomForm({ row, seed, others, back }: { row?: BomRow; seed?: { id
               {Number(f.outputQty) > 0 && <div className="tr"><span>Per {f.unit || "piece"}</span><strong>{rs(Math.round((cost / Number(f.outputQty)) * 100) / 100)}</strong></div>}
             </div>
           </Card>
-          <Card title="What happens next"><div className="sl-rows"><span>{makeBy === "jobwork" ? "Start job work from the list sends these materials to the party." : "New production on this product counts these materials and takes them out of stock when it starts."}</span></div></Card>
+          <Card title="What happens next"><div className="sl-rows"><span>New production on this product counts these materials and takes them out of stock when it starts.</span></div></Card>
         </div>
       </div>
       <div className="ph-a" style={{ justifyContent: "flex-end", marginTop: 20 }}>

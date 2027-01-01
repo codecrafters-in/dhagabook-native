@@ -1,4 +1,4 @@
-import type { EmployeeRow, LeaveRow, PayrollRow } from "@dhagabook/shared";
+import { BLANK_BANK, bankOf, checkBank, type EmployeeBank, type EmployeeRow, type LeaveRow, type PayrollRow } from "@dhagabook/shared";
 
 export const MARK_NAME: Record<string, string> = { P: "Present", H: "Half day", L: "Leave", W: "Weekly off", A: "Absent", "": "Not marked" };
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -34,9 +34,9 @@ export function leaveTab(rows: LeaveRow[], tab: LeaveTab, q = ""): LeaveRow[] {
   return rows.filter((r) => (tab === "rejected" ? r.status === "rejected" || r.status === "cancelled" : r.status === tab) && (!w || r.name.toLowerCase().includes(w)));
 }
 
-export interface EmployeeForm { name: string; role: string; place: string; phone: string; joinedOn: string; basic: string; advance: string; weeklyOff: string; shiftHours: string; breakMin: string; pin: string; /** The section they work in ("" = none). */ workCenterId: string; /** Where they may punch in: "" = as their role says, "any", or a work location. */ punchFrom: string }
-export const blankEmployee: EmployeeForm = { name: "", role: "", place: "", phone: "", joinedOn: "", basic: "", advance: "0", weeklyOff: "", shiftHours: "", breakMin: "", pin: "", workCenterId: "", punchFrom: "" };
-export const formFromEmployee = (r: EmployeeRow): EmployeeForm => ({ name: r.name, role: r.role, place: r.place, phone: r.phone, joinedOn: r.joinedOn ?? "", basic: String(r.basic || ""), advance: String(r.advance), weeklyOff: r.weeklyOff == null ? "" : String(r.weeklyOff), shiftHours: r.shiftHours ? String(r.shiftHours) : "", breakMin: r.breakMin ? String(r.breakMin) : "", pin: "", workCenterId: r.workCenterId ?? "", punchFrom: r.punchAnywhere ? "any" : r.workPlaceId ?? "" });
+export interface EmployeeForm extends EmployeeBank { name: string; role: string; place: string; phone: string; joinedOn: string; basic: string; advance: string; weeklyOff: string; shiftHours: string; breakMin: string; pin: string; /** The section they work in ("" = none). */ workCenterId: string; /** Where they may punch in: "" = as their role says, "any", or a work location. */ punchFrom: string }
+export const blankEmployee: EmployeeForm = { name: "", role: "", place: "", phone: "", joinedOn: "", basic: "", advance: "0", weeklyOff: "", shiftHours: "", breakMin: "", pin: "", workCenterId: "", punchFrom: "", ...BLANK_BANK };
+export const formFromEmployee = (r: EmployeeRow): EmployeeForm => ({ name: r.name, role: r.role, place: r.place, phone: r.phone, joinedOn: r.joinedOn ?? "", basic: String(r.basic || ""), advance: String(r.advance), weeklyOff: r.weeklyOff == null ? "" : String(r.weeklyOff), shiftHours: r.shiftHours ? String(r.shiftHours) : "", breakMin: r.breakMin ? String(r.breakMin) : "", pin: "", workCenterId: r.workCenterId ?? "", punchFrom: r.punchAnywhere ? "any" : r.workPlaceId ?? "", ...bankOf(r) });
 
 /** Check the form and build the body web sends. Returns an error in plain words, or the body. */
 export function employeeBody(f: EmployeeForm, isNew: boolean): { error: string } | { body: Record<string, unknown> } {
@@ -47,7 +47,9 @@ export function employeeBody(f: EmployeeForm, isNew: boolean): { error: string }
   if (shift < 0 || shift > 24) return { error: "Daily hours must be between 0 and 24." };
   const brk = Math.floor(Number(f.breakMin) || 0);
   if (brk < 0 || brk > 480) return { error: "Break is at most 480 minutes." };
-  return { body: { name: f.name.trim(), role: f.role.trim(), place: f.place.trim(), phone: f.phone.trim(), joinedOn: f.joinedOn || null, weeklyOff: f.weeklyOff === "" ? null : Number(f.weeklyOff), basic: Number(f.basic) || 0, advance: Number(f.advance) || 0, shiftHours: shift, breakMin: brk, workCenterId: f.workCenterId || null, punchAnywhere: f.punchFrom === "any", workPlaceId: f.punchFrom && f.punchFrom !== "any" ? f.punchFrom : null } };
+  const pay = checkBank(f);
+  if ("error" in pay) return pay;
+  return { body: { ...pay.bank, name: f.name.trim(), role: f.role.trim(), place: f.place.trim(), phone: f.phone.trim(), joinedOn: f.joinedOn || null, weeklyOff: f.weeklyOff === "" ? null : Number(f.weeklyOff), basic: Number(f.basic) || 0, advance: Number(f.advance) || 0, shiftHours: shift, breakMin: brk, workCenterId: f.workCenterId || null, punchAnywhere: f.punchFrom === "any", workPlaceId: f.punchFrom && f.punchFrom !== "any" ? f.punchFrom : null } };
 }
 
 /** Rows still to pay (a row with nothing left after the advance is not "payable"). */

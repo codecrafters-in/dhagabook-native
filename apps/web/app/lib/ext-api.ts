@@ -1,5 +1,5 @@
 import type { FoundPlace, ShopFloor, StepPeople, FloorLinkInfo, ShopPerson, WorkCenterRow, PunchLinkInfo, PunchAt, PunchPhoto, WorkPlace, WorkPlaceInput, AttendanceGrid, EmployeeLog, MyDay, NoEmployee, TodayRow, BomRow, OrderStock, PlanDetail, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, Itc04Row, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow, PlanSuggestion } from "@dhagabook/shared";
-import { api } from "./api";
+import { api, fileBlob } from "./api";
 
 /** Client for the GST, production, HR and CRM modules. Every call is for the active team. */
 const t = (tid: string, p: string) => `/teams/${tid}${p}`;
@@ -55,6 +55,7 @@ export const production = {
   stepPeople: (tid: string, id: string) => get<StepPeople>(tid, `/work-orders/${id}/people`),
   startWork: (tid: string, id: string, by: StepBy) => send(tid, `/work-orders/${id}/start`, by),
   pauseWork: (tid: string, id: string, by: StepBy) => send(tid, `/work-orders/${id}/pause`, by),
+  sendStep: (tid: string, id: string, b: object) => send(tid, `/work-orders/${id}/send`, b),
   undoWork: (tid: string, id: string) => send(tid, `/work-orders/${id}/undo`, {}),
   doneWork: (tid: string, id: string, b: StepBy & { goodQty?: number; note?: string }) => send(tid, `/work-orders/${id}/done`, b),
   buyForPlan: (tid: string, id: string) => send(tid, `/production-plans/${id}/buy`, {}) as Promise<{ purchaseOrders: { id: string; number: string; party: string }[]; noVendor: string[] }>,
@@ -100,7 +101,9 @@ export const hr = {
   addLeave: (tid: string, b: object) => send(tid, "/leave-requests", b),
   setLeave: (tid: string, id: string, b: object) => send(tid, `/leave-requests/${id}`, b, "PATCH"),
   decide: (tid: string, id: string, status: "approved" | "rejected" | "cancelled" | "pending") => send(tid, `/leave-requests/${id}/decision`, { status }),
-  payroll: (tid: string, month: string) => get<PayrollView>(tid, `/payroll?month=${month}`),
+  /** Without a month the server opens the one to pay now. */
+  payroll: (tid: string, month?: string) => get<PayrollView>(tid, `/payroll${month ? `?month=${month}` : ""}`),
+  slipPdf: (tid: string, month: string, employeeId: string) => fileBlob(t(tid, `/payroll/slip/${employeeId}?month=${month}`)),
   payPayroll: (tid: string, b: { month: string; accountId: string; date?: string; employeeIds?: string[] }) => send<PayrollView>(tid, "/payroll/pay", b),
   unpayPayroll: (tid: string, month: string, employeeId: string) => send<PayrollView>(tid, "/payroll/unpay", { month, employeeId }),
 };

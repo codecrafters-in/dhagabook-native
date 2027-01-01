@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
+import { Image, Pressable, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams } from "expo-router";
 import { isMetaSample, templateNeedsInput, templateVarCount, type WhatsappChatMessage, type WhatsappTemplate, type WhatsappThread } from "@dhagabook/shared";
@@ -8,6 +8,7 @@ import { api } from "../../lib/client";
 import { friendlyError } from "../../lib/errors";
 import { whenText } from "../../lib/format";
 import { useLoad } from "../../lib/hooks";
+import { Lift } from "../../lib/keyboard";
 import { Ico } from "../../lib/icons";
 import { pickPhoto } from "../../lib/pick-file";
 import { toBase64 } from "../../lib/sales-pdf";
@@ -34,7 +35,7 @@ export default function Chat() {
   const photo = async () => { try { const f = await pickPhoto(); if (f) await send({ filename: f.name, mime: f.mime, base64: f.base64 }); } catch (x) { setErr(friendlyError(x)); } };
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={["top", "bottom"]}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+      <Lift>
         <View style={{ flexDirection: "row", alignItems: "center", paddingRight: 14, paddingLeft: 6, minHeight: 60, backgroundColor: t.surface, borderBottomWidth: 1, borderBottomColor: t.line }}>
           <Pressable accessibilityLabel="Back" onPress={() => goBack("/whatsapp")} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Ico n="back" size={24} color={t.ink} /></Pressable>
           <MenuButton />
@@ -56,7 +57,7 @@ export default function Chat() {
             </View>
           ) : null}
         </View>
-      </KeyboardAvoidingView>
+      </Lift>
       {tpl ? <Template peer={peer} name={d?.partyName ?? ""} onClose={() => setTpl(false)} onSent={(r) => { setTpl(false); setErr(""); setD(r); }} /> : null}
     </SafeAreaView>
   );

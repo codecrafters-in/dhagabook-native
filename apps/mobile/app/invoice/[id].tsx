@@ -1,7 +1,7 @@
 import { usePaper } from "../../lib/archive-list";
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Pressable, Share, View } from "react-native";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { GST_STATES, type EWayBillList, type SalesDoc, type StockSummaryRow } from "@dhagabook/shared";
 import { api, idemKey } from "../../lib/client";
 import { useLoad } from "../../lib/hooks";
@@ -32,7 +32,6 @@ export default function InvoiceDetail() {
   const [wa, setWa] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfError, setPdfError] = useState("");
-  useFocusEffect(useCallback(() => { load.reload(); }, [id]));
   const [cancel, setCancel] = useState(false);
   const [blocked, setBlocked] = useState(""), [noEdit, setNoEdit] = useState("");
   const convertKey = useRef(idemKey());

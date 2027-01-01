@@ -54,14 +54,14 @@ function Form({ row, others }: { row?: BomRow; others: BomRow[] }) {
         </View>
       </Card>
       <Card title="Where is it made?">
-        <Chips value={makeBy} onChange={setMakeBy} items={[{ value: "inhouse", label: "In my own place" }, { value: "jobwork", label: "Outside party" }]} />
+        <Chips value={makeBy} onChange={setMakeBy} items={[{ value: "inhouse", label: "In steps, here or outside" }, { value: "jobwork", label: "All by one outside party" }]} />
         {outside ? <>
           <PartyDropdown kind="vendor" label="Usual party (optional)" value={party} onChange={setParty} />
           <Field label="Work" value={f.workType} onChangeText={(workType) => setF({ ...f, workType })} maxLength={60} placeholder="Stitching" autoCapitalize="words" />
           <Chips value={WORK_TYPES.includes(f.workType) ? f.workType : ""} onChange={(workType) => setF({ ...f, workType })} items={WORK_TYPES.map((w) => ({ value: w, label: w }))} />
         </> : null}
       </Card>
-      {outside ? null : <Card title="Steps" sub="The work in order, and the section that does it."><StepsEditor steps={steps} onSteps={setSteps} lines={lines} onLines={setLines} /></Card>}
+      {outside ? null : <Card title="Steps" sub="The work in order. For each step choose your own people or an outside party (job work)."><StepsEditor steps={steps} onSteps={setSteps} lines={lines} onLines={setLines} /></Card>}
       <Card title="Materials" sub={`What goes into one batch of ${f.outputQty || "0"} ${f.unit}. Link each to a stock item so it is counted.`}><LinesEditor lines={lines} onLines={setLines} steps={outside ? [] : steps} rates />{cost > 0 ? <View style={{ gap: 6, borderTopWidth: 1, borderTopColor: t.line, paddingTop: 10 }}><KV k="Cost of one batch" v={rupees(cost)} />{num(f.outputQty) > 0 ? <KV k={`Cost of one ${f.unit || "piece"}`} v={rupees(cost / num(f.outputQty))} /> : null}</View> : null}</Card>
       <Field label="Note (optional)" value={f.note} onChangeText={(note) => setF({ ...f, note })} maxLength={300} autoCapitalize="sentences" />
       {err ? <Note bad>{err}</Note> : null}

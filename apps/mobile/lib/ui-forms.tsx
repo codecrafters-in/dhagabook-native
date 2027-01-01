@@ -5,13 +5,15 @@ import { LONG, shortDate, todayIso } from "./format";
 import { addMonths, monthName } from "./staff-logic";
 import { Ico } from "./icons";
 import { friendlyError } from "./errors";
+import { Lift, useFieldInView } from "./keyboard";
 import { Button, Chips, Field, InCard, Note, Txt, t } from "./ui";
 
 /** Bottom sheet shell with a title and close (X). Content scrolls. */
 export function SheetFrame({ visible, title, onClose, children, top, footer, action }: { visible: boolean; title: string; onClose: () => void; children: ReactNode; /** A search box: it stays in place while what it finds scrolls, and the sheet keeps its height. */ top?: ReactNode; /** Buttons that stay at the bottom while the content scrolls. */ footer?: ReactNode; /** A small text button beside the close cross. */ action?: { label: string; onPress: () => void } }) {
+  const { scroll, content } = useFieldInView();
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: "flex-end" }}>
+      <Lift style={{ justifyContent: "flex-end" }}>
         <Pressable accessibilityLabel="Close" onPress={onClose} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.35)" }} />
         <View style={{ backgroundColor: t.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 14, paddingBottom: footer ? 0 : 24, maxHeight: "88%", height: top ? "88%" : undefined, maxWidth: 520, width: "100%", alignSelf: "center" }}>
           <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 18 }}>
@@ -20,10 +22,10 @@ export function SheetFrame({ visible, title, onClose, children, top, footer, act
             <Pressable accessibilityLabel="Close" onPress={onClose} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Ico n="close" size={22} color={t.ink} /></Pressable>
           </View>
           {top ? <View style={{ paddingHorizontal: 18, paddingTop: 6, paddingBottom: 6, gap: 10 }}>{top}</View> : null}
-          <ScrollView contentContainerStyle={{ padding: 18, paddingTop: 6, gap: 12 }} keyboardShouldPersistTaps="handled" keyboardDismissMode={top ? "on-drag" : "none"}><InCard.Provider value={true}>{children}</InCard.Provider></ScrollView>
+          <ScrollView {...scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode={top ? "on-drag" : "none"}><View {...content} style={{ padding: 18, paddingTop: 6, gap: 12 }}><InCard.Provider value={true}>{children}</InCard.Provider></View></ScrollView>
           {footer ? <View style={{ paddingHorizontal: 18, paddingTop: 12, paddingBottom: 22, borderTopWidth: 1, borderTopColor: t.line }}>{footer}</View> : null}
         </View>
-      </View>
+      </Lift>
     </Modal>
   );
 }

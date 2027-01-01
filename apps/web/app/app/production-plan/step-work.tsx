@@ -6,12 +6,12 @@ import type { WorkOrderRow } from "@dhagabook/shared";
 import { Area, Avatar, Btn, Input } from "../../components/ds";
 import { production, type StepBy } from "../../lib/ext-api";
 import { useSession } from "../session";
-import { StepDoer } from "../_ext/recipe";
+import { StepDoer, StepPlace } from "../_ext/recipe";
 import { StepFiles } from "../_ext/step-files";
 import { Err, Modal, errMsg, useLoad } from "../_ext/ui";
 
 export const STEP_TONE = { done: "green", in_progress: "yellow", ready: "blue", waiting: "grey" } as const;
-export const stepLabel = (w: Pick<WorkOrderRow, "status" | "runningSince"> & { planStatus?: string }) => (w.planStatus === "done" && w.status !== "done" ? "Not needed" : w.status === "done" ? "Done" : w.status === "ready" ? "Ready" : w.status === "waiting" ? "Waiting" : w.runningSince ? "Doing" : "Paused");
+export const stepLabel = (w: Pick<WorkOrderRow, "status" | "runningSince"> & { planStatus?: string; outside?: boolean }) => (w.planStatus === "done" && w.status !== "done" ? "Not needed" : w.status === "done" ? "Done" : w.outside && w.status !== "waiting" ? (w.status === "ready" ? "To send" : "With party") : w.status === "ready" ? "Ready" : w.status === "waiting" ? "Waiting" : w.runningSince ? "Doing" : "Paused");
 const span = (sec: number) => { const m = Math.floor(sec / 60); return m < 1 ? "under 1 min" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
 
 /** Time worked on a step (it runs while the work runs), next to the time it should take. */
@@ -32,15 +32,17 @@ export function StepNote({ w }: { w: WorkOrderRow }) {
 /** Give a step to someone and write what to take care of, also while the order is being made. */
 export function StepEdit({ w, onClose, onDone }: { w: WorkOrderRow; onClose: () => void; onDone: () => Promise<unknown> | void }) {
   const s = useSession(), { data, error, reload } = useLoad(() => production.shopPeople(s.team.id), [s.team.id]);
-  const [who, setWho] = useState(w.assignedId ?? ""), [text, setText] = useState(w.instructions), [files, setFiles] = useState(w.files), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const [who, setWho] = useState(w.assignedId ?? ""), [text, setText] = useState(w.instructions), [files, setFiles] = useState(w.files), [out, setOut] = useState({ on: !!w.outside, id: w.jobPartyId ?? "", name: w.jobParty ?? "", rate: w.jobRate ? String(w.jobRate) : "" }), [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
+  const started = w.status === "in_progress";
   const save = async () => {
     setBusy(true); setErr(undefined);
-    try { await production.setStep(s.team.id, w.id, { employeeId: who || null, instructions: text.trim(), files }); } catch (e) { setErr(errMsg(e)); setBusy(false); return; }
+    try { await production.setStep(s.team.id, w.id, { employeeId: who || null, instructions: text.trim(), files, ...(started ? {} : { outside: out.on, ...(out.on ? { jobPartyId: out.id || null, jobRate: Number(out.rate) || 0 } : {}) }) }); } catch (e) { setErr(errMsg(e)); setBusy(false); return; }
     await onDone();
   };
   return (
     <Modal title={`${w.seq}. ${w.name}`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
-      <StepDoer people={data} center={w.workCenterId ? { id: w.workCenterId, name: w.workCenter } : null} value={who} onChange={setWho} onPeople={reload} />
+      {!started && <StepPlace outside={out.on} party={out.name} rate={out.rate} onOutside={(on) => setOut({ ...out, on })} onParty={(p) => setOut({ ...out, ...p })} onRate={(rate) => setOut({ ...out, rate })} />}
+      {!out.on && <StepDoer people={data} center={w.workCenterId ? { id: w.workCenterId, name: w.workCenter } : null} value={who} onChange={setWho} onPeople={reload} />}
       <Area label="Instructions (optional)" rows={3} maxLength={1000} value={text} placeholder="What to take care of in this step" onChange={(e) => setText(e.target.value)} />
       <StepFiles files={files} onFiles={setFiles} />
       <Err>{err ?? error}</Err>

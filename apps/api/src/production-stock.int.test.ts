@@ -199,6 +199,39 @@ describe("payroll advance and paid leave", () => {
   });
 });
 
+describe("bank details and salary slip", () => {
+  it("keeps the bank details, shows them in payroll, and makes the slip as a PDF for this team only", async () => {
+    const e = (await call("POST", "/employees", { name: "Bank Bhavna", basic: 31000, phone: "9876500011", joinedOn: "2025-01-01", bankName: "SBI", bankAccountNo: "00123456789", bankIfsc: "sbin0001234" })).body.id as string;
+    expect((await call("PATCH", `/employees/${e}`, { upiId: "bhavna@ybl" })).status).toBe(200); // changing one field keeps the others
+    const want = { bankName: "SBI", bankAccountNo: "00123456789", bankIfsc: "SBIN0001234", upiId: "bhavna@ybl", bankAccountName: "" };
+    expect((await call("GET", "/employees")).body.rows.find((r: { id: string }) => r.id === e)).toMatchObject(want);
+    expect((await call<PayrollView>("GET", "/payroll?month=2026-11")).body.rows.find((r) => r.employeeId === e)).toMatchObject({ ...want, phone: "9876500011" });
+    expect((await call("PATCH", `/employees/${e}`, { bankIfsc: "SBI123" })).status).toBe(400);
+    expect((await call("PATCH", `/employees/${e}`, { bankAccountNo: "12ab" })).status).toBe(400);
+    const pdf = (team: { teamId: string; token: string }) => api.app.inject({ method: "GET", url: `/teams/${team.teamId}/payroll/slip/${e}?month=2026-11`, headers: { authorization: `Bearer ${team.token}` } });
+    const mine = await pdf(o); expect(mine.statusCode).toBe(200); expect(mine.headers["content-type"]).toContain("application/pdf"); expect(mine.rawPayload.subarray(0, 5).toString()).toBe("%PDF-"); expect(mine.headers["content-disposition"]).toContain("salary-2026-11-Bank-Bhavna.pdf");
+    if (process.env.SLIP_OUT) (await import("node:fs")).writeFileSync(process.env.SLIP_OUT, mine.rawPayload);
+    expect((await pdf(await api.newOwner("slip-other"))).statusCode).toBe(404);
+  });
+});
+
+describe("payroll opens on the month to pay", () => {
+  it("last month while it is unpaid, then this month; a weekly off alone is not a salary due", async () => {
+    const now = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7), back = (n: number) => new Date(Date.UTC(+now.slice(0, 4), +now.slice(5, 7) - 1 - n, 1)).toISOString().slice(0, 7), last = back(1);
+    const sheet = async (q = "") => (await call<PayrollView>("GET", `/payroll${q}`)).body, people = async (m: string) => (await sheet()).due?.find((d) => d.month === m)?.people ?? 0;
+    const before = await people(last), acc = (await call("GET", "/accounts")).body.find((a: { name: string }) => a.name === "Pay Cash").id as string;
+    const e = (await call("POST", "/employees", { name: "Month Worker", basic: 31000, joinedOn: "2025-01-01" })).body.id as string;
+    await call("POST", "/employees", { name: "Only Sundays", basic: 31000, weeklyOff: 0, joinedOn: "2025-01-01" });
+    await call("PUT", "/attendance", { employeeId: e, date: `${last}-10`, mark: "P" });
+    const open = await sheet();
+    expect(open.month).toBe(last); expect(open.due?.[0]).toMatchObject({ month: last, people: before + 1 });
+    expect((await sheet(`?month=${now}`)).month).toBe(now);
+    const todo = open.rows.filter((r) => !r.paidOn && r.netPay > 0).map((r) => r.employeeId);
+    const paid = await call("POST", "/payroll/pay", { month: last, accountId: acc, employeeIds: todo }); expect(paid.status, JSON.stringify(paid.body)).toBe(200);
+    const after = await sheet(); expect(after.month).toBe(now); expect(after.due?.some((d) => d.month === last)).toBe(false);
+  });
+});
+
 describe("payroll pays only for days paid, out of the calendar month", () => {
   const month = "2026-08"; // 31 days
   const row = async (m: string, name: string) => (await call<PayrollView>("GET", `/payroll?month=${m}`)).body.rows.find((r) => r.name === name)!;

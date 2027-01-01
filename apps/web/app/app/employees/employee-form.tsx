@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { accessForJob, distanceText, employeeLogin, roleChoices, roleTitle, type EmployeeRow } from "@dhagabook/shared";
+import { accessForJob, bankOf, checkBank, distanceText, employeeLogin, roleChoices, roleTitle, type EmployeeRow } from "@dhagabook/shared";
 import { Btn, Card, Input, LinkBtn, PageHead, Sel } from "../../components/ds";
 import { teams } from "../../lib/api";
 import { hr, production } from "../../lib/ext-api";
@@ -12,7 +12,7 @@ import { Err, errMsg, rs, useLoad } from "../_ext/ui";
 /** Add or change an employee, as a page like a new quotation or purchase order: details on the left, what it means on the right. */
 export function EmployeeForm({ row }: { row?: EmployeeRow }) {
   const s = useSession(), goBack = useReturn();
-  const [f, setF] = useState({ name: row?.name ?? "", role: row?.role ?? "", place: row?.place ?? "", phone: row?.phone ?? "", joinedOn: row?.joinedOn ?? "", basic: String(row?.basic ?? ""), advance: String(row?.advance ?? 0), weeklyOff: row?.weeklyOff == null ? "" : String(row.weeklyOff), shiftHours: String(row?.shiftHours || ""), breakMin: String(row?.breakMin || ""), workCenterId: row?.workCenterId ?? "", punchFrom: row?.punchAnywhere ? "any" : row?.workPlaceId ?? "" });
+  const [f, setF] = useState({ name: row?.name ?? "", role: row?.role ?? "", place: row?.place ?? "", phone: row?.phone ?? "", joinedOn: row?.joinedOn ?? "", basic: String(row?.basic ?? ""), advance: String(row?.advance ?? 0), weeklyOff: row?.weeklyOff == null ? "" : String(row.weeklyOff), shiftHours: String(row?.shiftHours || ""), breakMin: String(row?.breakMin || ""), workCenterId: row?.workCenterId ?? "", punchFrom: row?.punchAnywhere ? "any" : row?.workPlaceId ?? "", ...bankOf(row) });
   // App access follows the job title (Manager, Salesman…) until it is chosen by hand. It is always shown, so nobody gets rights unseen.
   const had = row?.access ?? null, [access, setAccess] = useState<string>(had && had !== "owner" ? had : ""), [picked, setPicked] = useState(!!had), [email, setEmail] = useState(""), [pw, setPw] = useState("");
   const own = useLoad(() => sx.roles(s.team.id), [s.team.id]).data ?? [], choices = roleChoices(own);
@@ -26,8 +26,10 @@ export function EmployeeForm({ row }: { row?: EmployeeRow }) {
     if (!row && pin && !/^\d{4,6}$/.test(pin)) return setErr("The PIN is 4 to 6 digits.");
     const login = canLogin && !had ? employeeLogin(access, email, pw) : {};
     if ("error" in login) return setErr(login.error);
+    const pay = checkBank(f);
+    if ("error" in pay) return setErr(pay.error);
     setBusy(true); setErr(undefined);
-    const b = { name: f.name.trim(), role: f.role, place: f.place, phone: f.phone, joinedOn: f.joinedOn || null, weeklyOff: f.weeklyOff === "" ? null : Number(f.weeklyOff), basic: Number(f.basic) || 0, advance: Number(f.advance) || 0, shiftHours: Number(f.shiftHours) || 0, breakMin: Math.floor(Number(f.breakMin)) || 0, workCenterId: f.workCenterId || null, punchAnywhere: f.punchFrom === "any", workPlaceId: f.punchFrom && f.punchFrom !== "any" ? f.punchFrom : null };
+    const b = { ...pay.bank, name: f.name.trim(), role: f.role, place: f.place, phone: f.phone, joinedOn: f.joinedOn || null, weeklyOff: f.weeklyOff === "" ? null : Number(f.weeklyOff), basic: Number(f.basic) || 0, advance: Number(f.advance) || 0, shiftHours: Number(f.shiftHours) || 0, breakMin: Math.floor(Number(f.breakMin)) || 0, workCenterId: f.workCenterId || null, punchAnywhere: f.punchFrom === "any", workPlaceId: f.punchFrom && f.punchFrom !== "any" ? f.punchFrom : null };
     try {
       if (row) {
         await hr.setEmployee(s.team.id, row.id, b);
@@ -68,6 +70,15 @@ export function EmployeeForm({ row }: { row?: EmployeeRow }) {
             <div className="fgrid c3">
               <Input label="Salary per month" type="number" min={0} step="1" hint={f.basic ? rs(Number(f.basic)) : undefined} value={f.basic} onChange={set("basic")} />
               <Input label="Advance to cut" type="number" min={0} step="1" value={f.advance} onChange={set("advance")} />
+            </div>
+          </Card>
+          <Card title="Bank account for salary" sub="Optional. It shows when you pay the salary from a bank, and on the salary slip.">
+            <div className="fgrid c3">
+              <Input label="Bank name" value={f.bankName} maxLength={80} placeholder="State Bank of India" autoComplete="off" onChange={set("bankName")} />
+              <Input label="Account number" inputMode="numeric" value={f.bankAccountNo} maxLength={34} autoComplete="off" onChange={set("bankAccountNo")} />
+              <Input label="IFSC" value={f.bankIfsc} maxLength={11} placeholder="SBIN0001234" autoComplete="off" onChange={(e) => setF({ ...f, bankIfsc: e.target.value.toUpperCase() })} />
+              <Input label="Name on the account" value={f.bankAccountName} maxLength={120} placeholder="If different" autoComplete="off" onChange={set("bankAccountName")} />
+              <Input label="UPI ID" value={f.upiId} maxLength={80} placeholder="name@bank" autoComplete="off" onChange={set("upiId")} />
             </div>
           </Card>
           <Card title="Shop floor">

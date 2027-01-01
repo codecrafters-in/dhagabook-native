@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { accessForJob, roleChoices, roleTitle, spotText, type AccountBalance, type DayLog, type EmployeeList, type EmployeeLog, type TeamRole } from "@dhagabook/shared";
+import { accessForJob, bankLine, roleChoices, roleTitle, spotText, type AccountBalance, type DayLog, type EmployeeList, type EmployeeLog, type TeamRole } from "@dhagabook/shared";
 import { useAccess } from "../../lib/access";
 import { toArchive } from "../../lib/archive-words";
 import { api } from "../../lib/client";
@@ -50,6 +50,7 @@ export default function EmployeeDetail() {
               <Line label="Role" value={prof.role} /><Line label="Place" value={prof.place} />{prof.workCenter ? <Line label="Works in" value={prof.workCenter} /> : null}<Line label="Phone" value={prof.phone} />
               <Line label="Joined" value={prof.joinedOn ? shortDate(prof.joinedOn, true) : ""} />
               <Line label="Basic salary (per month)" value={rupees(prof.basic)} /><Line label="Advance to be cut" value={rupees(prof.advance)} />
+              <Line label="Bank account" value={bankLine(prof) || "Not added"} />{prof.bankAccountName ? <Line label="Name on the account" value={prof.bankAccountName} /> : null}{prof.bankAccountNo && prof.upiId ? <Line label="UPI ID" value={prof.upiId} /> : null}
               <Line label="Daily hours" value={`${prof.shiftHours} h, break ${prof.breakMin} min`} />
               <Line label="Weekly off" value={prof.weeklyOff == null ? "None" : (WEEKDAYS[prof.weeklyOff] ?? "")} />
               <Actions><Button kind="ghost" label="Edit details" onPress={() => router.push(`/staff/new?id=${id}`)} /><Button kind="ghost" label="Apply leave" onPress={() => router.push(`/staff/leave?add=${id}`)} /></Actions>

@@ -25,7 +25,7 @@ export const isLate = (r: JobWorkRow, today: string): boolean => !!r.dueDate && 
 export function filterJobs(rows: JobWorkRow[], tab: JobTab, q: string, today: string, party = "", work = ""): JobWorkRow[] {
   const w = q.trim().toLowerCase();
   return rows.filter((r) => (tab === "all" || (tab === "late" ? isLate(r, today) : tab === "with" ? r.status === "with_party" || r.status === "part" : r.status === "received"))
-    && (!party || r.party === party) && (!work || r.workType === work) && (!w || `${r.number} ${r.party}`.toLowerCase().includes(w)));
+    && (!party || r.party === party) && (!work || r.workType === work) && (!w || `${r.number} ${r.party} ${r.planNumber ?? ""}`.toLowerCase().includes(w)));
 }
 
 /** Next plan status buttons, as web's row menu: Start, Mark done, Reopen. */

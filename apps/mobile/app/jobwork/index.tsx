@@ -41,7 +41,7 @@ export default function JobWork() {
         const u = r.materialUnit || "m";
         return (
           <Row key={r.id} href={`/jobwork/${r.id}`} title={`${r.party} · ${r.workType}`}
-            sub={`${r.number} · Sent ${fmtQty(r.sentM)} ${u} · With party ${fmtQty(r.balanceM)} ${u}${r.dueDate ? ` · Due ${shortDate(r.dueDate)}` : ""}`}
+            sub={`${r.number}${r.planNumber ? ` for ${r.planNumber}` : ""} · Sent ${fmtQty(r.sentM)} ${u} · With party ${fmtQty(r.balanceM)} ${u}${r.dueDate ? ` · Due ${shortDate(r.dueDate)}` : ""}`}
             right={<><Badge label={JOB_LABEL[r.status]} tone={JOB_TONE[r.status]} />{isLate(r, today) ? <Txt size={11} weight="700" tone={t.alert}>Overdue</Txt> : null}</>} />
         );
       })}

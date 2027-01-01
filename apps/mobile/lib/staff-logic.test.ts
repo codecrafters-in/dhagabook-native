@@ -24,6 +24,10 @@ describe("forms", () => {
     expect(employeeBody(blankEmployee, true)).toEqual({ error: "Enter the employee's name." });
     expect(employeeBody({ ...blankEmployee, name: "A", pin: "12" }, true)).toEqual({ error: "The PIN is 4 to 6 digits." });
   });
+  it("checks the bank details", () => {
+    expect(employeeBody({ ...blankEmployee, name: "A", bankAccountNo: "00123456789" }, true)).toEqual({ error: "Enter the IFSC of the bank too." });
+    expect(employeeBody({ ...blankEmployee, name: "A", bankAccountNo: "0012 3456 789", bankIfsc: "sbin0001234" }, true)).toMatchObject({ body: { bankAccountNo: "00123456789", bankIfsc: "SBIN0001234" } });
+  });
   it("builds the web body", () => { expect(employeeBody({ ...blankEmployee, name: " Asha ", basic: "12000", weeklyOff: "0" }, true)).toMatchObject({ body: { name: "Asha", basic: 12000, weeklyOff: 0, joinedOn: null } }); });
   it("checks leave dates", () => { expect(leaveProblem({ employeeId: "x", fromDate: "2026-12-05", toDate: "2026-12-04" })).toMatch(/before/); expect(leaveProblem({ employeeId: "x", fromDate: "2026-12-05", toDate: "2026-12-05" })).toBeNull(); });
 });

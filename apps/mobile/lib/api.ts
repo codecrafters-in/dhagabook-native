@@ -36,6 +36,7 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
   let loaded = false;
   let teamId: string | null = null;
   let session = 0;
+  let changes = 0;
   let refreshing: Promise<boolean> | null = null;
 
   const setTokens = async (t: Tokens | null) => { tokens = t; await store.save(t); };
@@ -67,6 +68,7 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
       const j = (await res.json().catch(() => ({}))) as { message?: string | string[] };
       throw new ApiError(res.status, (Array.isArray(j.message) ? j.message[0] : j.message) ?? `Request failed (${res.status})`);
     }
+    if (method !== "GET") changes++;
     return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
   }
 
@@ -153,6 +155,7 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
       let res = await run();
       if (res.status === 401 && tokens && (await refresh())) res = await run();
       if (!res.ok) { const j = (await res.json().catch(() => ({}))) as { message?: string | string[] }; throw new ApiError(res.status, (Array.isArray(j.message) ? j.message[0] : j.message) ?? `Upload failed (${res.status})`); }
+      changes++;
       return (await res.json()) as T;
     },
     /** A file under the active team (a PDF): raw bytes, content type and the file name the server suggested. */
@@ -175,5 +178,7 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
     },
     /** Changes on every sign in, sign out and change of team, so anything kept about the person is read again. */
     session: () => session,
+    /** Goes up each time something is saved, so a screen that shows again knows its data may be out of date. */
+    changes: () => changes,
   };
 }
