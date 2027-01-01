@@ -155,16 +155,18 @@ export class AuthService {
   // ---------- sign up / login ----------
   async signUp(email: string, password: string, name: string): Promise<TokenPair> {
     const hash = await hashPassword(password);
-    return this.db.system(async () => {
+    const { code, pair } = await this.db.system(async () => {
       const exists = await this.db.one("SELECT 1 FROM users WHERE lower(email) = $1", [email]);
       if (exists) throw new ConflictException("An account with this email already exists");
       const u = await this.db.one<{ id: string }>("INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3) RETURNING id", [email, name, hash]);
-      await this.createOtp(email, "verify_email");
-      return this.issue(u!.id, {});
+      return { code: await this.newOtp(email, "verify_email"), pair: await this.issue(u!.id, {}) };
     }).catch((e: unknown) => {
       if ((e as { code?: string }).code === "23505") throw new ConflictException("An account with this email already exists");
       throw e;
     });
+    // The account is saved first. If the email cannot go out the person still gets in, and can ask for a new code later.
+    if (code) await this.sendCode(email, code).catch((e: unknown) => console.error(`[mail] sign-up code not sent: ${e instanceof Error ? e.message : "unknown error"}`));
+    return pair;
   }
 
   /**
@@ -191,13 +193,21 @@ export class AuthService {
   }
 
   // ---------- one-time codes ----------
-  private async createOtp(email: string, purpose: Purpose): Promise<void> {
+  /** Saves a new code and returns it, or null when this email has had too many in the last hour. */
+  private async newOtp(email: string, purpose: Purpose): Promise<string | null> {
     const recent = await this.db.one<{ n: string }>("SELECT count(*) AS n FROM otp_codes WHERE lower(email) = $1 AND created_at > now() - interval '1 hour'", [email]);
-    if (Number(recent?.n ?? 0) >= OTP_MAX_PER_HOUR) return; // silently stop: no enumeration, no spam
+    if (Number(recent?.n ?? 0) >= OTP_MAX_PER_HOUR) return null; // silently stop: no enumeration, no spam
     await this.db.q("UPDATE otp_codes SET used_at = now() WHERE lower(email) = $1 AND purpose = $2 AND used_at IS NULL", [email, purpose]);
     const code = randomOtp();
     await this.db.q("INSERT INTO otp_codes (email, purpose, code_hash, expires_at) VALUES ($1, $2, $3, now() + make_interval(mins => $4))", [email, purpose, sha256(code), OTP_MINUTES]);
+    return code;
+  }
+  private async sendCode(email: string, code: string): Promise<void> {
     await this.mailer.send({ to: email, subject: "Your Dhagabook code", text: `Your code is ${code}. It expires in ${OTP_MINUTES} minutes. If you did not ask for it, ignore this message.` });
+  }
+  private async createOtp(email: string, purpose: Purpose): Promise<void> {
+    const code = await this.newOtp(email, purpose);
+    if (code) await this.sendCode(email, code);
   }
 
   /** Always resolves, whether or not the email has an account. */

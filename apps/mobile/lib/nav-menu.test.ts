@@ -6,7 +6,7 @@ import { menuFor, newFor, tabFor, MENU, NEW_GROUPS } from "./nav-menu";
 describe("tabFor", () => {
   it("keeps the bar on purchase and production screens outside the four tabs", () => { expect(tabFor("/purchase/abc")).toBe("more"); expect(tabFor("/production")).toBe("more"); });
   it("maps sell, stock, parties", () => { expect(tabFor("/invoice/1")).toBe("sell"); expect(tabFor("/product/new")).toBe("stock"); expect(tabFor("/party/3")).toBe("parties"); });
-  it("has no bar on sign in", () => { expect(tabFor("/login")).toBeNull(); expect(tabFor("/")).toBeNull(); });
+  it("has no bar on sign in", () => { expect(tabFor("/signup")).toBeNull(); expect(tabFor("/setup")).toBeNull(); expect(tabFor("/settings")).toBe("more"); expect(tabFor("/login")).toBeNull(); expect(tabFor("/")).toBeNull(); });
 });
 describe("new menu", () => it("has every route start with a slash", () => expect(NEW_GROUPS.flatMap((g) => g.items).every((i) => i.href.startsWith("/"))).toBe(true)));
 describe("what a person sees", () => {

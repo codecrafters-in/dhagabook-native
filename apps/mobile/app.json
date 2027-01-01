@@ -1,14 +1,32 @@
 {
   "expo": {
     "name": "Dhagabook",
-    "slug": "dhagabook",
+    "slug": "dhagabook-native",
+    "owner": "jaiminshah",
     "scheme": "dhagabook",
-    "version": "0.0.0",
+    "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "plugins": [
       "expo-router",
       "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "imageWidth": 130,
+          "backgroundColor": "#16302A"
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "# react-native-maps brings in WorkManager, whose database is created by name when the app opens. Without this the release build removes its constructor and the app closes at once.\n-keep class * extends androidx.room.RoomDatabase { <init>(); }"
+          }
+        }
+      ],
       "expo-secure-store",
       "expo-sharing",
       [
@@ -38,7 +56,17 @@
       "bundleIdentifier": "in.codecrafters.dhagabook"
     },
     "android": {
-      "package": "in.codecrafters.dhagabook"
+      "package": "in.codecrafters.dhagabook",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/android-icon.png",
+        "monochromeImage": "./assets/android-icon-mono.png",
+        "backgroundColor": "#16302A"
+      }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "d6530547-b91c-49c2-8cac-a2993b11c5a1"
+      }
     }
   }
 }

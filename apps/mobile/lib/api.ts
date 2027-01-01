@@ -1,4 +1,4 @@
-import type { DeletionPlan, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { CreateTeam, DeletionPlan, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 export interface Tokens { accessToken: string; refreshToken: string }
 /** Where tokens live between launches. Memory by default; plug SecureStore/AsyncStorage in client.ts once installed. */
@@ -78,18 +78,25 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
     tokens = await store.load();
   }
 
-  /** After sign-in, make sure the session has an active team (the team routes need one). */
-  async function settle(p: TokenPair): Promise<Me> {
-    await adopt(p);
+  /** Make sure the session has an active team (the team routes need one). `teamId` stays null for someone who has no business yet: they go to Set up your business. */
+  async function pickTeam(): Promise<Me> {
     let me = await request<Me>("GET", "/auth/me");
     if (!me.teamId) {
       const teams = await request<TeamSummary[]>("GET", "/teams");
       const first = teams[0];
-      if (!first) throw new ApiError(403, "This account has no team yet. Create one on the web app.");
-      await adopt(await request<TokenPair>("POST", `/teams/${first.id}/switch`));
-      me = await request<Me>("GET", "/auth/me");
+      if (first) {
+        await adopt(await request<TokenPair>("POST", `/teams/${first.id}/switch`));
+        me = await request<Me>("GET", "/auth/me");
+      }
     }
-    teamId = me.teamId; session++;
+    teamId = me.teamId;
+    return me;
+  }
+  /** After sign-in. */
+  async function settle(p: TokenPair): Promise<Me> {
+    await adopt(p);
+    const me = await pickTeam();
+    session++;
     return me;
   }
 
@@ -104,17 +111,23 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
   };
 
   return {
-    /** Restore a saved session; null when signed out. */
+    /** Restore a saved session; null when signed out. `teamId` is null when the business was never set up. */
     async restore(): Promise<Me | null> {
       await load();
       if (!tokens) return null;
       try {
-        const me = await request<Me>("GET", "/auth/me");
-        teamId = me.teamId;
-        return me.teamId ? me : null;
+        return await pickTeam();
       } catch { return null; }
     },
     login: async (email: string, password: string, device = "mobile") => settle(await request<TokenPair>("POST", "/auth/login", { email, password, device }, undefined, false)),
+    /** A new account is signed in at once, with no business yet. */
+    signUp: async (name: string, email: string, password: string) => settle(await request<TokenPair>("POST", "/auth/signup", { name, email, password }, undefined, false)),
+    /** The first business of a new account. If an earlier try did reach the server, that business is opened instead of making a second one. */
+    async createBusiness(body: CreateTeam): Promise<Me> {
+      const had = await pickTeam();
+      if (had.teamId) { session++; return had; }
+      return settle(await request<TokenPair>("POST", "/teams", body));
+    },
     requestOtp: (email: string) => request<void>("POST", "/auth/otp/request", { email }, undefined, false),
     verifyOtp: async (email: string, code: string, device = "mobile") => settle(await request<TokenPair>("POST", "/auth/otp/verify", { email, code, device }, undefined, false)),
     forgotPassword: (email: string) => request<void>("POST", "/auth/forgot-password", { email }, undefined, false),
