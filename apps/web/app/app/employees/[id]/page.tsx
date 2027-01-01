@@ -2,7 +2,7 @@
 import { toArchive } from "../../../lib/archive-words";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { accessForJob, roleChoices, roleTitle, type AccountBalance, type DayLog } from "@dhagabook/shared";
+import { accessForJob, bankLine, roleChoices, roleTitle, type AccountBalance, type DayLog } from "@dhagabook/shared";
 import { Attachments } from "../../../components/attachments";
 import { Spot } from "../../../components/spot";
 import { PunchImg } from "../../../components/punch-photo";
@@ -121,6 +121,9 @@ export default function EmployeeDetail() {
               <div className="tr"><span>Joined</span><strong>{prof.joinedOn ? dmy(prof.joinedOn) : "–"}</strong></div>
               <div className="tr"><span>Basic salary (per month)</span><strong>{rs(prof.basic)}</strong></div>
               <div className="tr"><span>Advance to be cut</span><strong>{rs(prof.advance)}</strong></div>
+              <div className="tr"><span>Bank account</span><strong>{bankLine(prof) || (s.can("hr", "edit") ? <a href={`/app/employees/${id}/edit`}>Add bank details</a> : "–")}</strong></div>
+              {prof.bankAccountName && <div className="tr"><span>Name on the account</span><strong>{prof.bankAccountName}</strong></div>}
+              {prof.bankAccountNo && prof.upiId && <div className="tr"><span>UPI ID</span><strong>{prof.upiId}</strong></div>}
               <div className="tr"><span>Daily hours</span><strong>{prof.shiftHours} h, break {prof.breakMin} min</strong></div>
               <div className="tr"><span>Status</span><strong>{prof.active ? "Working" : "Left"}</strong></div>
             </div>

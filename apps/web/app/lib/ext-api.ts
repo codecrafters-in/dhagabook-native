@@ -1,5 +1,5 @@
 import type { FoundPlace, ShopFloor, StepPeople, FloorLinkInfo, ShopPerson, WorkCenterRow, PunchLinkInfo, PunchAt, PunchPhoto, WorkPlace, WorkPlaceInput, AttendanceGrid, EmployeeLog, MyDay, NoEmployee, TodayRow, BomRow, OrderStock, PlanDetail, EInvoiceList, EmployeeList, EWayBillDetail, EWayBillList, EWayPartA, FollowupRow, Gstr1, Gstr3b, HsnSummary, Itc04Row, JobWorkRow, LeadRow, LeaveRow, PayrollView, PlanRow, PlanSuggestion } from "@dhagabook/shared";
-import { api } from "./api";
+import { api, fileBlob } from "./api";
 
 /** Client for the GST, production, HR and CRM modules. Every call is for the active team. */
 const t = (tid: string, p: string) => `/teams/${tid}${p}`;
@@ -103,6 +103,7 @@ export const hr = {
   decide: (tid: string, id: string, status: "approved" | "rejected" | "cancelled" | "pending") => send(tid, `/leave-requests/${id}/decision`, { status }),
   /** Without a month the server opens the one to pay now. */
   payroll: (tid: string, month?: string) => get<PayrollView>(tid, `/payroll${month ? `?month=${month}` : ""}`),
+  slipPdf: (tid: string, month: string, employeeId: string) => fileBlob(t(tid, `/payroll/slip/${employeeId}?month=${month}`)),
   payPayroll: (tid: string, b: { month: string; accountId: string; date?: string; employeeIds?: string[] }) => send<PayrollView>(tid, "/payroll/pay", b),
   unpayPayroll: (tid: string, month: string, employeeId: string) => send<PayrollView>(tid, "/payroll/unpay", { month, employeeId }),
 };
