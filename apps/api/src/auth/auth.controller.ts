@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Req } from "@nestjs/common";
-import { ForgotPasswordSchema, LoginSchema, ChangePasswordSchema, ProfilePatchSchema, OtpRequestSchema, OtpVerifySchema, RefreshSchema, ResetPasswordSchema, SignUpSchema } from "@dhagabook/shared";
+import { DeleteAccountSchema, ForgotPasswordSchema, LoginSchema, ChangePasswordSchema, ProfilePatchSchema, OtpRequestSchema, OtpVerifySchema, RefreshSchema, ResetPasswordSchema, SignUpSchema } from "@dhagabook/shared";
 import { parse } from "../common/zod";
 import { AuthService } from "./auth.service";
 import { Authed, type AuthedRequest } from "./auth.guard";
@@ -26,6 +26,8 @@ export class AuthController {
   @Authed() @Post("logout-all") @HttpCode(204) async logoutAll(@Req() r: AuthedRequest) { await this.auth.logoutAll(r.auth.userId); }
   @Authed() @Delete("sessions/:sid") @HttpCode(204) async revoke(@Req() r: AuthedRequest, @Param("sid", new ParseUUIDPipe()) sid: string) { await this.auth.revokeSession(r.auth.userId, sid); }
   @Authed() @Post("change-password") @HttpCode(204) async changePassword(@Req() r: AuthedRequest, @Body() b: unknown) { const x = parse(ChangePasswordSchema, b); await this.auth.changePassword(r.auth.userId, r.auth.sid, x.oldPassword, x.newPassword); }
+  @Authed() @Get("delete-account") deletionPlan(@Req() r: AuthedRequest) { return this.auth.deletionPlan(r.auth.userId); }
+  @Authed() @Post("delete-account") @HttpCode(204) async deleteAccount(@Req() r: AuthedRequest, @Body() b: unknown) { await this.auth.deleteAccount(r.auth.userId, parse(DeleteAccountSchema, b).password); }
   @Authed() @Get("sessions") sessions(@Req() r: AuthedRequest) { return this.auth.sessions(r.auth.userId, r.auth.sid); }
   @Authed() @Get("me") async me(@Req() r: AuthedRequest) { return { userId: r.auth.userId, email: r.auth.email, emailVerified: r.auth.verified, teamId: r.auth.teamId, ...(await this.auth.profile(r.auth.userId)) }; }
   @Authed() @Patch("me") async updateMe(@Req() r: AuthedRequest, @Body() b: unknown) { const x = parse(ProfilePatchSchema, b); await this.auth.updateProfile(r.auth.userId, x); return this.auth.profile(r.auth.userId); }

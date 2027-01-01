@@ -1,5 +1,5 @@
 import type { Lang } from "./i18n";
-import type { ArchivePage, ShipTo, CashFlow, ChallanCover, ChallanDoc, ChallanInput, ChallanRow, Prefs } from "@dhagabook/shared";
+import type { AdminCompanies, AdminCompany, PlanChange, ArchivePage, DeletionPlan, ShipTo, CashFlow, ChallanCover, ChallanDoc, ChallanInput, ChallanRow, Prefs } from "@dhagabook/shared";
 import type { SetInfo, PendingInvite, ProfitLoss, Register, OpenProduction, UndoPlan, DashboardExtra, ItemBought, LedgerGroup, LedgerTotals, PartySummary, SalesByDesignColour, StockByCategory, DashboardData, SalesByRow, StockSummaryDesign, AccountBalance, ExpenseItem, LedgerRow, OpenBill, PaymentInfo, PaymentItem, SalesDoc, SalesDocPage, SalesItem, DocSummary, DraftInfo, PartyContext, BundleInfo, StockDoc, StockDocItem, StockLevelPage, StockSummaryRow, AccountInfo, AgeingRow, OpeningBill, PartyDetail, PartyListItem, PartyPage, ImageInfo, ImportResult, ProductDetail, ProductPage, CategoryRow, OptionGroup, Company, MasterItem, MasterKind, MemberInfo, NumberingSeries, SessionInfo, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 import type { BooksState, WhatsappUsage, WhatsappLog, WhatsappHealth, WhatsappAudienceEstimate, WhatsappBroadcast, WhatsappBroadcastDetail, AutoEvent, WhatsappAutoRule, WhatsappAutoRun, WhatsappAutoState, WhatsappConversation, WhatsappStatus, WhatsappTemplate, WhatsappThread } from "@dhagabook/shared";
@@ -115,7 +115,15 @@ export const auth = {
   async logOut() { try { await api("/auth/logout", { method: "POST", auth: true }); } finally { tokens.clear(); } },
   me: () => api<{ userId: string; email: string; emailVerified: boolean; teamId: string | null; name?: string; phone?: string; language?: Lang; avatar?: string | null }>("/auth/me", { auth: true }),
   changePassword: (body: { oldPassword: string; newPassword: string }) => api<void>("/auth/change-password", { method: "POST", body, auth: true }),
+  deletionPlan: () => api<DeletionPlan>("/auth/delete-account", { auth: true }),
+  async deleteAccount(body: { password: string; confirm: string }) { await api("/auth/delete-account", { body, auth: true }); tokens.clear(); },
   updateMe: (body: { name?: string; phone?: string; language?: Lang; avatar?: string | null }) => api<{ name: string; phone: string; language: Lang; avatar: string | null }>("/auth/me", { method: "PATCH", body, auth: true }),
+};
+
+/** The platform admin's page (ADMIN_EMAILS on the server). */
+export const platform = {
+  companies: (q: string, page: number) => api<AdminCompanies>(`/admin/companies?q=${encodeURIComponent(q)}&page=${page}`, { auth: true }),
+  change: (id: string, body: PlanChange) => api<AdminCompany>(`/admin/companies/${id}/plan`, { body, auth: true }),
 };
 
 export type AttachKind = "sales_doc" | "party" | "expense" | "employee" | "payment" | "purchase_order" | "step";

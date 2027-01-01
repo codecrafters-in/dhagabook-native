@@ -1,4 +1,4 @@
-import type { CreateTeam, TeamSummary, TokenPair } from "@dhagabook/shared";
+import type { CreateTeam, DeletionPlan, TeamSummary, TokenPair } from "@dhagabook/shared";
 
 export interface Tokens { accessToken: string; refreshToken: string }
 /** Where tokens live between launches. Memory by default; plug SecureStore/AsyncStorage in client.ts once installed. */
@@ -138,6 +138,13 @@ export function createApi({ baseUrl, store = memoryStore(), fetchImpl = fetch }:
       await setTokens(null);
     },
     me: () => request<Me>("GET", "/auth/me"),
+    deletionPlan: () => request<DeletionPlan>("GET", "/auth/delete-account"),
+    /** Deletes the account for good, then forgets the login on this phone. */
+    async deleteAccount(body: { password: string; confirm: string }) {
+      await request<void>("POST", "/auth/delete-account", body);
+      teamId = null; session++;
+      await setTokens(null);
+    },
     /** Change my own name, mobile number or photo (null takes the photo off). */
     updateMe: (body: Partial<Pick<Me, "name" | "phone" | "avatar">>) => request<unknown>("PATCH", "/auth/me", body),
     teams: () => request<TeamSummary[]>("GET", "/teams"),

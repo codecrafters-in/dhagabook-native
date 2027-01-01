@@ -1,5 +1,5 @@
-import { ConflictException, HttpException, HttpStatus, Inject, Injectable, UnauthorizedException } from "@nestjs/common";
-import type { SessionInfo, TokenPair } from "@dhagabook/shared";
+import { BadRequestException, ConflictException, HttpException, HttpStatus, Inject, Injectable, UnauthorizedException } from "@nestjs/common";
+import type { DeletionPlan, SessionInfo, TokenPair } from "@dhagabook/shared";
 import { CONFIG, type AppConfig } from "../config";
 import { Db } from "../db/db.service";
 import { DUMMY_HASH_PROMISE, hashPassword, randomOtp, randomToken, safeEqual, sha256, verifyPassword } from "./crypto";
@@ -106,6 +106,50 @@ export class AuthService {
     await this.db.q("UPDATE refresh_sessions SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL", [sid]);
     const dev = await this.db.one<{ device: string | null }>("SELECT device FROM refresh_sessions WHERE family_id = $1 ORDER BY created_at DESC LIMIT 1", [sid]);
     return this.issue(userId, { familyId: sid, teamId, device: dev?.device ?? undefined });
+  }
+
+  // ---------- delete account ----------
+  /** What deleting this account takes with it, shown before the person confirms. */
+  deletionPlan(userId: string): Promise<DeletionPlan> {
+    return this.db.tenant({ userId, teamId: null, email: null }, async () => {
+      const all = await this.db.q<{ id: string; name: string; owned: boolean }>("SELECT t.id, t.name, t.owner_id = $1 AS owned FROM teams t WHERE t.owner_id = $1 OR t.id IN (SELECT team_id FROM team_members WHERE user_id = $1) ORDER BY t.name, t.id", [userId]);
+      const owned: DeletionPlan["owned"] = [];
+      for (const t of all.filter((x) => x.owned)) {
+        await this.db.q("SELECT set_config('app.team_id', $1, true)", [t.id]);
+        owned.push({ id: t.id, name: t.name, others: (await this.db.one<{ n: number }>("SELECT count(*)::int AS n FROM team_members WHERE team_id = $1 AND user_id <> $2", [t.id, userId]))!.n });
+      }
+      return { owned, joined: all.filter((x) => !x.owned).map(({ id, name }) => ({ id, name })) };
+    });
+  }
+
+  /**
+   * Deletes the companies this person owns with everything in them, takes them out of the others, and clears their personal
+   * details. The users row itself stays, empty, because another company's records may say who made them. Cannot be undone.
+   */
+  async deleteAccount(userId: string, password: string): Promise<void> {
+    const u = await this.db.system(() => this.db.one<{ email: string; password_hash: string }>("SELECT email, password_hash FROM users WHERE id = $1", [userId]));
+    // 400, not 401: the session is fine, and a 401 would make the apps sign the person out.
+    if (!u || !(await verifyPassword(u.password_hash, password))) throw new BadRequestException("That password is not right");
+    const plan = await this.deletionPlan(userId), email = u.email.toLowerCase(), noPassword = await hashPassword(randomToken());
+    await this.db.tenant({ userId, teamId: null, email: null }, async () => {
+      // The person owns or belongs to each of these, so the transaction may act as that company for its own statements.
+      const actAs = (id: string) => this.db.q("SELECT set_config('app.team_id', $1, true)", [id]);
+      for (const t of plan.owned) {
+        await actAs(t.id);
+        if (!(await this.db.one("DELETE FROM teams WHERE id = $1 AND owner_id = $2 RETURNING id", [t.id, userId]))) throw new ConflictException("Your companies changed. Open this page again.");
+      }
+      for (const t of plan.joined) {
+        await actAs(t.id);
+        await this.db.q("UPDATE employees SET user_id = NULL WHERE team_id = $1 AND user_id = $2", [t.id, userId]); // the company keeps its employee record, without a login
+        await this.db.q("DELETE FROM team_invites WHERE team_id = $1 AND lower(email) = $2", [t.id, email]);
+        await this.db.q("DELETE FROM team_members WHERE team_id = $1 AND user_id = $2", [t.id, userId]);
+      }
+      await this.db.q("DELETE FROM refresh_sessions WHERE user_id = $1", [userId]);
+      await this.db.q("DELETE FROM otp_codes WHERE lower(email) = $1", [email]);
+      await this.db.q("DELETE FROM dev_mail WHERE lower(to_email) = $1", [email]);
+      await this.db.q("DELETE FROM rate_hits WHERE starts_with(key, $1)", [`login:${email}|`]);
+      await this.db.q("UPDATE users SET email = 'deleted-' || id || '@deleted.invalid', name = 'Deleted user', phone = '', avatar = NULL, password_hash = $2, email_verified_at = NULL WHERE id = $1", [userId, noPassword]);
+    });
   }
 
   // ---------- sign up / login ----------

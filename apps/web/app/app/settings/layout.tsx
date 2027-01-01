@@ -21,6 +21,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
       <label className="set-pick"><span>Section</span>
         <select aria-label="Settings section" value={cur ? itemHref(cur) : ""} onChange={(e) => r.push(e.target.value)}>
           {groups.map((g) => <optgroup key={g.title} label={g.title}>{g.items.map((i) => <option key={i.k} value={itemHref(i)}>{i.label}</option>)}</optgroup>)}
+          <optgroup label="Account"><option value="/app/profile">My account</option><option value="/delete-account">Delete my account</option></optgroup>
         </select></label>
       <nav className="set-nav" aria-label="Settings sections">
         <strong className="set-nt">Settings</strong>
@@ -30,6 +31,11 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
             {g.items.map((i) => <Link key={i.k} href={itemHref(i)} aria-current={path === itemHref(i) ? "page" : undefined}><Ico n={i.icon} size={18} />{i.label}</Link>)}
           </div>
         ))}
+        <div role="group" aria-label="Account">
+          <span className="set-gt" aria-hidden="true">Account</span>
+          <Link href="/app/profile"><Ico n="user" size={18} />My account</Link>
+          <Link href="/delete-account"><Ico n="trash" size={18} />Delete my account</Link>
+        </div>
       </nav>
       <div className="set-body" ref={body}>{children}</div>
     </div>

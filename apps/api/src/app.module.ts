@@ -3,6 +3,7 @@ import { ArchiveController } from "./archive/archive.controller";
 import { ArchiveService } from "./archive/archive.service";
 import { AttachmentsController } from "./attachments/attachments.controller";
 import { AuditController, AuditService } from "./audit/audit.service";
+import { AdminController, AdminService } from "./plan/admin.controller";
 import { AuthController } from "./auth/auth.controller";
 import { AuthGuard } from "./auth/auth.guard";
 import { AuthService } from "./auth/auth.service";
@@ -64,8 +65,9 @@ import { devMailboxOn } from "./common/env";
 import { WhatsappWebhookService } from "./whatsapp/webhook.service";
 
 @Module({
-  controllers: [FloorController, ChallansController, WhatsappController, WhatsappWebhookController, WhatsappCronController, HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController, SalesController, PaymentsController, AuditController, ReportsController, PurchaseOrdersController, GstController, ProductionController, HrController, PublicPunchController, CrmController, CommissionController, AttachmentsController, ArchiveController],
+  controllers: [AdminController, FloorController, ChallansController, WhatsappController, WhatsappWebhookController, WhatsappCronController, HealthController, DevMailboxController, AuthController, TeamsController, SettingsController, CatalogController, ImageController, PartiesController, StockController, SalesController, PaymentsController, AuditController, ReportsController, PurchaseOrdersController, GstController, ProductionController, HrController, PublicPunchController, CrmController, CommissionController, AttachmentsController, ArchiveController],
   providers: [
+    AdminService,
     { provide: CONFIG, useFactory: () => loadConfig() },
     { provide: MAILER, inject: [Db], useFactory: (db: Db) => {
       if (process.env.RESEND_API_KEY && process.env.MAIL_FROM) return new ResendMailer(process.env.RESEND_API_KEY, process.env.MAIL_FROM);
