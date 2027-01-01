@@ -14,6 +14,7 @@ import { RolesSection } from "../lib/settings-roles";
 import { SET_GROUPS, settingsFor, type SectionId } from "../lib/settings-nav";
 import { NumberingSection } from "../lib/settings-numbering";
 import { UsersSection } from "../lib/settings-users";
+import type { IconName } from "../lib/icons";
 import { Card, Empty, Ico, Row, Screen, Txt, go, t } from "../lib/ui";
 
 const PAGES: Record<Exclude<SectionId, "activity" | "roles" | "places">, () => ReactElement> = {
@@ -30,6 +31,10 @@ export default function Settings() {
   if (cur?.id === "places") return <PlacesSection title={cur.label} />;
   return cur ? <Screen key={cur.id} title={cur.label} back="/settings">{PAGES[cur.id]()}</Screen> : <Home />;
 }
+
+const Lead = ({ n, bad }: { n: IconName; bad?: boolean }) => (
+  <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: t.primaryTint, alignItems: "center", justifyContent: "center" }}><Ico n={n} size={20} color={bad ? t.alert : t.primary} /></View>
+);
 
 function Home() {
   const a = useAccess(), see = a.can("settings", "view"), groups = settingsFor(a.can);
@@ -50,9 +55,13 @@ function Home() {
       {a.ready && groups.length === 0 ? <Empty title="Nothing to set here" hint="Your owner or manager looks after the settings." /> : groups.map((g) => (
         <Card key={g.title} title={g.title}>
           {g.items.map((s, i) => <Row key={s.id} first={i === 0} title={s.label} sub={s.sub} href={`/settings?section=${s.id}`}
-            lead={<View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: t.primaryTint, alignItems: "center", justifyContent: "center" }}><Ico n={s.icon} size={20} color={t.primary} /></View>} />)}
+            lead={<Lead n={s.icon} />} />)}
         </Card>
       ))}
+      <Card title="Account">
+        <Row first title="My account" sub="Your name, phone and photo" href="/profile" lead={<Lead n="user" />} />
+        <Row title="Delete my account" sub="Removes your account and your data for good" href="/delete-account" lead={<Lead n="trash" bad />} />
+      </Card>
     </Screen>
   );
 }

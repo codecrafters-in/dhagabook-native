@@ -1,6 +1,6 @@
-import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, StreamableFile } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, HttpException, HttpStatus, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, StreamableFile } from "@nestjs/common";
 import { z } from "zod";
-import { AttendanceMarkSchema, MapLinkSchema, LinkPunchSchema, PunchFindSchema, PunchLinkSchema, EmployeeCreateSchema, EmployeeLoginSchema, EmployeeUpdateSchema, LeaveSchema, MyLeaveSchema, MonthSchema, PayrollPaySchema, PinSchema, PayrollRunSchema, PayrollUndoSchema, PunchSchema, WorkPlaceSchema, can } from "@dhagabook/shared";
+import { AttendanceMarkSchema, MapLinkSchema, LinkPunchSchema, PunchFindSchema, PunchLinkSchema, EmployeeCreateSchema, EmployeeLoginSchema, EmployeeUpdateSchema, LeaveSchema, MyLeaveSchema, MonthSchema, PayrollPaySchema, PinSchema, PayrollRunSchema, PayrollUndoSchema, PunchSchema, WorkPlaceSchema, can, PLAN_ENDED } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { must } from "../common/rows";
@@ -107,6 +107,7 @@ export class PublicPunchController {
       if ("error" in who) return who;
       const teamId = (await this.db.one<{ t: string }>("SELECT app_tid()::text AS t"))!.t;
       if (!x.kind) return { day: await this.s.dayFor(who) };
+      if (await this.db.planLocked()) throw new HttpException(PLAN_ENDED, HttpStatus.PAYMENT_REQUIRED);
       if (!x.photo) throw new BadRequestException("Take a selfie first");
       return { day: await this.s.punchAs(who, teamId, x.kind, "link", Buffer.from(x.photo.split(",")[1]!, "base64"), { ip: r.ip, device: String(r.headers["user-agent"] ?? ""), at: x.at }) };
     });

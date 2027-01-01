@@ -1,6 +1,6 @@
-import { type CallHandler, type ExecutionContext, ForbiddenException, Injectable, type NestInterceptor, NotFoundException } from "@nestjs/common";
+import { type CallHandler, type ExecutionContext, ForbiddenException, HttpException, HttpStatus, Injectable, type NestInterceptor, NotFoundException } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
-import { can } from "@dhagabook/shared";
+import { can, PLAN_ENDED } from "@dhagabook/shared";
 import { from, lastValueFrom, type Observable } from "rxjs";
 import type { AuthedRequest } from "../auth/auth.guard";
 import { Db, TeamAccessError } from "../db/db.service";
@@ -16,6 +16,9 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Routes that are not worth logging: reading-style POSTs, the log itself, high-volume device calls. */
 const SKIP_LOG = /^(audit|punch|attendance\/punch|notifications|whatsapp\/inbox|search)/;
+
+/** POSTs that only read, so they work after a plan has ended. */
+const READS = /\/teams\/[^/]+\/(reports\/gstr2b-match|work-places\/find)\/?(\?.*)?$/;
 
 /** Runs the whole request inside one RLS transaction: commit on success, roll back on any error. */
 @Injectable()
@@ -36,6 +39,8 @@ export class TenantInterceptor implements NestInterceptor {
         req.auth.ch = info.ch; req.auth.chManager = info.chManager;
         if (ch && !(ch === "manager" ? info.chManager : info.ch)) throw new NotFoundException();
         if (need && !can(info.may, need.module, need.action)) throw new ForbiddenException("You do not have permission to do this");
+        // A plan that has ended stops new and changed records only; everything can still be opened, printed and exported.
+        if (info.locked && tid !== undefined && !SAFE_METHODS.has(req.method) && !READS.test(req.url ?? "")) throw new HttpException(PLAN_ENDED, HttpStatus.PAYMENT_REQUIRED);
         // A double tap on Save: the same create request (same person, route and body) twice within a few seconds is refused. Requests with an Idempotency-Key already have their own guard.
         if (process.env.NODE_ENV !== "test" && tid !== undefined && req.method === "POST" && !req.headers["idempotency-key"] && DEDUPE_CREATE.test(req.url ?? "")) await onceWithin(this.db, a.userId, `${req.method} ${req.url}`, req.body, 4);
         const out = await lastValueFrom(next.handle());

@@ -209,6 +209,7 @@ export function Topbar({ session, onSignOut, onMenu }: { session: Session; onSig
             {session.team.role === "owner" && <button type="button" className="pi" onClick={() => { user.setOpen(false); setNewCo(true); }}><Ico n="plus" size={18} />Add another company</button>}
             <hr />
             <button type="button" className="pi" onClick={onSignOut}><Ico n="logout" size={18} />Sign out</button>
+            <Link href="/delete-account" onClick={() => user.setOpen(false)} style={{ color: "var(--red)" }}><Ico n="trash" size={18} />Delete my account</Link>
           </div>
         )}
       </div>
