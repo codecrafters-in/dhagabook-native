@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res } from "@nestjs/common";
-import { BomSchema, BomUpdateSchema, JobWorkReceiveSchema, JobWorkSchema, ProductionCancelSchema, JobWorkUpdateSchema, WorkCenterSchema, WorkCenterUpdateSchema, PlanCreateSchema, PlanUpdateSchema, StepDoneSchema, StepPinSchema, StepDetailUpdateSchema } from "@dhagabook/shared";
+import { BomSchema, BomUpdateSchema, JobWorkReceiveSchema, JobWorkSchema, ProductionCancelSchema, JobWorkUpdateSchema, WorkCenterSchema, WorkCenterUpdateSchema, PlanCreateSchema, PlanUpdateSchema, StepDoneSchema, StepPinSchema, StepDetailUpdateSchema, StepSendSchema } from "@dhagabook/shared";
 import { TeamScoped, type AuthedRequest } from "../auth/auth.guard";
 import { Can } from "../common/permissions";
 import { must } from "../common/rows";
@@ -55,6 +55,8 @@ export class ProductionController {
   @TenantResource() @Can("production", "view") @Post("work-orders/:workId/done") @HttpCode(200) async doneWork(@Req() r: AuthedRequest, @Res({ passthrough: true }) res: Reply, @Param("workId", uuid) id: string, @Body() b: unknown) { await must(this.db, "work_orders", id); const x = parse(StepDoneSchema, b); return this.withPin(r, res, id, x, "done", (e) => this.s.doneWork(...who(r), id, e, x)); }
   /** A manager puts a step back (pressed by mistake); it does no work, so it needs no PIN. */
   @TenantResource() @Can("production", "edit") @Post("work-orders/:workId/undo") @HttpCode(200) async undoWork(@Req() r: AuthedRequest, @Param("workId", uuid) id: string) { await must(this.db, "work_orders", id); await this.s.undoWork(...who(r), id); return { ok: true }; }
+  /** A step done by an outside party is sent with a job work challan; what comes back is entered on that job work. */
+  @TenantResource() @Can("production", "edit") @Post("work-orders/:workId/send") async sendWork(@Req() r: AuthedRequest, @Param("workId", uuid) id: string, @Body() b: unknown) { await must(this.db, "work_orders", id); return { id: await this.s.sendStep(...who(r), id, parse(StepSendSchema, b)) }; }
   @TenantResource() @Can("production", "view") @Get("production-plans") plans() { return this.s.plans(); }
   @TenantResource() @Can("production", "view") @Get("production-plans/for-order/:orderId") orderStock(@Param("orderId", uuid) id: string) { return this.s.orderStock(id); }
   @TenantResource() @Can("production", "create") @Post("production-plans/for-order/:orderId") @HttpCode(200) async makeForOrder(@Req() r: AuthedRequest, @Param("orderId", uuid) id: string) { return this.s.makeForOrder(...who(r), id); }

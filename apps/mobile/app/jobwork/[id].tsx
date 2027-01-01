@@ -37,6 +37,7 @@ export default function JobDetail() {
               {r.note ? <Note>{r.note}</Note> : null}
               {!open && r.cancelReason ? <Note>Cancelled: {r.cancelReason}</Note> : null}
             </Card>
+            {r.planId && r.planNumber ? <Card><Row first title={`A step of production ${r.planNumber}`} sub="Stock is counted on that order" href={`/production/${r.planId}`} /></Card> : null}
             {r.purchaseOrders?.length ? <Card title="Purchase order for the material"><PoRows list={r.purchaseOrders} first /></Card> : null}
             <Card title="Material">
               <Fact label="Material sent" value={r.materialLabel || "Not linked to stock"} />
@@ -45,18 +46,18 @@ export default function JobDetail() {
               <Fact label="Wastage" value={r.wastageM > 0 ? `${fmtQty(r.wastageM)} ${u} (${Math.round((r.wastageM / (r.sentM || 1)) * 100)}%)` : ""} />
               <Fact label="Leftover returned" value={r.returnedQty > 0 ? `${fmtQty(r.returnedQty)} ${u}` : ""} />
               <Fact label="With party now" value={`${fmtQty(r.balanceM)} ${u}`} />
-              <Fact label="Finished item" value={r.outputLabel || "Not linked"} />
+              {r.planId ? null : <Fact label="Finished item" value={r.outputLabel || "Not linked"} />}
               <Fact label="Finished received" value={r.piecesIn > 0 ? `${fmtQty(r.piecesIn)} ${r.outputUnit || "pcs"}` : ""} />
               <Fact label="Job charge so far" value={r.jobCharge > 0 ? rupees(r.jobCharge) : ""} />
               <Fact label="Value of material" value={r.value > 0 ? rupees(r.value) : ""} />
             </Card>
             {r.extraItems.length > 0 ? <Card title="More items on the challan">{r.extraItems.map((x, i) => <Row key={i} first={i === 0} title={x.item} sub={`HSN ${x.hsn || "-"} · ${fmtQty(x.qty)} ${x.unit}`} right={x.rate ? rupees(x.rate) : ""} />)}</Card> : null}
             <Actions>
-              {open ? <Button label="Receive goods" onPress={() => go(`/jobwork/receive?id=${r.id}`)} /> : null}
+              {open && !(r.planId && r.balanceM <= 0 && r.jobCharge > 0) ? <Button label={r.planId && r.balanceM <= 0 ? "Add the job charge" : "Receive goods"} onPress={() => go(`/jobwork/receive?id=${r.id}`)} /> : null}
               <Button kind="ghost" label="Print challan" onPress={() => void Linking.openURL(`${WEB}/app/job-work/${r.id}/print`)} />
             </Actions>
             <ActionSheet visible={menu} title={r.number} onClose={() => setMenu(false)} actions={[
-              ...(open ? [{ label: "Receive goods", onPress: () => go(`/jobwork/receive?id=${r.id}`) }, { label: r.issuedQty > 0 ? "Edit details" : "Edit or receive", onPress: () => go(`/jobwork/new?id=${r.id}`) }, { label: "Cancel job work", danger: true, onPress: () => setDrop("cancel") }] : []),
+              ...(open ? [{ label: r.planId && r.balanceM <= 0 ? "Add a job charge" : "Receive goods", onPress: () => go(`/jobwork/receive?id=${r.id}`) }, { label: r.issuedQty > 0 || r.planId ? "Edit details" : "Edit or receive", onPress: () => go(`/jobwork/new?id=${r.id}`) }, { label: "Cancel job work", danger: true, onPress: () => setDrop("cancel") }] : []),
               { label: "Delete", danger: true, onPress: () => setDrop("delete") }]} />
             <ConfirmSheet visible={drop !== null} title={drop === "cancel" ? `Cancel ${r.number}?` : `Delete ${r.number}?`} confirmLabel={drop === "cancel" ? "Cancel job work" : "Delete"} reason={{ required: true }}
               message={`${drop === "cancel" ? "The job work stays in the list as Cancelled." : toArchive()}${r.issuedQty > 0 ? " The material sent and anything received go back to the godown ledger." : ""}`}

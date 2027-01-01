@@ -55,6 +55,7 @@ export const production = {
   stepPeople: (tid: string, id: string) => get<StepPeople>(tid, `/work-orders/${id}/people`),
   startWork: (tid: string, id: string, by: StepBy) => send(tid, `/work-orders/${id}/start`, by),
   pauseWork: (tid: string, id: string, by: StepBy) => send(tid, `/work-orders/${id}/pause`, by),
+  sendStep: (tid: string, id: string, b: object) => send(tid, `/work-orders/${id}/send`, b),
   undoWork: (tid: string, id: string) => send(tid, `/work-orders/${id}/undo`, {}),
   doneWork: (tid: string, id: string, b: StepBy & { goodQty?: number; note?: string }) => send(tid, `/work-orders/${id}/done`, b),
   buyForPlan: (tid: string, id: string) => send(tid, `/production-plans/${id}/buy`, {}) as Promise<{ purchaseOrders: { id: string; number: string; party: string }[]; noVendor: string[] }>,

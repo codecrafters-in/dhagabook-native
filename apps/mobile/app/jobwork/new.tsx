@@ -29,7 +29,7 @@ function Form({ row, history, boms, seed }: { row?: JobWorkRow; history: JobWork
   const billsOf = (v: string) => (row ? [] : boms.filter((b) => !!v && b.outputVariantId === v).sort((a, b) => Number(b.makeBy === "jobwork") - Number(a.makeBy === "jobwork")));
   const first = billsOf(seed.variant ?? "").find((b) => b.id === seed.bom);
   const [bomId, setBomId] = useState(first?.id ?? ""), [back, setBack] = useState(first ? String(first.outputQty) : "");
-  const linked = (row?.issuedQty ?? 0) > 0;
+  const step = !!row?.planId, linked = step || (row?.issuedQty ?? 0) > 0;
   const [party, setParty] = useState<PickedParty | null>(row ? { id: row.partyId, name: row.party } : first?.jobPartyId ? { id: first.jobPartyId, name: first.jobParty } : null);
   const [mat, setMat] = useState({ id: row?.materialVariantId ?? "", label: row?.materialLabel ?? "", unit: row?.materialUnit || "m" });
   const [out, setOut] = useState({ id: row?.outputVariantId ?? seed.variant ?? "", label: row?.outputLabel ?? seed.label ?? "" });
@@ -77,8 +77,8 @@ function Form({ row, history, boms, seed }: { row?: JobWorkRow; history: JobWork
           {mat.id || bill ? <GodownSelect label="Take stock from" value={godown} onChange={setGodown} /> : null}
           {sameMat.filter((h) => h.outputVariantId && h.outputVariantId !== out.id).slice(0, 1).map((h) => <Button key={h.id} kind="ghost" label={`Use last result: ${h.outputLabel || "that item"}`} onPress={() => setOut({ id: h.outputVariantId!, label: h.outputLabel ?? "" })} />)}
         </Card></>
-      ) : linked ? <Note>Stock has moved for this job ({row.materialLabel}), so the quantity sent cannot be changed here. Use Receive goods for what comes back, or cancel the job and start again.</Note> : null}
-      <PartyDropdown kind="vendor" label="Party (job worker)" value={party} onChange={setParty} />
+      ) : step ? <Note>This is a step of production {row.planNumber}, so its party and quantity stay as sent. To change them, undo the step on that order and send it again.</Note> : linked ? <Note>Stock has moved for this job ({row.materialLabel}), so the quantity sent cannot be changed here. Use Receive goods for what comes back, or cancel the job and start again.</Note> : null}
+      {step ? <Note>Party: {row.party}</Note> : <PartyDropdown kind="vendor" label="Party (job worker)" value={party} onChange={setParty} />}
       {!row ? sameMat.filter((h) => h.partyId !== party?.id).slice(0, 2).map((h) => <Button key={h.id} kind="ghost" label={`Sent before to ${h.party} (${h.workType})`} onPress={() => { setParty({ id: h.partyId, name: h.party }); setF((x) => ({ ...x, workType: h.workType })); }} />) : null}
       <Card title="Work">
         <Field label="Work" value={f.workType} onChangeText={(v) => setF({ ...f, workType: v })} maxLength={60} autoCapitalize="words" />

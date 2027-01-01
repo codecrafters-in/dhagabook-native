@@ -8,6 +8,7 @@ import { api } from "../../lib/client";
 import { friendlyError } from "../../lib/errors";
 import { useLoad } from "../../lib/hooks";
 import { shortDate } from "../../lib/format";
+import { OutsideButtons, OutsideJobs } from "../../lib/outside";
 import { PLAN_LABEL, PLAN_TONE } from "../../lib/prod-logic";
 import { STEP_TONE, stepLabel } from "../../lib/recipe-logic";
 import { Stats } from "../../lib/report-ui";
@@ -51,20 +52,20 @@ export default function PlanDetailScreen() {
               </Card>
             ) : null}
             {pos.length ? <Card title="Purchase order for the material">{pos.map((o, i) => <Row key={o.id} first={i === 0} title={o.number} sub={o.party} href={`/purchase/order/${o.id}`} right={<Badge label={o.status === "draft" ? "Draft" : o.status === "received" ? "Received" : o.status === "part_received" ? "Part received" : "Sent"} tone={o.status === "received" ? "good" : "warn"} />} />)}</Card> : null}
-            {d.steps.length ? <Card title="Steps" sub="Each person starts and finishes with their own PIN. The last step finishes the order.">{d.steps.map((w, i) => (
+            {d.steps.length ? <Card title="Steps" sub="Your people start and finish with their own PIN. An outside step is sent to the party and received back. The last step finishes the order.">{d.steps.map((w, i) => (
               <View key={w.id} style={{ gap: 8, borderTopWidth: i ? 1 : 0, borderTopColor: t.line, paddingTop: i ? 12 : 0, paddingBottom: 4 }}>
                 <View style={{ flexDirection: "row", gap: 10, alignItems: "flex-start" }}>
                   <View style={{ flex: 1, gap: 2 }}>
                     <Txt size={16} weight="700">{w.seq}. {w.name}</Txt>
-                    <Txt size={13} tone={t.muted}>{[w.workCenter || "No section", w.doneBy ? `by ${w.doneBy}` : w.worker || (w.assigned ? `for ${w.assigned}` : ""), w.doneQty !== null ? `${w.doneQty} good${w.rejectQty ? `, ${w.rejectQty} rejected` : ""}` : ""].filter(Boolean).join(" · ")}</Txt>
+                    <Txt size={13} tone={t.muted}>{[w.outside ? `Outside (job work)${w.jobParty && !w.jobs.length ? `, ${w.jobParty}` : ""}` : w.workCenter || "No section", w.outside ? "" : w.doneBy ? `by ${w.doneBy}` : w.worker || (w.assigned ? `for ${w.assigned}` : ""), w.doneQty !== null ? `${w.doneQty} good${w.rejectQty ? `, ${w.rejectQty} rejected` : ""}` : ""].filter(Boolean).join(" · ")}</Txt>
                     {w.uses.length ? <Txt size={13} tone={t.muted}>Uses {w.uses.map((u) => `${u.name} ${u.qty} ${u.unit}`).join(", ")}</Txt> : null}
                     {w.note ? <Txt size={13} tone={t.muted}>{w.note}</Txt> : null}
                   </View>
                   <Badge label={stepLabel(w)} tone={STEP_TONE[w.status]} />
                 </View>
-                <StepClock w={w} /><StepNote w={w} />
-                {later(w) ? null : <StepButtons w={w} onChange={reload} />}
-                {edit && open && w.status !== "done" ? <Button kind="ghost" label={w.assigned || w.instructions || w.files.length ? "Change person or instructions" : "Add instructions"} onPress={() => setChange(w)} /> : null}
+                {w.outside ? <OutsideJobs w={w} /> : <StepClock w={w} />}<StepNote w={w} />
+                {later(w) ? null : w.outside ? <OutsideButtons w={w} onChange={reload} /> : <StepButtons w={w} onChange={reload} />}
+                {edit && open && w.status !== "done" ? <Button kind="ghost" label={w.assigned || w.instructions || w.files.length || w.outside ? "Change person or instructions" : "Add instructions"} onPress={() => setChange(w)} /> : null}
               </View>))}</Card> : null}
             <Card title="Materials" sub={d.started ? "Taken out of stock when you started." : "What this order needs, and what you have."}>
               {d.components.length === 0 ? <Note>No materials, so nothing is taken out of stock.</Note> : d.components.map((c, i) => <Row key={i} first={i === 0} title={c.name} sub={`Needs ${c.need} ${c.unit}${!d.started && c.have !== null ? ` · in stock ${c.have} ${c.unit}` : ""}`} right={<Badge label={d.started ? "Used" : c.have === null ? "Not counted" : c.short ? `Short ${cut(c.need - c.have)}` : "Ready"} tone={d.started || c.have === null ? "muted" : c.short ? "bad" : "good"} />} />)}

@@ -7,6 +7,7 @@ import { useLoad } from "./hooks";
 import { Ico } from "./icons";
 import { VariantSelect } from "./prod-ui";
 import { blankLine, blankStep, dropStep, type Line, type Step } from "./recipe-logic";
+import { StepPlace } from "./outside";
 import { StepDoer, StepFiles } from "./steps";
 import { Button, Field, Note, Txt, t } from "./ui";
 import { Select } from "./ui-forms";
@@ -34,12 +35,13 @@ export function StepsEditor({ steps, onSteps, lines, onLines, give }: { steps: S
         <View key={i} style={box}>
           <Head title={`Step ${i + 1}`} what={`step ${i + 1}`} onRemove={() => { onSteps(steps.filter((_, j) => j !== i)); onLines(dropStep(lines, i)); }} />
           <Field label="Work" value={x.name} onChangeText={(v) => rename(i, v)} placeholder="Cutting" autoCapitalize="words" maxLength={120} />
-          <View style={{ flexDirection: "row", gap: 8 }}>
+          <StepPlace value={x} onChange={(p) => set(i, p)} />
+          {x.outside ? null : <View style={{ flexDirection: "row", gap: 8 }}>
             <View style={{ flex: 1.6 }}><Select label="Section" value={x.workCenterId} onChange={(v) => set(i, { workCenterId: v, employeeId: "" })} allowEmpty emptyLabel="Not set" placeholder="Not set" options={all.filter((c) => !c.archived || c.id === x.workCenterId).map((c) => ({ value: c.id, label: c.name }))} /></View>
             <View style={{ flex: 1 }}><Field label="Minutes" value={x.minutes} onChangeText={(v) => set(i, { minutes: v })} keyboardType="decimal-pad" placeholder="0" /></View>
-          </View>
-          {centers.data && x.name.trim() && !x.workCenterId && !same(x.name) ? <Pressable accessibilityRole="button" onPress={() => void makeCenter(i)} style={{ minHeight: 40, justifyContent: "center" }}><Txt size={13} weight="600" tone={t.primary}>Add {x.name.trim()} as a new section</Txt></Pressable> : null}
-          {give && (x.name.trim() || x.workCenterId) ? <StepDoer people={people.data ?? []} center={all.find((c) => c.id === x.workCenterId) ?? null} value={x.employeeId} onChange={(employeeId) => set(i, { employeeId })} /> : null}
+          </View>}
+          {centers.data && !x.outside && x.name.trim() && !x.workCenterId && !same(x.name) ? <Pressable accessibilityRole="button" onPress={() => void makeCenter(i)} style={{ minHeight: 40, justifyContent: "center" }}><Txt size={13} weight="600" tone={t.primary}>Add {x.name.trim()} as a new section</Txt></Pressable> : null}
+          {give && !x.outside && (x.name.trim() || x.workCenterId) ? <StepDoer people={people.data ?? []} center={all.find((c) => c.id === x.workCenterId) ?? null} value={x.employeeId} onChange={(employeeId) => set(i, { employeeId })} /> : null}
           <Field label="Instructions (optional)" value={x.instructions} onChangeText={(v) => set(i, { instructions: v })} multiline maxLength={1000} autoCapitalize="sentences" placeholder="What to take care of in this step" />
           <StepFiles files={x.files} onFiles={(files) => set(i, { files })} />
         </View>
