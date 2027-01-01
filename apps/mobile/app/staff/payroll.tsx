@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { AccountBalance, PayrollRow, PayrollView } from "@dhagabook/shared";
 import { api } from "../../lib/client";
 import { friendlyError } from "../../lib/errors";
@@ -12,8 +12,11 @@ import { Async, Badge, Button, Empty, Note, Row, Screen, Txt, go } from "../../l
 
 /** Payroll: salary for a month, follows attendance and leave. Pay one or all, view slip, undo a payment. */
 export default function Payroll() {
-  const [month, setMonth] = useState(todayIso().slice(0, 7));
-  const view = useLoad(() => api.get<PayrollView>("/payroll", { month }), [month]);
+  const [picked, setMonth] = useState("");
+  // The server picks the month to pay now. It stays on screen after paying, until another month is chosen.
+  const shown = useRef("");
+  const view = useLoad(async () => { const m = picked || shown.current, v = await api.get<PayrollView>("/payroll", m ? { month: m } : {}); shown.current = v.month; return v; }, [picked]);
+  const month = picked || view.data?.month || todayIso().slice(0, 7);
   const [slip, setSlip] = useState<PayrollRow | null>(null);
   const [paying, setPaying] = useState<PayrollRow[] | null>(null);
   const [undo, setUndo] = useState<PayrollRow | null>(null);
@@ -26,6 +29,9 @@ export default function Payroll() {
         const pay = payable(p.rows);
         return (
           <>
+            {(p.due ?? []).filter((d) => d.month !== month).map((d) => (
+              <Row key={d.month} first title={`${monthName(d.month)} is still to be paid`} sub={`${d.people} ${d.people === 1 ? "person" : "people"} · ${rupees(d.toPay)}`} right={<Badge label="Open" tone="warn" />} onPress={() => setMonth(d.month)} />
+            ))}
             <Kpis items={[{ label: "Total salary", value: rupees(p.total), note: `${p.rows.length} people`, tone: "good" }, { label: "To pay", value: rupees(p.toPay), note: `${open.length} not paid yet`, tone: "warn" }]} />
             <Kpis items={[{ label: "Advance to cut", value: rupees(p.advance) }, { label: "Paid", value: `${p.rows.length - open.length} of ${p.rows.length}` }]} />
             {pay.length > 0 && !ended ? <Note>Salary can be paid once {monthName(month)} is over, so every day is counted. To give money earlier, record an advance on the employee.</Note> : null}

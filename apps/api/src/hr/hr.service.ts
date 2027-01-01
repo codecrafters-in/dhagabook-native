@@ -5,7 +5,7 @@ import { PaymentsService } from "../payments/payments.service";
 import type { Ctx } from "../sales/sales.service";
 import type { AuthInfo } from "../auth/auth.guard";
 import { nearestPlace, punchInProblem, type PunchAt, type PunchPlace, type PunchSpot, type WorkPlace, type WorkPlaceInput } from "@dhagabook/shared";
-import type { AttendanceGrid, DayLog, DayStatus, EmployeeList, EmployeeLog, EmployeeRow, LeaveRow, MyDay, NoEmployee, PayrollView, PublicPunchPage, PunchFound, PunchLinkInfo, PunchPhoto, TodayRow } from "@dhagabook/shared";
+import type { AttendanceGrid, DayLog, DayStatus, EmployeeList, EmployeeLog, EmployeeRow, LeaveRow, MyDay, NoEmployee, PayrollDue, PayrollView, PublicPunchPage, PunchFound, PunchLinkInfo, PunchPhoto, TodayRow } from "@dhagabook/shared";
 import type { PUNCH_KINDS } from "@dhagabook/shared";
 import { WORKED } from "../common/step-time";
 import { ArchiveService } from "../archive/archive.service";
@@ -393,6 +393,18 @@ export class HrService {
     const r2 = (n: number) => Math.round(n * 100) / 100;
     const noSalary = await this.db.q<{ id: string; name: string }>("SELECT id, name FROM employees WHERE active AND coalesce(basic, 0) <= 0 ORDER BY name");
     return { month, noSalary, rows: out, total: r2(out.reduce((s, r) => s + r.earned, 0)), basic: r2(out.reduce((s, r) => s + r.basic, 0)), advance: r2(out.reduce((s, r) => s + r.advance, 0)), toPay: r2(out.filter((r) => !r.paidOn).reduce((s, r) => s + r.netPay, 0)) };
+  }
+  /** The payroll page. Without a month it opens on last month while that is still to be paid (salary is paid once a month is over), else on this month. */
+  async payrollSheet(month?: string): Promise<PayrollView> {
+    const now = istToday().slice(0, 7), back = (n: number) => new Date(Date.UTC(+now.slice(0, 4), +now.slice(5, 7) - 1 - n, 1)).toISOString().slice(0, 7);
+    const due: PayrollDue[] = [];
+    for (const m of [back(1), back(2), back(3)]) {
+      // Only people with attendance that month: a weekly off alone does not mean somebody worked.
+      const here = new Set((await this.db.q<{ id: string }>("SELECT DISTINCT employee_id AS id FROM attendance WHERE day >= ($1 || '-01')::date AND day < ($1 || '-01')::date + interval '1 month'", [m])).map((r) => r.id));
+      const open = here.size ? (await this.payroll(m)).rows.filter((r) => !r.paidOn && r.netPay > 0 && here.has(r.employeeId)) : [];
+      if (open.length) due.push({ month: m, people: open.length, toPay: Math.round(open.reduce((s, r) => s + r.netPay, 0) * 100) / 100 });
+    }
+    return { ...(await this.payroll(month ?? (due[0]?.month === back(1) ? back(1) : now))), due };
   }
   /** Kept for old callers: the payroll no longer needs running, it is always current. */
   runPayroll(_teamId: string, _userId: string, month: string): Promise<PayrollView> { return this.payroll(month); }
