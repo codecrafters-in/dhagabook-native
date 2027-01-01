@@ -9,6 +9,7 @@ import { production } from "../../../lib/ext-api";
 import { useLive } from "../../../lib/live";
 import { useSession } from "../../session";
 import { Err, ReasonDialog, dmy, errMsg, useLoad } from "../../_ext/ui";
+import { OutsideButtons, OutsideJobs } from "../outside";
 import { DoneDialog, STEP_TONE, StepButtons, StepEdit, StepNote, StepTime, stepLabel } from "../step-work";
 
 const STEPS = [["planned", "Planned"], ["in_progress", "Making"], ["done", "Done"]] as const;
@@ -42,7 +43,7 @@ export default function Order() {
       {p && (
         <>
           <div className="steps" role="list" aria-label="Progress" style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 0 14px" }}>
-            {p.status === "cancelled" ? <Chip tone="grey">Cancelled{p.cancelReason ? `: ${p.cancelReason}` : ""}</Chip> : STEPS.map(([k, l], i) => <Chip key={k} tone={i < stepNo ? "green" : i === stepNo ? TONE[p.status] : "grey"}>{i < stepNo ? "✓ " : `${i + 1}. `}{l}</Chip>)}
+            {p.status === "cancelled" ? <span role="listitem"><Chip tone="grey">Cancelled{p.cancelReason ? `: ${p.cancelReason}` : ""}</Chip></span> : STEPS.map(([k, l], i) => <span role="listitem" key={k}><Chip tone={i < stepNo ? "green" : i === stepNo ? TONE[p.status] : "grey"}>{i < stepNo ? "✓ " : `${i + 1}. `}{l}</Chip></span>)}
           </div>
           <div className="kpis">
             <Kpi tone={p.status === "cancelled" ? "orange" : TONE[p.status]} label="Status" value={LABEL[p.status]} note={p.status === "planned" ? "Not started" : p.status === "in_progress" ? "Material is out of stock" : p.status === "done" ? "Stock updated" : ""} />
@@ -55,17 +56,17 @@ export default function Order() {
           {(d!.purchaseOrders?.length ?? 0) > 0 && <p className="okbox" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "0 0 12px" }}>Purchase order made for the short material: {d!.purchaseOrders.map((o, i) => <span key={o.id}>{i > 0 && ", "}<Link href={`/app/purchase-orders/${o.id}`} className="lnk">{o.number}</Link> ({o.party}, {o.status === "draft" ? "draft: open it and send it" : o.status.replace("_", " ")})</span>)}.</p>}
           {short.length > 0 && p.status === "planned" && <p className="warnbox" role="note">Not enough: {short.map((c) => `${c.name} (need ${c.need}, have ${c.have ?? 0})`).join(", ")}. {(d!.purchaseOrders?.length ?? 0) > 0 ? "Receive the purchase order, or lower the quantity, before you start." : "Buy it or lower the quantity before you start."}{canBuy && <> <button type="button" className="lnk" disabled={busy} onClick={() => void buy()}>Make a purchase order for it</button></>}</p>}
           {d!.steps.length > 0 && (
-            <Card title="Steps" sub="The people of a section do its step from their worker page, each with their own PIN. Finishing the last step finishes the order.">
+            <Card title="Steps" sub="Your people do a step from their worker page, each with their own PIN. An outside step is sent to the party and received back here. Finishing the last step finishes the order.">
               <div className="sl-rows">
                 {steps.map((w) => (
                   <div className="tr dv-link" key={w.id} style={{ flexWrap: "wrap", gap: 10 }}>
                     <span style={{ flex: "1 1 220px" }}><b>{w.seq}. {w.name}</b>
-                      <span className="sub">{w.workCenter || "No section"}{w.uses.length > 0 && ` · uses ${w.uses.map((u) => `${u.name} ${u.qty} ${u.unit}`).join(", ")}`}</span>
-                      <span className="sub"><StepTime w={w} />{w.doneQty !== null && ` · ${w.doneQty} good${w.rejectQty > 0 ? `, ${w.rejectQty} rejected` : ""}`}{w.doneBy ? ` · by ${w.doneBy}` : w.worker ? ` · ${w.worker}` : ""}{w.note ? ` · ${w.note}` : ""}</span>
-                      {w.assigned && w.status !== "done" && <span className="sub">For {w.assigned}</span>}<StepNote w={w} /></span>
+                      <span className="sub">{w.outside ? `Outside (job work)${w.jobParty && !w.jobs.length ? ` · ${w.jobParty}` : ""}` : w.workCenter || "No section"}{w.uses.length > 0 && ` · uses ${w.uses.map((u) => `${u.name} ${u.qty} ${u.unit}`).join(", ")}`}</span>
+                      <span className="sub">{!w.outside && <StepTime w={w} />}{w.doneQty !== null && `${w.outside ? "" : " · "}${w.doneQty} good${w.rejectQty > 0 ? `, ${w.rejectQty} rejected` : ""}`}{w.doneBy ? ` · by ${w.doneBy}` : w.worker ? ` · ${w.worker}` : ""}{w.note ? ` · ${w.note}` : ""}</span>
+                      {w.outside && <OutsideJobs w={w} />}{w.assigned && w.status !== "done" && <span className="sub">For {w.assigned}</span>}<StepNote w={w} /></span>
                     <Chip tone={STEP_TONE[w.status]}>{stepLabel(w)}</Chip>
-                    {w.status !== "done" && w.planStatus !== "done" && w.planStatus !== "cancelled" && s.can("production", "edit") && <Btn kind="secondary" onClick={() => setEdit(w)}>{w.assigned || w.instructions || w.files.length ? "Change" : "Add instruction"}</Btn>}
-                    {!(w.status === "done" && steps.some((x) => x.seq > w.seq && (x.status === "in_progress" || x.status === "done"))) && <StepButtons w={w} onChange={reload} onError={setErr} />}
+                    {w.status !== "done" && w.planStatus !== "done" && w.planStatus !== "cancelled" && s.can("production", "edit") && <Btn kind="secondary" onClick={() => setEdit(w)}>{w.outside || w.assigned || w.instructions || w.files.length ? "Change" : "Add instruction"}</Btn>}
+                    {!(w.status === "done" && steps.some((x) => x.seq > w.seq && (x.status === "in_progress" || x.status === "done"))) && (w.outside ? <OutsideButtons w={w} onChange={reload} onError={setErr} /> : <StepButtons w={w} onChange={reload} onError={setErr} />)}
                   </div>
                 ))}
               </div>
@@ -82,7 +83,7 @@ export default function Order() {
           {p.status === "done" && p.madeQty === 0 && <p className="warnbox" role="note">All pieces were rejected, so nothing came into stock. The material stays used.{p.salesOrderId ? " Make it again from the sales order." : ""}</p>}
           {p.status === "done" && p.madeQty !== 0 && p.salesOrderId && <p className="okbox" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "0 0 12px" }}>Ready. {p.item} is in stock now. <Link href={`/app/sales-orders/${p.salesOrderId}`} className="lnk">Open {p.orderNumber} to bill and deliver</Link>.</p>}
           <Card title="What happens">
-            <p style={{ margin: 0 }}><b>{steps.length > 0 ? "Starting the first step" : "Start making"}</b> takes the materials out of stock. <b>{steps.length > 0 ? "Finishing the last step" : "Mark done"}</b> adds the good pieces of {p.item} to stock{d!.godown ? ` in ${d!.godown}` : ""}. Going back puts everything as it was.</p>
+            <p style={{ margin: 0 }}><b>{steps.length > 0 ? "Starting (or sending) the first step" : "Start making"}</b> takes the materials out of stock. <b>{steps.length > 0 ? "Finishing the last step" : "Mark done"}</b> adds the good pieces of {p.item} to stock{d!.godown ? ` in ${d!.godown}` : ""}. Going back puts everything as it was.</p>
             {p.note && <p className="sub" style={{ margin: "8px 0 0" }}>Note: {p.note}</p>}
           </Card>
           {primary && <div className="stack" style={{ marginTop: 12 }}><Btn busy={busy} onClick={primary.onClick}>{primary.label}</Btn></div>}

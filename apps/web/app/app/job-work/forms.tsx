@@ -13,7 +13,7 @@ export function JobForm({ row, history, onClose, onSaved }: { row?: JobWorkRow; 
   const s = useSession();
   const [partyName, setPartyName] = useState(row?.party ?? "");
   const godowns = useGodowns(s.team.id);
-  const linked = (row?.issuedQty ?? 0) > 0;
+  const step = !!row?.planId, linked = step || (row?.issuedQty ?? 0) > 0;
   const [mat, setMat] = useState({ id: row?.materialVariantId ?? "", label: row?.materialLabel ?? "", unit: row?.materialUnit || "m" }), [out, setOut] = useState({ id: row?.outputVariantId ?? "", label: row?.outputLabel ?? "" }), [godown, setGodown] = useState(row?.godownId ?? "");
   const [f, setF] = useState({ partyId: row?.partyId ?? "", workType: row?.workType ?? "Dyeing", sentM: String(row?.sentM ?? ""), receivedM: String(row?.receivedM ?? 0), dueDate: row?.dueDate ?? "", note: row?.note ?? "", vehicleNo: row?.vehicleNo ?? "" });
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
@@ -48,9 +48,10 @@ export function JobForm({ row, history, onClose, onSaved }: { row?: JobWorkRow; 
           <Suggest label="Sent before to:" options={sameMat.filter((h) => h.partyId !== f.partyId).map((h) => ({ text: `${h.party} (${h.workType})`, onUse: () => setF((x) => ({ ...x, partyId: h.partyId, workType: h.workType })) })).filter((o, i, all) => all.findIndex((x) => x.text === o.text) === i).slice(0, 3)} />
         </>
       )}
-      {row && linked && <p className="sub" style={{ margin: 0 }}>Stock has moved for this job ({row.materialLabel}), so the quantity sent cannot be changed here. Use Receive goods for what comes back, or cancel the job and start again.</p>}
+      {row && step && <p className="sub" style={{ margin: 0 }}>This is a step of production {row.planNumber}, so its party and quantity stay as sent. To change them, undo the step on that order and send it again.</p>}
+      {row && linked && !step && <p className="sub" style={{ margin: 0 }}>Stock has moved for this job ({row.materialLabel}), so the quantity sent cannot be changed here. Use Receive goods for what comes back, or cancel the job and start again.</p>}
       <div className="fgrid">
-        <PartyPicker label="Party" kind="vendor" value={partyName} onPick={(p) => { setPartyName(p.name); setF((x) => ({ ...x, partyId: p.id })); }} />
+        <PartyPicker label="Party" kind="vendor" value={partyName} disabled={step} onPick={(p) => { setPartyName(p.name); setF((x) => ({ ...x, partyId: p.id })); }} />
         <Input label="Work" list="jw-work" value={f.workType} maxLength={60} onChange={(e) => setF({ ...f, workType: e.target.value })} />
         <datalist id="jw-work">{WORK.map((w) => <option key={w} value={w} />)}</datalist>
         <Input label={`Sent (${mat.unit})`} type="number" min={0} step="any" inputMode="decimal" disabled={!!row && linked} value={f.sentM} onChange={(e) => setF({ ...f, sentM: e.target.value })} />
@@ -80,29 +81,33 @@ export function JobForm({ row, history, onClose, onSaved }: { row?: JobWorkRow; 
 
 export function ReceiveForm({ row, onClose, onSaved }: { row: JobWorkRow; onClose: () => void; onSaved: () => void }) {
   const s = useSession();
-  const [f, setF] = useState({ receivedM: "", wastageM: "", pieces: "", returnedQty: "", jobCharge: "", sac: "9988", gstPct: "5", tdsPct: "0" });
+  const [f, setF] = useState({ receivedM: row.planId && row.balanceM > 0 ? String(row.balanceM) : "", wastageM: "", pieces: "", returnedQty: "", jobCharge: "", sac: "9988", gstPct: "5", tdsPct: "0" });
   const [err, setErr] = useState<string>(), [busy, setBusy] = useState(false);
-  const linked = row.issuedQty > 0, u = row.materialUnit || "m", ou = row.outputUnit || "pcs";
+  const step = !!row.planId, over = step && row.balanceM <= 0, linked = row.issuedQty > 0, u = row.materialUnit || "m", ou = row.outputUnit || "pcs";
   /** Dyeing and printing: the same cloth comes back in the same unit, so one number is both what arrived and what goes into stock. */
   const sameUnit = linked && !!row.outputVariantId && ou === u;
+  // With an agreed rate the charge is filled in, until another one is typed.
+  const [typed, setTyped] = useState(false), charge = typed || !(row.rate > 0) || over ? f.jobCharge : String(Math.round((Number(f.receivedM) || 0) * row.rate * 100) / 100 || "");
   const save = async () => {
+    if (step && !over && (Number(f.receivedM) || 0) + (Number(f.wastageM) || 0) <= 0 && !(Number(charge) > 0)) return setErr("Enter how many came back.");
     setBusy(true); setErr(undefined);
-    try { await production.receiveJobWork(s.team.id, row.id, { receivedM: Number(f.receivedM) || 0, wastageM: Number(f.wastageM) || 0, pieces: sameUnit ? roundQty(Number(f.receivedM)) || 0 : roundQty(Number(f.pieces)) || 0, returnedQty: roundQty(Number(f.returnedQty)) || 0, jobCharge: Number(f.jobCharge) || 0, sac: f.sac.trim() || "9988", gstPct: Number(f.gstPct) || 0, tdsPct: Number(f.tdsPct) || 0 }); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+    try { await production.receiveJobWork(s.team.id, row.id, { receivedM: Number(f.receivedM) || 0, wastageM: Number(f.wastageM) || 0, pieces: sameUnit ? roundQty(Number(f.receivedM)) || 0 : roundQty(Number(f.pieces)) || 0, returnedQty: roundQty(Number(f.returnedQty)) || 0, jobCharge: Number(charge) || 0, sac: f.sac.trim() || "9988", gstPct: Number(f.gstPct) || 0, tdsPct: Number(f.tdsPct) || 0 }); onSaved(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
-    <Modal title={`Receive goods, ${row.number}`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
+    <Modal title={over ? `Add a job charge, ${row.number}` : `Receive ${step ? row.workType : "goods"}, ${row.number}`} onClose={onClose} footer={<><Btn kind="secondary" onClick={onClose}>Cancel</Btn><Btn busy={busy} onClick={() => void save()}>Save</Btn></>}>
       <p className="sub" style={{ margin: 0 }}>{row.party}: sent {fmtQty(row.sentM)} {u}, received {fmtQty(row.receivedM)} {u} so far{row.wastageM > 0 ? `, wastage ${fmtQty(row.wastageM)} ${u}` : ""}{row.jobCharge > 0 ? `, job charge so far ${row.jobCharge}` : ""}.</p>
       <div className="fgrid">
-        <Input label={`Received now (${u})`} type="number" min={0} step="any" inputMode="decimal" value={f.receivedM} onChange={(e) => setF({ ...f, receivedM: e.target.value })} />
-        <Input label={`Wastage (${u})`} type="number" min={0} step="any" inputMode="decimal" value={f.wastageM} onChange={(e) => setF({ ...f, wastageM: e.target.value })} />
+        {!over && <><Input label={`${step ? "Good, received now" : "Received now"} (${u})`} type="number" min={0} step="any" inputMode="decimal" value={f.receivedM} onChange={(e) => setF({ ...f, receivedM: e.target.value })} />
+        <Input label={`${step ? "Rejected or lost" : "Wastage"} (${u})`} type="number" min={0} step="any" inputMode="decimal" value={f.wastageM} onChange={(e) => setF({ ...f, wastageM: e.target.value })} /></>}
         {linked && !sameUnit && <Input label={`Finished quantity (${ou})${row.outputLabel ? `, ${row.outputLabel}` : ""}`} type="number" min={0} step="any" inputMode="decimal" value={f.pieces} disabled={!row.outputVariantId} onChange={(e) => setF({ ...f, pieces: e.target.value })} />}
         {linked && <Input label={`Leftover material returned (${u})`} type="number" min={0} step="any" inputMode="decimal" value={f.returnedQty} onChange={(e) => setF({ ...f, returnedQty: e.target.value })} />}
-        <Input label="Job charge for this lot (before GST)" type="number" min={0} step="0.01" value={f.jobCharge} onChange={(e) => setF({ ...f, jobCharge: e.target.value })} />
+        <Input label="Job charge for this lot (before GST)" type="number" min={0} step="0.01" value={charge} hint={row.rate > 0 ? `Agreed rate ₹${row.rate} for one` : undefined} onChange={(e) => { setTyped(true); setF({ ...f, jobCharge: e.target.value }); }} />
         <Input label="SAC" inputMode="numeric" maxLength={8} value={f.sac} onChange={(e) => setF({ ...f, sac: e.target.value.replace(/\D/g, "") })} hint="9988 for job work on others' goods" />
         <Sel label="GST on the charge" value={f.gstPct} onChange={(e) => setF({ ...f, gstPct: e.target.value })}><option value="0">No GST</option><option value="5">5% (textile job work)</option><option value="12">12%</option><option value="18">18%</option></Sel>
         <Sel label="TDS (194C)" value={f.tdsPct} onChange={(e) => setF({ ...f, tdsPct: e.target.value })}><option value="0">None</option><option value="1">1% (individual)</option><option value="2">2% (company)</option></Sel>
       </div>
-      {Number(f.jobCharge) > 0 && <p className="sub" style={{ margin: 0 }}>You will owe the supplier {rs((Number(f.jobCharge) || 0) * (1 + (Number(f.gstPct) || 0) / 100 - (Number(f.tdsPct) || 0) / 100))}: charge + GST - TDS.</p>}
+      {Number(charge) > 0 && <p className="sub" style={{ margin: 0 }}>You will owe the supplier {rs((Number(charge) || 0) * (1 + (Number(f.gstPct) || 0) / 100 - (Number(f.tdsPct) || 0) / 100))}: charge + GST - TDS.</p>}
+      {step && !over && <p className="sub" style={{ margin: 0 }}>{Math.max(0, roundQty(row.balanceM - (Number(f.receivedM) || 0) - (Number(f.wastageM) || 0))) > 0 ? `${fmtQty(Math.max(0, roundQty(row.balanceM - (Number(f.receivedM) || 0) - (Number(f.wastageM) || 0))))} ${u} stay with the party. The next step opens when all is back.` : "All is back then: the good ones go on to the next step, or into stock if this is the last."}</p>}
       {linked && <p className="sub" style={{ margin: 0 }}>{sameUnit ? `What you receive goes into stock as ${row.outputLabel}. ` : ""}Finished goods and leftover go into the godown the material came from.</p>}
       <Err>{err}</Err>
     </Modal>

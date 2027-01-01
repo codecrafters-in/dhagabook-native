@@ -10,6 +10,7 @@ import { Ico } from "./icons";
 import { pickPhoto } from "./pick-file";
 import { ALL_BAD, goodError, goodHint, stepTime, workedSec } from "./recipe-logic";
 import { saveFile } from "./save-file";
+import { StepPlace } from "./outside";
 import { ConfirmSheet } from "./sheets";
 import { Button, Field, Note, Txt, t } from "./ui";
 import { Select, SheetFrame } from "./ui-forms";
@@ -88,11 +89,13 @@ export function StepDoer({ people, center, value, onChange }: { people: ShopPers
 /** Give a step to someone and write what to take care of, also while the order is being made. */
 export function StepEditSheet({ w, onClose, onDone }: { w: WorkOrderRow; onClose: () => void; onDone: () => void }) {
   const people = useLoad(() => api.get<ShopPerson[]>("/shop-floor/people"));
-  const [who, setWho] = useState(w.assignedId ?? ""), [text, setText] = useState(w.instructions), [files, setFiles] = useState(w.files), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
-  const save = async () => { setBusy(true); setErr(""); try { await api.patch(`/work-orders/${w.id}`, { employeeId: who || null, instructions: text.trim(), files }); onDone(); } catch (x) { setErr(friendlyError(x)); setBusy(false); } };
+  const [who, setWho] = useState(w.assignedId ?? ""), [text, setText] = useState(w.instructions), [files, setFiles] = useState(w.files), [out, setOut] = useState({ outside: !!w.outside, jobPartyId: w.jobPartyId ?? "", jobParty: w.jobParty ?? "", jobRate: w.jobRate ? String(w.jobRate) : "" }), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const started = w.status === "in_progress", place = started ? {} : out.outside ? { outside: true, jobPartyId: out.jobPartyId || null, jobRate: Number(out.jobRate) || 0 } : { outside: false };
+  const save = async () => { setBusy(true); setErr(""); try { await api.patch(`/work-orders/${w.id}`, { employeeId: who || null, instructions: text.trim(), files, ...place }); onDone(); } catch (x) { setErr(friendlyError(x)); setBusy(false); } };
   return (
     <SheetFrame visible title={`${w.seq}. ${w.name}`} onClose={onClose}>
-      <StepDoer people={people.data ?? []} center={w.workCenterId ? { id: w.workCenterId, name: w.workCenter } : null} value={who} onChange={setWho} />
+      {started ? null : <StepPlace value={out} onChange={(p) => setOut({ ...out, ...p })} />}
+      {out.outside ? null : <StepDoer people={people.data ?? []} center={w.workCenterId ? { id: w.workCenterId, name: w.workCenter } : null} value={who} onChange={setWho} />}
       <Field label="Instructions (optional)" value={text} onChangeText={setText} multiline maxLength={1000} autoCapitalize="sentences" placeholder="What to take care of in this step" style={{ minHeight: 90, paddingTop: 12, textAlignVertical: "top" }} />
       <StepFiles files={files} onFiles={setFiles} />
       {err ? <Note bad>{err}</Note> : null}

@@ -37,10 +37,10 @@ export function PartyPicker({ label, kind, value, hint, onPick, disabled }: { la
       <label className="fld" htmlFor={id}>{label}
         <span className="box"><input id={id} role="combobox" aria-expanded={open && list.length > 0} aria-controls={`${id}-list`} aria-autocomplete="list" autoComplete="off" disabled={disabled}
           value={q ?? value ?? ""} placeholder="Name, phone or GSTIN"
-          onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => { setOpen(false); setQ(null); }, 150)}
+          onFocus={() => { if (!value) setOpen(true); }} onClick={() => setOpen(true)} onBlur={() => setTimeout(() => { setOpen(false); setQ(null); }, 150)}
           onChange={(e) => { setQ(e.target.value); setOpen(true); }}
           onKeyDown={(e) => {
-            if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(x + 1, list.length - 1)); }
+            if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setI((x) => Math.max(0, Math.min(x + 1, list.length - 1))); }
             else if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(x - 1, 0)); }
             else if (e.key === "Enter" && open && list[i]) { e.preventDefault(); choose(list[i]!); }
             else if (e.key === "Enter" && open && canAdd && typed) { e.preventDefault(); setAdding(typed); setOpen(false); }

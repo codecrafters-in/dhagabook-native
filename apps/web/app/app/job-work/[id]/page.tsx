@@ -1,5 +1,6 @@
 "use client";
 import { toArchive } from "../../../lib/archive-words";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { fmtQty } from "@dhagabook/shared";
@@ -23,7 +24,7 @@ export default function JobWorkPage() {
   const u = r?.materialUnit || "m", ou = r?.outputUnit || "pcs";
   const late = !!r && !!r.dueDate && r.dueDate < todayIso() && (r.status === "with_party" || r.status === "part");
   const stepNo = r ? STEPS.findIndex(([k]) => k === r.status) : -1;
-  const primary = r && can && r.status !== "received" ? { label: "Receive goods", icon: "check" as const, onClick: () => setRecv(true) } : undefined;
+  const primary = r && can && r.status === "received" && r.planId && r.jobCharge <= 0 ? { label: "Add the job charge", icon: "check" as const, onClick: () => setRecv(true) } : r && can && r.status !== "received" ? { label: "Receive goods", icon: "check" as const, onClick: () => setRecv(true) } : undefined;
   return (
     <>
       <PageHead title={r ? `${r.number} · ${r.workType}` : "Job work"} sub={r ? `${r.party}${r.dueDate ? ` · due ${dmy(r.dueDate)}` : ""}` : undefined} crumbs={[{ href: "/app/job-work", label: "Job work" }, { label: r?.number ?? "Job" }]} primary={primary}
@@ -33,8 +34,8 @@ export default function JobWorkPage() {
       {r && (
         <>
           <div role="list" aria-label="Progress" style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 0 14px" }}>
-            {r.status === "cancelled" ? <Chip tone="grey">Cancelled{r.cancelReason ? `: ${r.cancelReason}` : ""}</Chip> : STEPS.map(([k, l], i) => <Chip key={k} tone={i < stepNo ? "green" : i === stepNo ? TONE[r.status] : "grey"}>{i < stepNo ? "✓ " : `${i + 1}. `}{l}</Chip>)}
-            {late && <Chip tone="red">Overdue</Chip>}
+            {r.status === "cancelled" ? <span role="listitem"><Chip tone="grey">Cancelled{r.cancelReason ? `: ${r.cancelReason}` : ""}</Chip></span> : STEPS.map(([k, l], i) => <span role="listitem" key={k}><Chip tone={i < stepNo ? "green" : i === stepNo ? TONE[r.status] : "grey"}>{i < stepNo ? "✓ " : `${i + 1}. `}{l}</Chip></span>)}
+            {late && <span role="listitem"><Chip tone="red">Overdue</Chip></span>}
           </div>
           <div className="kpis">
             <Kpi tone="blue" label="Sent" value={`${fmtQty(r.sentM)} ${u}`} note={r.materialLabel || "material not in stock"} />
@@ -42,22 +43,23 @@ export default function JobWorkPage() {
             <Kpi tone={r.balanceM > 0 ? "yellow" : "green"} label="With party now" value={`${fmtQty(Math.max(0, r.balanceM))} ${u}`} note={r.wastageM > 0 ? `wastage ${fmtQty(r.wastageM)} ${u}` : ""} />
             <Kpi tone="purple" label="Job charge" value={rs(r.jobCharge)} note={r.jobCharge > 0 ? "added to what you owe the party" : "not entered yet"} />
           </div>
-          {r.issuedQty <= 0 && r.status !== "cancelled" && <p className="warnbox" role="note">No stock was moved for this job, it is only a record. Receiving goods will not change stock.</p>}
-          {r.status === "received" && r.outputLabel && <p className="okbox" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "0 0 12px" }}>All received. {r.outputLabel} is in stock now.</p>}
+          {r.planId && r.planNumber && <p className="okbox" role="note" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "0 0 12px" }}>A step of production <Link href={`/app/production-plan/${r.planId}`} className="lnk">{r.planNumber}</Link>. Stock is counted on that order; its next step opens when all of this is back.</p>}
+          {r.issuedQty <= 0 && !r.planId && r.status !== "cancelled" && <p className="warnbox" role="note">No stock was moved for this job, it is only a record. Receiving goods will not change stock.</p>}
+          {r.status === "received" && r.outputLabel && !r.planId && <p className="okbox" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "0 0 12px" }}>All received. {r.outputLabel} is in stock now.</p>}
           {(r.purchaseOrders?.length ?? 0) > 0 && <p className="okbox" role="status" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--g-t)", margin: "0 0 12px" }}>Purchase order made for the material that was short: {r.purchaseOrders.map((o, i) => <span key={o.id}>{i > 0 && ", "}<a href={`/app/purchase-orders/${o.id}`} className="lnk">{o.number}</a> ({o.status === "draft" ? "draft: open it and send it" : o.status.replace("_", " ")})</span>)}.</p>}
           <Card title="Job">
             <div className="sl-rows">
               <span>Party: <b>{r.party}</b></span><span>Work: <b>{r.workType}</b></span>
               <span>Material sent: <b>{r.materialLabel || "not linked to stock"}</b></span>
               {r.extraMaterials?.length > 0 && <span>Also sent: <b>{r.extraMaterials.map((x) => `${fmtQty(x.qty)} ${x.unit} ${x.label}`).join(", ")}</b></span>}
-              <span>Comes back as: <b>{r.outputLabel || "not linked to stock"}</b></span>
+              {r.planId ? r.extraItems.length > 0 && <span>With it: <b>{r.extraItems.map((x) => `${fmtQty(x.qty)} ${x.unit} ${x.item}`).join(", ")}</b></span> : <span>Comes back as: <b>{r.outputLabel || "not linked to stock"}</b></span>}
               {r.challanNo && <span>Challan: <b>{r.challanNo}</b></span>}
               {r.vehicleNo && <span>Vehicle: <b>{r.vehicleNo}</b></span>}
               {r.note && <span>Note: {r.note}</span>}
             </div>
           </Card>
           <Card title="What happens">
-            <p style={{ margin: 0 }}><b>Receive goods</b> {r.issuedQty > 0 ? `puts ${r.outputLabel || "the finished item"} into stock, with any leftover material,` : "records what came back,"} wastage and the job charge. The charge, GST and TDS are added to what you owe {r.party}.</p>
+            <p style={{ margin: 0 }}><b>Receive goods</b> {r.planId ? "sends the good ones on to the next step of the order, and records what was rejected," : r.issuedQty > 0 ? `puts ${r.outputLabel || "the finished item"} into stock, with any leftover material,` : "records what came back,"} wastage and the job charge. The charge, GST and TDS are added to what you owe {r.party}.</p>
           </Card>
           {primary && <div className="stack" style={{ marginTop: 12 }}><Btn onClick={primary.onClick}>{primary.label}</Btn></div>}
         </>

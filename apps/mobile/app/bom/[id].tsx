@@ -28,17 +28,17 @@ export default function BomDetail() {
             <Badge label={b.active ? "Active" : "Inactive"} tone={b.active ? "good" : "muted"} />
             <Fact label="Makes" value={`${inr(b.outputQty)} ${b.unit}`} />
             <Fact label="Cost per batch" value={rupees(b.cost)} />
-            <Fact label="Made" value={b.makeBy === "jobwork" ? `Outside${b.jobParty ? `, by ${b.jobParty}` : ""}${b.workType ? ` (${b.workType})` : ""}` : "In my own place"} />
+            <Fact label="Made" value={b.makeBy === "jobwork" ? `Outside${b.jobParty ? `, by ${b.jobParty}` : ""}${b.workType ? ` (${b.workType})` : ""}` : b.operations.some((o) => o.outside) ? "In steps, some outside" : "In my own place"} />
             <Fact label="Linked to a product" value={b.outputVariantId ? "Yes" : "No (stock cannot be checked)"} />
             {b.note ? <Note>{b.note}</Note> : null}
           </Card>
-          {b.operations.length ? <Card title={`Steps (${b.operations.length})`}>{b.operations.map((o, i) => <Row key={i} first={i === 0} title={`${i + 1}. ${o.name}`} sub={[o.minutes ? `${o.minutes} min` : "", o.instructions ?? ""].filter(Boolean).join("\n") || undefined} />)}</Card> : null}
+          {b.operations.length ? <Card title={`Steps (${b.operations.length})`}>{b.operations.map((o, i) => <Row key={i} first={i === 0} title={`${i + 1}. ${o.name}`} sub={[o.outside ? `Outside (job work)${o.jobParty ? `, ${o.jobParty}` : ""}` : "", o.minutes ? `${o.minutes} min` : "", o.instructions ?? ""].filter(Boolean).join("\n") || undefined} />)}</Card> : null}
           <Card title={`Materials (${b.lines.length})`}>
             {b.lines.length === 0 ? <Note>No materials listed.</Note> : b.lines.map((l, i) => <Row key={i} first={i === 0} title={l.component} sub={`${inr(l.qty)} ${l.unit}${l.rate ? ` at ${rupees(l.rate)}` : ""} · ${l.variantId ? "Linked to stock" : "Not linked to stock"}${l.step && b.operations[l.step - 1] ? ` · used in ${b.operations[l.step - 1]!.name}` : ""}`} right={rupees(l.qty * l.rate)} />)}
           </Card>
           {msg ? <Note bad>{msg}</Note> : null}
           <Actions><Button label="Edit" onPress={() => go(`/bom/new?id=${b.id}`)} /><Button kind="ghost" label={b.active ? "Make inactive" : "Make active"} onPress={() => void toggle(b)} /></Actions>
-          {b.active && b.outputVariantId ? <Button kind="ghost" label={b.makeBy === "jobwork" ? "Send for job work" : "Make this"} onPress={() => go(b.makeBy === "jobwork" ? `/jobwork/new?bom=${b.id}&variant=${b.outputVariantId}&label=${encodeURIComponent(b.name)}` : `/production/new?bomId=${b.id}&variantId=${b.outputVariantId}&item=${encodeURIComponent(b.name)}&qty=${b.outputQty}`)} /> : null}
+          {b.active && b.outputVariantId ? <Button kind="ghost" label="Make this" onPress={() => go(`/production/new?bomId=${b.id}&variantId=${b.outputVariantId}&item=${encodeURIComponent(b.name)}&qty=${b.outputQty}`)} /> : null}
           <ActionSheet visible={menu} title={b.name} onClose={() => setMenu(false)} actions={[{ label: "Edit", onPress: () => go(`/bom/new?id=${b.id}`) }, { label: b.active ? "Make inactive" : "Make active", onPress: () => void toggle(b) }, { label: "Delete", danger: true, onPress: () => setDrop(true) }]} />
           <ConfirmSheet visible={drop} title={`Delete ${b.name}?`} message={toArchive()} confirmLabel="Delete" reason={{ required: true }}
             onConfirm={async (reason) => { await api.del(`/boms/${b.id}?reason=${encodeURIComponent(reason)}`); router.replace("/bom"); }} onClose={() => setDrop(false)} />

@@ -7,6 +7,7 @@ import { api } from "../lib/client";
 import { friendlyError } from "../lib/errors";
 import { shortDate, whenText } from "../lib/format";
 import { useLoad } from "../lib/hooks";
+import { OutsideButtons, OutsideJobs } from "../lib/outside";
 import { STEP_TONE, stepLabel } from "../lib/recipe-logic";
 import { Stats } from "../lib/report-ui";
 import { ConfirmSheet } from "../lib/sheets";
@@ -25,8 +26,8 @@ export default function Floor() {
     <Screen title="Shop floor" refresh={load}>
       {a.can("team", "create") ? <WorkerLink /> : null}
       <Async load={load}>{(d) => {
-        const known = new Set(d.centers.map((c) => c.id)), of = (o: WorkOrderRow) => (o.workCenterId && known.has(o.workCenterId) ? o.workCenterId : "none"), count = (st: string) => d.orders.filter((o) => o.status === st).length;
-        const live = d.orders.filter((o) => o.status !== "done"), secs = [...d.centers.map((c) => ({ id: c.id, name: c.name })), ...(live.some((o) => of(o) === "none") ? [{ id: "none", name: "No section" }] : [])];
+        const known = new Set(d.centers.map((c) => c.id)), of = (o: WorkOrderRow) => (o.outside ? "outside" : o.workCenterId && known.has(o.workCenterId) ? o.workCenterId : "none"), count = (st: string) => d.orders.filter((o) => o.status === st).length;
+        const live = d.orders.filter((o) => o.status !== "done"), secs = [...d.centers.map((c) => ({ id: c.id, name: c.name })), ...(live.some((o) => of(o) === "none") ? [{ id: "none", name: "No section" }] : []), ...(live.some((o) => o.outside) ? [{ id: "outside", name: "Outside (job work)" }] : [])];
         const shown = live.filter((o) => (sec === "all" || of(o) === sec) && (st === "all" || o.status === st)).sort((x, y) => RANK[x.status] - RANK[y.status] || (x.dueDate ?? "9").localeCompare(y.dueDate ?? "9"));
         const done = d.orders.filter((o) => o.status === "done").sort((x, y) => (y.doneAt ?? "").localeCompare(x.doneAt ?? ""));
         if (secs.length === 0 && d.orders.length === 0) return <><Empty title="Set up your shop floor" hint="Add your sections and their people first. Then make a production order with steps." action={{ label: "Work centers", href: "/work-centers" }} /><NoSteps d={d} /></>;
@@ -54,14 +55,14 @@ function Step({ w, watch, away, onChange }: { w: WorkOrderRow; watch: boolean; a
         <Pressable accessibilityRole="button" onPress={() => go(`/production/${w.planId}`)} style={{ flex: 1, gap: 2 }}>
           <Txt size={16} weight="700">{w.name}</Txt><Txt size={14}>{w.item}</Txt>
           <Txt size={13} tone={t.muted}>{[`${w.inQty} ${w.unit}`, w.planNumber, `step ${w.seq} of ${w.steps}`, w.dueDate ? `by ${shortDate(w.dueDate)}` : ""].filter(Boolean).join(" · ")}</Txt>
-          <Txt size={13} tone={t.muted}>{w.worker ? `${w.worker} is doing it` : w.assigned ? `For ${w.assigned}` : w.workCenter || "No section"}</Txt>
+          <Txt size={13} tone={t.muted}>{w.outside ? `Outside (job work)${w.jobParty && !w.jobs.length ? `, ${w.jobParty}` : ""}` : w.worker ? `${w.worker} is doing it` : w.assigned ? `For ${w.assigned}` : w.workCenter || "No section"}</Txt>
         </Pressable>
         <Badge label={stepLabel(w)} tone={STEP_TONE[w.status]} />
       </View>
       {gone && AWAY[gone.today] ? <Note bad>{w.worker} {AWAY[gone.today]}, but this step is still running.</Note> : null}
-      <StepClock w={w} /><StepNote w={w} />
+      {w.outside ? <OutsideJobs w={w} /> : <StepClock w={w} />}<StepNote w={w} />
       {w.status === "ready" && w.short.length ? <Note bad>Not enough in stock: {w.short.join(", ")}</Note> : null}
-      <StepButtons w={w} watch={watch} onChange={onChange} />
+      {w.outside ? <OutsideButtons w={w} onChange={onChange} /> : <StepButtons w={w} watch={watch} onChange={onChange} />}
     </Card>
   );
 }
