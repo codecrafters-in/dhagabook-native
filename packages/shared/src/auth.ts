@@ -18,6 +18,10 @@ export const ProfilePatchSchema = z.object({
   avatar: z.string().max(AVATAR_MAX_CHARS).regex(/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+=*$/, "Use a JPG or PNG photo under 200 KB").nullable().optional(),
 });
 export const ChangePasswordSchema = z.object({ oldPassword: z.string().min(1, "Enter your current password").max(128), newPassword: PasswordSchema });
+/** Deleting an account cannot be undone, so it asks for the password and the word DELETE. */
+export const DeleteAccountSchema = z.object({ password: z.string().min(1, "Enter your password").max(128), confirm: z.string().trim().refine((x) => x.toUpperCase() === "DELETE", "Type DELETE to confirm") });
+/** What goes with the account: the companies this person owns (with how many other people lose access) and the ones they only leave. */
+export interface DeletionPlan { owned: { id: string; name: string; others: number }[]; joined: { id: string; name: string }[] }
 export const LoginSchema = z.object({ email: EmailSchema, password: z.string().min(1).max(128), device: z.string().max(100).optional() });
 export const OtpRequestSchema = z.object({ email: EmailSchema });
 /** Used for both sign-in with a code and email verification (device is ignored for the latter). */
